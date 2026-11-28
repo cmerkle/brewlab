@@ -186,8 +186,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. The tab bar ignores
   side safe-area insets and caps the bottom inset at 34px.
 - **More** (`#/more`, `More` in More.tsx) lists the pages that aren't in the main bar plus the ratio calculator and Settings
-  (`#/more/settings`, `Settings`), which holds every preference card in four groups (Brewing, Discover and AI,
-  Your data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs
+  (`#/more/settings/<tab>`, `Settings`), which holds every preference card in tabs (Brewing, Discover & AI, Account,
+  Household, Your data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs
   (Guide, Gear, Water, Insights); on desktop `MainNav` measures a hidden copy of every tab and moves
   `OVERFLOW` tabs into More, Insights first, only when the top bar has no room. A tab in More gets ‹ More. Sub-pages show `<BackButton label="More" />`.
 - **Title-bar actions** are rendered by App.tsx from the route (`headerActions()`), never
@@ -232,7 +232,15 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   counts once in the stash); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
   (Insights grams = `gramsOf`: dose × share). Bag rating/notes are per person in `bag_notes` (`setBagNotes`;
   `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
-  Tests: `tests/household.test.mjs`, `tests/sso.test.mjs`, e2e `tests/e2e/household.mjs`
+  Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; the browser makes a 256 px
+  JPEG, `squareJpeg`); `AccountMenu` (Auth.tsx) top right in the title bar while sign-in is on. Settings is in tabs
+  (`#/more/settings/<tab>`, `settingsTabs`/`SettingsTabs` in More.tsx: brewing, discover, you, household, data, app).
+  AI keys: `runAs` (llm.ts, AsyncLocalStorage set after `authenticate` and per person in the weekly refresh) picks
+  the key — own (`secrets.json` `aiUsers`) else the household's (env / admin's) for admins or when `sharing.ai`.
+  Email (`mail.ts`, nodemailer): config in `secrets.json` `smtp` or `SMTP_*`; `password_tokens` (reset 1 h, invite
+  7 days, SHA-256); `/api/auth/forgot|reset` are public and answer the same whether or not an account exists.
+  Tests: `tests/household.test.mjs`, `tests/sso.test.mjs`, `tests/email.test.mjs`, e2e `tests/e2e/household.mjs` (with
+  `smtp-sink.mjs`)
   (on demo data, sign-in off; it turns it off again).
 - **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
   inside a scroller. Never render a fixed overlay inside `<main>` without a portal; the layout audit

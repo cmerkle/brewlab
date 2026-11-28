@@ -11,19 +11,28 @@ the household shares what you choose (gear, the stash and water by default).
 least 8 characters). You become the household's **admin**, everything already in Brewlab is yours,
 and you stay signed in on that device.
 
-Then, still in Settings → Household:
+Once sign-in is on, your picture (or your initial) sits at the top right. Tap it for **Your profile
+and picture**, **Household** (admins), **Settings** and **Sign out**. Sign out is also at the top of
+More.
 
-- **Household → Add someone:** their name, a username and a starting password. Give it to them;
-  they can change it under **You**. An admin can also rename someone, make them an admin, set a new
-  password (which signs them out everywhere) or remove them. Removing someone deletes their
-  recipes, brew log, ratings, Discover board and settings. Coffee they logged from a shared bag
-  stays used, and the gear, bags and water they added become yours.
-- **You:** your name and password, the devices you're signed in on (sign one out, or all the
-  others), and **Sign out**.
-- **API tokens:** for scripts. See below.
+Settings is in tabs: **Brewing**, **Discover & AI**, **Account**, **Household** (admins), **Your
+data** and **App**.
 
-Forgot a password? Without email there's no reset link: an admin sets a new one. Turning sign-in
-off again is possible while you're the only person in the household.
+- **Household → Add someone:** their name, a username, and either a starting password you give
+  them, or (with email set up) **an emailed invite** to choose their own (the link works for 7
+  days). An admin can also rename someone, change their email, make them an admin, set a new
+  password (which signs them out everywhere), email them a reset link or the invite again, or
+  remove them. Removing someone deletes their recipes, brew log, ratings, Discover board and
+  settings. Coffee they logged from a shared bag stays used, and the gear, bags and water they added
+  become yours.
+- **Account:** your picture (cropped to a square and shrunk in the browser), name, email and
+  password, the devices you're signed in on (sign one out, or all the others), linking to single
+  sign-on, and API tokens for scripts (see below).
+
+Forgot a password? With email set up, **Forgot your password?** on the sign-in screen emails a link
+that works for an hour (the answer is the same whether or not the account exists). Without email,
+an admin sets a new one. Turning sign-in off again is possible while you're the only person in the
+household.
 
 ## What's shared
 
@@ -63,8 +72,16 @@ where they add their own rating and notes (only the brewer edits the dose, grind
 - A drinker can **Remove** it from their log; the brewer's **Delete** removes it for everyone.
   If someone is removed from the household, the brews they made for others go to the first of
   those drinkers.
-- Always the household's: backups, the AI provider, Prometheus metrics and the update check, all
-  managed by admins.
+- Always the household's: backups, Prometheus metrics, email and the update check, all managed by
+  admins.
+
+## AI keys
+
+The admin's AI provider key (Settings → Discover & AI) is the household's. Admins always use it.
+Everyone else can add **their own key** in the same place; Brewlab uses it for their bag photos and
+their weekly Discover research. With **Let the household use this key** (also in Sharing as *Your AI
+key: Shared*), people without their own use the admin's, on the admin's bill. Keys are kept in
+`/data/secrets.json` (0600), never in the database, exports or backups, and never shown again.
 
 ## Scripts and Prometheus: API tokens
 
@@ -145,6 +162,19 @@ Environment variables replace that half of the settings (Settings then shows it 
 | `OIDC_LABEL`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP` | Optional |
 | `LDAP_URL`, `LDAP_BASE_DN`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD` | The directory |
 | `LDAP_USER_FILTER` (default `(cn={username})`), `LDAP_ADMIN_GROUP`, `LDAP_ALLOWED_GROUP`, `LDAP_TLS_INSECURE=1` | Optional |
+
+## Email (password resets and invites)
+
+**Settings → Household → Email** (admins): your own mail server's host, security (STARTTLS on 587,
+TLS on 465, or none for a relay on your network), username and password (write-only), the sender,
+and Brewlab's address (links in emails start with it). **Send test** checks it. Brewlab sends
+nothing else.
+
+Or set it on the server: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls` / `tls` / `none`),
+`SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` and `PUBLIC_URL`.
+
+Each person adds their email under Settings → Account (or the admin does). Links work once and are
+stored only as a SHA-256 hash; choosing a password from one signs that person out everywhere else.
 
 ## Security notes
 

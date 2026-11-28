@@ -12,14 +12,18 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { readSecrets } from "./secrets.js";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { readSecrets, readSection, writeSection, type AiSecrets } from "./secrets.js";
 
 export const PROVIDERS = ["anthropic", "openai", "gemini", "openai-compatible"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 
 export interface LlmConfig {
-  /** Where the settings came from: environment variables win when they carry a key / base URL. */
-  source: "environment" | "app" | "none";
+  /**
+   * Where the settings came from: environment variables win when they carry a key / base URL;
+   * "app" = the household's key saved in the app; "own" = this person's own key.
+   */
+  source: "environment" | "app" | "own" | "none";
   provider: Provider;
   model: string | null;
   baseUrl: string | null;
@@ -29,20 +33,58 @@ export interface LlmConfig {
   problem: string | null;
 }
 
-/** Environment variables (they win when LLM_API_KEY or LLM_BASE_URL is set — compose always sets
-    LLM_PROVIDER), else the credentials saved in the app, else nothing. */
-export function effectiveEnv(env: NodeJS.ProcessEnv = process.env): { env: NodeJS.ProcessEnv; source: LlmConfig["source"] } {
+/* ------------------------------ whose key ------------------------------ */
+
+/**
+ * Households: each request runs "as" someone (set by the API right after sign-in, and by the
+ * weekly refresh per person). Their own key wins; else the household's key (env vars or the
+ * admin's saved one) — always for admins, and for others only when the admin shares it.
+ * Outside any request (startup logs) it's the household's.
+ */
+export interface AiAs { uid: number; admin: boolean; shared: () => boolean }
+const aiAs = new AsyncLocalStorage<AiAs>();
+export const runAs = <T>(who: AiAs, fn: () => T): T => aiAs.run(who, fn);
+
+/** People's own AI keys (secrets.json "aiUsers", by user id). Never in the database. */
+export const ownKey = (uid: number): AiSecrets | null => readSection<Record<string, AiSecrets>>("aiUsers")?.[String(uid)] ?? null;
+export function setOwnKey(uid: number, ai: AiSecrets | null) {
+  const all = { ...(readSection<Record<string, AiSecrets>>("aiUsers") ?? {}) };
+  if (ai) all[String(uid)] = ai;
+  else delete all[String(uid)];
+  writeSection("aiUsers", Object.keys(all).length ? all : null);
+}
+
+/** What this person's AI runs on: their own key, the household's, or nothing. */
+export function aiUse(): "own" | "household" | "none" {
+  const who = aiAs.getStore();
+  if (!who) return "household";
+  if (ownKey(who.uid)) return "own";
+  return who.admin || who.shared() ? "household" : "none";
+}
+
+/** The settings for one key: the household's (env vars, else the admin's saved key) or someone's own. */
+export function effectiveEnv(env: NodeJS.ProcessEnv = process.env, scope: "effective" | "household" | "own" = "effective"): { env: NodeJS.ProcessEnv; source: LlmConfig["source"] } {
+  const use = scope === "effective" ? aiUse() : scope;
+  const fromSaved = (s: AiSecrets, source: LlmConfig["source"]) =>
+    ({ env: { ...env, LLM_PROVIDER: s.provider, LLM_API_KEY: s.apiKey ?? "", LLM_MODEL: s.model ?? "", LLM_BASE_URL: s.baseUrl ?? "" }, source });
+  const blank = { ...env, LLM_API_KEY: "", LLM_BASE_URL: "", LLM_PROVIDER: "anthropic", LLM_MODEL: "" };
+  if (use === "own") {
+    const who = aiAs.getStore();
+    const own = who ? ownKey(who.uid) : null;
+    return own ? fromSaved(own, "own") : { env: blank, source: "none" };
+  }
+  if (use === "none") return { env: blank, source: "none" };
   if (env.LLM_API_KEY?.trim() || env.LLM_BASE_URL?.trim()) return { env, source: "environment" };
   const s = readSecrets();
   if (s) return { env: { ...env, LLM_PROVIDER: s.provider, LLM_API_KEY: s.apiKey ?? "", LLM_MODEL: s.model ?? "", LLM_BASE_URL: s.baseUrl ?? "" }, source: "app" };
   return { env, source: "none" };
 }
-const apiKey = () => effectiveEnv().env.LLM_API_KEY?.trim() || undefined;
+const apiKey = (scope: "effective" | "household" | "own" = "effective") => effectiveEnv(process.env, scope).env.LLM_API_KEY?.trim() || undefined;
 
-export function llmConfig(envIn?: NodeJS.ProcessEnv): LlmConfig {
+export function llmConfig(envIn?: NodeJS.ProcessEnv, scope: "effective" | "household" | "own" = "effective"): LlmConfig {
   // The online demo never uses an AI provider: anonymous visitors would spend the key's credit.
   const { env, source } = envIn ? { env: envIn, source: "environment" as const }
-    : process.env.DEMO === "1" ? { env: {} as NodeJS.ProcessEnv, source: "environment" as const } : effectiveEnv();
+    : process.env.DEMO === "1" ? { env: {} as NodeJS.ProcessEnv, source: "environment" as const } : effectiveEnv(process.env, scope);
   const raw = (env.LLM_PROVIDER || "anthropic").trim().toLowerCase();
   const key = env.LLM_API_KEY?.trim() || "";
   const baseUrl = env.LLM_BASE_URL?.trim() || null;
@@ -214,8 +256,8 @@ const PING = "Reply with the single word OK.";
 
 const TIMEOUT_MS = 10 * 60 * 1000;
 
-function anthropicAdapter(c: LlmConfig): Adapter {
-  const client = new Anthropic({ apiKey: apiKey(), baseURL: c.baseUrl ?? undefined, timeout: TIMEOUT_MS });
+function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
+  const client = new Anthropic({ apiKey: key, baseURL: c.baseUrl ?? undefined, timeout: TIMEOUT_MS });
   // Server-side refusal fallback: on a policy decline the API re-runs the request on a fallback model.
   const FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
   /** Web search + structured output; server-tool turns can pause, so resume until the model finishes. */
@@ -269,8 +311,8 @@ function anthropicAdapter(c: LlmConfig): Adapter {
   };
 }
 
-function openaiAdapter(c: LlmConfig): Adapter {
-  const client = new OpenAI({ apiKey: apiKey(), baseURL: c.baseUrl ?? undefined, timeout: TIMEOUT_MS });
+function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
+  const client = new OpenAI({ apiKey: key, baseURL: c.baseUrl ?? undefined, timeout: TIMEOUT_MS });
   return {
     async readLabel(image, mediaType) {
       const res = await client.responses.parse({
@@ -311,8 +353,8 @@ function openaiAdapter(c: LlmConfig): Adapter {
   };
 }
 
-function geminiAdapter(c: LlmConfig): Adapter {
-  const ai = new GoogleGenAI({ apiKey: apiKey(), httpOptions: { ...(c.baseUrl ? { baseUrl: c.baseUrl } : {}), timeout: TIMEOUT_MS } });
+function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
+  const ai = new GoogleGenAI({ apiKey: key, httpOptions: { ...(c.baseUrl ? { baseUrl: c.baseUrl } : {}), timeout: TIMEOUT_MS } });
   return {
     async readLabel(image, mediaType) {
       const res = await ai.models.generateContent({
@@ -347,9 +389,9 @@ function geminiAdapter(c: LlmConfig): Adapter {
   };
 }
 
-function openaiCompatibleAdapter(c: LlmConfig): Adapter {
+function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter {
   // Ollama, LM Studio, OpenRouter, vLLM… — Chat Completions with JSON requested in the prompt.
-  const client = new OpenAI({ apiKey: apiKey() || "not-needed", baseURL: c.baseUrl!, timeout: TIMEOUT_MS });
+  const client = new OpenAI({ apiKey: key || "not-needed", baseURL: c.baseUrl!, timeout: TIMEOUT_MS });
   return {
     async readLabel(image, mediaType) {
       const res = await client.chat.completions.create({
@@ -375,22 +417,24 @@ function openaiCompatibleAdapter(c: LlmConfig): Adapter {
 }
 
 let cached: { key: string; adapter: Adapter } | null = null;
-function adapter(): Adapter {
-  const c = llmConfig();
+/** The adapter for the key this request runs on (see aiUse), or a given one. */
+function adapter(scope: "effective" | "household" | "own" = "effective"): Adapter {
+  const c = llmConfig(undefined, scope);
   if (!c.enabled) throw new Error(c.problem || "No LLM is configured.");
-  const key = JSON.stringify([c, apiKey()]);
-  if (cached?.key === key) return cached.adapter;
+  const k = apiKey(scope);
+  const cacheKey = JSON.stringify([c, k]);
+  if (cached?.key === cacheKey) return cached.adapter;
   const a =
-    c.provider === "openai" ? openaiAdapter(c)
-    : c.provider === "gemini" ? geminiAdapter(c)
-    : c.provider === "openai-compatible" ? openaiCompatibleAdapter(c)
-    : anthropicAdapter(c);
-  cached = { key, adapter: a };
+    c.provider === "openai" ? openaiAdapter(c, k)
+    : c.provider === "gemini" ? geminiAdapter(c, k)
+    : c.provider === "openai-compatible" ? openaiCompatibleAdapter(c, k)
+    : anthropicAdapter(c, k);
+  cached = { key: cacheKey, adapter: a };
   return a;
 }
 
 // async so configuration errors surface as rejected promises, never synchronous throws.
 export const readLabelWithVision = async (image: Buffer, mediaType: "image/jpeg" | "image/png") => adapter().readLabel(image, mediaType);
 export const researchCandidates = async (o: ResearchInput) => adapter().research(o);
-export const pingLlm = async () => adapter().ping();
+export const pingLlm = async (scope: "effective" | "household" | "own" = "effective") => adapter(scope).ping();
 export const lookupBagOnline = async (o: LookupInput) => adapter().lookup(o);

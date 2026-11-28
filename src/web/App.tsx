@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
-import { AuthGate } from "./Auth";
+import { AuthGate, AccountMenu } from "./Auth";
 import { DataProvider, BackButton, IconButton, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo } from "./ui";
 import { Setup } from "./Setup";
 import { RatioCalculator } from "./brew/RatioCalculator";
@@ -13,7 +13,7 @@ import { Gear } from "./brew/Gear";
 import { Water } from "./brew/Water";
 import { Insights } from "./insights/Insights";
 import { Discover } from "./discover/Discover";
-import { More, Settings } from "./More";
+import { More, Settings, SettingsTabs } from "./More";
 import { NAV_ICONS as I, Icon } from "./icons";
 import { ScaleDialog, getActiveBrew, type ActiveBrew } from "./brew/ScaleDialog";
 
@@ -31,7 +31,7 @@ const OVERFLOW = ["insights", "water", "gear", "guide"];
 
 function parseHash() {
   const [, section = "brew", tab = "", arg = ""] = (location.hash || "#/brew/recipes").split("/");
-  if (section === "more") return { section: "more", tab: tab === "settings" ? "settings" : "", arg: "" };
+  if (section === "more") return { section: "more", tab: tab === "settings" ? "settings" : "", arg: tab === "settings" ? decodeURIComponent(arg) : "" };
   if (section === "discover") return { section, tab: DISCOVER_TABS.some((t) => t.id === tab) ? tab : "board", arg: decodeURIComponent(arg) };
   return { section: "brew", tab: BREW_TABS.includes(tab) ? tab : "recipes", arg: decodeURIComponent(arg) };
 }
@@ -219,7 +219,7 @@ export function App() {
     <div className="pagebar">
       {subPage && <BackButton onClick={goBack} label="More" />}
       <h1>{title}</h1>
-      <div className="head-actions">{headerActions()}</div>
+      <div className="head-actions">{headerActions()}<AccountMenu /></div>
     </div>
   );
 
@@ -247,6 +247,7 @@ export function App() {
         </div>
       )}
       <DemoBar />
+      {route.section === "more" && route.tab === "settings" && <SettingsTabs active={route.arg} />}
       {route.section === "discover" && (
         <nav className="tabs" aria-label="Discover tabs">
           {DISCOVER_TABS.map((t) => (
@@ -264,7 +265,7 @@ export function App() {
         {route.section === "brew" && route.tab === "insights" && <Insights />}
         {route.section === "discover" && <Discover tab={route.tab} />}
         {route.section === "more" && route.tab === "" && <More inMore={inMore} />}
-        {route.section === "more" && route.tab === "settings" && <Settings />}
+        {route.section === "more" && route.tab === "settings" && <Settings tab={route.arg} />}
       </main>
       {tabbar && nav}
       </div>

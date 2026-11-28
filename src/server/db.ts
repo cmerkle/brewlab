@@ -241,6 +241,15 @@ CREATE TABLE IF NOT EXISTS bag_notes (
   PRIMARY KEY (bagId, userId)
 );
 
+-- Emailed links (password reset: 1 hour; invite: 7 days). Only the SHA-256 of the token is kept.
+CREATE TABLE IF NOT EXISTS password_tokens (
+  tokenHash TEXT PRIMARY KEY,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK (purpose IN ('reset','invite')),
+  createdAt TEXT NOT NULL,
+  expiresAt TEXT NOT NULL
+);
+
 -- Each person's Discover refresh status (refresh_state was the single-person one).
 CREATE TABLE IF NOT EXISTS discover_state (
   userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -294,6 +303,8 @@ function migrate(db: DB) {
   if (!has("users", "authSource")) db.exec("ALTER TABLE users ADD COLUMN authSource TEXT");
   if (!has("users", "externalId")) db.exec("ALTER TABLE users ADD COLUMN externalId TEXT");
   if (!has("users", "email")) db.exec("ALTER TABLE users ADD COLUMN email TEXT");
+  // A profile picture: /uploads/avatars/<file> (a small square JPEG made in the browser).
+  if (!has("users", "avatar")) db.exec("ALTER TABLE users ADD COLUMN avatar TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_external ON users (authSource, externalId) WHERE externalId IS NOT NULL");
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);

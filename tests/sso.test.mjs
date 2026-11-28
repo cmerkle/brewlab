@@ -91,7 +91,7 @@ test("SSO needs sign-in on, and the admin's settings keep secrets write-only", a
   assert.equal((await call(admin, "GET", "/api/auth/sso")).body.oidc.hasSecret, true);
   assert.equal(JSON.parse(fs.readFileSync(SECRETS_FILE, "utf8")).sso.oidc.clientSecret, "s3cret");
   assert.equal((fs.statSync(SECRETS_FILE).mode & 0o777).toString(8), "600");
-  assert.deepEqual((await (await fetch(`${BASE}/api/auth/me`)).json()).sso, { oidc: "authentik", ldap: false }, "the sign-in screen shows the button");
+  assert.deepEqual((await (await fetch(`${BASE}/api/auth/me`)).json()).sso, { oidc: "authentik", ldap: false, email: false }, "the sign-in screen shows the button");
 });
 
 test("OIDC: the first sign-in creates the person; the admin group makes an admin", async () => {
@@ -121,7 +121,7 @@ test("OIDC: link an existing Brewlab account; its password still works", async (
   // Kim's code is taken; link Alex to a new identity.
   people["alex-code"] = { sub: "uuid-alex", preferred_username: "alex.smith", name: "Alex Smith", groups: ["brewlab-users"] };
   const r = await oidcSignIn("alex-code", { cookie: admin, link: true });
-  assert.equal(r.location, "/#/more/settings");
+  assert.equal(r.location, "/#/more/settings/you");
   const signedIn = await oidcSignIn("alex-code");
   const me = (await call(signedIn.cookie, "GET", "/api/auth/me")).body;
   assert.deepEqual([me.user.id, me.user.name, me.user.role], [1, "Alex", "admin"], "the linked account, role kept (it has a password)");

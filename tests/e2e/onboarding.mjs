@@ -284,6 +284,11 @@ try {
   await p.getByRole("link", { name: /^Settings/ }).click();
   await p.getByTestId("settings").waitFor();
   check(p.url().endsWith("#/more/settings") && (await p.locator("h1").first().innerText()) === "Settings", "More → Settings opens the settings page");
+  // Settings is in tabs; Brewing first.
+  check(await p.getByTestId("settings-tabs").getByRole("link", { name: "Brewing" }).getAttribute("aria-current") === "page", "Settings opens on its Brewing tab");
+  await p.getByTestId("settings-tabs").getByRole("link", { name: "App" }).click();
+  await p.getByRole("group", { name: "Theme" }).waitFor();
+  check(p.url().endsWith("#/more/settings/app"), "a Settings tab has its own address");
   // Appearance: dark by default, light for this device when picked (kept across reloads), back to dark.
   {
     const theme = () => p.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor,
@@ -304,7 +309,7 @@ try {
   await p.getByRole("button", { name: "Back to More" }).click();
   await p.getByTestId("more-pages").waitFor();
   check(p.url().endsWith("#/more"), "Settings → Back to More");
-  await p.goto(`${BASE}/#/more/settings`);
+  await p.goto(`${BASE}/#/more/settings/data`);
   await p.getByRole("button", { name: "Run setup again" }).click();
   await p.locator('[data-testid="setup"]').waitFor();
   check((await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs.notes.prefer[0].on === true, "re-running setup keeps Discover's taste tags");
@@ -557,7 +562,7 @@ try {
   check((await p.inputValue("#sd-grind")) === "24" && !(await p.getByTestId("grind-nudge").count()), "light bag + light recipe → the recipe's grind");
   await p.getByRole("button", { name: "Back" }).first().click();
   await fetch(`${BASE}/api/inventory/${lightBag.id}`, { method: "DELETE" });
-  await p.goto(`${BASE}/#/more/settings`);
+  await p.goto(`${BASE}/#/more/settings/app`);
   await p.reload();
 
   // More → About: version, bug report / gear links, update check off by default (not clicked:
@@ -589,7 +594,9 @@ try {
   check(/template=gear\.yml/.test(await about.getByTestId("request-gear").getAttribute("href")), "Ask for gear opens the gear form");
 
   // More → Backups: make three, keep 2 (confirm), delete one (confirm), back to the default.
+  await p.goto(`${BASE}/#/more/settings/data`);
   const bk = p.locator('[data-testid="backups"]');
+  await bk.waitFor();
   const bkRows = bk.locator(".backup-row");
   const bkBefore = await bkRows.count();
   for (let i = 0; i < 3; i++) {

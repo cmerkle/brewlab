@@ -7,10 +7,10 @@ import { getSettings, setSettings, isOnboarded, setOnboarded } from "./settings.
 import { compatibleTemplates, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
 import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateEspressoCapable } from "./seed.js";
 import { recipeRow } from "./routes-brew.js";
-import { llmConfig, pingLlm, PROVIDERS } from "./llm.js";
+import { llmConfig, pingLlm, PROVIDERS, ownKey, setOwnKey, aiUse } from "./llm.js";
 import { readSecrets, writeSecrets } from "./secrets.js";
 import { uidOf, isAdmin } from "./auth.js";
-import { householdKeysIn } from "./settings.js";
+import { householdKeysIn, householdSettings } from "./settings.js";
 
 export const DEMO_DIR = process.env.DEMO_DIR || path.resolve("demo");
 
@@ -52,25 +52,51 @@ export function setupRouter(db: DB) {
     res.json({ onboarded: false });
   });
 
-  /* ---------- AI provider (write-only key; env vars take precedence) ---------- */
-  const aiView = () => {
-    const c = llmConfig();
-    const saved = readSecrets();
+  /* ---------- AI provider (write-only keys; env vars take precedence for the household's) ---------- */
+  // scope "household" = the admin's key (and env vars); "own" = this person's own key. Without a
+  // scope: GET shows what this person's AI runs on; PUT/DELETE change the admin's household key,
+  // or a member's own.
+  type Scope = "household" | "own";
+  const scopeOf = (req: express.Request): Scope | null => {
+    const q = String(req.query.scope ?? "");
+    return q === "household" || q === "own" ? q : null;
+  };
+  const savedFor = (scope: Scope, uid: number) => (scope === "own" ? ownKey(uid) : readSecrets());
+  const aiView = (scope: Scope | "effective", uid: number) => {
+    const c = llmConfig(undefined, scope);
+    const saved = scope === "effective" ? null : savedFor(scope, uid);
     return {
       source: c.source, provider: c.provider, model: c.model, baseUrl: c.baseUrl, enabled: c.enabled,
       researchSupported: c.researchSupported, problem: c.problem,
       // Only whether a key exists — never the key, nor any part of it.
       saved: saved ? { provider: saved.provider, model: saved.model, baseUrl: saved.baseUrl, hasKey: Boolean(saved.apiKey) } : null,
-      envOverride: c.source === "environment",
+      envOverride: scope !== "own" && c.source === "environment",
+      // What this person's AI runs on right now, and whether the admin shares the household's key.
+      using: aiUse(), shared: householdSettings(db).sharing.ai,
     };
   };
-  r.get("/ai", (_req, res) => res.json(aiView()));
+  const writable = (req: express.Request, res: express.Response): Scope | null => {
+    const scope = scopeOf(req) ?? (isAdmin(req) ? "household" : "own");
+    if (scope === "household" && !isAdmin(req)) {
+      bad(res, "Only the household's admin can change the household's AI key.", 403);
+      return null;
+    }
+    return scope;
+  };
+  r.get("/ai", (req, res) => {
+    const scope = scopeOf(req);
+    if (scope === "household" && !isAdmin(req)) return bad(res, "Only the household's admin can see the household's AI settings.", 403);
+    // Unscoped: an admin sees the household's key (as before households); a member what they run on.
+    res.json(aiView(scope ?? (isAdmin(req) ? "household" : ownKey(uidOf(req)) ? "own" : "effective"), uidOf(req)));
+  });
   r.put("/ai", (req, res) => {
+    const scope = writable(req, res);
+    if (!scope) return;
     const b = req.body ?? {};
     const provider = String(b.provider ?? "");
     if (!(PROVIDERS as readonly string[]).includes(provider)) return bad(res, `Choose a provider: ${PROVIDERS.join(", ")}.`);
     const clean = (v: unknown, max = 500) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
-    const prev = readSecrets();
+    const prev = savedFor(scope, uidOf(req));
     // A blank key field keeps the saved key (it's never sent back to fill the field).
     const apiKey = clean(b.apiKey, 4000) ?? (prev && prev.provider === provider ? prev.apiKey : null);
     const model = clean(b.model, 200);
@@ -79,28 +105,34 @@ export function setupRouter(db: DB) {
     if (provider !== "openai-compatible" && !apiKey) return bad(res, "Paste an API key for this provider.");
     if (provider !== "anthropic" && !model) return bad(res, "Enter a model id — there's no safe default for this provider.");
     if (provider === "openai-compatible" && !baseUrl) return bad(res, "Enter the base URL of your OpenAI-compatible server (e.g. http://ollama:11434/v1).");
-    writeSecrets({ provider, apiKey, model, baseUrl });
-    res.json(aiView());
+    if (scope === "own") setOwnKey(uidOf(req), { provider, apiKey, model, baseUrl });
+    else writeSecrets({ provider, apiKey, model, baseUrl });
+    res.json(aiView(scope, uidOf(req)));
   });
-  r.delete("/ai", (_req, res) => {
-    writeSecrets(null);
-    res.json(aiView());
+  r.delete("/ai", (req, res) => {
+    const scope = writable(req, res);
+    if (!scope) return;
+    if (scope === "own") setOwnKey(uidOf(req), null);
+    else writeSecrets(null);
+    res.json(aiView(scope, uidOf(req)));
   });
-  r.post("/ai/test", async (_req, res) => {
-    const c = llmConfig();
-    if (!c.enabled) return bad(res, c.problem || "No AI provider is set up yet.");
+  /** Try the key this person's AI runs on (or ?scope= one). */
+  r.post("/ai/test", async (req, res) => {
+    const scope = scopeOf(req);
+    if (scope === "household" && !isAdmin(req)) return bad(res, "Only the household's admin can test the household's key.", 403);
+    const c = llmConfig(undefined, scope ?? "effective");
+    if (!c.enabled) return bad(res, c.problem || (scope === "own" ? "Save your own key first." : "No AI provider is set up yet."));
     try {
       let timer: NodeJS.Timeout | undefined;
       const reply = await Promise.race([
-        pingLlm(),
+        pingLlm(scope ?? "effective"),
         new Promise<string>((_, rej) => { timer = setTimeout(() => rej(new Error("No answer within 60 seconds.")), 60_000); }),
       ]).finally(() => clearTimeout(timer));
       res.json({ ok: true, provider: c.provider, model: c.model, reply: reply.slice(0, 80), researchSupported: c.researchSupported });
     } catch (e: any) {
       // Provider errors can echo part of the key ("Incorrect API key provided: sk-…") — scrub it.
-      const key = readSecrets()?.apiKey ?? process.env.LLM_API_KEY ?? "";
       let msg = String(e?.message ?? e);
-      if (key) msg = msg.split(key).join("[key]");
+      for (const key of [readSecrets()?.apiKey, ownKey(uidOf(req))?.apiKey, process.env.LLM_API_KEY]) if (key) msg = msg.split(key).join("[key]");
       msg = msg.replace(/\b(sk-|sk_|AIza|xai-|gsk_)[A-Za-z0-9_\-*.]{4,}/g, "[key]");
       bad(res, `${c.provider} said: ${msg.slice(0, 300)}`, 502);
     }

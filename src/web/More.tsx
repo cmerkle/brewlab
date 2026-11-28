@@ -4,9 +4,9 @@ import { useData, useDemo, fmtDate, NumInput, useVocab, usePref, applyTheme, typ
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { RatioCalculator } from "./brew/RatioCalculator";
 import { PrefsForm } from "./Setup";
-import { HouseholdSettings } from "./Household";
-import { useIsAdmin, useMe, signOut } from "./Auth";
-import { AiProvider } from "./AiProvider";
+import { HouseholdSettings, AccountSettings } from "./Household";
+import { useIsAdmin, useMe, signOut, Avatar, type Me } from "./Auth";
+import { AiSettings } from "./AiProvider";
 import { NAV_ICONS as I, Icon } from "./icons";
 
 interface Health {
@@ -40,7 +40,7 @@ export function More({ inMore }: { inMore: string[] }) {
     <div className="stack">
       {me.signin && me.user && (
         <section className="card account-bar" data-testid="account-bar">
-          <span className="account-initial" aria-hidden="true">{me.user.name.trim().charAt(0).toUpperCase() || "?"}</span>
+          <Avatar person={me.user} size={40} />
           <span className="grow">
             <span className="small muted">Signed in as</span>
             <strong>{me.user.name}</strong>
@@ -61,11 +61,44 @@ export function More({ inMore }: { inMore: string[] }) {
   );
 }
 
-/** More → Settings: everything that isn't a tool. */
-export function Settings() {
+/** The Settings tabs this person sees (Account only with sign-in on; Household for admins). */
+export function settingsTabs(me: Me, demo: boolean) {
+  const admin = me.user?.role === "admin";
+  return [
+    { id: "brewing", label: "Brewing" },
+    { id: "discover", label: "Discover & AI" },
+    ...(me.signin && !demo ? [{ id: "you", label: "Account" }] : []),
+    ...(admin || !me.signin || demo ? [{ id: "household", label: "Household" }] : []),
+    { id: "data", label: "Your data" },
+    { id: "app", label: "App" },
+  ];
+}
+
+/** The tab row above Settings (rendered by App, like Discover's). */
+export function SettingsTabs({ active }: { active: string }) {
+  const { me } = useMe();
+  const tabs = settingsTabs(me, Boolean(useDemo()));
+  const on = tabs.some((t) => t.id === active) ? active : "brewing";
+  const nav = useRef<HTMLElement>(null);
+  // On a narrow screen the row scrolls: keep the open tab in view.
+  useEffect(() => { nav.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [on]);
+  return (
+    <nav className="tabs" aria-label="Settings sections" data-testid="settings-tabs" ref={nav}>
+      {tabs.map((t) => (
+        <a key={t.id} href={`#/more/settings/${t.id}`} className={on === t.id ? "on" : ""} aria-current={on === t.id ? "page" : undefined}>{t.label}</a>
+      ))}
+    </nav>
+  );
+}
+
+/** More → Settings: everything that isn't a tool, in tabs. */
+export function Settings({ tab = "" }: { tab?: string }) {
   const { act, settings, saveSettings, reloadSetup } = useData();
   const demo = useDemo();
+  const { me } = useMe();
   const admin = useIsAdmin(); // household-wide settings are the admin's
+  const tabs = settingsTabs(me, Boolean(demo));
+  const t = tabs.some((x) => x.id === tab) ? tab : "brewing";
   const [health, setHealth] = useState<Health | null>(null);
   const load = useCallback(() => {
     api.get<Health>("/api/health").then(setHealth).catch(() => {});
@@ -73,12 +106,9 @@ export function Settings() {
   useEffect(load, [load]);
   const ios = /iphone|ipad/i.test(navigator.userAgent);
 
-  const group = (title: string) => <h2 className="group">{title}</h2>;
-
-  // Four groups instead of one long scroll: brewing, Discover and AI, your data, and the app itself.
   return (
-    <div className="stack" data-testid="settings">
-      {group("Brewing")}
+    <div className="stack" data-testid="settings" data-tab={t}>
+      {t === "brewing" && <>
       <section className="card" data-testid="settings-units">
         <h2>Units and defaults</h2>
         <PrefsForm />
@@ -86,8 +116,9 @@ export function Settings() {
       <DoseNudgeSettings />
       <RoastNudgeSettings />
       <RestSettings />
+      </>}
 
-      {group("Discover and AI")}
+      {t === "discover" && <>
       <section className="card" data-testid="settings-discover">
         <div className="pref-row">
           <h2>Discover</h2>
@@ -104,10 +135,14 @@ export function Settings() {
         <h2>AI provider</h2>
         <p className="muted small">Optional. Reads bag photos and researches the weekly Discover board. Without it, Brewlab uses OCR and you add board candidates yourself.</p>
         {demo ? <p className="note small">Not available in the online demo — on your own install you add your provider's key here.</p>
-          : admin ? <AiProvider /> : <p className="muted small" data-testid="ai-admin-only">Your household's admin sets up the AI provider.</p>}
+          : <AiSettings admin={admin} signin={me.signin} />}
       </section>
+      </>}
 
-      {group("Your data")}
+      {t === "you" && <AccountSettings />}
+      {t === "household" && <HouseholdSettings />}
+
+      {t === "data" && <>
       {demo ? (
         <section className="card" data-testid="demo-data-card">
           <h2>Backups</h2>
@@ -134,11 +169,9 @@ export function Settings() {
           <p className="muted small">Setup again only adds — your gear, recipes and data stay.</p>
         </section>
       )}
+      </>}
 
-      {group("Household")}
-      <HouseholdSettings />
-
-      {group("App")}
+      {t === "app" && <>
       <AppearanceSettings />
       {!standalone() && (
         <section className="card">
@@ -170,6 +203,7 @@ export function Settings() {
         </section>
       )}
       <ScreenInfo />
+      </>}
     </div>
   );
 }

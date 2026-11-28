@@ -4,7 +4,11 @@
 // the signed-in person's. See docs/HOUSEHOLD.md.
 import express, { type Request, type Response, type NextFunction } from "express";
 import crypto from "node:crypto";
-import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES } from "./db.js";
+import fs from "node:fs";
+import path from "node:path";
+import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES, UPLOAD_DIR } from "./db.js";
+import { setOwnKey } from "./llm.js";
+import { smtpOn, smtpView, saveSmtp, sendMail, appLink, isEmail } from "./mail.js";
 import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
 
 export const SESSION_COOKIE = "brewlab_session";
@@ -13,7 +17,7 @@ const TOKEN_PREFIX = "blt_";
 export const MIN_PASSWORD = 8;
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/i;
 
-export interface User { id: number; name: string; username: string | null; role: "admin" | "member" }
+export interface User { id: number; name: string; username: string | null; role: "admin" | "member"; avatar: string | null }
 type Authed = Request & { user: User; via: "open" | "session" | "token" };
 
 /** The signed-in person (or the admin while sign-in is off). Only valid behind `authenticate`. */
@@ -84,7 +88,7 @@ function setSessionCookie(req: Request, res: Response, value: string, maxAge: nu
   res.append("Set-Cookie", `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${req.secure ? "; Secure" : ""}`);
 }
 
-const userById = (db: DB, id: number) => db.prepare("SELECT id, name, username, role FROM users WHERE id=?").get(id) as User | undefined;
+const userById = (db: DB, id: number) => db.prepare("SELECT id, name, username, role, avatar FROM users WHERE id=?").get(id) as User | undefined;
 
 /** Who's asking: an API token, else the session cookie. Null when neither is valid. */
 function identify(db: DB, req: Request): { user: User; via: "session" | "token"; sessionHash?: string } | null {
@@ -119,6 +123,8 @@ function identify(db: DB, req: Request): { user: User; via: "session" | "token";
 const PUBLIC: [method: string, re: RegExp][] = [
   ["*", /^\/api\/auth\/(me|login|logout)$/],
   ["GET", /^\/api\/auth\/oidc\/(start|callback)$/],
+  ["POST", /^\/api\/auth\/(forgot|reset)$/],
+  ["GET", /^\/api\/auth\/reset\/[A-Za-z0-9_-]{20,100}$/],
   ["GET", /^\/api\/about$/],
   ["GET", /^\/api\/health$/],
 ];
@@ -127,11 +133,11 @@ const PUBLIC: [method: string, re: RegExp][] = [
 const ADMIN_ONLY: [method: string, re: RegExp][] = [
   ["*", /^\/api\/users(\/|$)/],
   ["*", /^\/api\/auth\/sso(\/|$)/],
+  ["*", /^\/api\/auth\/smtp(\/|$)/],
   ["*", /^\/api\/backups(\/|$)/],
   ["GET", /^\/api\/export$/],
   ["POST", /^\/api\/setup\/(restore|demo|restart)$/],
-  // One AI key for the household, for now. Anyone may see whether it's set up (never the key).
-  ["PUT", /^\/api\/ai$/], ["DELETE", /^\/api\/ai$/], ["POST", /^\/api\/ai\/test$/],
+  // AI keys: the household's is the admin's, each person may have their own (checked in the route).
   ["POST", /^\/api\/about\/check$/],
   ["*", /^\/metrics$/],
 ];
@@ -195,8 +201,22 @@ export const resetSigninLimits = () => FAILS.clear();
 
 /* ------------------------------ users ------------------------------ */
 
+/** What an uploaded picture really is, from its first bytes (not what the browser said). */
+function imageKind(b: Buffer): "jpg" | "png" | "webp" | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (b.length > 12 && b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP") return "webp";
+  return null;
+}
+function removeAvatar(row: { avatar?: string | null } | undefined) {
+  const a = row?.avatar;
+  if (a?.startsWith("/uploads/avatars/")) fs.rmSync(path.join(UPLOAD_DIR, "avatars", path.basename(a)), { force: true });
+}
+
 const publicUser = (db: DB, u: any) => ({
-  id: u.id, name: u.name, username: u.username, role: u.role, hasPassword: Boolean(u.passwordHash), authSource: u.authSource ?? null,
+  id: u.id, name: u.name, username: u.username, role: u.role, hasPassword: Boolean(u.passwordHash), authSource: u.authSource ?? null, avatar: u.avatar ?? null,
+  email: u.email ?? null,
+  invited: Boolean(db.prepare("SELECT 1 FROM password_tokens WHERE userId=? AND purpose='invite' AND expiresAt>?").get(u.id, nowIso())),
   createdAt: u.createdAt,
   sessions: (db.prepare("SELECT COUNT(*) n FROM sessions WHERE userId=?").get(u.id) as { n: number }).n,
 });
@@ -221,6 +241,8 @@ export function deleteUser(db: DB, id: number, heir = 1) {
     for (const b of db.prepare("SELECT inventoryId, SUM(doseG) g FROM brews WHERE userId=? AND inventoryId IS NOT NULL GROUP BY inventoryId").all(id) as any[])
       db.prepare("UPDATE inventory_items SET unloggedG=COALESCE(unloggedG,0)+? WHERE id=?").run(b.g ?? 0, b.inventoryId);
     for (const t of PERSONAL_TABLES) db.prepare(`DELETE FROM ${t} WHERE userId=?`).run(id);
+    removeAvatar(db.prepare("SELECT avatar FROM users WHERE id=?").get(id) as any);
+    setOwnKey(id, null); // their own AI key, if any
     db.prepare("DELETE FROM users WHERE id=?").run(id); // sessions, tokens, settings, Discover status cascade
   })();
 }
@@ -235,13 +257,13 @@ export function authRouter(db: DB) {
     const on = signinOn(db);
     const who = on ? identify(db, req) : { user: userById(db, 1)!, via: "open" as const };
     const user = who?.user ?? null;
-    const acct = user ? (db.prepare("SELECT passwordHash, authSource FROM users WHERE id=?").get(user.id) as any) : null;
+    const acct = user ? (db.prepare("SELECT passwordHash, authSource, email FROM users WHERE id=?").get(user.id) as any) : null;
     res.json({
       signin: on, user,
-      household: user ? (db.prepare("SELECT id, name FROM users ORDER BY id").all() as { id: number; name: string }[]) : null,
+      household: user ? (db.prepare("SELECT id, name, avatar FROM users ORDER BY id").all() as { id: number; name: string; avatar: string | null }[]) : null,
       // How you sign in: a Brewlab password, and/or linked to the directory.
-      account: acct ? { hasPassword: Boolean(acct.passwordHash), linked: acct.authSource ?? null } : null,
-      sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn() } : null,
+      account: acct ? { hasPassword: Boolean(acct.passwordHash), linked: acct.authSource ?? null, email: acct.email ?? null } : null,
+      sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn(), email: smtpOn() } : null,
     });
   });
 
@@ -327,6 +349,11 @@ export function authRouter(db: DB) {
       db.prepare("DELETE FROM sessions WHERE userId=? AND tokenHash IS NOT ?").run(me, c ? sha256(c) : null);
     }
     if (name) db.prepare("UPDATE users SET name=?, updatedAt=? WHERE id=?").run(name, nowIso(), me);
+    if (req.body?.email !== undefined) {
+      const email = req.body.email === null || req.body.email === "" ? null : String(req.body.email).trim();
+      if (email && !isEmail(email)) return bad(res, "That doesn't look like an email address.");
+      db.prepare("UPDATE users SET email=?, updatedAt=? WHERE id=?").run(email, nowIso(), me);
+    }
     res.json({ user: userById(db, me) });
   });
 
@@ -354,7 +381,7 @@ export function authRouter(db: DB) {
       const { identity, linkUid } = await oidcFinish(String(req.query.state ?? ""), String(req.query.code ?? ""));
       if (linkUid != null) {
         linkPerson(db, linkUid, identity);
-        return res.redirect(302, "/#/more/settings");
+        return res.redirect(302, "/#/more/settings/you");
       }
       startSession(db, req, res, personFor(db, identity, ssoConfig().oidc!));
       res.redirect(302, "/");
@@ -392,6 +419,116 @@ export function authRouter(db: DB) {
       res.json({ ok: true, message: await ldapTest(typeof req.body?.username === "string" ? req.body.username.trim().slice(0, 100) : null) });
     } catch (e: any) {
       bad(res, `LDAP: ${String(e?.message ?? e).slice(0, 300)}`, 502);
+    }
+  });
+
+  /** Your profile picture: a small image the app made (JPEG, PNG or WebP, at most 1 MB). */
+  r.put("/auth/me/avatar", express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "1mb" }), (req, res) => {
+    const buf = req.body;
+    if (!Buffer.isBuffer(buf) || !buf.length) return bad(res, "Send a JPEG, PNG or WebP image (at most 1 MB).");
+    const ext = imageKind(buf);
+    if (!ext) return bad(res, "That isn't a JPEG, PNG or WebP image.");
+    const dir = path.join(UPLOAD_DIR, "avatars");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = `u${uidOf(req)}-${crypto.randomBytes(6).toString("hex")}.${ext}`;
+    fs.writeFileSync(path.join(dir, file), buf);
+    const old = db.prepare("SELECT avatar FROM users WHERE id=?").get(uidOf(req)) as any;
+    db.prepare("UPDATE users SET avatar=?, updatedAt=? WHERE id=?").run(`/uploads/avatars/${file}`, nowIso(), uidOf(req));
+    removeAvatar(old);
+    res.json({ user: userById(db, uidOf(req)) });
+  });
+  r.delete("/auth/me/avatar", (req, res) => {
+    removeAvatar(db.prepare("SELECT avatar FROM users WHERE id=?").get(uidOf(req)) as any);
+    db.prepare("UPDATE users SET avatar=NULL, updatedAt=? WHERE id=?").run(nowIso(), uidOf(req));
+    res.json({ user: userById(db, uidOf(req)) });
+  });
+
+  /* ---------- email: reset links and invites ---------- */
+  /** Email someone a one-time link: reset (1 hour) or invite (7 days). */
+  const sendLink = async (userId: number, purpose: "reset" | "invite") => {
+    const u = db.prepare("SELECT name, username, email FROM users WHERE id=?").get(userId) as any;
+    if (!u?.email) throw new Error("They have no email address.");
+    const token = crypto.randomBytes(32).toString("base64url");
+    db.prepare("DELETE FROM password_tokens WHERE userId=? AND purpose=?").run(userId, purpose);
+    db.prepare("INSERT INTO password_tokens (tokenHash, userId, purpose, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?)")
+      .run(sha256(token), userId, purpose, nowIso(), purpose === "invite" ? days(7) : new Date(Date.now() + 3_600_000).toISOString());
+    const link = appLink(`/#/reset/${token}`);
+    if (purpose === "invite")
+      await sendMail(u.email, "You're invited to Brewlab",
+        `Hi ${u.name},\n\nYou've been added to the household's Brewlab. Choose a password to sign in (your username is ${u.username}):\n\n${link}\n\nThe link works for 7 days.\n`);
+    else
+      await sendMail(u.email, "Reset your Brewlab password",
+        `Hi ${u.name},\n\nSomeone (hopefully you) asked to reset the Brewlab password for ${u.username}. Choose a new one here:\n\n${link}\n\nThe link works for an hour. If you didn't ask, ignore this email: nothing changes.\n`);
+  };
+  const tokenRow = (token: string) => {
+    const row = db.prepare("SELECT t.*, u.name, u.username FROM password_tokens t JOIN users u ON u.id=t.userId WHERE t.tokenHash=?").get(sha256(token)) as any;
+    return row && Date.parse(row.expiresAt) > Date.now() ? row : null;
+  };
+
+  /** "Forgot your password?": the same answer whether or not the account exists. */
+  r.post("/auth/forgot", async (req, res) => {
+    if (!signinOn(db) || !smtpOn()) return bad(res, "Email isn't set up for this Brewlab. Ask your household's admin to set a new password.");
+    const login = String(req.body?.login ?? "").trim().slice(0, 254);
+    const keys = [`forgot-ip:${req.ip}`, `forgot:${login.toLowerCase()}`];
+    if (tooMany(keys)) return bad(res, "Too many requests. Wait 15 minutes and try again.", 429);
+    fail(keys); // every request counts toward the limit
+    const u = login ? (db.prepare("SELECT id, email FROM users WHERE username=? COLLATE NOCASE OR lower(email)=lower(?)").get(login, login) as any) : null;
+    if (u?.email) await sendLink(u.id, "reset").catch((e) => console.warn(`[mail] reset email failed: ${e?.message ?? e}`));
+    res.json({ ok: true, message: "If that account has an email address, a link to reset the password is on its way." });
+  });
+  r.get("/auth/reset/:token", (req, res) => {
+    const row = tokenRow(req.params.token);
+    res.json(row ? { valid: true, purpose: row.purpose, name: row.name, username: row.username } : { valid: false });
+  });
+  /** Choose a password from an emailed link: signs out everywhere else, and in here. */
+  r.post("/auth/reset", async (req, res) => {
+    const row = tokenRow(String(req.body?.token ?? ""));
+    if (!row) return bad(res, "That link has expired or was already used. Ask for a new one.", 410);
+    const pwErr = passwordProblem(req.body?.password);
+    if (pwErr) return bad(res, pwErr);
+    const hash = await hashPassword(req.body.password);
+    db.transaction(() => {
+      db.prepare("UPDATE users SET passwordHash=?, updatedAt=? WHERE id=?").run(hash, nowIso(), row.userId);
+      db.prepare("DELETE FROM password_tokens WHERE userId=?").run(row.userId);
+      db.prepare("DELETE FROM sessions WHERE userId=?").run(row.userId);
+    })();
+    startSession(db, req, res, row.userId);
+    res.json({ user: userById(db, row.userId) });
+  });
+  /** Admin: email someone an invite again, or a reset link. */
+  r.post("/users/:id/email-link", async (req, res) => {
+    const id = Number(req.params.id);
+    const u = db.prepare("SELECT passwordHash, email FROM users WHERE id=?").get(id) as any;
+    if (!u) return bad(res, "There's no one with that id in the household.", 404);
+    if (!smtpOn()) return bad(res, "Set up email first (Settings → Household → Email).");
+    if (!u.email) return bad(res, "Add their email address first.");
+    try {
+      await sendLink(id, u.passwordHash ? "reset" : "invite");
+      res.json({ ok: true, sent: u.passwordHash ? "reset" : "invite" });
+    } catch (e: any) {
+      bad(res, `The email couldn't be sent: ${String(e?.message ?? e).slice(0, 200)}`, 502);
+    }
+  });
+  /** Admin: the mail server (password write-only; SMTP_* env vars win). */
+  r.get("/auth/smtp", (_req, res) => res.json(smtpView()));
+  r.put("/auth/smtp", (req, res) => {
+    if (smtpView().fromEnv) return bad(res, "Email is set by environment variables on the server.", 409);
+    const err = saveSmtp(req.body ?? {});
+    if (err) return bad(res, err);
+    res.json(smtpView());
+  });
+  r.delete("/auth/smtp", (_req, res) => {
+    if (!smtpView().fromEnv) saveSmtp(null);
+    res.json(smtpView());
+  });
+  r.post("/auth/smtp/test", async (req, res) => {
+    const to = String(req.body?.to ?? "").trim();
+    if (!isEmail(to)) return bad(res, "Enter the address to send the test to.");
+    try {
+      await sendMail(to, "Brewlab test email", "This is a test from Brewlab. Email works: reset links and invites will arrive like this.\n");
+      res.json({ ok: true, message: `Sent to ${to}.` });
+    } catch (e: any) {
+      bad(res, `The mail server said: ${String(e?.message ?? e).slice(0, 300)}`, 502);
     }
   });
 
@@ -440,13 +577,27 @@ export function authRouter(db: DB) {
     const username = String(req.body?.username ?? "").trim();
     if (!USERNAME_RE.test(username)) return bad(res, "A username is 1–40 letters, numbers, dots, dashes or underscores.");
     if (db.prepare("SELECT 1 FROM users WHERE username=?").get(username)) return bad(res, "Someone in the household already has that username.", 409);
-    const pwErr = passwordProblem(req.body?.password);
+    const email = req.body?.email ? String(req.body.email).trim() : null;
+    if (email && !isEmail(email)) return bad(res, "That doesn't look like an email address.");
+    // Either a password you hand them, or an emailed invite to choose their own.
+    const invite = req.body?.invite === true;
+    if (invite && (!email || !smtpOn())) return bad(res, smtpOn() ? "Enter their email address for the invite." : "Set up email first (Settings → Household → Email).");
+    const pwErr = invite ? null : passwordProblem(req.body?.password);
     if (pwErr) return bad(res, pwErr);
     const role = req.body?.role === "admin" ? "admin" : "member";
     const t = nowIso();
-    const info = db.prepare("INSERT INTO users (name, username, passwordHash, role, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(name, username, await hashPassword(req.body.password), role, t, t);
-    res.json(publicUser(db, db.prepare("SELECT * FROM users WHERE id=?").get(info.lastInsertRowid)));
+    const info = db.prepare("INSERT INTO users (name, username, passwordHash, role, email, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(name, username, invite ? null : await hashPassword(req.body.password), role, email, t, t);
+    const id = Number(info.lastInsertRowid);
+    if (invite) {
+      try {
+        await sendLink(id, "invite");
+      } catch (e: any) {
+        db.prepare("DELETE FROM users WHERE id=?").run(id);
+        return bad(res, `The invite couldn't be sent, so ${name} wasn't added: ${String(e?.message ?? e).slice(0, 200)}`, 502);
+      }
+    }
+    res.json(publicUser(db, db.prepare("SELECT * FROM users WHERE id=?").get(id)));
   });
   /** Rename, change role, or set a new password (which signs them out everywhere). */
   r.put("/users/:id", async (req, res) => {
@@ -455,6 +606,7 @@ export function authRouter(db: DB) {
     if (!u) return bad(res, "There's no one with that id in the household.", 404);
     const b = req.body ?? {};
     if (b.name !== undefined && !cleanName(b.name)) return bad(res, "Enter a name.");
+    if (b.email !== undefined && b.email !== null && b.email !== "" && !isEmail(String(b.email).trim())) return bad(res, "That doesn't look like an email address.");
     if (b.role !== undefined && !["admin", "member"].includes(b.role)) return bad(res, "The role is admin or member.");
     if (b.role === "member" && u.role === "admin" && admins() <= 1) return bad(res, "The household needs at least one admin.", 409);
     if (b.username !== undefined) {
@@ -472,6 +624,7 @@ export function authRouter(db: DB) {
       if (b.name !== undefined) db.prepare("UPDATE users SET name=? WHERE id=?").run(cleanName(b.name), id);
       if (b.role !== undefined) db.prepare("UPDATE users SET role=? WHERE id=?").run(b.role, id);
       if (b.username !== undefined) db.prepare("UPDATE users SET username=? WHERE id=?").run(String(b.username).trim(), id);
+      if (b.email !== undefined) db.prepare("UPDATE users SET email=? WHERE id=?").run(b.email ? String(b.email).trim() : null, id);
       if (hash) {
         db.prepare("UPDATE users SET passwordHash=? WHERE id=?").run(hash, id);
         if (id !== uidOf(req)) db.prepare("DELETE FROM sessions WHERE userId=?").run(id);

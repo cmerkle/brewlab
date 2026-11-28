@@ -1,10 +1,10 @@
 // Settings → Household: sign-in, the people in the household, your devices and API tokens.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useData, useDemo, fmtDate, Field, type Sharing } from "./ui";
-import { useMe, signOut, type Person } from "./Auth";
+import { useMe, signOut, Avatar, squareJpeg, type Person } from "./Auth";
 
-interface Member extends Person { hasPassword: boolean; createdAt: string; sessions: number; authSource: "oidc" | "ldap" | null }
+interface Member extends Person { hasPassword: boolean; createdAt: string; sessions: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
 interface Device { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean }
 interface Token { id: number; name: string; hint: string; createdAt: string; lastUsedAt: string | null }
 
@@ -22,12 +22,24 @@ export function HouseholdSettings() {
     );
   }
   if (!me.signin) return <TurnOnSignin />;
+  if (me.user?.role !== "admin") return null;
+  return (
+    <>
+      <PeopleCard />
+      <SharingCard />
+      <SsoCard />
+      <EmailCard />
+    </>
+  );
+}
+
+/** Settings → Account: you, your picture, devices, sign-in ways and API tokens. */
+export function AccountSettings() {
+  const { me } = useMe();
+  if (!me.signin || !me.user) return null;
   return (
     <>
       <YouCard />
-      {me.user?.role === "admin" && <PeopleCard />}
-      {me.user?.role === "admin" && <SharingCard />}
-      {me.user?.role === "admin" && <SsoCard />}
       <TokensCard />
     </>
   );
@@ -91,6 +103,7 @@ function YouCard() {
   const { me, reload } = useMe();
   const user = me.user!;
   const [name, setName] = useState(user.name);
+  const [email, setEmail] = useState(me.account?.email ?? "");
   const [pw, setPw] = useState({ current: "", next: "", again: "" });
   const [pwOpen, setPwOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,10 +126,14 @@ function YouCard() {
   return (
     <section className="card stack" data-testid="you-card">
       <h2>You</h2>
+      <PictureEditor />
       <p className="small">Signed in as <strong>{user.name}</strong> ({user.username}){user.role === "admin" ? " · the household's admin" : ""}.</p>
-      <form className="row wrap" onSubmit={(e) => { e.preventDefault(); act(async () => { await api.put("/api/auth/me", { name }); await reload(); }); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { await api.put("/api/auth/me", { name, email: email.trim() || null }); await reload(); }, "Saved"); }}>
         <Field label="Your name" htmlFor="you-name"><input id="you-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field>
-        <button type="submit" disabled={!name.trim() || name.trim() === user.name}>Save</button>
+        <Field label="Email" htmlFor="you-email" hint={me.sso?.email ? "For password-reset links." : "Optional. Used for password-reset links once the admin sets up email."}>
+          <input id="you-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+        </Field>
+        <button type="submit" disabled={!name.trim() || (name.trim() === user.name && email.trim() === (me.account?.email ?? ""))}>Save</button>
       </form>
       <SignInWays />
       {!pwOpen ? (
@@ -174,9 +191,10 @@ function PeopleCard() {
         {(people ?? []).map((p) => (
           <li key={p.id} className="stack">
             <div className="row">
+              <Avatar person={p} size={36} />
               <span className="grow">
                 <strong>{p.name}</strong>{p.id === me.user?.id ? " (you)" : ""}<br />
-                <span className="muted small">{p.username ?? "no username"} · {p.role === "admin" ? "admin" : "member"}{p.authSource ? ` · ${p.authSource === "oidc" ? "single sign-on" : "LDAP"}` : ""} · {p.sessions ? `signed in on ${p.sessions} device${p.sessions === 1 ? "" : "s"}` : "not signed in yet"}</span>
+                <span className="muted small">{p.username ?? "no username"} · {p.role === "admin" ? "admin" : "member"}{p.authSource ? ` · ${p.authSource === "oidc" ? "single sign-on" : "LDAP"}` : ""} · {p.invited && !p.hasPassword ? "invited" : p.sessions ? `signed in on ${p.sessions} device${p.sessions === 1 ? "" : "s"}` : "not signed in yet"}</span>
               </span>
               <button className="small-btn" onClick={() => setEditing(editing === p.id ? null : p.id)} aria-expanded={editing === p.id} aria-label={`Edit ${p.name}`}>Edit</button>
             </div>
@@ -193,20 +211,34 @@ function PeopleCard() {
 
 function AddPerson({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
   const { act } = useData();
-  const [f, setF] = useState({ name: "", username: "", password: "", role: "member" as "member" | "admin" });
+  const { me } = useMe();
+  const canInvite = Boolean(me.sso?.email);
+  const [f, setF] = useState({ name: "", username: "", password: "", email: "", invite: canInvite, role: "member" as "member" | "admin" });
+  const invite = canInvite && f.invite;
   return (
-    <form className="stack sub-card" data-testid="add-person-form" onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post("/api/users", f); onDone(); }); }}>
+    <form className="stack sub-card" data-testid="add-person-form" onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post("/api/users", { ...f, email: f.email.trim() || null, invite, password: invite ? undefined : f.password }); onDone(); }, invite ? `Invite sent to ${f.email.trim()}` : `${f.name.trim()} added`); }}>
       <h3>Add someone</h3>
       <Field label="Name" htmlFor="ap-name"><input id="ap-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
       <Field label="Username" htmlFor="ap-user" hint={USERNAME_HINT}>
         <input id="ap-user" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" required />
       </Field>
-      <Field label="Password" htmlFor="ap-pass" hint="At least 8 characters. Give it to them; they can change it in Settings.">
-        <input id="ap-pass" type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" required minLength={8} />
+      <Field label="Email" htmlFor="ap-email" hint={canInvite ? undefined : "Optional. For password-reset links once email is set up."}>
+        <input id="ap-email" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="off" required={invite} />
       </Field>
+      {canInvite && (
+        <label className="toggle-row">
+          <input type="checkbox" checked={f.invite} onChange={(e) => setF({ ...f, invite: e.target.checked })} data-testid="ap-invite" />
+          <span>Email them an invite to choose their own password</span>
+        </label>
+      )}
+      {!invite && (
+        <Field label="Password" htmlFor="ap-pass" hint="At least 8 characters. Give it to them; they can change it in Settings.">
+          <input id="ap-pass" type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" required minLength={8} />
+        </Field>
+      )}
       <RolePicker value={f.role} onChange={(role) => setF({ ...f, role })} />
       <div className="row wrap">
-        <button className="primary" type="submit">Add</button>
+        <button className="primary" type="submit">{invite ? "Add and send invite" : "Add"}</button>
         <button type="button" onClick={onCancel}>Cancel</button>
       </div>
     </form>
@@ -215,12 +247,14 @@ function AddPerson({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
 
 function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: boolean; onDone: () => void; onRemove: () => void }) {
   const { act } = useData();
-  const [f, setF] = useState({ name: person.name, username: person.username ?? "", role: person.role, password: "" });
+  const { me } = useMe();
+  const [f, setF] = useState({ name: person.name, username: person.username ?? "", email: person.email ?? "", role: person.role, password: "" });
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     const body: Record<string, string> = {};
     if (f.name.trim() !== person.name) body.name = f.name;
     if (f.username.trim() !== (person.username ?? "")) body.username = f.username;
+    if (f.email.trim() !== (person.email ?? "")) body.email = f.email.trim();
     if (f.role !== person.role) body.role = f.role;
     if (f.password) body.password = f.password;
     act(async () => { if (Object.keys(body).length) await api.put(`/api/users/${person.id}`, body); onDone(); });
@@ -231,6 +265,14 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
       <Field label="Username" htmlFor={`ep-user-${person.id}`}>
         <input id={`ep-user-${person.id}`} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
       </Field>
+      <Field label="Email" htmlFor={`ep-email-${person.id}`}>
+        <input id={`ep-email-${person.id}`} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="off" />
+      </Field>
+      {!self && me.sso?.email && person.email && (
+        <button type="button" onClick={() => act(async () => { await api.post(`/api/users/${person.id}/email-link`); }, person.hasPassword ? `Reset link sent to ${person.email}` : `Invite sent to ${person.email}`)}>
+          {person.hasPassword ? "Email them a reset link" : "Send the invite again"}
+        </button>
+      )}
       {!self && (
         <Field label="New password" htmlFor={`ep-pass-${person.id}`} hint="Leave empty to keep theirs. A new one signs them out everywhere.">
           <input id={`ep-pass-${person.id}`} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" minLength={8} />
@@ -375,6 +417,17 @@ function SharingCard() {
           </div>
         </div>
         <p className="hint">Shared: Insights can show the household's brews added up, or one person's. Ratings, Discover and settings always stay each person's own.</p>
+      </div>
+      <div className="stack tight">
+        <div className="pref-row">
+          <h3>Your AI key</h3>
+          <div className="seg" role="group" aria-label="Share the AI key">
+            {[true, false].map((v) => (
+              <button key={String(v)} className={sh.ai === v ? "on" : ""} aria-pressed={sh.ai === v} onClick={() => set({ ai: v })}>{v ? "Shared" : "Admins only"}</button>
+            ))}
+          </div>
+        </div>
+        <p className="hint">Shared: people without their own key use the household's (Settings → Discover &amp; AI) for bag photos and their weekly Discover research, on your account's bill.</p>
       </div>
     </section>
   );
@@ -533,5 +586,105 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
         </div>
       )}
     </div>
+  );
+}
+
+/** You card: your profile picture (shown top right and to the household). */
+function PictureEditor() {
+  const { act } = useData();
+  const { me, reload } = useMe();
+  const input = useRef<HTMLInputElement>(null);
+  const user = me.user!;
+  const upload = (file: File | undefined) => {
+    if (!file) return;
+    act(async () => {
+      const blob = await squareJpeg(file);
+      const r = await fetch("/api/auth/me/avatar", { method: "PUT", headers: { "content-type": "image/jpeg" }, body: blob });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? "The picture couldn't be saved.");
+      await reload();
+    }, "Picture saved");
+  };
+  return (
+    <div className="row picture-row" data-testid="picture">
+      <Avatar person={user} size={64} />
+      <div className="row wrap">
+        <button onClick={() => input.current?.click()}>{user.avatar ? "Change picture" : "Add a picture"}</button>
+        {user.avatar && <button className="link small" onClick={() => act(async () => { await api.del("/api/auth/me/avatar"); await reload(); }, "Picture removed")}>Remove</button>}
+      </div>
+      <input ref={input} type="file" accept="image/*" hidden data-testid="picture-input" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
+    </div>
+  );
+}
+
+/* ---------- email (admin) ---------- */
+
+interface SmtpView {
+  smtp: { host: string; port: number; security: "tls" | "starttls" | "none"; user: string | null; hasPassword: boolean; from: string; publicUrl: string } | null;
+  fromEnv: boolean;
+}
+
+function EmailCard() {
+  const { act, toast } = useData();
+  const { me, reload } = useMe();
+  const [v, setV] = useState<SmtpView | null>(null);
+  const [open, setOpen] = useState(false);
+  const [to, setTo] = useState(me.account?.email ?? "");
+  const load = useCallback(() => { api.get<SmtpView>("/api/auth/smtp").then(setV).catch(() => {}); }, []);
+  useEffect(load, [load]);
+  const s = v?.smtp;
+  const [f, setF] = useState({ host: "", port: "587", security: "starttls", user: "", pass: "", from: "", publicUrl: location.origin });
+  useEffect(() => {
+    if (s) setF({ host: s.host, port: String(s.port), security: s.security, user: s.user ?? "", pass: "", from: s.from, publicUrl: s.publicUrl });
+  }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!v) return null;
+  const field = (k: "host" | "port" | "user" | "pass" | "from" | "publicUrl", label: string, hint?: string, type = "text") => (
+    <Field label={label} htmlFor={`smtp-${k}`} hint={hint}>
+      <input id={`smtp-${k}`} type={type} inputMode={k === "port" ? "numeric" : undefined} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })}
+        autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete={type === "password" ? "new-password" : "off"} />
+    </Field>
+  );
+  return (
+    <section className="card stack" data-testid="email-card">
+      <div className="pref-row">
+        <h2>Email</h2>
+        <span className="small muted">{v.fromEnv ? "set by the server" : s ? "on" : "off"}</span>
+      </div>
+      <p className="muted small">Optional. With your own mail server (SMTP), Brewlab can email password-reset links and invites. Nothing else is ever sent.</p>
+      {v.fromEnv ? <p className="hint">Set with SMTP_* environment variables on the server.</p> : !open ? (
+        <div className="row wrap">
+          <button onClick={() => setOpen(true)}>{s ? "Edit…" : "Set up…"}</button>
+          {s && <button className="danger" onClick={() => act(async () => { setV(await api.del<SmtpView>("/api/auth/smtp")); await reload(); }, "Email turned off")}>Turn off</button>}
+        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { setV(await api.put<SmtpView>("/api/auth/smtp", { ...f, port: Number(f.port) })); setOpen(false); await reload(); }, "Saved"); }}>
+          {field("host", "Mail server", "Like smtp.fastmail.com, or your own relay.")}
+          <div className="grid2">
+            <div className="field">
+              <label htmlFor="smtp-security">Security</label>
+              <select id="smtp-security" value={f.security} onChange={(e) => setF({ ...f, security: e.target.value, port: e.target.value === "tls" ? "465" : f.port === "465" ? "587" : f.port })}>
+                <option value="starttls">STARTTLS (usually 587)</option>
+                <option value="tls">TLS (usually 465)</option>
+                <option value="none">None (a relay on your network)</option>
+              </select>
+            </div>
+            {field("port", "Port")}
+          </div>
+          {field("user", "Username", "Empty if the server doesn't need one.")}
+          {field("pass", "Password", s?.hasPassword ? "Saved. Leave empty to keep it." : "An app password, if your provider has them.", "password")}
+          {field("from", "Send from", "Like Brewlab <brewlab@example.com>.")}
+          {field("publicUrl", "Brewlab's address", "As people open it; links in emails start with it.")}
+          <div className="row wrap">
+            <button className="primary" type="submit">Save</button>
+            <button type="button" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {s && !open && (
+        <div className="row wrap">
+          <input type="email" aria-label="Send a test email to" placeholder="Send a test to…" value={to} onChange={(e) => setTo(e.target.value)} />
+          <button onClick={() => act(async () => { const r = await api.post<{ message: string }>("/api/auth/smtp/test", { to }); toast(r.message); })} disabled={!to.trim()}>Send test</button>
+        </div>
+      )}
+    </section>
   );
 }

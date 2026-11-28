@@ -211,6 +211,7 @@ All optional, set as environment variables. Compose reads a `.env` file next to 
 | `TZ` | `UTC` | Time zone for the Monday 08:00 refresh, nightly backup and "today". |
 | `TRUST_PROXY_HOPS` | *(unset)* | How many reverse proxies are in front (usually `1`). Then sign-in cookies are secure over HTTPS and wrong-password limits count each visitor's address, not the proxy's. |
 | `OIDC_*`, `LDAP_*` | *(unset)* | Single sign-on set by the server instead of in Settings → Household; see [docs/HOUSEHOLD.md](docs/HOUSEHOLD.md). |
+| `SMTP_*`, `PUBLIC_URL` | *(unset)* | Email for password resets and invites, set by the server instead of in Settings → Household → Email. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | *(unset)* | AI provider via environment instead of the in-app form. `LLM_MODEL` is required except for Anthropic. |
 | `BACKUP_KEEP` | `14` | Snapshots to keep, unless set in More → Settings → Backups. |
 | `DISABLE_CRON` | *(unset)* | `1` turns off the weekly refresh and nightly backup. |

@@ -56,7 +56,7 @@ test("passwords are scrypt hashes, checked in constant time", async () => {
 test("sign-in starts off: every request is the admin's, like before households", async () => {
   const me = await (await plain("GET", "/api/auth/me")).json();
   assert.equal(me.signin, false);
-  assert.deepEqual(me.user, { id: 1, name: "Me", username: null, role: "admin" });
+  assert.deepEqual(me.user, { id: 1, name: "Me", username: null, role: "admin", avatar: null });
   assert.equal((await plain("POST", "/api/recipes", recipe("Morning V60"))).status, 200);
   assert.equal((await plain("GET", "/api/backups")).status, 200);
   // Members need sign-in first; tokens too.
@@ -150,7 +150,7 @@ test("recipes, brews, settings and Discover are each person's; gear, stash and w
 
 test("members can't do the household's admin jobs", async () => {
   for (const [m, u] of [["GET", "/api/users"], ["GET", "/api/backups"], ["POST", "/api/backups"], ["GET", "/api/export"],
-    ["POST", "/api/setup/restore"], ["PUT", "/api/ai"], ["POST", "/api/about/check"], ["GET", "/metrics"]]) {
+    ["POST", "/api/setup/restore"], ["PUT", "/api/ai?scope=household"], ["GET", "/api/ai?scope=household"], ["POST", "/api/about/check"], ["GET", "/metrics"]]) {
     assert.equal((await sam(m, u, m === "GET" ? undefined : {})).status, 403, `${m} ${u}`);
   }
   assert.equal((await admin("GET", "/api/users")).status, 200);
@@ -161,7 +161,7 @@ test("sharing: the admin chooses what the household shares", async () => {
     const r = await admin("PUT", "/api/settings", { sharing: { ...(await admin("GET", "/api/setup")).body.settings.sharing, ...patch } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
   };
-  assert.deepEqual((await sam("GET", "/api/setup")).body.settings.sharing, { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false });
+  assert.deepEqual((await sam("GET", "/api/setup")).body.settings.sharing, { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false });
   assert.equal((await sam("PUT", "/api/settings", { sharing: { gear: false, stash: true, water: true, recipes: "all", insights: true } })).status, 403);
 
   // Gear: shared, then each person's own (items stay with whoever added them; older ones are the admin's).
@@ -273,6 +273,50 @@ test("a shared bag: each person's own rating and notes", async () => {
   assert.deepEqual([alex.rating, alex.notes, alex.amountG], [4, "Jasmine", 200]);
   assert.deepEqual(alex.household, [{ name: "Sam", rating: 2, notes: "Not for me" }]);
   assert.equal(db.prepare("SELECT rating, notes FROM inventory_items WHERE id=?").get(bag.id).rating, null, "nothing per-person on the bag itself");
+});
+
+test("AI keys: each person's own, or the household's when the admin shares it", async () => {
+  const { SECRETS_FILE } = await import("../dist/server/secrets.js");
+  const key = (k) => ({ provider: "anthropic", apiKey: k });
+  // The admin's key is the household's.
+  assert.equal((await admin("PUT", "/api/ai", key("sk-ant-household-0000"))).status, 200);
+  assert.equal((await admin("GET", "/api/ai")).body.using, "household");
+  // Sam has none until the admin shares it.
+  assert.equal((await sam("GET", "/api/ai")).body.using, "none");
+  assert.equal((await sam("GET", "/api/ai")).body.enabled, false);
+  await admin("PUT", "/api/settings", { sharing: { ...(await admin("GET", "/api/setup")).body.settings.sharing, ai: true } });
+  const shared = (await sam("GET", "/api/ai")).body;
+  assert.deepEqual([shared.using, shared.enabled, shared.saved], ["household", true, null], "Sam doesn't see the household's key details");
+  // Sam's own key wins, and is Sam's alone.
+  const own = await sam("PUT", "/api/ai", key("sk-ant-sams-own-1111"));
+  assert.equal(own.status, 200, JSON.stringify(own.body));
+  assert.deepEqual([own.body.source, own.body.saved.hasKey], ["own", true]);
+  assert.equal((await sam("GET", "/api/ai")).body.using, "own");
+  assert.equal((await admin("GET", "/api/ai")).body.using, "household");
+  assert.ok(!JSON.stringify((await sam("GET", "/api/ai?scope=own")).body).includes("sk-ant"), "keys are never sent back");
+  const file = JSON.parse(fs.readFileSync(SECRETS_FILE, "utf8"));
+  assert.equal(file.aiUsers[String((await sam("GET", "/api/auth/me")).body.user.id)].apiKey, "sk-ant-sams-own-1111");
+  assert.equal(file.ai.apiKey, "sk-ant-household-0000");
+  assert.equal((await sam("DELETE", "/api/ai")).status, 200);
+  assert.equal((await sam("GET", "/api/ai")).body.using, "household");
+  await admin("PUT", "/api/settings", { sharing: { ...(await admin("GET", "/api/setup")).body.settings.sharing, ai: false } });
+  assert.equal((await sam("GET", "/api/ai")).body.using, "none");
+  await admin("DELETE", "/api/ai");
+});
+
+test("profile pictures: checked by their bytes, shown to the household", async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+  const put = (body, type, b = sam) => fetch(BASE + "/api/auth/me/avatar", { method: "PUT", headers: { "content-type": type, cookie: b.cookie(), "sec-fetch-site": "same-origin" }, body });
+  assert.equal((await put(Buffer.from("<svg onload=alert(1)>"), "image/jpeg")).status, 400, "not really an image");
+  const r = await put(jpeg, "image/jpeg");
+  assert.equal(r.status, 200);
+  const url = (await r.json()).user.avatar;
+  assert.match(url, /^\/uploads\/avatars\/u\d+-[0-9a-f]{12}\.jpg$/);
+  assert.equal((await fetch(BASE + url)).status, 401, "pictures need sign-in");
+  assert.equal((await fetch(BASE + url, { headers: { cookie: admin.cookie() } })).status, 200);
+  assert.ok((await admin("GET", "/api/auth/me")).body.household.some((u) => u.avatar === url));
+  assert.equal((await sam("DELETE", "/api/auth/me/avatar")).body.user.avatar, null);
+  assert.equal((await fetch(BASE + url, { headers: { cookie: admin.cookie() } })).status, 404, "the old file is gone");
 });
 
 test("security headers: no framing by other sites, no MIME sniffing", async () => {

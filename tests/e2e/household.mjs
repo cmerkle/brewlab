@@ -3,6 +3,7 @@
 // The admin turns on sign-in, adds Sam, makes an API token and signs out; Sam signs in, sees the
 // shared stash but none of the admin's recipes, can't reach the admin's settings, and signs out.
 import { chromium, webkit, devices } from "playwright";
+import { smtpSink } from "./smtp-sink.mjs";
 
 const BASE = process.env.BASE || "http://localhost:3110";
 const SHOTS = process.env.SHOTS; // a folder for screenshots, if set
@@ -15,9 +16,9 @@ p.on("pageerror", (e) => errors.push(e.message));
 let pass = 0, fail = 0;
 const check = (ok, msg) => { console.log(`${ok ? "✓" : "✗"} ${msg}`); ok ? pass++ : fail++; };
 const shot = async (name) => { if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false }); };
-const settings = async () => {
-  await p.goto(`${BASE}/#/more/settings`);
-  await p.locator('[data-testid="settings"]').waitFor();
+const settings = async (tab = "") => {
+  await p.goto(`${BASE}/#/more/settings${tab ? `/${tab}` : ""}`);
+  await p.locator(`[data-testid="settings"]${tab ? `[data-tab="${tab}"]` : ""}`).waitFor();
 };
 
 try {
@@ -28,7 +29,8 @@ try {
   if (!recipes0.length || !bags0) throw new Error("needs demo data (POST /api/setup/demo, then /api/setup/complete)");
 
   // The admin turns sign-in on.
-  await settings();
+  check(!(await p.locator('[data-testid="account-button"]').count()), "no account button while sign-in is off");
+  await settings("household");
   const card = p.locator('[data-testid="household-card"]');
   await card.scrollIntoViewIfNeeded();
   check(await card.getByText("Sign-in is off").isVisible(), "Settings → Household says sign-in is off");
@@ -43,12 +45,26 @@ try {
   await shot("household-enable");
   await Promise.all([p.waitForEvent("load"), card.getByRole("button", { name: "Turn on sign-in" }).click()]);
   await p.locator('[data-testid="settings"]').waitFor();
+  check(await p.locator('[data-testid="account-button"]').isVisible(), "the account button shows top right once signed in");
+  await settings("you");
   const you = p.locator('[data-testid="you-card"]');
   await you.waitFor();
+  // A profile picture: chosen, cropped and shrunk in the browser, then shown top right.
+  const png = await p.evaluate(() => {
+    const c = document.createElement("canvas"); c.width = 600; c.height = 400;
+    const g = c.getContext("2d"); g.fillStyle = "#8a5a2b"; g.fillRect(0, 0, 600, 400); g.fillStyle = "#fff"; g.beginPath(); g.arc(300, 200, 120, 0, 7); g.fill();
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  await p.setInputFiles('[data-testid="picture-input"]', { name: "me.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  await p.locator('[data-testid="account-button"] img.avatar').waitFor();
+  const size = await p.locator('[data-testid="picture"] img.avatar').evaluate((i) => [i.naturalWidth, i.naturalHeight]);
+  check(size[0] === 256 && size[1] === 256, `the picture is a 256 px square (${size})`);
+  await shot("household-picture");
   check(await you.getByText("Signed in as Alex").isVisible(), "the admin stays signed in after turning it on");
   check((await (await fetch(`${BASE}/api/recipes`)).status) === 401, "the API needs sign-in now");
 
   // Add Sam.
+  await settings("household");
   const people = p.locator('[data-testid="people-card"]');
   await people.scrollIntoViewIfNeeded();
   await people.getByRole("button", { name: "Add someone…" }).click();
@@ -63,6 +79,7 @@ try {
   await shot("household-people");
 
   // An API token, shown once.
+  await settings("you");
   const tokens = p.locator('[data-testid="tokens-card"]');
   await tokens.scrollIntoViewIfNeeded();
   await tokens.getByLabel("New token for").fill("nightly backup");
@@ -74,6 +91,7 @@ try {
   await shot("household-token");
 
   // Sharing: Insights on; share one of the admin's recipes.
+  await settings("household");
   const sharing = p.locator('[data-testid="sharing-card"]');
   await sharing.scrollIntoViewIfNeeded();
   check(await sharing.getByRole("group", { name: "Share recipes" }).getByRole("button", { name: "Recipe by recipe" }).getAttribute("aria-pressed") === "true", "recipes are shared recipe by recipe by default");
@@ -103,10 +121,12 @@ try {
   await p.locator('[data-testid="brew-people"]').first().waitFor();
   check((await p.locator('[data-testid="brew-people"]').first().textContent()).includes("For you and Sam"), "the log says who it was for");
 
-  // Sign out → the sign-in screen.
-  await settings();
-  await you.scrollIntoViewIfNeeded();
-  await Promise.all([p.waitForEvent("load"), you.getByRole("button", { name: "Sign out", exact: true }).click()]);
+  // Sign out from the account menu (top right) → the sign-in screen.
+  await p.locator('[data-testid="account-button"]').click();
+  const menu = p.locator('[data-testid="account-menu"]');
+  check(await menu.getByText("Alex").first().isVisible() && await menu.getByRole("menuitem", { name: "Household" }).isVisible(), "the account menu says who's signed in");
+  await shot("account-menu");
+  await Promise.all([p.waitForEvent("load"), menu.getByRole("menuitem", { name: "Sign out" }).click()]);
   await p.locator('[data-testid="signin"]').waitFor();
   check(true, "signing out shows the sign-in screen");
   await p.getByLabel("Username").fill("sam");
@@ -167,16 +187,72 @@ try {
   check(true, "Insights shows the household's brews");
   await shot("household-insights");
 
-  await settings();
-  check(await p.locator('[data-testid="ai-admin-only"]').isVisible(), "the AI provider is the admin's");
+  await settings("data");
   check(await p.locator('[data-testid="backups-admin-only"]').isVisible(), "backups are the admin's");
   check(!(await p.locator('[data-testid="settings-setup"]').count()), "no 'Run setup again' for a member");
-  check(!(await p.locator('[data-testid="people-card"]').count()), "a member doesn't manage the household");
-  check(await p.locator('[data-testid="you-card"]').getByText("Signed in as Sam").isVisible(), "Sam's own card");
-  await p.locator('[data-testid="you-card"]').scrollIntoViewIfNeeded();
+  check(!(await p.getByTestId("settings-tabs").getByRole("link", { name: "Household" }).count()), "a member has no Household tab");
+  await settings("you");
+  check(await p.locator('[data-testid="you-card"]').getByText("Signed in as Sam").isVisible(), "Sam's own Account tab");
   await shot("household-member");
-  await Promise.all([p.waitForEvent("load"), p.locator('[data-testid="you-card"]').getByRole("button", { name: "Sign out", exact: true }).click()]);
+  // Sign out from More, too.
+  await p.goto(`${BASE}/#/more`);
+  await Promise.all([p.waitForEvent("load"), p.getByTestId("more-sign-out").click()]);
   await p.locator('[data-testid="signin"]').waitFor();
+
+  // Email: the admin sets up a mail server (a local sink here), then Sam resets a forgotten password.
+  const sink = await smtpSink();
+  const mailText = (m) => m.body.replace(/=\r?\n/g, "").replace(/=3D/g, "=");
+  await p.getByLabel("Username").fill("alex");
+  await p.getByLabel("Password").fill("alexpassword");
+  await Promise.all([p.waitForEvent("load"), p.getByRole("button", { name: "Sign in" }).click()]);
+  await settings("household");
+  const email = p.locator('[data-testid="email-card"]');
+  await email.scrollIntoViewIfNeeded();
+  await email.getByRole("button", { name: "Set up…" }).click();
+  await email.getByLabel("Mail server").fill("127.0.0.1");
+  await email.getByLabel("Security").selectOption("none");
+  await email.getByLabel("Port").fill(String(sink.port));
+  await email.getByLabel("Send from").fill("Brewlab <brewlab@example.test>");
+  await email.getByLabel("Brewlab's address").fill(BASE);
+  await email.getByRole("button", { name: "Save" }).click();
+  await email.getByLabel("Send a test email to").fill("alex@example.test");
+  await email.getByRole("button", { name: "Send test" }).click();
+  await p.waitForFunction(() => document.body.innerText.includes("Sent to alex@example.test"), null, { timeout: 15000 }).catch(() => {});
+  check(sink.messages.some((m) => /Brewlab test email/.test(m.body) && m.to.join().includes("alex@example.test")), "a test email goes out through the mail server");
+  await shot("email-card");
+  // Sam's email address, set by the admin.
+  const ppl = p.locator('[data-testid="people-card"]');
+  await ppl.getByRole("button", { name: "Edit Sam" }).click();
+  await p.locator('[data-testid="edit-person"]').getByLabel("Email").fill("sam@example.test");
+  await p.locator('[data-testid="edit-person"]').getByRole("button", { name: "Save" }).click();
+  await ppl.getByRole("button", { name: "Edit Sam" }).waitFor();
+  await p.locator('[data-testid="account-button"]').click();
+  await Promise.all([p.waitForEvent("load"), p.locator('[data-testid="account-menu"]').getByRole("menuitem", { name: "Sign out" }).click()]);
+  await p.locator('[data-testid="signin"]').waitFor();
+  // Forgot your password?
+  const before = sink.messages.length;
+  await p.getByTestId("forgot").click();
+  await p.getByLabel("Your username or email").fill("sam");
+  await p.getByRole("button", { name: "Email me a link" }).click();
+  await p.getByText("a link to reset the password is on its way").waitFor();
+  for (let i = 0; i < 50 && sink.messages.length === before; i++) await p.waitForTimeout(100);
+  const resetMail = sink.messages.at(-1);
+  const link = /http:\/\/\S+\/#\/reset\/[A-Za-z0-9_-]+/.exec(mailText(resetMail))?.[0];
+  check(Boolean(link) && resetMail.to.join().includes("sam@example.test"), "Forgot your password? emails Sam a reset link");
+  await shot("forgot");
+  await p.goto(link);
+  await p.reload();
+  await p.locator('[data-testid="reset"]').waitFor();
+  check(await p.getByText("For Sam.").isVisible(), "the link opens the reset page for Sam");
+  await p.getByLabel("Password", { exact: true }).fill("samsnewpass1");
+  await p.getByLabel("Password again").fill("samsnewpass1");
+  await shot("reset");
+  await Promise.all([p.waitForEvent("load"), p.getByRole("button", { name: "Save and sign in" }).click()]);
+  await p.locator('[data-testid="account-button"]').waitFor();
+  check((await (await p.evaluate(async () => (await fetch("/api/auth/me")).json())).user.name) === "Sam", "Sam is signed in with the new password");
+  await p.goto(`${BASE}/#/more`);
+  await Promise.all([p.waitForEvent("load"), p.getByTestId("more-sign-out").click()]);
+  sink.close();
 
   // Clean up: back to sign-in off, as the audit and other runs expect.
   const a = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "alexpassword" }) });
@@ -185,6 +261,7 @@ try {
   const users = await (await fetch(`${BASE}/api/users`, { headers: H })).json();
   for (const u of users) if (u.id !== 1) await fetch(`${BASE}/api/users/${u.id}`, { method: "DELETE", headers: H });
   await fetch(`${BASE}/api/settings`, { method: "PUT", headers: H, body: JSON.stringify({ sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false } }) });
+  await fetch(`${BASE}/api/auth/smtp`, { method: "DELETE", headers: H });
   const off = await fetch(`${BASE}/api/auth/disable`, { method: "POST", headers: H, body: JSON.stringify({ password: "alexpassword" }) });
   check(off.ok, "sign-in turned off again");
   check((await (await fetch(`${BASE}/api/recipes`)).json()).length === recipes0.length, "the admin's recipes are all still there");

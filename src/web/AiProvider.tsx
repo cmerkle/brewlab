@@ -5,7 +5,7 @@ import { api } from "./api";
 import { useData, Field } from "./ui";
 
 interface AiView {
-  source: "environment" | "app" | "none";
+  source: "environment" | "app" | "own" | "none";
   provider: string; model: string | null; baseUrl: string | null;
   enabled: boolean; researchSupported: boolean; problem: string | null;
   saved: { provider: string; model: string | null; baseUrl: string | null; hasKey: boolean } | null;
@@ -19,7 +19,9 @@ const PROVIDERS = [
   { id: "openai-compatible", label: "OpenAI-compatible (Ollama, LM Studio, OpenRouter…)", hint: "Base URL and model required; key only if your server needs one. No web search, so weekly research stays manual." },
 ];
 
-export function AiProvider() {
+/** The key form: the household's (admin; the default) or your own (`scope="own"`). */
+export function AiProvider({ scope = "household", onChange }: { scope?: "household" | "own"; onChange?: () => void } = {}) {
+  const q = `?scope=${scope}`;
   const { act } = useData();
   const [ai, setAi] = useState<AiView | null>(null);
   const [provider, setProvider] = useState("anthropic");
@@ -37,7 +39,7 @@ export function AiProvider() {
     setApiKey("");
   };
   useEffect(() => {
-    api.get<AiView>("/api/ai").then(fill).catch(() => {});
+    api.get<AiView>(`/api/ai${q}`).then(fill).catch(() => {});
   }, []);
   if (!ai) return <p className="muted small">Loading…</p>;
 
@@ -45,13 +47,15 @@ export function AiProvider() {
   const meta = PROVIDERS.find((p) => p.id === provider)!;
   const save = () =>
     act(async () => {
-      fill(await api.put<AiView>("/api/ai", { provider, apiKey, model, baseUrl }));
+      fill(await api.put<AiView>(`/api/ai${q}`, { provider, apiKey, model, baseUrl }));
+      onChange?.();
       setTest(null);
     }, "AI provider saved");
   const remove = () => {
     if (!confirm("Remove the saved AI provider and key?")) return;
     return act(async () => {
-      fill(await api.del<AiView>("/api/ai"));
+      fill(await api.del<AiView>(`/api/ai${q}`));
+      onChange?.();
       setTest(null);
     }, "AI provider removed");
   };
@@ -59,7 +63,7 @@ export function AiProvider() {
     setBusy(true);
     setTest(null);
     try {
-      const r = await api.post<{ provider: string; model: string; reply: string; researchSupported: boolean }>("/api/ai/test");
+      const r = await api.post<{ provider: string; model: string; reply: string; researchSupported: boolean }>(`/api/ai/test${q}`);
       setTest({ ok: true, text: `Connected to ${r.provider}${r.model ? ` · ${r.model}` : ""} (it replied "${r.reply || "…"}").${r.researchSupported ? "" : " No web search, so weekly research stays manual."}` });
     } catch (e: any) {
       setTest({ ok: false, text: e.message });
@@ -107,6 +111,39 @@ export function AiProvider() {
       )}
       {(ai.enabled || ai.saved) && <button className="block" onClick={runTest} disabled={busy}>{busy ? "Testing…" : "Test connection"}</button>}
       {test && <p className={test.ok ? "ok-note small" : "error small"} data-testid="ai-test" role="status">{test.text}</p>}
+    </div>
+  );
+}
+
+/**
+ * Settings → Discover & AI. The admin edits the household's key and chooses whether members may
+ * use it; everyone else sees what their AI runs on and can add their own key.
+ */
+export function AiSettings({ admin, signin }: { admin: boolean; signin: boolean }) {
+  const { settings, saveSettings, act } = useData();
+  const [use, setUse] = useState<{ using: "own" | "household" | "none"; shared: boolean } | null>(null);
+  const load = () => { api.get<{ using: "own" | "household" | "none"; shared: boolean }>("/api/ai").then(setUse).catch(() => {}); };
+  useEffect(load, []);
+  if (admin) {
+    return (
+      <>
+        <AiProvider onChange={load} />
+        {signin && (
+          <label className="toggle-row" data-testid="ai-share">
+            <input type="checkbox" checked={settings.sharing.ai}
+              onChange={(e) => { const on = e.target.checked; act(() => saveSettings({ sharing: { ...settings.sharing, ai: on } }), on ? "The household can use this key" : "Only you use this key"); }} />
+            <span>Let the household use this key (people without their own)</span>
+          </label>
+        )}
+      </>
+    );
+  }
+  return (
+    <div className="stack">
+      <p className="small" data-testid="ai-using">
+        {use?.using === "own" ? "Your AI runs on your own key." : use?.using === "household" ? "You're using the household's key (shared by the admin)." : "No AI for you yet: add your own key, or ask the admin to share the household's."}
+      </p>
+      <AiProvider scope="own" onChange={load} />
     </div>
   );
 }

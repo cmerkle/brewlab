@@ -31,6 +31,8 @@ const BLOCKED: [method: string, re: RegExp][] = [
   ["POST", /^\/api\/auth\/(enable|tokens)$/], // sign-in and the household stay off: one visitor, one copy
   ["*", /^\/api\/users(\/|$)/],
   ["*", /^\/api\/auth\/(sso|oidc)(\/|$)/],
+  ["*", /^\/api\/auth\/me\/avatar$/], // pictures go on the disk
+  ["*", /^\/api\/auth\/(smtp|forgot)(\/|$)/], // no email from the demo
   ["*", /^\/uploads\//],
 ];
 export const blocked = (method: string, p: string) => BLOCKED.some(([m, re]) => (m === "*" || m === method) && re.test(p));

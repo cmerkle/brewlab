@@ -11,10 +11,10 @@ import { backupRouter, createBackup } from "./backup.js";
 import { waterRouter } from "./routes-water.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { discoverRouter, runRefresh } from "./routes-discover.js";
-import { llmConfig } from "./llm.js";
+import { llmConfig, runAs } from "./llm.js";
 import { tesseractAvailable } from "./imports.js";
 import { setupRouter } from "./routes-setup.js";
-import { markExistingInstallOnboarded, applySeedTaste, migrateTastePrefs, getSettings } from "./settings.js";
+import { markExistingInstallOnboarded, applySeedTaste, migrateTastePrefs, getSettings, householdSettings } from "./settings.js";
 import { SEED_DIR } from "./seed.js";
 import { aboutRouter, dailyUpdateCheck, VERSION } from "./about.js";
 import { metricsHandler } from "./metrics.js";
@@ -74,6 +74,12 @@ export function apiApp(db: ReturnType<typeof openDb>) {
   if (Number(process.env.TRUST_PROXY_HOPS) > 0) app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS));
   app.use(express.json({ limit: "2mb" }));
   app.use(authenticate(db)); // req.user on everything below (the admin while sign-in is off)
+  // AI calls in this request use this person's key (or the household's, when they may).
+  app.use((req, _res, next) => {
+    const u = userOf(req);
+    if (!u) return next();
+    runAs({ uid: u.id, admin: u.role === "admin", shared: () => householdSettings(db).sharing.ai }, next);
+  });
 
   app.get("/api/health", async (req, res) => {
     // Signed out (with sign-in on): just that it's up, for health checks.
@@ -164,7 +170,8 @@ export function startServer() {
         // Each person's own board (those who have Discover on).
         for (const u of db.prepare("SELECT id, name FROM users ORDER BY id").all() as { id: number; name: string }[]) {
           if (!getSettings(db, u.id).discoverEnabled) continue;
-          const r = await runRefresh(db, u.id, { trigger: "schedule" });
+          const role = (db.prepare("SELECT role FROM users WHERE id=?").get(u.id) as { role: string }).role;
+          const r = await runAs({ uid: u.id, admin: role === "admin", shared: () => householdSettings(db).sharing.ai }, () => runRefresh(db, u.id, { trigger: "schedule" }));
           console.log(`[refresh] ${u.name}: ${r.status}: ${r.note}`);
         }
       },

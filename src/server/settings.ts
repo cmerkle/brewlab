@@ -68,12 +68,14 @@ export const SettingsSchema = z.object({
     gear: z.boolean(), stash: z.boolean(), water: z.boolean(),
     recipes: z.enum(["off", "per-recipe", "all"]),
     insights: z.boolean(),
+    /** Members without their own AI key may use the household's (the admin's). */
+    ai: z.boolean().default(false),
   }),
   /** "Do not include" suggestions the user said no to ("<section>:<tag id>"). */
   dismissedSuggestions: z.array(z.string().max(90)),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
-export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false } as const satisfies Settings["sharing"];
+export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
   tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true,
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null,
