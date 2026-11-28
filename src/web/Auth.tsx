@@ -197,7 +197,7 @@ export function AccountMenu() {
   return (
     <div className="menu account-menu" ref={ref}>
       <button className="avatar-btn" aria-label={`Account: ${u.name}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="account-button">
-        <Avatar person={u} size={34} />
+        <Avatar person={u} size={40} />
       </button>
       {open && (
         <div className="menu-pop account-pop" role="menu" data-testid="account-menu">

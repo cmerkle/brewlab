@@ -412,7 +412,7 @@ details.card summary { cursor: pointer; font-weight: 600; }
   /* Hide just the brand bar — the tab bar lives inside .top, so .top itself must stay. */
   html.tabbar .top { padding-top: 6px; padding-bottom: 2px; }
   html.tabbar .pagebar h1 { font-size: 1.25rem; }
-  html.tabbar .icon-action { width: 34px; height: 34px; min-height: 34px; }
+  html.tabbar .icon-action, html.tabbar .avatar-btn .avatar { width: 34px !important; height: 34px !important; min-height: 34px; }
   html.tabbar .nav a { flex-direction: row; justify-content: center; gap: 4px; padding: 2px; font-size: .74rem; }
   html.tabbar .nav .ico { width: 34px; height: 26px; }
   html.tabbar .nav svg { width: 18px; height: 18px; }
@@ -691,3 +691,6 @@ img.avatar { background: var(--line); }
 .account-pop { min-width: 230px; max-width: min(300px, calc(100vw - 32px)); }
 .account-who { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; min-width: 0; overflow-wrap: anywhere; }
 .picture-row { gap: 14px; }
+/* The title-bar picture matches the other title-bar buttons (size and the plain look; the accent is for "+"). */
+.avatar-btn .avatar { box-sizing: border-box; border: 1px solid var(--line); }
+.avatar-btn .avatar-initial { background: var(--surface); color: var(--text); font-size: 1rem !important; }
