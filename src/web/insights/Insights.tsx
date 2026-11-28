@@ -7,7 +7,7 @@ import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
-  ratingCounts, ratioCounts, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
+  ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
   type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
 import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart } from "./charts";
@@ -68,7 +68,7 @@ export function Insights() {
     const kPrev = prev ? kpis(brews, bags as InsightBag[], prev) : null;
     // Coffee charts: brews (each from its Stash bag) or bags, by the scope.
     const coffeeItems: { bag: InsightBag | null; rating: number | null; doseG: number }[] =
-      fromBrews ? inP.map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, doseG: b.doseG ?? 0 }))
+      fromBrews ? inP.map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, doseG: gramsOf(b) }))
         : (bags as InsightBag[]).filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: (b as any).rating ?? null, doseG: 0 }));
     const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating }));
     return { range, prev, inP, k, kPrev, coffeeItems, ratedWithBag, bagMap };
@@ -105,7 +105,7 @@ export function Insights() {
   ];
   // Waters only when some brew recorded one; an odd card out spans the row.
   const gearShown = gearCards
-    .map((g) => ({ g, r: rankBy(d.inP, g.key, (b) => b.rating, 8, measure === "grams" ? (b) => b.doseG ?? 0 : undefined) }))
+    .map((g) => ({ g, r: rankBy(d.inP, g.key, (b) => b.rating, 8, measure === "grams" ? gramsOf : undefined) }))
     .filter(({ g, r }) => g.title !== "Waters" || r.rows.length > 0);
   const best = bestRated(d.ratedWithBag, (x) => (x.bag ? (x.bag as any)[bestBy] : null), (x) => x.rating);
 

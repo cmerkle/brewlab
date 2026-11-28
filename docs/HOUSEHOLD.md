@@ -45,8 +45,24 @@ off again is possible while you're the only person in the household.
   only the owner edits one.
 - **Insights and brew logs:** when shared, Insights has a *Me / Household / <name>* switch, and the
   Brew Log can show someone else's log (read-only; Re-brew makes it yours).
+- **A bag's rating and notes are each person's own**, even on a shared bag. A bag's details show
+  what the rest of the household thought of it.
 - Always each person's own: settings, ratings, Discover (tastings, avoids, taste and the weekly
   board) and the brew log you write to.
+
+## Who drank this?
+
+When you log a brew (after the timer, or by hand), **Who drank this?** lists the household. Tick
+the others it was for. The brew goes in each of their logs too, marked *Alex made it for you*,
+where they add their own rating and notes (only the brewer edits the dose, grind and so on).
+
+- The coffee comes out of the bag once.
+- In each person's Insights it counts as their share: 20 g for two people is 10 g each. The
+  Household view counts each brew once, at its full dose.
+- Each drinker's rating feeds their own Discover taste.
+- A drinker can **Remove** it from their log; the brewer's **Delete** removes it for everyone.
+  If someone is removed from the household, the brews they made for others go to the first of
+  those drinkers.
 - Always the household's: backups, the AI provider, Prometheus metrics and the update check, all
   managed by admins.
 

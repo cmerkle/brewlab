@@ -228,6 +228,53 @@ test("another site can't act with someone's session", async () => {
   assert.equal((await sam("GET", "/api/recipes", undefined, { "sec-fetch-site": "cross-site" })).status, 200, "reads are fine");
 });
 
+test("who drank this: one brew in each drinker's log, each with their own rating and notes", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const bag = (await admin("POST", "/api/inventory", { name: "Shared Sidama", roaster: "Hillside", amountG: 250 })).body;
+  assert.equal((await admin("POST", "/api/brews", { doseG: 20, waterG: 320, inventoryId: bag.id, drinkers: [999] })).status, 400, "only people in the household");
+  const made = await admin("POST", "/api/brews", { doseG: 20, waterG: 320, inventoryId: bag.id, rating: 4, notes: "Sweet", drinkers: [samId] });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.deepEqual(made.body.drinkers.map((d) => d.name), ["Alex", "Sam"]);
+  assert.equal(made.body.share, 0.5);
+  // Sam's log has it, made by Alex, without Alex's rating.
+  let mine = (await sam("GET", "/api/brews")).body.find((b) => b.id === made.body.id);
+  assert.deepEqual([mine.brewedBy, mine.mine, mine.rating, mine.notes, mine.share], ["Alex", false, null, null, 0.5]);
+  // Sam rates it; dose changes are ignored (it's Alex's brew).
+  const rated = await sam("PUT", `/api/brews/${made.body.id}`, { rating: 2.5, notes: "Too bright for me", doseG: 99 });
+  assert.equal(rated.status, 200, JSON.stringify(rated.body));
+  assert.deepEqual([rated.body.rating, rated.body.notes, rated.body.doseG], [2.5, "Too bright for me", 20]);
+  const alexView = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.body.id);
+  assert.deepEqual([alexView.rating, alexView.notes, alexView.mine], [4, "Sweet", true]);
+  // The bag loses the coffee once.
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 230);
+  // Sam's taste counts Sam's rating.
+  const coffees = (await sam("GET", "/api/discover/taste")).body.coffees;
+  assert.ok(coffees.some((c) => c.name === "Shared Sidama" && c.sources.includes("1 brew avg 2.5★")), JSON.stringify(coffees));
+  // Alex takes Sam off; Sam's row goes. Adding back starts unrated.
+  await admin("PUT", `/api/brews/${made.body.id}`, { drinkers: [] });
+  assert.ok(!(await sam("GET", "/api/brews")).body.some((b) => b.id === made.body.id));
+  await admin("PUT", `/api/brews/${made.body.id}`, { drinkers: [samId] });
+  // Sam takes it out of their own log only.
+  await sam("DELETE", `/api/brews/${made.body.id}`);
+  assert.ok(!(await sam("GET", "/api/brews")).body.some((b) => b.id === made.body.id));
+  assert.ok((await admin("GET", "/api/brews")).body.some((b) => b.id === made.body.id), "still Alex's");
+});
+
+test("a shared bag: each person's own rating and notes", async () => {
+  const bag = (await admin("POST", "/api/inventory", { name: "Gesha Lot 7", roaster: "Hillside", rating: 4, notes: "Jasmine" })).body;
+  assert.deepEqual([bag.rating, bag.notes], [4, "Jasmine"]);
+  const samSees = (await sam("GET", "/api/inventory")).body.find((b) => b.id === bag.id);
+  assert.deepEqual([samSees.rating, samSees.notes], [null, null], "Sam hasn't rated it");
+  const r = await sam("PUT", `/api/inventory/${bag.id}`, { rating: 2, notes: "Not for me" });
+  assert.deepEqual([r.body.rating, r.body.notes], [2, "Not for me"]);
+  // A change to the bag itself keeps everyone's notes.
+  await sam("PUT", `/api/inventory/${bag.id}`, { amountG: 200 });
+  const alex = (await admin("GET", `/api/inventory/${bag.id}`)).body;
+  assert.deepEqual([alex.rating, alex.notes, alex.amountG], [4, "Jasmine", 200]);
+  assert.deepEqual(alex.household, [{ name: "Sam", rating: 2, notes: "Not for me" }]);
+  assert.equal(db.prepare("SELECT rating, notes FROM inventory_items WHERE id=?").get(bag.id).rating, null, "nothing per-person on the bag itself");
+});
+
 test("security headers: no framing by other sites, no MIME sniffing", async () => {
   for (const url of ["/", "/api/health", "/api/recipes", "/uploads/nope.jpg"]) {
     const r = await fetch(BASE + url);

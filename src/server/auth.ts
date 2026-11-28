@@ -211,6 +211,12 @@ function cleanName(v: unknown) {
  */
 export function deleteUser(db: DB, id: number, heir = 1) {
   db.transaction(() => {
+    // Their brews that others drank too go to the first of those (with that person's rating and notes).
+    for (const b of db.prepare("SELECT DISTINCT b.id FROM brews b JOIN brew_drinkers d ON d.brewId=b.id WHERE b.userId=?").all(id) as { id: number }[]) {
+      const d = db.prepare("SELECT userId, rating, notes FROM brew_drinkers WHERE brewId=? ORDER BY rowid LIMIT 1").get(b.id) as any;
+      db.prepare("UPDATE brews SET userId=?, rating=?, notes=? WHERE id=?").run(d.userId, d.rating, d.notes, b.id);
+      db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(b.id, d.userId);
+    }
     for (const t of SHARED_TABLES) db.prepare(`UPDATE ${t} SET ownerId=? WHERE ownerId=?`).run(heir, id);
     for (const b of db.prepare("SELECT inventoryId, SUM(doseG) g FROM brews WHERE userId=? AND inventoryId IS NOT NULL GROUP BY inventoryId").all(id) as any[])
       db.prepare("UPDATE inventory_items SET unloggedG=COALESCE(unloggedG,0)+? WHERE id=?").run(b.g ?? 0, b.inventoryId);

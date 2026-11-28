@@ -9,7 +9,7 @@ import { loadCatalog, loadWaterCatalog } from "./catalog.js";
 import { brewRouter, dedupeRecipes, sweepUploads } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
 import { waterRouter } from "./routes-water.js";
-import { tidyBags } from "./bags.js";
+import { tidyBags, moveBagNotes } from "./bags.js";
 import { discoverRouter, runRefresh } from "./routes-discover.js";
 import { llmConfig } from "./llm.js";
 import { tesseractAvailable } from "./imports.js";
@@ -40,6 +40,8 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   const tidied = tidyBags(db);
   if (tidied.roast) console.log(`[stash] ${tidied.roast} roast level(s) matched to the roast list`);
   if (tidied.tags) console.log(`[stash] tasting notes moved into tags on ${tidied.tags} bag(s)`);
+  const moved = moveBagNotes(db);
+  if (moved) console.log(`[stash] ${moved} bag rating(s)/note(s) are now their owner's own`);
   const grinds = normalizeGrindSettings(db);
   if (grinds) console.log(`[grind] ${grinds} grind setting(s) converted to plain numbers`);
   if (seeded) console.log("First run — seed imported:", seeded);

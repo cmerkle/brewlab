@@ -222,6 +222,25 @@ CREATE TABLE IF NOT EXISTS user_settings (
   PRIMARY KEY (userId, key)
 );
 
+-- "Who drank this?": the other people a brew was for, each with their own rating and notes. The
+-- brew itself (dose, grind, the bag it used) is the brewer's (brews.userId) and counts once.
+CREATE TABLE IF NOT EXISTS brew_drinkers (
+  brewId INTEGER NOT NULL REFERENCES brews(id) ON DELETE CASCADE,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rating INTEGER,
+  notes TEXT,
+  PRIMARY KEY (brewId, userId)
+);
+
+-- Each person's own rating and notes on a bag (the bag itself can be the household's).
+CREATE TABLE IF NOT EXISTS bag_notes (
+  bagId INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rating INTEGER,
+  notes TEXT,
+  PRIMARY KEY (bagId, userId)
+);
+
 -- Each person's Discover refresh status (refresh_state was the single-person one).
 CREATE TABLE IF NOT EXISTS discover_state (
   userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

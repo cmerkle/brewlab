@@ -196,6 +196,7 @@ test("Discover: Preferred / Rather-avoid tags steer the prompt and the ranking; 
   assert.match(meh.reason, /rather-avoid list \(roasters: Meh Coffee\)/);
   // A rated bag's tags reach the taste summary as its notes
   db.prepare("INSERT INTO inventory_items (name, rating, tastingNotes, source, status, createdAt, updatedAt) VALUES ('Berry bag', 5, '[\"strawberry\",\"raspberry\"]', 'manual', 'unopened', 'x', 'x')").run();
+  (await import("../dist/server/bags.js")).moveBagNotes(db); // a bag rating is now its owner's own (as at startup)
   assert.match(ratedCoffees(db, 1).find((x) => x.name === "Berry bag").notes, /strawberry, raspberry/);
   db.close();
 });

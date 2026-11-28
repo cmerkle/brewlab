@@ -680,3 +680,6 @@ a.button.block { display: flex; justify-content: center; width: 100%; box-sizing
 .account-bar strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-bar button { flex: none; }
 .account-initial { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 1.1rem; }
+.who-drank { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px 10px; margin: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.who-drank legend { font-size: .82rem; font-weight: 600; color: var(--muted); padding: 0 4px; }
+.brew-people { color: var(--muted); }

@@ -2,7 +2,7 @@
 import express, { type Response } from "express";
 import path from "node:path";
 import { type DB, nowIso } from "./db.js";
-import { tidyBags } from "./bags.js";
+import { tidyBags, moveBagNotes } from "./bags.js";
 import { getSettings, setSettings, isOnboarded, setOnboarded } from "./settings.js";
 import { compatibleTemplates, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
 import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateEspressoCapable } from "./seed.js";
@@ -154,6 +154,7 @@ export function setupRouter(db: DB) {
     if (!isEmpty(db)) return bad(res, "Demo data can only be loaded into an empty Brewlab.", 409);
     try {
       const report = runSeed(db, DEMO_DIR);
+      moveBagNotes(db);
       res.json({ ok: true, report });
     } catch (e: any) {
       bad(res, `Couldn't load the demo: ${e.message}`, 500);
@@ -180,7 +181,7 @@ export function setupRouter(db: DB) {
         // Older exports: the one Discover status is the admin's.
         if (Array.isArray(ex.refresh_state) && ex.refresh_state[0] && !Array.isArray(ex.discover_state))
           ex.discover_state = [{ userId: 1, lastRunAt: ex.refresh_state[0].lastRunAt ?? null, lastStatus: ex.refresh_state[0].lastStatus ?? null, lastNote: ex.refresh_state[0].lastNote ?? null }];
-        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state"] as const) {
+        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes"] as const) {
           const rows: any[] = Array.isArray(ex[table]) ? ex[table] : [];
           if (!rows.length) continue;
           const cols = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
@@ -195,6 +196,7 @@ export function setupRouter(db: DB) {
       linkGearToCatalog(db); // exports from before the gear library
       normalizeGrindSettings(db); // exports from before numeric grind settings
       tidyBags(db); // … and from before roast-level lists and tasting-note tags
+      moveBagNotes(db); // … and from before each person had their own bag rating and notes
       migrateEspressoCapable(db); // … and from before per-method "can do"
       setOnboarded(db, true);
       res.json({ ok: true, counts });

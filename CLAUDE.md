@@ -228,7 +228,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   lists admin routes; a new household-wide endpoint goes there. Sessions/tokens are stored as SHA-256;
   cookie-auth writes need same-origin (`crossSite`). SSO (OIDC + LDAP, alongside passwords): config in
   secrets.json `sso` or `OIDC_*`/`LDAP_*` env; `personFor` creates/links people (`users.authSource`,
-  `externalId`). Tests: `tests/household.test.mjs`, `tests/sso.test.mjs`, e2e `tests/e2e/household.mjs`
+  `externalId`). Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
+  counts once in the stash); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
+  (Insights grams = `gramsOf`: dose × share). Bag rating/notes are per person in `bag_notes` (`setBagNotes`;
+  `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
+  Tests: `tests/household.test.mjs`, `tests/sso.test.mjs`, e2e `tests/e2e/household.mjs`
   (on demo data, sign-in off; it turns it off again).
 - **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
   inside a scroller. Never render a fixed overlay inside `<main>` without a portal; the layout audit

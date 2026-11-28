@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useMe } from "../Auth";
+import { useMe, WhoDrank } from "../Auth";
 import { api, type Brew } from "../api";
 import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, useAction, SearchInput, useTemp, TempInput } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
@@ -46,7 +46,7 @@ export function BrewLog() {
   const stats = useMemo(() => {
     const rated = shown.filter((b) => b.rating != null);
     const avg = rated.length ? rated.reduce((a, b) => a + (b.rating ?? 0), 0) / rated.length : null;
-    const grams = shown.reduce((a, b) => a + (b.doseG || 0), 0);
+    const grams = shown.reduce((a, b) => a + (b.doseG || 0) * (b.share ?? 1), 0); // a shared brew: your share
     return { n: shown.length, avg, grams };
   }, [shown]);
   // Average rating per coffee (for the filtered recipe, if any) — which beans worked best.
@@ -134,6 +134,11 @@ export function BrewLog() {
                 <span data-testid="brew-grind">{grindLabel(b, gear)}</span>
                 {b.totalTimeSec != null ? ` · ${fmtTime(b.totalTimeSec)}` : ""}
               </div>
+              {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && (
+                <div className="small brew-people" data-testid="brew-people">
+                  {peopleLine(b, me.user?.id)}
+                </div>
+              )}
               <div className="small" data-testid="brew-coffee">Coffee: {b.coffee ?? "—"}{bag ? " (from Stash)" : ""}</div>
               {b.waterName && <div className="small" data-testid="brew-water">Water: {b.waterName}</div>}
               {b.rating != null && <Stars value={b.rating} />}
@@ -152,6 +157,13 @@ export function BrewLog() {
       {editing && <BrewForm brew={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
   );
+}
+
+/** "Alex made it for you and Jo" / "For you and Sam": who a shared brew was for. */
+function peopleLine(b: Brew, myId: number | undefined) {
+  const names = (b.drinkers ?? []).slice(1).map((d) => (d.id === myId ? "you" : d.name));
+  const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+  return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : `For you and ${list(names)}`;
 }
 
 function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void }) {
@@ -177,12 +189,16 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     totalTimeSec: brew?.totalTimeSec ?? null as number | null,
     waterId: brew?.waterId ?? null as number | null,
     waterName: brew?.waterName ?? null as string | null,
+    // The other people it was for ("Who drank this?").
+    drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
   });
+  // Someone else's brew you drank: only your rating and notes are yours to change.
+  const theirs = brew?.mine === false;
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     setError(null);
-    const body = { ...f, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null };
+    const body = theirs ? { rating: f.rating, notes: f.notes || null } : { ...f, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null };
     try {
       if (brew) await api.put(`/api/brews/${brew.id}`, body);
       else await api.post("/api/brews", body);
@@ -194,7 +210,8 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     }
   };
   const del = async () => {
-    if (!brew || !confirm("Delete this brew?")) return;
+    if (!brew || !confirm(theirs ? `Take this brew out of your log? It stays in ${brew.brewedBy ?? "their"}'s.`
+      : (brew.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${brew.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?")) return;
     const ok = await act(async () => {
       await api.del(`/api/brews/${brew.id}`);
       await reload(["brews", "bags", "water"]);
@@ -203,8 +220,10 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
   };
   return (
     <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={onClose}
-      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save brew</button></div>}>
+      footer={<div className="row">{brew && <button className="danger" onClick={del}>{theirs ? "Remove" : "Delete"}</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save brew</button></div>}>
       <div className="stack form" data-testid="brew-form">
+        {theirs && <p className="note small">{brew!.brewedBy} made this brew. Your rating and notes are your own.</p>}
+        {!theirs && <>
         <div className="grid2">
           <Field label="Recipe" htmlFor="bl-recipe">
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
@@ -253,6 +272,8 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
         </div>
         <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
+        <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />
+        </>}
         <Field label="Rating"><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
         <Field label="Notes" htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         <ErrorBox error={error} />

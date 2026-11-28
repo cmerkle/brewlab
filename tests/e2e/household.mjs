@@ -89,6 +89,20 @@ try {
   await first.getByText("shared", { exact: false }).first().waitFor();
   check(true, `the admin shares "${sharedName}"`);
 
+  // Who drank this: the admin logs a brew for both of them.
+  await p.goto(`${BASE}/#/brew/log`);
+  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  const bf = p.locator('[data-testid="brew-form"]');
+  await bf.getByLabel("Coffee (g)").fill("20");
+  await bf.locator("#bl-water").fill("320");
+  const who = bf.locator('[data-testid="who-drank"]');
+  check(await who.isVisible(), "logging a brew asks who drank it");
+  await who.getByLabel("Sam").check();
+  await shot("who-drank");
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.locator('[data-testid="brew-people"]').first().waitFor();
+  check((await p.locator('[data-testid="brew-people"]').first().textContent()).includes("For you and Sam"), "the log says who it was for");
+
   // Sign out → the sign-in screen.
   await settings();
   await you.scrollIntoViewIfNeeded();
@@ -127,6 +141,22 @@ try {
   const own = await p.locator("main section").filter({ hasNot: p.locator('[data-testid="shared-recipes"]') }).locator(".row-title", { hasText: sharedName }).count();
   check(own >= 1, "the copy is Sam's own");
   await shot("household-shared-recipes");
+  // The brew Alex made for Sam is in Sam's log; Sam rates it.
+  await p.goto(`${BASE}/#/brew/log`);
+  const forSam = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "Alex made it for you" }) }).first();
+  await forSam.waitFor();
+  check(true, "Sam's log has the brew Alex made for them");
+  await forSam.getByRole("button", { name: "Edit" }).click();
+  const sf = p.locator('[data-testid="brew-form"]');
+  check(await sf.getByText("Alex made this brew").isVisible(), "Sam only edits their own rating and notes");
+  check(!(await sf.locator("#bl-dose").count()), "no dose or grind fields on someone else's brew");
+  await sf.getByRole("radio", { name: "4 stars", exact: true }).click();
+  await sf.locator("#bl-notes").fill("Lovely, a touch strong");
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await forSam.getByText("Lovely, a touch strong").waitFor();
+  check(true, "Sam's own notes are saved");
+  await shot("log-made-for-sam");
+
   // Insights: the household's brews.
   await p.goto(`${BASE}/#/brew/insights`);
   const whoSeg = p.locator('[data-testid="insights-who"]');

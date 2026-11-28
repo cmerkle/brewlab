@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
-import { useData, useDemo, Field, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput } from "../ui";
+import { useData, useDemo, Field, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, fmtRating } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
@@ -115,7 +115,7 @@ export function stock(b: Bag, brews: Brew[]): { text: string; tone: "warn" } | n
 function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDuplicate: () => void }) {
   const { reload, act, brews, limits, gear, settings } = useData();
   const [open, setOpen] = useState(false);
-  const [detail, setDetail] = useState<{ recipes: Recipe[]; brews: Brew[] } | null>(null);
+  const [detail, setDetail] = useState<{ recipes: Recipe[]; brews: Brew[]; household?: { name: string; rating: number | null; notes: string | null }[] } | null>(null);
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [sizing, setSizing] = useState(false);
@@ -126,7 +126,7 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
   const fresh = freshness(b, vocab.roastLevels, settings.restWindows);
   const low = stock(b, brews);
 
-  const loadDetail = () => api.get<{ recipes: Recipe[]; brews: Brew[] }>(`/api/inventory/${b.id}`).then(setDetail);
+  const loadDetail = () => api.get<NonNullable<typeof detail>>(`/api/inventory/${b.id}`).then(setDetail);
   const toggle = () =>
     act(async () => {
       if (!open) await loadDetail();
@@ -221,6 +221,14 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
       </div>
       {open && detail && (
         <div className="expand">
+          {(detail.household?.length ?? 0) > 0 && (
+            <>
+              <h4>The household on this bag</h4>
+              <ul className="plain small" data-testid="bag-household">
+                {detail.household!.map((h) => <li key={h.name}><strong>{h.name}</strong>{h.rating ? ` · ${fmtRating(h.rating)}★` : ""}{h.notes ? ` — ${h.notes}` : ""}</li>)}
+              </ul>
+            </>
+          )}
           <h4>Linked recipes</h4>
           {detail.recipes.length === 0 ? <p className="muted small">No recipes linked to this bag.</p> : (
             <div className="rows">{detail.recipes.map((r) => <RecipeCard key={r.id} r={r} onBrew={setBrewing} />)}</div>

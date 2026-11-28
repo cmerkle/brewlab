@@ -1,3 +1,4 @@
+import { WhoDrank } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
@@ -266,6 +267,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   // Log form state
   const [rating, setRating] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
+  const [drinkers, setDrinkers] = useState<number[]>([]);
   const [logDose, setLogDose] = useState<number | null>(resume ? resume.dose : null);
   const [logWater, setLogWater] = useState<number | null>(resume ? resume.water : null);
   const [logTime, setLogTime] = useState<number | null>(resume?.endAt ? Math.round((resume.endAt - resume.startAt) / 1000) : null);
@@ -314,7 +316,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
         method, coffee: bag?.name ?? plan.coffee, doseG: logDose, waterG: logWater, tempC: logTemp,
         grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind,
         steps: logWater ? scaleSteps(plan.steps, plan.waterG, logWater) : steps, inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, waterId,
+        totalTimeSec: logTime, waterId, drinkers,
       });
       clearActiveBrew();
       await reload(["brews", "bags", "water"]);
@@ -506,6 +508,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           </div>
           {bagPicker("lg-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
+          <WhoDrank value={drinkers} onChange={setDrinkers} />
           <Field label="Rating"><Stars value={rating} onChange={setRating} /></Field>
           <Field label="Notes" htmlFor="lg-notes"><textarea id="lg-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           <ErrorBox error={error} />

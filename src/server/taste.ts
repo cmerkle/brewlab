@@ -70,11 +70,17 @@ export function ratedCoffees(db: DB, uid: number): RatedCoffee[] {
     } else out.push({ ...c, parts: [score], sources: [source], score: 0 });
   };
   // A bag's tasting-note tags count as its notes (that's how they shape the taste summary).
-  const bags = visibleRows(db, uid, "stash", { cols: "id, name, roaster, origin, processMethod, roastLevel, notes, tastingNotes, rating" }).map(
+  // Your own rating and notes on each bag you can see.
+  const mineOn = new Map((db.prepare("SELECT bagId, rating, notes FROM bag_notes WHERE userId=?").all(uid) as any[]).map((n) => [n.bagId, n]));
+  const bags = visibleRows(db, uid, "stash", { cols: "id, name, roaster, origin, processMethod, roastLevel, tastingNotes" }).map((b: any) => ({ ...b, rating: mineOn.get(b.id)?.rating ?? null, notes: mineOn.get(b.id)?.notes ?? null })).map(
     ({ tastingNotes, ...b }) => ({ ...b, notes: [b.notes, parseTags(tastingNotes).join(", ")].filter(Boolean).join(" · ") || null }),
   );
   for (const b of bags) if (b.rating) add(b, b.rating, `Stash ${b.rating}★`);
-  const brews = db.prepare("SELECT inventoryId, coffee, AVG(rating) avg, COUNT(*) n FROM brews WHERE rating IS NOT NULL AND userId=? GROUP BY inventoryId, coffee").all(uid) as any[];
+  // Your ratings: brews you made, and brews others made for you.
+  const brews = db.prepare(`SELECT inventoryId, coffee, AVG(rating) avg, COUNT(*) n FROM (
+      SELECT inventoryId, coffee, rating FROM brews WHERE userId=? AND rating IS NOT NULL
+      UNION ALL SELECT b.inventoryId, b.coffee, d.rating FROM brew_drinkers d JOIN brews b ON b.id=d.brewId WHERE d.userId=? AND d.rating IS NOT NULL
+    ) GROUP BY inventoryId, coffee`).all(uid, uid) as any[];
   for (const r of brews) {
     const bag = r.inventoryId ? bags.find((b) => b.id === r.inventoryId) : null;
     const base = bag ?? { name: r.coffee, roaster: null, origin: null, processMethod: null, roastLevel: null, notes: null };

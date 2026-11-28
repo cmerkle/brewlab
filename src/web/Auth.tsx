@@ -133,3 +133,25 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
     </div>
   );
 }
+
+/**
+ * "Who drank this?" when logging a brew: the other people in the household, ticked to add it to
+ * their log too (each rates it on their own). You're always on it: it's your brew. Hidden until
+ * sign-in is on and there's someone else.
+ */
+export function WhoDrank({ value, onChange }: { value: number[]; onChange: (ids: number[]) => void }) {
+  const { me } = useMe();
+  const others = me.signin ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
+  if (!others.length) return null;
+  const toggle = (id: number) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <fieldset className="who-drank" data-testid="who-drank">
+      <legend>Who drank this?</legend>
+      <label className="toggle-row"><input type="checkbox" checked disabled /><span>{me.user?.name} (you)</span></label>
+      {others.map((u) => (
+        <label key={u.id} className="toggle-row"><input type="checkbox" checked={value.includes(u.id)} onChange={() => toggle(u.id)} /><span>{u.name}</span></label>
+      ))}
+      <p className="hint">It goes in their brew log too, where they add their own rating and notes. The coffee counts once in the stash.</p>
+    </fieldset>
+  );
+}

@@ -157,6 +157,14 @@ export interface Brew {
   /** The water recipe this brew used (name kept if that water is deleted). */
   waterId: number | null;
   waterName: string | null;
+  /** Households: false = someone else's brew you drank (only your rating and notes are yours). */
+  mine?: boolean;
+  /** Who made it, when it isn't you. */
+  brewedBy?: string | null;
+  /** Who drank it ("Who drank this?"), the brewer first. */
+  drinkers?: { id: number; name: string }[];
+  /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
+  share?: number;
 }
 
 export interface Bag {

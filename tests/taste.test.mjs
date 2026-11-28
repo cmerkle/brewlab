@@ -65,6 +65,7 @@ test("stages: 0 rated → popular, 1–4 → mixed, 5+ → tailored; the prompt 
 test("ratings merge across Stash, brews and tastings for the same coffee", async () => {
   const { db, stop } = await start("merge.db");
   const bag = db.prepare("INSERT INTO inventory_items (name, roaster, origin, processMethod, rating, status, source, createdAt, updatedAt) VALUES ('Hillside Natural','Salt & Pepper','Ethiopia','Natural',5,'open','manual',?,?)").run(t0, t0);
+  (await import("../dist/server/bags.js")).moveBagNotes(db); // a bag rating is now its owner's own (as at startup)
   db.prepare("INSERT INTO brews (coffee, inventoryId, rating, brewedAt) VALUES ('Hillside Natural', ?, 3, ?)").run(bag.lastInsertRowid, t0);
   tasting(db, "Hillside Natural", "Salt and Pepper Coffee", "Ethiopia", "Natural", "loved");
   const cs = tasteSummary(db, 1).coffees;

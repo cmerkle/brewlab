@@ -2,9 +2,14 @@
 // bags the app already has, so they're easy to test and the page needs no extra API.
 // Days are local calendar days (the device's time zone).
 
+/** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
+export const gramsOf = (b: { doseG: number | null; share?: number }) => (b.doseG ?? 0) * (b.share ?? 1);
+
 export interface InsightBrew {
   brewedAt: string;
   doseG: number | null;
+  /** Households: your share of a brew made for several people (1 ÷ drinkers); missing = all of it. */
+  share?: number;
   waterG: number | null;
   rating: number | null;
   totalTimeSec?: number | null;
@@ -91,7 +96,7 @@ export function timeline(brews: InsightBrew[], r: { from: Date; to: Date }, unit
     const b = index.get(dayKey(bucketStart(brewDate(br.brewedAt), unit)));
     if (!b) continue;
     b.brews++;
-    b.grams += br.doseG ?? 0;
+    b.grams += gramsOf(br);
   }
   return out;
 }
@@ -206,7 +211,7 @@ export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; 
   const bought = bags.filter((b) => b.price != null && inDay(b.purchaseDate, r));
   return {
     brews: bs.length,
-    grams: Math.round(bs.reduce((a, b) => a + (b.doseG ?? 0), 0)),
+    grams: Math.round(bs.reduce((a, b) => a + gramsOf(b), 0)),
     avgRating: rated.length ? Math.round((rated.reduce((a, b) => a + b.rating!, 0) / rated.length) * 10) / 10 : null,
     avgRatio: ratios.length ? Math.round((ratios.reduce((a, b) => a + b.waterG! / b.doseG!, 0) / ratios.length) * 10) / 10 : null,
     bagsFinished: bags.filter((b) => inDay(b.finishedDate, r)).length,
@@ -252,7 +257,7 @@ export function cumulative(events: { date: Date; value: number }[], r: { from: D
   return out;
 }
 /** Grams of coffee per brew, on the brew's day. */
-export const gramsEvents = (brews: InsightBrew[]) => brews.filter((b) => b.doseG).map((b) => ({ date: brewDate(b.brewedAt), value: b.doseG! }));
+export const gramsEvents = (brews: InsightBrew[]) => brews.filter((b) => b.doseG).map((b) => ({ date: brewDate(b.brewedAt), value: gramsOf(b) }));
 /** Bag prices on their purchase day (bags without both are left out, and counted). */
 export function spendEvents(bags: InsightBag[]): { events: { date: Date; value: number }[]; skipped: number } {
   const ok = bags.filter((b) => b.price != null && b.purchaseDate);
