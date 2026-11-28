@@ -148,11 +148,9 @@ export function BrewLog() {
               <div className="row wrap">
                 <button className="primary" onClick={() => rebrew(b)}>Re-brew</button>
                 {/* Someone else's brew for you: its details and your rating on one screen. Yours: Details, then Edit. */}
-                {!viewingOther && b.mine === false ? <button onClick={() => setEditing(b)}>Details &amp; rating</button>
-                  : <>
-                    <button onClick={() => setViewing(b)} data-testid="brew-details-open">Details</button>
-                    {!viewingOther && <button onClick={() => setEditing(b)}>Edit</button>}
-                  </>}
+                {/* The same Details & rating page for everyone who drank it; the brewer can also edit the brew itself. */}
+                <button onClick={() => setViewing(b)} data-testid="brew-details-open">{viewingOther ? "Details" : "Details & rating"}</button>
+                {!viewingOther && b.mine !== false && <button onClick={() => setEditing(b)}>Edit</button>}
               </div>
             </li>
           );
@@ -165,7 +163,7 @@ export function BrewLog() {
       {viewing && <BrewDetails brew={viewing} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null}
         selfId={viewingOther ? Number(who) : me.user?.id}
         onClose={() => setViewing(null)} onRebrew={() => { const b = viewing; setViewing(null); rebrew(b); }}
-        onEdit={viewingOther ? undefined : () => { const b = viewing; setViewing(null); setEditing(b); }} />}
+        onEdit={viewingOther || viewing.mine === false ? undefined : () => { const b = viewing; setViewing(null); setEditing(b); }} />}
     </div>
   );
 }
@@ -177,7 +175,6 @@ function peopleLine(b: Brew, myId: number | undefined) {
   return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : `For you and ${list(names)}`;
 }
 
-/** A brew someone else made for you: everything about it, read-only (only your rating and notes are yours). */
 /** Everything recorded about a brew, read-only: the details grid and its pour steps. */
 function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boolean }) {
   const { gear, bags } = useData();
@@ -210,35 +207,58 @@ function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boo
   );
 }
 
-/** A brew someone else made for you: everything about it, read-only (only your rating and notes are yours). */
-function TheirBrew({ brew: b }: { brew: Brew }) {
-  return (
-    <section className="stack tight" data-testid="their-brew" aria-label="The brew">
-      <p><strong>{b.recipeName ?? "Brew"}</strong> <span className="muted small">· {fmtDate(b.brewedAt)}</span></p>
-      <p className="small muted">{b.brewedBy} made this brew{(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => d.name).join(", ")}` : ""}. You can't change it; your rating and notes below are your own.</p>
-      <BrewFacts brew={b} />
-    </section>
-  );
-}
-
-/** A brew's details page (read-only): the brew, your rating and notes, and who else drank it. */
+/**
+ * A brew's Details & rating page, the same for everyone who drank it: the brew read-only, your own
+ * rating and notes (editable), and everyone else's ratings. The brewer also gets Edit brew (the full
+ * editor); viewing someone else's log (`whose`) it's all read-only.
+ */
 function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew }: {
   brew: Brew; whose: string | null; selfId: number | undefined; onClose: () => void; onEdit?: () => void; onRebrew: () => void;
 }) {
   const { me } = useMe();
-  // The rating above is the log owner's (yours, or theirs when viewing their log); list everyone else's.
+  const { reload, act } = useData();
+  const readOnly = Boolean(whose);
+  const theirs = b.mine === false && !readOnly;
+  const [rating, setRating] = useState<number | null>(b.rating);
+  const [notes, setNotes] = useState(b.notes ?? "");
+  const changed = rating !== b.rating || notes !== (b.notes ?? "");
+  // The rating here is the log owner's (yours, or theirs when viewing their log); list everyone else's.
   const others = (b.drinkers ?? []).filter((d) => d.id !== selfId);
+  const save = () => act(async () => {
+    await api.put(`/api/brews/${b.id}`, { rating, notes: notes.trim() || null });
+    await reload(["brews"]);
+    onClose();
+  }, "Saved");
+  const remove = () => {
+    if (!confirm(`Take this brew out of your log? It stays in ${b.brewedBy ?? "their"}'s.`)) return;
+    act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags"]); onClose(); }, "Removed from your log");
+  };
   return (
     <FullScreen title={b.recipeName ?? "Brew"} onClose={onClose}
-      footer={<div className="row"><button onClick={onRebrew}>Re-brew</button>{onEdit && <button className="primary grow" onClick={onEdit}>Edit</button>}</div>}>
+      footer={readOnly ? <div className="row"><button className="primary grow" onClick={onRebrew}>Re-brew</button></div>
+        : <div className="row">
+          {onEdit ? <button onClick={onEdit} data-testid="edit-brew">Edit brew</button> : <button onClick={onRebrew}>Re-brew</button>}
+          <button className="primary grow" onClick={save} disabled={!changed} data-testid="save-rating">Save my rating</button>
+        </div>}>
       <div className="stack" data-testid="brew-details">
-        <p className="muted small">{fmtDate(b.brewedAt)}{(b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}</p>
-        <BrewFacts brew={b} stepsOpen />
-        <section className="stack tight">
-          <h3 className="small">{whose ? `${whose}'s rating` : "Your rating"}</h3>
-          {b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
-          {b.notes && <p className="small">{b.notes}</p>}
-        </section>
+        <p className="muted small">
+          {fmtDate(b.brewedAt)}
+          {b.brewedBy ? ` · ${b.brewedBy} made this brew${(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => (d.id === me.user?.id ? "you" : d.name)).join(", ")}` : " for you"}` : (b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}
+        </p>
+        <BrewFacts brew={b} />
+        {readOnly ? (
+          <section className="stack tight">
+            <h3 className="small">{whose}'s rating</h3>
+            {b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
+            {b.notes && <p className="small">{b.notes}</p>}
+          </section>
+        ) : (
+          <>
+            <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>
+            <Field label="Your notes" htmlFor="bd-notes"><textarea id="bd-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+            {theirs && <p className="hint">{b.brewedBy} made this brew, so only your rating and notes are yours to change.</p>}
+          </>
+        )}
         {others.length > 0 && (
           <section className="stack tight" data-testid="brew-household">
             <h3 className="small">Also drank it</h3>
@@ -247,6 +267,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew }: {
             </ul>
           </section>
         )}
+        {theirs && <button type="button" className="link danger small" onClick={remove} data-testid="remove-from-log">Remove from my log</button>}
       </div>
     </FullScreen>
   );
@@ -278,13 +299,12 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     // The other people it was for ("Who drank this?").
     drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
   });
-  // Someone else's brew you drank: only your rating and notes are yours to change.
-  const theirs = brew?.mine === false;
+  // This is the brewer's full editor; someone else's brew opens Details & rating instead.
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     setError(null);
-    const body = theirs ? { rating: f.rating, notes: f.notes || null } : { ...f, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null };
+    const body = { ...f, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null };
     try {
       if (brew) await api.put(`/api/brews/${brew.id}`, body);
       else await api.post("/api/brews", body);
@@ -296,8 +316,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     }
   };
   const del = async () => {
-    if (!brew || !confirm(theirs ? `Take this brew out of your log? It stays in ${brew.brewedBy ?? "their"}'s.`
-      : (brew.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${brew.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?")) return;
+    if (!brew || !confirm((brew.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${brew.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?")) return;
     const ok = await act(async () => {
       await api.del(`/api/brews/${brew.id}`);
       await reload(["brews", "bags", "water"]);
@@ -305,13 +324,10 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     if (ok) onClose();
   };
   return (
-    <FullScreen title={theirs ? `${brew!.brewedBy}'s brew` : brew ? "Edit brew" : "Log a brew"} onClose={onClose}
-      footer={<div className="row">{brew && !theirs && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>{theirs ? "Save my rating" : "Save brew"}</button></div>}>
+    <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={onClose}
+      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save brew</button></div>}>
       <div className="stack form" data-testid="brew-form">
-        {theirs && (
-          <TheirBrew brew={brew!} />
-        )}
-        {!theirs && <>
+        <>
         <div className="grid2">
           <Field label="Recipe" htmlFor="bl-recipe">
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
@@ -361,11 +377,9 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
         <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />
-        </>}
-        <Field label={theirs || f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
-        <Field label={theirs || f.drinkers.length ? "Your notes" : "Notes"} htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-        {/* Someone else's brew: take it out of your log (it stays in theirs). */}
-        {theirs && <button type="button" className="link danger small" onClick={del} data-testid="remove-from-log">Remove from my log</button>}
+        </>
+        <Field label={f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
+        <Field label={f.drinkers.length ? "Your notes" : "Notes"} htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         <ErrorBox error={error} />
       </div>
     </FullScreen>

@@ -201,14 +201,14 @@ try {
   await forSam.waitFor();
   check(true, "Sam's log has the brew Alex made for them");
   await forSam.getByRole("button", { name: "Details & rating" }).click();
-  const sf = p.locator('[data-testid="brew-form"]');
-  check(await sf.getByText("Alex made this brew").isVisible(), "Sam only edits their own rating and notes");
-  const facts = await sf.locator('[data-testid="their-brew"] .facts').innerText();
+  const sf = p.locator('[data-testid="brew-details"]');
+  check(await sf.getByText("Alex made this brew for you").isVisible(), "Sam's Details & rating page says who made it");
+  const facts = await sf.getByTestId("brew-facts").innerText();
   check(/DOSE\s*20 g/i.test(facts) && /WATER\s*320 g/i.test(facts) && /RATIO\s*1:16/i.test(facts), `Sam sees the brew's details, read-only (${facts.replace(/\s+/g, " ")})`);
-  check(!(await sf.locator("#bl-dose").count()), "no dose or grind fields on someone else's brew");
+  check(!(await sf.locator("#bl-dose").count()) && !(await p.getByTestId("edit-brew").count()), "no brew fields and no Edit brew for someone else's brew");
   await sf.getByRole("radio", { name: "4 stars", exact: true }).click();
-  await sf.locator("#bl-notes").fill("Lovely, a touch strong");
-  await p.getByRole("button", { name: "Save my rating" }).click();
+  await sf.locator("#bd-notes").fill("Lovely, a touch strong");
+  await p.getByTestId("save-rating").click();
   await forSam.getByText("Lovely, a touch strong").waitFor();
   check(true, "Sam's own notes are saved");
   await shot("log-made-for-sam");
@@ -241,18 +241,24 @@ try {
   await p.getByLabel("Username").fill("alex");
   await p.getByLabel("Password").fill("alexpassword");
   await Promise.all([p.waitForEvent("load"), p.getByRole("button", { name: "Sign in" }).click()]);
-  // The brewer's Details page for the brew made for Sam: read-only, with Sam's rating.
+  // The brewer's Details & rating page for the same brew: the same page, plus Edit brew.
   await p.goto(`${BASE}/#/brew/log`);
   const forBoth = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "For you and Sam" }) }).first();
   await forBoth.getByTestId("brew-details-open").click();
   const det = p.locator('[data-testid="brew-details"]');
   await det.waitFor();
-  check(/DOSE\s*20 g/i.test(await det.getByTestId("brew-facts").innerText()) && !(await det.locator("input, textarea").count()), "Details shows the brew read-only");
-  check(/Sam · 4★/.test(await det.getByTestId("brew-household").innerText()), "Details shows Sam's own rating");
+  check(/DOSE\s*20 g/i.test(await det.getByTestId("brew-facts").innerText()) && !(await det.locator("#bl-dose").count()), "the brewer's Details & rating page shows the brew read-only");
+  check(/Sam · 4★/.test(await det.getByTestId("brew-household").innerText()), "it shows Sam's own rating");
+  // The brewer rates it here too, like everyone else.
+  await det.getByRole("radio", { name: "3.5 stars", exact: true }).click();
+  await p.getByTestId("save-rating").click();
+  await det.waitFor({ state: "detached" });
+  check((await (await p.evaluate(async () => (await fetch("/api/brews")).json())).find((b) => (b.drinkers ?? []).length === 2)?.rating) === 3.5, "the brewer's rating saves from the same page");
+  await forBoth.getByTestId("brew-details-open").click();
   await shot("brew-details");
-  await p.locator('[role="dialog"]').filter({ has: det }).getByRole("button", { name: "Edit", exact: true }).click();
+  await p.getByTestId("edit-brew").click();
   await p.locator('[data-testid="brew-form"] #bl-dose').waitFor();
-  check(true, "Edit from Details opens the editor");
+  check(true, "Edit brew opens the full editor");
   await p.getByRole("button", { name: "Cancel" }).click();
   await settings("household");
   const email = p.locator('[data-testid="email-card"]');
