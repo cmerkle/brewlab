@@ -1,3 +1,4 @@
+import { useMe } from "../Auth";
 import { useMemo, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
 import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab } from "../ui";
@@ -30,11 +31,18 @@ export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void
       return [r.name, r.coffee, r.brewerName, r.grinderName].some((x) => x?.toLowerCase().includes(needle));
     });
   }, [recipes, filter, q]);
-  const favorites = visible.filter((r) => r.favorite);
+  const theirs = (r: Recipe) => r.mine === false;
+  const favorites = visible.filter((r) => r.favorite && !theirs(r));
+  // Recipes the household shares with you, by person, after your own.
+  const shared = useMemo(() => {
+    const g = new Map<string, Recipe[]>();
+    for (const r of visible) if (theirs(r)) g.set(r.owner ?? "Someone", [...(g.get(r.owner ?? "Someone") ?? []), r]);
+    return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [visible]);
   const groups = useMemo(() => {
     const g = new Map<string, Recipe[]>();
     for (const r of visible) {
-      if (r.favorite) continue;
+      if (r.favorite || theirs(r)) continue;
       const key = r.brewerId ?? `name:${r.brewerName ?? "Other"}`;
       if (!g.has(key)) g.set(key, []);
       g.get(key)!.push(r);
@@ -44,7 +52,7 @@ export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void
     return [...g.entries()].sort((a, b) => (a[1][0].brewerName ?? "").localeCompare(b[1][0].brewerName ?? ""));
   }, [visible]);
 
-  const card = (r: Recipe) => <RecipeCard key={r.id} r={r} onBrew={(p) => setBrewing(p)} onEdit={() => setEditing(r)} onEditGrinder={onEditGrinder} />;
+  const card = (r: Recipe) => <RecipeCard key={r.id} r={r} onBrew={(p) => setBrewing(p)} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
   return (
     <div className="stack">
       <div className="toolbar">
@@ -68,6 +76,12 @@ export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void
           <div className="rows">{rs.map(card)}</div>
         </section>
       ))}
+      {shared.map(([owner, rs]) => (
+        <section key={`from:${owner}`} data-testid="shared-recipes">
+          <h2 className="group">From {owner}</h2>
+          <div className="rows">{rs.map(card)}</div>
+        </section>
+      ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
       {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
@@ -76,8 +90,18 @@ export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void
 
 /** Compact row that expands on tap; Brew is always one tap away. */
 export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false }: { r: Recipe; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void; startOpen?: boolean }) {
-  const { reload, toast, bags, gear, act } = useData();
+  const { reload, toast, bags, gear, act, settings } = useData();
+  const { me } = useMe();
   const temp = useTemp();
+  const theirs = r.mine === false;
+  // "Share with household": your own recipes, when sign-in is on and the admin allows it per recipe
+  // (even before anyone else is in the household, so recipes can be shared ahead of time).
+  const canShare = !theirs && me.signin && settings.sharing.recipes === "per-recipe";
+  const share = () =>
+    act(async () => {
+      await api.patch(`/api/recipes/${r.id}/shared`, { shared: !r.shared });
+      await reload(["recipes"]);
+    }, r.shared ? "No longer shared" : "Shared with the household");
   const prefKey = `grinder.recipe.${r.id}`;
   const [grinderId, setGrinderIdRaw] = useState<string | null>(() => {
     const saved = getPref<string | null>(prefKey, null);
@@ -119,9 +143,10 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
           <span className="row-title">{r.name}</span>
           <span className="row-sub">
             {r.brewerName ?? "—"}{!r.brewerId && r.brewerName ? " (removed)" : ""} · {r.doseG} g / {r.waterG} g · {fmtRatio(ratioOf(r.doseG, r.waterG))}
+            {theirs && r.owner ? ` · ${r.owner}'s` : ""}{!theirs && r.shared && settings.sharing.recipes === "per-recipe" ? " · shared" : ""}
           </span>
         </button>
-        <button className={`star ${r.favorite ? "on" : ""}`} aria-pressed={r.favorite} aria-label={r.favorite ? "Remove from favorites" : "Add to favorites"} onClick={fav}><Glyph name="star" filled={r.favorite} size={22} /></button>
+        {!theirs && <button className={`star ${r.favorite ? "on" : ""}`} aria-pressed={r.favorite} aria-label={r.favorite ? "Remove from favorites" : "Add to favorites"} onClick={fav}><Glyph name="star" filled={r.favorite} size={22} /></button>}
         <button className="primary small-btn" data-testid="recipe-brew" onClick={() => onBrew({ ...planFromRecipe(r), selectedGrinderId: grinderId })}>Brew</button>
       </div>
       {open && (
@@ -142,7 +167,8 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
           {r.notes && <p className="muted small">{r.notes}</p>}
           <div className="row wrap">
             <button className="primary" onClick={() => onBrew({ ...planFromRecipe(r), selectedGrinderId: grinderId })}>Brew</button>
-            <button onClick={copy}>Copy Recipe</button>
+            <button onClick={copy}>{theirs ? "Copy to my recipes" : "Copy Recipe"}</button>
+            {canShare && <button onClick={share} aria-pressed={Boolean(r.shared)} data-testid="recipe-share">{r.shared ? "Stop sharing" : "Share with household"}</button>}
             {onEdit && <button onClick={onEdit}>Edit</button>}
             {onEdit && <button className="danger" onClick={del}>Delete</button>}
           </div>

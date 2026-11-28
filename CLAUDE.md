@@ -10,7 +10,8 @@ your own deployment.
 Brewlab is a self-hosted coffee app (one Docker container): **Brew** (recipes with a guided
 timer, ratio calculator, grind guide/converter, stash, brew log, gear) and **Discover** (a weekly
 board that starts with popular picks and learns from the user's ratings), sharing one SQLite
-database. One person per instance, no accounts, no login.
+database. One household per instance: sign-in is off by default (everything is user 1, the admin);
+with it on, each person has their own recipes, brews, Discover and settings (see Households below).
 
 ## Stack
 
@@ -23,8 +24,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **This repo is public. No personal data** in code, tests, catalog, demo or docs — no real
   addresses, hostnames, emails or someone's coffee history. Tests use fictional names.
   `tests/privacy.test.mjs` checks tracked files against a hashed list of known personal terms.
-- There is no login: never weaken the network warnings in README/compose, and keep the link
-  importer's private-address guard.
+- Sign-in is optional and off by default: never weaken the network warnings in README/compose
+  (sign-in doesn't make Brewlab safe for the open internet), and keep the link importer's
+  private-address guard.
 - An AI provider is optional. The app must work fully without one (Tesseract / manual
   candidates). Never "research" coffees from model memory — research needs web search.
 - Seed import is idempotent (upsert by id). Never duplicate rows on re-import.
@@ -214,6 +216,20 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Gear library browser** (`src/web/GearLibrary.tsx`, used by Gear → Add gear and setup's Brewers / Grinders steps):
   Brewers / Grinders tabs (last tab is a per-device pref), one search over both (the empty state offers the other tab),
   kind chips, brewers grouped by kind and grinders by brand. `CATEGORY_LABELS` lives there.
+- **Households** (`src/server/auth.ts`, `sharing.ts`, `sso.ts`, `src/web/Auth.tsx`, `Household.tsx`, docs/HOUSEHOLD.md):
+  `authenticate(db)` puts `req.user` on every request (user 1, the admin, while `meta.signin` isn't "1");
+  routes use `uidOf(req)`. **Personal tables** (`PERSONAL_TABLES`: recipes, brews, board_editions, picks,
+  tastings, avoids, refresh_candidates) have `userId` (DEFAULT 1) — every query on them filters by it.
+  **Shared areas** (`SHARED_TABLES`: gear, stash, water) have `ownerId`; `visibleRows`/`visibleRow` apply
+  the admin's `settings.sharing` (a household setting): shared = everyone's, else your own. Recipes:
+  `recipeScope` (off / per-recipe via `recipes.shared` / all); others' are read-only. Brews `?who=` only
+  with `sharing.insights`. Settings split: `HOUSEHOLD_SETTING_KEYS` in `settings`, the rest per person
+  in `user_settings` (`getSettings(db, uid)`); Discover status in `discover_state`. `ADMIN_ONLY` in auth.ts
+  lists admin routes; a new household-wide endpoint goes there. Sessions/tokens are stored as SHA-256;
+  cookie-auth writes need same-origin (`crossSite`). SSO (OIDC + LDAP, alongside passwords): config in
+  secrets.json `sso` or `OIDC_*`/`LDAP_*` env; `personFor` creates/links people (`users.authSource`,
+  `externalId`). Tests: `tests/household.test.mjs`, `tests/sso.test.mjs`, e2e `tests/e2e/household.mjs`
+  (on demo data, sign-in off; it turns it off again).
 - **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
   inside a scroller. Never render a fixed overlay inside `<main>` without a portal; the layout audit
   enforces "dialog directly under body".

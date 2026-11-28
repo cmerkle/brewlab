@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import type express from "express";
 import { type DB, DB_PATH, deriveStatus } from "./db.js";
-import { getSettings } from "./settings.js";
+import { getSettings, householdSettings } from "./settings.js";
 import { listBackups } from "./backup.js";
 import { loadVocab } from "./catalog.js";
 import { llmConfig } from "./llm.js";
@@ -47,7 +47,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   const fams: Family[] = [];
   const add = (name: string, help: string, type: Family["type"], samples: Family["samples"]) => fams.push({ name: `brewlab_${name}`, help, type, samples });
   const one = (name: string, help: string, value: number, type: Family["type"] = "gauge") => add(name, help, type, [{ labels: {}, value }]);
-  const settings = getSettings(db);
+  const settings = getSettings(db, 1); // the admin's (per-person metrics come with households phase 3)
   const today = localDay(now);
 
   add("info", "Brewlab is running; the version is a label.", "gauge", [{ labels: { version: VERSION }, value: 1 }]);
@@ -237,7 +237,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   add("tastings", "Tasting log entries by verdict.", "gauge",
     (db.prepare("SELECT verdict, COUNT(*) n FROM tastings GROUP BY verdict").all() as { verdict: string; n: number }[]).map((r) => ({ labels: { verdict: r.verdict }, value: r.n })));
   one("avoids", "Coffees on the avoid list.", count("SELECT COUNT(*) n FROM avoids"));
-  const rs = db.prepare("SELECT lastRunAt, lastStatus FROM refresh_state WHERE id=1").get() as { lastRunAt: string | null; lastStatus: string | null } | undefined;
+  const rs = db.prepare("SELECT lastRunAt, lastStatus FROM discover_state WHERE userId=1").get() as { lastRunAt: string | null; lastStatus: string | null } | undefined;
   one("discover_last_refresh_timestamp_seconds", "When the board was last refreshed (Unix time).", ts(rs?.lastRunAt));
   add("discover_last_refresh_info", "1, with the last refresh's status as a label.", "gauge", rs?.lastStatus ? [{ labels: { status: rs.lastStatus }, value: 1 }] : []);
 
@@ -256,7 +256,7 @@ export function collect(db: DB, now = new Date()): Family[] {
 /** GET /metrics — only when switched on in Settings; 404 otherwise, like any unknown path. */
 export function metricsHandler(db: DB): express.RequestHandler {
   return (_req, res) => {
-    if (!getSettings(db).metrics) return res.status(404).type("text/plain").send("Metrics are off. Turn them on in Brewlab: More → Settings → Prometheus metrics.\n");
+    if (!householdSettings(db).metrics) return res.status(404).type("text/plain").send("Metrics are off. Turn them on in Brewlab: More → Settings → Prometheus metrics.\n");
     res.type("text/plain; version=0.0.4; charset=utf-8").send(render(collect(db)));
   };
 }

@@ -1,0 +1,145 @@
+# Sign-in and the household
+
+A Brewlab install is one household. Until you turn sign-in on, there are no accounts: everyone
+who opens Brewlab uses it as you, the way it has always worked. Turn it on to add the people you
+live with. Each person gets their own recipes, brew log, ratings, Discover board and settings, and
+the household shares what you choose (gear, the stash and water by default).
+
+## Turning sign-in on
+
+**More → Settings → Household → Turn on sign-in.** Pick your name, a username and a password (at
+least 8 characters). You become the household's **admin**, everything already in Brewlab is yours,
+and you stay signed in on that device.
+
+Then, still in Settings → Household:
+
+- **Household → Add someone:** their name, a username and a starting password. Give it to them;
+  they can change it under **You**. An admin can also rename someone, make them an admin, set a new
+  password (which signs them out everywhere) or remove them. Removing someone deletes their
+  recipes, brew log, ratings, Discover board and settings. Coffee they logged from a shared bag
+  stays used, and the gear, bags and water they added become yours.
+- **You:** your name and password, the devices you're signed in on (sign one out, or all the
+  others), and **Sign out**.
+- **API tokens:** for scripts. See below.
+
+Forgot a password? Without email there's no reset link: an admin sets a new one. Turning sign-in
+off again is possible while you're the only person in the household.
+
+## What's shared
+
+**Settings → Household → Sharing** (the admin's choice):
+
+| | Choices | Default |
+|---|---|---|
+| Gear | Shared / Each their own | Shared |
+| Stash | Shared / Each their own | Shared |
+| Water | Shared / Each their own | Shared |
+| Recipes | Private / Recipe by recipe / All | Recipe by recipe |
+| Insights and brew logs | Shared / Private | Private |
+
+- Every bag, gear item and water recipe remembers who added it, so switching an area to *Each their
+  own* gives everyone back their own, and *Shared* puts them together again. Anything from before
+  the household is the admin's.
+- **Recipes:** with *Recipe by recipe*, each person shares a recipe with **Share with household**
+  on it. Shared recipes appear under *From <name>*. Anyone can brew from or **Copy to my recipes**;
+  only the owner edits one.
+- **Insights and brew logs:** when shared, Insights has a *Me / Household / <name>* switch, and the
+  Brew Log can show someone else's log (read-only; Re-brew makes it yours).
+- Always each person's own: settings, ratings, Discover (tastings, avoids, taste and the weekly
+  board) and the brew log you write to.
+- Always the household's: backups, the AI provider, Prometheus metrics and the update check, all
+  managed by admins.
+
+## Scripts and Prometheus: API tokens
+
+With sign-in on, every request needs a session or a token. Make one under **Settings → Household →
+API tokens**. It's shown once and acts as you, so an admin's token can do admin jobs.
+
+```bash
+# A backup from cron (an admin's token)
+curl -XPOST -H "Authorization: Bearer blt_…" http://localhost:7642/api/backups
+```
+
+```yaml
+# Prometheus
+scrape_configs:
+  - job_name: brewlab
+    authorization: { credentials: blt_… }
+    static_configs: [{ targets: ["brewlab:7642"] }]
+```
+
+`/api/health` stays open (it then says only that Brewlab is up, and its version), so container
+health checks keep working.
+
+## Single sign-on (authentik, or any OpenID Connect or LDAP directory)
+
+**Settings → Household → Single sign-on** (admins). It works alongside Brewlab passwords, so a
+directory problem can't lock you out.
+
+- The first time someone signs in this way, they're added to the household as a member, or as an
+  admin if they're in the **admin group**. For people added this way, the group is checked again at
+  every sign-in.
+- An optional **allowed group** limits who may sign in this way.
+- Someone who already has a Brewlab account links it under **You → Link to …**, then can use either
+  way. People added by single sign-on can set a Brewlab password too.
+- The client secret and the LDAP service account's password are kept in `/data/secrets.json`
+  (0600), like the AI key: never in the database, exports or backups, and never shown again.
+
+### OpenID Connect (a "Sign in with authentik" button)
+
+In authentik: **Applications → Providers → Create → OAuth2/OpenID Provider**. Use client type
+*Confidential*, and set the redirect URI to the one Brewlab shows:
+`https://<brewlab>/api/auth/oidc/callback`. Then create an **Application** for Brewlab with that
+provider. In Brewlab, enter:
+
+- **Issuer URL**: the provider's *OpenID Configuration Issuer*, like `https://auth.example/application/o/brewlab/`
+- **Client ID** and **Client secret**
+- **Brewlab's address**: as people open it, like `https://brewlab.example`
+- **Button label** ("authentik"), and optionally the **admin group** and **allowed group** (group
+  names, from the `groups` claim of authentik's default profile scope).
+
+Brewlab uses the authorization code flow with PKCE. It checks the ID token's issuer, audience,
+expiry and nonce. The token comes straight from the provider's token endpoint, which OpenID Connect
+allows in place of a signature check.
+
+### LDAP (directory passwords on Brewlab's own form)
+
+In authentik: an **LDAP Provider** and an **LDAP outpost**, and a service account allowed to search
+(*Search group*). In Brewlab:
+
+- **Address**: `ldap://<outpost>:389` or `ldaps://<outpost>:636` (tick *Accept a self-signed
+  certificate* if needed)
+- **Service account DN**: `cn=<service account>,ou=users,dc=ldap,dc=goauthentik,dc=io`, and its password
+- **Base DN**: `ou=users,dc=ldap,dc=goauthentik,dc=io`
+- **User filter**: `(cn={username})`. For other directories, something like `(uid={username})` or
+  `(sAMAccountName={username})`.
+- **Admin group** / **allowed group**: a group name (`brewlab-admins`) or its full DN.
+
+**Test** looks a username up with the service account and says what it found. On the sign-in
+form, a Brewlab password is tried first, then the directory.
+
+### Set by the server instead
+
+Environment variables replace that half of the settings (Settings then shows it read-only):
+
+| Variable | |
+|---|---|
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | The provider |
+| `OIDC_PUBLIC_URL` | Brewlab's address (the redirect URI is `<this>/api/auth/oidc/callback`) |
+| `OIDC_LABEL`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP` | Optional |
+| `LDAP_URL`, `LDAP_BASE_DN`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD` | The directory |
+| `LDAP_USER_FILTER` (default `(cn={username})`), `LDAP_ADMIN_GROUP`, `LDAP_ALLOWED_GROUP`, `LDAP_TLS_INSECURE=1` | Optional |
+
+## Security notes
+
+- Passwords are scrypt hashes. Sessions are random 256-bit tokens in an HttpOnly, SameSite=Lax
+  cookie, and the database keeps only their SHA-256. They last 180 days from last use. API tokens
+  are stored the same way.
+- Ten wrong passwords per address or username in 15 minutes pause sign-in for that address or
+  username.
+- Changes made with a session cookie must come from Brewlab's own pages (checked with
+  `Sec-Fetch-Site`, else `Origin`).
+- Behind a reverse proxy, set `TRUST_PROXY_HOPS=1`. Then cookies get `Secure` over HTTPS and the
+  limits see real addresses.
+- Sign-in protects your data from other people on your network. It isn't a reason to put Brewlab
+  on the open internet. See *Network exposure* in the README.

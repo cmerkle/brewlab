@@ -14,22 +14,30 @@ export interface AiSecrets {
   baseUrl: string | null;
 }
 
-export function readSecrets(): AiSecrets | null {
+function readAll(): Record<string, unknown> {
   try {
     const j = JSON.parse(fs.readFileSync(SECRETS_FILE, "utf8"));
-    return j?.ai ?? null;
+    return j && typeof j === "object" ? j : {};
   } catch {
-    return null;
+    return {};
   }
 }
 
-export function writeSecrets(ai: AiSecrets | null) {
-  if (!ai) {
+/** One section of the file ("ai", "sso"); null removes it. The file goes when it's empty. */
+export function writeSection(key: string, value: unknown) {
+  const all = readAll();
+  if (value == null) delete all[key];
+  else all[key] = value;
+  if (!Object.keys(all).length) {
     fs.rmSync(SECRETS_FILE, { force: true });
     return;
   }
   fs.mkdirSync(path.dirname(SECRETS_FILE), { recursive: true });
   const tmp = `${SECRETS_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ai }, null, 2), { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, SECRETS_FILE);
 }
+export const readSection = <T>(key: string): T | null => (readAll()[key] as T) ?? null;
+
+export const readSecrets = (): AiSecrets | null => readSection<AiSecrets>("ai");
+export const writeSecrets = (ai: AiSecrets | null) => writeSection("ai", ai);

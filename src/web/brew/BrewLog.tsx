@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMe } from "../Auth";
 import { api, type Brew } from "../api";
 import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, useAction, SearchInput, useTemp, TempInput } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
@@ -10,7 +11,21 @@ import { grindLabel } from "../grindui";
 import { WaterSelect } from "./Water";
 
 export function BrewLog() {
-  const { brews, recipes, bags, gear, loaded } = useData();
+  const { brews: myBrews, recipes, bags, gear, loaded, settings } = useData();
+  const { me } = useMe();
+  // With Insights sharing on, you can look at someone else's log (read-only; Re-brew makes it yours).
+  const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
+  const [whoPick, setWho] = useState("me");
+  const who = others.some((u) => String(u.id) === whoPick) ? whoPick : "me";
+  const [theirs, setTheirs] = useState<{ who: string; brews: Brew[] } | null>(null);
+  useEffect(() => {
+    if (who === "me") return;
+    let live = true;
+    api.get<Brew[]>(`/api/brews?who=${who}`).then((b) => live && setTheirs({ who, brews: b }), () => live && setWho("me"));
+    return () => { live = false; };
+  }, [who]);
+  const brews = who === "me" ? myBrews : theirs?.who === who ? theirs.brews : [];
+  const viewingOther = who !== "me";
   const temp = useTemp();
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [editing, setEditing] = useState<Brew | "new" | null>(null);
@@ -75,6 +90,12 @@ export function BrewLog() {
       <div className="toolbar">
         <SearchInput placeholder="Search brews" label="Search brews" value={q} onChange={setQ}
           action={<FilterButton filters={filters} onClick={() => setSheet(true)} />} />
+        {others.length > 0 && (
+          <select className="pill-select" aria-label="Whose brew log" value={who} onChange={(e) => setWho(e.target.value)} data-testid="log-who">
+            <option value="me">My log</option>
+            {others.map((u) => <option key={u.id} value={String(u.id)}>{u.name}'s log</option>)}
+          </select>
+        )}
       </div>
       <ActiveFilters facets={BREW_FACETS} dates={BREW_DATES} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
@@ -119,7 +140,7 @@ export function BrewLog() {
               {b.notes && <p className="small">{b.notes}</p>}
               <div className="row wrap">
                 <button className="primary" onClick={() => rebrew(b)}>Re-brew</button>
-                <button onClick={() => setEditing(b)}>Edit</button>
+                {!viewingOther && <button onClick={() => setEditing(b)}>Edit</button>}
               </div>
             </li>
           );

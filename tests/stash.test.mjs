@@ -148,7 +148,7 @@ test("bags: tasting-note tags, roast level matched on save, old notes tidied int
     assert.deepEqual(r.body.tastingNotes, ["strawberry", "citrus"]);
     // Added from Discover: the pick's tasting notes become tags, not a notes line
     const { addToInventory } = await import("../dist/server/routes-brew.js");
-    const added = addToInventory(db, { name: "Pick", roaster: "R", tastingNotes: "Mango, papaya and lime", roastLevel: "Light" }).item;
+    const added = addToInventory(db, 1, { name: "Pick", roaster: "R", tastingNotes: "Mango, papaya and lime", roastLevel: "Light" }).item;
     assert.deepEqual([added.tastingNotes, added.notes], [["mango", "papaya", "lime"], null]);
     // Rest windows: the peak has to end after the rest
     assert.equal((await call("PUT", "/api/settings", { restWindows: { light: { rest: 20, peakEnd: 10 } } })).status, 400);
@@ -166,20 +166,20 @@ test("Discover: Preferred / Rather-avoid tags steer the prompt and the ranking; 
   const { setSettings, getSettings } = await import("../dist/server/settings.js");
   const { tasteSummary, tasteProfileText, scoreCandidate, ratedCoffees } = await import("../dist/server/taste.js");
   const add = (p, sec, list, label) => ({ ...p, [sec]: { ...p[sec], [list]: [...p[sec][list], { id: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"), label, on: true }] } });
-  let p = getSettings(db).prefs;
+  let p = getSettings(db, 1).prefs;
   p = add(p, "roasters", "prefer", "Good Roasters");
   p = add(p, "roasters", "avoid", "Meh Coffee");
   p = add(p, "origins", "prefer", "Kenya");
   p = add(p, "origins", "avoid", "Sumatra");
   p = { ...p, notes: { ...p.notes, prefer: p.notes.prefer.map((t) => (t.label === "Berries" ? { ...t, on: true } : t)) } };
-  setSettings(db, { prefs: p });
-  const prompt = tasteProfileText(tasteSummary(db), getSettings(db));
+  setSettings(db, 1, { prefs: p });
+  const prompt = tasteProfileText(tasteSummary(db, 1), getSettings(db, 1));
   assert.match(prompt, /They prefer[^]*- Roasters: Good Roasters/);
   assert.match(prompt, /They prefer[^]*- Tasting notes: Berries/);
   assert.match(prompt, /rather avoid[^]*- Origins: Sumatra/);
   assert.doesNotMatch(prompt, /Citrus/, "tags that are off aren't mentioned");
-  const prefs = getSettings(db).prefs;
-  const s = tasteSummary(db);
+  const prefs = getSettings(db, 1).prefs;
+  const s = tasteSummary(db, 1);
   const c = (o) => ({ kind: "pick", name: "X", roaster: "Other", origin: "Colombia", ...o });
   const { tagHit } = await import("../dist/shared/prefs.js");
   assert.equal(tagHit({ label: "Peaberries" }, "Kenya Peaberry"), "Peaberry");
@@ -196,6 +196,6 @@ test("Discover: Preferred / Rather-avoid tags steer the prompt and the ranking; 
   assert.match(meh.reason, /rather-avoid list \(roasters: Meh Coffee\)/);
   // A rated bag's tags reach the taste summary as its notes
   db.prepare("INSERT INTO inventory_items (name, rating, tastingNotes, source, status, createdAt, updatedAt) VALUES ('Berry bag', 5, '[\"strawberry\",\"raspberry\"]', 'manual', 'unopened', 'x', 'x')").run();
-  assert.match(ratedCoffees(db).find((x) => x.name === "Berry bag").notes, /strawberry, raspberry/);
+  assert.match(ratedCoffees(db, 1).find((x) => x.name === "Berry bag").notes, /strawberry, raspberry/);
   db.close();
 });

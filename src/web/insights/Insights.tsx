@@ -1,7 +1,9 @@
 // More → Insights: your coffee habits and preferences at a glance. Everything below the filter row
 // follows the same period (and, for the coffee charts, the same scope), so the numbers agree.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useData, usePref } from "../ui";
+import { api, type Brew } from "../api";
+import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
@@ -32,7 +34,20 @@ function delta(now: number | null, prev: number | null, period: Period, f: (n: n
 }
 
 export function Insights() {
-  const { brews, bags, loaded } = useData();
+  const { brews: myBrews, bags, loaded, settings } = useData();
+  const { me } = useMe();
+  // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
+  const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
+  const [whoPick, setWho] = usePref<string>("insights.who", "me");
+  const who = whoPick === "household" || others.some((u) => String(u.id) === whoPick) ? whoPick : "me";
+  const [theirs, setTheirs] = useState<{ who: string; brews: Brew[] } | null>(null);
+  useEffect(() => {
+    if (who === "me") return;
+    let live = true;
+    api.get<Brew[]>(`/api/brews?who=${who}`).then((b) => live && setTheirs({ who, brews: b }), () => live && setWho("me"));
+    return () => { live = false; };
+  }, [who, myBrews]); // eslint-disable-line react-hooks/exhaustive-deps
+  const brews = who === "me" ? myBrews : theirs?.who === who ? theirs.brews : [];
   const [period, setPeriod] = usePref<Period>("insights.period", "30d");
   const [scope, setScope] = usePref<Scope>("insights.scope", "brewed");
   const [unitPick, setUnitPick] = useState<Unit | null>(null);
@@ -97,6 +112,13 @@ export function Insights() {
   return (
     <div className="stack insights" data-testid="insights">
       <div className="insight-filters" role="group" aria-label="What to show">
+        {others.length > 0 && (
+          <div className="seg big" role="group" aria-label="Whose brews" data-testid="insights-who">
+            {[["me", "Me"], ["household", "Household"], ...others.map((u) => [String(u.id), u.name])].map(([id, label]) => (
+              <button key={id} className={who === id ? "on" : ""} aria-pressed={who === id} onClick={() => setWho(id)}>{label}</button>
+            ))}
+          </div>
+        )}
         <div className="seg big" role="group" aria-label="Period">
           {(Object.keys(PERIODS) as Period[]).map((k) => (
             <button key={k} className={p === k ? "on" : ""} aria-pressed={p === k} aria-label={PERIODS[k].label} title={PERIODS[k].label} onClick={() => { setPeriod(k); setUnitPick(null); }}>{PERIODS[k].short}</button>

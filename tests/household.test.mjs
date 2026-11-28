@@ -1,0 +1,340 @@
+// Sign-in and the household: off by default (everything is the admin's, like a one-person
+// install); once the admin turns it on, everyone signs in and their recipes, brews, Discover and
+// settings are their own while gear, the stash and water are shared.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-house-"));
+process.env.DATA_DIR = tmp;
+process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"));
+process.env.DISABLE_CRON = "1";
+
+const { createApp } = await import("../dist/server/app.js");
+const { openDb } = await import("../dist/server/db.js");
+const { hashPassword, checkPassword, resetSigninLimits } = await import("../dist/server/auth.js");
+
+const { app, db } = createApp(openDb(path.join(tmp, "house.db")));
+const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+const BASE = `http://127.0.0.1:${server.address().port}`;
+after(() => server.close());
+
+/** A browser: keeps its session cookie; same-origin like the app's own fetches. */
+const browser = () => {
+  let cookie = "";
+  const call = async (method, url, body, headers = {}) => {
+    const r = await fetch(BASE + url, {
+      method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie, ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const set = r.headers.get("set-cookie");
+    if (set) cookie = /Max-Age=0/.test(set) ? "" : set.split(";")[0];
+    const text = await r.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: r.status, body: json, set };
+  };
+  call.cookie = () => cookie;
+  return call;
+};
+const plain = (method, url, body, headers = {}) =>
+  fetch(BASE + url, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+const recipe = (name) => ({ name, doseG: 15, waterG: 250, steps: [] });
+
+test("passwords are scrypt hashes, checked in constant time", async () => {
+  const h = await hashPassword("correct horse");
+  assert.match(h, /^scrypt\$16384\$8\$1\$/);
+  assert.equal(await checkPassword("correct horse", h), true);
+  assert.equal(await checkPassword("wrong horse", h), false);
+  assert.equal(await checkPassword("anything", null), false);
+  assert.notEqual(await hashPassword("correct horse"), h, "salted");
+});
+
+test("sign-in starts off: every request is the admin's, like before households", async () => {
+  const me = await (await plain("GET", "/api/auth/me")).json();
+  assert.equal(me.signin, false);
+  assert.deepEqual(me.user, { id: 1, name: "Me", username: null, role: "admin" });
+  assert.equal((await plain("POST", "/api/recipes", recipe("Morning V60"))).status, 200);
+  assert.equal((await plain("GET", "/api/backups")).status, 200);
+  // Members need sign-in first; tokens too.
+  assert.equal((await plain("POST", "/api/users", { name: "Sam", username: "sam", password: "longenough" })).status, 400);
+  assert.equal((await plain("POST", "/api/auth/tokens", { name: "cron" })).status, 400);
+});
+
+const admin = browser();
+const sam = browser();
+
+test("the admin turns sign-in on and stays signed in on that device", async () => {
+  assert.equal((await admin("POST", "/api/auth/enable", { username: "alex", password: "short" })).status, 400);
+  assert.equal((await admin("POST", "/api/auth/enable", { username: "no spaces", password: "longenough1" })).status, 400);
+  const on = await admin("POST", "/api/auth/enable", { name: "Alex", username: "alex", password: "longenough1" });
+  assert.equal(on.status, 200);
+  assert.match(on.set, /^brewlab_session=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=15552000/);
+  assert.equal(on.body.user.name, "Alex");
+  assert.equal((await admin("GET", "/api/recipes")).body.length, 1, "what was there is the admin's");
+  // Without a session: 401, except what the sign-in screen and health checks need.
+  assert.equal((await plain("GET", "/api/recipes")).status, 401);
+  assert.equal((await (await plain("GET", "/api/recipes")).json()).signin, true);
+  assert.equal((await plain("GET", "/uploads/bag-1.jpg")).status, 401);
+  assert.equal((await plain("GET", "/metrics")).status, 401);
+  assert.deepEqual(Object.keys(await (await plain("GET", "/api/health")).json()).sort(), ["ok", "version"]);
+  assert.equal((await plain("GET", "/api/about")).status, 200);
+  assert.equal((await (await plain("GET", "/api/auth/me")).json()).user, null);
+  // The session table holds a hash, never the cookie's token.
+  const token = decodeURIComponent(admin.cookie().split("=")[1]);
+  assert.ok(!db.prepare("SELECT 1 FROM sessions WHERE tokenHash=?").get(token));
+});
+
+test("the admin adds a member, who signs in with their own password", async () => {
+  const add = await admin("POST", "/api/users", { name: "Sam", username: "sam", password: "samspassword" });
+  assert.equal(add.status, 200);
+  assert.equal(add.body.role, "member");
+  assert.equal(add.body.hasPassword, true);
+  assert.equal((await admin("POST", "/api/users", { name: "Sam 2", username: "SAM", password: "samspassword" })).status, 409, "usernames ignore case");
+  assert.equal((await sam("POST", "/api/auth/login", { username: "sam", password: "nope-nope" })).status, 401);
+  const ok = await sam("POST", "/api/auth/login", { username: "Sam", password: "samspassword" });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.user.name, "Sam");
+  const me = (await sam("GET", "/api/auth/me")).body;
+  assert.deepEqual(me.household.map((u) => u.name), ["Alex", "Sam"]);
+});
+
+test("recipes, brews, settings and Discover are each person's; gear, stash and water are shared", async () => {
+  // Shared: a bag and a grinder Sam adds are the admin's to see too.
+  const bag = (await sam("POST", "/api/inventory", { name: "Kiambu AA", roaster: "Hillside", amountG: 250 })).body;
+  assert.ok((await admin("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
+  const water = (await admin("POST", "/api/water", { name: "Soft", volume: 1, volumeUnit: "L", additives: [] }));
+  assert.equal(water.status, 200, JSON.stringify(water.body));
+  assert.ok((await sam("GET", "/api/water")).body.some((w) => w.name === "Soft"));
+  // Personal: recipes and brews.
+  const r = (await sam("POST", "/api/recipes", recipe("Sam's AeroPress"))).body;
+  assert.deepEqual((await sam("GET", "/api/recipes")).body.map((x) => x.name), ["Sam's AeroPress"]);
+  assert.ok(!(await admin("GET", "/api/recipes")).body.some((x) => x.id === r.id));
+  assert.equal((await admin("GET", `/api/recipes/${r.id}`)).status, 404);
+  assert.equal((await admin("PUT", `/api/recipes/${r.id}`, recipe("Hijacked"))).status, 404);
+  assert.equal((await admin("DELETE", `/api/recipes/${r.id}`)).status, 404);
+  assert.equal((await sam("GET", `/api/recipes/${r.id}`)).body.name, "Sam's AeroPress");
+  // Both can save a recipe with the same name.
+  assert.equal((await admin("POST", "/api/recipes", recipe("Sam's AeroPress"))).status, 200);
+  const brew = (await sam("POST", "/api/brews", { doseG: 18, waterG: 300, inventoryId: bag.id, rating: 4 })).body;
+  assert.equal((await admin("GET", "/api/brews")).body.length, 0);
+  assert.equal((await sam("GET", "/api/brews")).body.length, 1);
+  await admin("DELETE", `/api/brews/${brew.id}`);
+  assert.equal((await sam("GET", "/api/brews")).body.length, 1, "the admin can't delete Sam's brew");
+  // The bag's remaining counts everyone's brews; its page lists your own.
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 232);
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.brews.length, 0);
+  // Settings: personal ones are yours, household ones only the admin changes.
+  await sam("PUT", "/api/settings", { defaultRatio: 14, tempUnit: "F" });
+  assert.equal((await admin("GET", "/api/setup")).body.settings.defaultRatio, 16);
+  assert.equal((await sam("GET", "/api/setup")).body.settings.tempUnit, "F");
+  assert.equal((await sam("PUT", "/api/settings", { metrics: true })).status, 403);
+  assert.equal((await admin("PUT", "/api/settings", { metrics: true })).status, 200);
+  assert.equal((await sam("GET", "/api/setup")).body.settings.metrics, true, "household settings are everyone's");
+  // Discover: tastings, avoids, candidates and boards.
+  await sam("POST", "/api/discover/tastings", { name: "Sidama", roaster: "Hillside", verdict: "loved" });
+  assert.equal((await admin("GET", "/api/discover/tastings")).body.length, 0);
+  await sam("POST", "/api/discover/candidates", { name: "Gesha", roaster: "Hillside" });
+  const pub = await sam("POST", "/api/discover/refresh", {});
+  assert.equal(pub.body.status, "published");
+  assert.equal((await sam("GET", "/api/discover/board")).body.latestEdition.picks[0].name, "Gesha");
+  assert.equal((await admin("GET", "/api/discover/board")).body.latestEdition, null);
+  const pick = (await sam("GET", "/api/discover/board")).body.latestEdition.picks[0];
+  assert.equal((await admin("PATCH", `/api/discover/picks/${pick.id}`, { status: "saved" })).status, 404);
+  assert.equal((await sam("GET", "/api/discover/taste")).body.rated >= 1, true);
+  assert.equal((await admin("GET", "/api/discover/taste")).body.rated, 0);
+});
+
+test("members can't do the household's admin jobs", async () => {
+  for (const [m, u] of [["GET", "/api/users"], ["GET", "/api/backups"], ["POST", "/api/backups"], ["GET", "/api/export"],
+    ["POST", "/api/setup/restore"], ["PUT", "/api/ai"], ["POST", "/api/about/check"], ["GET", "/metrics"]]) {
+    assert.equal((await sam(m, u, m === "GET" ? undefined : {})).status, 403, `${m} ${u}`);
+  }
+  assert.equal((await admin("GET", "/api/users")).status, 200);
+});
+
+test("sharing: the admin chooses what the household shares", async () => {
+  const share = async (patch) => {
+    const r = await admin("PUT", "/api/settings", { sharing: { ...(await admin("GET", "/api/setup")).body.settings.sharing, ...patch } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  };
+  assert.deepEqual((await sam("GET", "/api/setup")).body.settings.sharing, { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false });
+  assert.equal((await sam("PUT", "/api/settings", { sharing: { gear: false, stash: true, water: true, recipes: "all", insights: true } })).status, 403);
+
+  // Gear: shared, then each person's own (items stay with whoever added them; older ones are the admin's).
+  const grinder = (await sam("POST", "/api/gear/from-catalog", { catalogId: "comandante-c40" })).body;
+  assert.equal(grinder.name, "Comandante C40");
+  await share({ gear: false });
+  assert.deepEqual((await sam("GET", "/api/gear")).body.map((g) => g.id), [grinder.id]);
+  assert.ok(!(await admin("GET", "/api/gear")).body.some((g) => g.id === grinder.id));
+  assert.equal((await admin("PUT", `/api/gear/${grinder.id}`, { name: "Mine now", type: "grinder" })).status, 404);
+  const own = (await admin("POST", "/api/gear/from-catalog", { catalogId: "comandante-c40" })).body;
+  assert.equal(own.name, "Comandante C40", "no (2): Sam's isn't the admin's to see");
+  assert.equal((await admin("GET", "/api/catalog")).body.gear.find((g) => g.id === "comandante-c40").owned, true);
+  await share({ gear: true });
+  assert.ok((await admin("GET", "/api/gear")).body.some((g) => g.id === grinder.id), "on again: everyone's gear together");
+
+  // Stash and water work the same way.
+  const bag = (await sam("POST", "/api/inventory", { name: "Sam's Huila", roaster: "Hillside" })).body;
+  await share({ stash: false, water: false });
+  assert.ok(!(await admin("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).status, 404);
+  assert.equal((await admin("POST", "/api/brews", { doseG: 15, waterG: 250, inventoryId: bag.id })).status, 400, "can't brew from a bag you don't see");
+  assert.ok((await sam("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
+  assert.ok(!(await sam("GET", "/api/water")).body.some((w) => w.name === "Soft"), "the admin's water is theirs alone");
+  await share({ stash: true, water: true });
+
+  // Recipes: off, recipe by recipe, or all.
+  const mine = (await sam("POST", "/api/recipes", recipe("Sam's Switch"))).body;
+  assert.equal(mine.shared, false);
+  assert.ok(!(await admin("GET", "/api/recipes")).body.some((r) => r.id === mine.id), "per recipe: private until shared");
+  assert.equal((await admin("PATCH", `/api/recipes/${mine.id}/shared`, { shared: true })).status, 404, "only the owner shares it");
+  await sam("PATCH", `/api/recipes/${mine.id}/shared`, { shared: true });
+  const seen = (await admin("GET", "/api/recipes")).body.find((r) => r.id === mine.id);
+  assert.equal(seen.owner, "Sam");
+  assert.equal(seen.mine, false);
+  assert.equal((await admin("PUT", `/api/recipes/${mine.id}`, recipe("Edited"))).status, 404, "only the owner edits");
+  const copy = (await admin("POST", `/api/recipes/${mine.id}/copy`)).body;
+  assert.equal(copy.name, "Sam's Switch");
+  assert.equal(copy.userId, 1, "a copy is the admin's own");
+  const b = (await admin("POST", "/api/brews", { doseG: 15, waterG: 250, recipeId: mine.id })).body;
+  assert.equal(b.recipeName, "Sam's Switch", "you can brew from a shared recipe");
+  await share({ recipes: "off" });
+  assert.ok(!(await admin("GET", "/api/recipes")).body.some((r) => r.id === mine.id), "off: even shared ones are private");
+  await share({ recipes: "all" });
+  assert.ok((await admin("GET", "/api/recipes")).body.some((r) => r.name === "Sam's AeroPress"), "all: every recipe");
+  await share({ recipes: "per-recipe" });
+
+  // Insights and brew logs.
+  assert.equal((await admin("GET", "/api/brews?who=household")).status, 403);
+  await share({ insights: true });
+  const all = (await admin("GET", "/api/brews?who=household")).body;
+  assert.deepEqual([...new Set(all.map((x) => x.userId))].sort(), [1, 2]);
+  assert.ok((await admin("GET", "/api/brews?who=2")).body.every((x) => x.userId === 2));
+  assert.ok((await admin("GET", "/api/brews")).body.every((x) => x.userId === 1), "your own log is still just yours");
+  await share({ insights: false });
+});
+
+test("another site can't act with someone's session", async () => {
+  assert.equal((await sam("POST", "/api/recipes", recipe("CSRF"), { "sec-fetch-site": "cross-site" })).status, 403);
+  assert.equal((await sam("POST", "/api/recipes", recipe("CSRF"), { "sec-fetch-site": "same-site" })).status, 403);
+  const noFetchMeta = await fetch(BASE + "/api/recipes", {
+    method: "POST", headers: { "content-type": "application/json", cookie: sam.cookie(), origin: "http://evil.example" }, body: JSON.stringify(recipe("CSRF")),
+  });
+  assert.equal(noFetchMeta.status, 403);
+  assert.equal((await sam("GET", "/api/recipes", undefined, { "sec-fetch-site": "cross-site" })).status, 200, "reads are fine");
+});
+
+test("security headers: no framing by other sites, no MIME sniffing", async () => {
+  for (const url of ["/", "/api/health", "/api/recipes", "/uploads/nope.jpg"]) {
+    const r = await fetch(BASE + url);
+    assert.equal(r.headers.get("x-frame-options"), "DENY", url);
+    assert.equal(r.headers.get("content-security-policy"), "frame-ancestors 'none'", url);
+    assert.equal(r.headers.get("x-content-type-options"), "nosniff", url);
+    assert.equal(r.headers.get("referrer-policy"), "same-origin", url);
+  }
+});
+
+test("API tokens work for scripts, are shown once and can be revoked", async () => {
+  const t = (await admin("POST", "/api/auth/tokens", { name: "nightly backup" })).body;
+  assert.match(t.token, /^blt_[A-Za-z0-9_-]{32}$/);
+  const list = (await admin("GET", "/api/auth/tokens")).body;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].hint, t.token.slice(-4));
+  assert.ok(!JSON.stringify(list).includes(t.token));
+  const auth = { authorization: `Bearer ${t.token}` };
+  assert.equal((await plain("POST", "/api/backups", {}, auth)).status, 200);
+  // Tokens skip the same-site check (no cookie to ride on).
+  assert.equal((await plain("POST", "/api/recipes", recipe("From cron"), { ...auth, origin: "http://elsewhere.example" })).status, 200);
+  assert.equal((await plain("GET", "/api/recipes", undefined, { authorization: "Bearer blt_nope" })).status, 401);
+  await admin("DELETE", `/api/auth/tokens/${t.id}`);
+  assert.equal((await plain("GET", "/api/recipes", undefined, auth)).status, 401);
+  // A member's token is a member: no admin jobs.
+  const st = (await sam("POST", "/api/auth/tokens", { name: "shortcut" })).body;
+  assert.equal((await plain("GET", "/api/backups", undefined, { authorization: `Bearer ${st.token}` })).status, 403);
+});
+
+test("passwords: change your own, the admin resets others' (signing them out)", async () => {
+  const other = browser();
+  await other("POST", "/api/auth/login", { username: "sam", password: "samspassword" });
+  assert.equal((await sam("PUT", "/api/auth/me", { currentPassword: "wrong", password: "samsnewpassword" })).status, 401);
+  assert.equal((await sam("PUT", "/api/auth/me", { currentPassword: "samspassword", password: "samsnewpassword" })).status, 200);
+  assert.equal((await sam("GET", "/api/recipes")).status, 200, "this device stays signed in");
+  assert.equal((await other("GET", "/api/recipes")).status, 401, "other devices are signed out");
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  assert.equal((await admin("PUT", `/api/users/${samId}`, { password: "resetbyadmin" })).status, 200);
+  assert.equal((await sam("GET", "/api/recipes")).status, 401, "a reset signs them out everywhere");
+  assert.equal((await sam("POST", "/api/auth/login", { username: "sam", password: "resetbyadmin" })).status, 200);
+  assert.equal((await sam("PUT", "/api/auth/me", { name: "Samira" })).body.user.name, "Samira");
+});
+
+test("sessions: list your devices and sign out the others", async () => {
+  const phone = browser();
+  await phone("POST", "/api/auth/login", { username: "alex", password: "longenough1" });
+  const list = (await admin("GET", "/api/auth/sessions")).body;
+  assert.equal(list.length, 2);
+  assert.equal(list.filter((s) => s.current).length, 1);
+  await admin("DELETE", "/api/auth/sessions/others");
+  assert.equal((await phone("GET", "/api/recipes")).status, 401);
+  assert.equal((await admin("GET", "/api/recipes")).status, 200);
+  assert.equal((await phone("POST", "/api/auth/logout")).status, 200);
+});
+
+test("ten wrong passwords lock that address out for a while", async () => {
+  resetSigninLimits();
+  const b = browser();
+  for (let i = 0; i < 10; i++) assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: `wrong-${i}-pw` })).status, 401);
+  assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: "longenough1" })).status, 429);
+  resetSigninLimits();
+  assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: "longenough1" })).status, 200);
+});
+
+test("the household keeps an admin; removing a member keeps the stash right", async () => {
+  const users = (await admin("GET", "/api/users")).body;
+  const samId = users.find((u) => u.username === "sam").id;
+  assert.equal((await admin("PUT", "/api/users/1", { role: "member" })).status, 409, "the last admin stays an admin");
+  assert.equal((await admin("DELETE", "/api/users/1")).status, 409, "you can't remove yourself");
+  assert.equal((await admin("POST", "/api/auth/disable", { password: "longenough1" })).status, 409, "not while others are in the household");
+  const bag = (await admin("GET", "/api/inventory")).body.find((b) => b.name === "Kiambu AA");
+  assert.equal(bag.remainingG, 232);
+  assert.equal((await admin("DELETE", `/api/users/${samId}`)).status, 200);
+  assert.equal((await sam("GET", "/api/recipes")).status, 401);
+  for (const t of ["recipes", "brews", "tastings", "board_editions", "picks", "refresh_candidates", "user_settings", "sessions", "api_tokens"])
+    assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE userId=?`).get(samId).n, 0, t);
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 232, "their brews' coffee stays used");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_items WHERE ownerId=?").get(samId).n, 0, "what they added is the admin's now");
+});
+
+test("export leaves out passwords; the admin can turn sign-in off again when alone", async () => {
+  const ex = (await admin("GET", "/api/export")).body;
+  assert.deepEqual(ex.users.map((u) => u.username), ["alex"]);
+  assert.ok(!JSON.stringify(ex).includes("scrypt$"));
+  assert.ok(Array.isArray(ex.user_settings) && Array.isArray(ex.discover_state));
+  assert.equal((await admin("POST", "/api/auth/disable", { password: "wrong" })).status, 401);
+  assert.equal((await admin("POST", "/api/auth/disable", { password: "longenough1" })).body.signin, false);
+  assert.equal((await plain("GET", "/api/recipes")).status, 200);
+});
+
+test("an install from before households: data and settings become the admin's", async () => {
+  const file = path.join(tmp, "old.db");
+  const Database = (await import("better-sqlite3")).default;
+  const old = new Database(file);
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE refresh_state (id INTEGER PRIMARY KEY CHECK (id = 1), lastRunAt TEXT, lastStatus TEXT, lastNote TEXT);
+    INSERT INTO settings VALUES ('defaultRatio', '15'), ('metrics', 'true');
+    INSERT INTO refresh_state VALUES (1, '2026-01-05T08:00:00.000Z', 'published', 'old board');`);
+  old.close();
+  const d = openDb(file);
+  assert.equal(d.prepare("SELECT role FROM users WHERE id=1").get().role, "admin");
+  const { getSettings } = await import("../dist/server/settings.js");
+  assert.equal(getSettings(d, 1).defaultRatio, 15);
+  assert.equal(getSettings(d, 1).metrics, true);
+  assert.equal(getSettings(d, 2).defaultRatio, 16, "someone new starts from the defaults");
+  assert.equal(getSettings(d, 2).metrics, true, "… with the household's settings");
+  assert.equal(d.prepare("SELECT lastNote FROM discover_state WHERE userId=1").get().lastNote, "old board");
+  d.close();
+});

@@ -7,6 +7,8 @@ import { llmConfig, researchSupported, researchCandidates } from "./llm.js";
 import { getSettings, setSettings } from "./settings.js";
 import { PREF_SECTIONS } from "../shared/prefs.js";
 import { loadTasteDefaults } from "./catalog.js";
+import { uidOf } from "./auth.js";
+import { visibleRows } from "./sharing.js";
 import { tasteSummary, tasteProfileText, scoreCandidate, avoidSuggestions, describe } from "./taste.js";
 
 const PICK_STATUSES = ["new", "saved", "passed", "tried"] as const;
@@ -19,16 +21,21 @@ export function weekLabelFor(d = new Date()) {
   return `Week of ${x.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
 }
 
-function setRefresh(db: DB, status: string, note: string) {
-  db.prepare("UPDATE refresh_state SET lastRunAt=?, lastStatus=?, lastNote=? WHERE id=1").run(nowIso(), status, note);
+function setRefresh(db: DB, uid: number, status: string, note: string) {
+  db.prepare(`INSERT INTO discover_state (userId, lastRunAt, lastStatus, lastNote) VALUES (?, ?, ?, ?)
+    ON CONFLICT(userId) DO UPDATE SET lastRunAt=excluded.lastRunAt, lastStatus=excluded.lastStatus, lastNote=excluded.lastNote`).run(uid, nowIso(), status, note);
 }
 
-function ruleContext(db: DB) {
+export const refreshState = (db: DB, uid: number) =>
+  (db.prepare("SELECT lastRunAt, lastStatus, lastNote FROM discover_state WHERE userId=?").get(uid) as any) ?? { lastRunAt: null, lastStatus: "never", lastNote: "" };
+
+/** One person's rules (their tastings, avoids and preferences) against the household's stash. */
+function ruleContext(db: DB, uid: number) {
   return {
-    prefs: getSettings(db).prefs,
-    tastings: db.prepare("SELECT name, roaster FROM tastings").all() as any[],
-    avoids: db.prepare("SELECT name, roaster FROM avoids").all() as any[],
-    stash: (db.prepare("SELECT name, roaster, finishedDate, openedDate FROM inventory_items").all() as any[]).map((i) => ({
+    prefs: getSettings(db, uid).prefs,
+    tastings: db.prepare("SELECT name, roaster FROM tastings WHERE userId=?").all(uid) as any[],
+    avoids: db.prepare("SELECT name, roaster FROM avoids WHERE userId=?").all(uid) as any[],
+    stash: visibleRows(db, uid, "stash", { cols: "name, roaster, finishedDate, openedDate" }).map((i: any) => ({
       ...i,
       status: i.finishedDate ? "finished" : i.openedDate ? "open" : "unopened",
     })),
@@ -44,12 +51,12 @@ export interface RefreshResult {
 }
 
 /** Apply the matching rules and publish an edition. Ranks: picks first (in given order), wildcard last. */
-export function publishEdition(db: DB, cands: Candidate[], weekLabel: string, seasonNote: string | null, source: string, opts: { rankByTaste?: boolean } = {}): RefreshResult {
-  let { kept, dropped } = applyMatchingRules(cands, ruleContext(db));
+export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabel: string, seasonNote: string | null, source: string, opts: { rankByTaste?: boolean } = {}): RefreshResult {
+  let { kept, dropped } = applyMatchingRules(cands, ruleContext(db, uid));
   // Entered candidates (no AI research) are ranked by the taste summary, each with its reason.
   if (opts.rankByTaste) {
-    const s = tasteSummary(db);
-    const prefs = getSettings(db).prefs;
+    const s = tasteSummary(db, uid);
+    const prefs = getSettings(db, uid).prefs;
     const anyPrefs = PREF_SECTIONS.some((sec) => prefs[sec].prefer.some((t) => t.on) || prefs[sec].avoid.some((t) => t.on));
     if (s.stage !== "popular" || anyPrefs) {
       const scored = kept.map((c, i) => ({ c, i, ...scoreCandidate(c, s, prefs) }));
@@ -59,7 +66,7 @@ export function publishEdition(db: DB, cands: Candidate[], weekLabel: string, se
   }
   if (kept.length === 0) {
     const note = `${source}: all ${cands.length} candidate${cands.length === 1 ? " was" : "s were"} dropped by the matching rules — nothing published.`;
-    setRefresh(db, "nothing_to_publish", note);
+    setRefresh(db, uid, "nothing_to_publish", note);
     return { status: "nothing_to_publish", note, kept, dropped };
   }
   // 2–3 ranked picks + one wildcard is the target shape; keep at most 6 total.
@@ -67,12 +74,12 @@ export function publishEdition(db: DB, cands: Candidate[], weekLabel: string, se
   const wild = kept.filter((c) => c.kind === "wildcard");
   const ordered = [...picks.slice(0, wild.length ? 5 : 6), ...wild.slice(0, 1)];
   const editionId = db.transaction(() => {
-    const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt) VALUES (?, ?, ?)").run(weekLabel, seasonNote, nowIso());
+    const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt, userId) VALUES (?, ?, ?, ?)").run(weekLabel, seasonNote, nowIso(), uid);
     ordered.forEach((c, i) => {
       db.prepare(
-        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState)
-         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added')`,
-      ).run({
+        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
+         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
+      ).run({ uid,
         editionId: e.lastInsertRowid, rank: i + 1, kind: c.kind ?? "pick", name: c.name, roaster: c.roaster, origin: c.origin ?? null,
         processMethod: c.processMethod ?? null, tastingNotes: c.tastingNotes ?? null, roastLevel: c.roastLevel ?? null,
         priceAmount: c.priceAmount ?? null, priceText: c.priceText ?? null, url: c.url ?? null, whyFit: c.whyFit ?? null,
@@ -87,12 +94,12 @@ export function publishEdition(db: DB, cands: Candidate[], weekLabel: string, se
     (dropped.length ? `; dropped ${dropped.length} (${dropped.map((d) => `${d.candidate.name} — ${d.reason}`).join("; ")})` : "") +
     (extra > 0 ? `; ${extra} more passed the rules but didn't fit the board` : "") +
     (ordered.length < 4 ? ". Fewer than 4 picks this week." : ".");
-  setRefresh(db, "published", note);
+  setRefresh(db, uid, "published", note);
   return { status: "published", note, editionId, kept: ordered, dropped };
 }
 
-/** The weekly refresh job (cron or manual). */
-export async function runRefresh(db: DB, opts: { candidates?: Candidate[]; trigger: "manual" | "schedule" }): Promise<RefreshResult> {
+/** One person's weekly refresh (cron or manual). */
+export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candidate[]; trigger: "manual" | "schedule" }): Promise<RefreshResult> {
   const weekLabel = weekLabelFor();
   try {
     let cands = opts.candidates;
@@ -100,7 +107,7 @@ export async function runRefresh(db: DB, opts: { candidates?: Candidate[]; trigg
     let source = opts.trigger === "schedule" ? "Scheduled refresh" : "Manual refresh";
     let fromQueue = false;
     if (!cands || cands.length === 0) {
-      const queued = (db.prepare("SELECT * FROM refresh_candidates ORDER BY id").all() as any[]).map((r) => JSON.parse(r.data));
+      const queued = (db.prepare("SELECT * FROM refresh_candidates WHERE userId=? ORDER BY id").all(uid) as any[]).map((r) => JSON.parse(r.data));
       if (queued.length) {
         cands = queued;
         fromQueue = true;
@@ -108,13 +115,13 @@ export async function runRefresh(db: DB, opts: { candidates?: Candidate[]; trigg
       }
     }
     if ((!cands || cands.length === 0) && researchSupported()) {
-      const latest = db.prepare("SELECT id FROM board_editions ORDER BY createdAt DESC, id DESC LIMIT 1").get() as any;
+      const latest = db.prepare("SELECT id FROM board_editions WHERE userId=? ORDER BY createdAt DESC, id DESC LIMIT 1").get(uid) as any;
       const prev = latest ? (db.prepare("SELECT name, roaster FROM picks WHERE editionId=?").all(latest.id) as any[]) : [];
-      const ctx = ruleContext(db);
+      const ctx = ruleContext(db, uid);
       const fmt = (x: any) => `${x.name} (${x.roaster ?? "?"})`;
       const out = await researchCandidates({
         weekLabel,
-        palate: tasteProfileText(tasteSummary(db), getSettings(db)),
+        palate: tasteProfileText(tasteSummary(db, uid), getSettings(db, uid)),
         tried: ctx.tastings.map(fmt),
         avoid: ctx.avoids.map(fmt),
         stash: ctx.stash.filter((s) => s.status !== "finished").map(fmt),
@@ -131,15 +138,15 @@ export async function runRefresh(db: DB, opts: { candidates?: Candidate[]; trigg
         : c.enabled
           ? `The ${c.provider} provider has no web search, so research is manual — add candidates on the Refresh tab, then run the refresh.`
           : `No AI provider is connected${c.problem ? ` (${c.problem})` : " (More → Settings → AI provider)"} and no candidates have been entered — add candidates on the Refresh tab, then run the refresh.`;
-      setRefresh(db, "waiting_for_candidates", note);
+      setRefresh(db, uid, "waiting_for_candidates", note);
       return { status: "nothing_to_publish", note, kept: [], dropped: [] };
     }
-    const result = publishEdition(db, cands, weekLabel, seasonNote, source, { rankByTaste: !source.includes("LLM research") });
-    if (fromQueue) db.prepare("DELETE FROM refresh_candidates").run();
+    const result = publishEdition(db, uid, cands, weekLabel, seasonNote, source, { rankByTaste: !source.includes("LLM research") });
+    if (fromQueue) db.prepare("DELETE FROM refresh_candidates WHERE userId=?").run(uid);
     return result;
   } catch (e: any) {
     const note = `Refresh failed: ${e?.message ?? e}`;
-    setRefresh(db, "error", note);
+    setRefresh(db, uid, "error", note);
     return { status: "error", note, kept: [], dropped: [] };
   }
 }
@@ -153,20 +160,24 @@ export function discoverRouter(db: DB) {
     picks: db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id),
   });
 
-  r.get("/board", (_req, res) => {
-    const latest = db.prepare("SELECT * FROM board_editions ORDER BY createdAt DESC, id DESC LIMIT 1").get();
-    const past = (db.prepare("SELECT * FROM board_editions ORDER BY createdAt DESC, id DESC").all() as any[]).slice(1);
+  // A pick, tasting, avoid or candidate is only reachable by its owner.
+  const myPick = (req: express.Request) => db.prepare("SELECT * FROM picks WHERE id=? AND userId=?").get(req.params.id, uidOf(req)) as any;
+
+  r.get("/board", (req, res) => {
+    const uid = uidOf(req);
+    const latest = db.prepare("SELECT * FROM board_editions WHERE userId=? ORDER BY createdAt DESC, id DESC LIMIT 1").get(uid);
+    const past = (db.prepare("SELECT * FROM board_editions WHERE userId=? ORDER BY createdAt DESC, id DESC").all(uid) as any[]).slice(1);
     res.json({
       latestEdition: latest ? editionWithPicks(latest) : null,
       pastEditions: past.map(editionWithPicks),
-      refresh: db.prepare("SELECT lastRunAt, lastStatus, lastNote FROM refresh_state WHERE id=1").get(),
+      refresh: refreshState(db, uid),
       llm: (({ provider, model, enabled, researchSupported, problem }) => ({ provider, model, enabled, researchSupported, problem }))(llmConfig()),
-      candidates: (db.prepare("SELECT * FROM refresh_candidates ORDER BY id").all() as any[]).map((c) => ({ id: c.id, ...JSON.parse(c.data) })),
+      candidates: (db.prepare("SELECT * FROM refresh_candidates WHERE userId=? ORDER BY id").all(uid) as any[]).map((c) => ({ id: c.id, ...JSON.parse(c.data) })),
     });
   });
 
   r.patch("/picks/:id", (req, res) => {
-    const pick = db.prepare("SELECT * FROM picks WHERE id=?").get(req.params.id) as any;
+    const pick = myPick(req);
     if (!pick) return bad(res, "Pick not found", 404);
     const status = req.body?.status;
     if (!PICK_STATUSES.includes(status)) return bad(res, "Status must be new, saved, passed or tried.");
@@ -178,8 +189,8 @@ export function discoverRouter(db: DB) {
       });
       if (!p.success) return bad(res, "Pick a verdict (loved, liked, not for me, disliked) to mark it tried.");
       const info = db
-        .prepare("INSERT INTO tastings (name, roaster, origin, processMethod, verdict, notes, createdAt) VALUES (@name, @roaster, @origin, @processMethod, @verdict, @notes, @createdAt)")
-        .run({ ...p.data, origin: p.data.origin ?? null, processMethod: p.data.processMethod ?? null, roaster: p.data.roaster ?? null, notes: p.data.notes ?? null, createdAt: nowIso() });
+        .prepare("INSERT INTO tastings (name, roaster, origin, processMethod, verdict, notes, createdAt, userId) VALUES (@name, @roaster, @origin, @processMethod, @verdict, @notes, @createdAt, @uid)")
+        .run({ ...p.data, uid: uidOf(req), origin: p.data.origin ?? null, processMethod: p.data.processMethod ?? null, roaster: p.data.roaster ?? null, notes: p.data.notes ?? null, createdAt: nowIso() });
       tasting = db.prepare("SELECT * FROM tastings WHERE id=?").get(info.lastInsertRowid);
     }
     db.prepare("UPDATE picks SET status=? WHERE id=?").run(status, pick.id);
@@ -188,11 +199,11 @@ export function discoverRouter(db: DB) {
 
   /** Add to inventory: calls addToInventory directly — same database, plain function call. */
   r.post("/picks/:id/add-to-inventory", (req, res) => {
-    const pick = db.prepare("SELECT * FROM picks WHERE id=?").get(req.params.id) as any;
+    const pick = myPick(req);
     if (!pick) return bad(res, "Pick not found", 404);
     db.prepare("UPDATE picks SET inventoryState='adding' WHERE id=?").run(pick.id);
     try {
-      const result = addToInventory(db, {
+      const result = addToInventory(db, uidOf(req), {
         name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: pick.processMethod, tastingNotes: pick.tastingNotes,
         roastLevel: pick.roastLevel, priceAmount: pick.priceAmount, priceText: pick.priceText, url: pick.url,
       });
@@ -204,31 +215,31 @@ export function discoverRouter(db: DB) {
     }
   });
 
-  r.get("/tastings", (_req, res) => res.json(db.prepare("SELECT * FROM tastings ORDER BY createdAt DESC, id DESC").all()));
+  r.get("/tastings", (req, res) => res.json(db.prepare("SELECT * FROM tastings WHERE userId=? ORDER BY createdAt DESC, id DESC").all(uidOf(req))));
   r.post("/tastings", (req, res) => {
     const p = TastingSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
     const d = p.data;
     const info = db
-      .prepare("INSERT INTO tastings (name, roaster, origin, processMethod, verdict, notes, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(d.name, d.roaster ?? null, d.origin ?? null, d.processMethod ?? null, d.verdict, d.notes ?? null, nowIso());
+      .prepare("INSERT INTO tastings (name, roaster, origin, processMethod, verdict, notes, createdAt, userId) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(d.name, d.roaster ?? null, d.origin ?? null, d.processMethod ?? null, d.verdict, d.notes ?? null, nowIso(), uidOf(req));
     res.json(db.prepare("SELECT * FROM tastings WHERE id=?").get(info.lastInsertRowid));
   });
   r.delete("/tastings/:id", (req, res) => {
-    db.prepare("DELETE FROM tastings WHERE id=?").run(req.params.id);
+    db.prepare("DELETE FROM tastings WHERE id=? AND userId=?").run(req.params.id, uidOf(req));
     res.json({ ok: true });
   });
 
-  r.get("/avoids", (_req, res) => res.json(db.prepare("SELECT * FROM avoids ORDER BY id").all()));
+  r.get("/avoids", (req, res) => res.json(db.prepare("SELECT * FROM avoids WHERE userId=? ORDER BY id").all(uidOf(req))));
   r.post("/avoids", (req, res) => {
     const p = AvoidSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
     const d = p.data;
-    const info = db.prepare("INSERT INTO avoids (name, roaster, reason, url) VALUES (?, ?, ?, ?)").run(d.name, d.roaster ?? null, d.reason ?? null, d.url ?? null);
+    const info = db.prepare("INSERT INTO avoids (name, roaster, reason, url, userId) VALUES (?, ?, ?, ?, ?)").run(d.name, d.roaster ?? null, d.reason ?? null, d.url ?? null, uidOf(req));
     res.json(db.prepare("SELECT * FROM avoids WHERE id=?").get(info.lastInsertRowid));
   });
   r.delete("/avoids/:id", (req, res) => {
-    db.prepare("DELETE FROM avoids WHERE id=?").run(req.params.id);
+    db.prepare("DELETE FROM avoids WHERE id=? AND userId=?").run(req.params.id, uidOf(req));
     res.json({ ok: true });
   });
 
@@ -236,11 +247,11 @@ export function discoverRouter(db: DB) {
   r.post("/candidates", (req, res) => {
     const p = CandidateSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
-    const info = db.prepare("INSERT INTO refresh_candidates (data, createdAt) VALUES (?, ?)").run(JSON.stringify(p.data), nowIso());
+    const info = db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, ?)").run(JSON.stringify(p.data), nowIso(), uidOf(req));
     res.json({ id: Number(info.lastInsertRowid), ...p.data });
   });
   r.delete("/candidates/:id", (req, res) => {
-    db.prepare("DELETE FROM refresh_candidates WHERE id=?").run(req.params.id);
+    db.prepare("DELETE FROM refresh_candidates WHERE id=? AND userId=?").run(req.params.id, uidOf(req));
     res.json({ ok: true });
   });
 
@@ -253,41 +264,41 @@ export function discoverRouter(db: DB) {
       if (badOne >= 0) return bad(res, `Candidate ${badOne + 1}: ${firstError(parsed[badOne].error)}`);
       cands = parsed.map((p: any) => p.data);
     }
-    const result = await runRefresh(db, { candidates: cands, trigger: "manual" });
+    const result = await runRefresh(db, uidOf(req), { candidates: cands, trigger: "manual" });
     res.status(result.status === "error" ? 500 : 200).json(result);
   });
 
   /** Your taste: what Brewlab has learned, the avoid rules, and suggestions. */
-  r.get("/taste", (_req, res) => {
-    const s = tasteSummary(db);
-    const settings = getSettings(db);
+  r.get("/taste", (req, res) => {
+    const s = tasteSummary(db, uidOf(req));
+    const settings = getSettings(db, uidOf(req));
     res.json({
       rated: s.rated, stage: s.stage,
       likes: s.likes.map((a) => ({ ...a, text: describe(a) })),
       dislikes: s.dislikes.map((a) => ({ ...a, text: describe(a) })),
       coffees: s.coffees,
-      suggestions: avoidSuggestions(db, s, settings),
+      suggestions: avoidSuggestions(db, uidOf(req), s, settings),
       defaults: loadTasteDefaults().prefs,
       palateNotes: settings.palateNotes,
       prompt: tasteProfileText(s, settings),
     });
   });
   /** Reset preferences: every section back to the built-in tags, all off (asked first in the app). */
-  r.post("/prefs/reset", (_req, res) => {
-    res.json(setSettings(db, { prefs: loadTasteDefaults().prefs, dismissedSuggestions: [] }));
+  r.post("/prefs/reset", (req, res) => {
+    res.json(setSettings(db, uidOf(req), { prefs: loadTasteDefaults().prefs, dismissedSuggestions: [] }));
   });
   r.post("/suggestions/:id", (req, res) => {
     const id = req.params.id;
-    const s = getSettings(db);
+    const s = getSettings(db, uidOf(req));
     const [section, tagId] = id.split(":");
     const tag = (PREF_SECTIONS as readonly string[]).includes(section) ? s.prefs[section as (typeof PREF_SECTIONS)[number]].exclude.find((t) => t.id === tagId) : undefined;
     if (!tag) return bad(res, "Unknown suggestion", 404);
     if (req.body?.accept) {
       const prefs = structuredClone(s.prefs);
       prefs[section as (typeof PREF_SECTIONS)[number]].exclude.find((t) => t.id === tagId)!.on = true;
-      setSettings(db, { prefs });
+      setSettings(db, uidOf(req), { prefs });
     }
-    else setSettings(db, { dismissedSuggestions: [...new Set([...s.dismissedSuggestions, id])] });
+    else setSettings(db, uidOf(req), { dismissedSuggestions: [...new Set([...s.dismissedSuggestions, id])] });
     res.json({ ok: true });
   });
 
@@ -295,7 +306,7 @@ export function discoverRouter(db: DB) {
   r.post("/rules/check", (req, res) => {
     const p = CandidateSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
-    res.json(applyMatchingRules([p.data], ruleContext(db)));
+    res.json(applyMatchingRules([p.data], ruleContext(db, uidOf(req))));
   });
 
   return r;

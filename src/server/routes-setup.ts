@@ -9,6 +9,8 @@ import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateE
 import { recipeRow } from "./routes-brew.js";
 import { llmConfig, pingLlm, PROVIDERS } from "./llm.js";
 import { readSecrets, writeSecrets } from "./secrets.js";
+import { uidOf, isAdmin } from "./auth.js";
+import { householdKeysIn } from "./settings.js";
 
 export const DEMO_DIR = process.env.DEMO_DIR || path.resolve("demo");
 
@@ -23,21 +25,24 @@ export function setupRouter(db: DB) {
   const r = express.Router();
   const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
 
-  r.get("/setup", (_req, res) => res.json({
-    onboarded: isOnboarded(db), empty: isEmpty(db), settings: getSettings(db),
+  r.get("/setup", (req, res) => res.json({
+    onboarded: isOnboarded(db), empty: isEmpty(db), settings: getSettings(db, uidOf(req)),
     // The online demo (DEMO=1): the app shows a banner and leaves out what the demo can't do.
     demo: process.env.DEMO === "1" ? { idleMinutes: Number(process.env.DEMO_IDLE_MIN) || 60, repo: `https://github.com/${LIBRARY_REPO}` } : null,
   }));
 
   r.put("/settings", (req, res) => {
+    const house = householdKeysIn(req.body);
+    if (house.length && !isAdmin(req)) return bad(res, `Only the household's admin can change ${house.join(", ")}.`, 403);
     try {
-      res.json(setSettings(db, req.body ?? {}));
+      res.json(setSettings(db, uidOf(req), req.body ?? {}));
     } catch (e: any) {
       bad(res, e?.issues?.[0]?.message ? `Invalid setting: ${e.issues[0].path.join(".")} ${e.issues[0].message}` : "Invalid settings");
     }
   });
 
-  r.post("/setup/complete", (_req, res) => {
+  r.post("/setup/complete", (req, res) => {
+    if (!isAdmin(req)) return res.json({ onboarded: isOnboarded(db) }); // the household's setup is the admin's
     setOnboarded(db, true);
     res.json({ onboarded: true });
   });
@@ -102,10 +107,10 @@ export function setupRouter(db: DB) {
   });
 
   /** Starter recipes the user's gear can brew, rendered in their grinder's units. */
-  r.get("/setup/templates", (_req, res) => {
-    const existing = new Set((db.prepare("SELECT name, brewerId FROM recipes").all() as any[]).map((x) => `${x.name}::${x.brewerId}`));
+  r.get("/setup/templates", (req, res) => {
+    const existing = new Set((db.prepare("SELECT name, brewerId FROM recipes WHERE userId=?").all(uidOf(req)) as any[]).map((x) => `${x.name}::${x.brewerId}`));
     res.json(
-      compatibleTemplates(ownedGear(db)).map(({ template: t, rendered: x }) => ({
+      compatibleTemplates(ownedGear(db, uidOf(req))).map(({ template: t, rendered: x }) => ({
         id: t.id, name: x.name, method: x.method, credit: t.credit ?? null, brewerId: x.brewerId, brewerName: x.brewerName,
         grinderName: x.grinderName, grindSetting: x.grindSetting, grinderId: x.grinderId, doseG: x.doseG, waterG: x.waterG, tempC: x.tempC,
         alreadyAdded: existing.has(`${x.name}::${x.brewerId}`),
@@ -115,7 +120,7 @@ export function setupRouter(db: DB) {
   r.post("/recipes/from-templates", (req, res) => {
     const ids: unknown = req.body?.ids;
     if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string")) return bad(res, "ids must be a list of template ids");
-    const owned = ownedGear(db);
+    const owned = ownedGear(db, uidOf(req));
     const t = nowIso();
     const created: unknown[] = [];
     let skipped = 0;
@@ -125,14 +130,14 @@ export function setupRouter(db: DB) {
         if (!tpl) throw new Error(`Unknown recipe template "${id}"`);
         const x = renderTemplate(tpl, owned);
         if (!x.compatible) throw new Error(`"${tpl.name}" needs a brewer you don't have`);
-        if (db.prepare("SELECT 1 FROM recipes WHERE name=? AND brewerId IS ?").get(x.name, x.brewerId)) {
+        if (db.prepare("SELECT 1 FROM recipes WHERE name=? AND brewerId IS ? AND userId=?").get(x.name, x.brewerId, uidOf(req))) {
           skipped++;
           continue;
         }
         const info = db.prepare(
-          `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, notes, favorite, starter, inventoryId, createdAt, updatedAt)
-           VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @notes, 0, 1, NULL, @t, @t)`,
-        ).run({ ...x, steps: JSON.stringify(x.steps), t });
+          `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, notes, favorite, starter, inventoryId, userId, createdAt, updatedAt)
+           VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @notes, 0, 1, NULL, @uid, @t, @t)`,
+        ).run({ ...x, steps: JSON.stringify(x.steps), uid: uidOf(req), t });
         created.push(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid)));
       }
     });
@@ -164,11 +169,22 @@ export function setupRouter(db: DB) {
     try {
       db.transaction(() => {
         db.pragma("defer_foreign_keys = ON"); // checked at commit, after every table is in
-        for (const table of [...DATA_TABLES, "refresh_state", "refresh_candidates"] as const) {
+        // The household's people first (exports since 0.9; no passwords — sign-in starts off).
+        for (const u of Array.isArray(ex.users) ? ex.users : []) {
+          if (!Number.isInteger(u?.id) || typeof u?.name !== "string") continue;
+          db.prepare(`INSERT INTO users (id, name, username, role, createdAt, updatedAt) VALUES (@id, @name, @username, @role, @createdAt, @updatedAt)
+            ON CONFLICT(id) DO UPDATE SET name=excluded.name, username=excluded.username, role=excluded.role`)
+            .run({ id: u.id, name: u.name.slice(0, 60), username: typeof u.username === "string" ? u.username : null, role: u.id === 1 || u.role === "admin" ? "admin" : "member", createdAt: u.createdAt ?? nowIso(), updatedAt: nowIso() });
+        }
+        if (Array.isArray(ex.users)) counts.users = ex.users.length;
+        // Older exports: the one Discover status is the admin's.
+        if (Array.isArray(ex.refresh_state) && ex.refresh_state[0] && !Array.isArray(ex.discover_state))
+          ex.discover_state = [{ userId: 1, lastRunAt: ex.refresh_state[0].lastRunAt ?? null, lastStatus: ex.refresh_state[0].lastStatus ?? null, lastNote: ex.refresh_state[0].lastNote ?? null }];
+        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state"] as const) {
           const rows: any[] = Array.isArray(ex[table]) ? ex[table] : [];
           if (!rows.length) continue;
           const cols = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
-          if (table === "refresh_state") db.prepare("DELETE FROM refresh_state").run();
+          if (table === "user_settings" || table === "discover_state") db.prepare(`DELETE FROM ${table}`).run();
           for (const row of rows) {
             const keys = Object.keys(row).filter((k) => cols.has(k));
             db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map((k) => "@" + k).join(",")})`).run(Object.fromEntries(keys.map((k) => [k, row[k]])));

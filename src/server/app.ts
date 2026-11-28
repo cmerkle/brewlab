@@ -14,10 +14,11 @@ import { discoverRouter, runRefresh } from "./routes-discover.js";
 import { llmConfig } from "./llm.js";
 import { tesseractAvailable } from "./imports.js";
 import { setupRouter } from "./routes-setup.js";
-import { markExistingInstallOnboarded, applySeedTaste, migrateTastePrefs } from "./settings.js";
+import { markExistingInstallOnboarded, applySeedTaste, migrateTastePrefs, getSettings } from "./settings.js";
 import { SEED_DIR } from "./seed.js";
 import { aboutRouter, dailyUpdateCheck, VERSION } from "./about.js";
 import { metricsHandler } from "./metrics.js";
+import { authenticate, authRouter, userOf } from "./auth.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -50,13 +51,31 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   if (removed) console.log(`Removed ${removed} duplicate recipe(s).`);
 }
 
+/**
+ * Headers on every response: no framing by other sites (clickjacking), no MIME sniffing, and no
+ * full URL in the Referer when following a link out. The CSP only sets frame-ancestors, so the
+ * inline theme script in index.html keeps working.
+ */
+export function securityHeaders(_req: express.Request, res: express.Response, next: express.NextFunction) {
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "same-origin");
+  next();
+}
+
 /** The JSON API for one database: everything under /api (plus /metrics), ending in the 404 and error handlers. */
 export function apiApp(db: ReturnType<typeof openDb>) {
   const app = express();
   app.disable("x-powered-by");
+  // Behind a reverse proxy: req.secure (secure cookies) and req.ip (sign-in limits) from its headers.
+  if (Number(process.env.TRUST_PROXY_HOPS) > 0) app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS));
   app.use(express.json({ limit: "2mb" }));
+  app.use(authenticate(db)); // req.user on everything below (the admin while sign-in is off)
 
-  app.get("/api/health", async (_req, res) => {
+  app.get("/api/health", async (req, res) => {
+    // Signed out (with sign-in on): just that it's up, for health checks.
+    if (!userOf(req)) return res.json({ ok: true, version: VERSION });
     const c = llmConfig();
     res.json({
       ok: true, db: process.env.DEMO === "1" ? "in memory (online demo)" : DB_PATH, llm: c.enabled,
@@ -65,6 +84,7 @@ export function apiApp(db: ReturnType<typeof openDb>) {
     });
   });
   app.get("/metrics", metricsHandler(db)); // Prometheus; off unless switched on in Settings
+  app.use("/api", authRouter(db));
   app.use("/api", brewRouter(db));
   app.use("/api", backupRouter(db));
   app.use("/api", waterRouter(db));
@@ -93,8 +113,9 @@ export function createApp(db = openDb()) {
   prepareDb(db);
   const app = express();
   app.disable("x-powered-by");
+  app.use(securityHeaders);
   app.use(apiApp(db));
-  app.use("/uploads", express.static(UPLOAD_DIR, { fallthrough: false }));
+  app.use("/uploads", authenticate(db), express.static(UPLOAD_DIR, { fallthrough: false }));
   const pub = staticApp();
   if (pub) app.use(pub);
   return { app, db };
@@ -138,8 +159,12 @@ export function startServer() {
     cron.schedule(
       "0 8 * * 1",
       async () => {
-        const r = await runRefresh(db, { trigger: "schedule" });
-        console.log(`[refresh] ${r.status}: ${r.note}`);
+        // Each person's own board (those who have Discover on).
+        for (const u of db.prepare("SELECT id, name FROM users ORDER BY id").all() as { id: number; name: string }[]) {
+          if (!getSettings(db, u.id).discoverEnabled) continue;
+          const r = await runRefresh(db, u.id, { trigger: "schedule" });
+          console.log(`[refresh] ${u.name}: ${r.status}: ${r.note}`);
+        }
       },
       { timezone: process.env.TZ || "UTC" },
     );

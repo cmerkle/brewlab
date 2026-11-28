@@ -45,20 +45,20 @@ test("features: origin, process, roast and note keywords", () => {
 
 test("stages: 0 rated → popular, 1–4 → mixed, 5+ → tailored; the prompt says which", async () => {
   const { db, stop } = await start("stages.db");
-  let s = tasteSummary(db);
+  let s = tasteSummary(db, 1);
   assert.equal(s.stage, "popular");
-  assert.match(tasteProfileText(s, getSettings(db)), /NO ratings yet.*widely loved, approachable/s);
+  assert.match(tasteProfileText(s, getSettings(db, 1)), /NO ratings yet.*widely loved, approachable/s);
   tasting(db, "Aricha", "A", "Ethiopia", "Natural", "loved");
   tasting(db, "Kochere", "B", "Ethiopia", "Natural", "loved");
-  s = tasteSummary(db);
+  s = tasteSummary(db, 1);
   assert.equal(s.stage, "mixed");
   assert.ok(s.likes.some((a) => a.kind === "process" && a.name === "natural" && a.n === 2 && a.avg === 5));
-  const text = tasteProfileText(s, getSettings(db));
+  const text = tasteProfileText(s, getSettings(db, 1));
   assert.match(text, /about half the picks popular/);
   assert.match(text, /natural process: 2 coffees, avg 5★/);
   assert.match(text, /Never invent ratings/);
   for (const n of ["C", "D", "E"]) tasting(db, n, "X", "Brazil", "Washed", "liked");
-  assert.equal(tasteSummary(db).stage, "tailored");
+  assert.equal(tasteSummary(db, 1).stage, "tailored");
   stop();
 });
 
@@ -67,7 +67,7 @@ test("ratings merge across Stash, brews and tastings for the same coffee", async
   const bag = db.prepare("INSERT INTO inventory_items (name, roaster, origin, processMethod, rating, status, source, createdAt, updatedAt) VALUES ('Hillside Natural','Salt & Pepper','Ethiopia','Natural',5,'open','manual',?,?)").run(t0, t0);
   db.prepare("INSERT INTO brews (coffee, inventoryId, rating, brewedAt) VALUES ('Hillside Natural', ?, 3, ?)").run(bag.lastInsertRowid, t0);
   tasting(db, "Hillside Natural", "Salt and Pepper Coffee", "Ethiopia", "Natural", "loved");
-  const cs = tasteSummary(db).coffees;
+  const cs = tasteSummary(db, 1).coffees;
   assert.equal(cs.length, 1);
   assert.equal(cs[0].score, 4.3); // (5 + 3 + 5) / 3
   assert.equal(cs[0].sources.length, 3);
@@ -91,7 +91,7 @@ test("without AI: entered candidates are ranked by the taste summary, each with 
   stop();
 });
 
-const P = (db) => getSettings(db).prefs;
+const P = (db) => getSettings(db, 1).prefs;
 const tag = (p, sec, list, id) => p[sec][list].find((t) => t.id === id);
 const withTag = (p, sec, list, id, patch) => ({ ...p, [sec]: { ...p[sec], [list]: p[sec][list].map((t) => (t.id === id ? { ...t, ...patch } : t)) } });
 
@@ -146,21 +146,22 @@ test("an install's taste settings carry over once from its seed taste.json", asy
   const db = openDb(path.join(tmp, "seeded-taste.db"));
   const dir = path.resolve("tests/fixtures/taste");
   assert.equal(applySeedTaste(db, dir), true);
-  const s = getSettings(db);
+  const s = getSettings(db, 1);
   assert.match(s.palateNotes, /bright, juicy washed/);
   const onIds = (p) => ["notes", "processes"].flatMap((sec) => p[sec].exclude.filter((t) => t.on).map((t) => t.id)).sort();
   // An old rule id switches on all the short tags that now cover it.
   assert.deepEqual(onIds(s.prefs), ["barrel-aged", "boozy", "cinnamon", "coferment", "flavoured", "funk", "infused", "solvent", "winey"]);
-  setSettings(db, { prefs: withTag(s.prefs, "notes", "exclude", "cinnamon", { on: false }) });
+  setSettings(db, 1, { prefs: withTag(s.prefs, "notes", "exclude", "cinnamon", { on: false }) });
   assert.equal(applySeedTaste(db, dir), false, "only once — later edits stick");
-  assert.deepEqual(onIds(getSettings(db).prefs), ["barrel-aged", "boozy", "coferment", "flavoured", "funk", "infused", "solvent", "winey"]);
+  assert.deepEqual(onIds(getSettings(db, 1).prefs), ["barrel-aged", "boozy", "coferment", "flavoured", "funk", "infused", "solvent", "winey"]);
   db.close();
 });
 
 test("old taste settings move to tags once: what was on stays on, edits and deletions kept", async () => {
   const { migrateTastePrefs } = await import("../dist/server/settings.js");
   const db = openDb(path.join(tmp, "migrate-taste.db"));
-  const put = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
+  // As an older install leaves them once its settings are the admin's (user_settings, user 1).
+  const put = db.prepare("INSERT INTO user_settings (userId, key, value) VALUES (1, ?, ?)");
   put.run("ruleDefs", JSON.stringify([
     { id: "cinnamon", label: "Cinnamon-forward coffees", keywords: ["cinnamon", "cardamom"] },
     { id: "decaf", label: "Decaf", keywords: ["decaf"] },
@@ -171,7 +172,7 @@ test("old taste settings move to tags once: what was on stays on, edits and dele
   put.run("tastePrefs", JSON.stringify({ roasters: { prefer: ["Good Roasters"], avoid: [] }, origins: { prefer: [], avoid: ["Sumatra"] } }));
   put.run("dismissedSuggestions", JSON.stringify(["decaf"]));
   assert.equal(migrateTastePrefs(db), true);
-  const s = getSettings(db);
+  const s = getSettings(db, 1);
   const on = (sec, list) => s.prefs[sec][list].filter((t) => t.on).map((t) => t.label);
   assert.deepEqual(tag(s.prefs, "notes", "exclude", "cinnamon"), { id: "cinnamon", label: "Cinnamon", on: true, words: ["cinnamon", "cardamom"] });
   assert.equal(tag(s.prefs, "processes", "exclude", "decaf").on, false);

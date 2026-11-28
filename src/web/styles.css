@@ -657,3 +657,26 @@ code.cmd { display: block; margin: 4px 0 6px; overflow-wrap: normal; word-break:
 .chart svg[tabindex]:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 4px; }
 .stack > h2.group:first-child { margin-top: 0; }
 .stack > h2.group { margin-bottom: -4px; }
+
+/* Settings → Household and the sign-in screen */
+.plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.plain-list > li { min-width: 0; overflow-wrap: anywhere; }
+.plain-list .grow { flex: 1 1 auto; min-width: 0; }
+.sub-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.signin-shell main { display: flex; align-items: flex-start; justify-content: center; padding: max(48px, env(safe-area-inset-top)) 16px 24px; }
+.signin { width: 100%; max-width: 380px; }
+.signin h1 { margin: 0; font-size: 1.3rem; }
+.signin-mark { align-self: flex-start; }
+.ok-note code.cmd { overflow-wrap: anywhere; white-space: pre-wrap; }
+.plain-list .row > button { flex: none; white-space: nowrap; }
+.stack.tight { gap: 4px; }
+.pref-row h3 { margin: 0; }
+.divider-text { display: flex; align-items: center; gap: 8px; margin: 0; }
+.divider-text::before, .divider-text::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+a.button.block { display: flex; justify-content: center; width: 100%; box-sizing: border-box; }
+.field > .seg { align-self: flex-start; }
+.account-bar { flex-direction: row; align-items: center; gap: 12px; }
+.account-bar .grow { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; line-height: 1.3; }
+.account-bar strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-bar button { flex: none; }
+.account-initial { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 1.1rem; }

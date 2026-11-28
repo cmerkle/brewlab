@@ -1,0 +1,488 @@
+// Sign-in and the household (one per install). Sign-in starts off: until the admin turns it on
+// (Settings → Household), every request is user 1 — the admin — exactly like a one-person install.
+// Once it's on, every API request needs a session cookie or an API token, and personal data is
+// the signed-in person's. See docs/HOUSEHOLD.md.
+import express, { type Request, type Response, type NextFunction } from "express";
+import crypto from "node:crypto";
+import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES } from "./db.js";
+import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
+
+export const SESSION_COOKIE = "brewlab_session";
+const SESSION_DAYS = 180; // sliding: every use (at most hourly) pushes it out again
+const TOKEN_PREFIX = "blt_";
+export const MIN_PASSWORD = 8;
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/i;
+
+export interface User { id: number; name: string; username: string | null; role: "admin" | "member" }
+type Authed = Request & { user: User; via: "open" | "session" | "token" };
+
+/** The signed-in person (or the admin while sign-in is off). Only valid behind `authenticate`. */
+export const userOf = (req: Request): User => (req as Authed).user;
+export const uidOf = (req: Request): number => (req as Authed).user.id;
+export const isAdmin = (req: Request) => userOf(req)?.role === "admin";
+
+export const signinOn = (db: DB) => (db.prepare("SELECT value FROM meta WHERE key='signin'").get() as { value: string } | undefined)?.value === "1";
+const setSignin = (db: DB, on: boolean) =>
+  db.prepare("INSERT INTO meta (key, value) VALUES ('signin', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(on ? "1" : "0");
+
+/* ------------------------------ passwords ------------------------------ */
+
+const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
+const scrypt = (pw: string, salt: Buffer, o = SCRYPT) =>
+  new Promise<Buffer>((ok, fail) => crypto.scrypt(pw.normalize("NFKC"), salt, o.keylen, { N: o.N, r: o.r, p: o.p, maxmem: 64 * 1024 * 1024 }, (e, k) => (e ? fail(e) : ok(k))));
+
+export async function hashPassword(pw: string) {
+  const salt = crypto.randomBytes(16);
+  const key = await scrypt(pw, salt);
+  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString("base64")}$${key.toString("base64")}`;
+}
+
+export async function checkPassword(pw: string, stored: string | null) {
+  const parts = stored?.split("$") ?? [];
+  if (parts.length !== 6 || parts[0] !== "scrypt") {
+    await hashPassword(pw); // same time either way: no telling which usernames exist
+    return false;
+  }
+  const [, N, r, p, salt, key] = parts;
+  const want = Buffer.from(key, "base64");
+  const got = await scrypt(pw, Buffer.from(salt, "base64"), { N: Number(N), r: Number(r), p: Number(p), keylen: want.length });
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+export function passwordProblem(pw: unknown): string | null {
+  if (typeof pw !== "string" || pw.length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters for the password.`;
+  if (pw.length > 200) return "That password is too long (200 characters at most).";
+  return null;
+}
+
+/* ------------------------------ sessions and tokens ------------------------------ */
+
+const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
+const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+
+function cookieOf(req: Request, name: string) {
+  const m = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(req.headers.cookie ?? "");
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+function deviceOf(req: Request) {
+  const ua = String(req.headers["user-agent"] ?? "");
+  const os = /iPhone|iPad/.test(ua) ? (/iPad/.test(ua) ? "iPad" : "iPhone") : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : /curl\//.test(ua) ? "curl" : "";
+  return [br, os].filter(Boolean).join(" on ") || "Unknown device";
+}
+
+export function startSession(db: DB, req: Request, res: Response, userId: number) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const t = nowIso();
+  db.prepare("INSERT INTO sessions (tokenHash, userId, device, createdAt, lastSeenAt, expiresAt) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(sha256(token), userId, deviceOf(req), t, t, days(SESSION_DAYS));
+  setSessionCookie(req, res, token, SESSION_DAYS * 86_400);
+}
+
+function setSessionCookie(req: Request, res: Response, value: string, maxAge: number) {
+  res.append("Set-Cookie", `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${req.secure ? "; Secure" : ""}`);
+}
+
+const userById = (db: DB, id: number) => db.prepare("SELECT id, name, username, role FROM users WHERE id=?").get(id) as User | undefined;
+
+/** Who's asking: an API token, else the session cookie. Null when neither is valid. */
+function identify(db: DB, req: Request): { user: User; via: "session" | "token"; sessionHash?: string } | null {
+  const auth = String(req.headers.authorization ?? "");
+  if (auth.startsWith("Bearer ")) {
+    const tok = auth.slice(7).trim();
+    const row = tok.startsWith(TOKEN_PREFIX) ? (db.prepare("SELECT id, userId, lastUsedAt FROM api_tokens WHERE tokenHash=?").get(sha256(tok)) as any) : null;
+    if (!row) return null;
+    const user = userById(db, row.userId);
+    if (!user) return null;
+    if (!row.lastUsedAt || Date.now() - Date.parse(row.lastUsedAt) > 3_600_000) db.prepare("UPDATE api_tokens SET lastUsedAt=? WHERE id=?").run(nowIso(), row.id);
+    return { user, via: "token" };
+  }
+  const c = cookieOf(req, SESSION_COOKIE);
+  if (!c) return null;
+  const h = sha256(c);
+  const s = db.prepare("SELECT userId, lastSeenAt, expiresAt FROM sessions WHERE tokenHash=?").get(h) as any;
+  if (!s) return null;
+  if (Date.parse(s.expiresAt) < Date.now()) {
+    db.prepare("DELETE FROM sessions WHERE tokenHash=?").run(h);
+    return null;
+  }
+  const user = userById(db, s.userId);
+  if (!user) return null;
+  if (Date.now() - Date.parse(s.lastSeenAt) > 3_600_000) db.prepare("UPDATE sessions SET lastSeenAt=?, expiresAt=? WHERE tokenHash=?").run(nowIso(), days(SESSION_DAYS), h);
+  return { user, via: "session", sessionHash: h };
+}
+
+/* ------------------------------ the gate ------------------------------ */
+
+/** Paths anyone may reach with sign-in on (the sign-in screen, the version check, health). */
+const PUBLIC: [method: string, re: RegExp][] = [
+  ["*", /^\/api\/auth\/(me|login|logout)$/],
+  ["GET", /^\/api\/auth\/oidc\/(start|callback)$/],
+  ["GET", /^\/api\/about$/],
+  ["GET", /^\/api\/health$/],
+];
+
+/** Household-wide actions only the admin may take. */
+const ADMIN_ONLY: [method: string, re: RegExp][] = [
+  ["*", /^\/api\/users(\/|$)/],
+  ["*", /^\/api\/auth\/sso(\/|$)/],
+  ["*", /^\/api\/backups(\/|$)/],
+  ["GET", /^\/api\/export$/],
+  ["POST", /^\/api\/setup\/(restore|demo|restart)$/],
+  // One AI key for the household, for now. Anyone may see whether it's set up (never the key).
+  ["PUT", /^\/api\/ai$/], ["DELETE", /^\/api\/ai$/], ["POST", /^\/api\/ai\/test$/],
+  ["POST", /^\/api\/about\/check$/],
+  ["*", /^\/metrics$/],
+];
+const matches = (list: [string, RegExp][], method: string, p: string) => list.some(([m, re]) => (m === "*" || m === method) && re.test(p));
+export const isAdminOnly = (method: string, p: string) => matches(ADMIN_ONLY, method, p);
+
+/**
+ * Requests from another site can't act for a signed-in browser: unsafe methods with a session
+ * cookie need a same-origin fetch (Sec-Fetch-Site, else an Origin matching the Host).
+ */
+function crossSite(req: Request) {
+  const site = req.headers["sec-fetch-site"];
+  if (typeof site === "string") return site !== "same-origin" && site !== "none";
+  const origin = req.headers.origin;
+  if (!origin) return false;
+  try {
+    return new URL(origin).host !== req.headers.host;
+  } catch {
+    return true;
+  }
+}
+
+/** Puts `req.user` on every request, or answers 401/403. Mounted before every route. */
+export function authenticate(db: DB) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const r = req as Authed;
+    if (!signinOn(db)) {
+      r.user = userById(db, 1)!;
+      r.via = "open";
+      return next();
+    }
+    const who = identify(db, req);
+    if (who) {
+      if (who.via === "session" && !["GET", "HEAD", "OPTIONS"].includes(req.method) && crossSite(req))
+        return res.status(403).json({ error: "That request came from another site." });
+      r.user = who.user;
+      r.via = who.via;
+      if (isAdminOnly(req.method, req.path) && who.user.role !== "admin") return res.status(403).json({ error: "Only the household's admin can do that." });
+      return next();
+    }
+    if (matches(PUBLIC, req.method, req.path)) return next();
+    if (req.path === "/metrics" || req.path.startsWith("/api/") || req.path.startsWith("/uploads/"))
+      return res.status(401).json({ error: "Sign in to Brewlab first.", signin: true });
+    next(); // the web app's pages and assets: it shows the sign-in screen
+  };
+}
+
+/* ------------------------------ sign-in attempts ------------------------------ */
+
+/** At most 10 wrong passwords per address (and per username) in 15 minutes. */
+const FAILS = new Map<string, number[]>();
+const WINDOW = 15 * 60_000;
+const MAX_FAILS = 10;
+const recent = (k: string) => (FAILS.get(k) ?? []).filter((t) => t > Date.now() - WINDOW);
+const tooMany = (keys: string[]) => keys.some((k) => recent(k).length >= MAX_FAILS);
+const fail = (keys: string[]) => {
+  for (const k of keys) FAILS.set(k, [...recent(k), Date.now()]);
+  if (FAILS.size > 10_000) for (const [k] of FAILS) if (!recent(k).length) FAILS.delete(k);
+};
+export const resetSigninLimits = () => FAILS.clear();
+
+/* ------------------------------ users ------------------------------ */
+
+const publicUser = (db: DB, u: any) => ({
+  id: u.id, name: u.name, username: u.username, role: u.role, hasPassword: Boolean(u.passwordHash), authSource: u.authSource ?? null,
+  createdAt: u.createdAt,
+  sessions: (db.prepare("SELECT COUNT(*) n FROM sessions WHERE userId=?").get(u.id) as { n: number }).n,
+});
+
+function cleanName(v: unknown) {
+  return typeof v === "string" && v.trim() ? v.trim().slice(0, 60) : null;
+}
+
+/**
+ * Everything that's one person's goes with them; coffee they logged from a shared bag stays used,
+ * and the gear, bags and water they added become `heir`'s (the admin removing them).
+ */
+export function deleteUser(db: DB, id: number, heir = 1) {
+  db.transaction(() => {
+    for (const t of SHARED_TABLES) db.prepare(`UPDATE ${t} SET ownerId=? WHERE ownerId=?`).run(heir, id);
+    for (const b of db.prepare("SELECT inventoryId, SUM(doseG) g FROM brews WHERE userId=? AND inventoryId IS NOT NULL GROUP BY inventoryId").all(id) as any[])
+      db.prepare("UPDATE inventory_items SET unloggedG=COALESCE(unloggedG,0)+? WHERE id=?").run(b.g ?? 0, b.inventoryId);
+    for (const t of PERSONAL_TABLES) db.prepare(`DELETE FROM ${t} WHERE userId=?`).run(id);
+    db.prepare("DELETE FROM users WHERE id=?").run(id); // sessions, tokens, settings, Discover status cascade
+  })();
+}
+
+export function authRouter(db: DB) {
+  const r = express.Router();
+  const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
+  const admins = () => (db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND passwordHash IS NOT NULL").get() as { n: number }).n;
+
+  /** Who am I, and is sign-in on? Public: the app asks this before anything else. */
+  r.get("/auth/me", (req, res) => {
+    const on = signinOn(db);
+    const who = on ? identify(db, req) : { user: userById(db, 1)!, via: "open" as const };
+    const user = who?.user ?? null;
+    const acct = user ? (db.prepare("SELECT passwordHash, authSource FROM users WHERE id=?").get(user.id) as any) : null;
+    res.json({
+      signin: on, user,
+      household: user ? (db.prepare("SELECT id, name FROM users ORDER BY id").all() as { id: number; name: string }[]) : null,
+      // How you sign in: a Brewlab password, and/or linked to the directory.
+      account: acct ? { hasPassword: Boolean(acct.passwordHash), linked: acct.authSource ?? null } : null,
+      sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn() } : null,
+    });
+  });
+
+  r.post("/auth/login", async (req, res) => {
+    if (!signinOn(db)) return bad(res, "Sign-in isn't turned on for this Brewlab.");
+    const username = String(req.body?.username ?? "").trim().slice(0, 40);
+    const password = String(req.body?.password ?? "");
+    const keys = [`ip:${req.ip}`, `user:${username.toLowerCase()}`];
+    if (tooMany(keys)) return bad(res, "Too many wrong passwords. Wait 15 minutes and try again.", 429);
+    const u = db.prepare("SELECT * FROM users WHERE username=?").get(username) as any;
+    // A Brewlab password first; then the directory (LDAP), when it's set up.
+    let uid: number | null = u?.passwordHash && (await checkPassword(password, u.passwordHash)) ? u.id : null;
+    if (uid == null && !u?.passwordHash) await checkPassword(password, null); // same time either way
+    if (uid == null && ldapOn()) {
+      try {
+        const id = await ldapSignIn(username, password);
+        if (id) uid = personFor(db, id, ssoConfig().ldap!);
+      } catch (e: any) {
+        if (e instanceof SsoRefused) return bad(res, e.message, 403);
+        console.warn(`[ldap] sign-in check failed: ${e?.message ?? e}`);
+        if (!u) return bad(res, "The directory (LDAP) can't be reached right now. Try again, or use a Brewlab password.", 502);
+      }
+    }
+    if (uid == null) {
+      fail(keys);
+      return bad(res, "That username and password don't match.", 401);
+    }
+    startSession(db, req, res, uid);
+    res.json({ user: userById(db, uid) });
+  });
+
+  r.post("/auth/logout", (req, res) => {
+    const c = cookieOf(req, SESSION_COOKIE);
+    if (c) db.prepare("DELETE FROM sessions WHERE tokenHash=?").run(sha256(c));
+    setSessionCookie(req, res, "", 0);
+    res.json({ ok: true });
+  });
+
+  /** Turn sign-in on: the admin (user 1 while it's off) picks a username and password. */
+  r.post("/auth/enable", async (req, res) => {
+    if (signinOn(db)) return bad(res, "Sign-in is already on.");
+    if (!isAdmin(req)) return bad(res, "Only the household's admin can do that.", 403);
+    const username = String(req.body?.username ?? "").trim();
+    if (!USERNAME_RE.test(username)) return bad(res, "A username is 1–40 letters, numbers, dots, dashes or underscores.");
+    const pwErr = passwordProblem(req.body?.password);
+    if (pwErr) return bad(res, pwErr);
+    const me = uidOf(req);
+    if (db.prepare("SELECT 1 FROM users WHERE username=? AND id<>?").get(username, me)) return bad(res, "Someone in the household already has that username.", 409);
+    const hash = await hashPassword(req.body.password);
+    db.prepare("UPDATE users SET username=?, passwordHash=?, name=COALESCE(?, name), updatedAt=? WHERE id=?").run(username, hash, cleanName(req.body?.name), nowIso(), me);
+    setSignin(db, true);
+    startSession(db, req, res, me); // stay signed in on this device
+    res.json({ signin: true, user: userById(db, me) });
+  });
+
+  /** Back to no sign-in — only while the admin is the only person in the household. */
+  r.post("/auth/disable", async (req, res) => {
+    if (!signinOn(db)) return res.json({ signin: false });
+    if (!isAdmin(req)) return bad(res, "Only the household's admin can do that.", 403);
+    if ((db.prepare("SELECT COUNT(*) n FROM users").get() as { n: number }).n > 1) return bad(res, "Remove the other people in the household first: without sign-in, everyone would see your data.", 409);
+    const u = db.prepare("SELECT passwordHash FROM users WHERE id=?").get(uidOf(req)) as any;
+    if (!(await checkPassword(String(req.body?.password ?? ""), u?.passwordHash ?? null))) return bad(res, "That password isn't right.", 401);
+    db.prepare("DELETE FROM sessions").run();
+    setSignin(db, false);
+    setSessionCookie(req, res, "", 0);
+    res.json({ signin: false });
+  });
+
+  /** Your own name and password. Changing the password signs out your other devices. */
+  r.put("/auth/me", async (req, res) => {
+    const me = uidOf(req);
+    const name = req.body?.name !== undefined ? cleanName(req.body.name) : undefined;
+    if (req.body?.name !== undefined && !name) return bad(res, "Enter a name.");
+    if (req.body?.password !== undefined) {
+      if (!signinOn(db)) return bad(res, "Turn on sign-in first.");
+      const u = db.prepare("SELECT passwordHash FROM users WHERE id=?").get(me) as any;
+      // Someone who signs in with SSO can add a Brewlab password without one to give.
+      if (u?.passwordHash && !(await checkPassword(String(req.body?.currentPassword ?? ""), u.passwordHash))) return bad(res, "Your current password isn't right.", 401);
+      const pwErr = passwordProblem(req.body.password);
+      if (pwErr) return bad(res, pwErr);
+      db.prepare("UPDATE users SET passwordHash=?, updatedAt=? WHERE id=?").run(await hashPassword(req.body.password), nowIso(), me);
+      const c = cookieOf(req, SESSION_COOKIE);
+      db.prepare("DELETE FROM sessions WHERE userId=? AND tokenHash IS NOT ?").run(me, c ? sha256(c) : null);
+    }
+    if (name) db.prepare("UPDATE users SET name=?, updatedAt=? WHERE id=?").run(name, nowIso(), me);
+    res.json({ user: userById(db, me) });
+  });
+
+  /* ---------- single sign-on ---------- */
+  /** OpenID Connect: off to the provider (?link=1: link your signed-in account instead). */
+  r.get("/auth/oidc/start", async (req, res) => {
+    if (!signinOn(db) || !oidcOn()) return res.redirect(302, "/?sso_error=" + encodeURIComponent("Single sign-on isn't set up."));
+    let linkUid: number | null = null;
+    if (req.query.link === "1") {
+      const who = identify(db, req);
+      if (!who || who.via !== "session") return res.redirect(302, "/?sso_error=" + encodeURIComponent("Sign in first, then link your account."));
+      linkUid = who.user.id;
+    }
+    try {
+      res.redirect(302, await oidcStart(linkUid));
+    } catch (e: any) {
+      res.redirect(302, "/?sso_error=" + encodeURIComponent(`Single sign-on isn't working: ${e?.message ?? e}`));
+    }
+  });
+  r.get("/auth/oidc/callback", async (req, res) => {
+    const back = (msg: string, hash = "") => res.redirect(302, `/?sso_error=${encodeURIComponent(msg)}${hash}`);
+    if (!signinOn(db) || !oidcOn()) return back("Single sign-on isn't set up.");
+    if (req.query.error) return back(`The provider said: ${String(req.query.error_description ?? req.query.error).slice(0, 200)}`);
+    try {
+      const { identity, linkUid } = await oidcFinish(String(req.query.state ?? ""), String(req.query.code ?? ""));
+      if (linkUid != null) {
+        linkPerson(db, linkUid, identity);
+        return res.redirect(302, "/#/more/settings");
+      }
+      startSession(db, req, res, personFor(db, identity, ssoConfig().oidc!));
+      res.redirect(302, "/");
+    } catch (e: any) {
+      if (!(e instanceof SsoRefused)) console.warn(`[oidc] sign-in failed: ${e?.message ?? e}`);
+      back(e?.message ?? "Sign-in failed.");
+    }
+  });
+  /** Unlink from the directory (only with a Brewlab password to fall back on). */
+  r.delete("/auth/me/link", (req, res) => {
+    const u = db.prepare("SELECT passwordHash FROM users WHERE id=?").get(uidOf(req)) as any;
+    if (!u?.passwordHash) return bad(res, "Set a Brewlab password first, or you couldn't sign in any more.", 409);
+    db.prepare("UPDATE users SET authSource=NULL, externalId=NULL, updatedAt=? WHERE id=?").run(nowIso(), uidOf(req));
+    res.json({ ok: true });
+  });
+  /** The admin's SSO settings (secrets write-only; env vars win). */
+  r.get("/auth/sso", (_req, res) => res.json(ssoView()));
+  r.put("/auth/sso/:kind", (req, res) => {
+    const kind = req.params.kind;
+    if (kind !== "oidc" && kind !== "ldap") return bad(res, "Choose oidc or ldap.", 404);
+    if (!signinOn(db)) return bad(res, "Turn on sign-in first.");
+    if ((kind === "oidc" && ssoConfig().oidcEnv) || (kind === "ldap" && ssoConfig().ldapEnv)) return bad(res, "This is set by environment variables on the server.", 409);
+    const err = saveSso(kind, req.body ?? {});
+    if (err) return bad(res, err);
+    res.json(ssoView());
+  });
+  r.delete("/auth/sso/:kind", (req, res) => {
+    const kind = req.params.kind;
+    if (kind !== "oidc" && kind !== "ldap") return bad(res, "Choose oidc or ldap.", 404);
+    saveSso(kind, null);
+    res.json(ssoView());
+  });
+  r.post("/auth/sso/ldap/test", async (req, res) => {
+    try {
+      res.json({ ok: true, message: await ldapTest(typeof req.body?.username === "string" ? req.body.username.trim().slice(0, 100) : null) });
+    } catch (e: any) {
+      bad(res, `LDAP: ${String(e?.message ?? e).slice(0, 300)}`, 502);
+    }
+  });
+
+  /** Your signed-in devices; "Sign out" on one, or on every other one. */
+  r.get("/auth/sessions", (req, res) => {
+    const c = cookieOf(req, SESSION_COOKIE);
+    const mine = c ? sha256(c) : null;
+    res.json((db.prepare("SELECT tokenHash, device, createdAt, lastSeenAt FROM sessions WHERE userId=? ORDER BY lastSeenAt DESC").all(uidOf(req)) as any[])
+      .map((s) => ({ id: s.tokenHash.slice(0, 16), device: s.device, createdAt: s.createdAt, lastSeenAt: s.lastSeenAt, current: s.tokenHash === mine })));
+  });
+  r.delete("/auth/sessions/:id", (req, res) => {
+    const id = String(req.params.id);
+    if (id === "others") {
+      const c = cookieOf(req, SESSION_COOKIE);
+      db.prepare("DELETE FROM sessions WHERE userId=? AND tokenHash IS NOT ?").run(uidOf(req), c ? sha256(c) : null);
+    } else if (/^[0-9a-f]{16}$/.test(id)) db.prepare("DELETE FROM sessions WHERE userId=? AND substr(tokenHash,1,16)=?").run(uidOf(req), id);
+    res.json({ ok: true });
+  });
+
+  /** API tokens for scripts. The token is shown once, when it's made. */
+  r.get("/auth/tokens", (req, res) => {
+    res.json(db.prepare("SELECT id, name, hint, createdAt, lastUsedAt FROM api_tokens WHERE userId=? ORDER BY id").all(uidOf(req)));
+  });
+  r.post("/auth/tokens", (req, res) => {
+    if (!signinOn(db)) return bad(res, "Turn on sign-in first: without it, scripts don't need a token.");
+    const name = cleanName(req.body?.name);
+    if (!name) return bad(res, "Give the token a name (what will use it).");
+    if ((db.prepare("SELECT COUNT(*) n FROM api_tokens WHERE userId=?").get(uidOf(req)) as { n: number }).n >= 20) return bad(res, "You have 20 tokens already. Delete one first.");
+    const token = TOKEN_PREFIX + crypto.randomBytes(24).toString("base64url");
+    const info = db.prepare("INSERT INTO api_tokens (userId, name, tokenHash, hint, createdAt) VALUES (?, ?, ?, ?, ?)").run(uidOf(req), name, sha256(token), token.slice(-4), nowIso());
+    res.json({ id: info.lastInsertRowid, name, token });
+  });
+  r.delete("/auth/tokens/:id", (req, res) => {
+    db.prepare("DELETE FROM api_tokens WHERE id=? AND userId=?").run(Number(req.params.id), uidOf(req));
+    res.json({ ok: true });
+  });
+
+  /* ---------- the household (admin) ---------- */
+  r.get("/users", (_req, res) => {
+    res.json((db.prepare("SELECT * FROM users ORDER BY id").all() as any[]).map((u) => publicUser(db, u)));
+  });
+  r.post("/users", async (req, res) => {
+    if (!signinOn(db)) return bad(res, "Turn on sign-in first, so everyone signs in to their own Brewlab.");
+    const name = cleanName(req.body?.name);
+    if (!name) return bad(res, "Enter their name.");
+    const username = String(req.body?.username ?? "").trim();
+    if (!USERNAME_RE.test(username)) return bad(res, "A username is 1–40 letters, numbers, dots, dashes or underscores.");
+    if (db.prepare("SELECT 1 FROM users WHERE username=?").get(username)) return bad(res, "Someone in the household already has that username.", 409);
+    const pwErr = passwordProblem(req.body?.password);
+    if (pwErr) return bad(res, pwErr);
+    const role = req.body?.role === "admin" ? "admin" : "member";
+    const t = nowIso();
+    const info = db.prepare("INSERT INTO users (name, username, passwordHash, role, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(name, username, await hashPassword(req.body.password), role, t, t);
+    res.json(publicUser(db, db.prepare("SELECT * FROM users WHERE id=?").get(info.lastInsertRowid)));
+  });
+  /** Rename, change role, or set a new password (which signs them out everywhere). */
+  r.put("/users/:id", async (req, res) => {
+    const id = Number(req.params.id);
+    const u = db.prepare("SELECT * FROM users WHERE id=?").get(id) as any;
+    if (!u) return bad(res, "There's no one with that id in the household.", 404);
+    const b = req.body ?? {};
+    if (b.name !== undefined && !cleanName(b.name)) return bad(res, "Enter a name.");
+    if (b.role !== undefined && !["admin", "member"].includes(b.role)) return bad(res, "The role is admin or member.");
+    if (b.role === "member" && u.role === "admin" && admins() <= 1) return bad(res, "The household needs at least one admin.", 409);
+    if (b.username !== undefined) {
+      const un = String(b.username).trim();
+      if (!USERNAME_RE.test(un)) return bad(res, "A username is 1–40 letters, numbers, dots, dashes or underscores.");
+      if (db.prepare("SELECT 1 FROM users WHERE username=? AND id<>?").get(un, id)) return bad(res, "Someone in the household already has that username.", 409);
+    }
+    let hash: string | undefined;
+    if (b.password !== undefined) {
+      const pwErr = passwordProblem(b.password);
+      if (pwErr) return bad(res, pwErr);
+      hash = await hashPassword(b.password);
+    }
+    db.transaction(() => {
+      if (b.name !== undefined) db.prepare("UPDATE users SET name=? WHERE id=?").run(cleanName(b.name), id);
+      if (b.role !== undefined) db.prepare("UPDATE users SET role=? WHERE id=?").run(b.role, id);
+      if (b.username !== undefined) db.prepare("UPDATE users SET username=? WHERE id=?").run(String(b.username).trim(), id);
+      if (hash) {
+        db.prepare("UPDATE users SET passwordHash=? WHERE id=?").run(hash, id);
+        if (id !== uidOf(req)) db.prepare("DELETE FROM sessions WHERE userId=?").run(id);
+      }
+      db.prepare("UPDATE users SET updatedAt=? WHERE id=?").run(nowIso(), id);
+    })();
+    res.json(publicUser(db, db.prepare("SELECT * FROM users WHERE id=?").get(id)));
+  });
+  r.delete("/users/:id", (req, res) => {
+    const id = Number(req.params.id);
+    if (id === uidOf(req)) return bad(res, "You can't remove yourself. Another admin can.", 409);
+    const u = db.prepare("SELECT * FROM users WHERE id=?").get(id) as any;
+    if (!u) return bad(res, "There's no one with that id in the household.", 404);
+    if (u.role === "admin" && admins() <= 1) return bad(res, "The household needs at least one admin.", 409);
+    deleteUser(db, id, uidOf(req));
+    res.json({ ok: true });
+  });
+
+  return r;
+}

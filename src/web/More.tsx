@@ -4,6 +4,8 @@ import { useData, useDemo, fmtDate, NumInput, useVocab, usePref, applyTheme, typ
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { RatioCalculator } from "./brew/RatioCalculator";
 import { PrefsForm } from "./Setup";
+import { HouseholdSettings } from "./Household";
+import { useIsAdmin, useMe, signOut } from "./Auth";
 import { AiProvider } from "./AiProvider";
 import { NAV_ICONS as I, Icon } from "./icons";
 
@@ -33,8 +35,19 @@ const PAGES = [
  */
 export function More({ inMore }: { inMore: string[] }) {
   const [calc, setCalc] = useState(false);
+  const { me } = useMe();
   return (
     <div className="stack">
+      {me.signin && me.user && (
+        <section className="card account-bar" data-testid="account-bar">
+          <span className="account-initial" aria-hidden="true">{me.user.name.trim().charAt(0).toUpperCase() || "?"}</span>
+          <span className="grow">
+            <span className="small muted">Signed in as</span>
+            <strong>{me.user.name}</strong>
+          </span>
+          <button className="small-btn" onClick={signOut} data-testid="more-sign-out">Sign out</button>
+        </section>
+      )}
       <section className="card" data-testid="more-pages">
         <ul className="link-list">
           {PAGES.filter((x) => !("id" in x) || inMore.includes(x.id)).map((x) => {
@@ -52,6 +65,7 @@ export function More({ inMore }: { inMore: string[] }) {
 export function Settings() {
   const { act, settings, saveSettings, reloadSetup } = useData();
   const demo = useDemo();
+  const admin = useIsAdmin(); // household-wide settings are the admin's
   const [health, setHealth] = useState<Health | null>(null);
   const load = useCallback(() => {
     api.get<Health>("/api/health").then(setHealth).catch(() => {});
@@ -89,7 +103,8 @@ export function Settings() {
       <section className="card" data-testid="ai-card">
         <h2>AI provider</h2>
         <p className="muted small">Optional. Reads bag photos and researches the weekly Discover board. Without it, Brewlab uses OCR and you add board candidates yourself.</p>
-        {demo ? <p className="note small">Not available in the online demo — on your own install you add your provider's key here.</p> : <AiProvider />}
+        {demo ? <p className="note small">Not available in the online demo — on your own install you add your provider's key here.</p>
+          : admin ? <AiProvider /> : <p className="muted small" data-testid="ai-admin-only">Your household's admin sets up the AI provider.</p>}
       </section>
 
       {group("Your data")}
@@ -99,19 +114,29 @@ export function Settings() {
           <p className="muted small">Your own install backs up nightly and keeps snapshots you can download. In the demo you can still export this copy's data:</p>
           <a className="button block" href="/api/export" download>Export all data</a>
         </section>
-      ) : (
+      ) : admin ? (
         <>
           <BackupsCard />
           <MetricsCard />
         </>
+      ) : (
+        <section className="card" data-testid="backups-admin-only">
+          <h2>Backups</h2>
+          <p className="muted small">Brewlab backs up the whole household every night. Your household's admin looks after backups, exports and metrics.</p>
+        </section>
       )}
-      <section className="card" data-testid="settings-setup">
-        <h2>Setup</h2>
-        <button className="block" onClick={() => act(async () => { await api.post("/api/setup/restart"); await reloadSetup(); })}>
-          Run setup again
-        </button>
-        <p className="muted small">Setup again only adds — your gear, recipes and data stay.</p>
-      </section>
+      {admin && (
+        <section className="card" data-testid="settings-setup">
+          <h2>Setup</h2>
+          <button className="block" onClick={() => act(async () => { await api.post("/api/setup/restart"); await reloadSetup(); })}>
+            Run setup again
+          </button>
+          <p className="muted small">Setup again only adds — your gear, recipes and data stay.</p>
+        </section>
+      )}
+
+      {group("Household")}
+      <HouseholdSettings />
 
       {group("App")}
       <AppearanceSettings />
@@ -197,6 +222,7 @@ function deviceSummary() {
 function About() {
   const { settings, saveSettings, act } = useData();
   const demo = useDemo();
+  const admin = useIsAdmin();
   const [info, setInfo] = useState<AboutInfo | null>(null);
   const [checking, setChecking] = useState(false);
   useEffect(() => {
@@ -227,7 +253,7 @@ function About() {
           <code className="cmd">git pull &amp;&amp; docker compose up -d --build</code>
         </div>
       )}
-      {!demo && <>
+      {!demo && admin && <>
       <label className="toggle-row">
         <input type="checkbox" checked={settings.updateCheck} data-testid="update-check"
           onChange={(e) => {

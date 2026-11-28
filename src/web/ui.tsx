@@ -52,7 +52,10 @@ export interface Settings {
   metrics: boolean;
   backupKeep: number | null;
   restWindows: RestOverrides;
+  /** What the household shares (the admin's choice; Settings → Household → Sharing). */
+  sharing: Sharing;
 }
+export interface Sharing { gear: boolean; stash: boolean; water: boolean; recipes: "off" | "per-recipe" | "all"; insights: boolean }
 /** Set on the online demo (DEMO=1): each visitor's copy is dropped after `idleMinutes` idle. */
 export interface DemoInfo { idleMinutes: number; repo: string }
 export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; demo?: DemoInfo | null }
@@ -85,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   metrics: false,
   backupKeep: null,
   restWindows: {},
+  sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false },
 };
 
 /* ------------------------------ coffee words (catalog/coffee-vocab.json) ------------------------------ */

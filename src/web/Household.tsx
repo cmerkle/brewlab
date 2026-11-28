@@ -1,0 +1,537 @@
+// Settings → Household: sign-in, the people in the household, your devices and API tokens.
+import { useCallback, useEffect, useState } from "react";
+import { api } from "./api";
+import { useData, useDemo, fmtDate, Field, type Sharing } from "./ui";
+import { useMe, signOut, type Person } from "./Auth";
+
+interface Member extends Person { hasPassword: boolean; createdAt: string; sessions: number; authSource: "oidc" | "ldap" | null }
+interface Device { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean }
+interface Token { id: number; name: string; hint: string; createdAt: string; lastUsedAt: string | null }
+
+const USERNAME_HINT = "Letters, numbers, dots, dashes or underscores. Not case-sensitive.";
+
+export function HouseholdSettings() {
+  const { me } = useMe();
+  const demo = useDemo();
+  if (demo) {
+    return (
+      <section className="card" data-testid="household-card">
+        <h2>Household and sign-in</h2>
+        <p className="muted small">On your own install, turn on sign-in to add the people you live with: everyone gets their own recipes, brew log, Discover and settings, and shares the gear, stash and water. It's not available in the online demo.</p>
+      </section>
+    );
+  }
+  if (!me.signin) return <TurnOnSignin />;
+  return (
+    <>
+      <YouCard />
+      {me.user?.role === "admin" && <PeopleCard />}
+      {me.user?.role === "admin" && <SharingCard />}
+      {me.user?.role === "admin" && <SsoCard />}
+      <TokensCard />
+    </>
+  );
+}
+
+/* ---------- sign-in off ---------- */
+
+function TurnOnSignin() {
+  const { act } = useData();
+  const { me } = useMe();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(me.user?.name === "Me" ? "" : me.user?.name ?? "");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password !== again) return setError("The two passwords don't match.");
+    setError(null);
+    act(async () => {
+      await api.post("/api/auth/enable", { name: name.trim() || undefined, username: username.trim(), password });
+      location.reload();
+    });
+  };
+  return (
+    <section className="card stack" data-testid="household-card">
+      <h2>Household and sign-in</h2>
+      <p className="small">Sign-in is off: anyone who can open Brewlab uses it as you.</p>
+      <p className="muted small">Turn it on to add the people you live with. Everyone gets their own recipes, brew log, ratings, Discover board and settings. Gear, the stash and water are shared by the household. You become its admin.</p>
+      {!open ? (
+        <button className="block" onClick={() => setOpen(true)} data-testid="signin-start">Turn on sign-in…</button>
+      ) : (
+        <form className="stack" onSubmit={submit} data-testid="signin-enable">
+          <Field label="Your name" htmlFor="hh-name"><input id="hh-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="What the household calls you" autoComplete="name" /></Field>
+          <Field label="Username" htmlFor="hh-user" hint={USERNAME_HINT}>
+            <input id="hh-user" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+          </Field>
+          <Field label="Password" htmlFor="hh-pass" hint="At least 8 characters.">
+            <input id="hh-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required minLength={8} />
+          </Field>
+          <Field label="Password again" htmlFor="hh-pass2">
+            <input id="hh-pass2" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required minLength={8} />
+          </Field>
+          {error && <div className="note" role="alert">{error}</div>}
+          <p className="hint">Scripts that call Brewlab (a backup from cron, Prometheus) will need an API token once sign-in is on. You can make one here afterwards.</p>
+          <div className="row wrap">
+            <button className="primary" type="submit">Turn on sign-in</button>
+            <button type="button" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+/* ---------- you ---------- */
+
+function YouCard() {
+  const { act, toast } = useData();
+  const { me, reload } = useMe();
+  const user = me.user!;
+  const [name, setName] = useState(user.name);
+  const [pw, setPw] = useState({ current: "", next: "", again: "" });
+  const [pwOpen, setPwOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [devices, setDevices] = useState<Device[] | null>(null);
+  const loadDevices = useCallback(() => { api.get<Device[]>("/api/auth/sessions").then(setDevices).catch(() => {}); }, []);
+  useEffect(loadDevices, [loadDevices]);
+  const changePw = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pw.next !== pw.again) return setError("The two new passwords don't match.");
+    setError(null);
+    act(async () => {
+      await api.put("/api/auth/me", { currentPassword: pw.current, password: pw.next });
+      setPw({ current: "", next: "", again: "" });
+      setPwOpen(false);
+      loadDevices();
+      await reload();
+      toast("Password changed. Your other devices are signed out.");
+    });
+  };
+  return (
+    <section className="card stack" data-testid="you-card">
+      <h2>You</h2>
+      <p className="small">Signed in as <strong>{user.name}</strong> ({user.username}){user.role === "admin" ? " · the household's admin" : ""}.</p>
+      <form className="row wrap" onSubmit={(e) => { e.preventDefault(); act(async () => { await api.put("/api/auth/me", { name }); await reload(); }); }}>
+        <Field label="Your name" htmlFor="you-name"><input id="you-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field>
+        <button type="submit" disabled={!name.trim() || name.trim() === user.name}>Save</button>
+      </form>
+      <SignInWays />
+      {!pwOpen ? (
+        <button onClick={() => setPwOpen(true)}>{me.account?.hasPassword === false ? "Set a Brewlab password…" : "Change password…"}</button>
+      ) : (
+        <form className="stack" onSubmit={changePw} data-testid="change-password">
+          {me.account?.hasPassword !== false && <Field label="Current password" htmlFor="pw-cur"><input id="pw-cur" type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" required /></Field>}
+          <Field label="New password" htmlFor="pw-new" hint="At least 8 characters. Your other devices are signed out."><input id="pw-new" type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" required minLength={8} /></Field>
+          <Field label="New password again" htmlFor="pw-new2"><input id="pw-new2" type="password" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" required minLength={8} /></Field>
+          {error && <div className="note" role="alert">{error}</div>}
+          <div className="row wrap">
+            <button className="primary" type="submit">Change password</button>
+            <button type="button" onClick={() => { setPwOpen(false); setError(null); }}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {devices && devices.length > 0 && (
+        <div className="stack">
+          <h3 className="small">Signed in on</h3>
+          <ul className="plain-list" data-testid="devices">
+            {devices.map((d) => (
+              <li key={d.id} className="row">
+                <span className="grow small">{d.device}{d.current ? " · this device" : ""}<br /><span className="muted">last used {fmtDate(d.lastSeenAt)}</span></span>
+                {!d.current && <button className="small-btn" onClick={() => act(async () => { await api.del(`/api/auth/sessions/${d.id}`); loadDevices(); })}>Sign out</button>}
+              </li>
+            ))}
+          </ul>
+          {devices.length > 1 && <button onClick={() => act(async () => { await api.del("/api/auth/sessions/others"); loadDevices(); })}>Sign out everywhere else</button>}
+        </div>
+      )}
+      <button className="block" onClick={signOut} data-testid="sign-out">Sign out</button>
+    </section>
+  );
+}
+
+/* ---------- the household (admin) ---------- */
+
+function PeopleCard() {
+  const { act } = useData();
+  const { me, reload } = useMe();
+  const [people, setPeople] = useState<Member[] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
+  const load = useCallback(() => { api.get<Member[]>("/api/users").then(setPeople).catch(() => {}); }, []);
+  useEffect(load, [load]);
+  const remove = (p: Member) => {
+    if (!confirm(`Remove ${p.name} from the household? Their recipes, brew log, ratings, Discover board and settings are deleted. Gear, the stash and water stay. This can't be undone.`)) return;
+    act(async () => { await api.del(`/api/users/${p.id}`); load(); await reload(); });
+  };
+  return (
+    <section className="card stack" data-testid="people-card">
+      <h2>Household</h2>
+      <p className="muted small">Everyone signs in with their own username and password. Gear, the stash and water are shared; recipes, brews, ratings, Discover and settings are each person's own.</p>
+      <ul className="plain-list" data-testid="people">
+        {(people ?? []).map((p) => (
+          <li key={p.id} className="stack">
+            <div className="row">
+              <span className="grow">
+                <strong>{p.name}</strong>{p.id === me.user?.id ? " (you)" : ""}<br />
+                <span className="muted small">{p.username ?? "no username"} · {p.role === "admin" ? "admin" : "member"}{p.authSource ? ` · ${p.authSource === "oidc" ? "single sign-on" : "LDAP"}` : ""} · {p.sessions ? `signed in on ${p.sessions} device${p.sessions === 1 ? "" : "s"}` : "not signed in yet"}</span>
+              </span>
+              <button className="small-btn" onClick={() => setEditing(editing === p.id ? null : p.id)} aria-expanded={editing === p.id} aria-label={`Edit ${p.name}`}>Edit</button>
+            </div>
+            {editing === p.id && <EditPerson person={p} self={p.id === me.user?.id} onDone={() => { setEditing(null); load(); reload(); }} onRemove={() => remove(p)} />}
+          </li>
+        ))}
+      </ul>
+      {adding ? <AddPerson onDone={() => { setAdding(false); load(); reload(); }} onCancel={() => setAdding(false)} />
+        : <button className="block" onClick={() => setAdding(true)} data-testid="add-person">Add someone…</button>}
+      {people && people.length === 1 && <TurnOffSignin />}
+    </section>
+  );
+}
+
+function AddPerson({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const { act } = useData();
+  const [f, setF] = useState({ name: "", username: "", password: "", role: "member" as "member" | "admin" });
+  return (
+    <form className="stack sub-card" data-testid="add-person-form" onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post("/api/users", f); onDone(); }); }}>
+      <h3>Add someone</h3>
+      <Field label="Name" htmlFor="ap-name"><input id="ap-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
+      <Field label="Username" htmlFor="ap-user" hint={USERNAME_HINT}>
+        <input id="ap-user" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" required />
+      </Field>
+      <Field label="Password" htmlFor="ap-pass" hint="At least 8 characters. Give it to them; they can change it in Settings.">
+        <input id="ap-pass" type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" required minLength={8} />
+      </Field>
+      <RolePicker value={f.role} onChange={(role) => setF({ ...f, role })} />
+      <div className="row wrap">
+        <button className="primary" type="submit">Add</button>
+        <button type="button" onClick={onCancel}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: boolean; onDone: () => void; onRemove: () => void }) {
+  const { act } = useData();
+  const [f, setF] = useState({ name: person.name, username: person.username ?? "", role: person.role, password: "" });
+  const save = (e: React.FormEvent) => {
+    e.preventDefault();
+    const body: Record<string, string> = {};
+    if (f.name.trim() !== person.name) body.name = f.name;
+    if (f.username.trim() !== (person.username ?? "")) body.username = f.username;
+    if (f.role !== person.role) body.role = f.role;
+    if (f.password) body.password = f.password;
+    act(async () => { if (Object.keys(body).length) await api.put(`/api/users/${person.id}`, body); onDone(); });
+  };
+  return (
+    <form className="stack sub-card" onSubmit={save} data-testid="edit-person">
+      <Field label="Name" htmlFor={`ep-name-${person.id}`}><input id={`ep-name-${person.id}`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required /></Field>
+      <Field label="Username" htmlFor={`ep-user-${person.id}`}>
+        <input id={`ep-user-${person.id}`} value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
+      </Field>
+      {!self && (
+        <Field label="New password" htmlFor={`ep-pass-${person.id}`} hint="Leave empty to keep theirs. A new one signs them out everywhere.">
+          <input id={`ep-pass-${person.id}`} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" minLength={8} />
+        </Field>
+      )}
+      <RolePicker value={f.role} onChange={(role) => setF({ ...f, role })} />
+      <div className="row wrap">
+        <button className="primary" type="submit">Save</button>
+        <button type="button" onClick={onDone}>Cancel</button>
+        {!self && <button type="button" className="danger" onClick={onRemove} aria-label={`Remove ${person.name} from the household`}>Remove…</button>}
+      </div>
+    </form>
+  );
+}
+
+function RolePicker({ value, onChange }: { value: "admin" | "member"; onChange: (r: "admin" | "member") => void }) {
+  return (
+    <div className="field">
+      <span className="label-row"><label>Role</label></span>
+      <div className="seg big" role="group" aria-label="Role">
+        {(["member", "admin"] as const).map((r) => (
+          <button type="button" key={r} className={value === r ? "on" : ""} aria-pressed={value === r} onClick={() => onChange(r)}>{r === "admin" ? "Admin" : "Member"}</button>
+        ))}
+      </div>
+      <div className="hint">Admins also manage the household, backups, the AI provider, metrics and updates.</div>
+    </div>
+  );
+}
+
+function TurnOffSignin() {
+  const { act } = useData();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState("");
+  if (!open) return <button className="link small" onClick={() => setOpen(true)}>Turn off sign-in…</button>;
+  return (
+    <form className="stack sub-card" onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post("/api/auth/disable", { password }); location.reload(); }); }}>
+      <p className="small">Without sign-in, anyone who can open Brewlab uses it as you. Your API tokens stop being needed.</p>
+      <Field label="Your password" htmlFor="off-pass"><input id="off-pass" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
+      <div className="row wrap">
+        <button className="danger" type="submit">Turn off sign-in</button>
+        <button type="button" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+/* ---------- API tokens ---------- */
+
+function TokensCard() {
+  const { act } = useData();
+  const { me } = useMe();
+  const [tokens, setTokens] = useState<Token[] | null>(null);
+  const [name, setName] = useState("");
+  const [made, setMade] = useState<{ name: string; token: string } | null>(null);
+  const load = useCallback(() => { api.get<Token[]>("/api/auth/tokens").then(setTokens).catch(() => {}); }, []);
+  useEffect(load, [load]);
+  const create = (e: React.FormEvent) => {
+    e.preventDefault();
+    act(async () => {
+      const t = await api.post<{ name: string; token: string }>("/api/auth/tokens", { name });
+      setMade(t);
+      setName("");
+      load();
+    });
+  };
+  const origin = location.origin;
+  return (
+    <section className="card stack" data-testid="tokens-card">
+      <h2>API tokens</h2>
+      <p className="muted small">For scripts that call Brewlab: a nightly backup from cron, Prometheus, a shortcut. A token acts as you{me.user?.role === "admin" ? " (with admin rights)" : ""}, so keep it secret.</p>
+      {made && (
+        <div className="ok-note small stack" data-testid="new-token">
+          <span><strong>{made.name}</strong>: copy it now. It won't be shown again.</span>
+          <code className="cmd" style={{ userSelect: "all" }}>{made.token}</code>
+          <span>For example:</span>
+          <code className="cmd">curl -XPOST -H "Authorization: Bearer {made.token}" {origin}/api/backups</code>
+          <button className="small-btn" onClick={() => { navigator.clipboard?.writeText(made.token).catch(() => {}); }}>Copy token</button>
+        </div>
+      )}
+      {tokens && tokens.length > 0 && (
+        <ul className="plain-list" data-testid="tokens">
+          {tokens.map((t) => (
+            <li key={t.id} className="row">
+              <span className="grow small"><strong>{t.name}</strong> · …{t.hint}<br /><span className="muted">made {fmtDate(t.createdAt)} · {t.lastUsedAt ? `last used ${fmtDate(t.lastUsedAt)}` : "not used yet"}</span></span>
+              <button className="small-btn danger" aria-label={`Delete the token ${t.name}`}
+                onClick={() => { if (confirm(`Delete the token "${t.name}"? Anything using it stops working.`)) act(async () => { await api.del(`/api/auth/tokens/${t.id}`); load(); }); }}>Delete</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="row wrap" onSubmit={create}>
+        <Field label="New token for" htmlFor="tok-name"><input id="tok-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. nightly backup" /></Field>
+        <button type="submit" disabled={!name.trim()}>Make a token</button>
+      </form>
+    </section>
+  );
+}
+
+/* ---------- what the household shares (admin) ---------- */
+
+function SharingCard() {
+  const { settings, saveSettings, act } = useData();
+  const sh = settings.sharing;
+  const set = (patch: Partial<Sharing>) => act(() => saveSettings({ sharing: { ...sh, ...patch } }), "Saved");
+  const onOff = (key: "gear" | "stash" | "water", label: string, what: string) => (
+    <div className="stack tight" key={key}>
+      <div className="pref-row">
+        <h3>{label}</h3>
+        <div className="seg" role="group" aria-label={`Share ${what}`}>
+          {[true, false].map((v) => (
+            <button key={String(v)} className={sh[key] === v ? "on" : ""} aria-pressed={sh[key] === v} onClick={() => set({ [key]: v })}>{v ? "Shared" : "Each their own"}</button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+  return (
+    <section className="card stack" data-testid="sharing-card">
+      <h2>Sharing</h2>
+      <p className="muted small">What the household shares. Each item stays with whoever added it, so turning sharing off gives everyone back their own, and on again puts them together. Anything from before the household is yours.</p>
+      {onOff("gear", "Gear", "gear")}
+      {onOff("stash", "Stash", "the stash")}
+      {onOff("water", "Water", "water recipes")}
+      <div className="stack tight">
+        <div className="pref-row">
+          <h3>Recipes</h3>
+          <div className="seg" role="group" aria-label="Share recipes">
+            {([["off", "Private"], ["per-recipe", "Recipe by recipe"], ["all", "All"]] as const).map(([v, l]) => (
+              <button key={v} className={sh.recipes === v ? "on" : ""} aria-pressed={sh.recipes === v} onClick={() => set({ recipes: v })}>{l}</button>
+            ))}
+          </div>
+        </div>
+        <p className="hint">{sh.recipes === "off" ? "Everyone's recipes are their own." : sh.recipes === "all" ? "Everyone sees everyone's recipes." : "Each person chooses which of their recipes to share (Share with household on the recipe)."} Others can brew from or copy a shared recipe; only its owner edits it.</p>
+      </div>
+      <div className="stack tight">
+        <div className="pref-row">
+          <h3>Insights and brew logs</h3>
+          <div className="seg" role="group" aria-label="Share Insights">
+            {[true, false].map((v) => (
+              <button key={String(v)} className={sh.insights === v ? "on" : ""} aria-pressed={sh.insights === v} onClick={() => set({ insights: v })}>{v ? "Shared" : "Private"}</button>
+            ))}
+          </div>
+        </div>
+        <p className="hint">Shared: Insights can show the household's brews added up, or one person's. Ratings, Discover and settings always stay each person's own.</p>
+      </div>
+    </section>
+  );
+}
+
+/** You card: signing in with the directory (link / unlink). */
+function SignInWays() {
+  const { act } = useData();
+  const { me, reload } = useMe();
+  const linked = me.account?.linked ?? null;
+  const oidc = me.sso?.oidc ?? null;
+  if (!linked && !oidc) return null;
+  return (
+    <div className="stack tight" data-testid="sign-in-ways">
+      {linked ? (
+        <>
+          <p className="small">You sign in with {linked === "oidc" ? oidc ?? "single sign-on" : "the directory (LDAP)"}{me.account?.hasPassword ? " or your Brewlab password" : ""}.</p>
+          {me.account?.hasPassword && (
+            <button className="link small" onClick={() => { if (confirm("Unlink your account? You'll sign in with your Brewlab password only.")) act(async () => { await api.del("/api/auth/me/link"); await reload(); }); }}>Unlink</button>
+          )}
+        </>
+      ) : (
+        <>
+          <a className="button block" href="/api/auth/oidc/start?link=1" data-testid="oidc-link">Link to {oidc}</a>
+          <p className="hint">Then you can sign in with {oidc} as well as your password.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------- single sign-on (admin) ---------- */
+
+interface SsoView {
+  oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string } | null;
+  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean } | null;
+  oidcEnv: boolean; ldapEnv: boolean;
+}
+
+export function SsoCard() {
+  const [v, setV] = useState<SsoView | null>(null);
+  const load = useCallback(() => { api.get<SsoView>("/api/auth/sso").then(setV).catch(() => {}); }, []);
+  useEffect(load, [load]);
+  if (!v) return null;
+  return (
+    <section className="card stack" data-testid="sso-card">
+      <h2>Single sign-on</h2>
+      <p className="muted small">Let the household sign in with authentik (or another OpenID Connect or LDAP directory). Brewlab passwords keep working, so you can't be locked out. The first sign-in adds the person to the household.</p>
+      <OidcForm v={v} onSaved={setV} />
+      <LdapForm v={v} onSaved={setV} />
+    </section>
+  );
+}
+
+const groupHint = "Optional. Members of this group are admins; everyone else is a member (for people added by single sign-on).";
+const allowHint = "Optional. Only members of this group can sign in this way.";
+
+function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void }) {
+  const { act } = useData();
+  const o = v.oidc;
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({
+    issuer: o?.issuer ?? "", clientId: o?.clientId ?? "", clientSecret: "", publicUrl: o?.publicUrl ?? location.origin,
+    label: o?.label ?? "authentik", adminGroup: o?.adminGroup ?? "", allowedGroup: o?.allowedGroup ?? "",
+  });
+  const redirect = `${(f.publicUrl || location.origin).replace(/\/+$/, "")}/api/auth/oidc/callback`;
+  const field = (k: keyof typeof f, label: string, hint?: string, type = "text") => (
+    <Field label={label} htmlFor={`oidc-${k}`} hint={hint}>
+      <input id={`oidc-${k}`} type={type} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        autoComplete={type === "password" ? "new-password" : "off"} />
+    </Field>
+  );
+  return (
+    <div className="sub-card stack" data-testid="oidc-form">
+      <div className="pref-row">
+        <h3>OpenID Connect</h3>
+        <span className="small muted">{v.oidcEnv ? "set by the server" : o?.enabled ? `on · "Sign in with ${o.label}"` : "off"}</span>
+      </div>
+      {v.oidcEnv ? <p className="hint">Set with OIDC_* environment variables on the server.</p> : !open ? (
+        <div className="row wrap">
+          <button onClick={() => setOpen(true)}>{o ? "Edit…" : "Set up…"}</button>
+          {o && <button className="danger" onClick={() => act(async () => onSaved(await api.del<SsoView>("/api/auth/sso/oidc")), "Turned off")}>Turn off</button>}
+        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/oidc", f)); setOpen(false); }, "Saved"); }}>
+          <p className="hint">In authentik: add an OAuth2/OpenID provider (confidential) and an application for Brewlab. Its redirect URI is:</p>
+          <code className="cmd" style={{ userSelect: "all" }}>{redirect}</code>
+          {field("issuer", "Issuer URL", "authentik: the provider's OpenID Configuration Issuer, like https://auth.example/application/o/brewlab/")}
+          {field("clientId", "Client ID")}
+          {field("clientSecret", "Client secret", o?.hasSecret ? "Saved. Leave empty to keep it." : undefined, "password")}
+          {field("publicUrl", "Brewlab's address", "As people open it (the redirect URI starts with it).")}
+          {field("label", "Button label", "Shown as “Sign in with …”.")}
+          {field("adminGroup", "Admin group", groupHint)}
+          {field("allowedGroup", "Allowed group", allowHint)}
+          <div className="row wrap">
+            <button className="primary" type="submit">Save</button>
+            <button type="button" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void }) {
+  const { act, toast } = useData();
+  const l = v.ldap;
+  const [open, setOpen] = useState(false);
+  const [testUser, setTestUser] = useState("");
+  const [f, setF] = useState({
+    url: l?.url ?? "", bindDn: l?.bindDn ?? "", bindPassword: "", baseDn: l?.baseDn ?? "ou=users,dc=ldap,dc=goauthentik,dc=io",
+    userFilter: l?.userFilter ?? "(cn={username})", adminGroup: l?.adminGroup ?? "", allowedGroup: l?.allowedGroup ?? "", tlsInsecure: l?.tlsInsecure ?? false,
+  });
+  const field = (k: Exclude<keyof typeof f, "tlsInsecure">, label: string, hint?: string, type = "text") => (
+    <Field label={label} htmlFor={`ldap-${k}`} hint={hint}>
+      <input id={`ldap-${k}`} type={type} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+        autoComplete={type === "password" ? "new-password" : "off"} />
+    </Field>
+  );
+  const test = () => act(async () => {
+    const r = await api.post<{ message: string }>("/api/auth/sso/ldap/test", { username: testUser || null });
+    toast(r.message);
+  });
+  return (
+    <div className="sub-card stack" data-testid="ldap-form">
+      <div className="pref-row">
+        <h3>LDAP</h3>
+        <span className="small muted">{v.ldapEnv ? "set by the server" : l?.enabled ? "on" : "off"}</span>
+      </div>
+      {v.ldapEnv ? <p className="hint">Set with LDAP_* environment variables on the server.</p> : !open ? (
+        <div className="row wrap">
+          <button onClick={() => setOpen(true)}>{l ? "Edit…" : "Set up…"}</button>
+          {l && <button className="danger" onClick={() => act(async () => onSaved(await api.del<SsoView>("/api/auth/sso/ldap")), "Turned off")}>Turn off</button>}
+        </div>
+      ) : (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/ldap", f)); setOpen(false); }, "Saved"); }}>
+          <p className="hint">People sign in on Brewlab's usual form with their directory username and password. In authentik: an LDAP provider and outpost, and a service account that can search.</p>
+          {field("url", "Address", "ldap://authentik-ldap:389, or ldaps://…:636")}
+          {field("bindDn", "Service account DN", "authentik: cn=<service account>,ou=users,dc=ldap,dc=goauthentik,dc=io. Empty: search anonymously.")}
+          {field("bindPassword", "Service account password", l?.hasBindPassword ? "Saved. Leave empty to keep it." : undefined, "password")}
+          {field("baseDn", "Base DN", "Where people are.")}
+          {field("userFilter", "User filter", "{username} is what's typed. authentik: (cn={username}).")}
+          {field("adminGroup", "Admin group", `${groupHint} A name or a full DN.`)}
+          {field("allowedGroup", "Allowed group", allowHint)}
+          <label className="toggle-row"><input type="checkbox" checked={f.tlsInsecure} onChange={(e) => setF({ ...f, tlsInsecure: e.target.checked })} /><span>Accept a self-signed certificate (ldaps://)</span></label>
+          <div className="row wrap">
+            <button className="primary" type="submit">Save</button>
+            <button type="button" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {l && !open && (
+        <div className="row wrap">
+          <input aria-label="Username to look up" placeholder="A username to look up" value={testUser} onChange={(e) => setTestUser(e.target.value)} autoCapitalize="none" />
+          <button onClick={test}>Test</button>
+        </div>
+      )}
+    </div>
+  );
+}

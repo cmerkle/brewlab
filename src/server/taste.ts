@@ -3,6 +3,7 @@
 // It drives the research prompt (how personal to be) and, without an AI provider, the ranking
 // of entered candidates. Nothing here is guessed: every line cites the ratings behind it.
 import type { DB } from "./db.js";
+import { visibleRows } from "./sharing.js";
 import type { Candidate } from "./schemas.js";
 import { sameCoffee } from "./rules.js";
 import { getSettings, type Settings } from "./settings.js";
@@ -57,7 +58,7 @@ export interface RatedCoffee {
 }
 
 /** Every coffee the user has rated, merged across Stash, brews and tastings (score 1–5). */
-export function ratedCoffees(db: DB): RatedCoffee[] {
+export function ratedCoffees(db: DB, uid: number): RatedCoffee[] {
   const out: (RatedCoffee & { parts: number[] })[] = [];
   const add = (c: Omit<RatedCoffee, "score" | "sources">, score: number, source: string) => {
     const hit = out.find((x) => sameCoffee(x, c) || (!x.roaster && !c.roaster && x.name.toLowerCase() === c.name.toLowerCase()));
@@ -69,18 +70,18 @@ export function ratedCoffees(db: DB): RatedCoffee[] {
     } else out.push({ ...c, parts: [score], sources: [source], score: 0 });
   };
   // A bag's tasting-note tags count as its notes (that's how they shape the taste summary).
-  const bags = (db.prepare("SELECT id, name, roaster, origin, processMethod, roastLevel, notes, tastingNotes, rating FROM inventory_items").all() as any[]).map(
+  const bags = visibleRows(db, uid, "stash", { cols: "id, name, roaster, origin, processMethod, roastLevel, notes, tastingNotes, rating" }).map(
     ({ tastingNotes, ...b }) => ({ ...b, notes: [b.notes, parseTags(tastingNotes).join(", ")].filter(Boolean).join(" · ") || null }),
   );
   for (const b of bags) if (b.rating) add(b, b.rating, `Stash ${b.rating}★`);
-  const brews = db.prepare("SELECT inventoryId, coffee, AVG(rating) avg, COUNT(*) n FROM brews WHERE rating IS NOT NULL GROUP BY inventoryId, coffee").all() as any[];
+  const brews = db.prepare("SELECT inventoryId, coffee, AVG(rating) avg, COUNT(*) n FROM brews WHERE rating IS NOT NULL AND userId=? GROUP BY inventoryId, coffee").all(uid) as any[];
   for (const r of brews) {
     const bag = r.inventoryId ? bags.find((b) => b.id === r.inventoryId) : null;
     const base = bag ?? { name: r.coffee, roaster: null, origin: null, processMethod: null, roastLevel: null, notes: null };
     if (!base.name) continue;
     add(base, Math.round(r.avg * 10) / 10, `${r.n} brew${r.n === 1 ? "" : "s"} avg ${Math.round(r.avg * 10) / 10}★`);
   }
-  for (const t of db.prepare("SELECT name, roaster, origin, processMethod, verdict, notes FROM tastings").all() as any[]) {
+  for (const t of db.prepare("SELECT name, roaster, origin, processMethod, verdict, notes FROM tastings WHERE userId=?").all(uid) as any[]) {
     const s = VERDICT_SCORE[t.verdict];
     if (s) add({ ...t, roastLevel: null }, s, `tasting: ${t.verdict.replace(/_/g, " ")}`);
   }
@@ -101,8 +102,8 @@ export interface TasteSummary {
 const label = (a: Affinity) => (a.kind === "origin" ? a.name : a.kind === "process" ? `${a.name} process` : a.kind === "roast" ? `${a.name} roast` : `${a.name} notes`);
 export const describe = (a: Affinity) => `${label(a)}: ${a.n} coffee${a.n === 1 ? "" : "s"}, avg ${a.avg}★`;
 
-export function tasteSummary(db: DB): TasteSummary {
-  const coffees = ratedCoffees(db);
+export function tasteSummary(db: DB, uid: number): TasteSummary {
+  const coffees = ratedCoffees(db, uid);
   const by = new Map<string, Affinity & { sum: number }>();
   for (const c of coffees)
     for (const f of featuresOf(c)) {
@@ -191,7 +192,7 @@ export function scoreCandidate(c: Candidate, s: TasteSummary, prefs?: Prefs): { 
 export interface Suggestion { id: string; section: PrefSection; tagId: string; text: string; coffees: string[] }
 
 /** "Leave out cinnamon-forward coffees? You rated 2 of them ≤2★" — offered, never switched on silently. */
-export function avoidSuggestions(db: DB, s: TasteSummary = tasteSummary(db), settings = getSettings(db)): Suggestion[] {
+export function avoidSuggestions(db: DB, uid: number, s: TasteSummary = tasteSummary(db, uid), settings = getSettings(db, uid)): Suggestion[] {
   const out: Suggestion[] = [];
   for (const section of PREF_SECTIONS)
     for (const t of settings.prefs[section].exclude) {

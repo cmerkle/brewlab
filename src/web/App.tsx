@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
+import { AuthGate } from "./Auth";
 import { DataProvider, BackButton, IconButton, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo } from "./ui";
 import { Setup } from "./Setup";
 import { RatioCalculator } from "./brew/RatioCalculator";
@@ -223,6 +224,7 @@ export function App() {
   );
 
   return (
+    <AuthGate>
     <DataProvider>
       <Gate>
       <div className="shell">
@@ -270,6 +272,7 @@ export function App() {
       {resume && <ScaleDialog plan={resume.plan} resume={resume} onClose={() => setResume(null)} />}
       </Gate>
     </DataProvider>
+    </AuthGate>
   );
 }
 

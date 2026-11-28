@@ -51,6 +51,8 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   }
   const res = await fetch(url, init);
   const data = await res.json().catch(() => ({}));
+  // Signed out (session expired, password reset, removed from the household): back to the sign-in screen.
+  if (res.status === 401 && data?.signin) window.dispatchEvent(new Event("brewlab:signed-out"));
   if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data);
   return data as T;
 }
@@ -123,6 +125,12 @@ export interface Recipe {
   waterName: string | null;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
+  /** Households: who it belongs to; `mine` false = someone else's, shared with you (read-only). */
+  userId?: number;
+  mine?: boolean;
+  owner?: string | null;
+  /** Shared with the household (when the admin allows sharing recipe by recipe). */
+  shared?: boolean;
 }
 
 export interface Brew {

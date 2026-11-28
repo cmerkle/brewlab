@@ -38,6 +38,8 @@ const visitor = () => {
 test("each visitor gets their own copy of the demo, with history, already set up", async () => {
   const a = visitor(), b = visitor();
   const page = await a("GET", "/");
+  const raw = await fetch(BASE + "/api/health");
+  assert.equal(raw.headers.get("x-frame-options"), "DENY", "the demo can't be framed either");
   assert.match(page.set, /^brewlab_demo=[A-Za-z0-9_-]{24}; Path=\/; HttpOnly; SameSite=Lax/);
   const setup = (await a("GET", "/api/setup")).json;
   const health = (await a("GET", "/api/health")).json;
