@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMe, WhoDrank } from "../Auth";
 import { api, type Brew } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, useAction, SearchInput, useTemp, TempInput } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
@@ -29,6 +29,7 @@ export function BrewLog() {
   const temp = useTemp();
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [editing, setEditing] = useState<Brew | "new" | null>(null);
+  const [viewing, setViewing] = useState<Brew | null>(null);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sheet, setSheet] = useState(false);
   const [q, setQ] = useState("");
@@ -146,7 +147,12 @@ export function BrewLog() {
               {b.notes && <p className="small">{b.notes}</p>}
               <div className="row wrap">
                 <button className="primary" onClick={() => rebrew(b)}>Re-brew</button>
-                {!viewingOther && <button onClick={() => setEditing(b)}>{b.mine === false ? "Details & rating" : "Edit"}</button>}
+                {/* Someone else's brew for you: its details and your rating on one screen. Yours: Details, then Edit. */}
+                {!viewingOther && b.mine === false ? <button onClick={() => setEditing(b)}>Details &amp; rating</button>
+                  : <>
+                    <button onClick={() => setViewing(b)} data-testid="brew-details-open">Details</button>
+                    {!viewingOther && <button onClick={() => setEditing(b)}>Edit</button>}
+                  </>}
               </div>
             </li>
           );
@@ -156,6 +162,10 @@ export function BrewLog() {
         query={(b) => brewMatchesQuery(b, q)} noun={["brew", "brews"]} />}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} />}
       {editing && <BrewForm brew={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {viewing && <BrewDetails brew={viewing} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null}
+        selfId={viewingOther ? Number(who) : me.user?.id}
+        onClose={() => setViewing(null)} onRebrew={() => { const b = viewing; setViewing(null); rebrew(b); }}
+        onEdit={viewingOther ? undefined : () => { const b = viewing; setViewing(null); setEditing(b); }} />}
     </div>
   );
 }
@@ -168,7 +178,8 @@ function peopleLine(b: Brew, myId: number | undefined) {
 }
 
 /** A brew someone else made for you: everything about it, read-only (only your rating and notes are yours). */
-function TheirBrew({ brew: b }: { brew: Brew }) {
+/** Everything recorded about a brew, read-only: the details grid and its pour steps. */
+function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boolean }) {
   const { gear, bags } = useData();
   const temp = useTemp();
   const bag = bags.find((x) => x.id === b.inventoryId);
@@ -185,19 +196,59 @@ function TheirBrew({ brew: b }: { brew: Brew }) {
     ["Water recipe", b.waterName],
   ];
   return (
-    <section className="stack tight" data-testid="their-brew" aria-label="The brew">
-      <p><strong>{b.recipeName ?? "Brew"}</strong> <span className="muted small">· {fmtDate(b.brewedAt)}</span></p>
-      <p className="small muted">{b.brewedBy} made this brew{(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => d.name).join(", ")}` : ""}. You can't change it; your rating and notes below are your own.</p>
-      <dl className="facts">
+    <>
+      <dl className="facts" data-testid="brew-facts">
         {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
       </dl>
       {(b.steps?.length ?? 0) > 0 && (
-        <details className="their-steps">
+        <details className="their-steps" open={stepsOpen}>
           <summary className="small">Pour steps ({b.steps!.length})</summary>
           <StepList steps={b.steps!} />
         </details>
       )}
+    </>
+  );
+}
+
+/** A brew someone else made for you: everything about it, read-only (only your rating and notes are yours). */
+function TheirBrew({ brew: b }: { brew: Brew }) {
+  return (
+    <section className="stack tight" data-testid="their-brew" aria-label="The brew">
+      <p><strong>{b.recipeName ?? "Brew"}</strong> <span className="muted small">· {fmtDate(b.brewedAt)}</span></p>
+      <p className="small muted">{b.brewedBy} made this brew{(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => d.name).join(", ")}` : ""}. You can't change it; your rating and notes below are your own.</p>
+      <BrewFacts brew={b} />
     </section>
+  );
+}
+
+/** A brew's details page (read-only): the brew, your rating and notes, and who else drank it. */
+function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew }: {
+  brew: Brew; whose: string | null; selfId: number | undefined; onClose: () => void; onEdit?: () => void; onRebrew: () => void;
+}) {
+  const { me } = useMe();
+  // The rating above is the log owner's (yours, or theirs when viewing their log); list everyone else's.
+  const others = (b.drinkers ?? []).filter((d) => d.id !== selfId);
+  return (
+    <FullScreen title={b.recipeName ?? "Brew"} onClose={onClose}
+      footer={<div className="row"><button onClick={onRebrew}>Re-brew</button>{onEdit && <button className="primary grow" onClick={onEdit}>Edit</button>}</div>}>
+      <div className="stack" data-testid="brew-details">
+        <p className="muted small">{fmtDate(b.brewedAt)}{(b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}</p>
+        <BrewFacts brew={b} stepsOpen />
+        <section className="stack tight">
+          <h3 className="small">{whose ? `${whose}'s rating` : "Your rating"}</h3>
+          {b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
+          {b.notes && <p className="small">{b.notes}</p>}
+        </section>
+        {others.length > 0 && (
+          <section className="stack tight" data-testid="brew-household">
+            <h3 className="small">Also drank it</h3>
+            <ul className="plain small">
+              {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}</li>)}
+            </ul>
+          </section>
+        )}
+      </div>
+    </FullScreen>
   );
 }
 

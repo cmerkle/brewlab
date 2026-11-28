@@ -218,15 +218,20 @@ const namesOf = (db: DB) => new Map((db.prepare("SELECT id, name FROM users").al
  */
 export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   const names = namesOf(db);
-  const others = new Map<number, number[]>();
-  if (rows.length)
-    for (const d of db.prepare("SELECT brewId, userId FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(JSON.stringify(rows.map((r) => r.id))) as any[])
-      others.set(d.brewId, [...(others.get(d.brewId) ?? []), d.userId]);
+  const ids = JSON.stringify(rows.map((r) => r.id));
+  // Everyone's own rating on a shared brew (the household sees each other's, like on a shared bag).
+  const others = new Map<number, { id: number; rating: number | null }[]>();
+  const brewerRating = new Map<number, number | null>();
+  if (rows.length) {
+    for (const d of db.prepare("SELECT brewId, userId, rating FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
+      others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, rating: d.rating ?? null }]);
+    for (const r of db.prepare("SELECT id, rating FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, r.rating ?? null);
+  }
   return rows.map((b) => {
-    const people = [b.userId, ...(others.get(b.id) ?? [])];
+    const people = [{ id: b.userId, rating: brewerRating.get(b.id) ?? null }, ...(others.get(b.id) ?? [])];
     return {
       ...brewRow(b), mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
-      drinkers: people.map((id) => ({ id, name: names.get(id) ?? "?" })), share: whole ? 1 : 1 / people.length,
+      drinkers: people.map((p) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating })), share: whole ? 1 : 1 / people.length,
     };
   });
 }

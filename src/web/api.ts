@@ -162,7 +162,7 @@ export interface Brew {
   /** Who made it, when it isn't you. */
   brewedBy?: string | null;
   /** Who drank it ("Who drank this?"), the brewer first. */
-  drinkers?: { id: number; name: string }[];
+  drinkers?: { id: number; name: string; rating?: number | null }[];
   /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
   share?: number;
 }

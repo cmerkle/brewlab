@@ -35,6 +35,7 @@ const PAGES = [
   { name: "Stash", hash: "brew/stash" },
   { name: "Stash ⋯ menu", hash: "brew/stash", act: async (p) => p.locator('[data-testid="bag-1"] .menu .icon-btn').click() },
   { name: "Brew Log", hash: "brew/log" },
+  { name: "Brew details", hash: "brew/log", act: async (p) => p.locator('[data-testid="brew-details-open"]').first().click() },
   { name: "Gear", hash: "brew/gear" },
   { name: "Water", hash: "brew/water" },
   { name: "Stash archive", hash: "brew/stash/archive" },

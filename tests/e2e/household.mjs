@@ -241,6 +241,19 @@ try {
   await p.getByLabel("Username").fill("alex");
   await p.getByLabel("Password").fill("alexpassword");
   await Promise.all([p.waitForEvent("load"), p.getByRole("button", { name: "Sign in" }).click()]);
+  // The brewer's Details page for the brew made for Sam: read-only, with Sam's rating.
+  await p.goto(`${BASE}/#/brew/log`);
+  const forBoth = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "For you and Sam" }) }).first();
+  await forBoth.getByTestId("brew-details-open").click();
+  const det = p.locator('[data-testid="brew-details"]');
+  await det.waitFor();
+  check(/DOSE\s*20 g/i.test(await det.getByTestId("brew-facts").innerText()) && !(await det.locator("input, textarea").count()), "Details shows the brew read-only");
+  check(/Sam · 4★/.test(await det.getByTestId("brew-household").innerText()), "Details shows Sam's own rating");
+  await shot("brew-details");
+  await p.locator('[role="dialog"]').filter({ has: det }).getByRole("button", { name: "Edit", exact: true }).click();
+  await p.locator('[data-testid="brew-form"] #bl-dose').waitFor();
+  check(true, "Edit from Details opens the editor");
+  await p.getByRole("button", { name: "Cancel" }).click();
   await settings("household");
   const email = p.locator('[data-testid="email-card"]');
   await email.scrollIntoViewIfNeeded();
