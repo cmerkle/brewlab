@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useData, useDemo, fmtDate, Field, type Sharing } from "./ui";
-import { useMe, signOut, Avatar, squareJpeg, type Person } from "./Auth";
+import { useMe, signOut, Avatar, type Person } from "./Auth";
+import { AvatarCrop } from "./AvatarCrop";
 
 interface Member extends Person { hasPassword: boolean; createdAt: string; sessions: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
 interface Device { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean }
@@ -605,18 +606,18 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
 
 /** You card: your profile picture (shown top right and to the household). */
 function PictureEditor() {
-  const { act } = useData();
+  const { act, toast } = useData();
   const { me, reload } = useMe();
   const input = useRef<HTMLInputElement>(null);
   const user = me.user!;
-  const upload = (file: File | undefined) => {
-    if (!file) return;
-    act(async () => {
-      const blob = await squareJpeg(file);
-      const r = await fetch("/api/auth/me/avatar", { method: "PUT", headers: { "content-type": "image/jpeg" }, body: blob });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? "The picture couldn't be saved.");
-      await reload();
-    }, "Picture saved");
+  // A chosen photo opens the crop dialog first (move and zoom it in a round frame).
+  const [cropping, setCropping] = useState<File | null>(null);
+  const upload = async (blob: Blob) => {
+    const r = await fetch("/api/auth/me/avatar", { method: "PUT", headers: { "content-type": "image/jpeg" }, body: blob });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? "The picture couldn't be saved.");
+    await reload();
+    setCropping(null);
+    toast("Picture saved");
   };
   return (
     <div className="row picture-row" data-testid="picture">
@@ -625,7 +626,8 @@ function PictureEditor() {
         <button onClick={() => input.current?.click()}>{user.avatar ? "Change picture" : "Add a picture"}</button>
         {user.avatar && <button className="link small" onClick={() => act(async () => { await api.del("/api/auth/me/avatar"); await reload(); }, "Picture removed")}>Remove</button>}
       </div>
-      <input ref={input} type="file" accept="image/*" hidden data-testid="picture-input" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
+      <input ref={input} type="file" accept="image/*" hidden data-testid="picture-input" onChange={(e) => { const f = e.target.files?.[0]; if (f) setCropping(f); e.target.value = ""; }} />
+      {cropping && <AvatarCrop file={cropping} onCancel={() => setCropping(null)} onSave={upload} />}
     </div>
   );
 }

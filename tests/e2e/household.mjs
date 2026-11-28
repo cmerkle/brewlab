@@ -49,16 +49,36 @@ try {
   await settings("you");
   const you = p.locator('[data-testid="you-card"]');
   await you.waitFor();
-  // A profile picture: chosen, cropped and shrunk in the browser, then shown top right.
+  // A profile picture: chosen, then cropped (moved and zoomed in a round frame), shown top right.
+  // The test photo has four coloured quarters: red top-left, green top-right, blue bottom-left, yellow bottom-right.
   const png = await p.evaluate(() => {
-    const c = document.createElement("canvas"); c.width = 600; c.height = 400;
-    const g = c.getContext("2d"); g.fillStyle = "#8a5a2b"; g.fillRect(0, 0, 600, 400); g.fillStyle = "#fff"; g.beginPath(); g.arc(300, 200, 120, 0, 7); g.fill();
+    const c = document.createElement("canvas"); c.width = 800; c.height = 600;
+    const g = c.getContext("2d");
+    [["#d22", 0, 0], ["#2a2", 400, 0], ["#22d", 0, 300], ["#dd2", 400, 300]].forEach(([f, x, y]) => { g.fillStyle = f; g.fillRect(x, y, 400, 300); });
     return c.toDataURL("image/png").split(",")[1];
   });
   await p.setInputFiles('[data-testid="picture-input"]', { name: "me.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
+  const crop = p.locator('[data-testid="avatar-crop"]');
+  await crop.locator(".crop-img").waitFor();
+  check(true, "choosing a photo opens the crop dialog");
+  // Zoom in all the way, then drag the photo right and down as far as it goes: the top-left quarter fills the circle.
+  await crop.getByTestId("crop-zoom").fill("4");
+  const box = await crop.locator(".crop-frame").boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(box.x + box.width / 2 + 2000, box.y + box.height / 2 + 2000, { steps: 8 });
+  await p.mouse.up();
+  await shot("avatar-crop");
+  await p.getByTestId("crop-save").click();
+  await crop.waitFor({ state: "detached" });
   await p.locator('[data-testid="account-button"] img.avatar').waitFor();
-  const size = await p.locator('[data-testid="picture"] img.avatar').evaluate((i) => [i.naturalWidth, i.naturalHeight]);
-  check(size[0] === 256 && size[1] === 256, `the picture is a 256 px square (${size})`);
+  const pic = await p.locator('[data-testid="picture"] img.avatar').evaluate((i) => {
+    const c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight;
+    const g = c.getContext("2d"); g.drawImage(i, 0, 0);
+    return { w: i.naturalWidth, h: i.naturalHeight, mid: [...g.getImageData(128, 128, 1, 1).data.slice(0, 3)] };
+  });
+  check(pic.w === 256 && pic.h === 256, `the picture is a 256 px square (${pic.w}×${pic.h})`);
+  check(pic.mid[0] > 180 && pic.mid[1] < 80 && pic.mid[2] < 80, `the saved picture is the part that was framed: the red top-left (${pic.mid})`);
   await shot("household-picture");
   check(await you.getByText("Signed in as Alex").isVisible(), "the admin stays signed in after turning it on");
   check((await (await fetch(`${BASE}/api/recipes`)).status) === 401, "the API needs sign-in now");

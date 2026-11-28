@@ -215,16 +215,6 @@ export function AccountMenu() {
   );
 }
 
-/** Square-crop and shrink a picture in the browser (256 px JPEG), so uploads stay small. */
-export async function squareJpeg(file: File, size = 256): Promise<Blob> {
-  const bmp = await createImageBitmap(file);
-  const side = Math.min(bmp.width, bmp.height);
-  const c = document.createElement("canvas");
-  c.width = c.height = size;
-  c.getContext("2d")!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
-  bmp.close?.();
-  return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error("That picture couldn't be read."))), "image/jpeg", 0.85));
-}
 
 /** Sign-in screen: email a reset link (the answer is the same whether or not the account exists). */
 function ForgotPassword({ initial }: { initial: string }) {

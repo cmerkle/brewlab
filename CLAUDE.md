@@ -232,8 +232,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   counts once in the stash); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
   (Insights grams = `gramsOf`: dose × share). Bag rating/notes are per person in `bag_notes` (`setBagNotes`;
   `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
-  Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; the browser makes a 256 px
-  JPEG, `squareJpeg`); `AccountMenu` (Auth.tsx) top right in the title bar while sign-in is on. Settings is in tabs
+  Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; `AvatarCrop` (drag / pinch /
+  slider / wheel / keys in a round frame) makes a 256 px JPEG in the browser); `AccountMenu` (Auth.tsx) top right in the title bar while sign-in is on. Settings is in tabs
   (`#/more/settings/<tab>`, `settingsTabs`/`SettingsTabs` in More.tsx: brewing, discover, you, household, data, app).
   AI keys: `runAs` (llm.ts, AsyncLocalStorage set after `authenticate` and per person in the weekly refresh) picks
   the key — own (`secrets.json` `aiUsers`) else the household's (env / admin's) for admins or when `sharing.ai`.
