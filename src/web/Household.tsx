@@ -171,8 +171,22 @@ function YouCard() {
 
 /* ---------- the household (admin) ---------- */
 
+/** What the household shares right now, in one sentence (follows Sharing). */
+export function sharingSummary(sh: Sharing) {
+  const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+  const shared = [sh.gear && "gear", sh.stash && "the stash", sh.water && "water"].filter(Boolean) as string[];
+  const own = [!sh.gear && "gear", !sh.stash && "bags", !sh.water && "water"].filter(Boolean) as string[];
+  const parts = [
+    shared.length ? `${list(shared).replace(/^./, (c) => c.toUpperCase())} ${shared.length === 1 ? "is" : "are"} shared` : "Nothing is shared",
+    own.length ? `everyone keeps their own ${list(own)}` : "",
+    sh.recipes === "all" ? "everyone sees everyone's recipes" : sh.recipes === "per-recipe" ? "recipes are private unless shared one by one" : "recipes are private",
+  ].filter(Boolean);
+  return `${parts.join("; ")}. Brew logs, ratings, Discover and settings are each person's own${sh.insights ? ", and the household can see each other's Insights" : ""}.`;
+}
+
 function PeopleCard() {
   const { act } = useData();
+  const { settings } = useData();
   const { me, reload } = useMe();
   const [people, setPeople] = useState<Member[] | null>(null);
   const [adding, setAdding] = useState(false);
@@ -186,7 +200,7 @@ function PeopleCard() {
   return (
     <section className="card stack" data-testid="people-card">
       <h2>Household</h2>
-      <p className="muted small">Everyone signs in with their own username and password. Gear, the stash and water are shared; recipes, brews, ratings, Discover and settings are each person's own.</p>
+      <p className="muted small" data-testid="sharing-summary">{sharingSummary(settings.sharing)}</p>
       <ul className="plain-list" data-testid="people">
         {(people ?? []).map((p) => (
           <li key={p.id} className="stack">
@@ -392,7 +406,7 @@ function SharingCard() {
   return (
     <section className="card stack" data-testid="sharing-card">
       <h2>Sharing</h2>
-      <p className="muted small">What the household shares. Each item stays with whoever added it, so turning sharing off gives everyone back their own, and on again puts them together. Anything from before the household is yours.</p>
+      <p className="muted small">Items stay with whoever added them, so you can switch an area back and forth without losing anything.</p>
       {onOff("gear", "Gear", "gear")}
       {onOff("stash", "Stash", "the stash")}
       {onOff("water", "Water", "water recipes")}

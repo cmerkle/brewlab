@@ -113,6 +113,8 @@ export function inventoryRow(db: DB, r: any, uid?: number) {
     ...r,
     rating: uid == null ? (avg == null ? null : Math.round(avg * 2) / 2) : mine?.rating ?? null,
     notes: uid == null ? null : mine?.notes ?? null,
+    // Everyone else's ratings on it (names and stars; their notes are in the bag's details).
+    others: uid == null ? [] : (db.prepare("SELECT u.name, n.rating FROM bag_notes n JOIN users u ON u.id=n.userId WHERE n.bagId=? AND n.userId<>? AND n.rating IS NOT NULL ORDER BY u.name").all(r.id, uid) as { name: string; rating: number }[]),
     tastingNotes: parseTags(r.tastingNotes),
     status: deriveStatus(r),
     usedG: used,

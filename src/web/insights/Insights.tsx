@@ -138,7 +138,7 @@ export function Insights() {
           <StatTile label="Average ratio" value={d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—"} />
           <StatTile label="Coffees" value={String(d.k.coffees)} />
           <StatTile label="Bags finished" value={String(d.k.bagsFinished)} />
-          <StatTile label="Spent on bags" value={d.k.spent != null ? money(d.k.spent) : "—"} />
+          <StatTile label={me.signin ? "Household spent on bags" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
           <StatTile label="Brewing streak" value={`${streak(brews, now)} day${streak(brews, now) === 1 ? "" : "s"}`} />
         </div>
       </section>
@@ -164,7 +164,7 @@ export function Insights() {
           <LineChart data={cumGrams.map((x) => ({ label: x.label, value: x.total, day: x.day }))} format={(g) => grams(Math.round(g))} ariaLabel="Coffee used, running total" />
         </ChartCard>
 
-        <ChartCard testId="chart-cum-spend" title="Spent on beans" sub={`Running total by purchase date · ${money(cumSpend.at(-1)?.total ?? 0)}`}
+        <ChartCard testId="chart-cum-spend" title={me.signin ? "The household's spend on beans" : "Spent on beans"} sub={`Running total by purchase date · ${money(cumSpend.at(-1)?.total ?? 0)}`}
           table={{ head: ["Day", "Bought", "Total"], rows: cumSpend.filter((x) => x.day).map((x) => [x.label, money(x.day), money(x.total)]) }}>
           <LineChart data={cumSpend.map((x) => ({ label: x.label, value: x.total, day: x.day }))} format={(n) => money(n)} ariaLabel="Spent on beans, running total" dayWord="bought that day" />
           {spend.skipped > 0 && <p className="muted small insight-foot">{spend.skipped} bag{spend.skipped === 1 ? " has" : "s have"} no price or purchase date, so {spend.skipped === 1 ? "isn't" : "aren't"} counted.</p>}

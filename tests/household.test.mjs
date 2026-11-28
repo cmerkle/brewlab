@@ -319,6 +319,13 @@ test("profile pictures: checked by their bytes, shown to the household", async (
   assert.equal((await fetch(BASE + url, { headers: { cookie: admin.cookie() } })).status, 404, "the old file is gone");
 });
 
+test("a new member gets their own welcome once; the admin doesn't", async () => {
+  assert.equal((await admin("GET", "/api/auth/me")).body.account.welcomed, true, "the admin did the household's setup");
+  assert.equal((await sam("GET", "/api/auth/me")).body.account.welcomed, false);
+  assert.equal((await sam("POST", "/api/auth/me/welcomed")).status, 200);
+  assert.equal((await sam("GET", "/api/auth/me")).body.account.welcomed, true);
+});
+
 test("security headers: no framing by other sites, no MIME sniffing", async () => {
   for (const url of ["/", "/api/health", "/api/recipes", "/uploads/nope.jpg"]) {
     const r = await fetch(BASE + url);

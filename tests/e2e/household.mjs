@@ -138,11 +138,25 @@ try {
   // Sam signs in.
   await p.getByLabel("Password").fill("samspassword");
   await Promise.all([p.waitForEvent("load"), p.getByRole("button", { name: "Sign in" }).click()]);
+  // Sam's own short welcome, once: units, starter recipes for the household's gear, Discover.
+  await p.locator('[data-testid="setup"][data-mode="member"]').waitFor();
+  check(await p.getByRole("heading", { name: "Welcome, Sam" }).isVisible(), "Sam gets a welcome of their own on first sign-in");
+  await shot("member-welcome");
+  await p.getByTestId("member-start").click();
+  check(await p.locator('[data-testid="setup"]').getAttribute("data-step") === "Preferences", "the welcome starts with Sam's preferences (no gear steps)");
+  await p.locator(".setup-nav").getByRole("button", { name: "Next" }).click();
+  await p.locator('[data-testid="setup"][data-step="Starter recipes"]').waitFor();
+  await p.getByRole("button", { name: /^Add \d+ recipes?$/ }).click();
+  await p.locator('[data-testid="setup"][data-step="Discover"]').waitFor();
+  await p.getByRole("button", { name: "Finish setup" }).click();
+  await p.locator('[data-testid="setup"]').waitFor({ state: "detached" });
   await p.goto(`${BASE}/#/brew/recipes`);
-  await p.locator("main").waitFor();
+  await p.reload();
+  await p.locator('[data-testid="account-button"]').waitFor();
+  check(!(await p.locator('[data-testid="setup"]').count()), "the welcome doesn't come back");
   await p.waitForTimeout(500);
   const samRecipes = await p.locator('main section:not([data-testid="shared-recipes"]) [data-testid="recipe-toggle"]').count();
-  check(samRecipes === 0, `Sam starts with no recipes of their own (${samRecipes})`);
+  check(samRecipes > 0, `Sam starts with starter recipes for the household's gear (${samRecipes})`);
   await p.goto(`${BASE}/#/brew/stash`);
   await p.waitForTimeout(500);
   const shownBags = await p.locator("main").getByRole("heading", { level: 3 }).count();

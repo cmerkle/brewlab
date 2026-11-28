@@ -104,7 +104,7 @@ export function BrewLog() {
       {brews.length > 0 && (
         <div className="stats" data-testid="brew-stats">
           <span><strong>{stats.n}</strong> brew{stats.n === 1 ? "" : "s"}</span>
-          <span>avg <strong>{stats.avg != null ? stats.avg.toFixed(1) : "—"}</strong>★</span>
+          {stats.avg != null && <span>avg <strong>{stats.avg.toFixed(1)}</strong>★</span>}
           <span><strong>{Math.round(stats.grams)}</strong> g coffee</span>
         </div>
       )}
@@ -130,8 +130,9 @@ export function BrewLog() {
                 <span className="muted small">{fmtDate(b.brewedAt)}</span>
               </header>
               <div className="small">
-                {b.brewerName ?? "—"} · {b.doseG} g / {b.waterG} g ({fmtRatio(ratioOf(b.doseG, b.waterG))}) · {b.tempC != null ? `${temp.fmt(b.tempC)} · ` : ""}
-                <span data-testid="brew-grind">{grindLabel(b, gear)}</span>
+                {/* What's recorded, without placeholders for what isn't. */}
+                {[b.brewerName, `${b.doseG} g / ${b.waterG} g (${fmtRatio(ratioOf(b.doseG, b.waterG))})`, b.tempC != null ? temp.fmt(b.tempC) : null].filter(Boolean).join(" · ")}
+                {grindLabel(b, gear) !== "—" && <> · <span data-testid="brew-grind">{grindLabel(b, gear)}</span></>}
                 {b.totalTimeSec != null ? ` · ${fmtTime(b.totalTimeSec)}` : ""}
               </div>
               {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && (
@@ -139,7 +140,7 @@ export function BrewLog() {
                   {peopleLine(b, me.user?.id)}
                 </div>
               )}
-              <div className="small" data-testid="brew-coffee">Coffee: {b.coffee ?? "—"}{bag ? " (from Stash)" : ""}</div>
+              {b.coffee && <div className="small" data-testid="brew-coffee">Coffee: {b.coffee}{bag ? " (from Stash)" : ""}</div>}
               {b.waterName && <div className="small" data-testid="brew-water">Water: {b.waterName}</div>}
               {b.rating != null && <Stars value={b.rating} />}
               {b.notes && <p className="small">{b.notes}</p>}
@@ -220,9 +221,15 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
   };
   return (
     <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={onClose}
-      footer={<div className="row">{brew && <button className="danger" onClick={del}>{theirs ? "Remove" : "Delete"}</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save brew</button></div>}>
+      footer={<div className="row">{brew && !theirs && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save brew</button></div>}>
       <div className="stack form" data-testid="brew-form">
-        {theirs && <p className="note small">{brew!.brewedBy} made this brew. Your rating and notes are your own.</p>}
+        {theirs && (
+          <div className="stack tight" data-testid="their-brew">
+            <p className="small"><strong>{brew!.recipeName ?? "Brew"}</strong> · {fmtDate(brew!.brewedAt)}</p>
+            <p className="small muted">{[brew!.brewerName, `${brew!.doseG} g / ${brew!.waterG} g`, brew!.coffee].filter(Boolean).join(" · ")}</p>
+            <p className="small muted">{brew!.brewedBy} made this brew. Your rating and notes are your own.</p>
+          </div>
+        )}
         {!theirs && <>
         <div className="grid2">
           <Field label="Recipe" htmlFor="bl-recipe">
@@ -274,8 +281,10 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
         <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />
         </>}
-        <Field label="Rating"><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
-        <Field label="Notes" htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+        <Field label={theirs || f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
+        <Field label={theirs || f.drinkers.length ? "Your notes" : "Notes"} htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+        {/* Someone else's brew: take it out of your log (it stays in theirs). */}
+        {theirs && <button type="button" className="link danger small" onClick={del} data-testid="remove-from-log">Remove from my log</button>}
         <ErrorBox error={error} />
       </div>
     </FullScreen>

@@ -1,9 +1,10 @@
 // First-run setup: welcome → brewers → grinders → preferences → starter recipes → Discover.
 // Every step can be skipped; More → Settings → "Run setup again" brings it back (data is kept).
+import { useMe } from "./Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { fmtGrind } from "../shared/grind";
-import { AiProvider } from "./AiProvider";
+import { AiProvider, AiSettings } from "./AiProvider";
 import { Wordmark } from "./Logo";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear } from "./GearLibrary";
 import { PrefsEditor, ResetPrefs } from "./discover/Taste";
@@ -17,10 +18,18 @@ interface Template {
 export { CATEGORY_LABELS };
 const BREWER_CATEGORIES = Object.keys(CATEGORY_LABELS).filter((c) => !c.endsWith("grinder") && c !== "other");
 
-const STEPS = ["Welcome", "Brewers", "Grinders", "Preferences", "Starter recipes", "Discover"] as const;
+const HOUSEHOLD_STEPS = ["Welcome", "Brewers", "Grinders", "Preferences", "Starter recipes", "Discover"] as const;
+/** Someone new in the household: the gear is already set up, so just their own preferences. */
+const MEMBER_STEPS = ["Welcome", "Preferences", "Starter recipes", "Discover"] as const;
 
-export function Setup() {
+/**
+ * First-run setup. `member`: a person's own short welcome the first time they sign in to a
+ * household that's already set up (their units, starter recipes for the household's gear, Discover).
+ */
+export function Setup({ member = false }: { member?: boolean } = {}) {
   const { setup, reloadSetup, reload, act } = useData();
+  const { me, reload: reloadMe } = useMe();
+  const STEPS: readonly string[] = member ? MEMBER_STEPS : HOUSEHOLD_STEPS;
   const [step, setStep] = useState(0);
   const mainRef = useRef<HTMLElement>(null);
   const goto = (n: number) => {
@@ -30,19 +39,20 @@ export function Setup() {
   };
   const finish = () =>
     act(async () => {
-      await api.post("/api/setup/complete");
-      await Promise.all([reloadSetup(), reload()]);
+      await api.post(member ? "/api/auth/me/welcomed" : "/api/setup/complete");
+      await Promise.all([reloadSetup(), reload(), reloadMe()]);
       location.hash = "#/brew/recipes";
     });
+  const name = STEPS[step];
   useEdgeSwipeBack(() => step > 0 && goto(step - 1), step > 0);
   const next = () => (step < STEPS.length - 1 ? goto(step + 1) : finish());
 
   return (
-    <div className="shell setup" data-testid="setup" data-step={STEPS[step]}>
+    <div className="shell setup" data-testid="setup" data-step={name} data-mode={member ? "member" : "household"}>
       <header className="top">
         <div className="pagebar">
           {step > 0 && <BackButton onClick={() => goto(step - 1)} />}
-          <h1>{step === 0 ? "Welcome to Brewlab" : STEPS[step]}</h1>
+          <h1>{step === 0 ? (member ? `Welcome, ${me.user?.name ?? ""}` : "Welcome to Brewlab") : name}</h1>
           <div className="head-actions">
             {step > 0 && <span className="muted small" aria-label={`Step ${step} of ${STEPS.length - 1}`}>{step}/{STEPS.length - 1}</span>}
           </div>
@@ -50,13 +60,13 @@ export function Setup() {
       </header>
       <main ref={mainRef}>
         <div className="stack setup-body">
-          {step === 0 && <Welcome empty={setup?.empty ?? true} onFresh={next} onDone={finish} />}
-          {step === 1 && <GearStep kind="brewer" />}
-          {step === 2 && <GearStep kind="grinder" />}
-          {step === 3 && <PrefsForm />}
-          {step === 4 && <RecipesStep onAdded={next} />}
-          {step === 5 && <DiscoverStep />}
-          {step > 0 && step !== 4 && (
+          {step === 0 && (member ? <MemberWelcome onStart={next} onSkip={finish} /> : <Welcome empty={setup?.empty ?? true} onFresh={next} onDone={finish} />)}
+          {name === "Brewers" && <GearStep kind="brewer" />}
+          {name === "Grinders" && <GearStep kind="grinder" />}
+          {name === "Preferences" && <PrefsForm />}
+          {name === "Starter recipes" && <RecipesStep onAdded={next} />}
+          {name === "Discover" && <DiscoverStep member={member} />}
+          {step > 0 && name !== "Starter recipes" && (
             <div className="setup-nav">
               <button className="primary block" onClick={next}>{step === STEPS.length - 1 ? "Finish setup" : "Next"}</button>
               {step < STEPS.length - 1 && <button className="link" onClick={next}>Skip this step</button>}
@@ -387,7 +397,23 @@ function RecipesStep({ onAdded }: { onAdded: () => void }) {
 
 /* ------------------------------ 5 · Discover ------------------------------ */
 
-function DiscoverStep() {
+/** A new member's first screen: what's theirs, what's shared, and a way to skip. */
+function MemberWelcome({ onStart, onSkip }: { onStart: () => void; onSkip: () => void }) {
+  const { settings } = useData();
+  const sh = settings.sharing;
+  const shared = [sh.gear && "gear", sh.stash && "stash", sh.water && "water"].filter(Boolean) as string[];
+  return (
+    <div className="stack">
+      <p>This is the household's Brewlab. Your recipes, brew log, ratings, Discover board and settings are your own.</p>
+      {shared.length > 0 && <p className="muted small">The household's {shared.join(", ").replace(/, ([^,]*)$/, " and $1")} {shared.length === 1 ? "is" : "are"} already set up and shared with you.</p>}
+      <p className="muted small">Three quick steps: your units, starter recipes for the household's gear, and Discover. Everything can be changed later in Settings.</p>
+      <button className="primary block" onClick={onStart} data-testid="member-start">Get started</button>
+      <button className="link" onClick={onSkip}>Skip for now</button>
+    </div>
+  );
+}
+
+function DiscoverStep({ member = false }: { member?: boolean }) {
   const { settings, saveSettings, act } = useData();
   const on = settings.discoverEnabled;
   return (
@@ -412,7 +438,7 @@ function DiscoverStep() {
           <section className="card">
             <h2>AI provider (optional)</h2>
             <p className="muted small">Lets Brewlab research the weekly board and read bag photos. Without one, you add board candidates yourself and Brewlab filters and ranks them.</p>
-            <AiProvider />
+            {member ? <AiSettings admin={false} signin /> : <AiProvider />}
           </section>
         </>
       )}

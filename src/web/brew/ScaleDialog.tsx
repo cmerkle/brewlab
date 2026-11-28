@@ -490,6 +490,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
 
       {phase === "log" && (
         <div className="stack">
+          {resume && (
+            <div className="ok-note small" role="status" data-testid="unsaved-brew">
+              You didn't save this brew from {new Date(resume.endAt ?? resume.startAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{new Date(resume.endAt ?? resume.startAt).toDateString() !== new Date().toDateString() ? `, ${fmtDate(new Date(resume.endAt ?? resume.startAt).toISOString())}` : ""}. Save it to your log, or Discard.
+            </div>
+          )}
           <div className="muted">{plan.name} · {fmtTime(logTime ?? 0)} · grind {fmtGrind(grind, grinder) || "—"} on {choice.grinderName ?? "—"}</div>
           <div className="grid3">
             <Field label="Coffee (g)" htmlFor="lg-dose">
@@ -509,7 +514,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           {bagPicker("lg-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
           <WhoDrank value={drinkers} onChange={setDrinkers} />
-          <Field label="Rating"><Stars value={rating} onChange={setRating} /></Field>
+          <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>
           <Field label="Notes" htmlFor="lg-notes"><textarea id="lg-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           <ErrorBox error={error} />
         </div>

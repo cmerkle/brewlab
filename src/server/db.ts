@@ -305,6 +305,8 @@ function migrate(db: DB) {
   if (!has("users", "email")) db.exec("ALTER TABLE users ADD COLUMN email TEXT");
   // A profile picture: /uploads/avatars/<file> (a small square JPEG made in the browser).
   if (!has("users", "avatar")) db.exec("ALTER TABLE users ADD COLUMN avatar TEXT");
+  // When someone finished (or skipped) their own short welcome; the admin did the household's setup.
+  if (!has("users", "welcomedAt")) db.exec("ALTER TABLE users ADD COLUMN welcomedAt TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_external ON users (authSource, externalId) WHERE externalId IS NOT NULL");
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);
@@ -319,6 +321,8 @@ function migrate(db: DB) {
 function migrateHousehold(db: DB) {
   const t = new Date().toISOString();
   db.prepare("INSERT OR IGNORE INTO users (id, name, role, createdAt, updatedAt) VALUES (1, 'Me', 'admin', ?, ?)").run(t, t);
+  // The admin's setup is the household's first-run setup: no separate welcome for them.
+  db.prepare("UPDATE users SET welcomedAt=createdAt WHERE id=1 AND welcomedAt IS NULL").run();
   if (db.prepare("SELECT 1 FROM meta WHERE key='householdMigrated'").get()) return;
   db.transaction(() => {
     const personal = (db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[]).filter((r) => !HOUSEHOLD_SETTING_KEYS.includes(r.key));

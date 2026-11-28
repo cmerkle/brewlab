@@ -693,4 +693,10 @@ img.avatar { background: var(--line); }
 .picture-row { gap: 14px; }
 /* The title-bar picture matches the other title-bar buttons (size and the plain look; the accent is for "+"). */
 .avatar-btn .avatar { box-sizing: border-box; border: 1px solid var(--line); }
-.avatar-btn .avatar-initial { background: var(--surface); color: var(--text); font-size: 1rem !important; }
+.avatar-btn .avatar-initial, .account-who .avatar-initial { background: var(--surface); color: var(--text); font-size: 1rem !important; }
+.account-who .avatar { box-sizing: border-box; border: 1px solid var(--line); }
+/* Desktop: a tab row (Settings, Discover) lines up with the page content, not the window edge. */
+html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; margin-right: auto; width: 100%; box-sizing: border-box; padding-left: 16px; padding-right: 16px; }
+/* A switch never runs past its row; on the narrowest screens (Duo Split View) its buttons tighten up. */
+.pref-row > .seg { max-width: 100%; }
+@media (max-width: 360px) { .pref-row > .seg.big button { padding: 0 10px; } }

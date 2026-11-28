@@ -8,7 +8,7 @@ export interface Person { id: number; name: string; username: string | null; rol
 export interface Me {
   signin: boolean; user: Person | null; household: { id: number; name: string; avatar?: string | null }[] | null;
   /** How you sign in: a Brewlab password and/or linked to the directory (oidc / ldap). */
-  account: { hasPassword: boolean; linked: "oidc" | "ldap" | null; email?: string | null } | null;
+  account: { hasPassword: boolean; linked: "oidc" | "ldap" | null; email?: string | null; welcomed?: boolean } | null;
   /** The sign-in screen: the OIDC button's label, whether LDAP passwords work, and whether email (reset links) is set up. */
   sso: { oidc: string | null; ldap: boolean; email?: boolean } | null;
 }
@@ -298,7 +298,7 @@ function ResetPassword({ token }: { token: string }) {
                 <label htmlFor="reset-pass2">Password again</label>
                 <input id="reset-pass2" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" minLength={8} required />
               </div>
-              <p className="hint">At least 8 characters. Your other devices will be signed out.</p>
+              <p className="hint">At least 8 characters.{info.purpose === "reset" ? " Your other devices will be signed out." : ""}</p>
               {error && <div className="note" role="alert">{error}</div>}
               <button className="primary block" type="submit">{info.purpose === "invite" ? "Set password and sign in" : "Save and sign in"}</button>
             </>

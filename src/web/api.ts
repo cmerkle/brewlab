@@ -192,6 +192,8 @@ export interface Bag {
   /** Coffee used without a logged brew (from editing what's left; can be negative). */
   unloggedG: number;
   remainingG: number | null;
+  /** Households: the others' ratings of this bag (yours is `rating`). */
+  others?: { name: string; rating: number }[];
 }
 
 export interface Pick {

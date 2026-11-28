@@ -77,7 +77,9 @@ export function AiProvider({ scope = "household", onChange }: { scope?: "househo
 
   return (
     <div className="stack" data-testid="ai-provider">
-      <p className="small"><strong>Status:</strong> <span data-testid="ai-status">{status}</span></p>
+      {/* Your own key's form: the line above it already says what your AI runs on. */}
+      {scope === "own" ? (ai.saved && <p className="small"><strong>Your key:</strong> <span data-testid="ai-status">{status}</span></p>)
+        : <p className="small"><strong>Status:</strong> <span data-testid="ai-status">{status}</span></p>}
       {ai.envOverride ? (
         <p className="muted small">
           Set by environment variables on the server (<code>LLM_*</code>), which take precedence. Change it there, or clear
@@ -141,7 +143,7 @@ export function AiSettings({ admin, signin }: { admin: boolean; signin: boolean 
   return (
     <div className="stack">
       <p className="small" data-testid="ai-using">
-        {use?.using === "own" ? "Your AI runs on your own key." : use?.using === "household" ? "You're using the household's key (shared by the admin)." : "No AI for you yet: add your own key, or ask the admin to share the household's."}
+        <strong>Status:</strong> {use?.using === "own" ? "On, with your own key." : use?.using === "household" ? "On, with the household's key (shared by the admin). Add your own below to use that instead." : "Off: bag photos use OCR and weekly research is manual. Add your own key below, or ask the admin to share the household's."}
       </p>
       <AiProvider scope="own" onChange={load} />
     </div>

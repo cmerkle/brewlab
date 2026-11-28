@@ -257,12 +257,12 @@ export function authRouter(db: DB) {
     const on = signinOn(db);
     const who = on ? identify(db, req) : { user: userById(db, 1)!, via: "open" as const };
     const user = who?.user ?? null;
-    const acct = user ? (db.prepare("SELECT passwordHash, authSource, email FROM users WHERE id=?").get(user.id) as any) : null;
+    const acct = user ? (db.prepare("SELECT passwordHash, authSource, email, welcomedAt FROM users WHERE id=?").get(user.id) as any) : null;
     res.json({
       signin: on, user,
       household: user ? (db.prepare("SELECT id, name, avatar FROM users ORDER BY id").all() as { id: number; name: string; avatar: string | null }[]) : null,
       // How you sign in: a Brewlab password, and/or linked to the directory.
-      account: acct ? { hasPassword: Boolean(acct.passwordHash), linked: acct.authSource ?? null, email: acct.email ?? null } : null,
+      account: acct ? { hasPassword: Boolean(acct.passwordHash), linked: acct.authSource ?? null, email: acct.email ?? null, welcomed: Boolean(acct.welcomedAt) } : null,
       sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn(), email: smtpOn() } : null,
     });
   });
@@ -420,6 +420,12 @@ export function authRouter(db: DB) {
     } catch (e: any) {
       bad(res, `LDAP: ${String(e?.message ?? e).slice(0, 300)}`, 502);
     }
+  });
+
+  /** Your own short welcome is done (or skipped): it doesn't show again. */
+  r.post("/auth/me/welcomed", (req, res) => {
+    db.prepare("UPDATE users SET welcomedAt=COALESCE(welcomedAt, ?) WHERE id=?").run(nowIso(), uidOf(req));
+    res.json({ ok: true });
   });
 
   /** Your profile picture: a small image the app made (JPEG, PNG or WebP, at most 1 MB). */

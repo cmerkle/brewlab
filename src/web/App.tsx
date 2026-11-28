@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
-import { AuthGate, AccountMenu } from "./Auth";
+import { AuthGate, AccountMenu, useMe } from "./Auth";
 import { DataProvider, BackButton, IconButton, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo } from "./ui";
 import { Setup } from "./Setup";
 import { RatioCalculator } from "./brew/RatioCalculator";
@@ -346,7 +346,10 @@ function DemoBar() {
 
 function Gate({ children }: { children: ReactNode }) {
   const { setup } = useData();
+  const { me } = useMe();
   if (!setup) return <div className="shell"><main><p className="muted" style={{ padding: 24 }}>Loading…</p></main></div>;
   if (!setup.onboarded) return <Setup />;
+  // Someone new to the household: their own short welcome, once.
+  if (me.signin && me.account && !me.account.welcomed && !setup.demo) return <Setup member />;
   return <>{children}</>;
 }

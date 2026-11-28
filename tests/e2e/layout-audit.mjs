@@ -129,6 +129,15 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
     return null;
   };
   const scope = isDialog ? document.querySelector('[role="dialog"]') : document.body;
+  // 0. a segmented switch that hides part of a button (its overflow is clipped, so the checks below miss it)
+  for (const seg of document.querySelectorAll(".seg")) {
+    const s = seg.getBoundingClientRect();
+    if (!s.width) continue;
+    for (const btn of seg.querySelectorAll("button")) {
+      const r = btn.getBoundingClientRect();
+      if (r.width && (r.right > s.right + 1 || r.left < s.left - 1)) issues.push(`switch button cut off (${Math.round(r.left)}..${Math.round(r.right)} in ${Math.round(s.left)}..${Math.round(s.right)}): "${btn.textContent.trim()}"`);
+    }
+  }
   // 1. horizontal page overflow
   const sw = document.documentElement.scrollWidth;
   if (sw > vw + 1) issues.push(`page scrolls horizontally (scrollWidth ${sw} > ${vw})`);

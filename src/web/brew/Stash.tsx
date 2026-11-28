@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
+import { useMe } from "../Auth";
 import { useData, useDemo, Field, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, fmtRating } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -113,6 +114,7 @@ export function stock(b: Bag, brews: Brew[]): { text: string; tone: "warn" } | n
 }
 
 function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDuplicate: () => void }) {
+  const signin = useMe().me.signin;
   const { reload, act, brews, limits, gear, settings } = useData();
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<{ recipes: Recipe[]; brews: Brew[]; household?: { name: string; rating: number | null; notes: string | null }[] } | null>(null);
@@ -209,8 +211,11 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
         {b.finishedDate && <span data-testid="bag-finished">Finished {fmtDate(b.finishedDate)} · </span>}
         Source: {b.source}
       </div>
-      {b.rating != null && <Stars value={b.rating} />}
-      {b.notes && <p className="small">{b.notes}</p>}
+      {b.rating != null && (signin ? <div className="row small"><span className="muted">You</span><Stars value={b.rating} /></div> : <Stars value={b.rating} />)}
+      {b.notes && <p className="small">{signin && <span className="muted">Your notes: </span>}{b.notes}</p>}
+      {(b.others?.length ?? 0) > 0 && (
+        <p className="small muted" data-testid="bag-others">{b.others!.map((o) => `${o.name} ${fmtRating(o.rating)}★`).join(" · ")}</p>
+      )}
       {b.url && <a href={b.url} target="_blank" rel="noreferrer noopener" className="small">Roaster page ↗</a>}
       <div className="row wrap">
         {b.status === "unopened" && <button className="primary" onClick={markOpened}>Mark opened</button>}
@@ -394,6 +399,7 @@ function ImagePicker({ id, label, onImage, disabled }: { id: string; label: stri
  * everything about the coffee is copied; opened/finished dates and the rating start empty.
  */
 function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onClose: () => void }) {
+  const signin = useMe().me.signin;
   const src = bag ?? copyOf ?? null;
   const { limits, reload, toast } = useData();
   const [f, setF] = useState({
@@ -618,8 +624,8 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
           </Field>
         )}
         <Field label="Roaster / product link" htmlFor="bf-url"><input id="bf-url" type="url" value={f.url} onChange={(e) => set("url", e.target.value)} /></Field>
-        <Field label="Rating"><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
-        <Field label="Notes" htmlFor="bf-notes"><textarea id="bf-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+        <Field label={signin ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
+        <Field label={signin ? "Your notes" : "Notes"} htmlFor="bf-notes" hint={signin ? "Only yours: everyone in the household has their own rating and notes on a bag." : undefined}><textarea id="bf-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         <ErrorBox error={error} />
       </div>
     </FullScreen>
