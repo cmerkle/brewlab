@@ -663,7 +663,9 @@ code.cmd { display: block; margin: 4px 0 6px; overflow-wrap: normal; word-break:
 .plain-list > li { min-width: 0; overflow-wrap: anywhere; }
 .plain-list .grow { flex: 1 1 auto; min-width: 0; }
 .sub-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
-.signin-shell main { display: flex; align-items: flex-start; justify-content: center; padding: max(48px, env(safe-area-inset-top)) 16px 24px; }
+.signin-shell main { display: flex; align-items: flex-start; justify-content: center;
+  /* Keep clear of system bars on any side (the Duo outer screen has one along the right). */
+  padding: max(48px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .signin { width: 100%; max-width: 380px; }
 .signin h1 { margin: 0; font-size: 1.3rem; }
 .signin-mark { align-self: flex-start; }
