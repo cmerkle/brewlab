@@ -5,7 +5,7 @@ import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtD
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
-import { ScaleDialog, planFromBrew, type BrewPlan } from "./ScaleDialog";
+import { ScaleDialog, StepList, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps } from "../../shared/brew";
 import { grindLabel } from "../grindui";
 import { WaterSelect } from "./Water";
@@ -146,7 +146,7 @@ export function BrewLog() {
               {b.notes && <p className="small">{b.notes}</p>}
               <div className="row wrap">
                 <button className="primary" onClick={() => rebrew(b)}>Re-brew</button>
-                {!viewingOther && <button onClick={() => setEditing(b)}>Edit</button>}
+                {!viewingOther && <button onClick={() => setEditing(b)}>{b.mine === false ? "Details & rating" : "Edit"}</button>}
               </div>
             </li>
           );
@@ -165,6 +165,40 @@ function peopleLine(b: Brew, myId: number | undefined) {
   const names = (b.drinkers ?? []).slice(1).map((d) => (d.id === myId ? "you" : d.name));
   const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
   return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : `For you and ${list(names)}`;
+}
+
+/** A brew someone else made for you: everything about it, read-only (only your rating and notes are yours). */
+function TheirBrew({ brew: b }: { brew: Brew }) {
+  const { gear, bags } = useData();
+  const temp = useTemp();
+  const bag = bags.find((x) => x.id === b.inventoryId);
+  const grind = grindLabel(b, gear);
+  const facts: [string, string | null][] = [
+    ["Brewer", b.brewerName],
+    ["Coffee", bag ? `${bag.name}${bag.roaster ? ` · ${bag.roaster}` : ""}` : b.coffee],
+    ["Dose", `${b.doseG} g`],
+    [gear.find((g) => g.id === b.brewerId)?.defaultMethod === "espresso" || b.method === "espresso" ? "Yield" : "Water", `${b.waterG} g`],
+    ["Ratio", fmtRatio(ratioOf(b.doseG, b.waterG))],
+    ["Temp", b.tempC != null ? temp.fmt(b.tempC) : null],
+    ["Grind", grind !== "—" ? grind : null],
+    ["Time", b.totalTimeSec != null ? fmtTime(b.totalTimeSec) : null],
+    ["Water recipe", b.waterName],
+  ];
+  return (
+    <section className="stack tight" data-testid="their-brew" aria-label="The brew">
+      <p><strong>{b.recipeName ?? "Brew"}</strong> <span className="muted small">· {fmtDate(b.brewedAt)}</span></p>
+      <p className="small muted">{b.brewedBy} made this brew{(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => d.name).join(", ")}` : ""}. You can't change it; your rating and notes below are your own.</p>
+      <dl className="facts">
+        {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+      {(b.steps?.length ?? 0) > 0 && (
+        <details className="their-steps">
+          <summary className="small">Pour steps ({b.steps!.length})</summary>
+          <StepList steps={b.steps!} />
+        </details>
+      )}
+    </section>
+  );
 }
 
 function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void }) {
@@ -220,15 +254,11 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     if (ok) onClose();
   };
   return (
-    <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={onClose}
-      footer={<div className="row">{brew && !theirs && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save brew</button></div>}>
+    <FullScreen title={theirs ? `${brew!.brewedBy}'s brew` : brew ? "Edit brew" : "Log a brew"} onClose={onClose}
+      footer={<div className="row">{brew && !theirs && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>{theirs ? "Save my rating" : "Save brew"}</button></div>}>
       <div className="stack form" data-testid="brew-form">
         {theirs && (
-          <div className="stack tight" data-testid="their-brew">
-            <p className="small"><strong>{brew!.recipeName ?? "Brew"}</strong> · {fmtDate(brew!.brewedAt)}</p>
-            <p className="small muted">{[brew!.brewerName, `${brew!.doseG} g / ${brew!.waterG} g`, brew!.coffee].filter(Boolean).join(" · ")}</p>
-            <p className="small muted">{brew!.brewedBy} made this brew. Your rating and notes are your own.</p>
-          </div>
+          <TheirBrew brew={brew!} />
         )}
         {!theirs && <>
         <div className="grid2">

@@ -200,13 +200,15 @@ try {
   const forSam = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "Alex made it for you" }) }).first();
   await forSam.waitFor();
   check(true, "Sam's log has the brew Alex made for them");
-  await forSam.getByRole("button", { name: "Edit" }).click();
+  await forSam.getByRole("button", { name: "Details & rating" }).click();
   const sf = p.locator('[data-testid="brew-form"]');
   check(await sf.getByText("Alex made this brew").isVisible(), "Sam only edits their own rating and notes");
+  const facts = await sf.locator('[data-testid="their-brew"] .facts').innerText();
+  check(/DOSE\s*20 g/i.test(facts) && /WATER\s*320 g/i.test(facts) && /RATIO\s*1:16/i.test(facts), `Sam sees the brew's details, read-only (${facts.replace(/\s+/g, " ")})`);
   check(!(await sf.locator("#bl-dose").count()), "no dose or grind fields on someone else's brew");
   await sf.getByRole("radio", { name: "4 stars", exact: true }).click();
   await sf.locator("#bl-notes").fill("Lovely, a touch strong");
-  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.getByRole("button", { name: "Save my rating" }).click();
   await forSam.getByText("Lovely, a touch strong").waitFor();
   check(true, "Sam's own notes are saved");
   await shot("log-made-for-sam");
