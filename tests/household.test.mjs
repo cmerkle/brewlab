@@ -260,6 +260,47 @@ test("who drank this: one brew in each drinker's log, each with their own rating
   assert.ok((await admin("GET", "/api/brews")).body.some((b) => b.id === made.body.id), "still Alex's");
 });
 
+test("someone else's private recipe or gear: a re-brew keeps the names, not the links", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  await admin("PUT", "/api/settings", { sharing: { ...before, stash: false, water: false, recipes: "off" } });
+  const r = (await admin("POST", "/api/recipes", recipe("Alex's secret recipe"))).body;
+  const bag = (await admin("POST", "/api/inventory", { name: "Alex's own bag", amountG: 250 })).body;
+  const water = (await admin("POST", "/api/water", { name: "Alex's water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] })).body;
+  assert.ok(r.id && bag.id && water.id, JSON.stringify([r, bag, water]));
+  const b = await sam("POST", "/api/brews", { doseG: 15, waterG: 250, recipeId: r.id, recipeName: "Alex's secret recipe", coffee: "Alex's own bag", waterName: "Alex's water" });
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  assert.deepEqual([b.body.recipeId, b.body.recipeName, b.body.coffee, b.body.waterName], [null, "Alex's secret recipe", "Alex's own bag", "Alex's water"]);
+  // A bag or water you don't see is still refused (the app leaves them off a re-brew).
+  assert.equal((await sam("POST", "/api/brews", { doseG: 15, waterG: 250, inventoryId: bag.id })).status, 400);
+  assert.equal((await sam("POST", "/api/brews", { doseG: 15, waterG: 250, waterId: water.id })).status, 400);
+  await sam("DELETE", `/api/brews/${b.body.id}`);
+  await admin("PUT", "/api/settings", { sharing: before });
+});
+
+test("everyone can download their own data; the household's metrics count everyone's ratings", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const roles = (await sam("GET", "/api/auth/me")).body.household.map((u) => [u.name, u.role]);
+  assert.deepEqual(roles, [["Alex", "admin"], ["Sam", "member"]], "a member sees who's in the household and who's admin");
+  const made = (await admin("POST", "/api/brews", { doseG: 18, waterG: 300, rating: 4, drinkers: [samId], brewedAt: "2099-01-01T08:00:00.000Z" })).body;
+  await sam("PUT", `/api/brews/${made.id}`, { rating: 5, notes: "Lovely" });
+  const res = await fetch(BASE + "/api/export/mine", { headers: { cookie: sam.cookie() } });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-disposition") ?? "", /attachment; filename="brewlab-sam-\d{4}-\d{2}-\d{2}\.json"/);
+  const mine = await res.json();
+  assert.equal(mine.kind, "brewlab-personal-export");
+  assert.equal(mine.person.name, "Sam");
+  const it = mine.brews.find((x) => x.id === made.id);
+  assert.deepEqual([it.rating, it.notes, it.brewedBy], [5, "Lovely", "Alex"], "brews made for Sam carry Sam's rating");
+  assert.ok(!mine.recipes.some((x) => x.userId !== samId), "only Sam's recipes");
+  assert.ok(!JSON.stringify(mine).includes("scrypt$"));
+  // Metrics: the household's rating of that brew is the average of Alex's 4 and Sam's 5.
+  await admin("PUT", "/api/settings", { metrics: true });
+  const text = await (await fetch(BASE + "/metrics", { headers: { cookie: admin.cookie() } })).text();
+  assert.match(text, /^brewlab_last_brew_rating 4\.5$/m);
+  await admin("PUT", "/api/settings", { metrics: false });
+  await admin("DELETE", `/api/brews/${made.id}`);
+});
+
 test("a shared bag: each person's own rating and notes", async () => {
   const bag = (await admin("POST", "/api/inventory", { name: "Gesha Lot 7", roaster: "Hillside", rating: 4, notes: "Jasmine" })).body;
   assert.deepEqual([bag.rating, bag.notes], [4, "Jasmine"]);

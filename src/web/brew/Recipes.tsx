@@ -8,6 +8,7 @@ import { fmtRatio, ratioOf, type Step } from "../../shared/brew";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { roastLevelOf } from "../../shared/stash";
+import { RecipesStep } from "../Setup";
 
 export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const { recipes, loaded } = useData();
@@ -63,7 +64,7 @@ export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void
         </select>
       </div>
       {!loaded && <p className="muted">Loading…</p>}
-      {loaded && visible.length === 0 && <p className="muted">{recipes.length ? "No recipes match." : "No recipes yet."}</p>}
+      {loaded && visible.length === 0 && (recipes.length ? <p className="muted">No recipes match.</p> : <NoRecipes onNew={() => setEditing("new")} />)}
       {favorites.length > 0 && (
         <section>
           <h2 className="group">★ Favorites</h2>
@@ -85,6 +86,30 @@ export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
       {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+/** No recipes at all (e.g. a new household member who skipped setup): somewhere to start. */
+function NoRecipes({ onNew }: { onNew: () => void }) {
+  const { settings } = useData();
+  const { me } = useMe();
+  const [starters, setStarters] = useState(false);
+  const shared = me.signin && settings.sharing.recipes !== "off";
+  return (
+    <section className="card stack" data-testid="no-recipes">
+      <h2>No recipes yet</h2>
+      <p className="muted small">Start from recipes made for {me.signin ? "the household's" : "your"} gear, with the grind already in your grinder's units, or write your own.
+        {shared ? " Recipes others in the household share show up here too." : ""}</p>
+      <div className="row wrap">
+        <button className="primary" onClick={() => setStarters(true)} data-testid="add-starters">Add starter recipes…</button>
+        <button onClick={onNew}>New recipe</button>
+      </div>
+      {starters && (
+        <FullScreen title="Starter recipes" onClose={() => setStarters(false)}>
+          <div className="stack"><RecipesStep onAdded={() => setStarters(false)} doneLabel="Close" /></div>
+        </FullScreen>
+      )}
+    </section>
   );
 }
 

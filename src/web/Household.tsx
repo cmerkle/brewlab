@@ -23,7 +23,7 @@ export function HouseholdSettings() {
     );
   }
   if (!me.signin) return <TurnOnSignin />;
-  if (me.user?.role !== "admin") return null;
+  if (me.user?.role !== "admin") return <MemberHousehold />;
   return (
     <>
       <PeopleCard />
@@ -31,6 +31,30 @@ export function HouseholdSettings() {
       <SsoCard />
       <EmailCard />
     </>
+  );
+}
+
+/** Settings → Household for someone who isn't an admin: who's in it and what's shared (read-only). */
+function MemberHousehold() {
+  const { me } = useMe();
+  const { settings } = useData();
+  const people = me.household ?? [];
+  const admins = people.filter((p) => p.role === "admin").map((p) => p.name);
+  return (
+    <section className="card stack" data-testid="member-household">
+      <h2>Household</h2>
+      <p className="muted small" data-testid="sharing-summary">{sharingSummary(settings.sharing)}</p>
+      <ul className="plain-list" data-testid="people">
+        {people.map((p) => (
+          <li key={p.id} className="row">
+            <Avatar person={p} size={36} />
+            <span className="grow"><strong>{p.name}</strong>{p.id === me.user?.id ? " (you)" : ""}<br />
+              <span className="muted small">{p.role === "admin" ? "admin" : "member"}</span></span>
+          </li>
+        ))}
+      </ul>
+      {admins.length > 0 && <p className="muted small">To add someone or change what's shared, ask {admins.join(" or ")}.</p>}
+    </section>
   );
 }
 
@@ -219,7 +243,7 @@ function PeopleCard() {
       </ul>
       {adding ? <AddPerson onDone={() => { setAdding(false); load(); reload(); }} onCancel={() => setAdding(false)} />
         : <button className="block" onClick={() => setAdding(true)} data-testid="add-person">Add someone…</button>}
-      {people && people.length === 1 && <TurnOffSignin />}
+      {people && <TurnOffSignin />}
     </section>
   );
 }
@@ -321,7 +345,16 @@ function TurnOffSignin() {
   const { act } = useData();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
+  const { me } = useMe();
+  const others = (me.household ?? []).filter((p) => p.id !== me.user?.id).length;
   if (!open) return <button className="link small" onClick={() => setOpen(true)}>Turn off sign-in…</button>;
+  if (others > 0)
+    return (
+      <div className="stack sub-card" data-testid="turn-off-blocked">
+        <p className="small">Sign-in can only be turned off once you're the only one here: without it, anyone who opens Brewlab uses it as you and sees your data. Remove the {others === 1 ? "other person" : `other ${others} people`} first (their recipes, brew log and ratings are deleted; gear, the stash and water stay).</p>
+        <div className="row wrap"><button type="button" onClick={() => setOpen(false)}>OK</button></div>
+      </div>
+    );
   return (
     <form className="stack sub-card" onSubmit={(e) => { e.preventDefault(); act(async () => { await api.post("/api/auth/disable", { password }); location.reload(); }); }}>
       <p className="small">Without sign-in, anyone who can open Brewlab uses it as you. Your API tokens stop being needed.</p>

@@ -176,6 +176,8 @@ function peopleLine(b: Brew, myId: number | undefined) {
 }
 
 /** Everything recorded about a brew, read-only: the details grid and its pour steps. */
+const WIDE_FACTS = new Set(["Coffee", "Grind", "Water recipe"]);
+
 function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boolean }) {
   const { gear, bags } = useData();
   const temp = useTemp();
@@ -194,8 +196,9 @@ function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boo
   ];
   return (
     <>
-      <dl className="facts" data-testid="brew-facts">
-        {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      <dl className="facts brew-facts" data-testid="brew-facts">
+        {/* Names (coffee, grinder, water) get two columns so they don't wrap a word per line. */}
+        {facts.filter(([, v]) => v).map(([k, v]) => <div key={k} className={WIDE_FACTS.has(k) ? "wide" : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}
       </dl>
       {(b.steps?.length ?? 0) > 0 && (
         <details className="their-steps" open={stepsOpen}>
@@ -260,7 +263,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew }: {
           </>
         )}
         {others.length > 0 && (
-          <section className="stack tight" data-testid="brew-household">
+          <section className="stack tight drank-it" data-testid="brew-household">
             <h3 className="small">Also drank it</h3>
             <ul className="plain small">
               {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}</li>)}

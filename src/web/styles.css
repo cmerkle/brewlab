@@ -207,6 +207,9 @@ select.pill-select { border-radius: 999px; background: var(--surface) var(--chev
 .facts div { min-width: 0; }
 .facts dt { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .facts dd { margin: 0; font-weight: 600; font-size: .92rem; }
+.brew-facts { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+@media (min-width: 300px) { .brew-facts > .wide { grid-column: span 2; } } /* never on a one-column grid */
+.drank-it { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .status { font-size: .75rem; padding: 2px 8px; border-radius: 999px; font-weight: 700; text-transform: uppercase; }
 .status.open { background: var(--ok-soft); color: var(--ok); }
 .status.unopened { background: var(--accent-soft); }

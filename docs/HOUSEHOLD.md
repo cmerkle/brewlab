@@ -12,11 +12,14 @@ least 8 characters). You become the household's **admin**, everything already in
 and you stay signed in on that device.
 
 Once sign-in is on, your picture (or your initial) sits at the top right. Tap it for **Your profile
-and picture**, **Household** (admins), **Settings** and **Sign out**. Sign out is also at the top of
+and picture**, **Household**, **Settings** and **Sign out**. Sign out is also at the top of
 More.
 
-Settings is in tabs: **Brewing**, **Discover & AI**, **Account**, **Household** (admins), **Your
-data** and **App**.
+Settings is in tabs: **Brewing**, **Discover & AI**, **Account**, **Household**, **Your data** and
+**App**. For someone who isn't an admin, Household shows who's in it and what's shared, read-only,
+and Your data has **Download my data**: their recipes, brew log (with their ratings of brews made
+for them), bag ratings and notes, tastings, avoid list and settings as one JSON file. The full
+export, backups and restore are the admin's.
 
 - **Household → Add someone:** their name, a username, and either a starting password you give
   them, or (with email set up) **an emailed invite** to choose their own (the link works for 7
@@ -32,7 +35,7 @@ data** and **App**.
 Forgot a password? With email set up, **Forgot your password?** on the sign-in screen emails a link
 that works for an hour (the answer is the same whether or not the account exists). Without email,
 an admin sets a new one. Turning sign-in off again is possible while you're the only person in the
-household.
+household (with others in it, *Turn off sign-in…* says to remove them first).
 
 ## What's shared
 
@@ -51,7 +54,8 @@ household.
   the household is the admin's.
 - **Recipes:** with *Recipe by recipe*, each person shares a recipe with **Share with household**
   on it. Shared recipes appear under *From <name>*. Anyone can brew from or **Copy to my recipes**;
-  only the owner edits one.
+  only the owner edits one. A copy or a re-brew of someone else's recipe keeps the names of their
+  bag and water when those aren't shared with you, but not the links.
 - **Insights and brew logs:** when shared, Insights has a *Me / Household / <name>* switch, and the
   Brew Log can show someone else's log (read-only; Re-brew makes it yours).
 - **A bag's rating and notes are each person's own**, even on a shared bag. A bag's details show
@@ -73,7 +77,7 @@ where they add their own rating and notes (only the brewer edits the dose, grind
   If someone is removed from the household, the brews they made for others go to the first of
   those drinkers.
 - Always the household's: backups, Prometheus metrics, email and the update check, all managed by
-  admins.
+  admins. In the metrics, a brew's rating is the average of everyone who rated it.
 
 ## AI keys
 

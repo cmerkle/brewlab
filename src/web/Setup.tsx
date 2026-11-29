@@ -326,7 +326,8 @@ export function PrefsForm() {
 
 /* ------------------------------ 4 · Starter recipes ------------------------------ */
 
-function RecipesStep({ onAdded }: { onAdded: () => void }) {
+/** Starter recipes for the gear you can use (setup, and Recipes when you have none yet). */
+export function RecipesStep({ onAdded, doneLabel = "Next" }: { onAdded: () => void; doneLabel?: string }) {
   const { reload, act, gear } = useData();
   const temp = useTemp();
   const [list, setList] = useState<Template[] | null>(null);
@@ -388,8 +389,8 @@ function RecipesStep({ onAdded }: { onAdded: () => void }) {
         </section>
       ))}
       <div className="setup-nav">
-        <button className="primary block" onClick={add}>{n ? `Add ${n} recipe${n === 1 ? "" : "s"}` : "Next"}</button>
-        {n > 0 && <button className="link" onClick={onAdded}>Skip this step</button>}
+        <button className="primary block" onClick={add}>{n ? `Add ${n} recipe${n === 1 ? "" : "s"}` : doneLabel}</button>
+        {n > 0 && doneLabel === "Next" && <button className="link" onClick={onAdded}>Skip this step</button>}
       </div>
     </>
   );

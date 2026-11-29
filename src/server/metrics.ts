@@ -47,13 +47,22 @@ export function collect(db: DB, now = new Date()): Family[] {
   const fams: Family[] = [];
   const add = (name: string, help: string, type: Family["type"], samples: Family["samples"]) => fams.push({ name: `brewlab_${name}`, help, type, samples });
   const one = (name: string, help: string, value: number, type: Family["type"] = "gauge") => add(name, help, type, [{ labels: {}, value }]);
-  const settings = getSettings(db, 1); // the admin's (per-person metrics come with households phase 3)
+  const settings = getSettings(db, 1); // the admin's (e.g. rest windows)
   const today = localDay(now);
 
   add("info", "Brewlab is running; the version is a label.", "gauge", [{ labels: { version: VERSION }, value: 1 }]);
 
   /* ---------------- brews ---------------- */
   const brews = db.prepare("SELECT * FROM brews ORDER BY brewedAt").all() as (FilterBrew & { id: number; totalTimeSec: number | null; tempC: number | null })[];
+  // A brew shared with others carries the household's rating: the average of everyone who rated
+  // it (the brewer and the others who drank it), to the half star — like a bag's rating.
+  const theirs = new Map<number, number[]>();
+  for (const d of db.prepare("SELECT brewId, rating FROM brew_drinkers WHERE rating IS NOT NULL").all() as { brewId: number; rating: number }[])
+    theirs.set(d.brewId, [...(theirs.get(d.brewId) ?? []), d.rating]);
+  for (const b of brews) {
+    const rs = [...(b.rating != null ? [b.rating] : []), ...(theirs.get(b.id) ?? [])];
+    b.rating = rs.length ? Math.round((rs.reduce((a, x) => a + x, 0) / rs.length) * 2) / 2 : null;
+  }
   const bagRows = (db.prepare("SELECT * FROM inventory_items").all() as any[]).map((r) => inventoryRow(db, r));
   const bagMap = new Map<number, FilterBag>(bagRows.map((b) => [b.id, b]));
   const items = withBags(brews, bagMap);

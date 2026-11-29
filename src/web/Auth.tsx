@@ -6,7 +6,7 @@ import { Wordmark } from "./Logo";
 
 export interface Person { id: number; name: string; username: string | null; role: "admin" | "member"; avatar?: string | null }
 export interface Me {
-  signin: boolean; user: Person | null; household: { id: number; name: string; avatar?: string | null }[] | null;
+  signin: boolean; user: Person | null; household: { id: number; name: string; avatar?: string | null; role?: string }[] | null;
   /** How you sign in: a Brewlab password and/or linked to the directory (oidc / ldap). */
   account: { hasPassword: boolean; linked: "oidc" | "ldap" | null; email?: string | null; welcomed?: boolean } | null;
   /** The sign-in screen: the OIDC button's label, whether LDAP passwords work, and whether email (reset links) is set up. */
@@ -206,7 +206,7 @@ export function AccountMenu() {
             <span className="grow"><strong>{u.name}</strong><br /><span className="small muted">{u.username}{u.role === "admin" ? " · admin" : ""}</span></span>
           </div>
           <button role="menuitem" onClick={() => go("#/more/settings/you")}>Your profile and picture</button>
-          {u.role === "admin" && <button role="menuitem" onClick={() => go("#/more/settings/household")}>Household</button>}
+          <button role="menuitem" onClick={() => go("#/more/settings/household")}>Household</button>
           <button role="menuitem" onClick={() => go("#/more/settings")}>Settings</button>
           <button role="menuitem" className="danger" onClick={() => { setOpen(false); signOut(); }} data-testid="menu-sign-out">Sign out</button>
         </div>

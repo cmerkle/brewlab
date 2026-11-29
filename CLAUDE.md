@@ -235,6 +235,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; `AvatarCrop` (drag / pinch /
   slider / wheel / keys in a round frame) makes a 256 px JPEG in the browser); `AccountMenu` (Auth.tsx) top right in the title bar while sign-in is on. Settings is in tabs
   (`#/more/settings/<tab>`, `settingsTabs`/`SettingsTabs` in More.tsx: brewing, discover, you, household, data, app).
+  Members get a read-only Household tab (`MemberHousehold`; `/auth/me` `household` carries roles) and
+  `GET /api/export/mine` (their own data; the full `/api/export` is admin-only). Saving a brew/recipe drops links
+  to a recipe or gear you can't see (names kept); a bag or water you can't see is a 400, so Brew setup starts
+  without one on a re-brew. Metrics average a shared brew's ratings (brewer + `brew_drinkers`).
   AI keys: `runAs` (llm.ts, AsyncLocalStorage set after `authenticate` and per person in the weekly refresh) picks
   the key — own (`secrets.json` `aiUsers`) else the household's (env / admin's) for admins or when `sharing.ai`.
   Email (`mail.ts`, nodemailer): config in `secrets.json` `smtp` or `SMTP_*`; `password_tokens` (reset 1 h, invite

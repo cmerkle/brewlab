@@ -15,6 +15,7 @@ import { loadVocab } from "./catalog.js";
 import type { z } from "zod";
 import { uidOf } from "./auth.js";
 import { visibleRow, visibleRows, sharingOf } from "./sharing.js";
+import { getSettings } from "./settings.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -422,12 +423,13 @@ export function brewRouter(db: DB) {
       if (!bag) throw new Error("That inventory bag no longer exists.");
       coffee = coffee || bag.name;
     }
+    const inventoryId = d.inventoryId ?? null, waterId = d.waterId ?? null;
     return {
       name: d.name.trim(), brewerId: d.brewerId || null, brewerName: (d.brewerId && names.get(d.brewerId)) || d.brewerName || null,
       method: d.method ?? null, coffee, doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId: d.grinderId || null,
       grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null,
-      steps: JSON.stringify(d.steps ?? []), notes: d.notes ?? null, favorite: d.favorite ? 1 : 0, inventoryId: d.inventoryId ?? null,
-      waterId: d.waterId ?? null, waterName: waterNameFor(db, d.waterId, d.waterName, userId), roastLevel: normalizeRoastLevel(d.roastLevel), userId,
+      steps: JSON.stringify(d.steps ?? []), notes: d.notes ?? null, favorite: d.favorite ? 1 : 0, inventoryId,
+      waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), roastLevel: normalizeRoastLevel(d.roastLevel), userId,
     };
   };
   const identicalExists = (vals: any, exceptId?: number) => {
@@ -501,8 +503,10 @@ export function brewRouter(db: DB) {
     const vals = {
       name: `${src.name} (Copy)`, brewerId: src.brewerId, brewerName: src.brewerName, method: src.method, coffee: src.coffee,
       doseG: src.doseG, waterG: src.waterG, tempC: src.tempC, grinderId: src.grinderId, grinderName: src.grinderName,
-      grindSetting: src.grindSetting, steps: src.steps, notes: src.notes, favorite: 0, inventoryId: src.inventoryId,
-      waterId: src.waterId ?? null, waterName: src.waterName ?? null, roastLevel: src.roastLevel ?? null, userId: uidOf(req),
+      grindSetting: src.grindSetting, steps: src.steps, notes: src.notes, favorite: 0,
+      // Their bag or water, when it isn't shared with you: the copy keeps the names, not the links.
+      inventoryId: src.inventoryId != null && visibleRow(db, uidOf(req), "stash", src.inventoryId) ? src.inventoryId : null,
+      waterId: src.waterId != null && visibleRow(db, uidOf(req), "water", src.waterId) ? src.waterId : null, waterName: src.waterName ?? null, roastLevel: src.roastLevel ?? null, userId: uidOf(req),
     };
     if (fromOther) vals.name = src.name; // "(Copy)" only when it's a second one of your own
     const dup = identicalExists(vals);
@@ -518,6 +522,29 @@ export function brewRouter(db: DB) {
    * Your brew log. With Insights sharing on, ?who=household gives everyone's and ?who=<id> one
    * person's (for Insights and viewing their log); each brew carries its userId.
    */
+  /**
+   * Your own data, for anyone in the household (the full export is the admin's): your recipes,
+   * brew log (with the brews made for you, carrying your rating), your bag ratings and notes,
+   * tastings, avoid list and settings. Not a restore file.
+   */
+  r.get("/export/mine", (req, res) => {
+    const uid = uidOf(req);
+    const me = db.prepare("SELECT name, username FROM users WHERE id=?").get(uid) as { name: string; username: string | null };
+    const day = new Date().toISOString().slice(0, 10);
+    res.setHeader("Content-Disposition", `attachment; filename="brewlab-${(me.username ?? "me").replace(/[^A-Za-z0-9_-]/g, "") || "me"}-${day}.json"`);
+    res.json({
+      kind: "brewlab-personal-export",
+      exportedAt: nowIso(),
+      person: me,
+      recipes: (db.prepare("SELECT * FROM recipes WHERE userId=? ORDER BY name").all(uid) as any[]).map(recipeRow),
+      brews: brewLog(db, uid),
+      bagRatings: db.prepare(`SELECT i.name, i.roaster, i.origin, i.purchaseDate, n.rating, n.notes FROM bag_notes n JOIN inventory_items i ON i.id=n.bagId
+        WHERE n.userId=? AND (n.rating IS NOT NULL OR COALESCE(n.notes,'')<>'') ORDER BY i.purchaseDate DESC, i.name`).all(uid),
+      tastings: db.prepare("SELECT * FROM tastings WHERE userId=? ORDER BY createdAt DESC").all(uid),
+      avoids: db.prepare("SELECT * FROM avoids WHERE userId=?").all(uid),
+      settings: getSettings(db, uid),
+    });
+  });
   r.get("/brews", (req, res) => {
     const uid = uidOf(req);
     const who = String(req.query.who ?? "");
@@ -537,19 +564,27 @@ export function brewRouter(db: DB) {
       if (!bag) throw new Error("That inventory bag no longer exists.");
       coffee = coffee || bag.name;
     }
+    const inventoryId = d.inventoryId ?? null, waterId = d.waterId ?? null;
+    // A recipe or gear this person can't see (a re-brew of someone else's private recipe, gear that
+    // isn't shared) isn't linked: the brew keeps the names it was sent, like after a delete.
     let recipeName = d.recipeName ?? null;
-    if (d.recipeId != null && !recipeName) {
+    let recipeId = d.recipeId ?? null;
+    if (recipeId != null) {
       const sc = recipeScope(db, userId);
-      recipeName = (db.prepare(`SELECT r.name FROM recipes r WHERE r.id=? AND ${sc.sql}`).get(d.recipeId, ...sc.args) as any)?.name ?? null;
+      const seen = db.prepare(`SELECT r.name FROM recipes r WHERE r.id=? AND ${sc.sql}`).get(recipeId, ...sc.args) as { name: string } | undefined;
+      if (!seen) recipeId = null;
+      recipeName = recipeName || seen?.name || null;
     }
+    const gearLink = (id: string | null | undefined) => (id && visibleRow(db, userId, "gear", id) ? id : null);
+    const brewerId = gearLink(d.brewerId), grinderId = gearLink(d.grinderId);
     return {
-      recipeId: d.recipeId ?? null, recipeName, brewerId: d.brewerId || null,
-      brewerName: (d.brewerId && names.get(d.brewerId)) || d.brewerName || null, method: d.method ?? null, coffee,
-      doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId: d.grinderId || null,
-      grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null,
-      steps: d.steps ? JSON.stringify(d.steps) : null, inventoryId: d.inventoryId ?? null, rating: d.rating ?? null,
+      recipeId, recipeName, brewerId,
+      brewerName: (brewerId && names.get(brewerId)) || d.brewerName || null, method: d.method ?? null, coffee,
+      doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId,
+      grinderName: (grinderId && names.get(grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null,
+      steps: d.steps ? JSON.stringify(d.steps) : null, inventoryId, rating: d.rating ?? null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
-      waterId: d.waterId ?? null, waterName: waterNameFor(db, d.waterId, d.waterName, userId), userId,
+      waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
     };
   };
   /** "Who drank this?": the other people in the household it was for (ids), checked. */

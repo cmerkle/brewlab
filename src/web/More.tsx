@@ -68,7 +68,7 @@ export function settingsTabs(me: Me, demo: boolean) {
     { id: "brewing", label: "Brewing" },
     { id: "discover", label: "Discover & AI" },
     ...(me.signin && !demo ? [{ id: "you", label: "Account" }] : []),
-    ...(admin || !me.signin || demo ? [{ id: "household", label: "Household" }] : []),
+    { id: "household", label: "Household" },
     { id: "data", label: "Your data" },
     { id: "app", label: "App" },
   ];
@@ -155,10 +155,17 @@ export function Settings({ tab = "" }: { tab?: string }) {
           <MetricsCard />
         </>
       ) : (
-        <section className="card" data-testid="backups-admin-only">
-          <h2>Backups</h2>
-          <p className="muted small">Brewlab backs up the whole household every night. Your household's admin looks after backups, exports and metrics.</p>
-        </section>
+        <>
+          <section className="card stack" data-testid="my-export">
+            <h2>Your data</h2>
+            <p className="muted small">Download your recipes, brew log (with your ratings of brews made for you), bag ratings and notes, tastings, avoid list and settings as one JSON file.</p>
+            <a className="button block" href="/api/export/mine" download data-testid="export-mine">Download my data</a>
+          </section>
+          <section className="card" data-testid="backups-admin-only">
+            <h2>Backups</h2>
+            <p className="muted small">Brewlab backs up the whole household every night. Your household's admin looks after backups, the full export and metrics.</p>
+          </section>
+        </>
       )}
       {admin && (
         <section className="card" data-testid="settings-setup">

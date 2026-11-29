@@ -226,7 +226,17 @@ try {
   await settings("data");
   check(await p.locator('[data-testid="backups-admin-only"]').isVisible(), "backups are the admin's");
   check(!(await p.locator('[data-testid="settings-setup"]').count()), "no 'Run setup again' for a member");
-  check(!(await p.getByTestId("settings-tabs").getByRole("link", { name: "Household" }).count()), "a member has no Household tab");
+  check(await p.locator('[data-testid="my-export"]').isVisible(), "a member can download their own data");
+  const mine = await p.evaluate(async () => { const r = await fetch("/api/export/mine"); return { status: r.status, kind: (await r.json()).kind }; });
+  check(mine.status === 200 && mine.kind === "brewlab-personal-export", "Download my data gives Sam's own export");
+  await settings("household");
+  const mh = p.locator('[data-testid="member-household"]');
+  check(await mh.isVisible() && /Alex[\s\S]*admin[\s\S]*Sam \(you\)/.test(await mh.innerText()), "a member's Household tab shows who's in it, read-only");
+  check(!(await p.locator('[data-testid="sharing-card"]').count()), "a member can't change sharing");
+  await p.goto(`${BASE}/#/discover/board`);
+  await p.locator('[data-testid="no-board"]').waitFor();
+  check(!(await p.locator('[data-testid="refresh-status"]').count()), "no 'never · never' before the first board");
+  check(await p.locator('[data-testid="no-board"]').getByRole("link", { name: "Refresh now" }).isVisible(), "the empty board says what to do");
   await settings("you");
   check(await p.locator('[data-testid="you-card"]').getByText("Signed in as Sam").isVisible(), "Sam's own Account tab");
   await shot("household-member");
@@ -261,6 +271,9 @@ try {
   check(true, "Edit brew opens the full editor");
   await p.getByRole("button", { name: "Cancel" }).click();
   await settings("household");
+  await p.getByRole("button", { name: "Turn off sign-in…" }).click();
+  check(await p.locator('[data-testid="turn-off-blocked"]').isVisible(), "turning sign-in off explains it needs the others removed first");
+  await p.locator('[data-testid="turn-off-blocked"]').getByRole("button", { name: "OK" }).click();
   const email = p.locator('[data-testid="email-card"]');
   await email.scrollIntoViewIfNeeded();
   await email.getByRole("button", { name: "Set up…" }).click();

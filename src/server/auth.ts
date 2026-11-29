@@ -260,7 +260,7 @@ export function authRouter(db: DB) {
     const acct = user ? (db.prepare("SELECT passwordHash, authSource, email, welcomedAt FROM users WHERE id=?").get(user.id) as any) : null;
     res.json({
       signin: on, user,
-      household: user ? (db.prepare("SELECT id, name, avatar FROM users ORDER BY id").all() as { id: number; name: string; avatar: string | null }[]) : null,
+      household: user ? (db.prepare("SELECT id, name, avatar, role FROM users ORDER BY id").all() as { id: number; name: string; avatar: string | null; role: string }[]) : null,
       // How you sign in: a Brewlab password, and/or linked to the directory.
       account: acct ? { hasPassword: Boolean(acct.passwordHash), linked: acct.authSource ?? null, email: acct.email ?? null, welcomed: Boolean(acct.welcomedAt) } : null,
       sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn(), email: smtpOn() } : null,

@@ -172,8 +172,12 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const choice = grindFor(plan, grinderId, grinders, gear);
   const grinder = grinders.find((g) => g.id === choice.grinderId) ?? null;
   const [tempC, setTempC] = useState<number | null>(resume?.tempC !== undefined ? resume.tempC : plan.tempC);
-  const [inventoryId, setInventoryId] = useState<number | null>(resume?.inventoryId ?? plan.inventoryId);
-  const [waterId, setWaterId] = useState<number | null>(resume?.waterId !== undefined ? resume.waterId : plan.waterId ?? null);
+  // A re-brew of someone else's brew may name a bag or water you don't see (not shared): start
+  // without it (its name stays on the brew), so saving doesn't fail.
+  const seen = <T,>(id: T | null | undefined, list: { id: T }[]) => (id != null && list.some((x) => x.id === id) ? id : null);
+  const [inventoryId, setInventoryId] = useState<number | null>(resume?.inventoryId ?? seen(plan.inventoryId, bags));
+  const [waterId, setWaterId] = useState<number | null>(resume?.waterId !== undefined ? resume.waterId : seen(plan.waterId, waters));
+  const keptWater = waterId == null && seen(plan.waterId, waters) == null ? plan.waterName ?? null : null;
   const waterRec = waters.find((w) => w.id === waterId) ?? null;
   const [phase, setPhase] = useState<"setup" | "timer" | "log">(resume?.phase ?? "setup");
   const [startAt, setStartAt] = useState<number | null>(resume?.startAt ?? null);
@@ -316,7 +320,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
         method, coffee: bag?.name ?? plan.coffee, doseG: logDose, waterG: logWater, tempC: logTemp,
         grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind,
         steps: logWater ? scaleSteps(plan.steps, plan.waterG, logWater) : steps, inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, waterId, drinkers,
+        totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers,
       });
       clearActiveBrew();
       await reload(["brews", "bags", "water"]);
@@ -331,7 +335,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
 
 
   const waterPicker = (id: string) => (
-    <WaterSelect id={id} value={waterId} onChange={setWaterId} keptName={waterId == null && plan.waterId == null ? plan.waterName : null} />
+    <WaterSelect id={id} value={waterId} onChange={setWaterId} keptName={keptWater} />
   );
   const bagPicker = (id: string) => (
     <Field label="Coffee from your Stash" htmlFor={id}>

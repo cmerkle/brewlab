@@ -39,12 +39,32 @@ export function Discover({ tab }: { tab: string }) {
   return (
     <div className="stack">
       <RefreshStatus r={board.refresh} />
-      {board.latestEdition ? <EditionView e={board.latestEdition} reload={load} /> : <p className="muted">No board yet.</p>}
+      {board.latestEdition ? <EditionView e={board.latestEdition} reload={load} /> : <NoBoard />}
     </div>
   );
 }
 
+/** Before the first board: when it comes and what shapes it. */
+function NoBoard() {
+  const { settings } = useData();
+  return (
+    <section className="card stack" data-testid="no-board">
+      <h2>No board yet</h2>
+      {settings.discoverEnabled ? (
+        <p className="muted small">A new board arrives every Monday morning. It starts with popular picks and follows your taste once you've rated a few coffees in your stash and brew log.</p>
+      ) : (
+        <p className="muted small">The weekly board is off for you. Turn it on in Settings → Discover &amp; AI to get a new board every Monday morning.</p>
+      )}
+      <div className="row wrap">
+        <a className="button primary" href="#/discover/refresh">Refresh now</a>
+        <a className="button" href="#/discover/taste">Your taste</a>
+      </div>
+    </section>
+  );
+}
+
 function RefreshStatus({ r }: { r: Board["refresh"] }) {
+  if (!r.lastRunAt) return null;
   return (
     <div className="refresh-status small" data-testid="refresh-status">
       Last refresh: {r.lastRunAt ? new Date(r.lastRunAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "never"} ·{" "}
