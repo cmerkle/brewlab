@@ -246,6 +246,7 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 @media (min-width: 900px) { .dates { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 textarea { resize: vertical; }
 input.invalid { border-color: var(--danger); }
+.danger-text { color: var(--danger); }
 .with-suffix { position: relative; }
 .with-suffix input { padding-right: 34px; }
 .with-suffix .suffix { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }

@@ -403,6 +403,18 @@ test("API tokens work for scripts, are shown once and can be revoked", async () 
   // A member's token is a member: no admin jobs.
   const st = (await sam("POST", "/api/auth/tokens", { name: "shortcut" })).body;
   assert.equal((await plain("GET", "/api/backups", undefined, { authorization: `Bearer ${st.token}` })).status, 403);
+  // Expiry: chosen when it's made (never, the default, or 30/90/180/365 days); an expired token stops working.
+  assert.equal(st.expiresAt, null, "never expires by default");
+  assert.equal((await admin("POST", "/api/auth/tokens", { name: "odd", expiresDays: 7 })).status, 400);
+  const short = (await admin("POST", "/api/auth/tokens", { name: "prometheus", expiresDays: 30 })).body;
+  const days = (Date.parse(short.expiresAt) - Date.now()) / 86_400_000;
+  assert.ok(days > 29.9 && days <= 30, String(days));
+  const sauth = { authorization: `Bearer ${short.token}` };
+  assert.equal((await plain("GET", "/api/recipes", undefined, sauth)).status, 200);
+  assert.equal((await admin("GET", "/api/auth/tokens")).body.find((x) => x.id === short.id).expiresAt, short.expiresAt);
+  db.prepare("UPDATE api_tokens SET expiresAt=? WHERE id=?").run(new Date(Date.now() - 1000).toISOString(), short.id);
+  assert.equal((await plain("GET", "/api/recipes", undefined, sauth)).status, 401, "expired");
+  await admin("DELETE", `/api/auth/tokens/${short.id}`);
 });
 
 test("passwords: change your own, the admin resets others' (signing them out)", async () => {

@@ -14,6 +14,8 @@ import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, lda
 export const SESSION_COOKIE = "brewlab_session";
 const SESSION_DAYS = 180; // sliding: every use (at most hourly) pushes it out again
 const TOKEN_PREFIX = "blt_";
+/** How long a new API token works, in days (null = never expires; the default, like tokens before this choice). */
+export const TOKEN_EXPIRY_DAYS = [30, 90, 180, 365, null] as const;
 export const MIN_PASSWORD = 8;
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/i;
 
@@ -95,8 +97,9 @@ function identify(db: DB, req: Request): { user: User; via: "session" | "token";
   const auth = String(req.headers.authorization ?? "");
   if (auth.startsWith("Bearer ")) {
     const tok = auth.slice(7).trim();
-    const row = tok.startsWith(TOKEN_PREFIX) ? (db.prepare("SELECT id, userId, lastUsedAt FROM api_tokens WHERE tokenHash=?").get(sha256(tok)) as any) : null;
+    const row = tok.startsWith(TOKEN_PREFIX) ? (db.prepare("SELECT id, userId, lastUsedAt, expiresAt FROM api_tokens WHERE tokenHash=?").get(sha256(tok)) as any) : null;
     if (!row) return null;
+    if (row.expiresAt && Date.parse(row.expiresAt) <= Date.now()) return null; // expired (kept in the list until deleted)
     const user = userById(db, row.userId);
     if (!user) return null;
     if (!row.lastUsedAt || Date.now() - Date.parse(row.lastUsedAt) > 3_600_000) db.prepare("UPDATE api_tokens SET lastUsedAt=? WHERE id=?").run(nowIso(), row.id);
@@ -556,16 +559,19 @@ export function authRouter(db: DB) {
 
   /** API tokens for scripts. The token is shown once, when it's made. */
   r.get("/auth/tokens", (req, res) => {
-    res.json(db.prepare("SELECT id, name, hint, createdAt, lastUsedAt FROM api_tokens WHERE userId=? ORDER BY id").all(uidOf(req)));
+    res.json(db.prepare("SELECT id, name, hint, createdAt, lastUsedAt, expiresAt FROM api_tokens WHERE userId=? ORDER BY id").all(uidOf(req)));
   });
   r.post("/auth/tokens", (req, res) => {
     if (!signinOn(db)) return bad(res, "Turn on sign-in first: without it, scripts don't need a token.");
     const name = cleanName(req.body?.name);
     if (!name) return bad(res, "Give the token a name (what will use it).");
     if ((db.prepare("SELECT COUNT(*) n FROM api_tokens WHERE userId=?").get(uidOf(req)) as { n: number }).n >= 20) return bad(res, "You have 20 tokens already. Delete one first.");
+    const days = req.body?.expiresDays ?? null;
+    if (!TOKEN_EXPIRY_DAYS.includes(days)) return bad(res, `expiresDays must be one of ${TOKEN_EXPIRY_DAYS.map((d) => d ?? "null (never)").join(", ")}`);
+    const expiresAt = days == null ? null : new Date(Date.now() + days * 86_400_000).toISOString();
     const token = TOKEN_PREFIX + crypto.randomBytes(24).toString("base64url");
-    const info = db.prepare("INSERT INTO api_tokens (userId, name, tokenHash, hint, createdAt) VALUES (?, ?, ?, ?, ?)").run(uidOf(req), name, sha256(token), token.slice(-4), nowIso());
-    res.json({ id: info.lastInsertRowid, name, token });
+    const info = db.prepare("INSERT INTO api_tokens (userId, name, tokenHash, hint, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?, ?)").run(uidOf(req), name, sha256(token), token.slice(-4), nowIso(), expiresAt);
+    res.json({ id: info.lastInsertRowid, name, token, expiresAt });
   });
   r.delete("/auth/tokens/:id", (req, res) => {
     db.prepare("DELETE FROM api_tokens WHERE id=? AND userId=?").run(Number(req.params.id), uidOf(req));

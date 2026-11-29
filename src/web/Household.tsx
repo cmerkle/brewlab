@@ -7,7 +7,9 @@ import { AvatarCrop } from "./AvatarCrop";
 
 interface Member extends Person { hasPassword: boolean; createdAt: string; sessions: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
 interface Device { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean }
-interface Token { id: number; name: string; hint: string; createdAt: string; lastUsedAt: string | null }
+interface Token { id: number; name: string; hint: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }
+/** How long a new token works (the server's TOKEN_EXPIRY_DAYS); "" = never. */
+const TOKEN_EXPIRY: [string, string][] = [["", "Never expires"], ["30", "30 days"], ["90", "90 days"], ["180", "180 days"], ["365", "1 year"]];
 
 const USERNAME_HINT = "Letters, numbers, dots, dashes or underscores. Not case-sensitive.";
 
@@ -374,13 +376,14 @@ function TokensCard() {
   const { me } = useMe();
   const [tokens, setTokens] = useState<Token[] | null>(null);
   const [name, setName] = useState("");
-  const [made, setMade] = useState<{ name: string; token: string } | null>(null);
+  const [expiry, setExpiry] = useState("");
+  const [made, setMade] = useState<{ name: string; token: string; expiresAt: string | null } | null>(null);
   const load = useCallback(() => { api.get<Token[]>("/api/auth/tokens").then(setTokens).catch(() => {}); }, []);
   useEffect(load, [load]);
   const create = (e: React.FormEvent) => {
     e.preventDefault();
     act(async () => {
-      const t = await api.post<{ name: string; token: string }>("/api/auth/tokens", { name });
+      const t = await api.post<{ name: string; token: string; expiresAt: string | null }>("/api/auth/tokens", { name, expiresDays: expiry ? Number(expiry) : null });
       setMade(t);
       setName("");
       load();
@@ -393,7 +396,7 @@ function TokensCard() {
       <p className="muted small">For scripts that call Brewlab: a nightly backup from cron, Prometheus, a shortcut. A token acts as you{me.user?.role === "admin" ? " (with admin rights)" : ""}, so keep it secret.</p>
       {made && (
         <div className="ok-note small stack" data-testid="new-token">
-          <span><strong>{made.name}</strong>: copy it now. It won't be shown again.</span>
+          <span><strong>{made.name}</strong>: copy it now. It won't be shown again. {made.expiresAt ? `It stops working on ${fmtDate(made.expiresAt)}.` : "It never expires."}</span>
           <code className="cmd" style={{ userSelect: "all" }}>{made.token}</code>
           <span>For example:</span>
           <code className="cmd">curl -XPOST -H "Authorization: Bearer {made.token}" {origin}/api/backups</code>
@@ -404,7 +407,10 @@ function TokensCard() {
         <ul className="plain-list" data-testid="tokens">
           {tokens.map((t) => (
             <li key={t.id} className="row">
-              <span className="grow small"><strong>{t.name}</strong> · …{t.hint}<br /><span className="muted">made {fmtDate(t.createdAt)} · {t.lastUsedAt ? `last used ${fmtDate(t.lastUsedAt)}` : "not used yet"}</span></span>
+              <span className="grow small"><strong>{t.name}</strong> · …{t.hint}<br /><span className="muted">made {fmtDate(t.createdAt)} · {t.lastUsedAt ? `last used ${fmtDate(t.lastUsedAt)}` : "not used yet"} · </span>
+                {!t.expiresAt ? <span className="muted">never expires</span>
+                  : Date.parse(t.expiresAt) <= Date.now() ? <strong className="danger-text" data-testid="token-expired">expired {fmtDate(t.expiresAt)}</strong>
+                  : <span className="muted">expires {fmtDate(t.expiresAt)}</span>}</span>
               <button className="small-btn danger" aria-label={`Delete the token ${t.name}`}
                 onClick={() => { if (confirm(`Delete the token "${t.name}"? Anything using it stops working.`)) act(async () => { await api.del(`/api/auth/tokens/${t.id}`); load(); }); }}>Delete</button>
             </li>
@@ -413,6 +419,11 @@ function TokensCard() {
       )}
       <form className="row wrap" onSubmit={create}>
         <Field label="New token for" htmlFor="tok-name"><input id="tok-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. nightly backup" /></Field>
+        <Field label="Expires" htmlFor="tok-expiry">
+          <select id="tok-expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+            {TOKEN_EXPIRY.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </Field>
         <button type="submit" disabled={!name.trim()}>Make a token</button>
       </form>
     </section>

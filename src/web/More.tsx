@@ -220,8 +220,10 @@ export function Settings({ tab = "" }: { tab?: string }) {
 /** Prometheus metrics for Grafana: an on/off switch, the address and a scrape config to copy. */
 function MetricsCard() {
   const { settings, saveSettings, act } = useData();
+  const { me } = useMe();
   const url = `${location.origin}/metrics`;
-  const job = `scrape_configs:\n  - job_name: brewlab\n    scrape_interval: 60s\n    static_configs:\n      - targets: ["${location.host}"]`;
+  // With sign-in on, Prometheus sends an admin's API token (Settings → Account → API tokens).
+  const job = `scrape_configs:\n  - job_name: brewlab\n    scrape_interval: 60s${location.protocol === "https:" ? "\n    scheme: https" : ""}${me.signin ? "\n    authorization:\n      credentials_file: /etc/prometheus/brewlab.token   # or credentials: blt_…" : ""}\n    static_configs:\n      - targets: ["${location.host}"]`;
   return (
     <section className="card stack" data-testid="metrics-settings">
       <div className="pref-row">
@@ -236,11 +238,20 @@ function MetricsCard() {
       <p className="muted small">
         For Grafana or any Prometheus scraper: brews and coffee used (in total, by recent days, and by brewer, grinder, recipe, method, water, coffee, roaster,
         origin, roast level and process), ratings, your stash bag by bag (coffee left, days off roast, rest window), spending, gear, Discover and backups.
-        Like the rest of Brewlab there's no login, so anyone who can open Brewlab can read them.
+        {me.signin ? " Only admins can read them." : " Sign-in is off, so anyone who can open Brewlab can read them."}
       </p>
       {settings.metrics && (
         <>
           <p className="small">Address: <a href={url} target="_blank" rel="noreferrer" data-testid="metrics-url">{url}</a></p>
+          {me.signin ? (
+            <p className="small" data-testid="metrics-token">
+              Sign-in is on, so Prometheus needs an API token. Make one under <a href="#/more/settings/you">Settings → Account → API tokens</a> (an
+              admin's, and <strong>Never expires</strong> so scraping doesn't stop), then put it in <code>prometheus.yml</code> as below: in a file
+              (<code>credentials_file</code>) or pasted in place (<code>credentials</code>).
+            </p>
+          ) : (
+            <p className="muted small" data-testid="metrics-token">If you turn sign-in on, Prometheus will need an admin's API token in <code>prometheus.yml</code>; this card will show how.</p>
+          )}
           <pre className="prompt" aria-label="Prometheus scrape config">{job}</pre>
         </>
       )}

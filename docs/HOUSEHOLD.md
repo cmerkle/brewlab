@@ -89,8 +89,11 @@ key: Shared*), people without their own use the admin's, on the admin's bill. Ke
 
 ## Scripts and Prometheus: API tokens
 
-With sign-in on, every request needs a session or a token. Make one under **Settings → Household →
-API tokens**. It's shown once and acts as you, so an admin's token can do admin jobs.
+With sign-in on, every request needs a session or a token. Make one under **Settings → Account →
+API tokens**. It's shown once and acts as you, so an admin's token can do admin jobs. Choose when it
+expires: **Never** (the default, best for Prometheus and cron, so they don't silently stop), or after 30
+days, 90 days, 180 days or a year. An expired token stops working and stays in the list, marked
+expired, until you delete it. Tokens made before this choice existed never expire.
 
 ```bash
 # A backup from cron (an admin's token)
@@ -184,7 +187,7 @@ stored only as a SHA-256 hash; choosing a password from one signs that person ou
 
 - Passwords are scrypt hashes. Sessions are random 256-bit tokens in an HttpOnly, SameSite=Lax
   cookie, and the database keeps only their SHA-256. They last 180 days from last use. API tokens
-  are stored the same way.
+  are stored the same way and last until they're deleted or reach the expiry chosen when they were made.
 - Ten wrong passwords per address or username in 15 minutes pause sign-in for that address or
   username.
 - Changes made with a session cookie must come from Brewlab's own pages (checked with

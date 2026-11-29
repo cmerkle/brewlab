@@ -322,6 +322,8 @@ function migrate(db: DB) {
   if (!has("users", "avatar")) db.exec("ALTER TABLE users ADD COLUMN avatar TEXT");
   // When someone finished (or skipped) their own short welcome; the admin did the household's setup.
   if (!has("users", "welcomedAt")) db.exec("ALTER TABLE users ADD COLUMN welcomedAt TEXT");
+  // When an API token stops working (chosen when it's made); null = never (tokens from before this never expire).
+  if (!has("api_tokens", "expiresAt")) db.exec("ALTER TABLE api_tokens ADD COLUMN expiresAt TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_external ON users (authSource, externalId) WHERE externalId IS NOT NULL");
   // How a brew tasted (each drinker's own tags) and how it went (the brewer's), as JSON tag lists,
   // and the timer's record of when each step actually started (JSON; see BrewTimeline).

@@ -239,7 +239,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `recipeScope` (off / per-recipe via `recipes.shared` / all); others' are read-only. Brews `?who=` only
   with `sharing.insights`. Settings split: `HOUSEHOLD_SETTING_KEYS` in `settings`, the rest per person
   in `user_settings` (`getSettings(db, uid)`); Discover status in `discover_state`. `ADMIN_ONLY` in auth.ts
-  lists admin routes; a new household-wide endpoint goes there. Sessions/tokens are stored as SHA-256;
+  lists admin routes; a new household-wide endpoint goes there. Sessions/tokens are stored as SHA-256 (API tokens:
+  `expiresAt` chosen when made, `TOKEN_EXPIRY_DAYS` 30/90/180/365 or null = never, the default);
   cookie-auth writes need same-origin (`crossSite`). SSO (OIDC + LDAP, alongside passwords): config in
   secrets.json `sso` or `OIDC_*`/`LDAP_*` env; `personFor` creates/links people (`users.authSource`,
   `externalId`). Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
