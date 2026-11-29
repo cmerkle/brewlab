@@ -3,7 +3,7 @@
   --surface: #ffffff;
   --surface-2: #fbf8f4;
   --text: #241a13;
-  --muted: #74675c;
+  --muted: #6b5e53; /* ≥ 4.5:1 on --accent-soft too (was #74675c, 4.3:1) */
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%2374675c' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --line: #e8dfd5;
   --accent: #8a5530;
@@ -531,7 +531,8 @@ input.short { width: 5.5em; }
 /* ---------- More → About ---------- */
 .about-version { margin: 0; }
 .ok-note code, .hint code { font-size: .8rem; }
-code.cmd { display: block; margin: 4px 0 6px; overflow-wrap: normal; word-break: normal; }
+/* Addresses, tokens and commands: wrap anywhere so a long one stays inside its card. */
+code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
 .backup-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .backup-row > span { min-width: 0; overflow-wrap: anywhere; }
 .backup-row > button { flex: none; }
@@ -673,7 +674,6 @@ code.cmd { display: block; margin: 4px 0 6px; overflow-wrap: normal; word-break:
 .signin { width: 100%; max-width: 380px; }
 .signin h1 { margin: 0; font-size: 1.3rem; }
 .signin-mark { align-self: flex-start; }
-.ok-note code.cmd { overflow-wrap: anywhere; white-space: pre-wrap; }
 .plain-list .row > button { flex: none; white-space: nowrap; }
 .stack.tight { gap: 4px; }
 .pref-row h3 { margin: 0; }
@@ -717,3 +717,5 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .crop-zoom input { flex: 1; accent-color: var(--accent); }
 .their-steps summary { cursor: pointer; color: var(--muted); font-weight: 600; padding: 4px 0; }
 .their-steps[open] summary { margin-bottom: 6px; }
+.fs-head h2:focus:not(:focus-visible) { outline: none; }
+.fs-body:focus:not(:focus-visible) { outline: none; }

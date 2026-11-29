@@ -511,7 +511,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
                 <>
                   <div className="next-count">{fmtTime(nextAt - elapsed)}</div>
                   <div>{waitFor != null ? "then wait for " : "until "}<strong>{next.label}</strong>{next.targetWaterG != null ? ` → ${fmtG(next.targetWaterG)} g` : ""}</div>
-                  <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stepProgress * 100)}>
+                  <div className="progress" role="progressbar" aria-label="This step" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stepProgress * 100)}>
                     <span style={{ width: `${stepProgress * 100}%` }} />
                   </div>
                 </>
@@ -605,7 +605,7 @@ export function StepList({ steps, active, follow, times }: { steps: Step[]; acti
     ol.scrollTo({ top: Math.max(0, top), behavior: "smooth" }); // offsets are relative to the ol (position: relative)
   }, [active, follow]);
   return (
-    <ol ref={ref} className={follow ? "steps follow" : "steps"} data-testid="steps">
+    <ol ref={ref} className={follow ? "steps follow" : "steps"} data-testid="steps" tabIndex={follow ? 0 : undefined} aria-label={follow ? "Pour steps" : undefined}>
       {steps.map((s, i) => (
         <li key={i} className={active === i ? "active" : active != null && i < active ? "done" : ""}>
           <span className="at">{fmtTime(times?.[i] ?? s.atSec ?? 0)}</span>

@@ -9,6 +9,7 @@
     "screenshots": "node screenshots.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.10.2",
     "playwright": "1.47.2"
   }
 }

@@ -1,5 +1,6 @@
 import { CATEGORIES } from "./catalog.js";
 import { z } from "zod";
+import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 
@@ -76,6 +77,10 @@ export const TimelineSchema = z.object({
   steps: z.array(z.object({ plannedSec: z.number().min(0).max(36000), startSec: z.number().min(0).max(36000) })).max(50),
   finishSec: z.number().min(0).max(36000).nullable(),
 });
+/** A web link: http(s) only (empty → null). People, imports and AI answers all go through this. */
+const linkUrl = z.string().max(2000).nullable().optional()
+  .refine((u) => u == null || u.trim() === "" || httpUrl(u) != null, "Links must start with http:// or https://")
+  .transform((u) => (u == null || u.trim() === "" ? null : httpUrl(u)));
 export const BrewSchema = z.object({
   recipeId: z.number().int().nullable().optional(),
   recipeName: str(200),
@@ -143,7 +148,7 @@ export const InventorySchema = z.object({
   finishedDate: date,
   amountG: optNum("amountG", "Bag size"),
   price: optNum("price", "Price"),
-  url: z.string().max(2000).url("Link must be a full URL (https://…)").nullable().optional().or(z.literal("").transform(() => null)),
+  url: linkUrl,
   rating: ratingSchema.nullable().optional(),
   notes: str(5000),
   source: z.enum(["manual", "Coffee Recommendations"]).optional(),
@@ -163,7 +168,7 @@ export const RecommendationSchema = z
     roastLevel: z.string().max(100).nullable().optional(),
     priceAmount: z.number().nullable().optional(),
     priceText: z.string().max(100).nullable().optional(),
-    url: z.string().max(2000).nullable().optional(),
+    url: linkUrl,
   })
   .strict();
 
@@ -222,7 +227,7 @@ export const AvoidSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   roaster: str(200),
   reason: str(2000),
-  url: str(2000),
+  url: linkUrl,
 });
 
 export const CandidateSchema = z.object({
@@ -235,7 +240,7 @@ export const CandidateSchema = z.object({
   roastLevel: str(100),
   priceAmount: z.number().nullable().optional(),
   priceText: str(100),
-  url: str(2000),
+  url: linkUrl,
   whyFit: str(2000),
   brewTip: str(1000),
   funkRisk: str(500),

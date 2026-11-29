@@ -1,7 +1,7 @@
 // Water recipes (More → Water): your own, or copies from the library (catalog/water/). Recipes can
 // name a default water and brews record the water they used; deleting a water keeps its name on them.
 import { uidOf } from "./auth.js";
-import { visibleRow, visibleRows } from "./sharing.js";
+import { visibleRow, visibleRows, recipeScope } from "./sharing.js";
 import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
 import { WaterSchema, firstError } from "./schemas.js";
@@ -30,12 +30,21 @@ export function concentrateMap(db: DB): ConcentrateMap {
   return m;
 }
 
-export function waterRow(db: DB, r: any, conc: ConcentrateMap = concentrateMap(db)) {
+/**
+ * A water as one person (`uid`) sees it. Its usage is theirs only, so a shared water never shows
+ * someone else's private activity: the recipes they can see that use it, and the brews in their own
+ * log (theirs, and those made for them) with their own ratings.
+ */
+export function waterRow(db: DB, r: any, uid: number, conc: ConcentrateMap = concentrateMap(db)) {
   // A concentrate's line shows its current name.
   const additives = parseLines(r.additives).map((l) => (l.concentrateId != null && conc.get(l.concentrateId) ? { ...l, name: conc.get(l.concentrateId)!.name } : l));
   const mix: WaterMix = { ...r, additives };
-  const use = db.prepare("SELECT COUNT(*) n, AVG(rating) avg, COUNT(rating) rated FROM brews WHERE waterId=?").get(r.id) as { n: number; avg: number | null; rated: number };
-  const recipes = (db.prepare("SELECT COUNT(*) n FROM recipes WHERE waterId=?").get(r.id) as { n: number }).n;
+  const use = db.prepare(`SELECT COUNT(*) n, AVG(rating) avg, COUNT(rating) rated FROM (
+      SELECT rating FROM brews WHERE waterId=? AND userId=?
+      UNION ALL SELECT d.rating FROM brew_drinkers d JOIN brews b ON b.id=d.brewId WHERE b.waterId=? AND d.userId=?)`)
+    .get(r.id, uid, r.id, uid) as { n: number; avg: number | null; rated: number };
+  const sc = recipeScope(db, uid);
+  const recipes = (db.prepare(`SELECT COUNT(*) n FROM recipes r WHERE r.waterId=? AND ${sc.sql}`).get(r.id, ...sc.args) as { n: number }).n;
   return {
     ...r, concentrate: Boolean(r.concentrate), additives, hardness: hardness(mix, loadWaterCatalog(), conc),
     usage: { recipes, brews: use.n, rated: use.rated, avgRating: use.avg == null ? null : Math.round(use.avg * 10) / 10 },
@@ -53,7 +62,7 @@ export function waterNameFor(db: DB, waterId: number | null | undefined, fallbac
 
 export function waterRouter(db: DB) {
   const r = express.Router();
-  const get = (id: number | bigint) => waterRow(db, db.prepare("SELECT * FROM water_recipes WHERE id=?").get(id));
+  const get = (id: number | bigint, req: express.Request) => waterRow(db, db.prepare("SELECT * FROM water_recipes WHERE id=?").get(id), uidOf(req));
   const mine = (req: express.Request, id: unknown) => visibleRow(db, uidOf(req), "water", id);
 
   /** Bases, additives and library recipes (with whether you already have a copy). */
@@ -71,7 +80,7 @@ export function waterRouter(db: DB) {
 
   r.get("/water", (req, res) => {
     const conc = concentrateMap(db);
-    res.json(visibleRows(db, uidOf(req), "water", { order: "concentrate, name COLLATE NOCASE" }).map((x) => waterRow(db, x, conc)));
+    res.json(visibleRows(db, uidOf(req), "water", { order: "concentrate, name COLLATE NOCASE" }).map((x) => waterRow(db, x, uidOf(req), conc)));
   });
 
   /** Water recipes that add this concentrate. */
@@ -113,7 +122,7 @@ export function waterRouter(db: DB) {
         `INSERT INTO water_recipes (name, baseId, baseName, baseGh, baseKh, volume, volumeUnit, additives, notes, source, concentrate, ownerId, createdAt, updatedAt)
          VALUES (@name, @baseId, @baseName, @baseGh, @baseKh, @volume, @volumeUnit, @additives, @notes, @source, @concentrate, @ownerId, @t, @t)`,
       ).run({ ...v, ownerId: uidOf(req), t });
-      res.json(get(info.lastInsertRowid));
+      res.json(get(info.lastInsertRowid, req));
     } catch (e: any) {
       bad(res, e.message);
     }
@@ -138,7 +147,7 @@ export function waterRouter(db: DB) {
         // Linked recipes and brews show the current name.
         for (const t of ["recipes", "brews"]) db.prepare(`UPDATE ${t} SET waterName=? WHERE waterId=?`).run(v.name, id);
       })();
-      res.json(get(id));
+      res.json(get(id, req));
     } catch (e: any) {
       bad(res, e.message);
     }
@@ -170,7 +179,7 @@ export function waterRouter(db: DB) {
       `INSERT INTO water_recipes (name, baseId, baseName, baseGh, baseKh, volume, volumeUnit, additives, notes, source, catalogId, catalogVersion, ownerId, createdAt, updatedAt)
        VALUES (@name, @baseId, @baseName, @baseGh, @baseKh, @volume, @volumeUnit, @additives, @notes, @source, @catalogId, @catalogVersion, @ownerId, @t, @t)`,
     ).run({ ...w, name, additives: JSON.stringify(w.additives), ownerId: uidOf(req), t: now });
-    res.json(get(info.lastInsertRowid));
+    res.json(get(info.lastInsertRowid, req));
   });
 
   return r;

@@ -60,7 +60,7 @@ test("an invite: they choose their own password from the emailed link", async ()
   assert.match(mail.subject, /invited/);
   assert.match(mail.text, /https:\/\/brewlab\.example\.test\/#\/reset\//);
   const token = linkIn(mail);
-  assert.deepEqual((await call("", "GET", `/api/auth/reset/${token}`)).body, { valid: true, purpose: "invite", name: "Sam", username: "sam" });
+  assert.deepEqual((await call("", "GET", `/api/auth/reset/${token}`)).body, { valid: true, purpose: "invite", name: "Sam", username: "sam", apiTokens: 0 });
   assert.ok(!db.prepare("SELECT 1 FROM password_tokens WHERE tokenHash=?").get(token), "only the hash is stored");
   const done = await call("", "POST", "/api/auth/reset", { token, password: "samschoice1" });
   assert.equal(done.status, 200);
@@ -94,6 +94,70 @@ test("forgot password: same answer either way, a one-hour link, everyone else si
   assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "samschoice1" })).status, 401);
   assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "samsnewpass" })).status, 200);
   assert.equal((await call("", "GET", "/api/auth/reset/not-a-real-token-at-all-000")).body.valid, false);
+});
+
+test("an expired reset link: checked as expired, refused, and no session", async () => {
+  resetSigninLimits();
+  await call("", "POST", "/api/auth/forgot", { login: "sam" });
+  const token = linkIn(sent.at(-1));
+  db.prepare("UPDATE password_tokens SET expiresAt=? WHERE purpose='reset'").run(new Date(Date.now() - 1000).toISOString());
+  assert.deepEqual((await call("", "GET", `/api/auth/reset/${token}`)).body, { valid: false });
+  const r = await call("", "POST", "/api/auth/reset", { token, password: "too-late-123" });
+  assert.equal(r.status, 410);
+  assert.equal(r.cookie, "", "no session");
+});
+
+test("a reset link works for exactly one request, even two at once", async () => {
+  resetSigninLimits();
+  await call("", "POST", "/api/auth/forgot", { login: "sam" });
+  const token = linkIn(sent.at(-1));
+  const [a, b] = await Promise.all([
+    call("", "POST", "/api/auth/reset", { token, password: "racer-one-1" }),
+    call("", "POST", "/api/auth/reset", { token, password: "racer-two-2" }),
+  ]);
+  const statuses = [a.status, b.status].sort();
+  assert.deepEqual(statuses, [200, 410], "one wins, the other is told the link is used");
+  const winner = a.status === 200 ? "racer-one-1" : "racer-two-2";
+  const loser = a.status === 200 ? b : a;
+  assert.equal(loser.cookie, "", "no session for the loser");
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: winner })).status, 200, "the winner's password is the one set");
+});
+
+test("API tokens on a password reset or change: kept unless asked, deleted when asked", async () => {
+  resetSigninLimits();
+  const sam = (await call("", "POST", "/api/auth/login", { username: "sam", password: (await (async () => { for (const p of ["racer-one-1", "racer-two-2"]) { const r = await call("", "POST", "/api/auth/login", { username: "sam", password: p }); if (r.status === 200) return p; } })()) })).cookie;
+  const mk = async (c) => (await call(c, "POST", "/api/auth/tokens", { name: "script" })).body.token;
+  const works = async (t) => (await fetch(`${BASE}/api/recipes`, { headers: { authorization: `Bearer ${t}` } })).status === 200;
+  // Reset from an emailed link: the page says how many; kept when not asked.
+  const t1 = await mk(sam);
+  await call("", "POST", "/api/auth/forgot", { login: "sam" });
+  let token = linkIn(sent.at(-1));
+  assert.equal((await call("", "GET", `/api/auth/reset/${token}`)).body.apiTokens, 1);
+  let r = await call("", "POST", "/api/auth/reset", { token, password: "keep-tokens-1" });
+  assert.deepEqual([r.status, r.body.tokensRevoked], [200, 0]);
+  assert.ok(await works(t1), "kept");
+  // … deleted when asked.
+  await call("", "POST", "/api/auth/forgot", { login: "sam" });
+  token = linkIn(sent.at(-1));
+  r = await call("", "POST", "/api/auth/reset", { token, password: "drop-tokens-1", revokeTokens: true });
+  assert.deepEqual([r.status, r.body.tokensRevoked], [200, 1]);
+  assert.ok(!(await works(t1)), "deleted");
+  // Changing your own password: the same choice.
+  const s2 = r.cookie;
+  const t2 = await mk(s2);
+  await call(s2, "PUT", "/api/auth/me", { currentPassword: "drop-tokens-1", password: "change-keep-1" });
+  assert.ok(await works(t2));
+  await call(s2, "PUT", "/api/auth/me", { currentPassword: "change-keep-1", password: "change-drop-1", revokeTokens: true });
+  assert.ok(!(await works(t2)));
+  // The admin setting someone's password: the same choice; the people list says how many tokens.
+  const t3 = await mk(s2);
+  const samId = (await call(s2, "GET", "/api/auth/me")).body.user.id;
+  assert.equal((await call(admin, "GET", "/api/users")).body.find((u) => u.id === samId).apiTokens, 1);
+  await call(admin, "PUT", `/api/users/${samId}`, { password: "admin-set-11" });
+  assert.ok(await works(t3), "kept unless asked");
+  await call(admin, "PUT", `/api/users/${samId}`, { password: "admin-set-22", revokeTokens: true });
+  assert.ok(!(await works(t3)));
+  await call(admin, "PUT", `/api/users/${samId}`, { password: "samsnewpass" }); // as the next test expects
 });
 
 test("forgot password is rate-limited; members can't touch email settings", async () => {

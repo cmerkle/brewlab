@@ -78,6 +78,42 @@ try {
   await p.locator('[data-testid="brew-details"] [data-testid="advice-card"]').waitFor();
   check(/Saved to the recipe/.test(await p.locator('[data-testid="brew-details"] [data-testid="advice-card"]').innerText()), "the Details page shows the suggestion and that it was kept");
 
+  // What counts is what was brewed. A new sour brew → a new suggestion; Apply, then put the
+  // temperature back by hand: only the grind is offered for the recipe.
+  const base = (await api("GET", "/api/recipes")).find((r) => r.id === 1002);
+  await openRecipe();
+  await brew(3, ["sour"], ["fast drawdown"]);
+  await p.locator('[data-testid="advice-card"]').waitFor();
+  await p.getByTestId("advice-done").click();
+  await openRecipe();
+  await p.getByTestId("next-time-apply").click();
+  await p.fill("#sd-temp", String(base.tempC));
+  await brew(4.5, [], []);
+  await p.locator('[data-testid="follow-up"]').waitFor();
+  const edits = await p.getByTestId("follow-up-edits").innerText();
+  check(/Grind/.test(edits) && !/Water temperature/.test(edits), `a value put back isn't offered (${edits.replace(/\n/g, "; ")})`);
+  await p.getByRole("button", { name: "No thanks" }).click();
+  await p.getByTestId("advice-done").click();
+
+  // Interrupted: Apply, start the timer, reload (the brew resumes), finish and save: still counts.
+  await openRecipe();
+  await brew(3, ["bitter"], []);
+  await p.locator('[data-testid="advice-card"]').waitFor();
+  await p.getByTestId("advice-done").click();
+  await openRecipe();
+  await p.getByTestId("next-time-apply").click();
+  await p.getByRole("button", { name: "Ready to brew" }).click();
+  await p.getByRole("button", { name: "Start timer" }).click();
+  await p.waitForTimeout(800);
+  await p.reload();
+  await p.getByRole("button", { name: "Finish" }).click();
+  await p.getByRole("radio", { name: "5 stars", exact: true }).click();
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.locator('[data-testid="follow-up"]').waitFor();
+  check(true, "a brew resumed after a reload still carries the suggestion it applied");
+  await p.getByRole("button", { name: "No thanks" }).click();
+  await p.getByTestId("advice-done").click();
+
   // Put things back.
   await api("PUT", `/api/recipes/1002`, recipe);
   await api("PUT", "/api/settings", { brewAdvice: before });

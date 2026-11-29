@@ -1,3 +1,4 @@
+import { httpUrl } from "../shared/url.js";
 import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
 import { TastingSchema, AvoidSchema, CandidateSchema, type Candidate, firstError } from "./schemas.js";
@@ -82,7 +83,7 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
       ).run({ uid,
         editionId: e.lastInsertRowid, rank: i + 1, kind: c.kind ?? "pick", name: c.name, roaster: c.roaster, origin: c.origin ?? null,
         processMethod: c.processMethod ?? null, tastingNotes: c.tastingNotes ?? null, roastLevel: c.roastLevel ?? null,
-        priceAmount: c.priceAmount ?? null, priceText: c.priceText ?? null, url: c.url ?? null, whyFit: c.whyFit ?? null,
+        priceAmount: c.priceAmount ?? null, priceText: c.priceText ?? null, url: httpUrl(c.url), whyFit: c.whyFit ?? null,
         brewTip: c.brewTip ?? null, funkRisk: c.funkRisk ?? null,
       });
     });
@@ -205,7 +206,7 @@ export function discoverRouter(db: DB) {
     try {
       const result = addToInventory(db, uidOf(req), {
         name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: pick.processMethod, tastingNotes: pick.tastingNotes,
-        roastLevel: pick.roastLevel, priceAmount: pick.priceAmount, priceText: pick.priceText, url: pick.url,
+        roastLevel: pick.roastLevel, priceAmount: pick.priceAmount, priceText: pick.priceText, url: httpUrl(pick.url),
       });
       db.prepare("UPDATE picks SET inventoryState='added' WHERE id=?").run(pick.id);
       res.json({ ...result, pick: db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) });

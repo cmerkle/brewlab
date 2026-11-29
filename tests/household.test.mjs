@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-house-"));
 process.env.DATA_DIR = tmp;
@@ -431,6 +432,60 @@ test("passwords: change your own, the admin resets others' (signing them out)", 
   assert.equal((await sam("PUT", "/api/auth/me", { name: "Samira" })).body.user.name, "Samira");
 });
 
+test("sign-in sessions: the admin sets how long a device stays signed in without use", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sessions;
+  assert.deepEqual(before, { minutes: 180 * 1440 }, "180 days without use, by default");
+  assert.equal((await sam("PUT", "/api/settings", { sessions: { minutes: 15 } })).status, 403, "a member can't change it");
+  assert.equal((await admin("PUT", "/api/settings", { sessions: { minutes: 2 } })).status, 400, "at least 5 minutes");
+  assert.equal((await admin("PUT", "/api/settings", { sessions: { minutes: 367 * 1440 } })).status, 400, "at most a year");
+  // An older two-part value saved before is read as the shorter of the two.
+  db.prepare("INSERT INTO settings (key, value) VALUES ('sessions', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify({ days: 30, idleMinutes: 60 }));
+  assert.deepEqual((await admin("GET", "/api/setup")).body.settings.sessions, { minutes: 60 });
+  db.prepare("UPDATE settings SET value=? WHERE key='sessions'").run(JSON.stringify({ days: 7, idleMinutes: null }));
+  assert.deepEqual((await admin("GET", "/api/setup")).body.settings.sessions, { minutes: 7 * 1440 });
+  const fresh = async () => {
+    const c = ((await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "longenough1" }) })).headers.get("set-cookie") ?? "").split(";")[0];
+    return { c, hash: crypto.createHash("sha256").update(c.split("=")[1]).digest("hex") };
+  };
+  const seen = (hash, msAgo) => db.prepare("UPDATE sessions SET lastSeenAt=? WHERE tokenHash=?").run(new Date(Date.now() - msAgo).toISOString(), hash);
+  const status = (c) => fetch(`${BASE}/api/recipes`, { headers: { cookie: c } }).then((r) => r.status);
+  // A short limit: 15 minutes.
+  assert.equal((await admin("PUT", "/api/settings", { sessions: { minutes: 15 } })).status, 200);
+  assert.equal((await (await fetch(`${BASE}/api/auth/me`, { headers: { cookie: admin.cookie() } })).json()).idleMinutes, 15, "the app is told the limit");
+  let s1 = await fresh();
+  seen(s1.hash, 10 * 60_000);
+  assert.equal(await status(s1.c), 200, "used 10 minutes ago: still signed in");
+  const after = db.prepare("SELECT lastSeenAt FROM sessions WHERE tokenHash=?").get(s1.hash).lastSeenAt;
+  assert.ok(Date.now() - Date.parse(after) < 60_000, "and that use counts (minute by minute for a short limit)");
+  seen(s1.hash, 16 * 60_000);
+  assert.equal(await status(s1.c), 401, "16 minutes without use: signed out");
+  assert.equal(db.prepare("SELECT 1 FROM sessions WHERE tokenHash=?").get(s1.hash), undefined, "and the session is gone");
+  // A long limit, shortened: applies to devices already signed in.
+  assert.equal((await admin("PUT", "/api/settings", { sessions: { minutes: 30 * 1440 } })).status, 200);
+  s1 = await fresh();
+  seen(s1.hash, 29 * 86_400_000);
+  assert.equal(await status(s1.c), 200, "29 days without use with a 30-day rule: still signed in");
+  seen(s1.hash, 31 * 86_400_000); // its stored expiry is still in the future
+  assert.equal(await status(s1.c), 401, "31 days: signed out");
+  // API tokens aren't sessions.
+  const tok = (await admin("POST", "/api/auth/tokens", { name: "cron" })).body;
+  db.prepare("UPDATE api_tokens SET lastUsedAt=? WHERE id=?").run(new Date(Date.now() - 400 * 86_400_000).toISOString(), tok.id);
+  assert.equal((await fetch(`${BASE}/api/recipes`, { headers: { authorization: `Bearer ${tok.token}` } })).status, 200, "a token works regardless");
+  await admin("DELETE", `/api/auth/tokens/${tok.id}`);
+  await admin("PUT", "/api/settings", { sessions: before });
+});
+
+test("signing out with a session that already expired still clears the browser", async () => {
+  const c = (await (await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "longenough1" }) })).headers.get("set-cookie") ?? "").split(";")[0];
+  assert.match(c, /^brewlab_session=/);
+  const hash = crypto.createHash("sha256").update(c.split("=")[1]).digest("hex");
+  db.prepare("UPDATE sessions SET expiresAt=? WHERE tokenHash=?").run(new Date(Date.now() - 1000).toISOString(), hash); // only this one
+  assert.equal((await fetch(`${BASE}/api/recipes`, { headers: { cookie: c } })).status, 401, "expired");
+  const r = await fetch(`${BASE}/api/auth/logout`, { method: "POST", headers: { cookie: c, "sec-fetch-site": "same-origin" } });
+  assert.equal(r.status, 200, "sign-out still answers OK (the app then shows the sign-in screen)");
+  assert.match(r.headers.get("set-cookie") ?? "", /brewlab_session=;.*Max-Age=0/, "and clears the cookie");
+});
+
 test("sessions: list your devices and sign out the others", async () => {
   const phone = browser();
   await phone("POST", "/api/auth/login", { username: "alex", password: "longenough1" });
@@ -450,6 +505,71 @@ test("ten wrong passwords lock that address out for a while", async () => {
   assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: "longenough1" })).status, 429);
   resetSigninLimits();
   assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: "longenough1" })).status, 200);
+});
+
+test("water usage is each person's own: shared water never shows someone else's private activity", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const setSharing = (patch) => admin("PUT", "/api/settings", { sharing: { ...before, water: true, ...patch } });
+  await setSharing({ recipes: "per-recipe", insights: false });
+  const w = (await admin("POST", "/api/water", { name: "Private test water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] })).body;
+  const r1 = (await admin("POST", "/api/recipes", { ...recipe("Alex's water recipe"), waterId: w.id })).body;
+  await admin("POST", "/api/brews", { doseG: 15, waterG: 250, waterId: w.id, rating: 5 });
+  await admin("POST", "/api/brews", { doseG: 15, waterG: 250, waterId: w.id, rating: 4, drinkers: [samId] });
+  const shared = (await admin("GET", "/api/brews")).body.find((b) => b.waterId === w.id && b.drinkers.length > 1);
+  await sam("PUT", `/api/brews/${shared.id}`, { rating: 2 });
+  const usage = async (who) => (await who("GET", "/api/water")).body.find((x) => x.id === w.id).usage;
+  assert.deepEqual(await usage(admin), { recipes: 1, brews: 2, rated: 2, avgRating: 4.5 }, "Alex: Alex's own");
+  assert.deepEqual(await usage(sam), { recipes: 0, brews: 1, rated: 1, avgRating: 2 }, "Sam: the brew made for Sam, with Sam's rating; not Alex's private recipe");
+  await admin("PATCH", `/api/recipes/${r1.id}/shared`, { shared: true });
+  assert.equal((await usage(sam)).recipes, 1, "a recipe shared with Sam counts");
+  await admin("PATCH", `/api/recipes/${r1.id}/shared`, { shared: false });
+  await setSharing({ recipes: "all", insights: true });
+  assert.deepEqual(await usage(sam), { recipes: 1, brews: 1, rated: 1, avgRating: 2 }, "all recipes shared: counted; brews stay Sam's own even with Insights shared");
+  await setSharing({ recipes: "off", insights: false });
+  assert.equal((await usage(sam)).recipes, 0);
+  // Changes come back with the same, per-person usage.
+  const edited = (await sam("PUT", `/api/water/${w.id}`, { name: "Private test water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [], notes: "x" })).body;
+  assert.deepEqual(edited.usage, await usage(sam));
+  await admin("PUT", "/api/settings", { sharing: before });
+});
+
+test("photos: a bag's photo only for those who see the bag; a new upload only for its uploader", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082", "hex");
+  const form = new FormData();
+  form.append("photo", new Blob([png], { type: "image/png" }), "bag.png");
+  const up = await fetch(`${BASE}/api/import/photo?read=0`, { method: "POST", headers: { cookie: admin.cookie(), "sec-fetch-site": "same-origin" }, body: form });
+  const photo = (await up.json()).photo;
+  assert.match(photo, /^\/uploads\/bag-u1-[0-9a-f]{32}\.png$/, "an unguessable name");
+  const get = (who, p = photo) => fetch(`${BASE}${p}`, { headers: { cookie: who.cookie() } }).then((r) => r.status);
+  assert.equal(await get(admin), 200, "the uploader");
+  assert.equal(await get(sam), 404, "not someone else, before a bag uses it");
+  const bag = (await admin("POST", "/api/inventory", { name: "Photo bag", photo })).body;
+  await admin("PUT", "/api/settings", { sharing: { ...before, stash: true } });
+  assert.equal(await get(sam), 200, "a shared bag's photo");
+  await admin("PUT", "/api/settings", { sharing: { ...before, stash: false } });
+  assert.equal(await get(sam), 404, "not when the stash isn't shared");
+  assert.equal(await get(admin), 200);
+  // Sam saw the photo's address while the stash was shared. Attaching it to Sam's own bag (new or
+  // edited) must not open it again.
+  const borrow = await sam("POST", "/api/inventory", { name: "Borrowed", photo });
+  assert.equal(borrow.status, 403, "can't attach a photo Sam can't open");
+  const own = (await sam("POST", "/api/inventory", { name: "Sam's own bag" })).body;
+  assert.equal((await sam("PUT", `/api/inventory/${own.id}`, { photo })).status, 403, "not by editing either");
+  assert.equal(await get(sam), 404, "still not visible to Sam");
+  // Sam's own upload, and a photo on a bag Sam can see (Duplicate), still work.
+  const sform = new FormData();
+  sform.append("photo", new Blob([png], { type: "image/png" }), "mine.png");
+  const mine = (await (await fetch(`${BASE}/api/import/photo?read=0`, { method: "POST", headers: { cookie: sam.cookie(), "sec-fetch-site": "same-origin" }, body: sform })).json()).photo;
+  assert.equal((await sam("PUT", `/api/inventory/${own.id}`, { photo: mine })).status, 200);
+  assert.equal((await admin("POST", "/api/inventory", { name: "Alex's copy", photo })).status, 200, "the owner may reuse it (Duplicate)");
+  for (const b of (await admin("GET", "/api/inventory")).body.filter((x) => x.name === "Alex's copy")) await admin("DELETE", `/api/inventory/${b.id}`);
+  await sam("DELETE", `/api/inventory/${own.id}`);
+  assert.equal(await get(sam, "/uploads/..%2Fbrewlab.db"), 404);
+  assert.equal(await get(sam, "/uploads/nested/x.png"), 404);
+  await admin("DELETE", `/api/inventory/${bag.id}`);
+  await admin("PUT", "/api/settings", { sharing: before });
 });
 
 test("the household keeps an admin; removing a member keeps the stash right", async () => {

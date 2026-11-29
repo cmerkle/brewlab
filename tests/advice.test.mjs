@@ -135,6 +135,67 @@ test("Brew setup's pending suggestion, Use next time, and the follow-up when it 
   assert.equal((await call("GET", `/api/recipes/${recipe.id}/suggestion`)).body, null, "the latest brew of the recipe has no suggestion waiting");
 });
 
+test("the follow-up counts only what the brew actually used", async () => {
+  // A fresh suggestion for the first brew: grind 5 → 4.9 (this grinder), temp 94 → 96.
+  await call("PUT", "/api/settings", { brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: false } });
+  const s = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
+  assert.deepEqual(s.advice.changes.map((c) => [c.kind, c.to]), [["grind", 4.9], ["temp", 96]]);
+  const other = (await call("POST", "/api/gear", { name: "Other grinder", type: "grinder", units: "rotations", grindRanges: spec.zp6.grindRanges })).body;
+  const brew = (o) => call("POST", "/api/brews", { recipeId: recipe.id, doseG: 18, waterG: 300, rating: 4.5, suggestionFrom: first.id, brewedAt: "2026-11-25T08:00:00.000Z", ...o });
+  const status = async () => (await call("GET", `/api/brews/${first.id}/suggestion`)).body.status;
+  // Applied, then both changed back before logging: not followed, not marked.
+  let b = (await brew({ tempC: 94, grinderId: grinder.id, grindSetting: 5 })).body;
+  assert.equal(b.followUp, null);
+  assert.equal(await status(), "new");
+  await call("DELETE", `/api/brews/${b.id}`);
+  // Partial: the temperature kept, the grind edited to something else.
+  b = (await brew({ tempC: 96, grinderId: grinder.id, grindSetting: 4.7 })).body;
+  assert.deepEqual(b.followUp.changes.map((c) => [c.kind, c.to]), [["temp", 96]]);
+  assert.equal(await status(), "applied");
+  await call("DELETE", `/api/brews/${b.id}`);
+  await call("POST", `/api/brews/${first.id}/suggestion`, {}); // fresh again
+  // The grind value on a different grinder doesn't count.
+  b = (await brew({ tempC: 94, grinderId: other.id, grindSetting: 4.9 })).body;
+  assert.equal(b.followUp, null);
+  await call("DELETE", `/api/brews/${b.id}`);
+  // Both as suggested, on the same grinder: both.
+  b = (await brew({ tempC: 96, grinderId: grinder.id, grindSetting: 4.9 })).body;
+  assert.deepEqual(b.followUp.changes.map((c) => c.kind), ["grind", "temp"]);
+  await call("DELETE", `/api/brews/${b.id}`);
+  await call("PUT", "/api/settings", { brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: true } });
+});
+
+test("the follow-up keeps the brewed value, at the edges of the tolerance", async () => {
+  await call("PUT", "/api/settings", { brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: false } });
+  const w = (await call("POST", "/api/brews", { recipeId: recipe.id, doseG: 18, waterG: 300, tempC: 94, rating: 3, tasteTags: ["watery"], brewedAt: "2026-11-26T08:00:00.000Z" })).body;
+  const fresh = async () => (await call("POST", `/api/brews/${w.id}/suggestion`, {})).body;
+  const follow = async (o) => {
+    const b = (await call("POST", "/api/brews", { recipeId: recipe.id, doseG: 18, waterG: 300, tempC: 94, rating: 4.5, suggestionFrom: w.id, brewedAt: "2026-11-27T08:00:00.000Z", ...o })).body;
+    await call("DELETE", `/api/brews/${b.id}`);
+    return b.followUp;
+  };
+  assert.deepEqual((await fresh()).advice.changes.map((c) => [c.kind, c.to]), [["dose", 19.1]]);
+  let f = await follow({ doseG: 19.14 });
+  assert.deepEqual(f.changes.map((c) => [c.kind, c.from, c.to]), [["dose", 18, 19.14]], "within 0.05 g: counted, as brewed");
+  await fresh();
+  assert.equal(await follow({ doseG: 19.16 }), null, "0.06 g off: not the suggested dose");
+  // Water and temperature (an AI answer can suggest them).
+  Object.assign(process.env, { LLM_PROVIDER: "openai-compatible", LLM_MODEL: "coach-test", LLM_BASE_URL: `http://127.0.0.1:${ai.address().port}/v1` });
+  await call("PUT", "/api/settings", { brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: true } });
+  AI_FAIL = false;
+  AI_REPLY = { diagnosis: "weak", headline: "Too weak", note: null, changes: [
+    { kind: "water", to: 320, text: "More water", why: "x" }, { kind: "temp", to: 96, text: "Hotter", why: "y" },
+  ] };
+  assert.deepEqual((await fresh()).advice.changes.map((c) => [c.kind, c.to]), [["water", 320], ["temp", 96]]);
+  f = await follow({ waterG: 320.5, tempC: 96.04 });
+  assert.deepEqual(f.changes.map((c) => [c.kind, c.to]), [["water", 320.5], ["temp", 96.04]], "within 0.5 g and 0.05 °C: the brewed values");
+  await fresh();
+  f = await follow({ waterG: 320.6, tempC: 96.06 });
+  assert.equal(f, null, "just outside both: nothing counted");
+  for (const k of ["LLM_PROVIDER", "LLM_MODEL", "LLM_BASE_URL"]) delete process.env[k];
+  await call("DELETE", `/api/brews/${w.id}`);
+});
+
 test("AI suggestions: the prompt has the brew in full; numbers are kept in range; rules when it fails", async () => {
   Object.assign(process.env, { LLM_PROVIDER: "openai-compatible", LLM_MODEL: "coach-test", LLM_BASE_URL: `http://127.0.0.1:${ai.address().port}/v1` });
   AI_REPLY = { diagnosis: "under", headline: "Under-extracted", note: null, changes: [
@@ -149,6 +210,11 @@ test("AI suggestions: the prompt has the brew in full; numbers are kept in range
   const prompt = prompts.at(-1);
   for (const part of ["## The brew", "Test ZP6", "pourover", "Pour to 300 g: 0:45 → 0:38", "Finished at 2:30", "tasted: sour, blueberry", "process: fast drawdown", "## Earlier brews of the same recipe", "tasted thin"])
     assert.ok(prompt.includes(part), `prompt has "${part}"`);
+  // A reply that isn't the expected shape: rules of thumb, said so.
+  AI_REPLY = { verdict: "make it better", changes: "lots" };
+  const odd = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
+  assert.equal(odd.basis, "rules");
+  assert.match(odd.advice.note, /AI couldn't answer/);
   AI_FAIL = true;
   const fallback = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
   assert.equal(fallback.basis, "rules");

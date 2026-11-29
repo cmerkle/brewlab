@@ -30,3 +30,12 @@ export function visibleRows<T = any>(db: DB, uid: number, area: SharedArea, opts
   const where = [s.sql, opts.where].filter(Boolean).join(" AND ");
   return db.prepare(`SELECT ${opts.cols ?? "*"} FROM ${TABLE[area]} WHERE ${where}${opts.order ? ` ORDER BY ${opts.order}` : ""}`).all(...s.args, ...(opts.args ?? [])) as T[];
 }
+
+/**
+ * Recipes one person sees: their own, plus others' when the household shares recipes (all of
+ * them, or the ones their owners shared). Others' come with `owner` (their name); only the owner edits.
+ */
+export function recipeScope(db: DB, uid: number) {
+  const mode = sharingOf(db).recipes;
+  return mode === "all" ? { sql: "1=1", args: [] as number[] } : mode === "per-recipe" ? { sql: "(r.userId=? OR r.shared=1)", args: [uid] } : { sql: "r.userId=?", args: [uid] };
+}

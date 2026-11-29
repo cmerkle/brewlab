@@ -37,6 +37,23 @@ that works for an hour (the answer is the same whether or not the account exists
 an admin sets a new one. Turning sign-in off again is possible while you're the only person in the
 household (with others in it, *Turn off sign-in…* says to remove them first).
 
+## Sign-in sessions
+
+**Settings → Household → Sign-in sessions** (admins): **Sign out after no use for** 15 minutes up to
+a year (180 days by default).
+
+- It's counted from the last use on each phone or computer; using Brewlab starts it again. When it
+  runs out, that device has to sign in again. A shorter time applies to devices already signed in.
+- It applies even with the app left open: the app signs itself out and says why on the sign-in
+  screen. So a short time suits a shared device like a kitchen tablet, and a long one is for your
+  own phone.
+- **Never during a brew**: while a brew is in progress on the device (the timer, or the screen to
+  save it), the app keeps the session alive so the brew can still be saved; the countdown starts
+  again afterwards.
+- API tokens (scripts, Prometheus) aren't sessions: they keep their own expiry.
+
+Members see the rule on their Household tab.
+
 ## What's shared
 
 **Settings → Household → Sharing** (the admin's choice):
@@ -62,6 +79,8 @@ household (with others in it, *Turn off sign-in…* says to remove them first).
   what the rest of the household thought of it.
 - Always each person's own: settings, ratings, Discover (tastings, avoids, taste and the weekly
   board) and the brew log you write to.
+- **Counts follow the same rules.** A shared water's "used in … recipes · … brews" counts the recipes
+  you can see and the brews in your own log (with your ratings), never someone else's private ones.
 
 ## Who drank this?
 
@@ -120,8 +139,8 @@ directory problem can't lock you out.
   admin if they're in the **admin group**. For people added this way, the group is checked again at
   every sign-in.
 - An optional **allowed group** limits who may sign in this way.
-- Someone who already has a Brewlab account links it under **You → Link to …**, then can use either
-  way. People added by single sign-on can set a Brewlab password too.
+- Someone who already has a Brewlab account links it under **Settings → Account → Link to …**, then
+  can use either way. People added by single sign-on can set a Brewlab password too.
 - The client secret and the LDAP service account's password are kept in `/data/secrets.json`
   (0600), like the AI key: never in the database, exports or backups, and never shown again.
 
@@ -138,9 +157,19 @@ provider. In Brewlab, enter:
 - **Button label** ("authentik"), and optionally the **admin group** and **allowed group** (group
   names, from the `groups` claim of authentik's default profile scope).
 
-Brewlab uses the authorization code flow with PKCE. It checks the ID token's issuer, audience,
-expiry and nonce. The token comes straight from the provider's token endpoint, which OpenID Connect
-allows in place of a signature check.
+Brewlab uses the authorization code flow with PKCE (through the maintained `openid-client`
+library). It checks the provider's discovery document (its issuer must match), and the ID token's
+signature (against the provider's published keys, `jwks_uri`), issuer, audience, authorized party,
+expiry and nonce.
+
+- **The provider must use https** (issuer, endpoints and keys). To try a provider on your own network
+  before it has TLS, set `OIDC_ALLOW_HTTP=1`: plain http is then allowed only for addresses on this
+  machine or the local network, never the internet. Don't leave it on once TLS is in place.
+- **Each sign-in belongs to the browser that started it** (a short-lived cookie, checked on the way
+  back), works once and expires after 10 minutes. A sign-in link someone else started can't sign you
+  in. Signing out, or changing the single sign-on settings, ends sign-ins in progress.
+- **Linking** your account is a button in Settings → Account, and only finishes in the same signed-in
+  session that started it.
 
 ### LDAP (directory passwords on Brewlab's own form)
 
@@ -167,6 +196,7 @@ Environment variables replace that half of the settings (Settings then shows it 
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | The provider |
 | `OIDC_PUBLIC_URL` | Brewlab's address (the redirect URI is `<this>/api/auth/oidc/callback`) |
 | `OIDC_LABEL`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP` | Optional |
+| `OIDC_ALLOW_HTTP=1` | Allow a plain-http provider on the local network only (testing) |
 | `LDAP_URL`, `LDAP_BASE_DN`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD` | The directory |
 | `LDAP_USER_FILTER` (default `(cn={username})`), `LDAP_ADMIN_GROUP`, `LDAP_ALLOWED_GROUP`, `LDAP_TLS_INSECURE=1` | Optional |
 
@@ -180,13 +210,22 @@ nothing else.
 Or set it on the server: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls` / `tls` / `none`),
 `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` and `PUBLIC_URL`.
 
-Each person adds their email under Settings → Account (or the admin does). Links work once and are
-stored only as a SHA-256 hash; choosing a password from one signs that person out everywhere else.
+Each person adds their email under Settings → Account (or the admin does). Links work once (two
+tries at the same moment can't both use one) and are stored only as a SHA-256 hash; choosing a
+password from one signs that person out everywhere else. If Brewlab can't be reached when the link is
+opened, the page says so and offers **Try again**: the link isn't used up.
+
+**API tokens and a new password.** Changing a password (your own, an admin setting someone's, or
+from a reset link) signs out other devices, but API tokens are a separate choice, because deleting
+them stops scripts and Prometheus: an **Also delete … API tokens** box appears when there are any.
+It's ticked by default on a reset from a *Forgot your password?* link (someone else may have had the
+password), and unticked otherwise. Tokens you keep go on working; tokens you delete stop at once.
 
 ## Security notes
 
 - Passwords are scrypt hashes. Sessions are random 256-bit tokens in an HttpOnly, SameSite=Lax
-  cookie, and the database keeps only their SHA-256. They last 180 days from last use. API tokens
+  cookie, and the database keeps only their SHA-256. They end after 180 days without use by default
+  (see *Sign-in sessions* below). API tokens
   are stored the same way and last until they're deleted or reach the expiry chosen when they were made.
 - Ten wrong passwords per address or username in 15 minutes pause sign-in for that address or
   username.
@@ -194,5 +233,13 @@ stored only as a SHA-256 hash; choosing a password from one signs that person ou
   `Sec-Fetch-Site`, else `Origin`).
 - Behind a reverse proxy, set `TRUST_PROXY_HOPS=1`. Then cookies get `Secure` over HTTPS and the
   limits see real addresses.
+- Signing out happens on the server first. If Brewlab can't be reached, a bar says you're still
+  signed in, with **Try again**; nothing pretends otherwise. A brew in progress on the device is only
+  discarded after asking.
+- Uploaded photos follow sharing: a bag's photo opens only for people who can see that bag, and a
+  photo not yet on a bag only for whoever uploaded it; a bag can only be given a photo its editor may
+  open. Profile pictures are for everyone signed in.
+- Links stored with bags, Discover picks and avoids (typed, imported or from an AI answer) must be
+  http(s); nothing else is saved or shown as a link.
 - Sign-in protects your data from other people on your network. It isn't a reason to put Brewlab
   on the open internet. See *Network exposure* in the README.

@@ -29,7 +29,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   private-address guard.
 - An AI provider is optional. The app must work fully without one (Tesseract / manual
   candidates). Never "research" coffees from model memory — research needs web search.
-- Seed import is idempotent (upsert by id). Never duplicate rows on re-import.
+- Seed import is idempotent (upsert by id). Never duplicate rows on re-import. Never merge or delete
+  user rows automatically at startup (the old recipe de-duplication lost favorite/shared state).
+- Links from people, imports or AI answers are http(s) only: `linkUrl` (schemas.ts) on save,
+  `httpUrl` (src/shared/url.ts) before rendering any `href` from data.
 - **Gear is data, never code.** Library ids must not appear in `src/` (a test enforces it).
 - If behaviour is ambiguous, ask before guessing. Don't invent behaviour.
 
@@ -71,7 +74,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the water and typing water moves the coffee; only the ratio field and quick-toggles (1:13–1:17
   plus 1:2) change it, and they hold whichever of coffee/water was edited last (coffee by default).
 - The brew timer reads **grams only**, even when the water field is in oz.
-- Stash status is derived from dates: unopened → open → finished. Finished bags leave the Stash for
+- Stash status is derived from dates: unopened → open → finished. Logging a brew from an unopened bag opens it
+  (`openOnBrew`: `openedDate` = the brew's local day, not before `roastDate`; open or finished bags are left alone). Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`. Remaining =
   `amountG` − logged brew doses − `unloggedG` (set by "edit what's left",
   `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). Sorting and
@@ -159,7 +163,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   releases API once a day (cron 03:00 + startup, at most daily); "Check now" always works. Repo from
   `LIBRARY_REPO`; tests point `UPDATE_CHECK_URL` at a local stub. Never send anything about the user.
 - Release: bump `package.json` version, add a `## X.Y.Z` section to CHANGELOG.md, run
-  `scripts/upgrade-test.sh` (old tag → this checkout on the same volume) and, for UI changes,
+  `scripts/upgrade-test.sh` (old tag, or `OLD_IMAGE=ghcr.io/…:<version>` for the published image → this
+  checkout on the same volume; checks rows, links, ratings, settings, an uploaded photo, household
+  ownership, backups, restoring an export into an empty instance, and rolling back to the snapshot) and, for UI changes,
   `tests/e2e/screenshots.mjs`; then push tag `vX.Y.Z`. On GitHub, `release.yml` makes the Release
   from that CHANGELOG section (tag must match package.json) and `docker.yml` publishes the image.
 
@@ -174,7 +180,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - E2E (Playwright, `cd tests/e2e && npm i && npx playwright install chromium`):
   - first-run setup on an EMPTY install: `BASE=http://localhost:3103 node onboarding.mjs`
   - household (sign-in, two people) and brew suggestions, each on an install with demo data:
-    `BASE=… node household.mjs`, `BASE=… node advice.mjs`
+    `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
+    by keyboard). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
     `ONLY="Duo outer landscape" BASE=… node layout-audit.mjs` (iPhone SE / 6.1 / Pro Max, iPhone
@@ -186,8 +194,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 
 - Image runs **Node 24 LTS**; dev works on Node 20, so deps stay on Node-20-compatible majors:
   `better-sqlite3@12` (v13 needs Node ≥22), `openai@6`, `@google/genai@2`. Check `engines` before bumping.
-- Link importer has an SSRF guard (`isPrivateAddress`, re-checked per redirect hop); tests need
-  `IMPORT_ALLOW_HOSTS=<fixture host>`. Shopify `/products/<handle>.js` first, then the page
+- Link importer has an SSRF guard: `isPrivateAddress` (ipaddr.js; only plain public unicast is
+  allowed — mapped IPv4 is judged as IPv4, NAT64/6to4/Teredo refused) and `guardedGet` (node http(s)
+  with a `lookup` that refuses private answers, so the address checked is the one connected to: no DNS
+  rebinding; used for the page, Shopify and every redirect hop; lookup errors fail closed). Never fetch
+  a user-supplied URL with plain `fetch`. Tests need `IMPORT_ALLOW_HOSTS=<fixture host>`. Shopify `/products/<handle>.js` first, then the page
   (JSON-LD / OG / labelled text; "label on one line, value on the next" only in product context).
   Roaster sites rate-limit server-side fetches (429) — don't vary headers to get around it.
 - Nightly backups to /data/backups (03:00). How many are kept: `settings.backupKeep` (More → Settings → Backups;
@@ -238,12 +249,25 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the admin's `settings.sharing` (a household setting): shared = everyone's, else your own. Recipes:
   `recipeScope` (off / per-recipe via `recipes.shared` / all); others' are read-only. Brews `?who=` only
   with `sharing.insights`. Settings split: `HOUSEHOLD_SETTING_KEYS` in `settings`, the rest per person
-  in `user_settings` (`getSettings(db, uid)`); Discover status in `discover_state`. `ADMIN_ONLY` in auth.ts
+  in `user_settings` (`getSettings(db, uid)`); Discover status in `discover_state`. `settings.sessions` (household):
+  `{ minutes }` without use before a device must sign in again (default 180 days; checked in `identify` from
+  `lastSeenAt`, so a shorter rule applies to existing sessions; an old `{ days, idleMinutes }` value is read as the
+  shorter). `/auth/me` returns it as `idleMinutes`; the app's `useIdleSignOut` signs an open app out too, and keeps
+  the session alive with pings while `brewlab.activeBrew` is set (never during a brew). `ADMIN_ONLY` in auth.ts
   lists admin routes; a new household-wide endpoint goes there. Sessions/tokens are stored as SHA-256 (API tokens:
   `expiresAt` chosen when made, `TOKEN_EXPIRY_DAYS` 30/90/180/365 or null = never, the default);
   cookie-auth writes need same-origin (`crossSite`). SSO (OIDC + LDAP, alongside passwords): config in
   secrets.json `sso` or `OIDC_*`/`LDAP_*` env; `personFor` creates/links people (`users.authSource`,
-  `externalId`). Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
+  `externalId`). OIDC uses `openid-client` (discovery, PKCE, ID-token signature via JWKS); https only,
+  `OIDC_ALLOW_HTTP=1` allows http for local-network providers. Each flow is bound to the browser
+  (`brewlab_oidc` cookie, Path=/api/auth so sign-out receives it; its hash in `pending`), single-use, 10 min; linking is `POST /auth/oidc/link`,
+  bound to the session; `forgetOidcFlows` on logout, settings change, user removal. Reset links are
+  consumed inside the password transaction; API tokens are only deleted on a password change/reset when
+  `revokeTokens` is sent (the UI asks). Uploads: `uploadGuard` (app.ts) — avatars for anyone signed in,
+  bag photos per `visibleRow`, unreferenced photos only for their uploader (`bag-u<uid>-<random>`).
+  Attaching a photo to a bag (create/edit) uses the same rule (`mayUsePhoto`), so a known photo URL
+  can't be "borrowed" onto your own bag to open it.
+  Water usage (`waterRow(db, r, uid)`) counts only the viewer's own log and visible recipes. Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
   counts once in the stash); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
   (Insights grams = `gramsOf`: dose × share). Bag rating/notes are per person in `bag_notes` (`setBagNotes`;
   `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
@@ -262,7 +286,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `smtp-sink.mjs`)
   (on demo data, sign-in off; it turns it off again).
 - **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
-  inside a scroller. Never render a fixed overlay inside `<main>` without a portal; the layout audit
+  inside a scroller. Opening one moves focus inside (the title, unless a field has autoFocus), Tab wraps
+  inside it, everything else under `<body>` is `inert` (`applyInert`; toasts are portalled and marked
+  `data-dialog-exempt`), and closing restores focus to the opener. `Menu` ("⋯") is an ARIA menu with
+  arrow keys; the account menu is a disclosure (plain buttons). `tests/e2e/keyboard.mjs` covers it. Never render a fixed overlay inside `<main>` without a portal; the layout audit
   enforces "dialog directly under body".
 - **Back navigation** (always a way back): every dialog uses `FullScreen` — top-left "‹ Back"
   (aria-label "Back"), a history entry, and the left-edge swipe. Never put the only exit at the

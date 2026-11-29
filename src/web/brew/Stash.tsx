@@ -1,3 +1,4 @@
+import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
@@ -216,7 +217,7 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
       {(b.others?.length ?? 0) > 0 && (
         <p className="small muted" data-testid="bag-others">{b.others!.map((o) => `${o.name} ${fmtRating(o.rating)}★`).join(" · ")}</p>
       )}
-      {b.url && <a href={b.url} target="_blank" rel="noreferrer noopener" className="small">Roaster page ↗</a>}
+      {httpUrl(b.url) && <a href={httpUrl(b.url)!} target="_blank" rel="noreferrer noopener" className="small">Roaster page ↗</a>}
       <div className="row wrap">
         {b.status === "unopened" && <button className="primary" onClick={markOpened}>Mark opened</button>}
         {b.status === "open" && <button className="primary" onClick={() => setFinishing(true)}>Mark finished</button>}
@@ -574,7 +575,7 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
                     {look.filled.length
                       ? <>Filled from the web: {look.filled.map((k) => `${FIELD_LABELS[k] ?? k}${look.sources?.[k] === "search" ? "*" : ""}`).join(", ")}.</>
                       : "Nothing new — the form already had those details."}
-                    {look.url && <> <a href={look.url} target="_blank" rel="noreferrer noopener">Roaster's page ↗</a></>}
+                    {httpUrl(look.url) && <> <a href={httpUrl(look.url)!} target="_blank" rel="noreferrer noopener">Roaster's page ↗</a></>}
                     {look.filled.some((k) => look.sources?.[k] === "search") && <div className="muted">* from the AI's read of that page — worth a quick check.</div>}
                   </div>
                 )}

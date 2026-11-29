@@ -144,9 +144,9 @@ try {
   // Sign out from the account menu (top right) → the sign-in screen.
   await p.locator('[data-testid="account-button"]').click();
   const menu = p.locator('[data-testid="account-menu"]');
-  check(await menu.getByText("Alex").first().isVisible() && await menu.getByRole("menuitem", { name: "Household" }).isVisible(), "the account menu says who's signed in");
+  check(await menu.getByText("Alex").first().isVisible() && await menu.getByRole("button", { name: "Household" }).isVisible(), "the account menu says who's signed in");
   await shot("account-menu");
-  await Promise.all([p.waitForEvent("load"), menu.getByRole("menuitem", { name: "Sign out" }).click()]);
+  await Promise.all([p.waitForEvent("load"), menu.getByRole("button", { name: "Sign out" }).click()]);
   await p.locator('[data-testid="signin"]').waitFor();
   check(true, "signing out shows the sign-in screen");
   await p.getByLabel("Username").fill("sam");
@@ -295,7 +295,7 @@ try {
   await p.locator('[data-testid="edit-person"]').getByRole("button", { name: "Save" }).click();
   await ppl.getByRole("button", { name: "Edit Sam" }).waitFor();
   await p.locator('[data-testid="account-button"]').click();
-  await Promise.all([p.waitForEvent("load"), p.locator('[data-testid="account-menu"]').getByRole("menuitem", { name: "Sign out" }).click()]);
+  await Promise.all([p.waitForEvent("load"), p.locator('[data-testid="account-menu"]').getByRole("button", { name: "Sign out" }).click()]);
   await p.locator('[data-testid="signin"]').waitFor();
   // Forgot your password?
   const before = sink.messages.length;
@@ -308,19 +308,100 @@ try {
   const link = /http:\/\/\S+\/#\/reset\/[A-Za-z0-9_-]+/.exec(mailText(resetMail))?.[0];
   check(Boolean(link) && resetMail.to.join().includes("sam@example.test"), "Forgot your password? emails Sam a reset link");
   await shot("forgot");
+  // The link can't be checked (offline, then a server error): said so, the link isn't thrown away.
+  await p.route("**/api/auth/reset/*", (r) => r.abort("internetdisconnected"));
   await p.goto(link);
   await p.reload();
+  await p.getByTestId("reset-retry").waitFor();
+  check(await p.getByText("Can't check the link").isVisible() && !(await p.getByText("That link has expired").count()), "offline: 'can't check the link', not 'expired'");
+  await p.unroute("**/api/auth/reset/*");
+  await p.route("**/api/auth/reset/*", (r) => r.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await p.getByTestId("reset-retry").click();
+  await p.getByTestId("reset-retry").waitFor();
+  check(true, "a server error: the same, with Try again");
+  await p.unroute("**/api/auth/reset/*");
+  await p.getByTestId("reset-retry").click();
   await p.locator('[data-testid="reset"]').waitFor();
-  check(await p.getByText("For Sam.").isVisible(), "the link opens the reset page for Sam");
+  check(await p.getByText("For Sam.").isVisible(), "Try again opens the reset page for Sam once Brewlab answers");
   await p.getByLabel("Password", { exact: true }).fill("samsnewpass1");
   await p.getByLabel("Password again").fill("samsnewpass1");
   await shot("reset");
   await Promise.all([p.waitForEvent("load"), p.getByRole("button", { name: "Save and sign in" }).click()]);
   await p.locator('[data-testid="account-button"]').waitFor();
   check((await (await p.evaluate(async () => (await fetch("/api/auth/me")).json())).user.name) === "Sam", "Sam is signed in with the new password");
+  // A link that was never valid says it's expired.
+  const other = await p.context().newPage();
+  await other.goto(`${BASE}/#/reset/not-a-real-token-at-all-xyz123`);
+  await other.reload();
+  await other.getByText("That link has expired").waitFor();
+  check(true, "an invalid link: 'That link has expired'");
+  await other.close();
+  // Signing out when Brewlab can't be reached: said so, still signed in (a reload doesn't change that).
+  await p.goto(`${BASE}/#/more`);
+  await p.route("**/api/auth/logout", (r) => r.abort("internetdisconnected"));
+  await p.getByTestId("more-sign-out").click();
+  await p.getByTestId("signout-failed").waitFor();
+  check(/still signed in/.test(await p.getByTestId("signout-failed").innerText()), "a failed sign-out says you're still signed in");
+  await p.reload();
+  await p.locator('[data-testid="account-button"]').waitFor();
+  check((await p.evaluate(async () => (await (await fetch("/api/auth/me")).json()).user?.name)) === "Sam", "and you are: nothing pretended otherwise");
+  await p.unroute("**/api/auth/logout");
+  // A server error is the same: still signed in, said so.
+  await p.route("**/api/auth/logout", (r) => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"boom"}' }));
+  await p.getByTestId("more-sign-out").click();
+  await p.getByTestId("signout-failed").waitFor();
+  check((await p.evaluate(async () => (await (await fetch("/api/auth/me")).json()).user?.name)) === "Sam", "a server error while signing out: still signed in, and told so");
+  await p.unroute("**/api/auth/logout");
+  await p.reload();
+  await p.getByTestId("more-sign-out").click();
+  await p.locator('[data-testid="signin"]').waitFor();
+  await p.reload();
+  await p.locator('[data-testid="signin"]').waitFor();
+  check(true, "signed out for real: a reload doesn't bring Sam back");
+  // Switching people on one device.
+  await p.getByLabel("Username").fill("alex");
+  await p.getByLabel("Password").fill("alexpassword");
+  await Promise.all([p.waitForEvent("load"), p.getByRole("button", { name: "Sign in" }).click()]);
+  await p.locator('[data-testid="account-button"]').waitFor();
+  check((await p.evaluate(async () => (await (await fetch("/api/auth/me")).json()).user?.name)) === "Alex", "the next person signs in as themselves");
   await p.goto(`${BASE}/#/more`);
   await Promise.all([p.waitForEvent("load"), p.getByTestId("more-sign-out").click()]);
   sink.close();
+
+  // Sign out after inactivity (the household's setting), with a fake clock: the open app signs itself
+  // out and says why; a running brew keeps you signed in.
+  {
+    const al = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "alexpassword" }) });
+    const AH = { "content-type": "application/json", cookie: (al.headers.get("set-cookie") ?? "").split(";")[0], "sec-fetch-site": "same-origin" };
+    await fetch(`${BASE}/api/settings`, { method: "PUT", headers: AH, body: JSON.stringify({ sessions: { minutes: 15 } }) });
+    const ctx = await browser.newContext({ ...devices["iPhone 13"] });
+    const q = await ctx.newPage();
+    q.on("pageerror", (e) => errors.push(e.message));
+    await q.clock.install();
+    const signIn = async () => {
+      await q.goto(`${BASE}/#/brew/recipes`);
+      await q.locator('[data-testid="signin"]').waitFor();
+      await q.getByLabel("Username").fill("alex");
+      await q.getByLabel("Password").fill("alexpassword");
+      await Promise.all([q.waitForEvent("load"), q.getByRole("button", { name: "Sign in" }).click()]);
+      await q.locator('[data-testid="account-button"]').waitFor();
+    };
+    await signIn();
+    await q.goto(`${BASE}/#/more/settings/household`);
+    check((await q.locator("#sess-minutes").inputValue()) === "15", "the admin's Sign-in sessions card shows the limit");
+    await q.clock.runFor(16 * 60_000);
+    await q.locator('[data-testid="idle-note"]').waitFor({ timeout: 15000 });
+    check(/signed out after 15 minutes without use/.test(await q.getByTestId("idle-note").innerText()), "after 15 minutes without use the app signs out and says why");
+    // During a brew it doesn't.
+    await signIn();
+    await q.locator('[data-testid="recipe-brew"]').first().click();
+    await q.getByRole("button", { name: "Ready to brew" }).click();
+    await q.getByRole("button", { name: "Start timer" }).click();
+    await q.clock.runFor(20 * 60_000);
+    check(await q.getByRole("button", { name: "Finish" }).isVisible() && (await q.evaluate(async () => (await (await fetch("/api/auth/me")).json()).user?.name)) === "Alex", "a running brew keeps you signed in past the limit");
+    await ctx.close();
+    await fetch(`${BASE}/api/settings`, { method: "PUT", headers: AH, body: JSON.stringify({ sessions: { minutes: 180 * 1440 } }) });
+  }
 
   // Clean up: back to sign-in off, as the audit and other runs expect.
   const a = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "alexpassword" }) });

@@ -5,6 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
+import dns from "node:dns";
+import http from "node:http";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-test-"));
 process.env.DATA_DIR = tmp;
@@ -16,7 +18,9 @@ const { openDb } = await import("../dist/server/db.js");
 const { createBackup, listBackups, exportAll } = await import("../dist/server/backup.js");
 
 test("private / local addresses are refused by the link importer", () => {
-  for (const ip of ["10.1.2.3", "127.0.0.1", "0.0.0.0", "100.64.0.1", "100.127.255.1", "169.254.169.254", "172.16.0.1", "172.31.9.9", "192.168.1.1", "224.0.0.1", "::1", "::", "fd12::1", "fe80::1", "::ffff:192.168.0.1", "[::1]"])
+  for (const ip of ["10.1.2.3", "127.0.0.1", "0.0.0.0", "100.64.0.1", "100.127.255.1", "169.254.169.254", "172.16.0.1", "172.31.9.9", "192.168.1.1", "224.0.0.1", "::1", "::", "fd12::1", "fe80::1", "::ffff:192.168.0.1", "[::1]",
+    // Other spellings of loopback / private: mapped IPv4 in hex, NAT64, 6to4, Teredo, documentation, benchmarking, broadcast, zone ids.
+    "::ffff:7f00:1", "[::ffff:7f00:1]", "::ffff:a00:1", "64:ff9b::7f00:1", "2002:7f00:1::", "2001:0:4136:e378:8000:63bf:3fff:fdd2", "2001:db8::1", "198.18.0.1", "255.255.255.255", "fe80::1%eth0", "not-an-ip"])
     assert.equal(isPrivateAddress(ip), true, ip);
   for (const ip of ["8.8.8.8", "1.1.1.1", "100.63.255.255", "100.128.0.1", "172.32.0.1", "2606:4700::1111"])
     assert.equal(isPrivateAddress(ip), false, ip);
@@ -32,6 +36,70 @@ test("link import refuses local targets but honours IMPORT_ALLOW_HOSTS", async (
   const r = await importFromLink("http://127.0.0.1:9/");
   assert.doesNotMatch(r.message, /private or local network/); // allowed through (then fails to connect)
   delete process.env.IMPORT_ALLOW_HOSTS;
+});
+
+/** A local "internal service" that must never be reached: counts requests. */
+async function sentinel() {
+  let hits = 0;
+  const srv = http.createServer((_req, res) => { hits++; res.writeHead(200, { "content-type": "text/html" }); res.end("<h1>internal</h1>"); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  return { port: srv.address().port, hits: () => hits, close: () => srv.close() };
+}
+
+test("the importer can't reach loopback through other address spellings (mapped IPv6 in hex)", async () => {
+  const s = await sentinel();
+  try {
+    for (const u of [`http://[::ffff:7f00:1]:${s.port}/api/health`, `http://[::ffff:127.0.0.1]:${s.port}/`, `http://2130706433:${s.port}/`, `http://0x7f.1:${s.port}/`]) {
+      const r = await importFromLink(u);
+      assert.match(r.message ?? "", /private or local network/, u);
+    }
+    assert.equal(s.hits(), 0, "the private endpoint received no request");
+  } finally { s.close(); }
+});
+
+test("DNS rebinding, mixed DNS answers and redirects to private addresses are refused at connect time", async () => {
+  const s = await sentinel();
+  const real = dns.lookup;
+  let calls = 0;
+  // rebind.test answers public for the first lookup, loopback afterwards; mixed.test answers both at once.
+  dns.lookup = (host, opts, cb) => {
+    if (typeof opts === "function") { cb = opts; opts = {}; }
+    const answer = (list) => (opts?.all ? cb(null, list) : cb(null, list[0].address, list[0].family));
+    if (host === "rebind.test") return answer(calls++ === 0 ? [{ address: "93.184.216.34", family: 4 }] : [{ address: "127.0.0.1", family: 4 }]);
+    if (host === "mixed.test") return answer([{ address: "93.184.216.34", family: 4 }, { address: "127.0.0.1", family: 4 }]);
+    if (host === "nxdomain.test") return cb(Object.assign(new Error("not found"), { code: "ENOTFOUND" }));
+    return real(host, opts, cb);
+  };
+  // An allowed fixture host that redirects to a private address.
+  const hop = http.createServer((req, res) => {
+    res.writeHead(302, { location: req.url === "/to-mapped" ? `http://[::ffff:7f00:1]:${s.port}/` : `http://rebind.test:${s.port}/` });
+    res.end();
+  });
+  await new Promise((r) => hop.listen(0, "127.0.0.1", r));
+  try {
+    calls = 0;
+    const rebind = await importFromLink(`http://rebind.test:${s.port}/products/x`);
+    assert.match(rebind.message ?? "", /private or local network/, "rebinding after the first check");
+    assert.ok(calls >= 2, "the connection did its own lookup");
+    assert.match((await importFromLink(`http://mixed.test:${s.port}/`)).message ?? "", /private or local network/, "any private answer refuses");
+    const nx = await importFromLink(`http://nxdomain.test:${s.port}/`);
+    assert.equal(nx.found, false, "lookup errors fail closed");
+    process.env.IMPORT_ALLOW_HOSTS = "127.0.0.1";
+    for (const path of ["/to-mapped", "/to-rebind"]) {
+      calls = 1; // rebind.test now answers loopback
+      const r = await importFromLink(`http://127.0.0.1:${hop.address().port}${path}`);
+      assert.match(r.message ?? "", /private or local network/, path);
+    }
+    assert.equal(s.hits(), 0, "the private endpoint received no request");
+    // The allowlist still reaches its own host.
+    const ok = await importFromLink(`http://127.0.0.1:${s.port}/page`);
+    assert.doesNotMatch(ok.message ?? "", /private or local network/);
+    assert.ok(s.hits() >= 1, "allow-listed fixture host is reachable");
+  } finally {
+    dns.lookup = real;
+    delete process.env.IMPORT_ALLOW_HOSTS;
+    hop.close(); s.close();
+  }
 });
 
 test("migration adds inventory_items.photo to a database created by an older version", () => {

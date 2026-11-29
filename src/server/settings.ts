@@ -83,10 +83,23 @@ export const SettingsSchema = z.object({
     /** Members without their own AI key may use the household's (the admin's). */
     ai: z.boolean().default(false),
   }),
+  /**
+   * Sign-in sessions (the admin's choice): a device is signed out after `minutes` without use (from
+   * its last use; the open app too, never during a brew). API tokens aren't sessions and keep their
+   * own expiry. An older two-part value ({ days, idleMinutes }) becomes the shorter of the two.
+   */
+  sessions: z.preprocess(
+    (v: any) => (v && typeof v === "object" && !("minutes" in v) && "days" in v
+      ? { minutes: Math.min(Number(v.days) * 1440, v.idleMinutes == null ? Infinity : Number(v.idleMinutes)) }
+      : v),
+    z.object({ minutes: z.number().int().min(5).max(366 * 1440) }),
+  ),
   /** "Do not include" suggestions the user said no to ("<section>:<tag id>"). */
   dismissedSuggestions: z.array(z.string().max(90)),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
+/** Sessions: signed out after 180 days without use (as before this was a setting). */
+export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Settings["sessions"];
 export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
   tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true,
@@ -96,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
   doseNudge: { ...DEFAULT_DOSE_NUDGE, methods: [...DEFAULT_DOSE_NUDGE.methods] },
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
   brewAdvice: { ...DEFAULT_BREW_ADVICE },
+  sessions: { ...DEFAULT_SESSIONS },
 };
 
 /**
@@ -120,7 +134,10 @@ export function getSettings(db: DB, userId: number): Settings {
   // One bad key shouldn't reset the rest: fall back key by key.
   const shape = SettingsSchema.shape as Record<string, z.ZodType>;
   const fixed: Record<string, unknown> = {};
-  for (const k of Object.keys(DEFAULT_SETTINGS)) fixed[k] = shape[k].safeParse(out[k]).success ? out[k] : (DEFAULT_SETTINGS as any)[k];
+  for (const k of Object.keys(DEFAULT_SETTINGS)) {
+    const r = shape[k].safeParse(out[k]);
+    fixed[k] = r.success ? r.data : (DEFAULT_SETTINGS as any)[k];
+  }
   return fixed as Settings;
 }
 

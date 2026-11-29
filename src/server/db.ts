@@ -359,13 +359,20 @@ function migrateHousehold(db: DB) {
 }
 
 /** Settings that are the household's (one value for the install), not each person's. */
-export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "sharing"];
+export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "sharing", "sessions"];
 
 export const nowIso = () => new Date().toISOString();
 
 /** Today's date (YYYY-MM-DD) in the container's local time zone (TZ). */
 export function todayLocal(): string {
   const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** The local calendar day (YYYY-MM-DD) of a timestamp, in the server's time zone (TZ). */
+export function localDayOf(iso: string): string {
+  const d = new Date(iso);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }

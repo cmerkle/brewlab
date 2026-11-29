@@ -1,3 +1,4 @@
+import { httpUrl } from "../shared/url";
 import { BrewAdviceSettings } from "./brew/Advice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
@@ -300,7 +301,7 @@ function About() {
       {u.newer && (
         <div className="ok-note small" data-testid="update-available">
           <strong>Brewlab {u.latest} is out.</strong>{" "}
-          {u.url && <a href={u.url} target="_blank" rel="noopener noreferrer">Release notes</a>}
+          {httpUrl(u.url) && <a href={httpUrl(u.url)!} target="_blank" rel="noopener noreferrer">Release notes</a>}
           <br />To update, run this on the server (your data stays):
           <code className="cmd">docker compose pull &amp;&amp; docker compose up -d</code>
           or, if you build from source:

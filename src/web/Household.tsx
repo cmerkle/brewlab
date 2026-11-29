@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useData, useDemo, fmtDate, Field, type Sharing } from "./ui";
-import { useMe, signOut, Avatar, type Person } from "./Auth";
+import { useMe, signOut, Avatar, SESSION_CHOICES, fmtSessionLength, type Person } from "./Auth";
 import { AvatarCrop } from "./AvatarCrop";
 
-interface Member extends Person { hasPassword: boolean; createdAt: string; sessions: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
+interface Member extends Person { hasPassword: boolean; createdAt: string; sessions: number; apiTokens: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
 interface Device { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean }
 interface Token { id: number; name: string; hint: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }
 /** How long a new token works (the server's TOKEN_EXPIRY_DAYS); "" = never. */
@@ -30,6 +30,7 @@ export function HouseholdSettings() {
     <>
       <PeopleCard />
       <SharingCard />
+      <SessionsCard />
       <SsoCard />
       <EmailCard />
     </>
@@ -55,6 +56,7 @@ function MemberHousehold() {
           </li>
         ))}
       </ul>
+      <p className="muted small" data-testid="member-sessions">Devices sign out after {fmtSessionLength(settings.sessions.minutes)} without use (never during a brew).</p>
       {admins.length > 0 && <p className="muted small">To add someone or change what's shared, ask {admins.join(" or ")}.</p>}
     </section>
   );
@@ -131,8 +133,10 @@ function YouCard() {
   const user = me.user!;
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(me.account?.email ?? "");
-  const [pw, setPw] = useState({ current: "", next: "", again: "" });
+  const [pw, setPw] = useState({ current: "", next: "", again: "", revokeTokens: false });
+  const [myTokens, setMyTokens] = useState(0);
   const [pwOpen, setPwOpen] = useState(false);
+  useEffect(() => { if (pwOpen) api.get<unknown[]>("/api/auth/tokens").then((t) => setMyTokens(t.length), () => {}); }, [pwOpen]);
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const loadDevices = useCallback(() => { api.get<Device[]>("/api/auth/sessions").then(setDevices).catch(() => {}); }, []);
@@ -142,12 +146,12 @@ function YouCard() {
     if (pw.next !== pw.again) return setError("The two new passwords don't match.");
     setError(null);
     act(async () => {
-      await api.put("/api/auth/me", { currentPassword: pw.current, password: pw.next });
-      setPw({ current: "", next: "", again: "" });
+      await api.put("/api/auth/me", { currentPassword: pw.current, password: pw.next, revokeTokens: pw.revokeTokens });
+      setPw({ current: "", next: "", again: "", revokeTokens: false });
       setPwOpen(false);
       loadDevices();
       await reload();
-      toast("Password changed. Your other devices are signed out.");
+      toast(`Password changed. Your other devices are signed out${pw.revokeTokens ? " and your API tokens deleted" : ""}.`);
     });
   };
   return (
@@ -170,6 +174,7 @@ function YouCard() {
           {me.account?.hasPassword !== false && <Field label="Current password" htmlFor="pw-cur"><input id="pw-cur" type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" required /></Field>}
           <Field label="New password" htmlFor="pw-new" hint="At least 8 characters. Your other devices are signed out."><input id="pw-new" type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" required minLength={8} /></Field>
           <Field label="New password again" htmlFor="pw-new2"><input id="pw-new2" type="password" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" required minLength={8} /></Field>
+          {myTokens > 0 && <RevokeTokens count={myTokens} whose="your" checked={pw.revokeTokens} onChange={(v) => setPw({ ...pw, revokeTokens: v })} id="pw-revoke" />}
           {error && <div className="note" role="alert">{error}</div>}
           <div className="row wrap">
             <button className="primary" type="submit">Change password</button>
@@ -289,15 +294,15 @@ function AddPerson({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
 function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: boolean; onDone: () => void; onRemove: () => void }) {
   const { act } = useData();
   const { me } = useMe();
-  const [f, setF] = useState({ name: person.name, username: person.username ?? "", email: person.email ?? "", role: person.role, password: "" });
+  const [f, setF] = useState({ name: person.name, username: person.username ?? "", email: person.email ?? "", role: person.role, password: "", revokeTokens: false });
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    const body: Record<string, string> = {};
+    const body: Record<string, string | boolean> = {};
     if (f.name.trim() !== person.name) body.name = f.name;
     if (f.username.trim() !== (person.username ?? "")) body.username = f.username;
     if (f.email.trim() !== (person.email ?? "")) body.email = f.email.trim();
     if (f.role !== person.role) body.role = f.role;
-    if (f.password) body.password = f.password;
+    if (f.password) { body.password = f.password; if (f.revokeTokens) body.revokeTokens = true; }
     act(async () => { if (Object.keys(body).length) await api.put(`/api/users/${person.id}`, body); onDone(); });
   };
   return (
@@ -314,11 +319,12 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
           {person.hasPassword ? "Email them a reset link" : "Send the invite again"}
         </button>
       )}
-      {!self && (
+      {!self && (<>
         <Field label="New password" htmlFor={`ep-pass-${person.id}`} hint="Leave empty to keep theirs. A new one signs them out everywhere.">
           <input id={`ep-pass-${person.id}`} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" minLength={8} />
         </Field>
-      )}
+        {f.password && person.apiTokens > 0 && <RevokeTokens count={person.apiTokens} whose={`${person.name}'s`} checked={f.revokeTokens} onChange={(v) => setF({ ...f, revokeTokens: v })} id={`ep-revoke-${person.id}`} />}
+      </>)}
       <RolePicker value={f.role} onChange={(role) => setF({ ...f, role })} />
       <div className="row wrap">
         <button className="primary" type="submit">Save</button>
@@ -366,6 +372,22 @@ function TurnOffSignin() {
         <button type="button" onClick={() => setOpen(false)}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+/**
+ * "Also delete the API tokens" when a password changes: tokens keep working otherwise (scripts and
+ * Prometheus would stop), so it's a choice, said plainly either way.
+ */
+export function RevokeTokens({ count, whose, checked, onChange, id }: { count: number; whose: string; checked: boolean; onChange: (v: boolean) => void; id: string }) {
+  return (
+    <div className="stack tight" data-testid="revoke-tokens">
+      <label className="check" htmlFor={id}>
+        <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+        <span>Also delete {whose} {count} API token{count === 1 ? "" : "s"}</span>
+      </label>
+      <span className="hint">{checked ? "Scripts and Prometheus using them stop working until they get a new token." : "They keep working. Delete them if someone else may have had this password."}</span>
+    </div>
   );
 }
 
@@ -426,6 +448,32 @@ function TokensCard() {
         </Field>
         <button type="submit" disabled={!name.trim()}>Make a token</button>
       </form>
+    </section>
+  );
+}
+
+/* ---------- sign-in sessions (admin) ---------- */
+
+/** How long a device stays signed in without use (the open app too; never during a brew). */
+function SessionsCard() {
+  const { settings, saveSettings, act } = useData();
+  const m = settings.sessions.minutes;
+  return (
+    <section className="card stack" data-testid="sessions-card">
+      <h2>Sign-in sessions</h2>
+      <div className="pref-row">
+        <label htmlFor="sess-minutes">Sign out after no use for</label>
+        <select id="sess-minutes" value={m} onChange={(e) => act(() => saveSettings({ sessions: { minutes: Number(e.target.value) } }), "Saved")}>
+          {SESSION_CHOICES.map((v) => <option key={v} value={v}>{fmtSessionLength(v)}</option>)}
+          {!SESSION_CHOICES.includes(m) && <option value={m}>{fmtSessionLength(m)}</option>}
+        </select>
+      </div>
+      <p className="hint">
+        Counted from the last use on each phone or computer; using Brewlab starts it again. When it runs out, that device has to
+        sign in again, even with the app left open, so a short time suits a shared device like a kitchen tablet. Never during a brew: an
+        unsaved brew keeps you signed in. A shorter time applies to devices already signed in. API tokens (scripts, Prometheus)
+        aren't affected.
+      </p>
     </section>
   );
 }
@@ -510,7 +558,8 @@ function SignInWays() {
         </>
       ) : (
         <>
-          <a className="button block" href="/api/auth/oidc/start?link=1" data-testid="oidc-link">Link to {oidc}</a>
+          <button className="block" data-testid="oidc-link"
+            onClick={() => act(async () => { location.href = (await api.post<{ url: string }>("/api/auth/oidc/link", {})).url; })}>Link to {oidc}</button>
           <p className="hint">Then you can sign in with {oidc} as well as your password.</p>
         </>
       )}
@@ -545,7 +594,7 @@ const groupHint = "Optional. Members of this group are admins; everyone else is 
 const allowHint = "Optional. Only members of this group can sign in this way.";
 
 function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void }) {
-  const { act } = useData();
+  const { act, toast } = useData();
   const o = v.oidc;
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({
@@ -573,7 +622,8 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
       ) : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/oidc", f)); setOpen(false); }, "Saved"); }}>
           <p className="hint">In authentik: add an OAuth2/OpenID provider (confidential) and an application for Brewlab. Its redirect URI is:</p>
-          <code className="cmd" style={{ userSelect: "all" }}>{redirect}</code>
+          <code className="cmd" style={{ userSelect: "all" }} data-testid="oidc-redirect">{redirect}</code>
+          <div className="row"><button type="button" className="small-btn" onClick={() => { navigator.clipboard?.writeText(redirect).then(() => toast("Redirect URI copied"), () => {}); }}>Copy redirect URI</button></div>
           {field("issuer", "Issuer URL", "authentik: the provider's OpenID Configuration Issuer, like https://auth.example/application/o/brewlab/")}
           {field("clientId", "Client ID")}
           {field("clientSecret", "Client secret", o?.hasSecret ? "Saved. Leave empty to keep it." : undefined, "password")}

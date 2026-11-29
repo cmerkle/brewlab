@@ -8,6 +8,10 @@
 // - Settings live in the secrets file (never in the database, exports or backups) or in env vars,
 //   which win. The client secret and bind password are write-only.
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
+import net from "node:net";
+import * as oidc from "openid-client";
+import { isPrivateAddress } from "./imports.js";
 import { Client } from "ldapts";
 import type { DB } from "./db.js";
 import { nowIso } from "./db.js";
@@ -173,84 +177,138 @@ export function linkPerson(db: DB, uid: number, id: Identity) {
 }
 
 /* ------------------------------ OpenID Connect ------------------------------ */
-
-interface Discovery { issuer: string; authorization_endpoint: string; token_endpoint: string; userinfo_endpoint?: string; end_session_endpoint?: string }
-let discovered: { issuer: string; at: number; doc: Discovery } | null = null;
+// openid-client does the protocol: discovery (the issuer must match), PKCE, state and nonce, the
+// code exchange, and the ID token's issuer, audience, authorized party, expiry, nonce and signature
+// (the provider's JWKS). Providers must use https; plain http only with OIDC_ALLOW_HTTP=1 and only
+// for a provider on this machine or the local network (testing a provider before it has TLS).
 
 export const redirectUri = (c: { publicUrl: string }) => `${c.publicUrl.replace(/\/+$/, "")}/api/auth/oidc/callback`;
 
-async function discover(c: OidcConfig): Promise<Discovery> {
-  if (discovered && discovered.issuer === c.issuer && Date.now() - discovered.at < 3_600_000) return discovered.doc;
-  const url = `${c.issuer.replace(/\/+$/, "")}/.well-known/openid-configuration`;
-  const r = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-  if (!r.ok) throw new Error(`The issuer's configuration (${url}) answered ${r.status}.`);
-  const doc = (await r.json()) as Discovery;
-  if (!doc.authorization_endpoint || !doc.token_endpoint) throw new Error("The issuer's configuration has no authorization or token endpoint.");
-  discovered = { issuer: c.issuer, at: Date.now(), doc };
-  return doc;
+/** Plain http is only for a provider on a loopback / private address, and only when OIDC_ALLOW_HTTP=1. */
+async function assertTransport(u: URL, what: string) {
+  if (u.protocol === "https:") return;
+  if (u.protocol !== "http:") throw new Error(`The ${what} must be an https address.`);
+  if (process.env.OIDC_ALLOW_HTTP !== "1") throw new Error(`The ${what} (${u.origin}) isn't https. Use https, or set OIDC_ALLOW_HTTP=1 to test a provider on your local network.`);
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  const addrs = net.isIP(host) ? [host] : host === "localhost" ? ["127.0.0.1"] : (await dns.lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
+  if (!addrs.length || !addrs.every(isPrivateAddress)) throw new Error(`The ${what} (${u.origin}) isn't https, and OIDC_ALLOW_HTTP only allows a provider on your local network.`);
 }
 
-/** Sign-ins in progress (state → what to check on the way back), for 10 minutes. */
-const pending = new Map<string, { verifier: string; nonce: string; linkUid: number | null; at: number }>();
-const b64url = (b: Buffer) => b.toString("base64url");
-
-export async function oidcStart(linkUid: number | null): Promise<string> {
-  const c = ssoConfig().oidc!;
-  const d = await discover(c);
-  for (const [k, v] of pending) if (Date.now() - v.at > 600_000) pending.delete(k);
-  const state = b64url(crypto.randomBytes(24));
-  const verifier = b64url(crypto.randomBytes(32));
-  const nonce = b64url(crypto.randomBytes(16));
-  pending.set(state, { verifier, nonce, linkUid, at: Date.now() });
-  const u = new URL(d.authorization_endpoint);
-  u.search = new URLSearchParams({
-    response_type: "code", client_id: c.clientId, redirect_uri: redirectUri(c), scope: "openid profile email",
-    state, nonce, code_challenge: b64url(crypto.createHash("sha256").update(verifier).digest()), code_challenge_method: "S256",
-  }).toString();
-  return u.toString();
-}
-
-function claimsOf(idToken: string): any {
-  const part = idToken.split(".")[1];
-  if (!part) throw new Error("The sign-in answer had no ID token.");
-  return JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
+let configCache: { key: string; config: oidc.Configuration } | null = null;
+async function oidcConfig(c: OidcConfig): Promise<oidc.Configuration> {
+  const key = JSON.stringify([c.issuer, c.clientId, c.clientSecret]);
+  if (configCache?.key === key) return configCache.config;
+  const issuer = new URL(c.issuer);
+  await assertTransport(issuer, "issuer");
+  const http = issuer.protocol === "http:";
+  const auth = c.clientSecret ? oidc.ClientSecretPost(c.clientSecret) : oidc.None();
+  const tryIssuer = (u: URL) => oidc.discovery(u, c.clientId, undefined, auth, { execute: http ? [oidc.allowInsecureRequests] : [], timeout: 10 });
+  let config: oidc.Configuration;
+  try {
+    config = await tryIssuer(issuer);
+  } catch (e: any) {
+    // authentik's issuer ends in "/", others don't: people paste either, so try the other spelling once.
+    const alt = new URL(issuer);
+    alt.pathname = alt.pathname.endsWith("/") ? alt.pathname.replace(/\/+$/, "") : `${alt.pathname}/`;
+    try { config = await tryIssuer(alt); } catch { throw new Error(`The issuer's configuration couldn't be read: ${e?.message ?? e}`); }
+  }
+  const m = config.serverMetadata();
+  for (const [what, url] of [["authorization endpoint", m.authorization_endpoint], ["token endpoint", m.token_endpoint], ["userinfo endpoint", m.userinfo_endpoint], ["key set (jwks_uri)", m.jwks_uri]] as const)
+    if (url) await assertTransport(new URL(url), what);
+  if (!m.jwks_uri) throw new Error("The issuer publishes no key set (jwks_uri), so its ID tokens can't be checked.");
+  oidc.enableNonRepudiationChecks(config); // check the ID token's signature too, not only the TLS connection
+  configCache = { key, config };
+  return config;
 }
 
 /**
- * The way back from the provider: swap the code for tokens (server to server, over the issuer's
- * own connection — so, as OpenID Connect allows, the ID token's issuer, audience, expiry and
- * nonce are checked rather than its signature), then the person it names.
+ * Sign-ins in progress, by state, for 10 minutes: what to check on the way back. Each is bound to
+ * the browser that started it (a random secret in an HttpOnly cookie; only its hash is kept) and,
+ * for linking, to the session and person that asked.
  */
-export async function oidcFinish(state: string, code: string): Promise<{ identity: Identity; linkUid: number | null }> {
-  const p = pending.get(state);
-  pending.delete(state);
-  if (!p || Date.now() - p.at > 600_000) throw new SsoRefused("That sign-in took too long or was already used. Try again.");
+interface Pending { verifier: string; nonce: string; browser: string; link: { uid: number; session: string } | null; at: number }
+const pending = new Map<string, Pending>();
+const FLOW_MS = 600_000;
+const hash = (s: string) => crypto.createHash("sha256").update(s).digest("hex");
+const sameHash = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const prune = () => { for (const [k, v] of pending) if (Date.now() - v.at > FLOW_MS) pending.delete(k); };
+
+/** Forget flows: all (settings changed), or those of a browser / session (sign-out). */
+export function forgetOidcFlows(by?: { browser?: string | null; session?: string | null; uid?: number }) {
+  if (!by) { pending.clear(); configCache = null; return; }
+  const b = by.browser ? hash(by.browser) : null;
+  for (const [k, v] of pending)
+    if ((b && v.browser === b) || (by.session && v.link?.session === by.session) || (by.uid != null && v.link?.uid === by.uid)) pending.delete(k);
+}
+/** Tests: make the flows in progress look `ms` older. */
+export const ageOidcFlows = (ms: number) => { for (const v of pending.values()) v.at -= ms; };
+
+/**
+ * Off to the provider. `browser`: this browser's binding secret (from its cookie, or new — the
+ * caller sets the cookie). `link`: link the signed-in person instead of signing in.
+ */
+export async function oidcStart(browser: string, link: { uid: number; session: string } | null): Promise<string> {
   const c = ssoConfig().oidc!;
-  const d = await discover(c);
-  const body = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: redirectUri(c), code_verifier: p.verifier, client_id: c.clientId });
-  if (c.clientSecret) body.set("client_secret", c.clientSecret);
-  const r = await fetch(d.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" }, body, signal: AbortSignal.timeout(10_000) });
-  const tok = (await r.json().catch(() => ({}))) as any;
-  if (!r.ok || !tok.id_token) throw new Error(`The provider didn't accept the sign-in (${tok.error_description ?? tok.error ?? r.status}).`);
-  const claims = claimsOf(tok.id_token);
-  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (claims.iss !== d.issuer) throw new Error("The ID token is from a different issuer.");
-  if (!aud.includes(c.clientId)) throw new Error("The ID token is for a different client.");
-  if (typeof claims.exp !== "number" || claims.exp * 1000 < Date.now() - 60_000) throw new Error("The ID token has expired.");
-  if (claims.nonce !== p.nonce) throw new Error("The ID token doesn't match this sign-in.");
-  let info: any = {};
-  if (d.userinfo_endpoint && tok.access_token) {
-    const u = await fetch(d.userinfo_endpoint, { headers: { authorization: `Bearer ${tok.access_token}` }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
-    if (u?.ok) info = await u.json().catch(() => ({}));
-    if (info.sub && info.sub !== claims.sub) info = {};
+  const config = await oidcConfig(c);
+  prune();
+  const state = oidc.randomState();
+  const nonce = oidc.randomNonce();
+  const verifier = oidc.randomPKCECodeVerifier();
+  pending.set(state, { verifier, nonce, browser: hash(browser), link, at: Date.now() });
+  return oidc.buildAuthorizationUrl(config, {
+    redirect_uri: redirectUri(c), scope: "openid profile email", state, nonce,
+    code_challenge: await oidc.calculatePKCECodeChallenge(verifier), code_challenge_method: "S256",
+  }).href;
+}
+
+/** openid-client's checks in words people can act on. */
+function friendly(e: any): Error {
+  const m = [e?.message ?? e, e?.cause?.message].filter(Boolean).join(": ");
+  const claim = /(?:JWT|ID Token) "(\w+)"/.exec(m)?.[1] ?? e?.cause?.claim;
+  if (claim === "iss" || /issuer/i.test(m)) return new Error("The ID token is from a different issuer.");
+  if (claim === "nonce") return new Error("The ID token doesn't match this sign-in.");
+  if (claim === "aud" || claim === "azp") return new Error("The ID token is for a different client.");
+  if (claim === "exp" || /expired/i.test(m)) return new Error("The ID token has expired.");
+  if (/signature/i.test(m)) return new Error("The ID token's signature didn't check out.");
+  return new Error(`The provider didn't accept the sign-in (${m.slice(0, 200)}).`);
+}
+
+/**
+ * The way back from the provider. `query`: the callback's query string; `browser`: this browser's
+ * binding cookie; `current`: who's signed in here now (for linking).
+ */
+export async function oidcFinish(query: string, browser: string | null, current: { uid: number; session: string } | null): Promise<{ identity: Identity; linkUid: number | null }> {
+  const c = ssoConfig().oidc!;
+  const params = new URLSearchParams(query);
+  const state = params.get("state") ?? "";
+  const p = pending.get(state);
+  pending.delete(state); // one use, whatever happens next
+  if (!p || Date.now() - p.at > FLOW_MS) throw new SsoRefused("That sign-in took too long or was already used. Try again.");
+  if (!browser || !sameHash(hash(browser), p.browser)) throw new SsoRefused("This sign-in was started in another browser. Start it again here.");
+  if (p.link && !(current && current.uid === p.link.uid && current.session === p.link.session))
+    throw new SsoRefused("Linking was started by another sign-in. Sign in again and link from Settings → Account.");
+  const config = await oidcConfig(c);
+  let tokens;
+  try {
+    // The redirect URI as registered (Brewlab's public address), with the provider's answer.
+    tokens = await oidc.authorizationCodeGrant(config, new URL(`${redirectUri(c)}?${params}`), {
+      pkceCodeVerifier: p.verifier, expectedState: state, expectedNonce: p.nonce, idTokenExpected: true,
+    });
+  } catch (e: any) {
+    throw friendly(e);
   }
-  const all = { ...info, ...claims };
+  const claims = tokens.claims();
+  if (!claims?.sub) throw new Error("The ID token names no one (no subject).");
+  let info: Record<string, unknown> = {};
+  if (tokens.access_token && config.serverMetadata().userinfo_endpoint)
+    info = (await oidc.fetchUserInfo(config, tokens.access_token, claims.sub).catch(() => ({}))) as Record<string, unknown>; // checks sub matches
+  const all: any = { ...info, ...claims };
   const groups = Array.isArray(all.groups) ? all.groups.filter((g: unknown) => typeof g === "string") : [];
   const email = typeof all.email === "string" ? all.email : null;
   const username = String(all.preferred_username ?? email?.split("@")[0] ?? all.sub);
   return {
     identity: { source: "oidc", externalId: String(all.sub), username, name: String(all.name ?? all.given_name ?? username), email, groups },
-    linkUid: p.linkUid,
+    linkUid: p.link?.uid ?? null,
   };
 }
 

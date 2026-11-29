@@ -95,7 +95,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
           )}
           {data.map((d, i) => (i % labelEvery === 0 ? <text key={i} x={xOf(i) + barW / 2} y={height - 6} className="tick" textAnchor="middle">{d.label}</text> : null))}
           {data.map((d, i) => (
-            <rect key={i} x={padL + i * band} y={padT} width={band} height={plotH} className="hit" tabIndex={0}
+            <rect key={i} x={padL + i * band} y={padT} width={band} height={plotH} className="hit" tabIndex={0} role="img"
               aria-label={`${d.label}: ${fmt(d.value)} ${word(d.value)}${d.detail ? `, ${d.detail}` : ""}`}
               onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} />
           ))}
@@ -160,7 +160,7 @@ export function Heatmap({ rows, cols, labelEvery = 1, grid, unit }: { rows: stri
             const v = grid[i][j];
             const id = `${i}-${j}`;
             return (
-              <span key={c} className={`hm-cell s${step(v)}${hover === id ? " hot" : ""}`} tabIndex={0} aria-label={`${r} ${c}: ${v} ${v === 1 ? unit[0] : unit[1]}`}
+              <span key={c} className={`hm-cell s${step(v)}${hover === id ? " hot" : ""}`} tabIndex={0} role="img" aria-label={`${r} ${c}: ${v} ${v === 1 ? unit[0] : unit[1]}`}
                 onPointerEnter={() => setHover(id)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(id)} onBlur={() => setHover(null)}>
                 {hover === id && <span className="tip hm-tip" role="status"><strong>{v}</strong> {v === 1 ? unit[0] : unit[1]}<span className="muted"> · {r} {c}</span></span>}
               </span>

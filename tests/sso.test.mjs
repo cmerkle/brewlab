@@ -12,10 +12,11 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-sso-"));
 process.env.DATA_DIR = tmp;
 process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"));
 process.env.DISABLE_CRON = "1";
+process.env.OIDC_ALLOW_HTTP = "1"; // the stand-in provider is plain http on loopback
 
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
-const { setLdapClientFactory, escapeFilter } = await import("../dist/server/sso.js");
+const { setLdapClientFactory, escapeFilter, ageOidcFlows } = await import("../dist/server/sso.js");
 const { resetSigninLimits } = await import("../dist/server/auth.js");
 const { SECRETS_FILE } = await import("../dist/server/secrets.js");
 
@@ -31,11 +32,21 @@ const people = {
 };
 const issued = new Map(); // code → { person, nonce, challenge }
 let lastAuthorize = null;
+// The provider signs ID tokens (RS256) with this key and publishes it; "forged" uses another key.
+const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const forger = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey;
+const jwk = { ...publicKey.export({ format: "jwk" }), kid: "k1", use: "sig", alg: "RS256" };
+const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const sign = (claims, key = privateKey) => {
+  const head = `${enc({ alg: "RS256", kid: "k1", typ: "JWT" })}.${enc(claims)}`;
+  return `${head}.${crypto.sign("sha256", Buffer.from(head), key).toString("base64url")}`;
+};
 const idp = http.createServer(async (req, res) => {
   const u = new URL(req.url, IDP);
   const json = (o, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
   if (u.pathname === "/application/o/brewlab/.well-known/openid-configuration")
-    return json({ issuer: `${IDP}/application/o/brewlab/`, authorization_endpoint: `${IDP}/authorize`, token_endpoint: `${IDP}/token`, userinfo_endpoint: `${IDP}/userinfo` });
+    return json({ issuer: `${IDP}/application/o/brewlab/`, authorization_endpoint: `${IDP}/authorize`, token_endpoint: `${IDP}/token`, userinfo_endpoint: `${IDP}/userinfo`, jwks_uri: `${IDP}/jwks`, id_token_signing_alg_values_supported: ["RS256"] });
+  if (u.pathname === "/jwks") return json({ keys: [jwk] });
   if (u.pathname === "/token") {
     let body = "";
     for await (const c of req) body += c;
@@ -43,29 +54,44 @@ const idp = http.createServer(async (req, res) => {
     const g = issued.get(f.get("code"));
     const verifierOk = g && crypto.createHash("sha256").update(f.get("code_verifier") ?? "").digest("base64url") === g.challenge;
     if (!g || !verifierOk || f.get("client_secret") !== "s3cret" || f.get("client_id") !== "brewlab") return json({ error: "invalid_grant" }, 400);
-    const claims = { iss: g.iss ?? `${IDP}/application/o/brewlab/`, aud: "brewlab", exp: Math.floor(Date.now() / 1000) + 300, nonce: g.nonce, ...people[f.get("code")] };
-    const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-    return json({ access_token: "at", id_token: `${enc({ alg: "RS256" })}.${enc(claims)}.sig` });
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: g.iss ?? `${IDP}/application/o/brewlab/`, aud: "brewlab", iat: now, exp: now + 300, nonce: g.nonce, ...people[f.get("code")] };
+    return json({ access_token: "at", token_type: "Bearer", id_token: sign(claims, g.forged ? forger : privateKey) });
   }
-  if (u.pathname === "/userinfo") return json({});
+  if (u.pathname === "/userinfo") return json({ sub: people[[...issued.keys()].at(-1)]?.sub });
   res.writeHead(404); res.end();
 });
 await new Promise((r) => idp.listen(0, "127.0.0.1", r));
 const IDP = `http://127.0.0.1:${idp.address().port}`;
 after(() => { server.close(); idp.close(); fs.rmSync(SECRETS_FILE, { force: true }); });
 
-/** The browser's round trip: Brewlab → provider (we play the provider's login) → Brewlab. */
-async function oidcSignIn(code, { cookie = "", link = false, tamper } = {}) {
-  const start = await fetch(`${BASE}/api/auth/oidc/start${link ? "?link=1" : ""}`, { redirect: "manual", headers: { cookie } });
-  const to = new URL(start.headers.get("location"));
-  if (!to.href.startsWith(IDP)) return { error: decodeURIComponent(to.searchParams.get("sso_error") ?? "") };
-  lastAuthorize = to;
-  const q = to.searchParams;
-  issued.set(code, { nonce: tamper === "nonce" ? "other" : q.get("nonce"), challenge: q.get("code_challenge"), iss: tamper === "iss" ? "https://evil.example/" : undefined });
-  const back = await fetch(`${BASE}/api/auth/oidc/callback?code=${code}&state=${tamper === "state" ? "forged" : q.get("state")}`, { redirect: "manual", headers: { cookie } });
+const cookieNamed = (r, name) => (r.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).find((c) => c.startsWith(`${name}=`)) ?? null;
+const join = (...c) => c.filter(Boolean).join("; ");
+
+/** Brewlab → the provider: start a sign-in (or, with a session, a link) in a browser with this binding cookie. */
+async function startFlow({ session = "", browser = "", link = false } = {}) {
+  const r = link
+    ? await fetch(`${BASE}/api/auth/oidc/link`, { method: "POST", headers: { cookie: join(session, browser), "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: "{}" })
+    : await fetch(`${BASE}/api/auth/oidc/start`, { redirect: "manual", headers: { cookie: join(session, browser) } });
+  const target = link ? (await r.json()).url : r.headers.get("location");
+  const to = new URL(target, BASE);
+  return { to, browser: cookieNamed(r, "brewlab_oidc") ?? browser, error: to.href.startsWith(IDP) ? null : decodeURIComponent(to.searchParams.get("sso_error") ?? "") };
+}
+/** The provider → Brewlab (we play the provider's login for `code`). */
+async function finishFlow(flow, code, { session = "", browser = flow.browser, tamper, state } = {}) {
+  const q = flow.to.searchParams;
+  issued.set(code, { nonce: tamper === "nonce" ? "other" : q.get("nonce"), challenge: q.get("code_challenge"), iss: tamper === "iss" ? "https://evil.example/" : undefined, forged: tamper === "sig" });
+  const back = await fetch(`${BASE}/api/auth/oidc/callback?code=${code}&state=${state ?? q.get("state")}`, { redirect: "manual", headers: { cookie: join(session, browser) } });
   const loc = back.headers.get("location");
-  const set = back.headers.get("set-cookie");
-  return { location: loc, cookie: set ? set.split(";")[0] : null, error: loc?.includes("sso_error") ? decodeURIComponent(new URL(loc, BASE).searchParams.get("sso_error")) : null };
+  return { location: loc, cookie: cookieNamed(back, "brewlab_session"), error: loc?.includes("sso_error") ? decodeURIComponent(new URL(loc, BASE).searchParams.get("sso_error")) : null };
+}
+
+/** The whole round trip in one browser. */
+async function oidcSignIn(code, { cookie = "", link = false, tamper } = {}) {
+  const flow = await startFlow({ session: cookie, link });
+  if (flow.error) return { error: flow.error };
+  lastAuthorize = flow.to;
+  return finishFlow(flow, code, { session: cookie, tamper, state: tamper === "state" ? "forged" : undefined });
 }
 const H = (cookie) => ({ "content-type": "application/json", cookie, "sec-fetch-site": "same-origin" });
 const call = async (cookie, method, url, body) => {
@@ -115,6 +141,115 @@ test("OIDC: the allowed group, a forged state, a wrong issuer or nonce are refus
   assert.match((await oidcSignIn("jo-code", { tamper: "state" })).error, /took too long|already used/);
   assert.match((await oidcSignIn("jo-code", { tamper: "iss" })).error, /different issuer/);
   assert.match((await oidcSignIn("jo-code", { tamper: "nonce" })).error, /doesn't match/);
+  assert.match((await oidcSignIn("jo-code", { tamper: "sig" })).error, /signature/, "the ID token's signature is checked");
+});
+
+test("OIDC: a flow only finishes in the browser that started it, once, in time", async () => {
+  // Started in browser A, finished in browser B (e.g. a link an attacker sends): refused, no session.
+  const a = await startFlow();
+  const b = await startFlow();
+  assert.notEqual(a.browser, b.browser);
+  const cross = await finishFlow(a, "jo-code", { browser: b.browser });
+  assert.match(cross.error, /another browser/);
+  assert.equal(cross.cookie, null);
+  assert.match((await finishFlow(a, "jo-code", { browser: a.browser })).error, /already used/, "and the flow is gone");
+  assert.match((await finishFlow(b, "jo-code", { browser: "" })).error, /took too long|already used|another browser/, "no binding cookie at all");
+  // Unsolicited callback: no flow with that state.
+  assert.match((await finishFlow(a, "jo-code", { state: "never-started-xxxxxxxxxxxx" })).error, /took too long|already used/);
+  // Replay of a finished callback.
+  const ok = await startFlow();
+  assert.equal((await finishFlow(ok, "jo-code")).error, null);
+  assert.match((await finishFlow(ok, "jo-code")).error, /already used/);
+  // Expired.
+  const late = await startFlow();
+  ageOidcFlows(11 * 60_000);
+  assert.match((await finishFlow(late, "jo-code")).error, /took too long/);
+  // Two flows at once in the same browser both finish.
+  const one = await startFlow();
+  const two = await startFlow({ browser: one.browser });
+  assert.equal(two.browser, one.browser, "the browser keeps its binding");
+  assert.equal((await finishFlow(two, "jo-code")).error, null);
+  assert.equal((await finishFlow(one, "kim-code")).error, null);
+  // Changing the SSO settings ends flows in progress.
+  const before = await startFlow();
+  const cfg = (await call(admin, "GET", "/api/auth/sso")).body.oidc;
+  await call(admin, "PUT", "/api/auth/sso/oidc", { ...cfg, clientSecret: "" });
+  assert.match((await finishFlow(before, "jo-code")).error, /took too long|already used/);
+});
+
+/** A browser's cookie jar: keeps Path and Max-Age, and only sends a cookie to paths under its Path. */
+class Jar {
+  constructor() { this.c = new Map(); }
+  take(res) {
+    for (const line of res.headers.getSetCookie?.() ?? []) {
+      const [pair, ...attrs] = line.split(";").map((x) => x.trim());
+      const [name, ...v] = pair.split("=");
+      const path = attrs.find((a) => /^path=/i.test(a))?.slice(5) ?? "/";
+      const gone = attrs.some((a) => /^max-age=0$/i.test(a));
+      if (gone) this.c.delete(name); else this.c.set(name, { value: v.join("="), path });
+    }
+    return res;
+  }
+  header(url) {
+    const p = new URL(url, BASE).pathname;
+    return [...this.c].filter(([, c]) => p === c.path || p.startsWith(c.path.endsWith("/") ? c.path : `${c.path}/`)).map(([n, c]) => `${n}=${c.value}`).join("; ");
+  }
+  fetch(url, init = {}) {
+    return fetch(BASE + url, { redirect: "manual", ...init, headers: { ...(init.headers ?? {}), cookie: this.header(url) } }).then((r) => this.take(r));
+  }
+}
+
+test("OIDC: signing out ends the browser's sign-ins in progress (with a real cookie jar)", async () => {
+  const jar = new Jar();
+  const start = await jar.fetch("/api/auth/oidc/start");
+  const to = new URL(start.headers.get("location"));
+  assert.ok(to.href.startsWith(IDP));
+  assert.equal(jar.c.get("brewlab_oidc")?.path, "/api/auth", "the binding cookie reaches /api/auth/*, including sign-out");
+  assert.ok(jar.header("/api/auth/logout").includes("brewlab_oidc="), "a browser sends it to the sign-out route");
+  assert.ok(!jar.header("/api/recipes").includes("brewlab_oidc="), "and not to the rest of the app");
+  const binding = jar.c.get("brewlab_oidc");
+  await jar.fetch("/api/auth/logout", { method: "POST", headers: { "sec-fetch-site": "same-origin" } });
+  assert.equal(jar.c.has("brewlab_oidc"), false, "sign-out clears the cookie");
+  // Even with the old binding cookie put back, the provider's return finds no flow: the server forgot it.
+  jar.c.set("brewlab_oidc", binding);
+  issued.set("jo-code", { nonce: to.searchParams.get("nonce"), challenge: to.searchParams.get("code_challenge") });
+  const back = await jar.fetch(`/api/auth/oidc/callback?code=jo-code&state=${to.searchParams.get("state")}`);
+  assert.match(decodeURIComponent(back.headers.get("location") ?? ""), /sso_error=.*(took too long|already used)/);
+  assert.equal(jar.c.has("brewlab_session"), false, "no session");
+});
+
+test("OIDC: linking is a same-origin POST, bound to the session that asked", async () => {
+  const s1 = (await call("", "POST", "/api/auth/login", { username: "alex", password: "alexpassword" })).cookie;
+  const s2 = (await call("", "POST", "/api/auth/login", { username: "alex", password: "alexpassword" })).cookie;
+  people["link-code"] = { sub: "uuid-link", preferred_username: "alex.l", name: "Alex L", groups: ["brewlab-users"] };
+  // The old GET way can't start a link any more (a link on another site could have triggered it).
+  assert.match((await startFlow({ session: s1, link: false, })).error ?? "", /^$/);
+  const get = await fetch(`${BASE}/api/auth/oidc/start?link=1`, { redirect: "manual", headers: { cookie: s1 } });
+  assert.match(decodeURIComponent(get.headers.get("location")), /Settings → Account/);
+  assert.equal((await fetch(`${BASE}/api/auth/oidc/link`, { method: "POST", headers: { cookie: s1, "content-type": "application/json", origin: "https://evil.example" }, body: "{}" })).status, 403, "not from another site");
+  assert.equal((await fetch(`${BASE}/api/auth/oidc/link`, { method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": "same-origin" }, body: "{}" })).status, 401, "needs a session");
+  // Finished with another session of the same person: refused.
+  const f = await startFlow({ session: s1, link: true });
+  assert.match((await finishFlow(f, "link-code", { session: s2 })).error, /another sign-in/);
+  // Signing out ends that session's link flow.
+  const g = await startFlow({ session: s2, link: true });
+  await fetch(`${BASE}/api/auth/logout`, { method: "POST", headers: { cookie: join(s2, g.browser), "sec-fetch-site": "same-origin" } });
+  assert.match((await finishFlow(g, "link-code", { session: s2 })).error, /took too long|already used/);
+  // The same session: linked.
+  const h = await startFlow({ session: s1, link: true });
+  assert.equal((await finishFlow(h, "link-code", { session: s1 })).location, "/#/more/settings/you");
+  assert.equal(db.prepare("SELECT externalId FROM users WHERE id=1").get().externalId, "uuid-link");
+  await call(s1, "DELETE", "/api/auth/me/link");
+});
+
+test("OIDC: a plain-http provider needs OIDC_ALLOW_HTTP, and only on the local network", async () => {
+  delete process.env.OIDC_ALLOW_HTTP;
+  const cfg = (await call(admin, "GET", "/api/auth/sso")).body.oidc;
+  await call(admin, "PUT", "/api/auth/sso/oidc", { ...cfg, clientSecret: "" }); // forget the checked configuration
+  assert.match((await startFlow()).error, /isn't https/);
+  process.env.OIDC_ALLOW_HTTP = "1";
+  await call(admin, "PUT", "/api/auth/sso/oidc", { ...cfg, clientSecret: "" });
+  assert.equal((await startFlow()).error, null);
 });
 
 test("OIDC: link an existing Brewlab account; its password still works", async () => {
@@ -190,7 +325,7 @@ test("LDAP: what's typed can't change the search filter", async () => {
 
 test("the online demo turns SSO settings away; members can't see them", async () => {
   const { blocked } = await import("../dist/server/demo.js");
-  assert.ok(blocked("PUT", "/api/auth/sso/oidc") && blocked("GET", "/api/auth/oidc/start"));
+  assert.ok(blocked("PUT", "/api/auth/sso/oidc") && blocked("GET", "/api/auth/oidc/start") && blocked("POST", "/api/auth/oidc/link"));
   const jo = (await call("", "POST", "/api/auth/login", { username: "jo", password: "jospassword" })).cookie;
   assert.equal((await call(jo, "GET", "/api/auth/sso")).status, 403);
 });

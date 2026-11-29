@@ -1,8 +1,9 @@
 import express, { type Request, type Response } from "express";
 import multer from "multer";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
-import { type DB, nowIso, todayLocal, deriveStatus, UPLOAD_DIR } from "./db.js";
+import { type DB, nowIso, todayLocal, localDayOf, deriveStatus, UPLOAD_DIR } from "./db.js";
 import { RecipeSchema, BrewSchema, InventorySchema, GearSchema, RecommendationSchema, TastingSchema, LIMITS, firstError } from "./schemas.js";
 import { validateRanges, METHODS, toGrindNumber, CATEGORY_METHOD, type Method } from "../shared/grind.js";
 import { loadCatalog, catalogGear, gearFromCatalog, libraryEntryFor, rangeInfoFromCatalog, loadEstimateRules } from "./catalog.js";
@@ -14,8 +15,9 @@ import { splitTags } from "../shared/stash.js";
 import { loadVocab, loadBrewVocab } from "./catalog.js";
 import type { z } from "zod";
 import { uidOf } from "./auth.js";
-import { visibleRow, visibleRows, sharingOf } from "./sharing.js";
+import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
+import type { AdviceChange } from "../shared/suggest.js";
 import { makeSuggestion, suggestionFor, pendingFor } from "./advice.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
@@ -89,14 +91,7 @@ export function recipeRow(r: any) {
   return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared) };
 }
 
-/**
- * Recipes one person sees: their own, plus others' when the household shares recipes (all of
- * them, or the ones their owners shared). Others' come with `owner` (their name); only the owner edits.
- */
-export function recipeScope(db: DB, uid: number) {
-  const mode = sharingOf(db).recipes;
-  return mode === "all" ? { sql: "1=1", args: [] as number[] } : mode === "per-recipe" ? { sql: "(r.userId=? OR r.shared=1)", args: [uid] } : { sql: "r.userId=?", args: [uid] };
-}
+export { recipeScope } from "./sharing.js";
 const withOwner = (uid: number) => (r: any) => ({ ...recipeRow(r), mine: r.userId === uid, owner: r.userId === uid ? null : r.ownerName ?? null });
 
 export function brewRow(r: any) {
@@ -126,6 +121,33 @@ export function inventoryRow(db: DB, r: any, uid?: number) {
 }
 
 /* ------------------------------ uploads ------------------------------ */
+
+/**
+ * Who may open — and so attach to a bag — an uploaded bag photo: anyone who can see a bag using it,
+ * or, while no bag uses it yet, whoever uploaded it (`bag-u<uid>-…`). One rule for both, so a photo
+ * someone can't open can't be "borrowed" onto their own bag to open it after all.
+ */
+export function mayUsePhoto(db: DB, uid: number, photo: string): boolean {
+  const m = /^\/uploads\/([^/\\]+)$/.exec(photo);
+  if (!m || m[1] === "." || m[1] === "..") return false;
+  const bags = db.prepare("SELECT id FROM inventory_items WHERE photo=?").all(photo) as { id: number }[];
+  if (bags.length) return bags.some((b) => visibleRow(db, uid, "stash", b.id));
+  return m[1].startsWith(`bag-u${uid}-`);
+}
+const photoRefused = "That photo can't be used here: attach a photo you uploaded, or one on a bag you can see.";
+
+/**
+ * Brewing from an unopened bag opens it: its opened date becomes the brew's day (not before the roast
+ * date). A bag that's already open or finished is left as it is.
+ */
+export function openOnBrew(db: DB, bagId: number | null | undefined, brewedAt: string) {
+  if (bagId == null) return;
+  const bag = db.prepare("SELECT openedDate, finishedDate, roastDate FROM inventory_items WHERE id=?").get(bagId) as { openedDate: string | null; finishedDate: string | null; roastDate: string | null } | undefined;
+  if (!bag || bag.openedDate || bag.finishedDate) return;
+  let day = localDayOf(brewedAt);
+  if (bag.roastDate && bag.roastDate > day) day = bag.roastDate;
+  db.prepare("UPDATE inventory_items SET openedDate=?, status='open', updatedAt=? WHERE id=?").run(day, nowIso(), bagId);
+}
 
 /** Delete an uploaded photo file unless another bag still references it. */
 export function removeUpload(db: DB, photo: string) {
@@ -186,27 +208,6 @@ function recipeKey(r: any) {
     r.tempC == null ? null : Number(r.tempC), r.grinderId ?? null, r.grindSetting ?? null, JSON.parse(steps || "[]"),
     r.notes ?? null, r.inventoryId ?? null, r.waterId ?? null, r.roastLevel ?? null,
   ]);
-}
-
-/** "If duplicates appear, keep one of each distinct recipe." Runs at startup. */
-export function dedupeRecipes(db: DB) {
-  const rows = db.prepare("SELECT * FROM recipes ORDER BY id").all() as any[];
-  const seen = new Map<string, number>();
-  let removed = 0;
-  db.transaction(() => {
-    for (const r of rows) {
-      const k = recipeKey(r);
-      const keep = seen.get(k);
-      if (keep == null) {
-        seen.set(k, r.id);
-        continue;
-      }
-      db.prepare("UPDATE brews SET recipeId=? WHERE recipeId=?").run(keep, r.id);
-      db.prepare("DELETE FROM recipes WHERE id=?").run(r.id);
-      removed++;
-    }
-  })();
-  return removed;
 }
 
 /* ------------------------------ brew logs ------------------------------ */
@@ -605,18 +606,33 @@ export function brewRouter(db: DB) {
   };
   const one = (id: number | bigint, uid: number) => brewLog(db, uid, " AND b.id=?", [id])[0];
   /**
-   * A brew that followed the suggestion from an earlier one: mark it used, and when this one is
-   * rated higher, offer to keep the changes in the recipe (`followUp`).
+   * A brew that followed the suggestion from an earlier one. What counts is what was actually brewed:
+   * a change is "tested" only when the saved brew has that value (a grind change on the same grinder),
+   * whatever was applied, undone or edited on the way (Brew setup, the timer, the log screen). With
+   * none tested, the suggestion isn't marked as followed. When the brew rated higher, `followUp`
+   * offers to keep the tested values, as brewed.
    */
   const followSuggestion = (fromBrewId: number | null | undefined, brewId: number, uid: number) => {
     if (fromBrewId == null) return null;
     const sg = suggestionFor(db, fromBrewId, uid);
-    if (!sg) return null;
+    const b = db.prepare("SELECT * FROM brews WHERE id=?").get(brewId) as any;
+    if (!sg || !b) return null;
+    const near = (x: unknown, y: number, tol: number) => x != null && Math.abs(Number(x) - y) <= tol;
+    const tested = sg.advice.changes.filter((c) => c.to != null && (
+      c.kind === "grind" ? b.grinderId != null && b.grinderId === c.grinderId && near(grindNum(b.grindSetting), c.to, 1e-6)
+      : c.kind === "temp" ? near(b.tempC, c.to, 0.05)
+      : c.kind === "dose" ? near(b.doseG, c.to, 0.05)
+      : c.kind === "water" ? near(b.waterG, c.to, 0.5)
+      : false));
+    if (!tested.length) return null;
+    // What was brewed, not what was suggested: within the tolerance the two can differ slightly, and
+    // the follow-up keeps (and "Save to recipe" saves) the brewed value.
+    const brewed = (c: AdviceChange) => Number(c.kind === "grind" ? grindNum(b.grindSetting) : c.kind === "temp" ? b.tempC : c.kind === "dose" ? b.doseG : b.waterG);
+    const actual = tested.map((c) => ({ ...c, to: brewed(c) }));
     db.prepare("UPDATE brew_suggestions SET status='applied', appliedBrewId=? WHERE brewId=? AND userId=?").run(brewId, fromBrewId, uid);
-    const before = (db.prepare("SELECT rating, recipeId FROM brews WHERE id=?").get(fromBrewId) as any) ?? {};
-    const after = (db.prepare("SELECT rating, recipeId FROM brews WHERE id=?").get(brewId) as any) ?? {};
-    const better = before.rating != null && after.rating != null && after.rating > before.rating;
-    return { fromBrewId, before: before.rating ?? null, after: after.rating ?? null, better, recipeId: after.recipeId ?? null, changes: sg.advice.changes.filter((c) => c.to != null) };
+    const before = (db.prepare("SELECT rating FROM brews WHERE id=?").get(fromBrewId) as any)?.rating ?? null;
+    const after = b.rating ?? null;
+    return { fromBrewId, before, after, better: before != null && after != null && after > before, recipeId: b.recipeId ?? null, changes: actual };
   };
 
   /* ---------- "For next time": brew improvement suggestions (advice.ts) ---------- */
@@ -655,6 +671,7 @@ export function brewRouter(db: DB) {
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
+      openOnBrew(db, v.inventoryId, v.brewedAt);
       res.json({ ...one(info.lastInsertRowid, uidOf(req)), followUp: followSuggestion(p.data.suggestionFrom, Number(info.lastInsertRowid), uidOf(req)) });
     } catch (e: any) {
       bad(res, e.message);
@@ -690,6 +707,7 @@ export function brewRouter(db: DB) {
          tasteTags=@tasteTags, processTags=@processTags, timeline=@timeline WHERE id=@id`,
       ).run({ ...v, id });
       if (drinkers) setDrinkers(id, drinkers);
+      openOnBrew(db, v.inventoryId, v.brewedAt);
       res.json(one(id, uid));
     } catch (e: any) {
       bad(res, e.message);
@@ -732,6 +750,7 @@ export function brewRouter(db: DB) {
   r.post("/inventory", (req, res) => {
     const p = InventorySchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
+    if (p.data.photo && !mayUsePhoto(db, uidOf(req), p.data.photo)) return bad(res, photoRefused, 403);
     try {
       const v = invValues(p.data);
       const t = nowIso();
@@ -754,6 +773,8 @@ export function brewRouter(db: DB) {
     if (!ex) return bad(res, "Bag not found", 404);
     const p = InventorySchema.safeParse({ ...ex, tastingNotes: parseTags(ex.tastingNotes), ...req.body });
     if (!p.success) return bad(res, firstError(p.error));
+    // A new photo must be one this person may open (keeping the bag's own is always fine).
+    if (p.data.photo && p.data.photo !== ex.photo && !mayUsePhoto(db, uidOf(req), p.data.photo)) return bad(res, photoRefused, 403);
     try {
       const v = invValues(p.data);
       db.prepare(
@@ -849,7 +870,8 @@ export function brewRouter(db: DB) {
         fs.mkdirSync(UPLOAD_DIR, { recursive: true });
         cb(null, UPLOAD_DIR);
       },
-      filename: (_req, file, cb) => cb(null, `bag-${Date.now()}-${Math.random().toString(36).slice(2, 8)}${file.mimetype === "image/png" ? ".png" : ".jpg"}`),
+      // Unguessable, and naming who uploaded it: until a bag uses it, only they can open it (app.ts).
+      filename: (req, file, cb) => cb(null, `bag-u${uidOf(req as Request)}-${crypto.randomBytes(16).toString("hex")}${file.mimetype === "image/png" ? ".png" : ".jpg"}`),
     }),
     limits: { fileSize: 15 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => cb(null, ["image/jpeg", "image/png"].includes(file.mimetype)),

@@ -8,11 +8,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES, UPLOAD_DIR } from "./db.js";
 import { setOwnKey } from "./llm.js";
+import { householdSettings } from "./settings.js";
 import { smtpOn, smtpView, saveSmtp, sendMail, appLink, isEmail } from "./mail.js";
-import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
+import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, forgetOidcFlows, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
 
 export const SESSION_COOKIE = "brewlab_session";
-const SESSION_DAYS = 180; // sliding: every use (at most hourly) pushes it out again
+/** The household's session rules (Settings → Household → Sign-in sessions). */
+const sessionRules = (db: DB) => householdSettings(db).sessions;
 const TOKEN_PREFIX = "blt_";
 /** How long a new API token works, in days (null = never expires; the default, like tokens before this choice). */
 export const TOKEN_EXPIRY_DAYS = [30, 90, 180, 365, null] as const;
@@ -82,8 +84,8 @@ export function startSession(db: DB, req: Request, res: Response, userId: number
   const token = crypto.randomBytes(32).toString("base64url");
   const t = nowIso();
   db.prepare("INSERT INTO sessions (tokenHash, userId, device, createdAt, lastSeenAt, expiresAt) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(sha256(token), userId, deviceOf(req), t, t, days(SESSION_DAYS));
-  setSessionCookie(req, res, token, SESSION_DAYS * 86_400);
+    .run(sha256(token), userId, deviceOf(req), t, t, new Date(Date.now() + sessionRules(db).minutes * 60_000).toISOString());
+  setSessionCookie(req, res, token, sessionRules(db).minutes * 60);
 }
 
 function setSessionCookie(req: Request, res: Response, value: string, maxAge: number) {
@@ -110,13 +112,20 @@ function identify(db: DB, req: Request): { user: User; via: "session" | "token";
   const h = sha256(c);
   const s = db.prepare("SELECT userId, lastSeenAt, expiresAt FROM sessions WHERE tokenHash=?").get(h) as any;
   if (!s) return null;
-  if (Date.parse(s.expiresAt) < Date.now()) {
+  // Over: past its stored expiry, or unused for longer than the household's rule (a shorter rule
+  // applies to sessions that already exist).
+  const limit = sessionRules(db).minutes * 60_000;
+  const idle = Date.now() - Date.parse(s.lastSeenAt);
+  if (Date.parse(s.expiresAt) < Date.now() || idle > limit) {
     db.prepare("DELETE FROM sessions WHERE tokenHash=?").run(h);
     return null;
   }
   const user = userById(db, s.userId);
   if (!user) return null;
-  if (Date.now() - Date.parse(s.lastSeenAt) > 3_600_000) db.prepare("UPDATE sessions SET lastSeenAt=?, expiresAt=? WHERE tokenHash=?").run(nowIso(), days(SESSION_DAYS), h);
+  // Use pushes it out again: recorded often enough for the rule (every minute for short limits,
+  // at most hourly for long ones).
+  if (idle > Math.min(3_600_000, Math.max(60_000, limit / 15)))
+    db.prepare("UPDATE sessions SET lastSeenAt=?, expiresAt=? WHERE tokenHash=?").run(nowIso(), new Date(Date.now() + limit).toISOString(), h);
   return { user, via: "session", sessionHash: h };
 }
 
@@ -222,6 +231,7 @@ const publicUser = (db: DB, u: any) => ({
   invited: Boolean(db.prepare("SELECT 1 FROM password_tokens WHERE userId=? AND purpose='invite' AND expiresAt>?").get(u.id, nowIso())),
   createdAt: u.createdAt,
   sessions: (db.prepare("SELECT COUNT(*) n FROM sessions WHERE userId=?").get(u.id) as { n: number }).n,
+  apiTokens: (db.prepare("SELECT COUNT(*) n FROM api_tokens WHERE userId=?").get(u.id) as { n: number }).n,
 });
 
 function cleanName(v: unknown) {
@@ -246,6 +256,7 @@ export function deleteUser(db: DB, id: number, heir = 1) {
     for (const t of PERSONAL_TABLES) db.prepare(`DELETE FROM ${t} WHERE userId=?`).run(id);
     removeAvatar(db.prepare("SELECT avatar FROM users WHERE id=?").get(id) as any);
     setOwnKey(id, null); // their own AI key, if any
+    forgetOidcFlows({ uid: id }); // and any account link they had in progress
     db.prepare("DELETE FROM users WHERE id=?").run(id); // sessions, tokens, settings, Discover status cascade
   })();
 }
@@ -267,6 +278,8 @@ export function authRouter(db: DB) {
       // How you sign in: a Brewlab password, and/or linked to the directory.
       account: acct ? { hasPassword: Boolean(acct.passwordHash), linked: acct.authSource ?? null, email: acct.email ?? null, welcomed: Boolean(acct.welcomedAt) } : null,
       sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn(), email: smtpOn() } : null,
+      // The open app signs itself out after this long without use (the server enforces it too).
+      idleMinutes: on ? sessionRules(db).minutes : null,
     });
   });
 
@@ -301,6 +314,9 @@ export function authRouter(db: DB) {
   r.post("/auth/logout", (req, res) => {
     const c = cookieOf(req, SESSION_COOKIE);
     if (c) db.prepare("DELETE FROM sessions WHERE tokenHash=?").run(sha256(c));
+    // Sign-ins and links this browser or session had in progress end here too.
+    forgetOidcFlows({ browser: cookieOf(req, "brewlab_oidc"), session: c ? sha256(c) : null });
+    res.append("Set-Cookie", `brewlab_oidc=; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=0${req.secure ? "; Secure" : ""}`);
     setSessionCookie(req, res, "", 0);
     res.json({ ok: true });
   });
@@ -350,6 +366,8 @@ export function authRouter(db: DB) {
       db.prepare("UPDATE users SET passwordHash=?, updatedAt=? WHERE id=?").run(await hashPassword(req.body.password), nowIso(), me);
       const c = cookieOf(req, SESSION_COOKIE);
       db.prepare("DELETE FROM sessions WHERE userId=? AND tokenHash IS NOT ?").run(me, c ? sha256(c) : null);
+      // API tokens keep working unless you ask (scripts like Prometheus would stop).
+      if (req.body?.revokeTokens === true) db.prepare("DELETE FROM api_tokens WHERE userId=?").run(me);
     }
     if (name) db.prepare("UPDATE users SET name=?, updatedAt=? WHERE id=?").run(name, nowIso(), me);
     if (req.body?.email !== undefined) {
@@ -361,19 +379,36 @@ export function authRouter(db: DB) {
   });
 
   /* ---------- single sign-on ---------- */
-  /** OpenID Connect: off to the provider (?link=1: link your signed-in account instead). */
+  /**
+   * OpenID Connect. Each flow is bound to the browser that starts it: a random secret in a short-lived
+   * HttpOnly cookie (Path /api/auth: the OIDC routes and sign-out), checked on the way back, so a callback started
+   * elsewhere can't sign this browser in. Linking is a same-origin POST, bound to the session.
+   */
+  const OIDC_COOKIE = "brewlab_oidc";
+  const browserBinding = (req: Request, res: Response) => {
+    const b = cookieOf(req, OIDC_COOKIE) ?? crypto.randomBytes(32).toString("base64url");
+    // Path /api/auth: sent to the OIDC routes and to /api/auth/logout (which ends this browser's flows).
+    res.append("Set-Cookie", `${OIDC_COOKIE}=${b}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=600${req.secure ? "; Secure" : ""}`);
+    return b;
+  };
   r.get("/auth/oidc/start", async (req, res) => {
     if (!signinOn(db) || !oidcOn()) return res.redirect(302, "/?sso_error=" + encodeURIComponent("Single sign-on isn't set up."));
-    let linkUid: number | null = null;
-    if (req.query.link === "1") {
-      const who = identify(db, req);
-      if (!who || who.via !== "session") return res.redirect(302, "/?sso_error=" + encodeURIComponent("Sign in first, then link your account."));
-      linkUid = who.user.id;
-    }
+    if (req.query.link) return res.redirect(302, "/?sso_error=" + encodeURIComponent("Link your account from Settings → Account."));
     try {
-      res.redirect(302, await oidcStart(linkUid));
+      res.redirect(302, await oidcStart(browserBinding(req, res), null));
     } catch (e: any) {
       res.redirect(302, "/?sso_error=" + encodeURIComponent(`Single sign-on isn't working: ${e?.message ?? e}`));
+    }
+  });
+  /** Link the signed-in account to the directory (Settings → Account): returns where to go. */
+  r.post("/auth/oidc/link", async (req, res) => {
+    if (!oidcOn()) return bad(res, "Single sign-on isn't set up.");
+    const who = identify(db, req);
+    if (!who || who.via !== "session" || !who.sessionHash) return bad(res, "Sign in first, then link your account.", 401);
+    try {
+      res.json({ url: await oidcStart(browserBinding(req, res), { uid: who.user.id, session: who.sessionHash }) });
+    } catch (e: any) {
+      bad(res, `Single sign-on isn't working: ${e?.message ?? e}`, 502);
     }
   });
   r.get("/auth/oidc/callback", async (req, res) => {
@@ -381,7 +416,10 @@ export function authRouter(db: DB) {
     if (!signinOn(db) || !oidcOn()) return back("Single sign-on isn't set up.");
     if (req.query.error) return back(`The provider said: ${String(req.query.error_description ?? req.query.error).slice(0, 200)}`);
     try {
-      const { identity, linkUid } = await oidcFinish(String(req.query.state ?? ""), String(req.query.code ?? ""));
+      const who = identify(db, req);
+      const current = who?.via === "session" && who.sessionHash ? { uid: who.user.id, session: who.sessionHash } : null;
+      const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?") + 1) : "";
+      const { identity, linkUid } = await oidcFinish(query, cookieOf(req, OIDC_COOKIE), current);
       if (linkUid != null) {
         linkPerson(db, linkUid, identity);
         return res.redirect(302, "/#/more/settings/you");
@@ -409,12 +447,14 @@ export function authRouter(db: DB) {
     if ((kind === "oidc" && ssoConfig().oidcEnv) || (kind === "ldap" && ssoConfig().ldapEnv)) return bad(res, "This is set by environment variables on the server.", 409);
     const err = saveSso(kind, req.body ?? {});
     if (err) return bad(res, err);
+    if (kind === "oidc") forgetOidcFlows(); // flows started with the old settings can't finish
     res.json(ssoView());
   });
   r.delete("/auth/sso/:kind", (req, res) => {
     const kind = req.params.kind;
     if (kind !== "oidc" && kind !== "ldap") return bad(res, "Choose oidc or ldap.", 404);
     saveSso(kind, null);
+    if (kind === "oidc") forgetOidcFlows();
     res.json(ssoView());
   });
   r.post("/auth/sso/ldap/test", async (req, res) => {
@@ -469,6 +509,9 @@ export function authRouter(db: DB) {
       await sendMail(u.email, "Reset your Brewlab password",
         `Hi ${u.name},\n\nSomeone (hopefully you) asked to reset the Brewlab password for ${u.username}. Choose a new one here:\n\n${link}\n\nThe link works for an hour. If you didn't ask, ignore this email: nothing changes.\n`);
   };
+  /** API tokens: how many someone has, and (on a password change or reset, when asked) delete them all. */
+  const apiTokenCount = (uid: number) => (db.prepare("SELECT COUNT(*) n FROM api_tokens WHERE userId=?").get(uid) as { n: number }).n;
+  const revokeApiTokens = (uid: number) => db.prepare("DELETE FROM api_tokens WHERE userId=?").run(uid).changes;
   const tokenRow = (token: string) => {
     const row = db.prepare("SELECT t.*, u.name, u.username FROM password_tokens t JOIN users u ON u.id=t.userId WHERE t.tokenHash=?").get(sha256(token)) as any;
     return row && Date.parse(row.expiresAt) > Date.now() ? row : null;
@@ -487,7 +530,7 @@ export function authRouter(db: DB) {
   });
   r.get("/auth/reset/:token", (req, res) => {
     const row = tokenRow(req.params.token);
-    res.json(row ? { valid: true, purpose: row.purpose, name: row.name, username: row.username } : { valid: false });
+    res.json(row ? { valid: true, purpose: row.purpose, name: row.name, username: row.username, apiTokens: apiTokenCount(row.userId) } : { valid: false });
   });
   /** Choose a password from an emailed link: signs out everywhere else, and in here. */
   r.post("/auth/reset", async (req, res) => {
@@ -496,13 +539,19 @@ export function authRouter(db: DB) {
     const pwErr = passwordProblem(req.body?.password);
     if (pwErr) return bad(res, pwErr);
     const hash = await hashPassword(req.body.password);
-    db.transaction(() => {
+    // Consume this very link inside the transaction: of two requests racing with it, only the one
+    // that deletes it sets the password and gets a session.
+    const done = db.transaction(() => {
+      const used = db.prepare("DELETE FROM password_tokens WHERE tokenHash=? AND userId=? AND expiresAt > ?").run(sha256(String(req.body.token)), row.userId, nowIso()).changes;
+      if (!used) return null;
       db.prepare("UPDATE users SET passwordHash=?, updatedAt=? WHERE id=?").run(hash, nowIso(), row.userId);
       db.prepare("DELETE FROM password_tokens WHERE userId=?").run(row.userId);
       db.prepare("DELETE FROM sessions WHERE userId=?").run(row.userId);
+      return { tokensRevoked: req.body?.revokeTokens === true ? revokeApiTokens(row.userId) : 0 };
     })();
+    if (!done) return bad(res, "That link has expired or was already used. Ask for a new one.", 410);
     startSession(db, req, res, row.userId);
-    res.json({ user: userById(db, row.userId) });
+    res.json({ user: userById(db, row.userId), ...done });
   });
   /** Admin: email someone an invite again, or a reset link. */
   r.post("/users/:id/email-link", async (req, res) => {
@@ -640,6 +689,7 @@ export function authRouter(db: DB) {
       if (hash) {
         db.prepare("UPDATE users SET passwordHash=? WHERE id=?").run(hash, id);
         if (id !== uidOf(req)) db.prepare("DELETE FROM sessions WHERE userId=?").run(id);
+        if (b.revokeTokens === true) db.prepare("DELETE FROM api_tokens WHERE userId=?").run(id);
       }
       db.prepare("UPDATE users SET updatedAt=? WHERE id=?").run(nowIso(), id);
     })();

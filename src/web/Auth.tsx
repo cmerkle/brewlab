@@ -11,6 +11,59 @@ export interface Me {
   account: { hasPassword: boolean; linked: "oidc" | "ldap" | null; email?: string | null; welcomed?: boolean } | null;
   /** The sign-in screen: the OIDC button's label, whether LDAP passwords work, and whether email (reset links) is set up. */
   sso: { oidc: string | null; ldap: boolean; email?: boolean } | null;
+  /** Sign out after this many minutes without use (the household's setting), or null. */
+  idleMinutes?: number | null;
+}
+
+const IDLE_NOTE = "brewlab.signedOutIdle";
+/** A brew on this device that isn't saved yet (the timer is running, or it's on the log screen). */
+const brewInProgress = () => { try { return Boolean(JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null")); } catch { return false; } };
+
+/**
+ * Signs this device out after the household's inactivity limit (the server enforces it as well, for
+ * closed tabs). Never during a brew: while one is in progress the session is kept alive, so the
+ * brew can still be saved; the countdown starts again after it.
+ */
+function useIdleSignOut(minutes: number | null | undefined) {
+  useEffect(() => {
+    if (!minutes) return;
+    let last = Date.now();
+    let lastPing = Date.now();
+    const touch = () => { last = Date.now(); };
+    const events = ["pointerdown", "keydown", "touchstart", "wheel", "scroll"] as const;
+    for (const e of events) window.addEventListener(e, touch, { passive: true, capture: true });
+    const check = async () => {
+      const now = Date.now();
+      if (brewInProgress()) {
+        last = now;
+        if (now - lastPing > 60_000) { lastPing = now; api.get("/api/auth/me").catch(() => {}); } // keeps the session alive
+        return;
+      }
+      if (now - last < minutes * 60_000) return;
+      await api.post("/api/auth/logout").catch(() => {}); // the server has likely ended it already
+      try { sessionStorage.setItem(IDLE_NOTE, String(minutes)); } catch { /* private mode */ }
+      location.hash = "";
+      location.reload();
+    };
+    const iv = window.setInterval(check, 15_000);
+    const onVis = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(iv);
+      document.removeEventListener("visibilitychange", onVis);
+      for (const e of events) window.removeEventListener(e, touch, { capture: true } as any);
+    };
+  }, [minutes]);
+}
+/** "Sign out after no use for" choices, in minutes (Settings → Household). */
+export const SESSION_CHOICES = [15, 30, 60, 240, 720, 1440, 10080, 43200, 129600, 259200, 525600];
+/** A session length in words: "15 minutes", "4 hours", "1 day", "1 week", "180 days", "1 year". */
+export function fmtSessionLength(m: number): string {
+  if (m === 525600) return "1 year";
+  if (m === 10080) return "1 week";
+  if (m % 1440 === 0) return `${m / 1440} day${m === 1440 ? "" : "s"}`;
+  if (m % 60 === 0) return `${m / 60} hour${m === 60 ? "" : "s"}`;
+  return `${m} minutes`;
 }
 
 /** An error the SSO round trip came back with (?sso_error=…), shown once. */
@@ -31,8 +84,21 @@ export const useIsAdmin = () => useMe().me.user?.role === "admin";
 /** Per-device things that belong to whoever was signed in (a brew left running). */
 const PERSONAL_PREFS = ["brewlab.activeBrew"];
 
+/**
+ * Sign out on the server, then start fresh. Only once the server has confirmed it: if it can't be
+ * reached, you're still signed in, and a banner says so with Try again (AuthGate). A brew in
+ * progress on this device is only discarded after asking.
+ */
 export async function signOut() {
-  await api.post("/api/auth/logout").catch(() => {});
+  let active = false;
+  try { active = Boolean(JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null")); } catch { /* private mode */ }
+  if (active && !confirm("A brew on this device isn't saved yet. Signing out discards it. Sign out anyway?")) return;
+  try {
+    await api.post("/api/auth/logout");
+  } catch {
+    window.dispatchEvent(new Event("brewlab:signout-failed"));
+    return;
+  }
   for (const k of PERSONAL_PREFS) try { localStorage.removeItem(k); } catch { /* private mode */ }
   location.hash = "";
   location.reload(); // nothing of the last person's stays in memory
@@ -42,6 +108,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [failed, setFailed] = useState(false);
   const [ssoError, setSsoError] = useState<string | null>(() => takeSsoError());
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  useEffect(() => {
+    const failed = () => setSignOutFailed(true);
+    window.addEventListener("brewlab:signout-failed", failed);
+    return () => window.removeEventListener("brewlab:signout-failed", failed);
+  }, []);
   const reload = useCallback(async () => {
     try {
       setMe(await api.get<Me>("/api/auth/me"));
@@ -72,8 +144,23 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const reset = /^#\/reset\/([A-Za-z0-9_-]{20,100})$/.exec(location.hash)?.[1];
   if (reset) return <ResetPassword token={reset} />;
   if (me.signin && !me.user) return <SignIn onDone={reload} sso={me.sso} ssoError={ssoError} />;
+  return <SignedIn me={me} reload={reload} ssoError={ssoError} setSsoError={setSsoError} signOutFailed={signOutFailed} setSignOutFailed={setSignOutFailed}>{children}</SignedIn>;
+}
+
+function SignedIn({ me, reload, ssoError, setSsoError, signOutFailed, setSignOutFailed, children }: {
+  me: Me; reload: () => Promise<void>; ssoError: string | null; setSsoError: (v: string | null) => void;
+  signOutFailed: boolean; setSignOutFailed: (v: boolean) => void; children: ReactNode;
+}) {
+  useIdleSignOut(me.signin && me.user ? me.idleMinutes : null);
   return (
     <Ctx.Provider value={{ me, reload }}>
+      {signOutFailed && (
+        <div className="update-bar" role="alert" data-testid="signout-failed">
+          <span>Couldn't sign out: Brewlab can't be reached. You're still signed in on this device.</span>
+          <button className="small-btn" onClick={() => { setSignOutFailed(false); signOut(); }}>Try again</button>
+          <button className="small-btn" onClick={() => setSignOutFailed(false)}>OK</button>
+        </div>
+      )}
       {ssoError && (
         <div className="update-bar" role="alert">
           <span>{ssoError}</span>
@@ -90,6 +177,8 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(ssoError);
   const [busy, setBusy] = useState(false);
+  // Signed out for inactivity: say so once.
+  const [idleNote] = useState(() => { try { const v = sessionStorage.getItem(IDLE_NOTE); sessionStorage.removeItem(IDLE_NOTE); return v ? Number(v) : null; } catch { return null; } });
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -110,6 +199,7 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
         <form className="card stack signin" onSubmit={submit} data-testid="signin">
           <Wordmark height={34} className="signin-mark" />
           <h1>Sign in</h1>
+          {idleNote ? <p className="note small" role="status" data-testid="idle-note">You were signed out after {fmtSessionLength(idleNote)} without use.</p> : null}
           {sso?.oidc && (
             <>
               <a className="button primary block" href="/api/auth/oidc/start" data-testid="oidc-signin">Sign in with {sso.oidc}</a>
@@ -176,10 +266,17 @@ export function AccountMenu() {
   const { me } = useMe();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  // A disclosure (a button that shows a short list of ordinary buttons), not an ARIA menu: Tab moves
+  // through it, Escape closes it and puts focus back on the button.
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+      if (e instanceof KeyboardEvent) {
+        if (e.key === "Escape") { setOpen(false); btn.current?.focus(); }
+        return;
+      }
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
     const onHash = () => setOpen(false);
     document.addEventListener("pointerdown", close);
@@ -196,19 +293,19 @@ export function AccountMenu() {
   const go = (hash: string) => { setOpen(false); location.hash = hash; };
   return (
     <div className="menu account-menu" ref={ref}>
-      <button className="avatar-btn" aria-label={`Account: ${u.name}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="account-button">
+      <button ref={btn} className="avatar-btn" aria-label={`Account: ${u.name}`} aria-expanded={open} aria-controls="account-pop" onClick={() => setOpen(!open)} data-testid="account-button">
         <Avatar person={u} size={40} />
       </button>
       {open && (
-        <div className="menu-pop account-pop" role="menu" data-testid="account-menu">
-          <div className="account-who" role="presentation">
+        <div className="menu-pop account-pop" id="account-pop" data-testid="account-menu">
+          <div className="account-who">
             <Avatar person={u} size={44} />
             <span className="grow"><strong>{u.name}</strong><br /><span className="small muted">{u.username}{u.role === "admin" ? " · admin" : ""}</span></span>
           </div>
-          <button role="menuitem" onClick={() => go("#/more/settings/you")}>Your profile and picture</button>
-          <button role="menuitem" onClick={() => go("#/more/settings/household")}>Household</button>
-          <button role="menuitem" onClick={() => go("#/more/settings")}>Settings</button>
-          <button role="menuitem" className="danger" onClick={() => { setOpen(false); signOut(); }} data-testid="menu-sign-out">Sign out</button>
+          <button onClick={() => go("#/more/settings/you")}>Your profile and picture</button>
+          <button onClick={() => go("#/more/settings/household")}>Household</button>
+          <button onClick={() => go("#/more/settings")}>Settings</button>
+          <button className="danger" onClick={() => { setOpen(false); signOut(); }} data-testid="menu-sign-out">Sign out</button>
         </div>
       )}
     </div>
@@ -248,20 +345,29 @@ function ForgotPassword({ initial }: { initial: string }) {
 
 /** The page an emailed link opens: choose a password (an invite, or a reset), then you're signed in. */
 function ResetPassword({ token }: { token: string }) {
-  const [info, setInfo] = useState<{ valid: boolean; purpose?: "reset" | "invite"; name?: string; username?: string } | null>(null);
+  type Info = { valid: boolean; purpose?: "reset" | "invite"; name?: string; username?: string; apiTokens?: number };
+  // "offline": the link couldn't be checked (no connection, server error) — not the same as an expired link.
+  const [info, setInfo] = useState<Info | "offline" | null>(null);
   const [pw, setPw] = useState("");
   const [again, setAgain] = useState("");
+  const [revoke, setRevoke] = useState(true); // a reset may mean someone else had the password
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { api.get<typeof info>(`/api/auth/reset/${token}`).then(setInfo, () => setInfo({ valid: false })); }, [token]);
+  const check = useCallback(() => {
+    setInfo(null);
+    api.get<Info>(`/api/auth/reset/${token}`).then(setInfo, (e) => setInfo(e instanceof ApiError && e.status < 500 && e.status !== 0 ? { valid: false } : "offline"));
+  }, [token]);
+  useEffect(check, [check]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pw !== again) return setError("The two passwords don't match.");
+    const i = info as Info;
     try {
-      await api.post("/api/auth/reset", { token, password: pw });
+      await api.post("/api/auth/reset", { token, password: pw, revokeTokens: i.purpose === "reset" && (i.apiTokens ?? 0) > 0 && revoke });
       location.hash = "";
       location.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Brewlab can't be reached right now.");
+      if (err instanceof ApiError && err.status === 410) return setInfo({ valid: false });
+      setError(err instanceof ApiError && err.status > 0 && err.status < 500 ? err.message : "Brewlab can't be reached right now. Your link still works: try again in a moment.");
     }
   };
   return (
@@ -269,7 +375,13 @@ function ResetPassword({ token }: { token: string }) {
       <main>
         <form className="card stack signin" onSubmit={submit} data-testid="reset">
           <Wordmark height={34} className="signin-mark" />
-          {!info ? <p className="muted">Loading…</p> : !info.valid ? (
+          {!info ? <p className="muted">Loading…</p> : info === "offline" ? (
+            <>
+              <h1>Can't check the link</h1>
+              <p className="small" role="alert">Brewlab can't be reached right now, so this link couldn't be checked. It hasn't been used: try again when you're back online.</p>
+              <button type="button" className="primary block" onClick={check} data-testid="reset-retry">Try again</button>
+            </>
+          ) : !info.valid ? (
             <>
               <h1>That link has expired</h1>
               <p className="small">Links work once, for an hour (a reset) or a week (an invite). Ask for a new one.</p>
@@ -289,6 +401,12 @@ function ResetPassword({ token }: { token: string }) {
                 <input id="reset-pass2" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" minLength={8} required />
               </div>
               <p className="hint">At least 8 characters.{info.purpose === "reset" ? " Your other devices will be signed out." : ""}</p>
+              {info.purpose === "reset" && (info.apiTokens ?? 0) > 0 && (
+                <div className="stack tight" data-testid="revoke-tokens">
+                  <label className="check" htmlFor="reset-revoke"><input id="reset-revoke" type="checkbox" checked={revoke} onChange={(e) => setRevoke(e.target.checked)} /><span>Also delete your {info.apiTokens} API token{info.apiTokens === 1 ? "" : "s"}</span></label>
+                  <span className="hint">{revoke ? "Scripts and Prometheus using them stop working until you make new ones." : "They keep working. Keep them only if you're sure no one else had your password."}</span>
+                </div>
+              )}
               {error && <div className="note" role="alert">{error}</div>}
               <button className="primary block" type="submit">{info.purpose === "invite" ? "Set password and sign in" : "Save and sign in"}</button>
             </>

@@ -1,3 +1,4 @@
+import { httpUrl } from "../../shared/url";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Avoid, type Edition, type Pick, type Tasting } from "../api";
 import { useData, useDemo, Field, ErrorBox, NumInput, fmtDate } from "../ui";
@@ -141,7 +142,7 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
       {!compact && p.whyFit && <p className="small"><strong>Why it fits:</strong> {p.whyFit}</p>}
       {!compact && p.brewTip && <p className="small"><strong>Brew tip:</strong> {p.brewTip}</p>}
       {p.funkRisk && <p className="small"><strong>Funk risk:</strong> {p.funkRisk}</p>}
-      {p.url && <a className="small" href={p.url} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
+      {httpUrl(p.url) && <a className="small" href={httpUrl(p.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
       <div className="row wrap">
         {inv === "added" ? (
           <span className="tag in-inv" data-testid="in-inventory">In inventory</span>
@@ -253,7 +254,7 @@ function Avoids() {
           <li key={a.id} className="card">
             <header><h3>{a.name}</h3><span className="muted">{a.roaster}</span></header>
             {a.reason && <p className="small">{a.reason}</p>}
-            {a.url && <a className="small" href={a.url} target="_blank" rel="noreferrer noopener">Link ↗</a>}
+            {httpUrl(a.url) && <a className="small" href={httpUrl(a.url)!} target="_blank" rel="noreferrer noopener">Link ↗</a>}
             <button className="link danger" onClick={async () => { if (confirm(`Remove ${a.name} from the avoid list?`)) { await api.del(`/api/discover/avoids/${a.id}`); load(); } }}>Remove</button>
           </li>
         ))}

@@ -148,7 +148,7 @@ export function NextTimeBanner({ recipeId, inventoryId, grinderId, onApply }: {
       <ul className="advice-changes small">{p.advice.changes.map((c, i) => <li key={i}>{text(c)}</li>)}</ul>
       {otherBag && <span className="small">It was for {p.brew.coffee ?? "another coffee"}.</span>}
       {grinderDiffers && <span className="small">The grind change was for another grinder, so it isn't applied.</span>}
-      {applied ? <span className="small">Applied. Saving this brew marks the suggestion as used.</span> : (
+      {applied ? <span className="small">Applied to this brew. What counts is what you brew: change a value back and that part isn't counted as tried.</span> : (
         <div className="row wrap">
           {usable.length > 0 && <button className="small-btn primary" onClick={() => { onApply(p, usable); setApplied(true); }} data-testid="next-time-apply">Apply</button>}
           <button className="small-btn" onClick={() => setHidden(true)}>Not now</button>
@@ -159,20 +159,39 @@ export function NextTimeBanner({ recipeId, inventoryId, grinderId, onApply }: {
   );
 }
 
-/** After a brew that followed a suggestion and rated higher: keep the change in the recipe? */
+/**
+ * The edits "Save to recipe" makes: each tested change against the recipe as it is now (only the
+ * fields named; a grind only when the recipe uses that grinder; nothing that's already the same).
+ */
+export function followUpEdits(r: Recipe, changes: AdviceChange[]): { change: AdviceChange; from: number | null; to: number; field: "grindSetting" | "tempC" | "doseG" | "waterG" }[] {
+  const out: ReturnType<typeof followUpEdits> = [];
+  for (const c of changes) {
+    if (c.to == null) continue;
+    const field = c.kind === "grind" ? "grindSetting" : c.kind === "temp" ? "tempC" : c.kind === "dose" ? "doseG" : c.kind === "water" ? "waterG" : null;
+    if (!field || (c.kind === "grind" && c.grinderId !== r.grinderId)) continue;
+    const from = (r[field] as number | null) ?? null;
+    if (from != null && Math.abs(from - c.to) < 1e-6) continue;
+    out.push({ change: c, from, to: c.to, field });
+  }
+  return out;
+}
+
+/** After a brew that followed a suggestion and rated higher: keep what was brewed in the recipe? */
 export function FollowUpCard({ f, onDone }: { f: FollowUp; onDone: () => void }) {
-  const { recipes, reload, act } = useData();
-  const text = useChangeText();
+  const { recipes, gear, reload, act } = useData();
+  const temp = useTemp();
   const r = recipes.find((x) => x.id === f.recipeId) ?? null;
   const mine = r && r.mine !== false;
+  const edits = r ? followUpEdits(r, f.changes) : [];
+  const skippedGrind = r && f.changes.some((c) => c.kind === "grind" && c.to != null && c.grinderId !== r.grinderId);
+  const fmt = (e: (typeof edits)[number], n: number | null) => n == null ? "—"
+    : e.field === "grindSetting" ? fmtGrind(n, gear.find((g) => g.id === r!.grinderId) ?? null) : e.field === "tempC" ? temp.fmt(n) : `${n} g`;
+  const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: "Water" } as const;
   const changed = (base: Recipe) => {
     const out: Recipe = { ...base };
-    for (const c of f.changes) {
-      if (c.to == null) continue;
-      if (c.kind === "grind" && c.grinderId === base.grinderId) out.grindSetting = c.to;
-      if (c.kind === "temp") out.tempC = c.to;
-      if (c.kind === "dose") out.doseG = c.to;
-      if (c.kind === "water") { out.steps = scaleSteps(base.steps, base.waterG, c.to); out.waterG = c.to; }
+    for (const e of edits) {
+      if (e.field === "waterG") { out.steps = scaleSteps(base.steps, base.waterG, e.to); out.waterG = e.to; }
+      else (out as any)[e.field] = e.to;
     }
     return out;
   };
@@ -189,12 +208,21 @@ export function FollowUpCard({ f, onDone }: { f: FollowUp; onDone: () => void })
   return (
     <section className="card stack" data-testid="follow-up">
       <h3>That worked</h3>
-      <p className="small">You followed last time's suggestion and rated this brew higher ({fmtRating(f.before!)}★ → {fmtRating(f.after!)}★). Keep the change{f.changes.length === 1 ? "" : "s"} in the recipe?</p>
-      <ul className="advice-changes small">{f.changes.map((c, i) => <li key={i}>{text(c)}</li>)}</ul>
+      <p className="small">You brewed last time's suggestion and rated this brew higher ({fmtRating(f.before!)}★ → {fmtRating(f.after!)}★).
+        {edits.length ? ` Keep ${edits.length === 1 ? "it" : "them"} in ${r!.name}?` : ""}</p>
+      {edits.length > 0 ? (
+        <ul className="advice-changes small" data-testid="follow-up-edits">
+          {edits.map((e, i) => <li key={i}>{label[e.field]}: {fmt(e, e.from)} → <strong>{fmt(e, e.to)}</strong></li>)}
+        </ul>
+      ) : (
+        <p className="muted small">{r ? `${r.name} already has these values, so there's nothing to change.` : "The recipe isn't there any more."}</p>
+      )}
+      {skippedGrind && <p className="muted small">The grind change was on another grinder than the recipe's, so it isn't saved.</p>}
+      {edits.length > 0 && <p className="muted small">Only {edits.length === 1 ? "this field changes" : "these fields change"}{edits.some((e) => e.field === "waterG") ? " (the pour steps scale with the water)" : ""}.</p>}
       <div className="row wrap">
-        {r && mine && <button className="primary" onClick={() => save(false)} data-testid="follow-up-save">Save to recipe</button>}
-        {r && <button onClick={() => save(true)}>Save as a new recipe</button>}
-        <button className="link" onClick={() => done("declined")}>No thanks</button>
+        {r && mine && edits.length > 0 && <button className="primary" onClick={() => save(false)} data-testid="follow-up-save">Save to recipe</button>}
+        {r && edits.length > 0 && <button onClick={() => save(true)}>Save as a new recipe</button>}
+        <button className="link" onClick={() => done("declined")}>{edits.length ? "No thanks" : "OK"}</button>
       </div>
     </section>
   );

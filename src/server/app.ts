@@ -3,10 +3,10 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import cron from "node-cron";
-import { openDb, UPLOAD_DIR, DB_PATH } from "./db.js";
+import { openDb, UPLOAD_DIR, DB_PATH, type DB } from "./db.js";
 import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, syncGearWithLibrary, migrateEspressoCapable } from "./seed.js";
 import { loadCatalog, loadWaterCatalog } from "./catalog.js";
-import { brewRouter, dedupeRecipes, sweepUploads } from "./routes-brew.js";
+import { brewRouter, sweepUploads, mayUsePhoto } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
 import { waterRouter } from "./routes-water.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
@@ -18,7 +18,7 @@ import { markExistingInstallOnboarded, applySeedTaste, migrateTastePrefs, getSet
 import { SEED_DIR } from "./seed.js";
 import { aboutRouter, dailyUpdateCheck, VERSION } from "./about.js";
 import { metricsHandler } from "./metrics.js";
-import { authenticate, authRouter, userOf } from "./auth.js";
+import { authenticate, authRouter, userOf, uidOf } from "./auth.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -49,8 +49,9 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   if (markExistingInstallOnboarded(db)) console.log("[setup] existing data — first-run setup skipped");
   if (migrateTastePrefs(db)) console.log("[discover] taste settings moved to tag-based preferences (what was on stays on)");
   if (applySeedTaste(db, SEED_DIR)) console.log("[discover] taste settings applied from seed data (taste.json)");
-  const removed = dedupeRecipes(db);
-  if (removed) console.log(`Removed ${removed} duplicate recipe(s).`);
+  // No automatic recipe de-duplication: recipes that look alike can differ in what the comparison
+  // doesn't see (favorite, sharing, owner), and deleting one silently loses that. New identical
+  // recipes are refused when they're made instead (identicalExists, 409).
 }
 
 /**
@@ -117,13 +118,27 @@ export function staticApp() {
   return app;
 }
 
+/**
+ * Who may open an uploaded file: a profile picture, anyone signed in (the household sees them); a
+ * bag photo, whoever can see that bag (the stash may not be shared); a photo no bag uses yet (just
+ * uploaded for a new bag), only the person who uploaded it. Anything else: not found.
+ */
+function uploadGuard(db: DB) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const rel = decodeURIComponent(req.path).replace(/^\/+/, "");
+    if (/^avatars\/[^/]+$/.test(rel)) return next();
+    if (!/^[^/]+$/.test(rel)) return res.status(404).end();
+    return mayUsePhoto(db, uidOf(req), `/uploads/${rel}`) ? next() : res.status(404).end();
+  };
+}
+
 export function createApp(db = openDb()) {
   prepareDb(db);
   const app = express();
   app.disable("x-powered-by");
   app.use(securityHeaders);
   app.use(apiApp(db));
-  app.use("/uploads", authenticate(db), express.static(UPLOAD_DIR, { fallthrough: false }));
+  app.use("/uploads", authenticate(db), uploadGuard(db), express.static(UPLOAD_DIR, { fallthrough: false }));
   const pub = staticApp();
   if (pub) app.use(pub);
   return { app, db };
