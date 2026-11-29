@@ -47,12 +47,13 @@ const signHs = (claims, secret = "s3cret") => {
   return `${head}.${crypto.createHmac("sha256", secret).update(head).digest("base64url")}`;
 };
 let ALG = "RS256"; // what the stand-in provider signs ID tokens with: RS256 | HS256 | HS256-wrong
+let ADVERTISED = ["RS256", "HS256"]; // what its discovery document says it signs with
 let sidN = 0;
 const idp = http.createServer(async (req, res) => {
   const u = new URL(req.url, IDP);
   const json = (o, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
   if (u.pathname === "/application/o/brewlab/.well-known/openid-configuration")
-    return json({ issuer: `${IDP}/application/o/brewlab/`, authorization_endpoint: `${IDP}/authorize`, token_endpoint: `${IDP}/token`, userinfo_endpoint: `${IDP}/userinfo`, jwks_uri: `${IDP}/jwks`, end_session_endpoint: `${IDP}/end-session/`, id_token_signing_alg_values_supported: ["RS256", "HS256"] });
+    return json({ issuer: `${IDP}/application/o/brewlab/`, authorization_endpoint: `${IDP}/authorize`, token_endpoint: `${IDP}/token`, userinfo_endpoint: `${IDP}/userinfo`, jwks_uri: `${IDP}/jwks`, end_session_endpoint: `${IDP}/end-session/`, id_token_signing_alg_values_supported: ADVERTISED });
   if (u.pathname === "/jwks") return json({ keys: [jwk] });
   if (u.pathname === "/token") {
     let body = "";
@@ -267,6 +268,22 @@ test("OIDC: ID tokens signed with the client secret (authentik without a signing
   ALG = "HS256-wrong";
   assert.match((await oidcSignIn("jo-code")).error, /signature/);
   ALG = "RS256";
+});
+
+test("OIDC: a signing key added in the provider works at once, whatever its discovery document lists", async () => {
+  // authentik before a signing key: advertises HS256. Then a key is added and tokens come signed RS256.
+  ADVERTISED = ["HS256"];
+  ALG = "RS256";
+  const cfg = (await call(admin, "GET", "/api/auth/sso")).body.oidc;
+  await call(admin, "PUT", "/api/auth/sso/oidc", { ...cfg, clientSecret: "" }); // Brewlab reads the provider's document afresh
+  assert.equal((await oidcSignIn("jo-code")).error, null, "RS256 accepted although only HS256 is advertised");
+  ADVERTISED = ["RS256"];
+  ALG = "HS256";
+  assert.equal((await oidcSignIn("jo-code")).error, null, "and the other way round");
+  ALG = "HS256-wrong";
+  assert.match((await oidcSignIn("jo-code")).error, /signature/, "the signature still decides");
+  ALG = "RS256";
+  ADVERTISED = ["RS256", "HS256"];
 });
 
 /** A back-channel logout token, as the provider would send it. */

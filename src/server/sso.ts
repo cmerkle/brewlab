@@ -205,10 +205,15 @@ async function assertTransport(u: URL, what: string) {
   if (!addrs.length || !addrs.every(isPrivateAddress)) throw new Error(`The ${what} (${u.origin}) isn't https, and OIDC_ALLOW_HTTP only allows a provider on your local network.`);
 }
 
-let configCache: { key: string; config: oidc.Configuration } | null = null;
+/**
+ * The provider's configuration, read again every 10 minutes (and when the settings change), so a
+ * change in the provider (a new signing key, say) is picked up without restarting Brewlab.
+ */
+let configCache: { key: string; config: oidc.Configuration; at: number } | null = null;
+const CONFIG_MS = 10 * 60_000;
 async function oidcConfig(c: OidcConfig): Promise<oidc.Configuration> {
   const key = JSON.stringify([c.issuer, c.clientId, c.clientSecret]);
-  if (configCache?.key === key) return configCache.config;
+  if (configCache?.key === key && Date.now() - configCache.at < CONFIG_MS) return configCache.config;
   const issuer = new URL(c.issuer);
   await assertTransport(issuer, "issuer");
   const http = issuer.protocol === "http:";
@@ -226,8 +231,14 @@ async function oidcConfig(c: OidcConfig): Promise<oidc.Configuration> {
   const m = config.serverMetadata();
   for (const [what, url] of [["authorization endpoint", m.authorization_endpoint], ["token endpoint", m.token_endpoint], ["userinfo endpoint", m.userinfo_endpoint], ["key set (jwks_uri)", m.jwks_uri], ["end-session endpoint", m.end_session_endpoint]] as const)
     if (url) await assertTransport(new URL(url), what);
-  configCache = { key, config };
-  return config;
+  // The ID token's algorithm is judged by Brewlab's own list (verifyProviderJwt checks the signature
+  // against it), not the provider's advertised list, which can lag behind a key change.
+  const plain = JSON.parse(JSON.stringify(m)) as oidc.ServerMetadata; // the data only (it carries a helper method)
+  const own = new oidc.Configuration({ ...plain, id_token_signing_alg_values_supported: [...ASYMMETRIC, ...SECRET_ALGS] }, c.clientId, undefined, auth);
+  if (http) oidc.allowInsecureRequests(own);
+  own.timeout = 10;
+  configCache = { key, config: own, at: Date.now() };
+  return own;
 }
 
 /**
@@ -237,6 +248,7 @@ async function oidcConfig(c: OidcConfig): Promise<oidc.Configuration> {
  * Unsigned tokens are refused.
  */
 const ASYMMETRIC = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"];
+const SECRET_ALGS = ["HS256", "HS384", "HS512"];
 let jwksCache: { url: string; set: ReturnType<typeof createRemoteJWKSet> } | null = null;
 async function verifyProviderJwt(token: string, c: OidcConfig, config: oidc.Configuration): Promise<JWTPayload> {
   const m = config.serverMetadata();
