@@ -9,6 +9,7 @@ turns it on, and nothing changes for a single-person install until then.
 
 ### Households and sign-in
 
+- **Existing accounts and single sign-on.** A first directory sign-in can link an unlinked account by username or verified OIDC email, keeping its role and data; admins can turn matching off. OIDC-only admins now count when checking whether another admin can be removed.
 - **Sign-in (optional, off by default).** *Settings → Household → Turn on sign-in* makes you the
   household's admin; everything already in Brewlab is yours. Passwords are scrypt hashes; sessions
   are HttpOnly cookies; ten wrong passwords pause sign-in for a while; changes must come from

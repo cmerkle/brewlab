@@ -16,7 +16,7 @@ process.env.OIDC_ALLOW_HTTP = "1"; // the stand-in provider is plain http on loo
 
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
-const { setLdapClientFactory, escapeFilter, ageOidcFlows } = await import("../dist/server/sso.js");
+const { setLdapClientFactory, escapeFilter, ageOidcFlows, personFor } = await import("../dist/server/sso.js");
 const { resetSigninLimits } = await import("../dist/server/auth.js");
 const { SECRETS_FILE } = await import("../dist/server/secrets.js");
 
@@ -77,6 +77,27 @@ after(() => { server.close(); idp.close(); fs.rmSync(SECRETS_FILE, { force: true
 const cookieNamed = (r, name) => (r.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).find((c) => c.startsWith(`${name}=`)) ?? null;
 const join = (...c) => c.filter(Boolean).join("; ");
 
+test("first directory sign-in links only an unambiguous existing account", () => {
+  const d = openDb(":memory:");
+  const add = (name, username, email) => Number(d.prepare("INSERT INTO users (name, username, email, role, passwordHash, createdAt, updatedAt) VALUES (?, ?, ?, 'admin', 'local', '2026-01-01', '2026-01-01')").run(name, username, email).lastInsertRowid);
+  const a = add("Alex", "alex-match", "alex@example.test");
+  const b = add("Sam", "sam-match", "sam@example.test");
+  const c = add("Casey", "casey-match", "casey@example.test");
+  const cfg = { adminGroup: null, allowedGroup: null };
+  const ident = (overrides) => ({ source: "oidc", externalId: "subject-1", username: "ALEX-MATCH", name: "Alex", email: null, groups: [], ...overrides });
+  assert.equal(personFor(d, ident({ email: "unverified@example.test", emailVerified: false }), cfg), a, "username links case-insensitively");
+  assert.equal(d.prepare("SELECT role FROM users WHERE id=?").get(a).role, "admin");
+  assert.equal(d.prepare("SELECT email FROM users WHERE id=?").get(a).email, "alex@example.test", "an unverified email does not overwrite the saved email");
+  assert.equal(personFor(d, ident({ username: "changed" }), cfg), a, "subsequent sign-in uses the identity");
+  assert.throws(() => personFor(d, ident({ externalId: "subject-2", username: "sam-match", email: "casey@example.test", emailVerified: true }), cfg), /two different/);
+  assert.equal(personFor(d, ident({ externalId: "subject-3", username: "different", email: "sam@example.test", emailVerified: true }), cfg), b, "verified email links");
+  const unverified = personFor(d, ident({ externalId: "subject-4", username: "other", email: "alex@example.test", emailVerified: false }), cfg);
+  assert.notEqual(unverified, a, "unverified email does not link");
+  assert.notEqual(personFor(d, ident({ externalId: "subject-5", username: "casey-match" }), { ...cfg, linkExisting: false }), c, "automatic linking can be disabled");
+  assert.throws(() => personFor(d, ident({ externalId: "subject-6", username: "casey-match" }), { ...cfg, allowedGroup: "members" }), /Only members/);
+  d.close();
+});
+
 /** Brewlab → the provider: start a sign-in (or, with a session, a link) in a browser with this binding cookie. */
 async function startFlow({ session = "", browser = "", link = false } = {}) {
   const r = link
@@ -127,6 +148,21 @@ test("SSO needs sign-in on, and the admin's settings keep secrets write-only", a
   assert.equal(JSON.parse(fs.readFileSync(SECRETS_FILE, "utf8")).sso.oidc.clientSecret, "s3cret");
   assert.equal((fs.statSync(SECRETS_FILE).mode & 0o777).toString(8), "600");
   assert.deepEqual((await (await fetch(`${BASE}/api/auth/me`)).json()).sso, { oidc: "authentik", ldap: false, email: false }, "the sign-in screen shows the button");
+});
+
+test("OIDC first sign-in joins an existing account and keeps its data and role", async () => {
+  const added = await call(admin, "POST", "/api/users", { name: "Existing", username: "existing", email: "existing@example.test", password: "fictionalpassword", role: "admin" });
+  assert.equal(added.status, 200);
+  people["existing-code"] = { sub: "existing-subject", preferred_username: "EXISTING", email: "existing@example.test", email_verified: true, name: "Directory name", groups: ["brewlab-users"] };
+  const before = (await call(admin, "GET", "/api/users")).body.length;
+  const signed = await oidcSignIn("existing-code");
+  assert.equal(signed.error, null);
+  const me = (await call(signed.cookie, "GET", "/api/auth/me")).body;
+  assert.equal(me.user.id, added.body.id);
+  assert.equal(me.user.role, "admin");
+  assert.equal(me.user.name, "Existing");
+  assert.equal((await call(admin, "GET", "/api/users")).body.length, before);
+  assert.equal((await call(admin, "DELETE", `/api/users/${added.body.id}`)).status, 200);
 });
 
 test("OIDC: the first sign-in creates the person; the admin group makes an admin", async () => {

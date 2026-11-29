@@ -139,7 +139,8 @@ directory problem can't lock you out.
   admin if they're in the **admin group**. For people added this way, the group is checked again at
   every sign-in.
 - An optional **allowed group** limits who may sign in this way.
-- Someone who already has a Brewlab account links it under **Settings → Account → Link to …**, then
+- On first sign-in, an unlinked Brewlab account with the same username or verified OIDC email is linked automatically. LDAP matches the directory username. The existing account keeps its role and data. If username and email point to different accounts, or the email matches more than one account, sign-in is refused and the person can link manually. Automatic linking trusts the directory to control usernames and verify email; turn it off in the provider settings if that isn't appropriate. For environment configuration use `OIDC_LINK_EXISTING=0` or `LDAP_LINK_EXISTING=0`.
+- Someone who already has a Brewlab account can also link it under **Settings → Account → Link to …**, then
   can use either way. People added by single sign-on can set a Brewlab password too.
 - The client secret and the LDAP service account's password are kept in `/data/secrets.json`
   (0600), like the AI key: never in the database, exports or backups, and never shown again.

@@ -34,6 +34,8 @@ export interface OidcConfig {
   allowedGroup: string | null;
   /** Signing out of Brewlab also signs out of the provider (when you signed in with it). Default on. */
   logoutProvider?: boolean;
+  /** A first sign-in joins an existing, unlinked account with the same username or email. Default on. */
+  linkExisting?: boolean;
 }
 export interface LdapConfig {
   enabled: boolean;
@@ -50,6 +52,8 @@ export interface LdapConfig {
   allowedGroup: string | null;
   /** Accept a self-signed certificate on ldaps:// (a LAN directory). */
   tlsInsecure: boolean;
+  /** A first sign-in joins an existing, unlinked account with the same username or email. Default on. */
+  linkExisting?: boolean;
 }
 export interface SsoConfig { oidc: OidcConfig | null; ldap: LdapConfig | null }
 
@@ -64,12 +68,12 @@ function fromEnv(): Partial<SsoConfig> & { oidcEnv: boolean; ldapEnv: boolean } 
     oidc: oidcEnv ? {
       enabled: true, issuer: env("OIDC_ISSUER")!, clientId: env("OIDC_CLIENT_ID") ?? "", clientSecret: env("OIDC_CLIENT_SECRET"),
       publicUrl: env("OIDC_PUBLIC_URL") ?? env("PUBLIC_URL") ?? "", label: env("OIDC_LABEL") ?? "SSO",
-      adminGroup: env("OIDC_ADMIN_GROUP"), allowedGroup: env("OIDC_ALLOWED_GROUP"), logoutProvider: env("OIDC_LOGOUT_PROVIDER") !== "0",
+      adminGroup: env("OIDC_ADMIN_GROUP"), allowedGroup: env("OIDC_ALLOWED_GROUP"), logoutProvider: env("OIDC_LOGOUT_PROVIDER") !== "0", linkExisting: env("OIDC_LINK_EXISTING") !== "0",
     } : undefined,
     ldap: ldapEnv ? {
       enabled: true, url: env("LDAP_URL")!, bindDn: env("LDAP_BIND_DN"), bindPassword: env("LDAP_BIND_PASSWORD"),
       baseDn: env("LDAP_BASE_DN") ?? "", userFilter: env("LDAP_USER_FILTER") ?? "(cn={username})",
-      adminGroup: env("LDAP_ADMIN_GROUP"), allowedGroup: env("LDAP_ALLOWED_GROUP"), tlsInsecure: env("LDAP_TLS_INSECURE") === "1",
+      adminGroup: env("LDAP_ADMIN_GROUP"), allowedGroup: env("LDAP_ALLOWED_GROUP"), tlsInsecure: env("LDAP_TLS_INSECURE") === "1", linkExisting: env("LDAP_LINK_EXISTING") !== "0",
     } : undefined,
   };
 }
@@ -89,8 +93,9 @@ export function ssoView() {
     oidc: c.oidc ? {
       ...c.oidc, clientSecret: undefined, hasSecret: Boolean(c.oidc.clientSecret), redirectUri: redirectUri(c.oidc),
       logoutProvider: c.oidc.logoutProvider !== false, logoutUri: backchannelUri(c.oidc), postLogoutUri: postLogoutUri(c.oidc),
+      linkExisting: c.oidc.linkExisting !== false,
     } : null,
-    ldap: c.ldap ? { ...c.ldap, bindPassword: undefined, hasBindPassword: Boolean(c.ldap.bindPassword) } : null,
+    ldap: c.ldap ? { ...c.ldap, bindPassword: undefined, hasBindPassword: Boolean(c.ldap.bindPassword), linkExisting: c.ldap.linkExisting !== false } : null,
     oidcEnv: c.oidcEnv, ldapEnv: c.ldapEnv,
   };
 }
@@ -120,7 +125,7 @@ export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
       enabled: body.enabled !== false, issuer: issuer!, clientId: str(body.clientId)!, publicUrl: publicUrl!,
       clientSecret: str(body.clientSecret, 4000) ?? saved.oidc?.clientSecret ?? null,
       label: str(body.label, 40) ?? "SSO", adminGroup: str(body.adminGroup, 200), allowedGroup: str(body.allowedGroup, 200),
-      logoutProvider: body.logoutProvider !== false,
+      logoutProvider: body.logoutProvider !== false, linkExisting: body.linkExisting === undefined ? saved.oidc?.linkExisting !== false : body.linkExisting !== false,
     };
   } else {
     const url = str(body.url);
@@ -131,7 +136,7 @@ export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
     saved.ldap = {
       enabled: body.enabled !== false, url: url!, baseDn: str(body.baseDn)!, userFilter: filter,
       bindDn: str(body.bindDn), bindPassword: str(body.bindPassword, 4000) ?? (str(body.bindDn) ? saved.ldap?.bindPassword ?? null : null),
-      adminGroup: str(body.adminGroup, 300), allowedGroup: str(body.allowedGroup, 300), tlsInsecure: Boolean(body.tlsInsecure),
+      adminGroup: str(body.adminGroup, 300), allowedGroup: str(body.allowedGroup, 300), tlsInsecure: Boolean(body.tlsInsecure), linkExisting: body.linkExisting === undefined ? saved.ldap?.linkExisting !== false : body.linkExisting !== false,
     };
   }
   writeSection("sso", saved.oidc || saved.ldap ? saved : null);
@@ -140,7 +145,13 @@ export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
 
 /* ------------------------------ people ------------------------------ */
 
-export interface Identity { source: "oidc" | "ldap"; externalId: string; username: string; name: string; email: string | null; groups: string[] }
+export interface Identity {
+  source: "oidc" | "ldap"; externalId: string; username: string; name: string; email: string | null; groups: string[];
+  /** The provider vouches for the email (OIDC email_verified; a directory's own mail attribute). */
+  emailVerified?: boolean;
+  /** A provider-supplied username, rather than a fallback derived from another claim. */
+  matchUsername?: boolean;
+}
 
 const inGroup = (groups: string[], want: string | null) => {
   if (!want) return false;
@@ -155,7 +166,7 @@ export class SsoRefused extends Error {}
  * The Brewlab person for a directory identity: the one linked to it, else a new one (when it may
  * sign in). People created by SSO follow the admin group; linked Brewlab accounts keep their role.
  */
-export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null; allowedGroup: string | null }): number {
+export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null; allowedGroup: string | null; linkExisting?: boolean }): number {
   if (cfg.allowedGroup && !inGroup(id.groups, cfg.allowedGroup)) throw new SsoRefused(`Only members of ${cfg.allowedGroup} can sign in to Brewlab.`);
   const t = nowIso();
   const linked = db.prepare("SELECT * FROM users WHERE authSource=? AND externalId=?").get(id.source, id.externalId) as any;
@@ -167,6 +178,22 @@ export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null
       if (role !== linked.role && !(linked.role === "admin" && admins <= 1)) db.prepare("UPDATE users SET role=? WHERE id=?").run(role, linked.id);
     }
     return linked.id;
+  }
+  // First sign-in: join an existing Brewlab account that isn't linked to anyone yet, with the same
+  // username or (verified) email, instead of making a second account (the admin's setting, default on).
+  if (cfg.linkExisting !== false) {
+    const byName = id.matchUsername === false ? undefined : db.prepare("SELECT id FROM users WHERE lower(username)=lower(?) AND externalId IS NULL").get(id.username) as { id: number } | undefined;
+    const byMail = id.email && id.emailVerified
+      ? (db.prepare("SELECT id FROM users WHERE lower(email)=lower(?) AND externalId IS NULL").all(id.email) as { id: number }[])
+      : [];
+    if (byMail.length > 1) throw new SsoRefused("More than one Brewlab account has that email. Sign in with your Brewlab password and link your account in Settings → Account.");
+    if (byName && byMail[0] && byName.id !== byMail[0].id)
+      throw new SsoRefused("Your username and your email belong to two different Brewlab accounts. Sign in with your Brewlab password and link the right one in Settings → Account.");
+    const match = byName?.id ?? byMail[0]?.id;
+    if (match != null) {
+      linkPerson(db, match, { ...id, email: id.source === "oidc" && !id.emailVerified ? null : id.email });
+      return match;
+    }
   }
   let username = id.username.replace(/[^a-z0-9._-]/gi, "").slice(0, 36) || "user";
   if (!/^[a-z0-9]/i.test(username)) username = `u${username}`;
@@ -358,7 +385,7 @@ export async function oidcFinish(query: string, browser: string | null, current:
   const email = typeof all.email === "string" ? all.email : null;
   const username = String(all.preferred_username ?? email?.split("@")[0] ?? all.sub);
   return {
-    identity: { source: "oidc", externalId: String(all.sub), username, name: String(all.name ?? all.given_name ?? username), email, groups },
+    identity: { source: "oidc", externalId: String(all.sub), username, name: String(all.name ?? all.given_name ?? username), email, groups, emailVerified: typeof claims.email === "string" ? claims.email_verified === true : info.email_verified === true, matchUsername: typeof all.preferred_username === "string" && !!all.preferred_username.trim() },
     linkUid: p.link?.uid ?? null,
     sid: typeof claims.sid === "string" ? claims.sid : null,
     idToken: tokens.id_token ?? null,

@@ -570,8 +570,8 @@ function SignInWays() {
 /* ---------- single sign-on (admin) ---------- */
 
 interface SsoView {
-  oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string; logoutProvider?: boolean; logoutUri?: string; postLogoutUri?: string } | null;
-  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean } | null;
+  oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string; logoutProvider?: boolean; logoutUri?: string; postLogoutUri?: string; linkExisting?: boolean } | null;
+  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean; linkExisting?: boolean } | null;
   oidcEnv: boolean; ldapEnv: boolean;
 }
 
@@ -602,6 +602,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
     label: o?.label ?? "authentik", adminGroup: o?.adminGroup ?? "", allowedGroup: o?.allowedGroup ?? "",
   });
   const [logoutProvider, setLogoutProvider] = useState(o?.logoutProvider !== false);
+  const [linkExisting, setLinkExisting] = useState(o?.linkExisting !== false);
   const base = (f.publicUrl || location.origin).replace(/\/+$/, "");
   const redirect = `${base}/api/auth/oidc/callback`;
   const copy = (label: string, value: string, testid: string) => (
@@ -628,7 +629,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {o && <button className="danger" onClick={() => act(async () => onSaved(await api.del<SsoView>("/api/auth/sso/oidc")), "Turned off")}>Turn off</button>}
         </div>
       ) : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/oidc", { ...f, logoutProvider })); setOpen(false); }, "Saved"); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/oidc", { ...f, logoutProvider, linkExisting })); setOpen(false); }, "Saved"); }}>
           <p className="hint">In authentik: add an OAuth2/OpenID provider (confidential) and an application for Brewlab. Its redirect URI is:</p>
           {copy("Redirect URI", redirect, "oidc-redirect")}
           <p className="hint">Logout URI (in authentik, with the back-channel logout method): when you sign out of authentik, or it ends a session, Brewlab signs you out too.</p>
@@ -651,6 +652,8 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("label", "Button label", "Shown as “Sign in with …”.")}
           {field("adminGroup", "Admin group", groupHint)}
           {field("allowedGroup", "Allowed group", allowHint)}
+          <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same username or verified email</span></label>
+          <p className="hint">Only enable this if you trust the provider to control usernames and verify email addresses. Matching accounts keep their Brewlab role and data.</p>
           <div className="row wrap">
             <button className="primary" type="submit">Save</button>
             <button type="button" onClick={() => setOpen(false)}>Cancel</button>
@@ -666,6 +669,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
   const l = v.ldap;
   const [open, setOpen] = useState(false);
   const [testUser, setTestUser] = useState("");
+  const [linkExisting, setLinkExisting] = useState(l?.linkExisting !== false);
   const [f, setF] = useState({
     url: l?.url ?? "", bindDn: l?.bindDn ?? "", bindPassword: "", baseDn: l?.baseDn ?? "ou=users,dc=ldap,dc=goauthentik,dc=io",
     userFilter: l?.userFilter ?? "(cn={username})", adminGroup: l?.adminGroup ?? "", allowedGroup: l?.allowedGroup ?? "", tlsInsecure: l?.tlsInsecure ?? false,
@@ -692,7 +696,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {l && <button className="danger" onClick={() => act(async () => onSaved(await api.del<SsoView>("/api/auth/sso/ldap")), "Turned off")}>Turn off</button>}
         </div>
       ) : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/ldap", f)); setOpen(false); }, "Saved"); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/ldap", { ...f, linkExisting })); setOpen(false); }, "Saved"); }}>
           <p className="hint">People sign in on Brewlab's usual form with their directory username and password. In authentik: an LDAP provider and outpost, and a service account that can search.</p>
           {field("url", "Address", "ldap://authentik-ldap:389, or ldaps://…:636")}
           {field("bindDn", "Service account DN", "authentik: cn=<service account>,ou=users,dc=ldap,dc=goauthentik,dc=io. Empty: search anonymously.")}
@@ -701,6 +705,8 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("userFilter", "User filter", "{username} is what's typed. authentik: (cn={username}).")}
           {field("adminGroup", "Admin group", `${groupHint} A name or a full DN.`)}
           {field("allowedGroup", "Allowed group", allowHint)}
+          <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same directory username</span></label>
+          <p className="hint">Only enable this if you trust the directory to control usernames. Matching accounts keep their Brewlab role and data.</p>
           <label className="toggle-row"><input type="checkbox" checked={f.tlsInsecure} onChange={(e) => setF({ ...f, tlsInsecure: e.target.checked })} /><span>Accept a self-signed certificate (ldaps://)</span></label>
           <div className="row wrap">
             <button className="primary" type="submit">Save</button>

@@ -265,7 +265,7 @@ export function deleteUser(db: DB, id: number, heir = 1) {
 export function authRouter(db: DB) {
   const r = express.Router();
   const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
-  const admins = () => (db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND passwordHash IS NOT NULL").get() as { n: number }).n;
+  const admins = () => (db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin'").get() as { n: number }).n;
 
   /** Who am I, and is sign-in on? Public: the app asks this before anything else. */
   r.get("/auth/me", (req, res) => {

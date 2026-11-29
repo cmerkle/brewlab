@@ -68,6 +68,7 @@ test("sign-in starts off: every request is the admin's, like before households",
 const admin = browser();
 const sam = browser();
 
+
 test("the admin turns sign-in on and stays signed in on that device", async () => {
   assert.equal((await admin("POST", "/api/auth/enable", { username: "alex", password: "short" })).status, 400);
   assert.equal((await admin("POST", "/api/auth/enable", { username: "no spaces", password: "longenough1" })).status, 400);
@@ -101,6 +102,11 @@ test("the admin adds a member, who signs in with their own password", async () =
   assert.equal(ok.body.user.name, "Sam");
   const me = (await sam("GET", "/api/auth/me")).body;
   assert.deepEqual(me.household.map((u) => u.name), ["Alex", "Sam"]);
+});
+
+test("an OIDC-only admin can be removed when another admin remains", async () => {
+  const id = Number(db.prepare("INSERT INTO users (name, username, role, authSource, externalId, createdAt, updatedAt) VALUES ('Directory admin', 'directory-admin', 'admin', 'oidc', 'test-oidc', ?, ?)").run(new Date().toISOString(), new Date().toISOString()).lastInsertRowid);
+  assert.equal((await admin("DELETE", `/api/users/${id}`)).status, 200);
 });
 
 test("recipes, brews, settings and Discover are each person's; gear, stash and water are shared", async () => {
