@@ -570,7 +570,7 @@ function SignInWays() {
 /* ---------- single sign-on (admin) ---------- */
 
 interface SsoView {
-  oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string } | null;
+  oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string; logoutProvider?: boolean; logoutUri?: string; postLogoutUri?: string } | null;
   ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean } | null;
   oidcEnv: boolean; ldapEnv: boolean;
 }
@@ -601,7 +601,15 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
     issuer: o?.issuer ?? "", clientId: o?.clientId ?? "", clientSecret: "", publicUrl: o?.publicUrl ?? location.origin,
     label: o?.label ?? "authentik", adminGroup: o?.adminGroup ?? "", allowedGroup: o?.allowedGroup ?? "",
   });
-  const redirect = `${(f.publicUrl || location.origin).replace(/\/+$/, "")}/api/auth/oidc/callback`;
+  const [logoutProvider, setLogoutProvider] = useState(o?.logoutProvider !== false);
+  const base = (f.publicUrl || location.origin).replace(/\/+$/, "");
+  const redirect = `${base}/api/auth/oidc/callback`;
+  const copy = (label: string, value: string, testid: string) => (
+    <>
+      <code className="cmd" style={{ userSelect: "all" }} data-testid={testid}>{value}</code>
+      <div className="row"><button type="button" className="small-btn" onClick={() => { navigator.clipboard?.writeText(value).then(() => toast(`${label} copied`), () => {}); }}>Copy {label.toLowerCase()}</button></div>
+    </>
+  );
   const field = (k: keyof typeof f, label: string, hint?: string, type = "text") => (
     <Field label={label} htmlFor={`oidc-${k}`} hint={hint}>
       <input id={`oidc-${k}`} type={type} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false}
@@ -620,10 +628,22 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {o && <button className="danger" onClick={() => act(async () => onSaved(await api.del<SsoView>("/api/auth/sso/oidc")), "Turned off")}>Turn off</button>}
         </div>
       ) : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/oidc", f)); setOpen(false); }, "Saved"); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/oidc", { ...f, logoutProvider })); setOpen(false); }, "Saved"); }}>
           <p className="hint">In authentik: add an OAuth2/OpenID provider (confidential) and an application for Brewlab. Its redirect URI is:</p>
-          <code className="cmd" style={{ userSelect: "all" }} data-testid="oidc-redirect">{redirect}</code>
-          <div className="row"><button type="button" className="small-btn" onClick={() => { navigator.clipboard?.writeText(redirect).then(() => toast("Redirect URI copied"), () => {}); }}>Copy redirect URI</button></div>
+          {copy("Redirect URI", redirect, "oidc-redirect")}
+          <p className="hint">Logout URI (in authentik, with the back-channel logout method): when you sign out of authentik, or it ends a session, Brewlab signs you out too.</p>
+          {copy("Logout URI", `${base}/api/auth/oidc/backchannel-logout`, "oidc-logout-uri")}
+          <label className="check" htmlFor="oidc-logout-provider">
+            <input id="oidc-logout-provider" type="checkbox" checked={logoutProvider} onChange={(e) => setLogoutProvider(e.target.checked)} />
+            <span>Signing out of Brewlab also signs out of {f.label || "the provider"}</span>
+          </label>
+          {logoutProvider && (
+            <>
+              <p className="hint">Add this as a second redirect URI in authentik too: it's where you land after signing out there.</p>
+              {copy("Sign-out return URI", `${base}/`, "oidc-post-logout")}
+            </>
+          )}
+          <p className="hint">Tip: pick a <strong>Signing Key</strong> in the authentik provider. Without one, authentik signs with the client secret, which Brewlab also accepts.</p>
           {field("issuer", "Issuer URL", "authentik: the provider's OpenID Configuration Issuer, like https://auth.example/application/o/brewlab/")}
           {field("clientId", "Client ID")}
           {field("clientSecret", "Client secret", o?.hasSecret ? "Saved. Leave empty to keep it." : undefined, "password")}

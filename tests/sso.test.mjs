@@ -41,11 +41,18 @@ const sign = (claims, key = privateKey) => {
   const head = `${enc({ alg: "RS256", kid: "k1", typ: "JWT" })}.${enc(claims)}`;
   return `${head}.${crypto.sign("sha256", Buffer.from(head), key).toString("base64url")}`;
 };
+/** authentik without a signing key: HS256 with the client secret. */
+const signHs = (claims, secret = "s3cret") => {
+  const head = `${enc({ alg: "HS256", typ: "JWT" })}.${enc(claims)}`;
+  return `${head}.${crypto.createHmac("sha256", secret).update(head).digest("base64url")}`;
+};
+let ALG = "RS256"; // what the stand-in provider signs ID tokens with: RS256 | HS256 | HS256-wrong
+let sidN = 0;
 const idp = http.createServer(async (req, res) => {
   const u = new URL(req.url, IDP);
   const json = (o, code = 200) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
   if (u.pathname === "/application/o/brewlab/.well-known/openid-configuration")
-    return json({ issuer: `${IDP}/application/o/brewlab/`, authorization_endpoint: `${IDP}/authorize`, token_endpoint: `${IDP}/token`, userinfo_endpoint: `${IDP}/userinfo`, jwks_uri: `${IDP}/jwks`, id_token_signing_alg_values_supported: ["RS256"] });
+    return json({ issuer: `${IDP}/application/o/brewlab/`, authorization_endpoint: `${IDP}/authorize`, token_endpoint: `${IDP}/token`, userinfo_endpoint: `${IDP}/userinfo`, jwks_uri: `${IDP}/jwks`, end_session_endpoint: `${IDP}/end-session/`, id_token_signing_alg_values_supported: ["RS256", "HS256"] });
   if (u.pathname === "/jwks") return json({ keys: [jwk] });
   if (u.pathname === "/token") {
     let body = "";
@@ -55,8 +62,9 @@ const idp = http.createServer(async (req, res) => {
     const verifierOk = g && crypto.createHash("sha256").update(f.get("code_verifier") ?? "").digest("base64url") === g.challenge;
     if (!g || !verifierOk || f.get("client_secret") !== "s3cret" || f.get("client_id") !== "brewlab") return json({ error: "invalid_grant" }, 400);
     const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: g.iss ?? `${IDP}/application/o/brewlab/`, aud: "brewlab", iat: now, exp: now + 300, nonce: g.nonce, ...people[f.get("code")] };
-    return json({ access_token: "at", token_type: "Bearer", id_token: sign(claims, g.forged ? forger : privateKey) });
+    const claims = { iss: g.iss ?? `${IDP}/application/o/brewlab/`, aud: "brewlab", iat: now, exp: now + 300, nonce: g.nonce, sid: `sid-${++sidN}`, ...people[f.get("code")] };
+    const idToken = ALG === "HS256" ? signHs(claims) : ALG === "HS256-wrong" ? signHs(claims, "not-the-secret") : sign(claims, g.forged ? forger : privateKey);
+    return json({ access_token: "at", token_type: "Bearer", id_token: idToken });
   }
   if (u.pathname === "/userinfo") return json({ sub: people[[...issued.keys()].at(-1)]?.sub });
   res.writeHead(404); res.end();
@@ -250,6 +258,75 @@ test("OIDC: a plain-http provider needs OIDC_ALLOW_HTTP, and only on the local n
   process.env.OIDC_ALLOW_HTTP = "1";
   await call(admin, "PUT", "/api/auth/sso/oidc", { ...cfg, clientSecret: "" });
   assert.equal((await startFlow()).error, null);
+});
+
+test("OIDC: ID tokens signed with the client secret (authentik without a signing key) work; a wrong secret doesn't", async () => {
+  ALG = "HS256";
+  const ok = await oidcSignIn("jo-code");
+  assert.equal(ok.error, null, "HS256 with the client secret is accepted");
+  ALG = "HS256-wrong";
+  assert.match((await oidcSignIn("jo-code")).error, /signature/);
+  ALG = "RS256";
+});
+
+/** A back-channel logout token, as the provider would send it. */
+const logoutToken = (claims, { key = privateKey, hs = false } = {}) => {
+  const now = Math.floor(Date.now() / 1000);
+  const c = { iss: `${IDP}/application/o/brewlab/`, aud: "brewlab", iat: now, jti: crypto.randomUUID(), events: { "http://schemas.openid.net/event/backchannel-logout": {} }, ...claims };
+  return hs ? signHs(c) : sign(c, key);
+};
+const backchannel = (token) => fetch(`${BASE}/api/auth/oidc/backchannel-logout`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ logout_token: token }) });
+const sessionOk = async (cookie) => (await fetch(`${BASE}/api/recipes`, { headers: { cookie } })).status === 200;
+
+test("OIDC sign-out: signing out of Brewlab sends you to the provider's sign-out (when on)", async () => {
+  const jo = await oidcSignIn("jo-code");
+  const out = await call(jo.cookie, "POST", "/api/auth/logout");
+  const u = new URL(out.body.logoutUrl);
+  assert.equal(`${u.origin}${u.pathname}`, `${IDP}/end-session/`);
+  assert.ok(u.searchParams.get("id_token_hint"), "with the ID token as a hint");
+  assert.equal(u.searchParams.get("post_logout_redirect_uri"), `${BASE}/`, "and back to Brewlab after");
+  // A password session has nothing to sign out of.
+  const pw = (await call("", "POST", "/api/auth/login", { username: "alex", password: "alexpassword" })).cookie;
+  assert.equal((await call(pw, "POST", "/api/auth/logout")).body.logoutUrl, null);
+  // Off: signing out stays in Brewlab.
+  const cfg = (await call(admin, "GET", "/api/auth/sso")).body.oidc;
+  assert.equal(cfg.logoutProvider, true, "on by default");
+  assert.equal(cfg.logoutUri, `${BASE}/api/auth/oidc/backchannel-logout`);
+  await call(admin, "PUT", "/api/auth/sso/oidc", { ...cfg, clientSecret: "", logoutProvider: false });
+  const jo2 = await oidcSignIn("jo-code");
+  assert.equal((await call(jo2.cookie, "POST", "/api/auth/logout")).body.logoutUrl, null);
+  await call(admin, "PUT", "/api/auth/sso/oidc", { ...cfg, clientSecret: "", logoutProvider: true });
+});
+
+test("OIDC back-channel logout: the provider ends Brewlab sessions; forged, replayed or malformed tokens don't", async () => {
+  const a = await oidcSignIn("jo-code");
+  const b = await oidcSignIn("jo-code");
+  const sidOf = (cookie) => db.prepare("SELECT sid FROM sessions WHERE tokenHash=?").get(crypto.createHash("sha256").update(cookie.split("=")[1]).digest("hex")).sid;
+  const [sa, sb] = [sidOf(a.cookie), sidOf(b.cookie)];
+  assert.ok(sa && sb && sa !== sb, "each sign-in keeps the provider's session id");
+  // Refused, and nothing ends:
+  for (const [why, t] of [
+    ["another key", logoutToken({ sid: sa }, { key: forger })],
+    ["no logout event", logoutToken({ sid: sa, events: {} })],
+    ["a nonce", logoutToken({ sid: sa, nonce: "x" })],
+    ["another audience", logoutToken({ sid: sa, aud: "someone-else" })],
+    ["too old", logoutToken({ sid: sa, iat: Math.floor(Date.now() / 1000) - 3600 })],
+    ["no one named", logoutToken({})],
+  ]) assert.equal((await backchannel(t)).status, 400, why);
+  assert.ok(await sessionOk(a.cookie) && await sessionOk(b.cookie), "both sessions still work");
+  // By session id: only that session ends.
+  const t1 = logoutToken({ sid: sa });
+  assert.equal((await backchannel(t1)).status, 200);
+  assert.equal(await sessionOk(a.cookie), false, "that session ended");
+  assert.equal(await sessionOk(b.cookie), true, "the other didn't");
+  assert.equal((await backchannel(t1)).status, 400, "the same token can't be used twice");
+  // By subject (and signed with the client secret): all of that person's single sign-on sessions.
+  assert.equal((await backchannel(logoutToken({ sub: "uuid-jo" }, { hs: true }))).status, 200);
+  assert.equal(await sessionOk(b.cookie), false);
+  // A password session of the admin is untouched by someone else's logout.
+  const pw = (await call("", "POST", "/api/auth/login", { username: "alex", password: "alexpassword" })).cookie;
+  await backchannel(logoutToken({ sub: "uuid-jo" }));
+  assert.equal(await sessionOk(pw), true);
 });
 
 test("OIDC: link an existing Brewlab account; its password still works", async () => {

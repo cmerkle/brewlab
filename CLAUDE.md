@@ -261,7 +261,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `externalId`). OIDC uses `openid-client` (discovery, PKCE, ID-token signature via JWKS); https only,
   `OIDC_ALLOW_HTTP=1` allows http for local-network providers. Each flow is bound to the browser
   (`brewlab_oidc` cookie, Path=/api/auth so sign-out receives it; its hash in `pending`), single-use, 10 min; linking is `POST /auth/oidc/link`,
-  bound to the session; `forgetOidcFlows` on logout, settings change, user removal. Reset links are
+  bound to the session; `forgetOidcFlows` on logout, settings change, user removal. ID-token signatures are checked
+  in `verifyProviderJwt` (jose): HS256/384/512 with the client secret (authentik without a signing key) or asymmetric
+  via `jwks_uri`; never `none`. Sessions from OIDC store `authSource='oidc'`, `sid`, `idToken`: logout returns
+  `logoutUrl` (end-session, `logoutProvider` setting, default on) and `POST /api/auth/oidc/backchannel-logout`
+  (public; `oidcBackchannel` checks signature/iss/aud/iat/event/no nonce/jti once) ends sessions by sid or sub. Reset links are
   consumed inside the password transaction; API tokens are only deleted on a password change/reset when
   `revokeTokens` is sent (the UI asks). Uploads: `uploadGuard` (app.ts) — avatars for anyone signed in,
   bag photos per `visibleRow`, unreferenced photos only for their uploader (`bag-u<uid>-<random>`).

@@ -11,6 +11,7 @@ import crypto from "node:crypto";
 import dns from "node:dns/promises";
 import net from "node:net";
 import * as oidc from "openid-client";
+import { jwtVerify, createRemoteJWKSet, decodeProtectedHeader, type JWTPayload } from "jose";
 import { isPrivateAddress } from "./imports.js";
 import { Client } from "ldapts";
 import type { DB } from "./db.js";
@@ -31,6 +32,8 @@ export interface OidcConfig {
   label: string;
   adminGroup: string | null;
   allowedGroup: string | null;
+  /** Signing out of Brewlab also signs out of the provider (when you signed in with it). Default on. */
+  logoutProvider?: boolean;
 }
 export interface LdapConfig {
   enabled: boolean;
@@ -61,7 +64,7 @@ function fromEnv(): Partial<SsoConfig> & { oidcEnv: boolean; ldapEnv: boolean } 
     oidc: oidcEnv ? {
       enabled: true, issuer: env("OIDC_ISSUER")!, clientId: env("OIDC_CLIENT_ID") ?? "", clientSecret: env("OIDC_CLIENT_SECRET"),
       publicUrl: env("OIDC_PUBLIC_URL") ?? env("PUBLIC_URL") ?? "", label: env("OIDC_LABEL") ?? "SSO",
-      adminGroup: env("OIDC_ADMIN_GROUP"), allowedGroup: env("OIDC_ALLOWED_GROUP"),
+      adminGroup: env("OIDC_ADMIN_GROUP"), allowedGroup: env("OIDC_ALLOWED_GROUP"), logoutProvider: env("OIDC_LOGOUT_PROVIDER") !== "0",
     } : undefined,
     ldap: ldapEnv ? {
       enabled: true, url: env("LDAP_URL")!, bindDn: env("LDAP_BIND_DN"), bindPassword: env("LDAP_BIND_PASSWORD"),
@@ -83,7 +86,10 @@ export const ldapOn = () => { const c = ssoConfig().ldap; return Boolean(c?.enab
 export function ssoView() {
   const c = ssoConfig();
   return {
-    oidc: c.oidc ? { ...c.oidc, clientSecret: undefined, hasSecret: Boolean(c.oidc.clientSecret), redirectUri: redirectUri(c.oidc) } : null,
+    oidc: c.oidc ? {
+      ...c.oidc, clientSecret: undefined, hasSecret: Boolean(c.oidc.clientSecret), redirectUri: redirectUri(c.oidc),
+      logoutProvider: c.oidc.logoutProvider !== false, logoutUri: backchannelUri(c.oidc), postLogoutUri: postLogoutUri(c.oidc),
+    } : null,
     ldap: c.ldap ? { ...c.ldap, bindPassword: undefined, hasBindPassword: Boolean(c.ldap.bindPassword) } : null,
     oidcEnv: c.oidcEnv, ldapEnv: c.ldapEnv,
   };
@@ -114,6 +120,7 @@ export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
       enabled: body.enabled !== false, issuer: issuer!, clientId: str(body.clientId)!, publicUrl: publicUrl!,
       clientSecret: str(body.clientSecret, 4000) ?? saved.oidc?.clientSecret ?? null,
       label: str(body.label, 40) ?? "SSO", adminGroup: str(body.adminGroup, 200), allowedGroup: str(body.allowedGroup, 200),
+      logoutProvider: body.logoutProvider !== false,
     };
   } else {
     const url = str(body.url);
@@ -183,6 +190,10 @@ export function linkPerson(db: DB, uid: number, id: Identity) {
 // for a provider on this machine or the local network (testing a provider before it has TLS).
 
 export const redirectUri = (c: { publicUrl: string }) => `${c.publicUrl.replace(/\/+$/, "")}/api/auth/oidc/callback`;
+/** authentik's "Logout URI" (back-channel): the provider tells Brewlab a session ended. */
+export const backchannelUri = (c: { publicUrl: string }) => `${c.publicUrl.replace(/\/+$/, "")}/api/auth/oidc/backchannel-logout`;
+/** Where the provider sends you after signing out of it (also a redirect URI to register). */
+export const postLogoutUri = (c: { publicUrl: string }) => `${c.publicUrl.replace(/\/+$/, "")}/`;
 
 /** Plain http is only for a provider on a loopback / private address, and only when OIDC_ALLOW_HTTP=1. */
 async function assertTransport(u: URL, what: string) {
@@ -213,12 +224,33 @@ async function oidcConfig(c: OidcConfig): Promise<oidc.Configuration> {
     try { config = await tryIssuer(alt); } catch { throw new Error(`The issuer's configuration couldn't be read: ${e?.message ?? e}`); }
   }
   const m = config.serverMetadata();
-  for (const [what, url] of [["authorization endpoint", m.authorization_endpoint], ["token endpoint", m.token_endpoint], ["userinfo endpoint", m.userinfo_endpoint], ["key set (jwks_uri)", m.jwks_uri]] as const)
+  for (const [what, url] of [["authorization endpoint", m.authorization_endpoint], ["token endpoint", m.token_endpoint], ["userinfo endpoint", m.userinfo_endpoint], ["key set (jwks_uri)", m.jwks_uri], ["end-session endpoint", m.end_session_endpoint]] as const)
     if (url) await assertTransport(new URL(url), what);
-  if (!m.jwks_uri) throw new Error("The issuer publishes no key set (jwks_uri), so its ID tokens can't be checked.");
-  oidc.enableNonRepudiationChecks(config); // check the ID token's signature too, not only the TLS connection
   configCache = { key, config };
   return config;
+}
+
+/**
+ * Check a token the provider signed (an ID token, a back-channel logout token): its signature, issuer
+ * and audience. Providers sign with a key they publish (RS/PS/ES/EdDSA, checked against `jwks_uri`)
+ * or, when no signing key is set (authentik's default), with the client secret (HS256/384/512).
+ * Unsigned tokens are refused.
+ */
+const ASYMMETRIC = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"];
+let jwksCache: { url: string; set: ReturnType<typeof createRemoteJWKSet> } | null = null;
+async function verifyProviderJwt(token: string, c: OidcConfig, config: oidc.Configuration): Promise<JWTPayload> {
+  const m = config.serverMetadata();
+  let alg: string | undefined;
+  try { alg = decodeProtectedHeader(token).alg; } catch { throw new Error("The token from the provider couldn't be read."); }
+  const opts = { issuer: m.issuer, audience: c.clientId, clockTolerance: 60 };
+  if (alg && /^HS(256|384|512)$/.test(alg)) {
+    if (!c.clientSecret) throw new Error("The provider signs its tokens with the client secret (HS256), but no client secret is saved.");
+    return (await jwtVerify(token, new TextEncoder().encode(c.clientSecret), { ...opts, algorithms: [alg] })).payload;
+  }
+  if (!alg || !ASYMMETRIC.includes(alg)) throw new Error(`The provider's token uses an algorithm Brewlab doesn't accept (${alg ?? "none"}).`);
+  if (!m.jwks_uri) throw new Error("The issuer publishes no key set (jwks_uri), so its tokens can't be checked.");
+  if (jwksCache?.url !== m.jwks_uri) jwksCache = { url: m.jwks_uri, set: createRemoteJWKSet(new URL(m.jwks_uri), { timeoutDuration: 10_000 }) };
+  return (await jwtVerify(token, jwksCache.set, { ...opts, algorithms: ASYMMETRIC })).payload;
 }
 
 /**
@@ -270,6 +302,7 @@ function friendly(e: any): Error {
   if (claim === "aud" || claim === "azp") return new Error("The ID token is for a different client.");
   if (claim === "exp" || /expired/i.test(m)) return new Error("The ID token has expired.");
   if (/signature/i.test(m)) return new Error("The ID token's signature didn't check out.");
+  if (/client secret|algorithm Brewlab|key set|couldn't be read/.test(m)) return new Error(m);
   return new Error(`The provider didn't accept the sign-in (${m.slice(0, 200)}).`);
 }
 
@@ -277,7 +310,7 @@ function friendly(e: any): Error {
  * The way back from the provider. `query`: the callback's query string; `browser`: this browser's
  * binding cookie; `current`: who's signed in here now (for linking).
  */
-export async function oidcFinish(query: string, browser: string | null, current: { uid: number; session: string } | null): Promise<{ identity: Identity; linkUid: number | null }> {
+export async function oidcFinish(query: string, browser: string | null, current: { uid: number; session: string } | null): Promise<{ identity: Identity; linkUid: number | null; sid: string | null; idToken: string | null }> {
   const c = ssoConfig().oidc!;
   const params = new URLSearchParams(query);
   const state = params.get("state") ?? "";
@@ -299,6 +332,12 @@ export async function oidcFinish(query: string, browser: string | null, current:
   }
   const claims = tokens.claims();
   if (!claims?.sub) throw new Error("The ID token names no one (no subject).");
+  // openid-client checked the claims (issuer, audience, expiry, nonce…); the signature is checked here.
+  try {
+    await verifyProviderJwt(tokens.id_token!, c, config);
+  } catch (e: any) {
+    throw friendly(e);
+  }
   let info: Record<string, unknown> = {};
   if (tokens.access_token && config.serverMetadata().userinfo_endpoint)
     info = (await oidc.fetchUserInfo(config, tokens.access_token, claims.sub).catch(() => ({}))) as Record<string, unknown>; // checks sub matches
@@ -309,7 +348,48 @@ export async function oidcFinish(query: string, browser: string | null, current:
   return {
     identity: { source: "oidc", externalId: String(all.sub), username, name: String(all.name ?? all.given_name ?? username), email, groups },
     linkUid: p.link?.uid ?? null,
+    sid: typeof claims.sid === "string" ? claims.sid : null,
+    idToken: tokens.id_token ?? null,
   };
+}
+
+/**
+ * Where to send the browser after signing out of Brewlab, to sign out of the provider too: its
+ * end-session endpoint (when it has one and the setting is on), then back to Brewlab.
+ */
+export async function oidcLogoutUrl(idToken: string | null): Promise<string | null> {
+  const c = ssoConfig().oidc;
+  if (!c || !oidcOn() || c.logoutProvider === false) return null;
+  const config = await oidcConfig(c);
+  if (!config.serverMetadata().end_session_endpoint) return null;
+  return oidc.buildEndSessionUrl(config, { post_logout_redirect_uri: postLogoutUri(c), ...(idToken ? { id_token_hint: idToken } : {}) }).href;
+}
+
+/**
+ * A back-channel logout from the provider (OpenID Connect Back-Channel Logout 1.0): the logout
+ * token's signature, issuer, audience and age, the logout event, no nonce, a subject or session id,
+ * and not seen before. Returns whose session(s) to end.
+ */
+const seenLogoutTokens = new Map<string, number>();
+export async function oidcBackchannel(logoutToken: string): Promise<{ sub: string | null; sid: string | null }> {
+  const c = ssoConfig().oidc;
+  if (!c || !oidcOn()) throw new SsoRefused("Single sign-on isn't set up.");
+  const config = await oidcConfig(c);
+  const t = await verifyProviderJwt(logoutToken, c, config);
+  const events = t.events as Record<string, unknown> | undefined;
+  if (!events || typeof events["http://schemas.openid.net/event/backchannel-logout"] !== "object") throw new SsoRefused("Not a logout token.");
+  if ("nonce" in t) throw new SsoRefused("A logout token can't carry a nonce.");
+  if (typeof t.iat !== "number" || Math.abs(Date.now() / 1000 - t.iat) > 600) throw new SsoRefused("The logout token is too old.");
+  const sub = typeof t.sub === "string" ? t.sub : null;
+  const sid = typeof t.sid === "string" ? t.sid : null;
+  if (!sub && !sid) throw new SsoRefused("The logout token names no one.");
+  const now = Date.now();
+  for (const [k, until] of seenLogoutTokens) if (until < now) seenLogoutTokens.delete(k);
+  const jti = typeof t.jti === "string" ? t.jti : null;
+  if (!jti) throw new SsoRefused("The logout token has no id (jti).");
+  if (seenLogoutTokens.has(jti)) throw new SsoRefused("That logout token was already used.");
+  seenLogoutTokens.set(jti, now + 20 * 60_000);
+  return { sub, sid };
 }
 
 /* ------------------------------ LDAP ------------------------------ */

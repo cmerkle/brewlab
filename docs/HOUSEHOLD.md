@@ -159,8 +159,24 @@ provider. In Brewlab, enter:
 
 Brewlab uses the authorization code flow with PKCE (through the maintained `openid-client`
 library). It checks the provider's discovery document (its issuer must match), and the ID token's
-signature (against the provider's published keys, `jwks_uri`), issuer, audience, authorized party,
-expiry and nonce.
+issuer, audience, authorized party, expiry, nonce and signature: against the provider's published
+keys (`jwks_uri`) when it signs with a key (pick a **Signing Key** in the authentik provider; that's
+best), or with the client secret (HS256) when it doesn't, which is authentik's default.
+
+**Signing out with authentik:**
+
+- **Signing out of Brewlab also signs out of authentik** (on by default; a checkbox in the
+  OpenID Connect settings, or `OIDC_LOGOUT_PROVIDER=0`): if you signed in with authentik, Sign out
+  goes on to authentik's sign-out page, which sends you back to Brewlab. Add Brewlab's address with a
+  trailing slash (`https://<brewlab>/`, shown in the settings) as a second redirect URI in the
+  provider, so authentik will send you back.
+- **Logout URI** (back-channel): put `https://<brewlab>/api/auth/oidc/backchannel-logout` (shown in
+  the settings) in the provider's *Logout URI*, with the back-channel logout method. When you sign
+  out of authentik, or authentik ends your session, it tells Brewlab, which ends the matching Brewlab
+  sessions (by authentik's session id, or all of that person's single sign-on sessions). The
+  provider must be able to reach that address; Brewlab checks the logout token's signature, issuer,
+  audience and age, and accepts each one only once. Sessions started with a Brewlab password aren't
+  affected.
 
 - **The provider must use https** (issuer, endpoints and keys). To try a provider on your own network
   before it has TLS, set `OIDC_ALLOW_HTTP=1`: plain http is then allowed only for addresses on this
@@ -197,6 +213,7 @@ Environment variables replace that half of the settings (Settings then shows it 
 | `OIDC_PUBLIC_URL` | Brewlab's address (the redirect URI is `<this>/api/auth/oidc/callback`) |
 | `OIDC_LABEL`, `OIDC_ADMIN_GROUP`, `OIDC_ALLOWED_GROUP` | Optional |
 | `OIDC_ALLOW_HTTP=1` | Allow a plain-http provider on the local network only (testing) |
+| `OIDC_LOGOUT_PROVIDER=0` | Signing out of Brewlab doesn't sign out of the provider |
 | `LDAP_URL`, `LDAP_BASE_DN`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD` | The directory |
 | `LDAP_USER_FILTER` (default `(cn={username})`), `LDAP_ADMIN_GROUP`, `LDAP_ALLOWED_GROUP`, `LDAP_TLS_INSECURE=1` | Optional |
 

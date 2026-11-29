@@ -35,7 +35,10 @@ turns it on, and nothing changes for a single-person install until then.
   optional), and existing accounts can be linked from *Settings → Account*. OpenID Connect uses the
   `openid-client` library: the ID token's signature is checked, each sign-in only finishes in the
   browser that started it, once, within 10 minutes, and providers must use https
-  (`OIDC_ALLOW_HTTP=1` allows plain http for a provider on your local network, for testing).
+  (`OIDC_ALLOW_HTTP=1` allows plain http for a provider on your local network, for testing). ID
+  tokens signed with a key or with the client secret (authentik's default) both work. Signing out of
+  Brewlab also signs out of the provider (a setting), and a **Logout URI** for back-channel logout
+  ends Brewlab sessions when you sign out of authentik.
 - **Email (optional):** with your own mail server (SMTP), *Forgot your password?* emails a one-hour
   reset link and the admin can email invites. A link works exactly once; changing or resetting a
   password signs out other devices and asks whether to delete that person's API tokens too.

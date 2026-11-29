@@ -324,6 +324,11 @@ function migrate(db: DB) {
   if (!has("users", "welcomedAt")) db.exec("ALTER TABLE users ADD COLUMN welcomedAt TEXT");
   // When an API token stops working (chosen when it's made); null = never (tokens from before this never expire).
   if (!has("api_tokens", "expiresAt")) db.exec("ALTER TABLE api_tokens ADD COLUMN expiresAt TEXT");
+  // A session started by single sign-on: the provider's session id (back-channel logout) and the ID
+  // token (the hint when signing out of the provider too).
+  if (!has("sessions", "authSource")) db.exec("ALTER TABLE sessions ADD COLUMN authSource TEXT");
+  if (!has("sessions", "sid")) db.exec("ALTER TABLE sessions ADD COLUMN sid TEXT");
+  if (!has("sessions", "idToken")) db.exec("ALTER TABLE sessions ADD COLUMN idToken TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_external ON users (authSource, externalId) WHERE externalId IS NOT NULL");
   // How a brew tasted (each drinker's own tags) and how it went (the brewer's), as JSON tag lists,
   // and the timer's record of when each step actually started (JSON; see BrewTimeline).

@@ -10,7 +10,7 @@ import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES, UPLOAD_DIR } from "./d
 import { setOwnKey } from "./llm.js";
 import { householdSettings } from "./settings.js";
 import { smtpOn, smtpView, saveSmtp, sendMail, appLink, isEmail } from "./mail.js";
-import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, forgetOidcFlows, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
+import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, forgetOidcFlows, oidcLogoutUrl, oidcBackchannel, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
 
 export const SESSION_COOKIE = "brewlab_session";
 /** The household's session rules (Settings → Household → Sign-in sessions). */
@@ -80,11 +80,11 @@ function deviceOf(req: Request) {
   return [br, os].filter(Boolean).join(" on ") || "Unknown device";
 }
 
-export function startSession(db: DB, req: Request, res: Response, userId: number) {
+export function startSession(db: DB, req: Request, res: Response, userId: number, sso?: { sid: string | null; idToken: string | null }) {
   const token = crypto.randomBytes(32).toString("base64url");
   const t = nowIso();
-  db.prepare("INSERT INTO sessions (tokenHash, userId, device, createdAt, lastSeenAt, expiresAt) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(sha256(token), userId, deviceOf(req), t, t, new Date(Date.now() + sessionRules(db).minutes * 60_000).toISOString());
+  db.prepare("INSERT INTO sessions (tokenHash, userId, device, createdAt, lastSeenAt, expiresAt, authSource, sid, idToken) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(sha256(token), userId, deviceOf(req), t, t, new Date(Date.now() + sessionRules(db).minutes * 60_000).toISOString(), sso ? "oidc" : null, sso?.sid ?? null, sso?.idToken ?? null);
   setSessionCookie(req, res, token, sessionRules(db).minutes * 60);
 }
 
@@ -135,6 +135,7 @@ function identify(db: DB, req: Request): { user: User; via: "session" | "token";
 const PUBLIC: [method: string, re: RegExp][] = [
   ["*", /^\/api\/auth\/(me|login|logout)$/],
   ["GET", /^\/api\/auth\/oidc\/(start|callback)$/],
+  ["POST", /^\/api\/auth\/oidc\/backchannel-logout$/],
   ["POST", /^\/api\/auth\/(forgot|reset)$/],
   ["GET", /^\/api\/auth\/reset\/[A-Za-z0-9_-]{20,100}$/],
   ["GET", /^\/api\/about$/],
@@ -311,14 +312,17 @@ export function authRouter(db: DB) {
     res.json({ user: userById(db, uid) });
   });
 
-  r.post("/auth/logout", (req, res) => {
+  r.post("/auth/logout", async (req, res) => {
     const c = cookieOf(req, SESSION_COOKIE);
+    const s = c ? (db.prepare("SELECT authSource, idToken FROM sessions WHERE tokenHash=?").get(sha256(c)) as { authSource: string | null; idToken: string | null } | undefined) : undefined;
     if (c) db.prepare("DELETE FROM sessions WHERE tokenHash=?").run(sha256(c));
     // Sign-ins and links this browser or session had in progress end here too.
     forgetOidcFlows({ browser: cookieOf(req, "brewlab_oidc"), session: c ? sha256(c) : null });
     res.append("Set-Cookie", `brewlab_oidc=; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=0${req.secure ? "; Secure" : ""}`);
     setSessionCookie(req, res, "", 0);
-    res.json({ ok: true });
+    // Signed in with the provider: also sign out there (the app goes to this address), if that's on.
+    const logoutUrl = s?.authSource === "oidc" ? await oidcLogoutUrl(s.idToken).catch(() => null) : null;
+    res.json({ ok: true, logoutUrl });
   });
 
   /** Turn sign-in on: the admin (user 1 while it's off) picks a username and password. */
@@ -419,16 +423,37 @@ export function authRouter(db: DB) {
       const who = identify(db, req);
       const current = who?.via === "session" && who.sessionHash ? { uid: who.user.id, session: who.sessionHash } : null;
       const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?") + 1) : "";
-      const { identity, linkUid } = await oidcFinish(query, cookieOf(req, OIDC_COOKIE), current);
+      const { identity, linkUid, sid, idToken } = await oidcFinish(query, cookieOf(req, OIDC_COOKIE), current);
       if (linkUid != null) {
         linkPerson(db, linkUid, identity);
         return res.redirect(302, "/#/more/settings/you");
       }
-      startSession(db, req, res, personFor(db, identity, ssoConfig().oidc!));
+      startSession(db, req, res, personFor(db, identity, ssoConfig().oidc!), { sid, idToken });
       res.redirect(302, "/");
     } catch (e: any) {
       if (!(e instanceof SsoRefused)) console.warn(`[oidc] sign-in failed: ${e?.message ?? e}`);
       back(e?.message ?? "Sign-in failed.");
+    }
+  });
+  /**
+   * Back-channel logout (authentik's "Logout URI"): the provider says a session ended, server to
+   * server. Ends the Brewlab sessions started from it: by its session id, else all of that person's
+   * single sign-on sessions.
+   */
+  r.post("/auth/oidc/backchannel-logout", express.urlencoded({ extended: false, limit: "20kb" }), async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!signinOn(db) || !oidcOn()) return res.status(400).json({ error: "invalid_request" });
+    const token = typeof req.body?.logout_token === "string" ? req.body.logout_token : null;
+    if (!token) return res.status(400).json({ error: "invalid_request", error_description: "logout_token is missing" });
+    try {
+      const { sub, sid } = await oidcBackchannel(token);
+      const user = sub ? (db.prepare("SELECT id FROM users WHERE authSource='oidc' AND externalId=?").get(sub) as { id: number } | undefined) : undefined;
+      if (sid) db.prepare(`DELETE FROM sessions WHERE authSource='oidc' AND sid=?${user ? " AND userId=?" : ""}`).run(...(user ? [sid, user.id] : [sid]));
+      else if (user) db.prepare("DELETE FROM sessions WHERE authSource='oidc' AND userId=?").run(user.id);
+      res.status(200).end();
+    } catch (e: any) {
+      if (!(e instanceof SsoRefused)) console.warn(`[oidc] back-channel logout refused: ${e?.message ?? e}`);
+      res.status(400).json({ error: "invalid_request", error_description: String(e?.message ?? e).slice(0, 200) });
     }
   });
   /** Unlink from the directory (only with a Brewlab password to fall back on). */

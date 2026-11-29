@@ -93,13 +93,16 @@ export async function signOut() {
   let active = false;
   try { active = Boolean(JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null")); } catch { /* private mode */ }
   if (active && !confirm("A brew on this device isn't saved yet. Signing out discards it. Sign out anyway?")) return;
+  let out: { logoutUrl?: string | null };
   try {
-    await api.post("/api/auth/logout");
+    out = await api.post<{ logoutUrl?: string | null }>("/api/auth/logout");
   } catch {
     window.dispatchEvent(new Event("brewlab:signout-failed"));
     return;
   }
   for (const k of PERSONAL_PREFS) try { localStorage.removeItem(k); } catch { /* private mode */ }
+  // Signed in with single sign-on: sign out at the provider too (it sends you back here).
+  if (out?.logoutUrl && /^https?:\/\//.test(out.logoutUrl)) { location.href = out.logoutUrl; return; }
   location.hash = "";
   location.reload(); // nothing of the last person's stays in memory
 }
