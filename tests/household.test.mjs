@@ -245,6 +245,15 @@ test("who drank this: one brew in each drinker's log, each with their own rating
   assert.deepEqual([rated.body.rating, rated.body.notes, rated.body.doseG], [2.5, "Too bright for me", 20]);
   const alexView = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.body.id);
   assert.deepEqual([alexView.rating, alexView.notes, alexView.mine], [4, "Sweet", true]);
+  // How it tasted is each drinker's own; how it went is the brewer's; suggestions are the brewer's.
+  await admin("PUT", `/api/brews/${made.body.id}`, { tasteTags: ["sweet"], processTags: ["stalled"] });
+  const tagged = await sam("PUT", `/api/brews/${made.body.id}`, { tasteTags: ["Bitter"], processTags: ["fast drawdown"] });
+  assert.deepEqual([tagged.body.tasteTags, tagged.body.processTags], [["bitter"], ["stalled"]], "Sam's own taste; the brewer's process stays");
+  const both = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.body.id);
+  assert.deepEqual([both.tasteTags, both.drinkers.map((d) => d.tasteTags)], [["sweet"], [["sweet"], ["bitter"]]]);
+  assert.equal((await sam("POST", `/api/brews/${made.body.id}/suggestion`, {})).status, 404, "only the brewer gets suggestions");
+  const forAlex = (await admin("POST", `/api/brews/${made.body.id}/suggestion`, {})).body;
+  assert.ok(forAlex.advice.changes.some((c) => c.kind === "grind"), "Sam's 'bitter' and Alex's 'stalled' count");
   // The bag loses the coffee once.
   assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 230);
   // Sam's taste counts Sam's rating.

@@ -232,6 +232,21 @@ CREATE TABLE IF NOT EXISTS brew_drinkers (
   PRIMARY KEY (brewId, userId)
 );
 
+-- "For next time": a suggestion for the brewer from how a brew tasted and went (rules of thumb or
+-- AI). status: new → next ("use next time") → applied (a later brew used it; appliedBrewId), or
+-- dismissed / kept (saved to the recipe) / declined (didn't save it to the recipe).
+CREATE TABLE IF NOT EXISTS brew_suggestions (
+  brewId INTEGER NOT NULL REFERENCES brews(id) ON DELETE CASCADE,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  basis TEXT NOT NULL,
+  model TEXT,
+  advice TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new',
+  appliedBrewId INTEGER REFERENCES brews(id) ON DELETE SET NULL,
+  createdAt TEXT NOT NULL,
+  PRIMARY KEY (brewId, userId)
+);
+
 -- Each person's own rating and notes on a bag (the bag itself can be the household's).
 CREATE TABLE IF NOT EXISTS bag_notes (
   bagId INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
@@ -308,6 +323,12 @@ function migrate(db: DB) {
   // When someone finished (or skipped) their own short welcome; the admin did the household's setup.
   if (!has("users", "welcomedAt")) db.exec("ALTER TABLE users ADD COLUMN welcomedAt TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_external ON users (authSource, externalId) WHERE externalId IS NOT NULL");
+  // How a brew tasted (each drinker's own tags) and how it went (the brewer's), as JSON tag lists,
+  // and the timer's record of when each step actually started (JSON; see BrewTimeline).
+  if (!has("brews", "tasteTags")) db.exec("ALTER TABLE brews ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
+  if (!has("brews", "processTags")) db.exec("ALTER TABLE brews ADD COLUMN processTags TEXT NOT NULL DEFAULT '[]'");
+  if (!has("brews", "timeline")) db.exec("ALTER TABLE brews ADD COLUMN timeline TEXT");
+  if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);
     if (!has(t, "waterName")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterName TEXT`);

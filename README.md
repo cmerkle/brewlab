@@ -121,6 +121,17 @@ The **Stash** and its **Archive** have the same filter button (each tab keeps it
 
 **Ratings go in half stars** (½ to 5). Tap the left half of a star for x.5 and the right half for the whole star; tap your rating again to clear it.
 
+## For next time (brew improvement suggestions)
+
+When you log a brew, add **How it tasted** (the bag's own notes come first, plus words like sour, bitter, hollow, sweet) and **How it went** (stalled, fast drawdown, channeling…) as tags. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags; how it went is the brewer's.
+
+Turn on **Brew improvement suggestions** in Settings → Discover & AI (off by default) and, after a brew, Brewlab suggests one or two things to change next time: grind, temperature, dose or technique, with the numbers in your grinder's units. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
+
+- **Without AI** it uses general rules of thumb, kept as data in `catalog/brew-vocab.json`: bitter or harsh → grind coarser and cooler water; sour, thin or a fast drawdown → finer and hotter; stalled → coarser and gentler pours; sour *and* bitter → even out the extraction first; watery → more coffee. They're labelled as rules of thumb.
+- **With an AI provider** (and *Use AI* left on), it sends the brew in full (recipe, grinder and its range, steps planned vs. actual, everyone's tags, ratings and notes, and your last few brews of the same recipe) and checks the answer: grind numbers stay inside the grinder's dial, temperatures at most 100 °C. If the AI can't answer, you get the rules of thumb.
+
+Nothing changes in a recipe on its own. **Brew setup** shows *Last time's suggestion* the next time you brew that recipe, with **Apply** (fills in the fields for this brew only). If the brew that followed it rates higher, Brewlab asks whether to **Save to recipe**, **Save as a new recipe** or leave it.
+
 ## Prometheus metrics (Grafana)
 
 Turn on **More → Settings → Prometheus metrics** and Brewlab serves `GET /metrics` in the Prometheus text format (it's a 404 while off, the default). Scrape it like any target:

@@ -1,3 +1,4 @@
+import { BrewAdviceSettings } from "./brew/Advice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useData, useDemo, fmtDate, NumInput, useVocab, usePref, applyTheme, type Theme } from "./ui";
@@ -131,9 +132,10 @@ export function Settings({ tab = "" }: { tab?: string }) {
         </div>
         <p className="muted small">The weekly board of coffees to try. Off hides the Discover tab; nothing is deleted.</p>
       </section>
+      <BrewAdviceSettings demo={Boolean(demo)} />
       <section className="card" data-testid="ai-card">
         <h2>AI provider</h2>
-        <p className="muted small">Optional. Reads bag photos and researches the weekly Discover board. Without it, Brewlab uses OCR and you add board candidates yourself.</p>
+        <p className="muted small">Optional. Reads bag photos, researches the weekly Discover board and, if you turn them on, makes brew improvement suggestions. Without it, Brewlab uses OCR, you add board candidates yourself, and suggestions use rules of thumb.</p>
         {demo ? <p className="note small">Not available in the online demo — on your own install you add your provider's key here.</p>
           : <AiSettings admin={admin} signin={me.signin} />}
       </section>

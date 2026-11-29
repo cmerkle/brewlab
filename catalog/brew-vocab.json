@@ -1,0 +1,98 @@
+{
+  "about": "Words for how a brew tasted and how it went (the tag suggestions on the brew log), and the general rules of thumb Brewlab uses to suggest what to change next time when no AI is used. These are common brewing guidance, not measurements: a word 'leans' toward a likely cause, and each cause lists the changes to try. Grind changes are a percent of the grinder's range for the method (positive = coarser); temperature in °C; dose in percent of the dose (the water stays).",
+  "version": 1,
+  "leans": {
+    "under": {
+      "label": "Under-extracted",
+      "why": "points to under-extraction: the water didn't take enough from the coffee",
+      "changes": [
+        { "kind": "grind", "percent": -5 },
+        { "kind": "temp", "deltaC": 2 }
+      ]
+    },
+    "over": {
+      "label": "Over-extracted",
+      "why": "points to over-extraction: the water took too much, including the harsh parts",
+      "changes": [
+        { "kind": "grind", "percent": 5 },
+        { "kind": "temp", "deltaC": -2 }
+      ]
+    },
+    "slow": {
+      "label": "Slow flow",
+      "why": "means the water ran through too slowly",
+      "changes": [
+        { "kind": "grind", "percent": 5 },
+        { "kind": "technique", "text": "Pour more gently and swirl or stir less: hard agitation washes fine particles down into the filter and clogs it." }
+      ]
+    },
+    "fast": {
+      "label": "Fast flow",
+      "why": "means the water ran through too fast to extract much",
+      "changes": [
+        { "kind": "grind", "percent": -5 }
+      ]
+    },
+    "uneven": {
+      "label": "Uneven extraction",
+      "why": "points to uneven extraction: some of the coffee gave too much and some too little",
+      "changes": [
+        { "kind": "technique", "text": "Wet all the grounds in the bloom, pour in slow circles away from the walls, and give the brewer a gentle swirl after the last pour so the bed settles flat." }
+      ]
+    },
+    "weak": {
+      "label": "Too weak",
+      "why": "means the cup was too dilute",
+      "changes": [
+        { "kind": "dose", "percent": 6 }
+      ]
+    },
+    "strong": {
+      "label": "Too strong",
+      "why": "means the cup was too concentrated",
+      "changes": [
+        { "kind": "dose", "percent": -6 }
+      ]
+    }
+  },
+  "taste": [
+    { "label": "sour", "leans": ["under"] },
+    { "label": "sharp", "leans": ["under"] },
+    { "label": "acidic", "leans": ["under"], "aliases": ["too acidic"] },
+    { "label": "salty", "leans": ["under"] },
+    { "label": "thin", "leans": ["under"] },
+    { "label": "lacking sweetness", "leans": ["under"], "aliases": ["not sweet"] },
+    { "label": "bitter", "leans": ["over"] },
+    { "label": "harsh", "leans": ["over"] },
+    { "label": "dry", "leans": ["over"], "aliases": ["drying"] },
+    { "label": "muddy", "leans": ["over"] },
+    { "label": "astringent", "leans": ["uneven", "over"] },
+    { "label": "hollow", "leans": ["uneven"] },
+    { "label": "flat", "leans": [] },
+    { "label": "watery", "leans": ["weak"], "aliases": ["weak"] },
+    { "label": "too strong", "leans": ["strong"], "aliases": ["heavy", "overpowering"] },
+    { "label": "sweet", "good": true },
+    { "label": "balanced", "good": true },
+    { "label": "juicy", "good": true },
+    { "label": "clean", "good": true },
+    { "label": "syrupy", "good": true },
+    { "label": "bright", "good": true },
+    { "label": "round", "good": true }
+  ],
+  "process": [
+    { "label": "stalled", "leans": ["slow"], "aliases": ["choked", "stalled brew"] },
+    { "label": "slow drawdown", "leans": ["slow"] },
+    { "label": "clogged filter", "leans": ["slow"] },
+    { "label": "fast drawdown", "leans": ["fast"] },
+    { "label": "channeling", "leans": ["uneven"] },
+    { "label": "uneven bed", "leans": ["uneven"] },
+    { "label": "dry spots", "leans": ["uneven"], "tip": "Pour enough in the bloom to wet every ground, and stir or swirl it once." },
+    { "label": "grounds high on the walls", "leans": ["uneven"], "tip": "After the last pour, swirl the brewer (or rinse the walls with a little of the water) so the grounds rejoin the bed." },
+    { "label": "bypass", "leans": ["uneven"], "tip": "Pour in the centre and keep the stream off the filter paper, so water goes through the coffee rather than around it." },
+    { "label": "over-agitated", "leans": ["slow"] },
+    { "label": "under-agitated", "leans": ["uneven"], "tip": "Stir or swirl the bloom so every ground gets wet early." },
+    { "label": "flat bed", "good": true },
+    { "label": "even drawdown", "good": true }
+  ],
+  "limits": { "tempMinC": 80, "tempMaxC": 100, "maxChanges": 2 }
+}

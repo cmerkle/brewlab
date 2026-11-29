@@ -70,6 +70,12 @@ export const RecipeSchema = z.object({
   roastLevel: str(100),
 });
 
+const tagList = z.array(z.string().max(60, "A tag can be at most 60 characters")).max(30, "At most 30 tags");
+/** When each step actually started (seconds from Start timer) next to its plan, and when it finished. */
+export const TimelineSchema = z.object({
+  steps: z.array(z.object({ plannedSec: z.number().min(0).max(36000), startSec: z.number().min(0).max(36000) })).max(50),
+  finishSec: z.number().min(0).max(36000).nullable(),
+});
 export const BrewSchema = z.object({
   recipeId: z.number().int().nullable().optional(),
   recipeName: str(200),
@@ -91,6 +97,12 @@ export const BrewSchema = z.object({
   brewedAt: z.string().optional(),
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
+  /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */
+  tasteTags: tagList.optional(),
+  processTags: tagList.optional(),
+  timeline: TimelineSchema.nullable().optional(),
+  /** This brew followed the suggestion made for that earlier brew (its id). */
+  suggestionFrom: z.number().int().nullable().optional(),
 });
 
 const ppmIn = (label: string) =>

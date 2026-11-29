@@ -131,6 +131,18 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Ratings are half stars** (0.5–5, step 0.5; `ratingSchema` in schemas.ts, stored as-is in the INTEGER columns).
   `Stars` input: each star has a left (x.5) and right (x) tap zone. Display with `fmtRating`; Insights shows half
   columns only once a half rating exists (`ratingCounts`).
+- **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
+  `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
+  `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).
+  Words and rules of thumb are data: `catalog/brew-vocab.json` (`taste`/`process` words with `leans` → `leans`
+  causes with `changes`: grind % of the method range, temp ΔC, dose %, technique text; `limits`), validated in
+  catalog.ts and `check:catalog`. `settings.brewAdvice` (per person, off by default): `when` "off" (rated below
+  `belowRating` or a tag leans somewhere) / "always", `useAi`. `makeSuggestion` → AI (`adviseBrew`, no web search;
+  `checkAiAdvice` clamps grind to the dial, temp ≤ 100, dose/water within ½–2×) else rules; stored in
+  `brew_suggestions` (brewer only; status new → applied/dismissed/kept/declined). Brew setup's banner =
+  `GET /api/recipes/:id/suggestion` (the latest brew of that recipe); Apply fills fields only and the saved brew
+  carries `suggestionFrom` → `followUp` (rated higher → offer Save to recipe / as new). Never changes a recipe
+  by itself. Tag facets (`tasted`, `went`) are left out of metrics (free text).
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
   (`settings.metrics`, Settings → Your data); 404 while off. Computed per scrape from the DB; per-dimension
   families reuse `BREW_FACETS`; per-bag gauges only for bags not finished (bounded labels). Missing label
@@ -161,6 +173,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - Local dev server (bind localhost!): `npm run build && HOST=127.0.0.1 DATA_DIR=./.dev-data PORT=3100 DISABLE_CRON=1 npm start`
 - E2E (Playwright, `cd tests/e2e && npm i && npx playwright install chromium`):
   - first-run setup on an EMPTY install: `BASE=http://localhost:3103 node onboarding.mjs`
+  - household (sign-in, two people) and brew suggestions, each on an install with demo data:
+    `BASE=… node household.mjs`, `BASE=… node advice.mjs`
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
     `ONLY="Duo outer landscape" BASE=… node layout-audit.mjs` (iPhone SE / 6.1 / Pro Max, iPhone

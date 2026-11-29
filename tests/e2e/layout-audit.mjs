@@ -67,6 +67,21 @@ const PAGES = [
   { name: "dialog: Timer", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.waitForTimeout(300); } },
   { name: "dialog: Timer running", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.waitForTimeout(300); } },
   { name: "dialog: Save to Brew Log", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.getByRole("button", { name: "Finish" }).click(); } },
+  // "For next time" (brew improvement suggestions, rules of thumb): after a sour, fast brew, then Brew setup's banner.
+  { name: "dialog: For next time", hash: "brew/recipes", dialog: true, act: async (p) => {
+    await p.evaluate(() => fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: false } }) }));
+    await p.reload();
+    await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.getByRole("button", { name: "Finish" }).click();
+    await p.getByRole("radio", { name: "3 stars", exact: true }).click();
+    await p.fill("#lg-taste", "sour"); await p.press("#lg-taste", "Enter");
+    await p.fill("#lg-process", "fast drawdown"); await p.press("#lg-process", "Enter");
+    await p.getByRole("button", { name: "Save brew" }).click();
+    await p.locator('[data-testid="advice-card"]').waitFor();
+  } },
+  { name: "dialog: Brew setup (last time's suggestion)", hash: "brew/recipes", dialog: true, act: async (p) => {
+    await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click();
+    await p.locator('[data-testid="next-time"]').waitFor();
+  } },
   { name: "dialog: Ratio calculator", hash: "more", dialog: true, act: async (p) => p.getByRole("button", { name: /Ratio calculator/ }).click() },
   { name: "dialog: Recipe editor", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click(); await p.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click(); } },
   { name: "dialog: Add a bag", hash: "brew/stash", dialog: true, act: async (p) => p.getByRole("button", { name: "Add a bag" }).click() },

@@ -106,7 +106,8 @@ export function collect(db: DB, now = new Date()): Family[] {
 
   // One family per dimension: brews, grams and average rating. "none" = not recorded.
   for (const f of BREW_FACETS) {
-    if (f.id === "rating") continue;
+    // Rating has its own families; free-typed tags (how it tasted / went) would make unbounded labels.
+    if (f.id === "rating" || f.id === "tasted" || f.id === "went") continue;
     const dim = snake(f.id);
     const g = new Map<string, { n: number; grams: number; rSum: number; rN: number }>();
     for (const b of items) {

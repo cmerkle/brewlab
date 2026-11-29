@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
+import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
@@ -51,6 +52,17 @@ export const SettingsSchema = z.object({
     shifts: z.record(z.string().regex(/^[a-z0-9-]{1,40}$/), z.number().min(-50).max(50)),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
   }),
+  /**
+   * Brew improvement suggestions (off by default): after a brew, what to change next time, from how
+   * it tasted and went. "off" = only when it's rated below `belowRating` or a tag points to a
+   * problem. Rules of thumb (catalog/brew-vocab.json), or the AI provider when `useAi` and there is one.
+   */
+  brewAdvice: z.object({
+    enabled: z.boolean(),
+    when: z.enum(["off", "always"]),
+    belowRating: z.number().min(0.5).max(5),
+    useAi: z.boolean(),
+  }),
   /** Check GitHub once a day for a newer release (off by default: it's a request to github.com). */
   updateCheck: z.boolean(),
   /** Prometheus metrics at GET /metrics (off by default). */
@@ -83,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sharing: { ...DEFAULT_SHARING },
   doseNudge: { ...DEFAULT_DOSE_NUDGE, methods: [...DEFAULT_DOSE_NUDGE.methods] },
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
+  brewAdvice: { ...DEFAULT_BREW_ADVICE },
 };
 
 /**

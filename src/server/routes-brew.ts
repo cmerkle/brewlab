@@ -11,11 +11,12 @@ import { sameCoffee } from "./rules.js";
 import { waterNameFor } from "./routes-water.js";
 import { normalizeRoastLevel, parseTags, cleanTags, setBagNotes } from "./bags.js";
 import { splitTags } from "../shared/stash.js";
-import { loadVocab } from "./catalog.js";
+import { loadVocab, loadBrewVocab } from "./catalog.js";
 import type { z } from "zod";
 import { uidOf } from "./auth.js";
 import { visibleRow, visibleRows, sharingOf } from "./sharing.js";
 import { getSettings } from "./settings.js";
+import { makeSuggestion, suggestionFor, pendingFor } from "./advice.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -99,7 +100,7 @@ export function recipeScope(db: DB, uid: number) {
 const withOwner = (uid: number) => (r: any) => ({ ...recipeRow(r), mine: r.userId === uid, owner: r.userId === uid ? null : r.ownerName ?? null });
 
 export function brewRow(r: any) {
-  return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) };
+  return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), timeline: parseJ(r.timeline) ?? null };
 }
 
 /**
@@ -221,18 +222,18 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   const names = namesOf(db);
   const ids = JSON.stringify(rows.map((r) => r.id));
   // Everyone's own rating on a shared brew (the household sees each other's, like on a shared bag).
-  const others = new Map<number, { id: number; rating: number | null }[]>();
-  const brewerRating = new Map<number, number | null>();
+  const others = new Map<number, { id: number; rating: number | null; tasteTags: string[] }[]>();
+  const brewerRating = new Map<number, { rating: number | null; tasteTags: string[] }>();
   if (rows.length) {
-    for (const d of db.prepare("SELECT brewId, userId, rating FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
-      others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, rating: d.rating ?? null }]);
-    for (const r of db.prepare("SELECT id, rating FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, r.rating ?? null);
+    for (const d of db.prepare("SELECT brewId, userId, rating, tasteTags FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
+      others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, rating: d.rating ?? null, tasteTags: parseTags(d.tasteTags) }]);
+    for (const r of db.prepare("SELECT id, rating, tasteTags FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, { rating: r.rating ?? null, tasteTags: parseTags(r.tasteTags) });
   }
   return rows.map((b) => {
-    const people = [{ id: b.userId, rating: brewerRating.get(b.id) ?? null }, ...(others.get(b.id) ?? [])];
+    const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { rating: null, tasteTags: [] }) }, ...(others.get(b.id) ?? [])];
     return {
       ...brewRow(b), mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
-      drinkers: people.map((p) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating })), share: whole ? 1 : 1 / people.length,
+      drinkers: people.map((p) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags })), share: whole ? 1 : 1 / people.length,
     };
   });
 }
@@ -240,8 +241,8 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
 /** One person's brew log: what they brewed, and what others brewed for them (with their own rating and notes). */
 export function brewLog(db: DB, uid: number, where = "", args: unknown[] = []) {
   const own = db.prepare(`SELECT * FROM brews b WHERE b.userId=?${where}`).all(uid, ...args) as any[];
-  const forMe = (db.prepare(`SELECT b.*, d.rating AS myRating, d.notes AS myNotes FROM brew_drinkers d JOIN brews b ON b.id=d.brewId WHERE d.userId=? AND b.userId<>?${where}`)
-    .all(uid, uid, ...args) as any[]).map(({ myRating, myNotes, ...b }) => ({ ...b, rating: myRating, notes: myNotes }));
+  const forMe = (db.prepare(`SELECT b.*, d.rating AS myRating, d.notes AS myNotes, d.tasteTags AS myTaste FROM brew_drinkers d JOIN brews b ON b.id=d.brewId WHERE d.userId=? AND b.userId<>?${where}`)
+    .all(uid, uid, ...args) as any[]).map(({ myRating, myNotes, myTaste, ...b }) => ({ ...b, rating: myRating, notes: myNotes, tasteTags: myTaste }));
   const all = [...own, ...forMe].sort((a, b) => (a.brewedAt < b.brewedAt ? 1 : a.brewedAt > b.brewedAt ? -1 : b.id - a.id));
   return decorateBrews(db, all, uid);
 }
@@ -256,6 +257,8 @@ export function brewRouter(db: DB) {
   r.get("/schema", (_req, res) => res.json({ limits: LIMITS, methods: METHODS }));
   /** Words for bags: roast levels (with rest windows), processes, origins, tasting-note suggestions. */
   r.get("/vocab", (_req, res) => res.json(loadVocab().vocab));
+  /** How a brew tasted / went: tag words and the rules of thumb (catalog/brew-vocab.json). */
+  r.get("/brew-vocab", (_req, res) => res.json(loadBrewVocab().vocab));
 
   /* ---------- gear ---------- */
   r.get("/gear", (req, res) => {
@@ -585,6 +588,7 @@ export function brewRouter(db: DB) {
       steps: d.steps ? JSON.stringify(d.steps) : null, inventoryId, rating: d.rating ?? null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
+      tasteTags: JSON.stringify(cleanTags(d.tasteTags)), processTags: JSON.stringify(cleanTags(d.processTags)), timeline: d.timeline ? JSON.stringify(d.timeline) : null,
     };
   };
   /** "Who drank this?": the other people in the household it was for (ids), checked. */
@@ -600,6 +604,42 @@ export function brewRouter(db: DB) {
     for (const id of ids) db.prepare("INSERT OR IGNORE INTO brew_drinkers (brewId, userId) VALUES (?, ?)").run(brewId, id);
   };
   const one = (id: number | bigint, uid: number) => brewLog(db, uid, " AND b.id=?", [id])[0];
+  /**
+   * A brew that followed the suggestion from an earlier one: mark it used, and when this one is
+   * rated higher, offer to keep the changes in the recipe (`followUp`).
+   */
+  const followSuggestion = (fromBrewId: number | null | undefined, brewId: number, uid: number) => {
+    if (fromBrewId == null) return null;
+    const sg = suggestionFor(db, fromBrewId, uid);
+    if (!sg) return null;
+    db.prepare("UPDATE brew_suggestions SET status='applied', appliedBrewId=? WHERE brewId=? AND userId=?").run(brewId, fromBrewId, uid);
+    const before = (db.prepare("SELECT rating, recipeId FROM brews WHERE id=?").get(fromBrewId) as any) ?? {};
+    const after = (db.prepare("SELECT rating, recipeId FROM brews WHERE id=?").get(brewId) as any) ?? {};
+    const better = before.rating != null && after.rating != null && after.rating > before.rating;
+    return { fromBrewId, before: before.rating ?? null, after: after.rating ?? null, better, recipeId: after.recipeId ?? null, changes: sg.advice.changes.filter((c) => c.to != null) };
+  };
+
+  /* ---------- "For next time": brew improvement suggestions (advice.ts) ---------- */
+  r.get("/brews/:id/suggestion", (req, res) => res.json(suggestionFor(db, Number(req.params.id), uidOf(req))));
+  /** Make one now (`auto`: only if the setting says so — after logging a brew). Your own brews only. */
+  r.post("/brews/:id/suggestion", async (req, res) => {
+    const id = Number(req.params.id);
+    if (!db.prepare("SELECT 1 FROM brews WHERE id=? AND userId=?").get(id, uidOf(req))) return bad(res, "Only the person who made a brew gets suggestions for it.", 404);
+    try {
+      res.json(await makeSuggestion(db, id, uidOf(req), req.body?.auto === true));
+    } catch (e: any) {
+      bad(res, e.message, 500);
+    }
+  });
+  r.put("/brews/:id/suggestion", (req, res) => {
+    const status = req.body?.status;
+    if (!["new", "next", "dismissed", "kept", "declined"].includes(status)) return bad(res, "status must be new, next, dismissed, kept or declined");
+    const n = db.prepare("UPDATE brew_suggestions SET status=? WHERE brewId=? AND userId=?").run(status, Number(req.params.id), uidOf(req)).changes;
+    if (!n) return bad(res, "No suggestion for that brew", 404);
+    res.json(suggestionFor(db, Number(req.params.id), uidOf(req)));
+  });
+  /** The suggestion waiting for your next brew of a recipe (Brew setup's banner), or null. */
+  r.get("/recipes/:id/suggestion", (req, res) => res.json(pendingFor(db, uidOf(req), Number(req.params.id))));
 
   r.post("/brews", (req, res) => {
     const drinkers = drinkerIds(req.body?.drinkers, uidOf(req));
@@ -610,12 +650,12 @@ export function brewRouter(db: DB) {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, timeline)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @timeline)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
-      res.json(one(info.lastInsertRowid, uidOf(req)));
+      res.json({ ...one(info.lastInsertRowid, uidOf(req)), followUp: followSuggestion(p.data.suggestionFrom, Number(info.lastInsertRowid), uidOf(req)) });
     } catch (e: any) {
       bad(res, e.message);
     }
@@ -628,9 +668,13 @@ export function brewRouter(db: DB) {
       // Someone else's brew you drank: only your own rating and notes.
       const mine = db.prepare("SELECT * FROM brew_drinkers WHERE brewId=? AND userId=?").get(id, uid) as any;
       if (!mine) return bad(res, "Brew not found", 404);
-      const p = BrewSchema.pick({ rating: true, notes: true }).safeParse({ rating: mine.rating, notes: mine.notes, ...(req.body?.rating !== undefined ? { rating: req.body.rating } : {}), ...(req.body?.notes !== undefined ? { notes: req.body.notes } : {}) });
+      const p = BrewSchema.pick({ rating: true, notes: true, tasteTags: true }).safeParse({
+        rating: mine.rating, notes: mine.notes, tasteTags: parseTags(mine.tasteTags),
+        ...(req.body?.rating !== undefined ? { rating: req.body.rating } : {}), ...(req.body?.notes !== undefined ? { notes: req.body.notes } : {}),
+        ...(req.body?.tasteTags !== undefined ? { tasteTags: req.body.tasteTags } : {}),
+      });
       if (!p.success) return bad(res, firstError(p.error));
-      db.prepare("UPDATE brew_drinkers SET rating=?, notes=? WHERE brewId=? AND userId=?").run(p.data.rating ?? null, p.data.notes ?? null, id, uid);
+      db.prepare("UPDATE brew_drinkers SET rating=?, notes=?, tasteTags=? WHERE brewId=? AND userId=?").run(p.data.rating ?? null, p.data.notes ?? null, JSON.stringify(cleanTags(p.data.tasteTags)), id, uid);
       return res.json(one(id, uid));
     }
     const drinkers = req.body?.drinkers === undefined ? null : drinkerIds(req.body.drinkers, uid);
@@ -642,7 +686,8 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
          doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, steps=@steps,
-         inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName WHERE id=@id`,
+         inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName,
+         tasteTags=@tasteTags, processTags=@processTags, timeline=@timeline WHERE id=@id`,
       ).run({ ...v, id });
       if (drinkers) setDrinkers(id, drinkers);
       res.json(one(id, uid));

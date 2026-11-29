@@ -1,6 +1,7 @@
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
 import type { Hardness, VolumeUnit, WaterAdditive, WaterBase, WaterLine } from "../shared/water";
+import type { Advice, AdviceChange } from "../shared/suggest";
 
 export interface WaterRecipe {
   id: number;
@@ -162,10 +163,20 @@ export interface Brew {
   /** Who made it, when it isn't you. */
   brewedBy?: string | null;
   /** Who drank it ("Who drank this?"), the brewer first. */
-  drinkers?: { id: number; name: string; rating?: number | null }[];
+  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[] }[];
   /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
   share?: number;
+  /** How it tasted (yours) and how it went (the brewer's). */
+  tasteTags: string[];
+  processTags: string[];
+  /** When each step actually started, from the timer (null for brews logged by hand or before). */
+  timeline: BrewTimeline | null;
 }
+export interface BrewTimeline { steps: { plannedSec: number; startSec: number }[]; finishSec: number | null }
+
+/** "For next time" (src/server/advice.ts). */
+export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
+export interface FollowUp { fromBrewId: number; before: number | null; after: number | null; better: boolean; recipeId: number | null; changes: AdviceChange[] }
 
 export interface Bag {
   id: number;

@@ -214,6 +214,20 @@ const jsonInstruction = (schema: z.ZodType) =>
   `\n\nRespond with ONLY a JSON object (no prose, no markdown) matching this JSON Schema:\n${JSON.stringify(z.toJSONSchema(schema))}`;
 
 /** Parse a model's JSON reply, tolerating ```json fences or prose around the object. */
+/** "For next time": what the model suggests changing after a brew (checked again in advice.ts). */
+export const BrewAdviceOut = z.object({
+  diagnosis: z.string().max(40).describe("One of: under, over, slow, fast, uneven, weak, strong, good, unclear"),
+  headline: z.string().max(80).describe("A few words, e.g. 'Under-extracted' or 'Nothing to change'"),
+  changes: z.array(z.object({
+    kind: z.enum(["grind", "temp", "dose", "water", "technique"]),
+    to: z.number().nullable().describe("The new value in the brew's own units (grind dial number, °C, grams); null for technique"),
+    text: z.string().max(300).describe("What to do, in a short imperative sentence"),
+    why: z.string().max(300).describe("Why, referring to what the brewer noted"),
+  })).max(3),
+  note: z.string().max(400).nullable(),
+});
+export type BrewAdviceOutT = z.infer<typeof BrewAdviceOut>;
+
 export function parseJsonLoose(text: string | null | undefined): unknown {
   if (!text) throw new Error("The model returned an empty reply.");
   const t = text.trim();
@@ -249,6 +263,8 @@ interface Adapter {
   research(o: ResearchInput): Promise<ResearchOutT>;
   /** Web search + structured answer (bag lookup). */
   lookup(o: LookupInput): Promise<BagLookupT>;
+  /** Structured answer without web search (brew suggestions). */
+  advise(prompt: string): Promise<BrewAdviceOutT>;
   /** Smallest possible call, for More → Settings → AI provider → Test. */
   ping(): Promise<string>;
 }
@@ -303,6 +319,17 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
     async lookup(o) {
       return search(BagLookup, lookupPrompt(o), "medium", 6, "Lookup");
     },
+    async advise(prompt) {
+      const res = await client.beta.messages.parse({
+        ...FALLBACK,
+        model: c.model!,
+        max_tokens: 8000,
+        output_config: { effort: "medium", format: betaZodOutputFormat(BrewAdviceOut) },
+        messages: [{ role: "user", content: prompt }],
+      });
+      if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The model didn't give a suggestion.");
+      return validated(BrewAdviceOut, res.parsed_output, "Suggestion");
+    },
 
     async ping() {
       const msg = await client.messages.create({ model: c.model!, max_tokens: 16, messages: [{ role: "user", content: PING }] });
@@ -346,6 +373,11 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       if (!res.output_parsed) throw new Error("The lookup came back empty or was declined.");
       return validated(BagLookup, res.output_parsed, "Lookup output");
     },
+    async advise(prompt) {
+      const res = await client.responses.parse({ model: c.model!, input: prompt, text: { format: zodTextFormat(BrewAdviceOut, "brew_advice") } });
+      if (!res.output_parsed) throw new Error("The model didn't give a suggestion.");
+      return validated(BrewAdviceOut, res.output_parsed, "Suggestion");
+    },
     async ping() {
       const res = await client.responses.create({ model: c.model!, input: PING, max_output_tokens: 16 });
       return (res.output_text ?? "").trim();
@@ -382,6 +414,13 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       });
       return validated(BagLookup, parseJsonLoose(res.text), "Lookup output");
     },
+    async advise(prompt) {
+      const res = await ai.models.generateContent({
+        model: c.model!, contents: prompt,
+        config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(BrewAdviceOut) },
+      });
+      return validated(BrewAdviceOut, parseJsonLoose(res.text), "Suggestion");
+    },
     async ping() {
       const res = await ai.models.generateContent({ model: c.model!, contents: PING });
       return (res.text ?? "").trim();
@@ -408,6 +447,10 @@ function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter
     },
     async lookup() {
       throw new Error("openai-compatible endpoints have no built-in web search, so coffees can't be looked up online.");
+    },
+    async advise(prompt) {
+      const res = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + jsonInstruction(BrewAdviceOut) }] });
+      return validated(BrewAdviceOut, parseJsonLoose(res.choices[0]?.message?.content), "Suggestion");
     },
     async ping() {
       const res = await client.chat.completions.create({ model: c.model!, max_tokens: 16, messages: [{ role: "user", content: PING }] });
@@ -438,3 +481,6 @@ export const readLabelWithVision = async (image: Buffer, mediaType: "image/jpeg"
 export const researchCandidates = async (o: ResearchInput) => adapter().research(o);
 export const pingLlm = async (scope: "effective" | "household" | "own" = "effective") => adapter(scope).ping();
 export const lookupBagOnline = async (o: LookupInput) => adapter().lookup(o);
+export const adviseBrew = async (prompt: string) => adapter().advise(prompt);
+/** The model in use for this request (shown with an AI suggestion). */
+export const llmModel = () => llmConfig().model ?? null;

@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
+import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
 import { G_PER_OZ } from "../shared/brew";
 import { tagMatches } from "../shared/filters";
@@ -54,6 +55,8 @@ export interface Settings {
   restWindows: RestOverrides;
   /** What the household shares (the admin's choice; Settings → Household → Sharing). */
   sharing: Sharing;
+  /** Brew improvement suggestions (src/shared/suggest.ts). */
+  brewAdvice: BrewAdviceSettings;
 }
 export interface Sharing { gear: boolean; stash: boolean; water: boolean; recipes: "off" | "per-recipe" | "all"; insights: boolean; ai: boolean }
 /** Set on the online demo (DEMO=1): each visitor's copy is dropped after `idleMinutes` idle. */
@@ -89,6 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   backupKeep: null,
   restWindows: {},
   sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false },
+  brewAdvice: DEFAULT_BREW_ADVICE,
 };
 
 /* ------------------------------ coffee words (catalog/coffee-vocab.json) ------------------------------ */

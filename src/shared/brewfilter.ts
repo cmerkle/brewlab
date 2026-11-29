@@ -18,6 +18,8 @@ export interface FilterBrew {
   waterG: number | null;
   tempC?: number | null;
   inventoryId: number | null;
+  tasteTags?: string[];
+  processTags?: string[];
 }
 export interface FilterBag {
   id: number;
@@ -50,6 +52,8 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   { id: "grinder", label: "Grinder", get: (b) => b.grinderName },
   { id: "water", label: "Water", get: (b) => b.waterName },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
+  { id: "tasted", label: "How it tasted", get: (b) => b.tasteTags ?? [] },
+  { id: "went", label: "How it went", get: (b) => b.processTags ?? [] },
 ];
 export const BREW_DATES: readonly DateDef<BrewItem>[] = [{ id: "brewed", label: "Brewed", get: (b) => b.brewedAt }];
 
