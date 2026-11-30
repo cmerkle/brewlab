@@ -9,6 +9,8 @@ turns it on, and nothing changes for a single-person install until then.
 
 ### Households and sign-in
 
+- **LDAP-only sign-in.** An admin can require LDAP for a linked person while keeping a separate local-password admin for recovery. Password-reset links cannot bypass the setting; existing API tokens remain valid.
+- **Email and recovery.** Invitations, password resets and SMTP tests have a Brewlab wordmark and readable HTML and plain-text versions. Directory-only accounts recover their directory password with their provider; a reset email never creates a local password for them. Provider recovery links can be added to the sign-in screen.
 - **LDAP security.** LDAP uses StartTLS before binds by default, stores binary directory IDs losslessly, and lets an admin sign out another person's devices. Legacy binary IDs need a manual unlink and relink rather than an unsafe automatic migration.
 - **Existing accounts and single sign-on.** A first directory sign-in can link an unlinked account by username or verified OIDC email, keeping its role and data; admins can turn matching off. OIDC-only admins now count when checking whether another admin can be removed.
 - **Sign-in (optional, off by default).** *Settings → Household → Turn on sign-in* makes you the

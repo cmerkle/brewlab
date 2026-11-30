@@ -165,6 +165,16 @@ test("OIDC first sign-in joins an existing account and keeps its data and role",
   assert.equal((await call(admin, "DELETE", `/api/users/${added.body.id}`)).status, 200);
 });
 
+test("provider password recovery links are optional, public and limited to web URLs", async () => {
+  const config = (await call(admin, "GET", "/api/auth/sso")).body.oidc;
+  const invalid = await call(admin, "PUT", "/api/auth/sso/oidc", { ...config, recoveryUrl: "javascript:alert(1)" });
+  assert.equal(invalid.status, 400);
+  const updated = await call(admin, "PUT", "/api/auth/sso/oidc", { ...config, recoveryUrl: "https://identity.example.test/recover" });
+  assert.equal(updated.status, 200);
+  assert.equal((await call("", "GET", "/api/auth/me")).body.sso.oidcRecoveryUrl, "https://identity.example.test/recover");
+  await call(admin, "PUT", "/api/auth/sso/oidc", { ...config, recoveryUrl: "" });
+});
+
 test("OIDC: the first sign-in creates the person; the admin group makes an admin", async () => {
   const jo = await oidcSignIn("jo-code");
   assert.equal(jo.error, null);
@@ -401,7 +411,7 @@ test("OIDC: link an existing Brewlab account; its password still works", async (
 
 /* ---------- a stand-in LDAP directory ---------- */
 const DIR = {
-  "cn=sam,ou=users,dc=ldap,dc=goauthentik,dc=io": { password: "sams-ldap-pw", cn: "sam", displayName: "Sam Lee", mail: "sam@example.test", entryUUID: "e-sam", memberOf: ["cn=brewlab-users,ou=groups,dc=ldap,dc=goauthentik,dc=io"] },
+  "cn=sam,ou=users,dc=ldap,dc=goauthentik,dc=io": { password: "sams-ldap-pw", cn: "sam", uid: "opaque-directory-id", displayName: "Sam Lee", mail: "sam@example.test", entryUUID: "e-sam", memberOf: ["cn=brewlab-users,ou=groups,dc=ldap,dc=goauthentik,dc=io"] },
   "cn=lee,ou=users,dc=ldap,dc=goauthentik,dc=io": { password: "lees-ldap-pw", cn: "lee", displayName: "Lee", entryUUID: "e-lee", memberOf: ["cn=brewlab-users,ou=groups,dc=ldap,dc=goauthentik,dc=io", "cn=brewlab-admins,ou=groups,dc=ldap,dc=goauthentik,dc=io"] },
 };
 const filters = [];
@@ -437,6 +447,7 @@ test("LDAP: sign in with the directory's password; groups decide who may and who
   const sam = await call("", "POST", "/api/auth/login", { username: "sam", password: "sams-ldap-pw" });
   assert.equal(sam.status, 200);
   assert.deepEqual([sam.body.user.name, sam.body.user.role], ["Sam Lee", "member"]);
+  assert.equal(sam.body.user.username, "sam", "authentik's opaque uid is not used as the username");
   assert.ok(ldapSteps.indexOf("tls") < ldapSteps.indexOf("bind"), "StartTLS precedes binds");
   const lee = await call("", "POST", "/api/auth/login", { username: "lee", password: "lees-ldap-pw" });
   assert.equal(lee.body.user.role, "admin");
@@ -457,6 +468,33 @@ test("LDAP: a failed StartTLS never sends a bind password", async () => {
     await assert.rejects(() => ldapSignIn("sam", "sams-ldap-pw"), /TLS failed/);
     assert.deepEqual(ldapSteps, ["tls"]);
   } finally { ldapTlsFails = false; }
+});
+
+test("LDAP-only requires directory authentication and keeps a local recovery admin", async () => {
+  resetSigninLimits();
+  const row = db.prepare("SELECT * FROM users WHERE authSource='ldap' AND externalId='e-sam'").get();
+  assert.ok(row);
+  assert.equal((await call(admin, "PUT", `/api/users/${row.id}`, { password: "local-secret" })).status, 200);
+  const old = await call("", "POST", "/api/auth/login", { username: "sam", password: "local-secret" });
+  const resetToken = "fictional-reset-token-for-testing";
+  db.prepare("INSERT INTO password_tokens (tokenHash, userId, purpose, createdAt, expiresAt) VALUES (?, ?, 'reset', ?, ?)").run(crypto.createHash("sha256").update(resetToken).digest("hex"), row.id, new Date().toISOString(), new Date(Date.now() + 3600000).toISOString());
+  assert.equal((await call(admin, "PUT", `/api/users/${row.id}`, { ldapOnly: true })).status, 200);
+  assert.equal((await call(old.cookie, "GET", "/api/recipes")).status, 401, "other sessions are signed out");
+  assert.equal((await call("", "POST", "/api/auth/reset", { token: resetToken, password: "new-password" })).status, 410, "reset cannot bypass LDAP-only");
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "local-secret" })).status, 401);
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "sams-ldap-pw" })).status, 200);
+  assert.equal((await call(admin, "PUT", "/api/users/1", { ldapOnly: true })).status, 409, "unlinked account cannot require LDAP");
+  assert.equal((await call(admin, "PUT", `/api/users/${row.id}`, { ldapOnly: false })).status, 200);
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "local-secret" })).status, 200);
+});
+
+test("last local-password admin cannot become LDAP-only or be demoted", async () => {
+  const d = db.prepare("SELECT * FROM users WHERE id=1").get();
+  db.prepare("UPDATE users SET authSource='ldap', externalId='local-admin-directory' WHERE id=1").run();
+  try {
+    assert.equal((await call(admin, "PUT", "/api/users/1", { ldapOnly: true })).status, 409);
+    assert.equal((await call(admin, "PUT", "/api/users/1", { role: "member" })).status, 409);
+  } finally { db.prepare("UPDATE users SET authSource=?, externalId=? WHERE id=1").run(d.authSource, d.externalId); }
 });
 
 test("LDAP: binary GUIDs are lossless, and legacy IDs are not silently reassigned", async () => {

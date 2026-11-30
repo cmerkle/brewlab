@@ -5,7 +5,7 @@ import { useData, useDemo, fmtDate, Field, type Sharing } from "./ui";
 import { useMe, signOut, Avatar, SESSION_CHOICES, fmtSessionLength, type Person } from "./Auth";
 import { AvatarCrop } from "./AvatarCrop";
 
-interface Member extends Person { hasPassword: boolean; createdAt: string; sessions: number; apiTokens: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
+interface Member extends Person { hasPassword: boolean; ldapOnly: boolean; createdAt: string; sessions: number; apiTokens: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
 interface Device { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean }
 interface Token { id: number; name: string; hint: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }
 /** How long a new token works (the server's TOKEN_EXPIRY_DAYS); "" = never. */
@@ -167,7 +167,7 @@ function YouCard() {
         <button type="submit" disabled={!name.trim() || (name.trim() === user.name && email.trim() === (me.account?.email ?? ""))}>Save</button>
       </form>
       <SignInWays />
-      {!pwOpen ? (
+      {me.account?.ldapOnly ? <p className="hint">Your household admin requires LDAP for your sign-in. Ask them to allow your Brewlab password if you need it.</p> : !pwOpen ? (
         <button onClick={() => setPwOpen(true)}>{me.account?.hasPassword === false ? "Set a Brewlab password…" : "Change password…"}</button>
       ) : (
         <form className="stack" onSubmit={changePw} data-testid="change-password">
@@ -294,7 +294,7 @@ function AddPerson({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
 function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: boolean; onDone: () => void; onRemove: () => void }) {
   const { act } = useData();
   const { me } = useMe();
-  const [f, setF] = useState({ name: person.name, username: person.username ?? "", email: person.email ?? "", role: person.role, password: "", revokeTokens: false });
+  const [f, setF] = useState({ name: person.name, username: person.username ?? "", email: person.email ?? "", role: person.role, password: "", revokeTokens: false, ldapOnly: person.ldapOnly });
   const save = (e: React.FormEvent) => {
     e.preventDefault();
     const body: Record<string, string | boolean> = {};
@@ -302,6 +302,7 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
     if (f.username.trim() !== (person.username ?? "")) body.username = f.username;
     if (f.email.trim() !== (person.email ?? "")) body.email = f.email.trim();
     if (f.role !== person.role) body.role = f.role;
+    if (f.ldapOnly !== person.ldapOnly) body.ldapOnly = f.ldapOnly;
     if (f.password) { body.password = f.password; if (f.revokeTokens) body.revokeTokens = true; }
     act(async () => { if (Object.keys(body).length) await api.put(`/api/users/${person.id}`, body); onDone(); });
   };
@@ -314,7 +315,7 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
       <Field label="Email" htmlFor={`ep-email-${person.id}`}>
         <input id={`ep-email-${person.id}`} type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} autoComplete="off" />
       </Field>
-      {!self && me.sso?.email && person.email && (
+      {!self && !person.ldapOnly && !(person.authSource && !person.hasPassword) && me.sso?.email && person.email && (
         <button type="button" onClick={() => act(async () => { await api.post(`/api/users/${person.id}/email-link`); }, person.hasPassword ? `Reset link sent to ${person.email}` : `Invite sent to ${person.email}`)}>
           {person.hasPassword ? "Email them a reset link" : "Send the invite again"}
         </button>
@@ -327,6 +328,10 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
         {f.password && person.apiTokens > 0 && <RevokeTokens count={person.apiTokens} whose={`${person.name}'s`} checked={f.revokeTokens} onChange={(v) => setF({ ...f, revokeTokens: v })} id={`ep-revoke-${person.id}`} />}
       </>)}
       <RolePicker value={f.role} onChange={(role) => setF({ ...f, role })} />
+      {(person.authSource === "ldap" || person.ldapOnly) && <>
+        <label className="toggle-row"><input type="checkbox" checked={f.ldapOnly} onChange={(e) => setF({ ...f, ldapOnly: e.target.checked })} /><span>Require LDAP sign-in for this person</span></label>
+        <p className="hint">Their Brewlab password and password-reset links cannot sign them in while this is on. Existing API tokens still work. A household admin can turn it off; keep a local-password admin for recovery.</p>
+      </>}
       <div className="row wrap">
         <button className="primary" type="submit">Save</button>
         <button type="button" onClick={onDone}>Cancel</button>
@@ -552,8 +557,8 @@ function SignInWays() {
     <div className="stack tight" data-testid="sign-in-ways">
       {linked ? (
         <>
-          <p className="small">You sign in with {linked === "oidc" ? oidc ?? "single sign-on" : "the directory (LDAP)"}{me.account?.hasPassword ? " or your Brewlab password" : ""}.</p>
-          {me.account?.hasPassword && (
+          <p className="small">You sign in with {linked === "oidc" ? oidc ?? "single sign-on" : "the directory (LDAP)"}{me.account?.hasPassword && !me.account?.ldapOnly ? " or your Brewlab password" : ""}.</p>
+          {me.account?.hasPassword && !me.account?.ldapOnly && (
             <button className="link small" onClick={() => { if (confirm("Unlink your account? You'll sign in with your Brewlab password only.")) act(async () => { await api.del("/api/auth/me/link"); await reload(); }); }}>Unlink</button>
           )}
         </>
@@ -571,8 +576,8 @@ function SignInWays() {
 /* ---------- single sign-on (admin) ---------- */
 
 interface SsoView {
-  oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string; logoutProvider?: boolean; logoutUri?: string; postLogoutUri?: string; linkExisting?: boolean } | null;
-  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean; allowInsecure?: boolean; linkExisting?: boolean } | null;
+  oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string; logoutProvider?: boolean; logoutUri?: string; postLogoutUri?: string; linkExisting?: boolean; recoveryUrl?: string | null } | null;
+  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean; allowInsecure?: boolean; linkExisting?: boolean; recoveryUrl?: string | null } | null;
   oidcEnv: boolean; ldapEnv: boolean;
 }
 
@@ -600,7 +605,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({
     issuer: o?.issuer ?? "", clientId: o?.clientId ?? "", clientSecret: "", publicUrl: o?.publicUrl ?? location.origin,
-    label: o?.label ?? "authentik", adminGroup: o?.adminGroup ?? "", allowedGroup: o?.allowedGroup ?? "",
+    label: o?.label ?? "authentik", adminGroup: o?.adminGroup ?? "", allowedGroup: o?.allowedGroup ?? "", recoveryUrl: o?.recoveryUrl ?? "",
   });
   const [logoutProvider, setLogoutProvider] = useState(o?.logoutProvider !== false);
   const [linkExisting, setLinkExisting] = useState(o?.linkExisting !== false);
@@ -653,6 +658,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("label", "Button label", "Shown as “Sign in with …”.")}
           {field("adminGroup", "Admin group", groupHint)}
           {field("allowedGroup", "Allowed group", allowHint)}
+          {field("recoveryUrl", "Password recovery link", "Optional. Shown on the sign-in screen for people who use this provider.", "url")}
           <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same username or verified email</span></label>
           <p className="hint">Only enable this if you trust the provider to control usernames and verify email addresses. Matching accounts keep their Brewlab role and data.</p>
           <div className="row wrap">
@@ -674,7 +680,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
   const [allowInsecure, setAllowInsecure] = useState(l?.allowInsecure === true);
   const [f, setF] = useState({
     url: l?.url ?? "", bindDn: l?.bindDn ?? "", bindPassword: "", baseDn: l?.baseDn ?? "ou=users,dc=ldap,dc=goauthentik,dc=io",
-    userFilter: l?.userFilter ?? "(cn={username})", adminGroup: l?.adminGroup ?? "", allowedGroup: l?.allowedGroup ?? "", tlsInsecure: l?.tlsInsecure ?? false,
+    userFilter: l?.userFilter ?? "(cn={username})", adminGroup: l?.adminGroup ?? "", allowedGroup: l?.allowedGroup ?? "", recoveryUrl: l?.recoveryUrl ?? "", tlsInsecure: l?.tlsInsecure ?? false,
   });
   const field = (k: Exclude<keyof typeof f, "tlsInsecure">, label: string, hint?: string, type = "text") => (
     <Field label={label} htmlFor={`ldap-${k}`} hint={hint}>
@@ -707,6 +713,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("userFilter", "User filter", "{username} is what's typed. authentik: (cn={username}).")}
           {field("adminGroup", "Admin group", `${groupHint} A name or a full DN.`)}
           {field("allowedGroup", "Allowed group", allowHint)}
+          {field("recoveryUrl", "Password recovery link", "Optional. Shown on the sign-in screen for people who use this directory.", "url")}
           <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same directory username</span></label>
           <p className="hint">Only enable this if you trust the directory to control usernames. Matching accounts keep their Brewlab role and data.</p>
           <label className="toggle-row"><input type="checkbox" checked={f.tlsInsecure} onChange={(e) => setF({ ...f, tlsInsecure: e.target.checked })} /><span>Accept a self-signed certificate (LDAPS or StartTLS)</span></label>

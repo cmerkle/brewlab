@@ -37,6 +37,9 @@ that works for an hour (the answer is the same whether or not the account exists
 an admin sets a new one. Turning sign-in off again is possible while you're the only person in the
 household (with others in it, *Turn off sign-in…* says to remove them first).
 
+These links reset a **Brewlab password** only. People who sign in solely through OIDC or LDAP use their directory's recovery; a Brewlab reset won't create a local password for them. A person who has both a Brewlab password and directory sign-in may reset the Brewlab password unless LDAP-only is required. Invitations are still available for new local accounts.
+An admin can optionally enter a provider password-recovery link in the OIDC or LDAP settings; it appears on the sign-in screen. Server configuration can use `OIDC_RECOVERY_URL` or `LDAP_RECOVERY_URL` instead.
+
 ## Sign-in sessions
 
 **Settings → Household → Sign-in sessions** (admins): **Sign out after no use for** 15 minutes up to
@@ -204,6 +207,8 @@ In authentik: an **LDAP Provider** and an **LDAP outpost**, and a service accoun
 form, a Brewlab password is tried first, then the directory.
 
 Directory group membership and account status are checked at sign-in, not continuously. If access is removed in the directory, an admin should also open **Household → Edit** for that person and choose **Sign out their devices**; existing API tokens are separate and must also be removed when appropriate. A directory outage does not automatically end sessions.
+
+An admin can select **Require LDAP sign-in** under Household → Edit for a person who has already signed in with LDAP. Their Brewlab password and reset links cannot be used to sign in until an admin turns the setting off. Existing API tokens still work; enabling the setting signs out their other devices. Keep a separate admin with a Brewlab password for recovery if LDAP is unavailable. Brewlab prevents disabling or removing the last such admin.
 
 Binary Active Directory `objectGUID` values are stored as lossless hexadecimal identifiers. If a previously linked account used the older UTF-8 conversion, sign-in refuses an ambiguous legacy ID instead of guessing. An admin can set a Brewlab password for that person; the person can sign in and unlink the old directory identity under Account. Before signing in with LDAP again, ensure automatic linking is enabled and their Brewlab username matches their directory username; otherwise a separate account would be created. Existing personal data stays with the Brewlab account.
 

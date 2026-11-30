@@ -2,6 +2,8 @@
 // Settings live in the secrets file (never in the database, exports or backups) or SMTP_* env
 // vars, which win. The password is write-only. Nothing is ever sent unless an admin set this up.
 import nodemailer from "nodemailer";
+import fs from "node:fs";
+import path from "node:path";
 import { readSection, writeSection } from "./secrets.js";
 
 export interface SmtpConfig {
@@ -70,7 +72,8 @@ export function saveSmtp(body: any): string | null {
   return null;
 }
 
-type Transport = { sendMail: (m: { from: string; to: string; subject: string; text: string }) => Promise<unknown> };
+type Mail = { subject: string; text: string; html: string };
+type Transport = { sendMail: (m: { from: string; to: string; subject: string; text: string; html: string; attachments: { filename: string; content: Buffer; cid: string; contentType: string }[] }) => Promise<unknown> };
 let makeTransport = (c: SmtpConfig): Transport =>
   nodemailer.createTransport({
     host: c.host, port: c.port, secure: c.security === "tls", requireTLS: c.security === "starttls", ignoreTLS: c.security === "none",
@@ -80,10 +83,30 @@ let makeTransport = (c: SmtpConfig): Transport =>
 /** Tests use a stand-in mail server. */
 export const setMailTransport = (f: (c: SmtpConfig) => Transport) => { makeTransport = f; };
 
-export async function sendMail(to: string, subject: string, text: string) {
+const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/** Mail-safe HTML with the same content in plain text. User-supplied text is always escaped. */
+export function emailTemplate(kind: "invite" | "reset" | "test", data: { name?: string; username?: string; link?: string } = {}): Mail {
+  const name = data.name || "there", username = data.username || "", link = data.link || "";
+  const invite = kind === "invite", reset = kind === "reset";
+  const subject = invite ? "You're invited to Brewlab" : reset ? "Reset your Brewlab password" : "Brewlab test email";
+  const title = invite ? "Welcome to Brewlab" : reset ? "Reset your password" : "Email is working";
+  const intro = invite ? `You've been added to your household's Brewlab. Choose a password to get started. Your username is ${username}.`
+    : reset ? `Someone asked to reset the Brewlab password for ${username}. Use the link below to choose a new one.`
+    : "Your Brewlab can send email. Invitations and password-reset links will arrive here too.";
+  const detail = invite ? "This invitation works once and expires in 7 days." : reset ? "This link works once and expires in 1 hour. If you didn't request it, you can ignore this email." : "You're all set to use email with your household.";
+  const action = invite ? "Choose your password" : "Reset your password";
+  const text = `${kind === "test" ? "Hello" : `Hi ${name}`},\n\n${title}\n\n${intro}\n\n${kind === "test" ? "" : `${action}:\n${link}\n\n`}${detail}\n\nBrewlab\n`;
+  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f5f0ea;color:#29211c;font-family:Arial,sans-serif"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f0ea"><tr><td align="center" style="padding:32px 16px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e5d8ca;border-radius:16px"><tr><td style="padding:32px"><img src="cid:brewlab-wordmark" width="160" alt="Brewlab" style="display:block;width:160px;height:auto;border:0"><p style="margin:32px 0 8px;color:#84512f;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">Your household</p><h1 style="margin:0 0 20px;font-size:26px;line-height:1.2;color:#29211c">${escapeHtml(title)}</h1><p style="font-size:16px;line-height:1.6;margin:0 0 16px">${kind === "test" ? "Hello" : `Hi ${escapeHtml(name)}`},</p><p style="font-size:16px;line-height:1.6;margin:0 0 24px">${escapeHtml(intro)}</p>${kind === "test" ? "" : `<p style="margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#8b4d25;color:#ffffff;text-decoration:none;font-weight:bold;border-radius:8px;padding:14px 20px">${escapeHtml(action)}</a></p><p style="font-size:13px;line-height:1.5;color:#66574d;overflow-wrap:anywhere">If the button doesn't work, copy this link:<br><a href="${escapeHtml(link)}" style="color:#75401f">${escapeHtml(link)}</a></p>`}<p style="font-size:14px;line-height:1.6;color:#66574d;margin:24px 0 0">${escapeHtml(detail)}</p></td></tr></table><p style="color:#66574d;font-size:12px;margin:20px 0 0">Sent by your household's Brewlab</p></td></tr></table></body></html>`;
+  return { subject, text, html };
+}
+
+export async function sendMail(to: string, mail: Mail) {
   const c = smtpConfig().config;
   if (!c || !smtpOn()) throw new Error("Email isn't set up.");
-  await makeTransport(c).sendMail({ from: c.from, to, subject, text });
+  const built = path.join(process.cwd(), "dist/public/email-wordmark.png");
+  const logo = fs.readFileSync(fs.existsSync(built) ? built : path.join(process.cwd(), "src/web/public/email-wordmark.png"));
+  await makeTransport(c).sendMail({ from: c.from, to, ...mail, attachments: [{ filename: "brewlab-wordmark.png", content: logo, cid: "brewlab-wordmark", contentType: "image/png" }] });
 }
 
 export const appLink = (path: string) => `${smtpConfig().config!.publicUrl}${path}`;

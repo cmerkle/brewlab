@@ -13,7 +13,7 @@ process.env.DISABLE_CRON = "1";
 
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
-const { setMailTransport } = await import("../dist/server/mail.js");
+const { setMailTransport, emailTemplate } = await import("../dist/server/mail.js");
 const { resetSigninLimits } = await import("../dist/server/auth.js");
 const { SECRETS_FILE } = await import("../dist/server/secrets.js");
 
@@ -32,6 +32,17 @@ const call = async (cookie, method, url, body) => {
 };
 const linkIn = (m) => /\/#\/reset\/([A-Za-z0-9_-]+)/.exec(m.text)?.[1];
 
+test("email templates include accessible inline branding and escape user content", () => {
+  for (const kind of ["invite", "reset", "test"]) {
+    const m = emailTemplate(kind, { name: "<Alex & Sam>", username: "alex<test>", link: "https://brewlab.example.test/#/reset/example" });
+    assert.match(m.html, /cid:brewlab-wordmark/);
+    assert.match(m.html, /alt="Brewlab"/);
+    assert.doesNotMatch(m.html, /<Alex/);
+    assert.ok(m.text.length > 0);
+    if (kind !== "test") assert.match(m.html, /&lt;Alex &amp; Sam&gt;/);
+  }
+});
+
 let admin = "";
 test("the admin sets up email; the password is write-only", async () => {
   admin = (await call("", "POST", "/api/auth/enable", { name: "Alex", username: "alex", password: "alexpassword" })).cookie;
@@ -48,6 +59,31 @@ test("the admin sets up email; the password is write-only", async () => {
   const t = await call(admin, "POST", "/api/auth/smtp/test", { to: "alex@example.test" });
   assert.equal(t.status, 200);
   assert.deepEqual([sent.at(-1).to, sent.at(-1).via, sent.at(-1).from], ["alex@example.test", "smtp.example.test", "Brewlab <brewlab@example.test>"]);
+  assert.equal(sent.at(-1).attachments[0].cid, "brewlab-wordmark");
+  assert.ok(sent.at(-1).attachments[0].content.length > 0);
+});
+
+test("directory-only accounts cannot obtain a Brewlab reset link", async () => {
+  resetSigninLimits();
+  const now = new Date().toISOString();
+  const uid = Number(db.prepare("INSERT INTO users (name, username, email, role, authSource, externalId, createdAt, updatedAt) VALUES ('Directory', 'directory', 'directory@example.test', 'member', 'oidc', 'directory-sub', ?, ?)").run(now, now).lastInsertRowid);
+  const before = sent.length;
+  const response = await call("", "POST", "/api/auth/forgot", { login: "directory" });
+  const unknown = await call("", "POST", "/api/auth/forgot", { login: "nobody" });
+  assert.deepEqual(response.body, unknown.body);
+  assert.equal(sent.length, before);
+  assert.equal((await call(admin, "POST", `/api/users/${uid}/email-link`)).status, 409);
+  const token = "fictional-old-reset-token-for-tests";
+  const { createHash } = await import("node:crypto");
+  db.prepare("INSERT INTO password_tokens (tokenHash, userId, purpose, createdAt, expiresAt) VALUES (?, ?, 'reset', ?, ?)").run(createHash("sha256").update(token).digest("hex"), uid, now, new Date(Date.now() + 3600000).toISOString());
+  assert.equal((await call("", "POST", "/api/auth/reset", { token, password: "test-password" })).status, 410);
+  db.prepare("UPDATE users SET passwordHash='local-hash' WHERE id=?").run(uid);
+  await call("", "POST", "/api/auth/forgot", { login: "directory" });
+  assert.equal(sent.length, before + 1, "a linked account with a Brewlab password can reset it");
+  db.prepare("UPDATE users SET authSource='ldap', ldapOnly=1 WHERE id=?").run(uid);
+  await call("", "POST", "/api/auth/forgot", { login: "directory" });
+  assert.equal(sent.length, before + 1, "LDAP-only cannot obtain a reset");
+  db.prepare("DELETE FROM users WHERE id=?").run(uid);
 });
 
 test("an invite: they choose their own password from the emailed link", async () => {

@@ -36,6 +36,7 @@ export interface OidcConfig {
   logoutProvider?: boolean;
   /** A first sign-in joins an existing, unlinked account with the same username or email. Default on. */
   linkExisting?: boolean;
+  recoveryUrl?: string | null;
 }
 export interface LdapConfig {
   enabled: boolean;
@@ -56,6 +57,7 @@ export interface LdapConfig {
   allowInsecure?: boolean;
   /** A first sign-in joins an existing, unlinked account with the same username or email. Default on. */
   linkExisting?: boolean;
+  recoveryUrl?: string | null;
 }
 export interface SsoConfig { oidc: OidcConfig | null; ldap: LdapConfig | null }
 
@@ -70,12 +72,12 @@ function fromEnv(): Partial<SsoConfig> & { oidcEnv: boolean; ldapEnv: boolean } 
     oidc: oidcEnv ? {
       enabled: true, issuer: env("OIDC_ISSUER")!, clientId: env("OIDC_CLIENT_ID") ?? "", clientSecret: env("OIDC_CLIENT_SECRET"),
       publicUrl: env("OIDC_PUBLIC_URL") ?? env("PUBLIC_URL") ?? "", label: env("OIDC_LABEL") ?? "SSO",
-      adminGroup: env("OIDC_ADMIN_GROUP"), allowedGroup: env("OIDC_ALLOWED_GROUP"), logoutProvider: env("OIDC_LOGOUT_PROVIDER") !== "0", linkExisting: env("OIDC_LINK_EXISTING") !== "0",
+      adminGroup: env("OIDC_ADMIN_GROUP"), allowedGroup: env("OIDC_ALLOWED_GROUP"), logoutProvider: env("OIDC_LOGOUT_PROVIDER") !== "0", linkExisting: env("OIDC_LINK_EXISTING") !== "0", recoveryUrl: env("OIDC_RECOVERY_URL"),
     } : undefined,
     ldap: ldapEnv ? {
       enabled: true, url: env("LDAP_URL")!, bindDn: env("LDAP_BIND_DN"), bindPassword: env("LDAP_BIND_PASSWORD"),
       baseDn: env("LDAP_BASE_DN") ?? "", userFilter: env("LDAP_USER_FILTER") ?? "(cn={username})",
-      adminGroup: env("LDAP_ADMIN_GROUP"), allowedGroup: env("LDAP_ALLOWED_GROUP"), tlsInsecure: env("LDAP_TLS_INSECURE") === "1", allowInsecure: env("LDAP_ALLOW_INSECURE") === "1", linkExisting: env("LDAP_LINK_EXISTING") !== "0",
+      adminGroup: env("LDAP_ADMIN_GROUP"), allowedGroup: env("LDAP_ALLOWED_GROUP"), tlsInsecure: env("LDAP_TLS_INSECURE") === "1", allowInsecure: env("LDAP_ALLOW_INSECURE") === "1", linkExisting: env("LDAP_LINK_EXISTING") !== "0", recoveryUrl: env("LDAP_RECOVERY_URL"),
     } : undefined,
   };
 }
@@ -115,6 +117,8 @@ const isUrl = (v: string | null, schemes: string[]) => {
 /** Save the OIDC or LDAP half from the settings screen. A blank secret keeps the saved one. */
 export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
   const saved = readSection<SsoConfig>("sso") ?? { oidc: null, ldap: null };
+  const recoveryUrl = body && body.recoveryUrl !== undefined ? str(body.recoveryUrl, 2000) : undefined;
+  if (recoveryUrl && !isUrl(recoveryUrl, ["https:", "http:"])) return "Password recovery links must start with http:// or https://.";
   if (body == null) {
     saved[kind] = null;
   } else if (kind === "oidc") {
@@ -127,7 +131,7 @@ export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
       enabled: body.enabled !== false, issuer: issuer!, clientId: str(body.clientId)!, publicUrl: publicUrl!,
       clientSecret: str(body.clientSecret, 4000) ?? saved.oidc?.clientSecret ?? null,
       label: str(body.label, 40) ?? "SSO", adminGroup: str(body.adminGroup, 200), allowedGroup: str(body.allowedGroup, 200),
-      logoutProvider: body.logoutProvider !== false, linkExisting: body.linkExisting === undefined ? saved.oidc?.linkExisting !== false : body.linkExisting !== false,
+      logoutProvider: body.logoutProvider !== false, linkExisting: body.linkExisting === undefined ? saved.oidc?.linkExisting !== false : body.linkExisting !== false, recoveryUrl: recoveryUrl === undefined ? saved.oidc?.recoveryUrl ?? null : recoveryUrl,
     };
   } else {
     const url = str(body.url);
@@ -138,7 +142,7 @@ export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
     saved.ldap = {
       enabled: body.enabled !== false, url: url!, baseDn: str(body.baseDn)!, userFilter: filter,
       bindDn: str(body.bindDn), bindPassword: str(body.bindPassword, 4000) ?? (str(body.bindDn) ? saved.ldap?.bindPassword ?? null : null),
-      adminGroup: str(body.adminGroup, 300), allowedGroup: str(body.allowedGroup, 300), tlsInsecure: Boolean(body.tlsInsecure), allowInsecure: body.allowInsecure === undefined ? saved.ldap?.allowInsecure === true : body.allowInsecure === true, linkExisting: body.linkExisting === undefined ? saved.ldap?.linkExisting !== false : body.linkExisting !== false,
+      adminGroup: str(body.adminGroup, 300), allowedGroup: str(body.allowedGroup, 300), tlsInsecure: Boolean(body.tlsInsecure), allowInsecure: body.allowInsecure === undefined ? saved.ldap?.allowInsecure === true : body.allowInsecure === true, linkExisting: body.linkExisting === undefined ? saved.ldap?.linkExisting !== false : body.linkExisting !== false, recoveryUrl: recoveryUrl === undefined ? saved.ldap?.recoveryUrl ?? null : recoveryUrl,
     };
   }
   writeSection("sso", saved.oidc || saved.ldap ? saved : null);
@@ -491,7 +495,10 @@ export async function ldapSignIn(username: string, password: string): Promise<Id
   } finally {
     await client.unbind().catch(() => {});
   }
-  const un = first(e.uid) ?? first(e.sAMAccountName) ?? first(e.cn) ?? username;
+  // authentik's uid is an opaque identifier while cn is the username. Prefer the directory
+  // attribute that matches what the person typed before falling back to the other attributes.
+  const names = [first(e.uid), first(e.sAMAccountName), first(e.cn)].filter((x): x is string => Boolean(x));
+  const un = names.find((x) => x.toLowerCase() === username.toLowerCase()) ?? names[0] ?? username;
   const attr = (name: string) => e[Object.keys(e).find((key) => key.toLowerCase() === name.toLowerCase()) ?? name];
   const uuid = first(attr("entryUUID"));
   const rawGuid = attr("objectGUID");

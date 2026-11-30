@@ -9,7 +9,7 @@ import path from "node:path";
 import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES, UPLOAD_DIR } from "./db.js";
 import { setOwnKey } from "./llm.js";
 import { householdSettings } from "./settings.js";
-import { smtpOn, smtpView, saveSmtp, sendMail, appLink, isEmail } from "./mail.js";
+import { smtpOn, smtpView, saveSmtp, sendMail, appLink, isEmail, emailTemplate } from "./mail.js";
 import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, forgetOidcFlows, oidcLogoutUrl, oidcBackchannel, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
 
 export const SESSION_COOKIE = "brewlab_session";
@@ -227,7 +227,7 @@ function removeAvatar(row: { avatar?: string | null } | undefined) {
 }
 
 const publicUser = (db: DB, u: any) => ({
-  id: u.id, name: u.name, username: u.username, role: u.role, hasPassword: Boolean(u.passwordHash), authSource: u.authSource ?? null, avatar: u.avatar ?? null,
+  id: u.id, name: u.name, username: u.username, role: u.role, hasPassword: Boolean(u.passwordHash), ldapOnly: Boolean(u.ldapOnly), authSource: u.authSource ?? null, avatar: u.avatar ?? null,
   email: u.email ?? null,
   invited: Boolean(db.prepare("SELECT 1 FROM password_tokens WHERE userId=? AND purpose='invite' AND expiresAt>?").get(u.id, nowIso())),
   createdAt: u.createdAt,
@@ -272,13 +272,13 @@ export function authRouter(db: DB) {
     const on = signinOn(db);
     const who = on ? identify(db, req) : { user: userById(db, 1)!, via: "open" as const };
     const user = who?.user ?? null;
-    const acct = user ? (db.prepare("SELECT passwordHash, authSource, email, welcomedAt FROM users WHERE id=?").get(user.id) as any) : null;
+    const acct = user ? (db.prepare("SELECT passwordHash, authSource, email, welcomedAt, ldapOnly FROM users WHERE id=?").get(user.id) as any) : null;
     res.json({
       signin: on, user,
       household: user ? (db.prepare("SELECT id, name, avatar, role FROM users ORDER BY id").all() as { id: number; name: string; avatar: string | null; role: string }[]) : null,
       // How you sign in: a Brewlab password, and/or linked to the directory.
-      account: acct ? { hasPassword: Boolean(acct.passwordHash), linked: acct.authSource ?? null, email: acct.email ?? null, welcomed: Boolean(acct.welcomedAt) } : null,
-      sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn(), email: smtpOn() } : null,
+      account: acct ? { hasPassword: Boolean(acct.passwordHash), ldapOnly: Boolean(acct.ldapOnly), linked: acct.authSource ?? null, email: acct.email ?? null, welcomed: Boolean(acct.welcomedAt) } : null,
+      sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn(), email: smtpOn(), ...(oidcOn() && ssoConfig().oidc?.recoveryUrl ? { oidcRecoveryUrl: ssoConfig().oidc!.recoveryUrl } : {}), ...(ldapOn() && ssoConfig().ldap?.recoveryUrl ? { ldapRecoveryUrl: ssoConfig().ldap!.recoveryUrl } : {}) } : null,
       // The open app signs itself out after this long without use (the server enforces it too).
       idleMinutes: on ? sessionRules(db).minutes : null,
     });
@@ -292,12 +292,16 @@ export function authRouter(db: DB) {
     if (tooMany(keys)) return bad(res, "Too many wrong passwords. Wait 15 minutes and try again.", 429);
     const u = db.prepare("SELECT * FROM users WHERE username=?").get(username) as any;
     // A Brewlab password first; then the directory (LDAP), when it's set up.
-    let uid: number | null = u?.passwordHash && (await checkPassword(password, u.passwordHash)) ? u.id : null;
-    if (uid == null && !u?.passwordHash) await checkPassword(password, null); // same time either way
+    let uid: number | null = u?.passwordHash && !u.ldapOnly && (await checkPassword(password, u.passwordHash)) ? u.id : null;
+    if (uid != null && (db.prepare("SELECT ldapOnly FROM users WHERE id=?").get(uid) as { ldapOnly: number } | undefined)?.ldapOnly) uid = null;
+    if (uid == null && (!u?.passwordHash || u.ldapOnly)) await checkPassword(password, null); // same time either way
     if (uid == null && ldapOn()) {
       try {
         const id = await ldapSignIn(username, password);
-        if (id) uid = personFor(db, id, ssoConfig().ldap!);
+        if (id) {
+          const found = personFor(db, id, ssoConfig().ldap!);
+          if (!u?.ldapOnly || found === u.id) uid = found;
+        }
       } catch (e: any) {
         if (e instanceof SsoRefused) return bad(res, e.message, 403);
         console.warn(`[ldap] sign-in check failed: ${e?.message ?? e}`);
@@ -347,7 +351,8 @@ export function authRouter(db: DB) {
     if (!signinOn(db)) return res.json({ signin: false });
     if (!isAdmin(req)) return bad(res, "Only the household's admin can do that.", 403);
     if ((db.prepare("SELECT COUNT(*) n FROM users").get() as { n: number }).n > 1) return bad(res, "Remove the other people in the household first: without sign-in, everyone would see your data.", 409);
-    const u = db.prepare("SELECT passwordHash FROM users WHERE id=?").get(uidOf(req)) as any;
+    const u = db.prepare("SELECT passwordHash, ldapOnly FROM users WHERE id=?").get(uidOf(req)) as any;
+    if (u?.ldapOnly) return bad(res, "Ask a household admin to allow your Brewlab password before turning off sign-in.", 409);
     if (!(await checkPassword(String(req.body?.password ?? ""), u?.passwordHash ?? null))) return bad(res, "That password isn't right.", 401);
     db.prepare("DELETE FROM sessions").run();
     setSignin(db, false);
@@ -458,7 +463,8 @@ export function authRouter(db: DB) {
   });
   /** Unlink from the directory (only with a Brewlab password to fall back on). */
   r.delete("/auth/me/link", (req, res) => {
-    const u = db.prepare("SELECT passwordHash FROM users WHERE id=?").get(uidOf(req)) as any;
+    const u = db.prepare("SELECT passwordHash, ldapOnly FROM users WHERE id=?").get(uidOf(req)) as any;
+    if (u?.ldapOnly) return bad(res, "Ask a household admin to allow your Brewlab password before unlinking LDAP.", 409);
     if (!u?.passwordHash) return bad(res, "Set a Brewlab password first, or you couldn't sign in any more.", 409);
     db.prepare("UPDATE users SET authSource=NULL, externalId=NULL, updatedAt=? WHERE id=?").run(nowIso(), uidOf(req));
     res.json({ ok: true });
@@ -527,19 +533,14 @@ export function authRouter(db: DB) {
     db.prepare("INSERT INTO password_tokens (tokenHash, userId, purpose, createdAt, expiresAt) VALUES (?, ?, ?, ?, ?)")
       .run(sha256(token), userId, purpose, nowIso(), purpose === "invite" ? days(7) : new Date(Date.now() + 3_600_000).toISOString());
     const link = appLink(`/#/reset/${token}`);
-    if (purpose === "invite")
-      await sendMail(u.email, "You're invited to Brewlab",
-        `Hi ${u.name},\n\nYou've been added to the household's Brewlab. Choose a password to sign in (your username is ${u.username}):\n\n${link}\n\nThe link works for 7 days.\n`);
-    else
-      await sendMail(u.email, "Reset your Brewlab password",
-        `Hi ${u.name},\n\nSomeone (hopefully you) asked to reset the Brewlab password for ${u.username}. Choose a new one here:\n\n${link}\n\nThe link works for an hour. If you didn't ask, ignore this email: nothing changes.\n`);
+    await sendMail(u.email, emailTemplate(purpose, { name: u.name, username: u.username, link }));
   };
   /** API tokens: how many someone has, and (on a password change or reset, when asked) delete them all. */
   const apiTokenCount = (uid: number) => (db.prepare("SELECT COUNT(*) n FROM api_tokens WHERE userId=?").get(uid) as { n: number }).n;
   const revokeApiTokens = (uid: number) => db.prepare("DELETE FROM api_tokens WHERE userId=?").run(uid).changes;
   const tokenRow = (token: string) => {
-    const row = db.prepare("SELECT t.*, u.name, u.username FROM password_tokens t JOIN users u ON u.id=t.userId WHERE t.tokenHash=?").get(sha256(token)) as any;
-    return row && Date.parse(row.expiresAt) > Date.now() ? row : null;
+    const row = db.prepare("SELECT t.*, u.name, u.username, u.ldapOnly, u.authSource, u.passwordHash FROM password_tokens t JOIN users u ON u.id=t.userId WHERE t.tokenHash=?").get(sha256(token)) as any;
+    return row && !row.ldapOnly && !(row.purpose === "reset" && !row.passwordHash) && !(row.purpose === "invite" && (row.authSource || row.passwordHash)) && Date.parse(row.expiresAt) > Date.now() ? row : null;
   };
 
   /** "Forgot your password?": the same answer whether or not the account exists. */
@@ -549,9 +550,9 @@ export function authRouter(db: DB) {
     const keys = [`forgot-ip:${req.ip}`, `forgot:${login.toLowerCase()}`];
     if (tooMany(keys)) return bad(res, "Too many requests. Wait 15 minutes and try again.", 429);
     fail(keys); // every request counts toward the limit
-    const u = login ? (db.prepare("SELECT id, email FROM users WHERE username=? COLLATE NOCASE OR lower(email)=lower(?)").get(login, login) as any) : null;
-    if (u?.email) await sendLink(u.id, "reset").catch((e) => console.warn(`[mail] reset email failed: ${e?.message ?? e}`));
-    res.json({ ok: true, message: "If that account has an email address, a link to reset the password is on its way." });
+    const u = login ? (db.prepare("SELECT id, email, ldapOnly, passwordHash FROM users WHERE username=? COLLATE NOCASE OR lower(email)=lower(?)").get(login, login) as any) : null;
+    if (u?.email && !u.ldapOnly && u.passwordHash) await sendLink(u.id, "reset").catch((e) => console.warn(`[mail] reset email failed: ${e?.message ?? e}`));
+    res.json({ ok: true, message: "If that account can reset a Brewlab password by email, a link is on its way." });
   });
   r.get("/auth/reset/:token", (req, res) => {
     const row = tokenRow(req.params.token);
@@ -568,7 +569,8 @@ export function authRouter(db: DB) {
     // that deletes it sets the password and gets a session.
     const done = db.transaction(() => {
       const used = db.prepare("DELETE FROM password_tokens WHERE tokenHash=? AND userId=? AND expiresAt > ?").run(sha256(String(req.body.token)), row.userId, nowIso()).changes;
-      if (!used) return null;
+      const current = db.prepare("SELECT ldapOnly, authSource, passwordHash FROM users WHERE id=?").get(row.userId) as any;
+      if (!used || current?.ldapOnly || (row.purpose === "reset" && !current?.passwordHash) || (row.purpose === "invite" && (current?.authSource || current?.passwordHash))) return null;
       db.prepare("UPDATE users SET passwordHash=?, updatedAt=? WHERE id=?").run(hash, nowIso(), row.userId);
       db.prepare("DELETE FROM password_tokens WHERE userId=?").run(row.userId);
       db.prepare("DELETE FROM sessions WHERE userId=?").run(row.userId);
@@ -581,8 +583,10 @@ export function authRouter(db: DB) {
   /** Admin: email someone an invite again, or a reset link. */
   r.post("/users/:id/email-link", async (req, res) => {
     const id = Number(req.params.id);
-    const u = db.prepare("SELECT passwordHash, email FROM users WHERE id=?").get(id) as any;
+    const u = db.prepare("SELECT passwordHash, email, ldapOnly, authSource FROM users WHERE id=?").get(id) as any;
     if (!u) return bad(res, "There's no one with that id in the household.", 404);
+    if (u.ldapOnly) return bad(res, "This person must sign in with LDAP; allow their Brewlab password before sending a reset link.", 409);
+    if (u.authSource && !u.passwordHash) return bad(res, "This person signs in through their directory. Ask them to use its password recovery.", 409);
     if (!smtpOn()) return bad(res, "Set up email first (Settings → Household → Email).");
     if (!u.email) return bad(res, "Add their email address first.");
     try {
@@ -608,7 +612,7 @@ export function authRouter(db: DB) {
     const to = String(req.body?.to ?? "").trim();
     if (!isEmail(to)) return bad(res, "Enter the address to send the test to.");
     try {
-      await sendMail(to, "Brewlab test email", "This is a test from Brewlab. Email works: reset links and invites will arrive like this.\n");
+      await sendMail(to, emailTemplate("test"));
       res.json({ ok: true, message: `Sent to ${to}.` });
     } catch (e: any) {
       bad(res, `The mail server said: ${String(e?.message ?? e).slice(0, 300)}`, 502);
@@ -702,6 +706,10 @@ export function authRouter(db: DB) {
     if (b.email !== undefined && b.email !== null && b.email !== "" && !isEmail(String(b.email).trim())) return bad(res, "That doesn't look like an email address.");
     if (b.role !== undefined && !["admin", "member"].includes(b.role)) return bad(res, "The role is admin or member.");
     if (b.role === "member" && u.role === "admin" && admins() <= 1) return bad(res, "The household needs at least one admin.", 409);
+    const localAdmins = () => (db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND passwordHash IS NOT NULL AND ldapOnly=0 AND id<>?").get(id) as { n: number }).n;
+    if (b.ldapOnly !== undefined && typeof b.ldapOnly !== "boolean") return bad(res, "ldapOnly must be true or false.");
+    if (b.ldapOnly === true && (!ldapOn() || u.authSource !== "ldap" || !u.externalId)) return bad(res, "First configure LDAP and sign in with this person's directory account.", 409);
+    if ((b.role === "member" || b.ldapOnly === true) && u.role === "admin" && !u.ldapOnly && u.passwordHash && !localAdmins()) return bad(res, "Keep at least one admin who can sign in with a Brewlab password for recovery.", 409);
     if (b.username !== undefined) {
       const un = String(b.username).trim();
       if (!USERNAME_RE.test(un)) return bad(res, "A username is 1–40 letters, numbers, dots, dashes or underscores.");
@@ -713,9 +721,22 @@ export function authRouter(db: DB) {
       if (pwErr) return bad(res, pwErr);
       hash = await hashPassword(b.password);
     }
+    // Password hashing yields to other requests; re-check the recovery admin before writing.
+    const current = db.prepare("SELECT role, passwordHash, ldapOnly, authSource, externalId FROM users WHERE id=?").get(id) as any;
+    if (!current) return bad(res, "There's no one with that id in the household.", 404);
+    if (b.ldapOnly === true && (!ldapOn() || current.authSource !== "ldap" || !current.externalId)) return bad(res, "First configure LDAP and sign in with this person's directory account.", 409);
+    if ((b.role === "member" || b.ldapOnly === true) && current.role === "admin" && !current.ldapOnly && current.passwordHash && !localAdmins()) return bad(res, "Keep at least one admin who can sign in with a Brewlab password for recovery.", 409);
     db.transaction(() => {
       if (b.name !== undefined) db.prepare("UPDATE users SET name=? WHERE id=?").run(cleanName(b.name), id);
       if (b.role !== undefined) db.prepare("UPDATE users SET role=? WHERE id=?").run(b.role, id);
+      if (b.ldapOnly !== undefined) {
+        db.prepare("UPDATE users SET ldapOnly=? WHERE id=?").run(b.ldapOnly ? 1 : 0, id);
+        if (b.ldapOnly && !u.ldapOnly) {
+          db.prepare("DELETE FROM password_tokens WHERE userId=?").run(id);
+          const c = cookieOf(req, SESSION_COOKIE);
+          db.prepare("DELETE FROM sessions WHERE userId=? AND tokenHash IS NOT ?").run(id, id === uidOf(req) && c ? sha256(c) : null);
+        }
+      }
       if (b.username !== undefined) db.prepare("UPDATE users SET username=? WHERE id=?").run(String(b.username).trim(), id);
       if (b.email !== undefined) db.prepare("UPDATE users SET email=? WHERE id=?").run(b.email ? String(b.email).trim() : null, id);
       if (hash) {
@@ -733,6 +754,7 @@ export function authRouter(db: DB) {
     const u = db.prepare("SELECT * FROM users WHERE id=?").get(id) as any;
     if (!u) return bad(res, "There's no one with that id in the household.", 404);
     if (u.role === "admin" && admins() <= 1) return bad(res, "The household needs at least one admin.", 409);
+    if (u.role === "admin" && u.passwordHash && !u.ldapOnly && !(db.prepare("SELECT 1 FROM users WHERE role='admin' AND passwordHash IS NOT NULL AND ldapOnly=0 AND id<>?").get(id))) return bad(res, "Keep at least one admin who can sign in with a Brewlab password for recovery.", 409);
     deleteUser(db, id, uidOf(req));
     res.json({ ok: true });
   });

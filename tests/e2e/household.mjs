@@ -302,7 +302,7 @@ try {
   await p.getByTestId("forgot").click();
   await p.getByLabel("Your username or email").fill("sam");
   await p.getByRole("button", { name: "Email me a link" }).click();
-  await p.getByText("a link to reset the password is on its way").waitFor();
+  await p.getByText("a link is on its way").waitFor();
   for (let i = 0; i < 50 && sink.messages.length === before; i++) await p.waitForTimeout(100);
   const resetMail = sink.messages.at(-1);
   const link = /http:\/\/\S+\/#\/reset\/[A-Za-z0-9_-]+/.exec(mailText(resetMail))?.[0];

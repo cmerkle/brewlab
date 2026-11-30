@@ -3,14 +3,15 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api";
 import { Wordmark } from "./Logo";
+import { httpUrl } from "../shared/url";
 
 export interface Person { id: number; name: string; username: string | null; role: "admin" | "member"; avatar?: string | null }
 export interface Me {
   signin: boolean; user: Person | null; household: { id: number; name: string; avatar?: string | null; role?: string }[] | null;
   /** How you sign in: a Brewlab password and/or linked to the directory (oidc / ldap). */
-  account: { hasPassword: boolean; linked: "oidc" | "ldap" | null; email?: string | null; welcomed?: boolean } | null;
+  account: { hasPassword: boolean; ldapOnly?: boolean; linked: "oidc" | "ldap" | null; email?: string | null; welcomed?: boolean } | null;
   /** The sign-in screen: the OIDC button's label, whether LDAP passwords work, and whether email (reset links) is set up. */
-  sso: { oidc: string | null; ldap: boolean; email?: boolean } | null;
+  sso: { oidc: string | null; ldap: boolean; email?: boolean; oidcRecoveryUrl?: string | null; ldapRecoveryUrl?: string | null } | null;
   /** Sign out after this many minutes without use (the household's setting), or null. */
   idleMinutes?: number | null;
 }
@@ -222,8 +223,11 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
           <button className={`${sso?.oidc ? "" : "primary "}block`} type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
           <p className="hint">
             {sso?.ldap ? "Your directory (LDAP) username and password work here too. " : ""}
-            {sso?.email ? "" : "Forgot your password? Your household's admin can set a new one in Settings → Household."}
+            {sso?.email ? "" : "Forgot your Brewlab password? Your household's admin can set a new one in Settings → Household."}
           </p>
+          {(sso?.oidc || sso?.ldap) && <p className="hint">For a directory or single sign-on password, use your provider's password recovery or contact your household admin.</p>}
+          {httpUrl(sso?.oidcRecoveryUrl) && <a className="small" href={httpUrl(sso?.oidcRecoveryUrl)!} target="_blank" rel="noreferrer noopener">Recover {sso?.oidc || "single sign-on"} password ↗</a>}
+          {httpUrl(sso?.ldapRecoveryUrl) && sso?.ldapRecoveryUrl !== sso?.oidcRecoveryUrl && <a className="small" href={httpUrl(sso?.ldapRecoveryUrl)!} target="_blank" rel="noreferrer noopener">Recover directory password ↗</a>}
           {sso?.email && <ForgotPassword initial={username} />}
         </form>
       </main>
@@ -337,6 +341,7 @@ function ForgotPassword({ initial }: { initial: string }) {
         <input id="forgot-login" value={login} onChange={(e) => setLogin(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (login.trim()) send(); } }} />
       </div>
+      <p className="hint">This resets a Brewlab password. For a directory or single sign-on password, use your provider's recovery instead.</p>
       {msg && <div className={msg.ok ? "ok-note small" : "note"} role="status">{msg.text}</div>}
       <div className="row wrap">
         <button type="button" onClick={send} disabled={!login.trim()}>Email me a link</button>
