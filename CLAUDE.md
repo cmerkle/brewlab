@@ -299,7 +299,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (aria-label "Back"), a history entry, and the left-edge swipe. Never put the only exit at the
   top-right (Dynamic Island). Nested dialogs render as overlays. Sub-pages show `<BackButton label="More" />`.
 - WebKit runs: `docker run --rm --network host -v <e2e>:/e2e -w /e2e -e BROWSER=webkit -e BASE=…
-  mcr.microsoft.com/playwright:v1.47.2-jammy node …`. Linux WebKit can't synthesize Touch events
+  mcr.microsoft.com/playwright:v1.55.1-jammy node …`. Linux WebKit can't synthesize Touch events
   and emulated-viewport resizes go stale — harness limits, not app bugs.
 - UI test hooks: recipe rows are collapsed (`recipe-toggle`), row Brew button is
   `data-testid="recipe-brew"`; the g/oz unit and per-recipe grinder are localStorage prefs.

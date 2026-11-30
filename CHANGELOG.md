@@ -1,20 +1,20 @@
 # Changelog
 
-## 0.9.0 (unreleased)
+## 0.9.0
 
 Households: everyone in the house can have their own sign-in, recipes, brew log and ratings while
 sharing the gear, the stash and the water. Plus brew improvement suggestions, a details page for
 every brew, and a round of security and accessibility work. Sign-in stays **off** until an admin
 turns it on, and nothing changes for a single-person install until then.
 
-- **Freshness and frozen storage.** Updated estimated roast windows, optional per-bag recommendations, and editable freeze/thaw history pause a bag's effective freshness age while frozen. History and overrides travel with exports.
+- **Freshness and frozen storage.** Updated estimated roast windows and optional per-bag recommendations. Freeze and thaw in their own dialogs, review and correct storage periods from the bag's menu, and see a compact frozen badge and paused freshness clock. History and overrides travel with exports.
 - **Grind adjustments.** Per-category dose coefficients now default to 40% for pour-over and drip and 20% for rapid brewing; roast offsets use 10% steps. Grinders can specify adjustment direction and optional reference spans, and Brew setup shows the recommendation and its components. Existing saved dose settings retain their previous values.
 
 ### Households and sign-in
 
+- **Sign-in safeguards.** Enabling and disabling sign-in rechecks household state after password processing, unauthenticated account updates are rejected, and concurrent password attempts count toward the sign-in limit.
+- **Security guidance.** Updated the security policy for optional household sign-in, directory providers, access tokens, and protecting backups.
 - **Authentication methods.** Account settings let people enable or disable their local password, OIDC and LDAP sign-ins separately, or unlink a directory identity. At least one available method and a local recovery admin must remain; disabling a method does not end existing sessions.
-- **Frozen storage editor.** Freeze and thaw date fields fit inside the stash card on mobile.
-- **Simpler frozen storage.** Freeze and thaw in their own dialogs; review and correct storage periods from the bag's menu. Frozen bags show a compact badge, paused freshness and the most relevant ages.
 - **OIDC and LDAP together.** A household account can link both directory sign-in methods. Existing duplicate accounts are never merged or deleted automatically.
 - **Sign-in recovery links** are centered and match the Forgot your password link.
 - **LDAP MFA.** Directory sign-in allows 120 seconds by default for MFA approval (configurable); timeouts and connection errors are reported separately from rejected passwords.

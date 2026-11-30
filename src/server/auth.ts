@@ -133,7 +133,8 @@ function identify(db: DB, req: Request): { user: User; via: "session" | "token";
 
 /** Paths anyone may reach with sign-in on (the sign-in screen, the version check, health). */
 const PUBLIC: [method: string, re: RegExp][] = [
-  ["*", /^\/api\/auth\/(me|login|logout)$/],
+  ["GET", /^\/api\/auth\/me$/],
+  ["POST", /^\/api\/auth\/(login|logout)$/],
   ["GET", /^\/api\/auth\/oidc\/(start|callback)$/],
   ["POST", /^\/api\/auth\/oidc\/backchannel-logout$/],
   ["POST", /^\/api\/auth\/(forgot|reset)$/],
@@ -202,6 +203,7 @@ export function authenticate(db: DB) {
 
 /** At most 10 wrong passwords per address (and per username) in 15 minutes. */
 const FAILS = new Map<string, number[]>();
+const PENDING_LOGINS = new Map<string, number>();
 const WINDOW = 15 * 60_000;
 const MAX_FAILS = 10;
 const recent = (k: string) => (FAILS.get(k) ?? []).filter((t) => t > Date.now() - WINDOW);
@@ -291,32 +293,40 @@ export function authRouter(db: DB) {
     const username = String(req.body?.username ?? "").trim().slice(0, 40);
     const password = String(req.body?.password ?? "");
     const keys = [`ip:${req.ip}`, `user:${username.toLowerCase()}`];
+    // Count requests already verifying a password too: otherwise a parallel burst can bypass the
+    // limit before any of the asynchronous scrypt or LDAP checks have returned.
     if (tooMany(keys)) return bad(res, "Too many wrong passwords. Wait 15 minutes and try again.", 429);
-    const u = db.prepare("SELECT * FROM users WHERE username=?").get(username) as any;
-    // A Brewlab password first; then the directory (LDAP), when it's set up.
-    let uid: number | null = u?.passwordHash && !u.ldapOnly && !u.localDisabled && (await checkPassword(password, u.passwordHash)) ? u.id : null;
-    if (uid != null) { const current = db.prepare("SELECT ldapOnly, localDisabled FROM users WHERE id=?").get(uid) as { ldapOnly: number; localDisabled: number } | undefined; if (!current || current.ldapOnly || current.localDisabled) uid = null; }
-    if (uid == null && (!u?.passwordHash || u.ldapOnly || u.localDisabled)) await checkPassword(password, null); // same time either way
-    if (uid == null && ldapOn()) {
-      try {
-        const id = await ldapSignIn(username, password);
-        if (id) {
-          const found = personFor(db, id, ssoConfig().ldap!);
-          if (!u?.ldapOnly || found === u.id) uid = found;
+    if (keys.some((k) => recent(k).length + (PENDING_LOGINS.get(k) ?? 0) >= MAX_FAILS)) return bad(res, "Too many sign-in attempts are in progress. Try again shortly.", 429);
+    for (const key of keys) PENDING_LOGINS.set(key, (PENDING_LOGINS.get(key) ?? 0) + 1);
+    try {
+      const u = db.prepare("SELECT * FROM users WHERE username=?").get(username) as any;
+      // A Brewlab password first; then the directory (LDAP), when it's set up.
+      let uid: number | null = u?.passwordHash && !u.ldapOnly && !u.localDisabled && (await checkPassword(password, u.passwordHash)) ? u.id : null;
+      if (uid != null) { const current = db.prepare("SELECT ldapOnly, localDisabled FROM users WHERE id=?").get(uid) as { ldapOnly: number; localDisabled: number } | undefined; if (!current || current.ldapOnly || current.localDisabled) uid = null; }
+      if (uid == null && (!u?.passwordHash || u.ldapOnly || u.localDisabled)) await checkPassword(password, null); // same time either way
+      if (uid == null && ldapOn()) {
+        try {
+          const id = await ldapSignIn(username, password);
+          if (id) {
+            const found = personFor(db, id, ssoConfig().ldap!);
+            if (!u?.ldapOnly || found === u.id) uid = found;
+          }
+        } catch (e: any) {
+          if (e instanceof SsoRefused) { fail(keys); return bad(res, e.message, 403); }
+          console.warn(`[ldap] sign-in check failed: ${e?.message ?? e}`);
+          if (/timed?\s*out|timeout/i.test(String(e?.message ?? ""))) return bad(res, "The directory sign-in timed out. If you use MFA, approve the request and try again.", 504);
+          return bad(res, "The directory (LDAP) can't be reached right now. Try again, or use a Brewlab password.", 502);
         }
-      } catch (e: any) {
-        if (e instanceof SsoRefused) return bad(res, e.message, 403);
-        console.warn(`[ldap] sign-in check failed: ${e?.message ?? e}`);
-        if (/timed?\s*out|timeout/i.test(String(e?.message ?? ""))) return bad(res, "The directory sign-in timed out. If you use MFA, approve the request and try again.", 504);
-        return bad(res, "The directory (LDAP) can't be reached right now. Try again, or use a Brewlab password.", 502);
       }
+      if (uid == null) {
+        fail(keys);
+        return bad(res, "That username and password don't match.", 401);
+      }
+      startSession(db, req, res, uid);
+      res.json({ user: userById(db, uid) });
+    } finally {
+      for (const key of keys) { const remaining = (PENDING_LOGINS.get(key) ?? 1) - 1; if (remaining > 0) PENDING_LOGINS.set(key, remaining); else PENDING_LOGINS.delete(key); }
     }
-    if (uid == null) {
-      fail(keys);
-      return bad(res, "That username and password don't match.", 401);
-    }
-    startSession(db, req, res, uid);
-    res.json({ user: userById(db, uid) });
   });
 
   r.post("/auth/logout", async (req, res) => {
@@ -343,6 +353,9 @@ export function authRouter(db: DB) {
     const me = uidOf(req);
     if (db.prepare("SELECT 1 FROM users WHERE username=? AND id<>?").get(username, me)) return bad(res, "Someone in the household already has that username.", 409);
     const hash = await hashPassword(req.body.password);
+    // Hashing yields: another request may have enabled sign-in or claimed the username meanwhile.
+    if (signinOn(db)) return bad(res, "Sign-in is already on.", 409);
+    if (db.prepare("SELECT 1 FROM users WHERE username=? AND id<>?").get(username, me)) return bad(res, "Someone in the household already has that username.", 409);
     db.prepare("UPDATE users SET username=?, passwordHash=?, name=COALESCE(?, name), updatedAt=? WHERE id=?").run(username, hash, cleanName(req.body?.name), nowIso(), me);
     setSignin(db, true);
     startSession(db, req, res, me); // stay signed in on this device
@@ -357,6 +370,11 @@ export function authRouter(db: DB) {
     const u = db.prepare("SELECT passwordHash, ldapOnly, localDisabled FROM users WHERE id=?").get(uidOf(req)) as any;
     if (u?.ldapOnly || u?.localDisabled) return bad(res, "Enable your Brewlab password before turning off sign-in.", 409);
     if (!(await checkPassword(String(req.body?.password ?? ""), u?.passwordHash ?? null))) return bad(res, "That password isn't right.", 401);
+    // While password verification ran, someone may have added a person or changed this admin.
+    const current = db.prepare("SELECT role, passwordHash, ldapOnly, localDisabled FROM users WHERE id=?").get(uidOf(req)) as any;
+    if (!signinOn(db)) return res.json({ signin: false });
+    if (!current || current.role !== "admin" || current.passwordHash !== u.passwordHash || current.ldapOnly || current.localDisabled) return bad(res, "Your account changed. Sign in again and try again.", 409);
+    if ((db.prepare("SELECT COUNT(*) n FROM users").get() as { n: number }).n > 1) return bad(res, "Remove the other people in the household first: without sign-in, everyone would see your data.", 409);
     db.prepare("DELETE FROM sessions").run();
     setSignin(db, false);
     setSessionCookie(req, res, "", 0);

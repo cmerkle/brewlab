@@ -189,7 +189,7 @@ try {
   await p.fill("#sd-dose", "15");
   await p.waitForTimeout(200);
   const nudge = p.locator('[data-testid="grind-nudge"]');
-  check((await p.inputValue("#sd-grind")) === "23" && /Smaller dose.*finer: 23 clicks instead of 24 clicks/.test(await nudge.innerText()),
+  check((await p.inputValue("#sd-grind")) === "22" && /Smaller dose.*finer: 22 clicks instead of 24 clicks/.test(await nudge.innerText()),
     `half the dose on a V60 → a touch finer (${await p.inputValue("#sd-grind")})`);
   // A light-roast bag on a recipe with no roast (counts as medium-light) → finer still; both reasons shown.
   await p.selectOption("#sd-bag", String(lightBag.id));
@@ -199,9 +199,11 @@ try {
     `light bag → finer for the roast as well (${await p.inputValue("#sd-grind")}: ${both.replace(/\s+/g, " ").slice(0, 160)})`);
   await p.selectOption("#sd-bag", "");
   await p.waitForTimeout(200);
-  check((await p.inputValue("#sd-grind")) === "23", "no bag → only the dose nudge again");
+  check((await p.inputValue("#sd-grind")) === "22", "no bag → only the dose nudge again");
   await p.selectOption("#sd-bag", String(lightBag.id));
   await nudge.getByRole("button", { name: "Use 24 clicks" }).click();
+  await nudge.waitFor({ state: "detached" });
+  await p.waitForFunction(() => document.querySelector("#sd-grind")?.value === "24");
   check((await p.inputValue("#sd-grind")) === "24" && !(await nudge.count()), "one tap back to the recipe's grind");
   await p.selectOption("#sd-bag", "");
   // The ratio calculator holds the ratio like Brew setup: typing coffee or water moves the other one.
@@ -495,13 +497,13 @@ try {
   const dnCard = p.locator('[data-testid="dose-nudge-settings"]');
   await dnCard.waitFor();
   const dnTable = await dnCard.locator('[data-testid="dose-nudge-table"]').innerText();
-  check(/1½×\s+\+11\.7%/.test(dnTable) && /½×\s+−20%/.test(dnTable) && /clicks/.test(dnTable),
+  check(/1½×\s+\+23\.4%/.test(dnTable) && /½×\s+−40%/.test(dnTable) && /clicks/.test(dnTable),
     `the setting explains the scaling with a table on your gear: ${dnTable.replace(/\s+/g, " ").slice(0, 160)}`);
-  await p.fill("#dn-percent", "40");
+  await p.fill("#dn-percent", "35");
   await dnCard.getByLabel("French press / immersion").check();
   await p.waitForTimeout(400);
   let dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
-  check(dn.percent === 40 && dn.methods.includes("immersion"), `percent and methods saved: ${JSON.stringify(dn)}`);
+  check(dn.coefficients?.pourover === 35 && dn.methods.includes("immersion"), `per-method coefficient and methods saved: ${JSON.stringify(dn)}`);
   await dnCard.getByRole("button", { name: /Back to the defaults/ }).click();
   await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "Off" }).click();
   await p.waitForTimeout(400);
@@ -794,8 +796,8 @@ try {
   await p.getByLabel("Search your stash").fill("strawberry");
   const tcard = p.locator(`[data-testid="bag-${tb.id}"]`);
   await tcard.waitFor();
-  check(/resting; usually best from about day 10 for a light roast/.test(await tcard.innerText()) && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
-    "the card shows the tags and a light roast's rest (day 10); search finds a tag");
+  check(/resting; usually best from about day 14 for a light roast/.test(await tcard.innerText()) && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
+    "the card shows the tags and a light roast's rest (day 14); search finds a tag");
   // Your own rest window for light roasts
   await p.goto(`${BASE}/#/more/settings`);
   const rest = p.locator('[data-testid="rest-settings"]');

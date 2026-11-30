@@ -65,6 +65,46 @@ test("sign-in starts off: every request is the admin's, like before households",
   assert.equal((await plain("POST", "/api/auth/tokens", { name: "cron" })).status, 400);
 });
 
+test("simultaneous enable requests cannot overwrite the first admin password", async () => {
+  const isolated = openDb(":memory:");
+  const app2 = createApp(isolated).app;
+  const server2 = await new Promise((resolve) => { const s = app2.listen(0, "127.0.0.1", () => resolve(s)); });
+  const base = `http://127.0.0.1:${server2.address().port}`;
+  const post = (body) => fetch(`${base}/api/auth/enable`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    const results = await Promise.all([post({ username: "first", password: "first-password" }), post({ username: "second", password: "second-password" })]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    const winner = results[0].status === 200 ? ["first", "first-password"] : ["second", "second-password"];
+    const row = isolated.prepare("SELECT username, passwordHash FROM users WHERE id=1").get();
+    assert.equal(row.username, winner[0]);
+    assert.equal(await checkPassword(winner[1], row.passwordHash), true);
+  } finally { server2.close(); isolated.close(); }
+});
+
+test("turning off sign-in rechecks whether a person was added during password verification", async () => {
+  const isolated = openDb(":memory:");
+  const app2 = createApp(isolated).app;
+  const server2 = await new Promise((resolve) => { const s = app2.listen(0, "127.0.0.1", () => resolve(s)); });
+  const base = `http://127.0.0.1:${server2.address().port}`;
+  try {
+    const enabled = await fetch(`${base}/api/auth/enable`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "alex-password" }) });
+    const cookie = enabled.headers.get("set-cookie").split(";")[0];
+    const prepare = isolated.prepare.bind(isolated);
+    let inserted = false;
+    isolated.prepare = (sql) => {
+      if (!inserted && sql === "SELECT passwordHash, ldapOnly, localDisabled FROM users WHERE id=?") {
+        inserted = true;
+        queueMicrotask(() => prepare("INSERT INTO users (name, username, role, createdAt, updatedAt) VALUES ('Sam', 'sam', 'member', ?, ?)").run(new Date().toISOString(), new Date().toISOString()));
+      }
+      return prepare(sql);
+    };
+    const response = await fetch(`${base}/api/auth/disable`, { method: "POST", headers: { "content-type": "application/json", cookie, "sec-fetch-site": "same-origin" }, body: JSON.stringify({ password: "alex-password" }) });
+    assert.equal(response.status, 409);
+    assert.equal((await (await fetch(`${base}/api/auth/me`)).json()).signin, true);
+    assert.equal(isolated.prepare("SELECT COUNT(*) n FROM users").get().n, 2);
+  } finally { server2.close(); isolated.close(); }
+});
+
 const admin = browser();
 const sam = browser();
 
@@ -85,6 +125,7 @@ test("the admin turns sign-in on and stays signed in on that device", async () =
   assert.deepEqual(Object.keys(await (await plain("GET", "/api/health")).json()).sort(), ["ok", "version"]);
   assert.equal((await plain("GET", "/api/about")).status, 200);
   assert.equal((await (await plain("GET", "/api/auth/me")).json()).user, null);
+  assert.equal((await plain("PUT", "/api/auth/me", { name: "Nobody" })).status, 401, "the public account read does not expose account writes");
   // The session table holds a hash, never the cookie's token.
   const token = decodeURIComponent(admin.cookie().split("=")[1]);
   assert.ok(!db.prepare("SELECT 1 FROM sessions WHERE tokenHash=?").get(token));
@@ -519,6 +560,14 @@ test("ten wrong passwords lock that address out for a while", async () => {
   assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: "longenough1" })).status, 429);
   resetSigninLimits();
   assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: "longenough1" })).status, 200);
+});
+
+test("parallel password attempts cannot bypass the sign-in limit", async () => {
+  resetSigninLimits();
+  const attempts = await Promise.all(Array.from({ length: 20 }, (_, i) => plain("POST", "/api/auth/login", { username: "alex", password: `wrong-${i}-pw` })));
+  assert.equal(attempts.filter((r) => r.status === 401).length, 10);
+  assert.equal(attempts.filter((r) => r.status === 429).length, 10);
+  resetSigninLimits();
 });
 
 test("water usage is each person's own: shared water never shows someone else's private activity", async () => {
