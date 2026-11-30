@@ -43,5 +43,5 @@ if (problems.length) {
   console.error(`✗ ${problems.length} problem(s) in the library:\n  - ${problems.join("\n  - ")}\n\nSee CONTRIBUTING.md for the format and the rules.`);
   process.exit(1);
 }
-const withRanges = c.gear.filter((g) => g.grindRanges).length;
+const withRanges = c.gear.filter((g) => g.grindRanges && Object.keys(g.grindRanges.methods).length).length;
 console.log(`✓ Library OK: ${c.gear.length} gear (${withRanges} with sourced grind ranges), ${c.recipes.length} recipe templates, ${w.recipes.length} water recipes (${w.additives.length} additives).`);

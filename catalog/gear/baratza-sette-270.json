@@ -1,6 +1,6 @@
 {
   "id": "baratza-sette-270",
-  "version": 3,
+  "version": 4,
   "name": "Baratza Sette 270",
   "brand": "Baratza",
   "type": "grinder",
@@ -49,7 +49,8 @@
     },
     "notes": {
       "turkish": "Honest Coffee Guide lists no Turkish range."
-    }
+    },
+    "secondaryLabel": "Micro setting"
   },
   "rangeInfo": {
     "confidence": "community",

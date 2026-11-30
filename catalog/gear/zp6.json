@@ -1,6 +1,6 @@
 {
   "id": "zp6",
-  "version": 6,
+  "version": 7,
   "name": "1Zpresso ZP6",
   "brand": "1Zpresso",
   "type": "grinder",
@@ -47,7 +47,11 @@
       "espresso": "1Zpresso's ZP6 Special chart lists no espresso range.",
       "pourover": "1Zpresso groups siphon with pour over."
     },
-    "dialDivisor": 10
+    "dialDivisor": 10,
+    "unsupported": [
+      "turkish",
+      "espresso"
+    ]
   },
   "rangeInfo": {
     "confidence": "manufacturer",

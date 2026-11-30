@@ -70,7 +70,7 @@ function libraryInfo(r: any) {
     confidence: c.rangeInfo?.confidence ?? null,
     source: c.rangeInfo?.source ?? null,
     note: c.rangeInfo?.note ?? null,
-    hasRanges: Boolean(c.grindRanges),
+    hasRanges: Boolean(c.grindRanges && (Object.keys(c.grindRanges.methods).length || c.grindRanges.unsupported?.length)),
     unitsDiffer: (r.units ?? "") !== (c.units ?? ""),
     rangesDiffer: Boolean(libRanges) && normalizeJson(libRanges) !== normalizeJson(r.grindRanges),
   };
@@ -287,7 +287,7 @@ export function brewRouter(db: DB) {
         if (v && v.low != null && v.high != null && !unsupported.has(m as Method)) methods[m] = { low: v.low, high: v.high };
       ranges = { ...ranges, methods, unsupported: METHODS.filter((m) => unsupported.has(m)) };
       if (!ranges.unsupported!.length) delete ranges.unsupported;
-      if (!Object.keys(methods).length && !ranges.unsupported) ranges = null;
+      if (!Object.keys(methods).length && !ranges.unsupported && ranges.secondaryLabel === undefined) ranges = null;
     } else if (g.type === "grinder" && g.espressoCapable === false) {
       ranges = { methods: {}, unsupported: ["espresso"] };
     }
@@ -347,7 +347,7 @@ export function brewRouter(db: DB) {
       gear: c.gear.map((g) => ({
         id: g.id, name: g.name, brand: g.brand, type: g.type, category: g.category, units: g.units ?? null,
         variants: g.variants ?? null, defaultMethod: g.defaultMethod ?? null,
-        hasRanges: Boolean(g.grindRanges), methods: g.grindRanges ? Object.keys(g.grindRanges.methods) : [],
+        hasRanges: Boolean(g.grindRanges && (Object.keys(g.grindRanges.methods).length || g.grindRanges.unsupported?.length)), methods: g.grindRanges ? Object.keys(g.grindRanges.methods) : [],
         confidence: g.rangeInfo?.confidence ?? null, owned: owned.has(g.id),
       })),
       recipes: c.recipes.map((t) => ({ id: t.id, name: t.name, method: t.method, credit: t.credit ?? null, brewer: t.brewer })),

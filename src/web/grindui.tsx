@@ -111,7 +111,7 @@ export function GrinderSwitcher({
 /** "K-Ultra 88 clicks" / "Ode 5.1" for a recorded brew or recipe (grinder looked up by id). */
 export function grindLabel(r: { grinderId: string | null; grinderName: string | null; grindSetting: number | null; grindSecondary?: string | null }, gear: Gear[], withName = true): string {
   const g = gear.find((x) => x.id === r.grinderId) ?? null;
-  const n = [fmtGrind(r.grindSetting, g), r.grindSecondary ? `secondary: ${r.grindSecondary}` : ""].filter(Boolean).join(" · ");
+  const n = [fmtGrind(r.grindSetting, g), r.grindSecondary ? `${g?.grindRanges?.secondaryLabel || "Secondary"}: ${r.grindSecondary}` : ""].filter(Boolean).join(" · ");
   const name = g?.name ?? r.grinderName;
   if (!withName) return n || "—";
   return name ? `${name}${n ? ` ${n}` : ""}` : n || "—";

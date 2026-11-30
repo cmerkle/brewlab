@@ -397,7 +397,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
             <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
           </Field>
         </div>
-        <Field label="Secondary grind setting (optional)" htmlFor="bl-grind-secondary" hint="For a separate ring or dial, e.g. micro setting E."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>
+        {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />

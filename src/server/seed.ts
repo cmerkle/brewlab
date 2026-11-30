@@ -391,7 +391,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
       const newer = (r.catalogVersion ?? 0) < c.version;
       if (newer && untouched) {
         // Personal adjustment calibration is independent of the library's brewing ranges.
-        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}) };
+        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}) };
         upd.run(JSON.stringify(calibrated), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
         out.updated.push(r.id);
       } else if (newer) {
@@ -403,7 +403,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
         const libEst = c.rangeInfo?.estimated ?? [];
         const next: GearRangeInfo = { ...(info ?? {}), estimated: [...new Set([...(info?.estimated ?? []), ...add.filter((m) => libEst.includes(m))])] };
         if (add.length) next.note = [info?.note, `Added from the gear library (v${c.version}): ${add.join(", ")}.`].filter(Boolean).join(" ");
-        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
+        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
         if (add.length) out.merged.push(`${r.id} (+${add.join(", ")})`);
       } else if (!info && untouched && mine) {
         const li = rangeInfoFromCatalog(c);

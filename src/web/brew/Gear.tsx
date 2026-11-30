@@ -94,6 +94,8 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     scale: base?.scale ?? "",
     notation: (base?.notation ?? "decimal") as "decimal" | "thirds",
     dialDivisor: base?.dialDivisor ?? null as number | null,
+    secondaryLabel: base?.secondaryLabel ?? "",
+    secondaryEnabled: Boolean(base?.secondaryLabel),
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
   });
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => ({ ...base?.adjustmentSpans }));
@@ -167,6 +169,7 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     if (f.type === "brewer" && !f.defaultMethod) return setError("Choose a grind category — it says which grind range this brewer uses.");
     let grindRanges: GrindRanges | null = null;
     if (f.type === "grinder") {
+      if (f.secondaryEnabled && !f.secondaryLabel.trim()) return setError("Name the secondary adjustment, such as Micro setting.");
       if (f.safeMin != null && f.safeMax != null && f.safeMin > f.safeMax) return setError("The safe operating minimum must not exceed the maximum.");
       if (f.safeMin != null && f.max != null && f.safeMin > f.max) return setError("The safe operating minimum must not exceed the physical maximum.");
       if (f.safeMax != null && f.min != null && f.safeMax < f.min) return setError("The safe operating maximum must not be below the physical minimum.");
@@ -180,9 +183,9 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
       const cleanNotes: GrindRanges["notes"] = {};
       for (const m of METHODS) if (notes[m]?.trim()) cleanNotes[m] = notes[m]!.trim();
       const unsupported = METHODS.filter((m) => cannot.includes(m));
-      grindRanges = Object.keys(methods).length || unsupported.length
+      grindRanges = Object.keys(methods).length || unsupported.length || f.secondaryEnabled || base?.secondaryLabel !== undefined
         ? { methods, ...(unsupported.length ? { unsupported } : {}), step: f.step, min: f.min, max: f.max, safeMin: f.safeMin, safeMax: f.safeMax, scale: f.scale || undefined,
-            notation: f.notation === "thirds" ? "thirds" : undefined, dialDivisor: f.dialDivisor,
+            notation: f.notation === "thirds" ? "thirds" : undefined, dialDivisor: f.dialDivisor, secondaryLabel: f.secondaryEnabled ? f.secondaryLabel.trim() : (base?.secondaryLabel !== undefined ? "" : undefined),
             notes: Object.keys(cleanNotes).length ? cleanNotes : undefined,
             adjustmentSpans: Object.keys(spans).length ? spans : undefined, direction: f.direction === "finer-up" ? f.direction : undefined }
         : null;
@@ -258,6 +261,8 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
               </select>
             </Field>
             <Field label="Burrs" htmlFor="ge-burrs"><input id="ge-burrs" value={f.burrs} onChange={(e) => set("burrs", e.target.value)} /></Field>
+            <label className="check"><input type="checkbox" checked={f.secondaryEnabled} onChange={(e) => set("secondaryEnabled", e.target.checked)} /> This grinder has a separate secondary adjustment</label>
+            {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" hint="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
             <h3>Grind ranges</h3>
             {item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer && <p className="hint" data-testid="library-same">Same as the gear library's entry.</p>}
             {item?.library?.hasRanges && (item.library.rangesDiffer || item.library.unitsDiffer) && (

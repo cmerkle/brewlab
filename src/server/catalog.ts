@@ -23,6 +23,7 @@ const GrindRangesSchema = z.object({
   step: z.number().positive().nullable().optional(),
   notation: z.enum(["decimal", "thirds"]).optional(),
   dialDivisor: z.number().positive().nullable().optional(),
+  secondaryLabel: z.string().max(100).optional(),
   adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),
   direction: z.enum(["coarser-up", "finer-up"]).optional(),
   methods: z.partialRecord(z.enum(METHODS), Range),
@@ -64,7 +65,7 @@ export const CatalogGear = z.object({
   const issue = (message: string, path: (string | number)[] = []) => ctx.addIssue({ code: "custom", message, path });
   // The library's contribution rules (CONTRIBUTING.md) — the app, `npm test`, `npm run check:catalog`
   // and the in-app "Suggest to the library" all check exactly these.
-  if (g.grindRanges && !g.rangeInfo) issue("grind ranges need a rangeInfo saying where they come from (confidence + source)", ["rangeInfo"]);
+  if (g.grindRanges && (Object.keys(g.grindRanges.methods).length || g.grindRanges.unsupported?.length) && !g.rangeInfo) issue("grind ranges need a rangeInfo saying where they come from (confidence + source)", ["rangeInfo"]);
   if (g.rangeInfo && !g.grindRanges) issue("rangeInfo without grindRanges — remove it, or add the ranges", ["rangeInfo"]);
   if (g.rangeInfo && !["manufacturer", "community"].includes(g.rangeInfo.confidence))
     issue(g.rangeInfo.confidence
@@ -86,7 +87,7 @@ export const CatalogGear = z.object({
     issue("a brewer needs a grind category (defaultMethod): which grinder range it uses — espresso, pourover, immersion …", ["defaultMethod"]);
   const r = g.grindRanges;
   if (r) {
-    if (!Object.keys(r.methods).length && !r.unsupported?.length) issue("grindRanges has no methods — add at least one, or leave grindRanges out", ["grindRanges", "methods"]);
+    if (!Object.keys(r.methods).length && !r.unsupported?.length && !r.secondaryLabel) issue("grindRanges has no methods — add at least one, or leave grindRanges out", ["grindRanges", "methods"]);
     for (const m of r.unsupported ?? []) {
       if (r.methods[m]) issue(`"${m}" is marked as one this grinder can't do, but has a range — remove one or the other`, ["grindRanges", "unsupported"]);
       if (g.rangeInfo?.estimated?.includes(m)) issue(`"${m}" is marked as one this grinder can't do, so it can't be estimated`, ["rangeInfo", "estimated"]);
@@ -294,11 +295,11 @@ export function rangeInfoFromCatalog(c: CatalogGearT): GearRangeInfo | null {
  */
 export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string; source?: string; note?: string }) {
   const base = g.catalogId ? catalogGear(g.catalogId) : null;
-  const ranges = g.type === "grinder" && g.grindRanges && (Object.keys(g.grindRanges.methods ?? {}).length || g.grindRanges.unsupported?.length) ? g.grindRanges : null;
+  const ranges = g.type === "grinder" && g.grindRanges && (Object.keys(g.grindRanges.methods ?? {}).length || g.grindRanges.unsupported?.length || g.grindRanges.secondaryLabel) ? g.grindRanges : null;
   const est = (g.rangeInfo?.estimated ?? []).filter((m) => ranges?.methods?.[m]);
   const source = info.source ?? g.rangeInfo?.source ?? undefined;
   const note = info.note ?? g.rangeInfo?.note ?? undefined;
-  const rangeInfo = ranges
+  const rangeInfo = ranges && (Object.keys(ranges.methods).length || ranges.unsupported?.length)
     ? {
         confidence: info.confidence ?? g.rangeInfo?.confidence ?? "", source: source?.trim() || null, ...(note?.trim() ? { note: note.trim() } : {}),
         ...(est.length ? { estimated: est, estimateNote: g.rangeInfo?.estimateNote ?? "" } : {}),

@@ -187,6 +187,7 @@ export const GrindRangesSchema = z
     step: z.number().positive().nullable().optional(),
     notation: z.enum(["decimal", "thirds"]).optional(),
     dialDivisor: z.number().positive().nullable().optional(),
+    secondaryLabel: z.string().max(100).optional(),
     adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),
     direction: z.enum(["coarser-up", "finer-up"]).optional(),
     methods: z.partialRecord(z.enum(METHODS), z.object({ low: rangeVal, high: rangeVal })).default({}),

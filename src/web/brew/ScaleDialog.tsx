@@ -485,7 +485,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
 
           <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" onEditGrinder={onEditGrinder} />
           {grindField("sd-grind", typedGrind ? undefined : "Converted automatically; type your own number if you like.")}
-          <Field label="Secondary grind setting (optional)" htmlFor="sd-grind-secondary" hint="A separate ring or dial, such as micro setting E. Conversion does not account for it."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>
+          {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="sd-grind-secondary" hint="This separate adjustment is recorded but not included in conversions."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
           {nudge && !typedGrind && choice.setting != null && (
             <div className="hint" role="status" data-testid="grind-nudge">
               <p><strong>Suggested grind: {fmtGrind(nudge.dial, grinder)}</strong>{grinder ? ` · ${grinder.name}` : ""}</p>
@@ -600,7 +600,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           </div>
           <div className="grid2">
             {grindField("lg-grind")}
-            <Field label="Secondary grind setting (optional)" htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>
+            {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
             <Field label={`Water temperature (${temp.label})`} htmlFor="lg-temp">
               <TempInput id="lg-temp" value={logTemp} onChange={setLogTemp} />
             </Field>

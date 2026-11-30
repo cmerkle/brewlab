@@ -323,7 +323,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
             <NumInput id="re-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
           </Field>
         </div>
-        <Field label="Secondary grind setting (optional)" htmlFor="re-grind-secondary" hint="For a separate ring or dial, e.g. micro setting E. This is not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>
+        {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" hint="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         <h3>Steps</h3>
         {f.steps.map((s, i) => (
           <div key={i} className="step-edit">

@@ -44,6 +44,21 @@ test("secondary grind settings survive edits, copies, and export/restore", async
   a.server.close(); b.server.close();
 });
 
+test("secondary adjustment can be configured without grind ranges", async () => {
+  const a = await start("secondary-gear.db");
+  const gear = await a.call("POST", "/api/gear", { name: "Custom mill", type: "grinder", units: "clicks", grindRanges: { methods: {}, secondaryLabel: "Fine dial" } });
+  assert.equal(gear.status, 200);
+  assert.equal(gear.body.grindRanges.secondaryLabel, "Fine dial");
+  const saved = await a.call("PUT", `/api/gear/${gear.body.id}`, { ...gear.body, grindRanges: { methods: {}, secondaryLabel: "" } });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.grindRanges.secondaryLabel, "");
+  const exported = (await a.call("GET", "/api/export")).body;
+  const b = await start("secondary-gear-restore.db");
+  assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
+  assert.equal((await b.call("GET", "/api/gear")).body.find((g) => g.id === gear.body.id).grindRanges.secondaryLabel, "");
+  a.server.closeAllConnections(); a.server.close(); b.server.closeAllConnections(); b.server.close();
+});
+
 test("fresh install: empty, not onboarded, default settings", async () => {
   const { server, call } = await start("fresh.db");
   const s = (await call("GET", "/api/setup")).body;

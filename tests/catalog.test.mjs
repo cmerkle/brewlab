@@ -243,7 +243,7 @@ test("older installs: linking uses the install's setup.json ranges/units over th
 });
 
 test("every library grinder with ranges covers every method: a range, unsupported, or a note explaining missing data", () => {
-  for (const g of cat.gear.filter((x) => x.type === "grinder" && x.grindRanges)) {
+  for (const g of cat.gear.filter((x) => x.type === "grinder" && x.grindRanges && (Object.keys(x.grindRanges.methods).length || x.grindRanges.unsupported?.length))) {
     const missing = METHODS.filter((m) => !g.grindRanges.methods[m] && !g.grindRanges.unsupported?.includes(m) && !g.grindRanges.notes?.[m]);
     assert.deepEqual(missing, [], `${g.id}: no range and not marked "can't do" for ${missing.join(", ")}`);
     assert.ok(!("espressoCapable" in JSON.parse(fs.readFileSync(`catalog/gear/${g.id}.json`, "utf8"))), `${g.id}: espressoCapable is retired (use grindRanges.unsupported)`);
@@ -258,6 +258,33 @@ test("1Zpresso library grinders use clicks with the correct ZP6 range", () => {
   const zp6 = cat.gear.find((g) => g.id === "zp6");
   assert.deepEqual(zp6.grindRanges.methods.pourover, { low: 40, high: 50 });
   assert.equal(zp6.grindRanges.step, 1);
+  assert.deepEqual(zp6.grindRanges.unsupported, ["turkish", "espresso"]);
+});
+
+test("secondary controls come from the library without requiring brewing ranges", () => {
+  for (const id of ["baratza-vario", "baratza-forte", "baratza-sette-270"]) assert.equal(cat.gear.find((g) => g.id === id).grindRanges.secondaryLabel, "Micro setting");
+  assert.equal(cat.gear.find((g) => g.id === "fellow-opus").grindRanges.secondaryLabel, "Inner ring");
+  assert.deepEqual(cat.gear.find((g) => g.id === "baratza-vario").grindRanges.methods, {});
+});
+
+test("library updates preserve custom secondary controls and ZP6 ranges", async () => {
+  const { syncGearWithLibrary } = await import("../dist/server/seed.js");
+  const db = openDb(path.join(tmp, "secondary-sync.db"));
+  const t = new Date().toISOString();
+  const zp6 = cat.gear.find((g) => g.id === "zp6");
+  const ins = db.prepare("INSERT INTO gear_items (id, name, type, units, grindRanges, catalogId, catalogVersion, createdAt, updatedAt) VALUES (?, ?, 'grinder', ?, ?, ?, ?, ?, ?)");
+  const old = { ...zp6.grindRanges }; delete old.unsupported;
+  ins.run("normal", "Normal", "clicks", JSON.stringify(old), "zp6", zp6.version - 1, t, t);
+  ins.run("custom", "Custom", "clicks", JSON.stringify({ ...old, methods: { ...old.methods, espresso: { low: 10, high: 15 } }, secondaryLabel: "Fine dial" }), "zp6", zp6.version - 1, t, t);
+  const opus = cat.gear.find((g) => g.id === "fellow-opus");
+  ins.run("disabled", "Disabled", "", JSON.stringify({ ...opus.grindRanges, secondaryLabel: "" }), "fellow-opus", opus.version - 1, t, t);
+  syncGearWithLibrary(db);
+  const ranges = (id) => JSON.parse(db.prepare("SELECT grindRanges FROM gear_items WHERE id=?").get(id).grindRanges);
+  assert.deepEqual(ranges("normal").unsupported, ["turkish", "espresso"]);
+  assert.deepEqual(ranges("custom").methods.espresso, { low: 10, high: 15 });
+  assert.equal(ranges("custom").secondaryLabel, "Fine dial");
+  assert.equal(ranges("disabled").secondaryLabel, "");
+  db.close();
 });
 
 test("manufacturer charts retain model-specific ranges and safety limits", () => {

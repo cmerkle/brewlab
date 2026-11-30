@@ -61,6 +61,8 @@ export interface GrindRanges {
   notation?: "decimal" | "thirds";
   /** Optional secondary readout, e.g. K-Ultra dial = clicks ÷ 10. */
   dialDivisor?: number | null;
+  /** Optional name of a separate adjustment that is recorded, but not converted. */
+  secondaryLabel?: string;
   /** Native linear units, per category, for dose and roast adjustments. */
   adjustmentSpans?: Partial<Record<Method, number>>;
   direction?: "coarser-up" | "finer-up";

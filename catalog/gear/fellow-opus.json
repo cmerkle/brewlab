@@ -1,6 +1,6 @@
 {
   "id": "fellow-opus",
-  "version": 4,
+  "version": 5,
   "name": "Fellow Opus",
   "brand": "Fellow",
   "type": "grinder",
@@ -52,7 +52,8 @@
     },
     "unsupported": [
       "turkish"
-    ]
+    ],
+    "secondaryLabel": "Inner ring"
   },
   "rangeInfo": {
     "confidence": "community",
