@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1
 
 - **Grinder secondary adjustments.** Configure and name a separate ring or dial in Gear; recipes and brews show it for the relevant grinder while retaining previously saved values. The ZP6's Turkish and espresso methods are disabled by default, and custom ranges are preserved.
 - **Secondary grinder settings.** Recipes and brew logs can record a separate ring or dial position, including during a guided brew. Conversion uses the main numeric setting and explains that the secondary position is not converted.
