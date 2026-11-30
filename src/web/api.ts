@@ -92,13 +92,15 @@ export interface Gear {
   builtin: boolean;
   category: string | null;
   catalogId: string | null;
+  grindUnitMigrationFactor?: number | null;
+  grindUnitMigratedAt?: string | null;
   /** Where the grind ranges come from — copied from the library on install, editable. */
   rangeInfo: RangeInfo | null;
   /** Library entry this gear was installed from (catalog/gear), if any. */
   library: {
     id: string; name?: string; missing?: boolean; installedVersion?: number | null; latestVersion?: number;
     confidence?: "manufacturer" | "community" | "drafted" | null; source?: string | null; note?: string | null;
-    hasRanges?: boolean; rangesDiffer?: boolean;
+    hasRanges?: boolean; rangesDiffer?: boolean; unitsDiffer?: boolean;
   } | null;
 }
 

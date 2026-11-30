@@ -73,6 +73,7 @@ type RangeForm = Partial<Record<Method, { low: number | null; high: number | nul
 
 function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void }) {
   const { reload, toast, recipes, act } = useData();
+  const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
   const base: GrindRanges | null = item?.grindRanges ?? null;
   const [f, setF] = useState({
@@ -253,10 +254,22 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
             </Field>
             <Field label="Burrs" htmlFor="ge-burrs"><input id="ge-burrs" value={f.burrs} onChange={(e) => set("burrs", e.target.value)} /></Field>
             <h3>Grind ranges</h3>
-            {item?.library?.hasRanges && !item.library.rangesDiffer && <p className="hint" data-testid="library-same">Same as the gear library's entry.</p>}
-            {item?.library?.hasRanges && item.library.rangesDiffer && (
+            {item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer && <p className="hint" data-testid="library-same">Same as the gear library's entry.</p>}
+            {item?.library?.hasRanges && (item.library.rangesDiffer || item.library.unitsDiffer) && (
               <div className="note small" data-testid="library-ranges">
-                {item.library.rangesDiffer && (
+                {item.library.unitsDiffer ? <div className="stack">
+                  <p>The library uses clicks. Your existing units and settings were kept because Brewlab couldn't safely determine their scale.</p>
+                  <Field label={`Clicks per existing ${item.units || "numbered setting"}`} htmlFor="ge-unit-factor" hint="Only enter a factor if you know how your saved settings were measured. Take a backup first.">
+                    <NumInput id="ge-unit-factor" value={unitFactor} onChange={setUnitFactor} min={0} max={1000} decimals={3} />
+                  </Field>
+                  <button type="button" disabled={!unitFactor || unitFactor <= 0} onClick={() => {
+                    if (!unitFactor || !confirm(`Convert this grinder and all its linked grind settings using ${unitFactor} clicks per ${item.units || "numbered setting"}? Unsaved edits in this form will be discarded. Reload open Brewlab tabs afterward.`)) return;
+                    act(async () => {
+                      await api.post(`/api/gear/${encodeURIComponent(item.id)}/convert-to-clicks`, { from: item.units ?? "", factor: unitFactor });
+                      await reload(["gear", "recipes", "brews"]); onClose();
+                    }, "Grind settings converted to clicks");
+                  }}>Convert saved settings to clicks…</button>
+                </div> : item.library.rangesDiffer && (
                   <div><button className="link" onClick={() => act(async () => {
                     await api.post(`/api/gear/${item.id}/reset-ranges`);
                     await reload(["gear"]);

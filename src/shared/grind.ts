@@ -89,6 +89,14 @@ export interface GrinderLike {
   name: string;
   units?: string | null;
   grindRanges?: GrindRanges | null;
+  grindUnitMigrationFactor?: number | null;
+  grindUnitMigratedAt?: string | null;
+}
+
+/** Adapt a pre-migration active brew snapshot once its migrated grinder is loaded. */
+export function activeGrindInCurrentUnits(value: number | null, grinder: GrinderLike | undefined, snapshotVersion?: number): number | null {
+  if (value == null || snapshotVersion || grinder?.units !== "clicks" || !grinder.grindUnitMigrationFactor || !grinder.grindUnitMigratedAt) return value;
+  return Number((value * grinder.grindUnitMigrationFactor).toPrecision(15));
 }
 
 /** A grinder's ranges are whatever is saved on it — copied from the gear library when it was
@@ -124,8 +132,8 @@ function roundTo(v: number, step: number | null | undefined): number {
   return Math.round(r * 1000) / 1000;
 }
 
-/* Grind settings are plain numbers: exactly what you set on the grinder (88 on a K-Ultra counted
-   in clicks, 5.0 rotations on a ZP6, 5.1 on a Fellow Ode). The math below works on the
+/* Grind settings are plain numbers: exactly what you set on the grinder (88 clicks on a K-Ultra,
+   50 clicks on a ZP6, 5.1 on a Fellow Ode). The math below works on the
    grinder's linear scale ("value"); the stored/typed number is the "dial" reading. They only
    differ for "thirds" notation (Ode: dial 5.1 = value 5⅓). */
 
@@ -169,6 +177,13 @@ export function fmtGrind(dial: number | null | undefined, g?: GrinderLike | null
   if (dial == null || Number.isNaN(dial)) return "";
   const n = fmtGrindNumber(dial, g);
   return g?.units ? `${n} ${g.units}` : n;
+}
+
+/** Optional continuous numbered-dial reading for grinders whose clicks map to dial numbers. */
+export function fmtDialReference(dial: number | null | undefined, g?: GrinderLike | null): string | null {
+  const divisor = g?.units === "clicks" ? effectiveRanges(g)?.dialDivisor : null;
+  if (dial == null || !Number.isFinite(dial) || !divisor || divisor <= 0) return null;
+  return `dial ${Math.round(dial / divisor * 100) / 100}`;
 }
 
 /** Kept for callers that think in linear values: value → "88 clicks". */

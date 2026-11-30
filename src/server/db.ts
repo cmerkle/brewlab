@@ -301,6 +301,8 @@ function migrate(db: DB) {
   if (!has("gear_items", "catalogVersion")) db.exec("ALTER TABLE gear_items ADD COLUMN catalogVersion INTEGER");
   if (!has("gear_items", "category")) db.exec("ALTER TABLE gear_items ADD COLUMN category TEXT");
   if (!has("gear_items", "rangeInfo")) db.exec("ALTER TABLE gear_items ADD COLUMN rangeInfo TEXT"); // JSON: where the ranges come from
+  if (!has("gear_items", "grindUnitMigrationFactor")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigrationFactor REAL");
+  if (!has("gear_items", "grindUnitMigratedAt")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigratedAt TEXT");
   // Water recipes: a recipe's default water and the water a brew used (name kept if the water is deleted).
   // Coffee used without a logged brew (set via "edit what's left"); remaining = size − brews − this.
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags

@@ -1,45 +1,45 @@
 {
   "id": "1zpresso-q2",
-  "version": 4,
+  "version": 5,
   "name": "1Zpresso Q2",
   "brand": "1Zpresso",
   "type": "grinder",
   "category": "hand-grinder",
   "details": "Compact hand grinder with internal adjustment: 10 numbers per rotation, 3 clicks per number.",
-  "units": "rotations",
+  "units": "clicks",
   "burrs": null,
   "grindRanges": {
-    "scale": "rotations from zero (burrs closed); 1.8 = 1 rotation and 8 numbers",
+    "scale": "clicks from zero; 30 clicks per full rotation",
     "min": 0,
-    "step": 0.1,
+    "step": 1,
     "methods": {
       "moka": {
-        "low": 1.2,
-        "high": 2
+        "low": 36,
+        "high": 60
       },
       "aeropress": {
-        "low": 1.2,
-        "high": 2
+        "low": 36,
+        "high": 60
       },
       "rapid": {
-        "low": 1.6,
-        "high": 2.5
+        "low": 48,
+        "high": 75
       },
       "pourover": {
-        "low": 1.8,
-        "high": 3.2
+        "low": 54,
+        "high": 96
       },
       "batch": {
-        "low": 1.2,
-        "high": 2
+        "low": 36,
+        "high": 60
       },
       "immersion": {
-        "low": 2.6,
-        "high": 3.8
+        "low": 78,
+        "high": 114
       },
       "coldbrew": {
-        "low": 3.2,
-        "high": 4.4
+        "low": 96,
+        "high": 132
       }
     },
     "notes": {

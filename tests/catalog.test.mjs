@@ -251,6 +251,15 @@ test("every library grinder with ranges covers every method: a range, or marked 
   }
 });
 
+test("1Zpresso library grinders use clicks with the correct ZP6 range", () => {
+  for (const g of cat.gear.filter((x) => x.brand === "1Zpresso" && x.type === "grinder")) {
+    assert.equal(g.units, "clicks", `${g.id} should use clicks`);
+  }
+  const zp6 = cat.gear.find((g) => g.id === "zp6");
+  assert.deepEqual(zp6.grindRanges.methods.pourover, { low: 40, high: 50 });
+  assert.equal(zp6.grindRanges.step, 1);
+});
+
 test("library updates reach installed grinders: untouched → the library's new ranges; edited → only new methods added", async () => {
   const { syncGearWithLibrary } = await import("../dist/server/seed.js");
   const db = openDb(path.join(tmp, "sync.db"));
@@ -280,6 +289,94 @@ test("library updates reach installed grinders: untouched → the library's new 
   assert.equal(calibrated.direction, "finer-up");
   assert.deepEqual(r.updated, ["k-ultra", "k-ultra-3"]);
   assert.equal(syncGearWithLibrary(db).merged.length, 0, "runs once per library version");
+  db.close();
+});
+
+test("library updates do not mix ranges expressed in different units", async () => {
+  const { syncGearWithLibrary } = await import("../dist/server/seed.js");
+  const db = openDb(path.join(tmp, "sync-unit-change.db"));
+  const t = new Date().toISOString();
+  const old = { step: 0.1, methods: { pourover: { low: 4, high: 5 } } };
+  const version = cat.gear.find((g) => g.id === "zp6").version - 1;
+  db.prepare("INSERT INTO gear_items (id, name, type, units, grindRanges, catalogId, catalogVersion, createdAt, updatedAt) VALUES (?, ?, 'grinder', ?, ?, ?, ?, ?, ?)")
+    .run("test-mill", "Test mill", "", JSON.stringify(old), "zp6", version, t, t);
+  syncGearWithLibrary(db);
+  const saved = db.prepare("SELECT units, grindRanges, catalogVersion FROM gear_items WHERE id=?").get("test-mill");
+  assert.equal(saved.units, "");
+  assert.deepEqual(JSON.parse(saved.grindRanges), old);
+  assert.equal(saved.catalogVersion, version);
+  db.close();
+});
+
+test("legacy grind units migrate linked records once and preserve customized ranges", async () => {
+  const { migrateGrindUnits } = await import("../dist/server/seed.js");
+  const db = openDb(path.join(tmp, "grind-unit-migration.db"));
+  const t = new Date().toISOString();
+  const old = { min: 0, step: 0.1, scale: "Custom dial scale", dialDivisor: 2, methods: { pourover: { low: 4.2, high: 5.3 } }, adjustmentSpans: { pourover: 0.5 }, direction: "finer-up" };
+  db.prepare("INSERT INTO gear_items (id, name, type, units, grindRanges, catalogId, catalogVersion, createdAt, updatedAt) VALUES (?, ?, 'grinder', ?, ?, ?, ?, ?, ?)")
+    .run("legacy", "My mill", "", JSON.stringify(old), "zp6", 4, t, t);
+  db.prepare("INSERT INTO recipes (name, doseG, waterG, grinderId, grindSetting, createdAt, updatedAt) VALUES ('Recipe', 15, 250, 'legacy', 4.5, ?, ?)").run(t, t);
+  db.prepare("INSERT INTO brews (grinderId, grindSetting, brewedAt) VALUES ('legacy', 4.8, ?)").run(t);
+  db.prepare("INSERT INTO brew_suggestions (brewId, userId, basis, advice, status, createdAt) VALUES (1, 1, 'rules', ?, 'new', ?)")
+    .run(JSON.stringify({ changes: [{ kind: 'grind', grinderId: 'legacy', from: 4.8, to: 4.9 }] }), t);
+  assert.deepEqual(migrateGrindUnits(db), ["legacy"]);
+  const gear = db.prepare("SELECT * FROM gear_items WHERE id='legacy'").get();
+  const ranges = JSON.parse(gear.grindRanges);
+  assert.equal(gear.units, "clicks");
+  assert.deepEqual(ranges.methods.pourover, { low: 42, high: 53 });
+  assert.equal(ranges.adjustmentSpans.pourover, 5);
+  assert.equal(ranges.dialDivisor, 20);
+  assert.match(ranges.scale, /Previous scale: Custom dial scale/);
+  assert.equal(ranges.direction, "finer-up");
+  assert.equal(Number(db.prepare("SELECT grindSetting FROM recipes").get().grindSetting), 45);
+  assert.equal(Number(db.prepare("SELECT grindSetting FROM brews").get().grindSetting), 48);
+  const change = JSON.parse(db.prepare("SELECT advice FROM brew_suggestions").get().advice).changes[0];
+  assert.equal(change.from, 48); assert.equal(change.to, 49);
+  assert.deepEqual(migrateGrindUnits(db), []);
+  assert.equal(Number(db.prepare("SELECT grindSetting FROM recipes").get().grindSetting), 45);
+  db.close();
+});
+
+test("all known legacy library scales convert with their model-specific factor", async () => {
+  const { migrateGrindUnits } = await import("../dist/server/seed.js");
+  const db = openDb(path.join(tmp, "all-unit-migrations.db"));
+  const rules = JSON.parse(fs.readFileSync("catalog/grind-unit-migrations.json", "utf8"));
+  const t = new Date().toISOString();
+  const insert = db.prepare("INSERT INTO gear_items (id, name, type, units, grindRanges, catalogId, catalogVersion, createdAt, updatedAt) VALUES (?, ?, 'grinder', ?, ?, ?, ?, ?, ?)");
+  for (const [id, rule] of Object.entries(rules)) {
+    const lib = cat.gear.find((g) => g.id === id);
+    insert.run(id, id, rule.from, JSON.stringify({ step: 0.1, methods: { pourover: { low: 1.5, high: 2 } } }), id, lib.version - 1, t, t);
+    db.prepare("INSERT INTO brews (grinderId, grindSetting, brewedAt) VALUES (?, ?, ?)").run(id, 1.5, t);
+  }
+  insert.run("custom-units", "Custom units", "other", JSON.stringify({ methods: { pourover: { low: 1, high: 2 } } }), "zp6", 4, t, t);
+  assert.equal(migrateGrindUnits(db).length, Object.keys(rules).length);
+  for (const [id, rule] of Object.entries(rules)) {
+    const g = db.prepare("SELECT units, grindRanges FROM gear_items WHERE id=?").get(id);
+    assert.equal(g.units, "clicks");
+    assert.equal(JSON.parse(g.grindRanges).methods.pourover.low, 1.5 * rule.factor);
+    assert.equal(Number(db.prepare("SELECT grindSetting FROM brews WHERE grinderId=?").get(id).grindSetting), 1.5 * rule.factor);
+  }
+  assert.equal(db.prepare("SELECT units FROM gear_items WHERE id='custom-units'").get().units, "other");
+  assert.deepEqual(migrateGrindUnits(db), []);
+  db.close();
+});
+
+test("an ambiguous grinder is kept unchanged while independent grinders migrate", async () => {
+  const { migrateGrindUnits, normalizeGrindSettings } = await import("../dist/server/seed.js");
+  const db = openDb(path.join(tmp, "unit-migration-rollback.db"));
+  const t = new Date().toISOString();
+  const ranges = JSON.stringify({ methods: { pourover: { low: 4, high: 5 } } });
+  const insert = db.prepare("INSERT INTO gear_items (id, name, type, units, grindRanges, catalogId, catalogVersion, createdAt, updatedAt) VALUES (?, ?, 'grinder', '', ?, 'zp6', 4, ?, ?)");
+  insert.run("first", "First", ranges, t, t); insert.run("second", "Second", ranges, t, t);
+  db.prepare("INSERT INTO brews (grinderId, grindSetting, brewedAt) VALUES (?, ?, ?)").run("first", "4.5", t);
+  db.prepare("INSERT INTO brews (grinderId, grindSetting, brewedAt) VALUES (?, ?, ?)").run("second", "invalid", t);
+  normalizeGrindSettings(db);
+  assert.equal(db.prepare("SELECT grindSetting FROM brews WHERE grinderId='second'").get().grindSetting, "invalid");
+  assert.deepEqual(migrateGrindUnits(db), ["first"]);
+  assert.equal(db.prepare("SELECT units FROM gear_items WHERE id='first'").get().units, "clicks");
+  assert.equal(Number(db.prepare("SELECT grindSetting FROM brews WHERE grinderId='first'").get().grindSetting), 45);
+  assert.equal(db.prepare("SELECT units FROM gear_items WHERE id='second'").get().units, "");
+  assert.equal(db.prepare("SELECT grindSetting FROM brews WHERE grinderId='second'").get().grindSetting, "invalid");
   db.close();
 });
 

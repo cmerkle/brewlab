@@ -1,7 +1,7 @@
 // Domain checks for maths that must be exact. Run: npm run build:server && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE } from "../dist/shared/grind.js";
+import { convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, fmtDialReference, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE, activeGrindInCurrentUnits } from "../dist/shared/grind.js";
 import { scaleSteps, applyRatio } from "../dist/shared/brew.js";
 import { applyMatchingRules } from "../dist/server/rules.js";
 import { switchOnExcludes } from "../dist/server/settings.js";
@@ -18,6 +18,16 @@ const zp6 = lib("zp6");
 const k6 = lib("k6");
 const kul = lib("k-ultra");
 const ode = lib("ode-gen2");
+
+test("active brew snapshots are converted only for a migrated grinder and only once", () => {
+  const grinder = { ...zp6, units: "clicks", grindUnitMigrationFactor: 10, grindUnitMigratedAt: "2026-01-01T00:00:00Z" };
+  assert.equal(activeGrindInCurrentUnits(4.5, grinder), 45);
+  assert.equal(activeGrindInCurrentUnits(45, grinder, 1), 45);
+  assert.equal(activeGrindInCurrentUnits(4.5, zp6), 4.5);
+  assert.equal(activeGrindInCurrentUnits(null, grinder), null);
+  assert.equal(fmtDialReference(45, { ...grinder, grindRanges: { methods: {}, dialDivisor: 10 } }), "dial 4.5");
+  assert.equal(fmtDialReference(45, zp6), null);
+});
 
 test("worked example: ZP6 5.0 → K6 90, K-Ultra 72, Ode 5", () => {
   const a = convertSetting(5.0, zp6, k6, "pourover");

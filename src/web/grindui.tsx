@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { Gear, Recipe } from "./api";
 import { useData } from "./ui";
-import { convertSetting, fmtGrind, NO_DATA_MESSAGE, CATEGORY_METHOD, METHOD_LABELS, canGrind, type Method, rangeFor } from "../shared/grind";
+import { convertSetting, fmtGrind, fmtDialReference, NO_DATA_MESSAGE, CATEGORY_METHOD, METHOD_LABELS, canGrind, type Method, rangeFor } from "../shared/grind";
 
 export function useGrinders() {
   const { gear } = useData();
@@ -87,6 +87,7 @@ export function GrinderSwitcher({
         {choice.setting != null ? (
           <>
             <strong>{fmtGrind(choice.setting, target)}</strong>
+            {fmtDialReference(choice.setting, target) && <span className="muted"> · {fmtDialReference(choice.setting, target)}</span>}
             {choice.converted ? <span className="muted"> · estimated from {fmtGrind(recipe.grindSetting, orig)} using {METHOD_LABELS[m]} ranges; dial in to taste</span> : <span className="muted"> · original</span>}
             {choice.warning && <p className="note" role="status">{choice.warning}</p>}
           </>

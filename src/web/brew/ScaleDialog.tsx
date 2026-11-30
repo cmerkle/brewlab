@@ -4,7 +4,7 @@ import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
 import { scaleSteps, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
-import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue } from "../../shared/grind";
+import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
@@ -63,6 +63,8 @@ export interface ActiveBrew {
   waitFor?: number | null;
   /** The earlier brew whose "For next time" suggestion this brew applied. */
   suggestionFrom?: number | null;
+  /** Unit-aware snapshots do not need legacy grind conversion when resumed. */
+  grindUnitVersion?: number;
 }
 const ACTIVE_KEY = "activeBrew";
 const STALE_MS = 3 * 3600 * 1000;
@@ -74,6 +76,30 @@ export function getActiveBrew(): ActiveBrew | null {
   return a;
 }
 export const clearActiveBrew = () => setPref(ACTIVE_KEY, null);
+
+/** Wait for the gear data before adapting an active brew saved before the unit migration. */
+export function ResumeScaleDialog({ resume, onClose }: { resume: ActiveBrew; onClose: () => void }) {
+  const { loaded, gear, reload, act } = useData();
+  const [acceptedUnknownUnits, setAcceptedUnknownUnits] = useState(false);
+  if (!loaded) return null;
+  const missing = !resume.grindUnitVersion && [resume.grinderId, resume.plan.grindSetting != null ? resume.plan.grinderId : null]
+    .some((id) => id && !gear.some((item) => item.id === id));
+  if (missing && !acceptedUnknownUnits) return <FullScreen title="Resume brew" onClose={onClose}>
+    <div className="stack">
+      <p>The grinder for this saved brew isn't available, so Brewlab can't verify the units of its saved grind setting. The timer continues to run.</p>
+      <button type="button" onClick={() => act(() => reload(["gear"]))}>Try loading gear again</button>
+      <button type="button" onClick={() => setAcceptedUnknownUnits(true)}>Continue with the saved setting</button>
+    </div>
+  </FullScreen>;
+  const adapt = (value: number | null, id: string | null) => activeGrindInCurrentUnits(value, gear.find((item) => item.id === id), resume.grindUnitVersion);
+  const adjusted: ActiveBrew = {
+    ...resume,
+    grindUnitVersion: 1,
+    grind: adapt(resume.grind, resume.grinderId),
+    plan: { ...resume.plan, grindSetting: adapt(resume.plan.grindSetting, resume.plan.grinderId) },
+  };
+  return <ScaleDialog plan={adjusted.plan} resume={adjusted} onClose={onClose} />;
+}
 
 /* ------------------------------ step chime ------------------------------ */
 
@@ -235,7 +261,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   // Persist the running brew so it can be resumed if iOS closes the app.
   useEffect(() => {
     if ((phase === "timer" || phase === "log") && startAt)
-      setPref(ACTIVE_KEY, { plan, dose, water, grinderId, grind, tempC, inventoryId, waterId, phase: phase as "timer" | "log", startAt, endAt, shifts, waitFor, suggestionFrom } satisfies ActiveBrew);
+      setPref(ACTIVE_KEY, { plan, dose, water, grinderId, grind, tempC, inventoryId, waterId, phase: phase as "timer" | "log", startAt, endAt, shifts, waitFor, suggestionFrom, grindUnitVersion: 1 } satisfies ActiveBrew);
   }, [phase, startAt, endAt, shifts, waitFor, plan, dose, water, grinderId, grind, tempC, inventoryId, waterId, suggestionFrom]);
 
   const elapsed = startAt ? ((endAt ?? now) - startAt) / 1000 : 0;

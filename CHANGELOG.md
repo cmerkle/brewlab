@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **1Zpresso grind units.** Library grinders now use clicks consistently. Known older library settings and their linked recipes, brews and numeric suggestions are converted together; custom units that don't match the old library scale are kept. Take a backup before upgrading and restore that backup if rolling back to an older version. Reload every open Brewlab tab or PWA after upgrading before saving a brew or recipe; an already-open older client can otherwise submit settings in the previous units.
+
 ## 0.9.0
 
 Households: everyone in the house can have their own sign-in, recipes, brew log and ratings while

@@ -1,53 +1,53 @@
 {
   "id": "1zpresso-je",
-  "version": 1,
+  "version": 2,
   "name": "1Zpresso JE",
   "brand": "1Zpresso",
   "type": "grinder",
   "category": "hand-grinder",
   "details": "Hand grinder with internal adjustment: 10 numbers per rotation, 3 clicks per number (2.2 = 2 rotations and 2 numbers). Espresso-focused.",
-  "units": "rotations",
+  "units": "clicks",
   "burrs": null,
   "grindRanges": {
-    "scale": "rotations from zero (burrs closed); 2.2 = 2 rotations and 2 numbers",
+    "scale": "clicks from zero; 30 clicks per full rotation",
     "min": 0,
-    "step": 0.1,
+    "step": 1,
     "methods": {
       "turkish": {
-        "low": 1,
-        "high": 1.4
+        "low": 30,
+        "high": 42
       },
       "espresso": {
-        "low": 1.5,
-        "high": 2
+        "low": 45,
+        "high": 60
       },
       "moka": {
-        "low": 2.2,
-        "high": 3
+        "low": 66,
+        "high": 90
       },
       "aeropress": {
-        "low": 2.2,
-        "high": 3
+        "low": 66,
+        "high": 90
       },
       "rapid": {
-        "low": 2.6,
-        "high": 3.6
+        "low": 78,
+        "high": 108
       },
       "pourover": {
-        "low": 3.2,
-        "high": 4
+        "low": 96,
+        "high": 120
       },
       "batch": {
-        "low": 2.2,
-        "high": 3
+        "low": 66,
+        "high": 90
       },
       "immersion": {
-        "low": 3.8,
-        "high": 4.6
+        "low": 114,
+        "high": 138
       },
       "coldbrew": {
-        "low": 4.2,
-        "high": 5
+        "low": 126,
+        "high": 150
       }
     },
     "notes": {

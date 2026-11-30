@@ -10,6 +10,7 @@ import { loadCatalog, catalogGear, gearFromCatalog, libraryEntryFor, rangeInfoFr
 import { importFromLink, importFromPhoto, lookupOnline } from "./imports.js";
 import { sameCoffee } from "./rules.js";
 import { waterNameFor } from "./routes-water.js";
+import { migrateGrindUnits } from "./seed.js";
 import { normalizeRoastLevel, parseTags, cleanTags, setBagNotes } from "./bags.js";
 import { splitTags, validateFrozenPeriods } from "../shared/stash.js";
 import { loadVocab, loadBrewVocab } from "./catalog.js";
@@ -70,6 +71,7 @@ function libraryInfo(r: any) {
     source: c.rangeInfo?.source ?? null,
     note: c.rangeInfo?.note ?? null,
     hasRanges: Boolean(c.grindRanges),
+    unitsDiffer: (r.units ?? "") !== (c.units ?? ""),
     rangesDiffer: Boolean(libRanges) && normalizeJson(libRanges) !== normalizeJson(r.grindRanges),
   };
 }
@@ -300,7 +302,17 @@ export function brewRouter(db: DB) {
       rangeInfo: g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
     };
     if (id) {
-      if (!visibleRow(db, uidOf(req), "gear", id)) return bad(res, "Gear not found", 404);
+      const previous = visibleRow(db, uidOf(req), "gear", id);
+      if (!previous) return bad(res, "Gear not found", 404);
+      if (previous.type === "grinder" && (previous.units ?? "") !== (row.units ?? "")) {
+        const linked = db.prepare("SELECT 1 FROM recipes WHERE grinderId=? AND grindSetting IS NOT NULL UNION ALL SELECT 1 FROM brews WHERE grinderId=? AND grindSetting IS NOT NULL LIMIT 1").get(id, id);
+        let suggested = false;
+        for (const entry of db.prepare("SELECT advice FROM brew_suggestions").all() as { advice: string }[]) {
+          try { if (JSON.parse(entry.advice)?.changes?.some((change: any) => change.kind === "grind" && change.grinderId === id)) suggested = true; }
+          catch { suggested = true; } // Don't risk relabeling unknown suggestion data.
+        }
+        if (linked || suggested) return bad(res, "This grinder has saved grind settings. Convert the grinder and its linked settings together instead of changing its unit label.");
+      }
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
          variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, category=COALESCE(@category, category), updatedAt=@updatedAt,
@@ -367,11 +379,25 @@ export function brewRouter(db: DB) {
     res.json(libraryEntryFor(g as any, { confidence: typeof b.confidence === "string" ? b.confidence : undefined, source: typeof b.source === "string" ? b.source : undefined, note: typeof b.note === "string" ? b.note.slice(0, 1000) : undefined }));
   });
   /** Replace a grinder's ranges with the library's current ones (offered, never automatic). */
+  r.post("/gear/:id/convert-to-clicks", (req, res) => {
+    const g = visibleRow(db, uidOf(req), "gear", req.params.id);
+    if (!g) return bad(res, "Gear not found", 404);
+    const c = g.catalogId ? catalogGear(g.catalogId) : null;
+    const factor = req.body?.factor;
+    if (!c?.grindRanges || c.units !== "clicks" || (g.units ?? "") === "clicks") return bad(res, "This grinder cannot be converted using this action.");
+    if (typeof factor !== "number" || !Number.isFinite(factor) || factor <= 0 || factor > 1000) return bad(res, "Enter a conversion factor between 0 and 1000.");
+    if (req.body?.from !== (g.units ?? "")) return bad(res, "The grinder's units changed; reload and check them again.", 409);
+    const converted = migrateGrindUnits(db, { id: g.id, from: g.units ?? "", factor });
+    if (!converted.includes(g.id)) return bad(res, "This grinder couldn't be converted safely. Check for free-text grind settings and keep your existing units.");
+    res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(g.id)));
+  });
+
   r.post("/gear/:id/reset-ranges", (req, res) => {
     const g = visibleRow(db, uidOf(req), "gear", req.params.id);
     if (!g) return bad(res, "Gear not found", 404);
     const c = g.catalogId ? catalogGear(g.catalogId) : null;
     if (!c?.grindRanges) return bad(res, "The library has no ranges for this gear.");
+    if ((g.units ?? "") !== (c.units ?? "")) return bad(res, "This grinder uses different units from the library. Its saved ranges and grind settings must be converted together before resetting ranges.");
     const info = rangeInfoFromCatalog(c);
     db.prepare("UPDATE gear_items SET grindRanges=?, rangeInfo=?, catalogVersion=?, updatedAt=? WHERE id=?").run(JSON.stringify(c.grindRanges), info ? JSON.stringify(info) : null, c.version, nowIso(), g.id);
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(g.id)));

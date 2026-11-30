@@ -15,7 +15,7 @@ import { Insights } from "./insights/Insights";
 import { Discover } from "./discover/Discover";
 import { More, Settings, SettingsTabs } from "./More";
 import { NAV_ICONS as I, Icon } from "./icons";
-import { ScaleDialog, getActiveBrew, type ActiveBrew } from "./brew/ScaleDialog";
+import { ResumeScaleDialog, getActiveBrew, type ActiveBrew } from "./brew/ScaleDialog";
 
 const DISCOVER_TABS = [
   { id: "board", label: "Board" },
@@ -270,7 +270,7 @@ export function App() {
       {tabbar && nav}
       </div>
       {calc && <RatioCalculator onClose={() => setCalc(false)} />}
-      {resume && <ScaleDialog plan={resume.plan} resume={resume} onClose={() => setResume(null)} />}
+      {resume && <ResumeScaleDialog resume={resume} onClose={() => setResume(null)} />}
       </Gate>
     </DataProvider>
     </AuthGate>

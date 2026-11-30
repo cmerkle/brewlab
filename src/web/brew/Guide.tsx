@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useData, NumInput, usePref } from "../ui";
 import { useGrinders } from "../grindui";
-import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
+import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, fmtDialReference, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
 
 export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const grinders = useGrinders();
@@ -115,7 +115,7 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
               <li key={g.id} data-grinder={g.id}>
                 <span>{g.name}</span>
                 {r.ok ? (
-                  <strong>{r.display}{r.clamped ? <span className="muted"> (at the end of its range)</span> : null}</strong>
+                  <strong>{r.display}{fmtDialReference(r.value, g) ? <span className="muted"> · {fmtDialReference(r.value, g)}</span> : null}{r.clamped ? <span className="muted"> (at the end of its range)</span> : null}</strong>
                 ) : !canGrind(g, method) ? (
                   <span className="muted" title={r.message} aria-label={`${g.name} can't do ${METHOD_LABELS[method]}`}>—</span>
                 ) : (
