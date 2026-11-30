@@ -209,6 +209,9 @@ try {
   await sf.getByRole("radio", { name: "4 stars", exact: true }).click();
   await sf.locator("#bd-notes").fill("Lovely, a touch strong");
   await p.getByTestId("save-rating").click();
+  await p.getByTestId("save-rating").waitFor({ state: "visible" });
+  await p.waitForFunction(() => document.querySelector('[data-testid="save-rating"]')?.disabled);
+  await p.getByRole("button", { name: "Back", exact: true }).click();
   await forSam.getByText("Lovely, a touch strong").waitFor();
   check(true, "Sam's own notes are saved");
   await shot("log-made-for-sam");
@@ -262,14 +265,15 @@ try {
   // The brewer rates it here too, like everyone else.
   await det.getByRole("radio", { name: "3.5 stars", exact: true }).click();
   await p.getByTestId("save-rating").click();
-  await det.waitFor({ state: "detached" });
+  await p.waitForFunction(() => document.querySelector('[data-testid="save-rating"]')?.disabled);
+  await p.getByRole("button", { name: "Back", exact: true }).click();
   check((await (await p.evaluate(async () => (await fetch("/api/brews")).json())).find((b) => (b.drinkers ?? []).length === 2)?.rating) === 3.5, "the brewer's rating saves from the same page");
   await forBoth.getByTestId("brew-details-open").click();
   await shot("brew-details");
   await p.getByTestId("edit-brew").click();
   await p.locator('[data-testid="brew-form"] #bl-dose').waitFor();
   check(true, "Edit brew opens the full editor");
-  await p.getByRole("button", { name: "Cancel" }).click();
+  await p.getByRole("button", { name: "Close", exact: true }).click();
   await settings("household");
   await p.getByRole("button", { name: "Turn off sign-in…" }).click();
   check(await p.locator('[data-testid="turn-off-blocked"]').isVisible(), "turning sign-in off explains it needs the others removed first");

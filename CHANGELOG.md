@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Brew log editing.** Saving changes keeps the brew open so you can request next-brew suggestions without reopening it.
+
 ## 0.9.2
 
 - **Grind guide comparison.** Switch between individual grinder guides and a side-by-side table of saved method ranges.
