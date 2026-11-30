@@ -19,16 +19,30 @@ const k6 = lib("k6");
 const kul = lib("k-ultra");
 const ode = lib("ode-gen2");
 
-test("worked example: Show Horse ZP6 5.0 → K6 90, K-Ultra 72, Ode 5 (~675 µm)", () => {
+test("worked example: ZP6 5.0 → K6 90, K-Ultra 72, Ode 5", () => {
   const a = convertSetting(5.0, zp6, k6, "pourover");
   assert.ok(a.ok); assert.equal(a.value, 90); assert.equal(a.display, "90 clicks");
   const b = convertSetting(5.0, zp6, kul, "pourover");
   assert.ok(b.ok); assert.equal(b.value, 72); assert.equal(b.display, "72 clicks");
   const c = convertSetting(5.0, zp6, ode, "pourover");
-  assert.ok(c.ok); assert.equal(c.value, 5); assert.equal(c.display, "5"); assert.equal(c.microns, 675);
+  assert.ok(c.ok); assert.equal(c.value, 5); assert.equal(c.display, "5"); assert.equal("microns" in c, false);
   // and back
   const d = convertSetting(90, k6, zp6, "pourover");
   assert.ok(d.ok); assert.equal(d.display, "5.0 rotations");
+});
+
+test("conversion rejects out-of-range source settings and accepts range boundaries", () => {
+  for (const setting of [23, 85]) {
+    const result = convertSetting(setting, kul, k6, "espresso");
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "out-of-range");
+    assert.match(result.message, /outside.*Espresso range/);
+  }
+  assert.equal(convertSetting(24, kul, k6, "espresso").value, 30);
+  assert.equal(convertSetting(36, kul, k6, "espresso").value, 45);
+  const custom = G("custom", "Custom", "clicks", { methods: { espresso: { low: 80, high: 90 } } });
+  assert.equal(convertSetting(85, custom, k6, "espresso").value, 38);
+  assert.equal(convertSetting(85, custom, G("empty", "Empty", "clicks"), "espresso").reason, "no-data");
 });
 
 test("unsupported combos show the guide note instead of a setting", () => {

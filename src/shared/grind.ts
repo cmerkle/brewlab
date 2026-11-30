@@ -219,21 +219,33 @@ export type ConvertResult =
       value: number;
       display: string;
       position: number;
-      microns: number | null;
       clamped: boolean;
     }
-  | { ok: false; reason: "no-data" | "unsupported" | "no-source"; message: string; grinderId: string };
+  | { ok: false; reason: "no-data" | "unsupported" | "no-source" | "out-of-range"; message: string; grinderId: string };
 
 export const NO_DATA_MESSAGE = "No conversion data yet — add starting ranges for this grinder";
 
-/** Convert a dial number on `from` for brew method `m` to a dial number on `to`. */
-export function convertSetting(dial: number, from: GrinderLike, to: GrinderLike, m: Method): ConvertResult {
-  const value = dialToValue(from, dial);
+/** Check the source once, including when there are no target grinders. */
+export function conversionSourceError(dial: number, from: GrinderLike, m: Method): Extract<ConvertResult, { ok: false }> | null {
   const src = rangeFor(from, m);
   if (!src) {
     const why = missingRange(from, m);
     return { ok: false, reason: why.reason === "no-data" ? "no-source" : "unsupported", message: why.message, grinderId: from.id };
   }
+  const value = dialToValue(from, dial);
+  if (!Number.isFinite(value) || value < Math.min(src.low, src.high) - 1e-9 || value > Math.max(src.low, src.high) + 1e-9) {
+    return { ok: false, reason: "out-of-range", grinderId: from.id,
+      message: `${fmtGrind(dial, from)} is outside ${from.name}'s configured ${METHOD_LABELS[m]} range. Choose the method for this setting or enter a target setting manually.` };
+  }
+  return null;
+}
+
+/** Convert a dial number on `from` for brew method `m` to a dial number on `to`. */
+export function convertSetting(dial: number, from: GrinderLike, to: GrinderLike, m: Method): ConvertResult {
+  const error = conversionSourceError(dial, from, m);
+  if (error) return error;
+  const value = dialToValue(from, dial);
+  const src = rangeFor(from, m)!;
   const dst = rangeFor(to, m);
   if (!dst) {
     const why = missingRange(to, m);
@@ -247,9 +259,7 @@ export function convertSetting(dial: number, from: GrinderLike, to: GrinderLike,
   if (r?.min != null && out < r.min) { out = r.min; clamped = true; }
   if (r?.max != null && out > r.max) { out = r.max; clamped = true; }
   const outDial = valueToDial(to, out);
-  const mic = METHOD_MICRONS[m];
-  const microns = Math.round(mic.low + Math.min(Math.max(position, 0), 1) * (mic.high - mic.low));
-  return { ok: true, value: outDial, display: fmtGrind(outDial, to), position, microns, clamped };
+  return { ok: true, value: outDial, display: fmtGrind(outDial, to), position, clamped };
 }
 
 /** Starting recommendation for a grinder & method: midpoint of the range. */

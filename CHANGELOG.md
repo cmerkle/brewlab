@@ -9,6 +9,7 @@ turns it on, and nothing changes for a single-person install until then.
 
 - **Freshness and frozen storage.** Updated estimated roast windows and optional per-bag recommendations. Freeze and thaw in their own dialogs, review and correct storage periods from the bag's menu, and see a compact frozen badge and paused freshness clock. History and overrides travel with exports.
 - **Grind adjustments.** Per-category dose coefficients now default to 40% for pour-over and drip and 20% for rapid brewing; roast offsets use 10% steps. Grinders can specify adjustment direction and optional reference spans, and Brew setup shows the recommendation and its components. Existing saved dose settings retain their previous values.
+- **Grind converter.** Method-range estimates are labeled as starting points; settings outside the source range no longer produce extrapolated results, and unsupported micron figures have been removed from conversions.
 
 ### Households and sign-in
 

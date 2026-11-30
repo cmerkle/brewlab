@@ -47,10 +47,9 @@ item by item. This document records the checks and findings that can be verified
 
 ## Remaining decisions before publication
 
-- The grind converter maps positions within method-specific grinder ranges. Changing the method
-  can therefore change the result for the same source setting, and its displayed micron estimate
-  is derived from the selected method rather than a measurement. Review the presentation and
-  intended behavior before treating those values as physical grind-size conversions.
+- The grind converter labels its method-range mapping as an estimate, rejects source settings
+  outside the chosen range, and no longer shows micron estimates for converted settings. It does
+  not provide a calibrated, method-independent physical grind-size conversion.
 - Investigate the three failing taste-preference/research onboarding checks with the current
   browser-test dependency before publication.
 - Review and approve the final candidate on Gitea and its public diff and history before pushing
