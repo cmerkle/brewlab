@@ -242,9 +242,9 @@ test("older installs: linking uses the install's setup.json ranges/units over th
   db.close();
 });
 
-test("every library grinder with ranges covers every method: a range, or marked as one it can't do", () => {
+test("every library grinder with ranges covers every method: a range, unsupported, or a note explaining missing data", () => {
   for (const g of cat.gear.filter((x) => x.type === "grinder" && x.grindRanges)) {
-    const missing = METHODS.filter((m) => !g.grindRanges.methods[m] && !g.grindRanges.unsupported?.includes(m));
+    const missing = METHODS.filter((m) => !g.grindRanges.methods[m] && !g.grindRanges.unsupported?.includes(m) && !g.grindRanges.notes?.[m]);
     assert.deepEqual(missing, [], `${g.id}: no range and not marked "can't do" for ${missing.join(", ")}`);
     assert.ok(!("espressoCapable" in JSON.parse(fs.readFileSync(`catalog/gear/${g.id}.json`, "utf8"))), `${g.id}: espressoCapable is retired (use grindRanges.unsupported)`);
     for (const m of g.rangeInfo.estimated ?? []) assert.ok(g.grindRanges.methods[m], `${g.id}: estimated ${m} has a range`);
@@ -258,6 +258,16 @@ test("1Zpresso library grinders use clicks with the correct ZP6 range", () => {
   const zp6 = cat.gear.find((g) => g.id === "zp6");
   assert.deepEqual(zp6.grindRanges.methods.pourover, { low: 40, high: 50 });
   assert.equal(zp6.grindRanges.step, 1);
+});
+
+test("manufacturer charts retain model-specific ranges and safety limits", () => {
+  const find = (id) => cat.gear.find((g) => g.id === id).grindRanges;
+  assert.deepEqual(find("timemore-s3").methods.pourover, { low: 5, high: 8 });
+  assert.deepEqual(find("timemore-x").methods.pourover, { low: 15, high: 18 });
+  assert.deepEqual(find("timemore-x-lite").methods.pourover, { low: 13, high: 16 });
+  assert.equal(find("timemore-c3-esp").safeMin, 13);
+  assert.equal(find("timemore-c3-pro").safeMin, 7);
+  assert.deepEqual(find("oxo-brew-conical").methods.rapid, { low: 2, high: 3 });
 });
 
 test("library updates reach installed grinders: untouched → the library's new ranges; edited → only new methods added", async () => {
@@ -312,7 +322,7 @@ test("legacy grind units migrate linked records once and preserve customized ran
   const { migrateGrindUnits } = await import("../dist/server/seed.js");
   const db = openDb(path.join(tmp, "grind-unit-migration.db"));
   const t = new Date().toISOString();
-  const old = { min: 0, step: 0.1, scale: "Custom dial scale", dialDivisor: 2, methods: { pourover: { low: 4.2, high: 5.3 } }, adjustmentSpans: { pourover: 0.5 }, direction: "finer-up" };
+  const old = { min: 0, safeMin: 1.5, safeMax: 7.5, step: 0.1, scale: "Custom dial scale", dialDivisor: 2, methods: { pourover: { low: 4.2, high: 5.3 } }, adjustmentSpans: { pourover: 0.5 }, direction: "finer-up" };
   db.prepare("INSERT INTO gear_items (id, name, type, units, grindRanges, catalogId, catalogVersion, createdAt, updatedAt) VALUES (?, ?, 'grinder', ?, ?, ?, ?, ?, ?)")
     .run("legacy", "My mill", "", JSON.stringify(old), "zp6", 4, t, t);
   db.prepare("INSERT INTO recipes (name, doseG, waterG, grinderId, grindSetting, createdAt, updatedAt) VALUES ('Recipe', 15, 250, 'legacy', 4.5, ?, ?)").run(t, t);
@@ -326,6 +336,8 @@ test("legacy grind units migrate linked records once and preserve customized ran
   assert.deepEqual(ranges.methods.pourover, { low: 42, high: 53 });
   assert.equal(ranges.adjustmentSpans.pourover, 5);
   assert.equal(ranges.dialDivisor, 20);
+  assert.equal(ranges.safeMin, 15);
+  assert.equal(ranges.safeMax, 75);
   assert.match(ranges.scale, /Previous scale: Custom dial scale/);
   assert.equal(ranges.direction, "finer-up");
   assert.equal(Number(db.prepare("SELECT grindSetting FROM recipes").get().grindSetting), 45);
@@ -334,6 +346,25 @@ test("legacy grind units migrate linked records once and preserve customized ran
   assert.equal(change.from, 48); assert.equal(change.to, 49);
   assert.deepEqual(migrateGrindUnits(db), []);
   assert.equal(Number(db.prepare("SELECT grindSetting FROM recipes").get().grindSetting), 45);
+  db.close();
+});
+
+test("C3 ESP migration converts rotations while preserving customized precision", async () => {
+  const { migrateGrindUnits } = await import("../dist/server/seed.js");
+  const db = openDb(path.join(tmp, "c3-esp-migration.db"));
+  const now = new Date().toISOString();
+  const insert = db.prepare("INSERT INTO gear_items (id, name, type, units, grindRanges, catalogId, catalogVersion, createdAt, updatedAt) VALUES (?, ?, 'grinder', 'rotations', ?, 'timemore-c3-esp', 1, ?, ?)");
+  for (const [id, step] of [["default", 0.1], ["custom", 0.2]]) insert.run(id, id, JSON.stringify({ step, methods: { pourover: { low: 1.4, high: 2 } } }), now, now);
+  db.prepare("INSERT INTO brews (grinderId, grindSetting, brewedAt) VALUES ('default', 1.5, ?)").run(now);
+  assert.deepEqual(migrateGrindUnits(db).sort(), ["custom", "default"]);
+  const rows = db.prepare("SELECT id, units, grindRanges FROM gear_items WHERE id IN ('default', 'custom')").all();
+  const get = (id) => JSON.parse(rows.find((r) => r.id === id).grindRanges);
+  assert.equal(get("default").step, 1);
+  assert.equal(get("custom").step, 6);
+  assert.equal(get("default").safeMin, 13);
+  assert.deepEqual(get("default").methods.pourover, { low: 42, high: 60 });
+  assert.equal(Number(db.prepare("SELECT grindSetting FROM brews WHERE grinderId='default'").get().grindSetting), 45);
+  assert.deepEqual(migrateGrindUnits(db), []);
   db.close();
 });
 

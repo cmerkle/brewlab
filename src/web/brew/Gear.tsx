@@ -89,6 +89,8 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     step: base?.step ?? null as number | null,
     min: base?.min ?? null as number | null,
     max: base?.max ?? null as number | null,
+    safeMin: base?.safeMin ?? null as number | null,
+    safeMax: base?.safeMax ?? null as number | null,
     scale: base?.scale ?? "",
     notation: (base?.notation ?? "decimal") as "decimal" | "thirds",
     dialDivisor: base?.dialDivisor ?? null as number | null,
@@ -165,6 +167,9 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     if (f.type === "brewer" && !f.defaultMethod) return setError("Choose a grind category — it says which grind range this brewer uses.");
     let grindRanges: GrindRanges | null = null;
     if (f.type === "grinder") {
+      if (f.safeMin != null && f.safeMax != null && f.safeMin > f.safeMax) return setError("The safe operating minimum must not exceed the maximum.");
+      if (f.safeMin != null && f.max != null && f.safeMin > f.max) return setError("The safe operating minimum must not exceed the physical maximum.");
+      if (f.safeMax != null && f.min != null && f.safeMax < f.min) return setError("The safe operating maximum must not be below the physical minimum.");
       const err = validateRanges(ranges);
       if (err) return setError(err);
       const methods: GrindRanges["methods"] = {};
@@ -176,7 +181,7 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
       for (const m of METHODS) if (notes[m]?.trim()) cleanNotes[m] = notes[m]!.trim();
       const unsupported = METHODS.filter((m) => cannot.includes(m));
       grindRanges = Object.keys(methods).length || unsupported.length
-        ? { methods, ...(unsupported.length ? { unsupported } : {}), step: f.step, min: f.min, max: f.max, scale: f.scale || undefined,
+        ? { methods, ...(unsupported.length ? { unsupported } : {}), step: f.step, min: f.min, max: f.max, safeMin: f.safeMin, safeMax: f.safeMax, scale: f.scale || undefined,
             notation: f.notation === "thirds" ? "thirds" : undefined, dialDivisor: f.dialDivisor,
             notes: Object.keys(cleanNotes).length ? cleanNotes : undefined,
             adjustmentSpans: Object.keys(spans).length ? spans : undefined, direction: f.direction === "finer-up" ? f.direction : undefined }
@@ -259,7 +264,7 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
               <div className="note small" data-testid="library-ranges">
                 {item.library.unitsDiffer ? <div className="stack">
                   <p>The library uses clicks. Your existing units and settings were kept because Brewlab couldn't safely determine their scale.</p>
-                  <Field label={`Clicks per existing ${item.units || "numbered setting"}`} htmlFor="ge-unit-factor" hint="Only enter a factor if you know how your saved settings were measured. Take a backup first.">
+                  <Field label={`Clicks per existing ${item.units || "numbered setting"}`} htmlFor="ge-unit-factor" hint="Check how your saved values were measured. A dial number and a complete rotation can contain different numbers of clicks; the label alone may not tell you which was recorded. Check the grinder's manual and take a backup first.">
                     <NumInput id="ge-unit-factor" value={unitFactor} onChange={setUnitFactor} min={0} max={1000} decimals={3} />
                   </Field>
                   <button type="button" disabled={!unitFactor || unitFactor <= 0} onClick={() => {
@@ -344,11 +349,13 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
               </Field>
             )}
             <div className="grid3">
-              <Field label="Step (rounding)" htmlFor="ge-step" hint="1 click, 0.1 rotation, 1/3 for thirds."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
+              <Field label="Step (rounding)" htmlFor="ge-step" hint="Automatic recommendations round to this increment. For a stepless grinder, choose a useful dial-reading precision; it does not imply physical clicks."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div>
             <details><summary>Advanced grind adjustments</summary>
+              <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
+              <div className="grid2"><Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field><Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field></div>
               <p className="hint">Optional reference span in the grinder's native units for each category. Empty uses that category's low–high range.</p>
               <Field label="Adjustment direction" htmlFor="ge-direction"><select id="ge-direction" value={f.direction} onChange={(e) => set("direction", e.target.value as "coarser-up" | "finer-up")}><option value="coarser-up">Higher numbers are coarser</option><option value="finer-up">Higher numbers are finer</option></select></Field>
               {METHODS.map((m) => <Field key={m} label={`${METHOD_LABELS[m]} reference span`} htmlFor={`ge-span-${m}`}><NumInput id={`ge-span-${m}`} value={spans[m] ?? null} min={0.001} decimals={3} onChange={(n) => setSpans((s) => { const next = { ...s }; if (n == null) delete next[m]; else if (n > 0) next[m] = n; return next; })} /></Field>)}

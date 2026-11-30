@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { METHODS, valueToDial, rangeFor, type GrindRanges, type Method } from "../shared/grind.js";
+import { METHODS, safeRecommendedDial, rangeFor, type GrindRanges, type Method } from "../shared/grind.js";
 import { evalExpr, type EstimateRules } from "../shared/estimate.js";
 import { PREF_SECTIONS, PREF_LISTS, emptyPrefs, slug, type PrefSection, type Prefs } from "../shared/prefs.js";
 import { AMOUNT_UNITS, VOLUME_UNITS, convertAmount, type WaterAdditive, type WaterBase, type WaterLine } from "../shared/water.js";
@@ -18,6 +18,8 @@ const GrindRangesSchema = z.object({
   scale: z.string().optional(),
   min: z.number().nullable().optional(),
   max: z.number().nullable().optional(),
+  safeMin: z.number().nullable().optional(),
+  safeMax: z.number().nullable().optional(),
   step: z.number().positive().nullable().optional(),
   notation: z.enum(["decimal", "thirds"]).optional(),
   dialDivisor: z.number().positive().nullable().optional(),
@@ -90,6 +92,9 @@ export const CatalogGear = z.object({
       if (g.rangeInfo?.estimated?.includes(m)) issue(`"${m}" is marked as one this grinder can't do, so it can't be estimated`, ["rangeInfo", "estimated"]);
     }
     if (r.min != null && r.max != null && r.min > r.max) issue("grindRanges.min is above max", ["grindRanges"]);
+    if (r.safeMin != null && r.safeMax != null && r.safeMin > r.safeMax) issue("safe operating minimum is above maximum", ["grindRanges"]);
+    if (r.safeMin != null && r.max != null && r.safeMin > r.max) issue("safe operating minimum is above the physical maximum", ["grindRanges"]);
+    if (r.safeMax != null && r.min != null && r.safeMax < r.min) issue("safe operating maximum is below the physical minimum", ["grindRanges"]);
     for (const [m, v] of Object.entries(r.methods)) {
       if (!v) continue;
       if (r.min != null && v.low < r.min) issue(`${m}: low ${v.low} is below the grinder's min ${r.min}`, ["grindRanges", "methods", m]);
@@ -232,7 +237,7 @@ export function renderTemplate(t: RecipeTemplateT, owned: OwnedGear[]) {
     grinders[0] ?? null;
   let grindSetting: number | null = null;
   const r = grinder ? rangeFor(grinder, m) : null;
-  if (grinder && r) grindSetting = valueToDial(grinder, r.low + t.grind.position * (r.high - r.low));
+  if (grinder && r && !(r.low === 0 && r.high === 0)) grindSetting = safeRecommendedDial(grinder, r.low + t.grind.position * (r.high - r.low));
   return {
     name: matchedBy === "category" && t.genericName ? t.genericName : t.name,
     matchedBy,

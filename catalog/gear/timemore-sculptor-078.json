@@ -1,23 +1,19 @@
 {
   "id": "timemore-sculptor-078",
-  "version": 1,
+  "version": 2,
   "name": "Timemore Sculptor 078",
   "brand": "Timemore",
   "type": "grinder",
   "category": "electric-grinder",
-  "details": "Electric single-dose grinder with 78 mm flat burrs and a stepless dial (the original, non-S model).",
+  "details": "Electric single-dose grinder with 78 mm flat burrs and a stepped dial (the original, non-S model).",
   "units": "",
   "burrs": "78 mm flat burrs (stock)",
   "grindRanges": {
-    "scale": "dial numbers from zero, 0–18, stepless",
+    "scale": "dial numbers from zero, 0–18, stepped (rounding precision; check physical detents)",
     "min": 0,
     "max": 18,
     "step": 0.1,
     "methods": {
-      "espresso": {
-        "low": 0,
-        "high": 0
-      },
       "moka": {
         "low": 0,
         "high": 5.5
@@ -48,11 +44,9 @@
       }
     },
     "notes": {
-      "turkish": "Honest Coffee Guide lists no Turkish range."
-    },
-    "unsupported": [
-      "turkish"
-    ]
+      "turkish": "Honest Coffee Guide lists no Turkish range.",
+      "espresso": "No verified espresso range. This model is marketed for filter brewing."
+    }
   },
   "rangeInfo": {
     "confidence": "community",

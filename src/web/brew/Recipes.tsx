@@ -224,6 +224,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
     grinderId: (recipe?.grinderId ?? grinders[0]?.id ?? null) as string | null,
     grinderName: recipe?.grinderName ?? null,
     grindSetting: recipe?.grindSetting ?? null as number | null,
+    grindSecondary: recipe?.grindSecondary ?? "",
     steps: (recipe?.steps ?? [{ label: "Pour to 320g", targetWaterG: 320, atSec: 0, detail: "" }]) as Step[],
     notes: recipe?.notes ?? "",
     inventoryId: recipe?.inventoryId ?? null as number | null,
@@ -313,7 +314,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
         <div className="muted">Ratio {fmtRatio(f.doseG && f.waterG ? ratioOf(f.doseG, f.waterG) : null)}</div>
         <div className="grid2">
           <Field label="Grinder" htmlFor="re-grinder">
-            <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => set("grinderId", e.target.value || null)}>
+            <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; setF((x) => ({ ...x, grinderId: id, grindSecondary: "" })); }}>
               {(!f.grinderId || !grinders.some((g) => g.id === f.grinderId)) && <option value="">{f.grinderName ?? "— none —"}</option>}
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
@@ -322,6 +323,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
             <NumInput id="re-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
           </Field>
         </div>
+        <Field label="Secondary grind setting (optional)" htmlFor="re-grind-secondary" hint="For a separate ring or dial, e.g. micro setting E. This is not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>
         <h3>Steps</h3>
         {f.steps.map((s, i) => (
           <div key={i} className="step-edit">

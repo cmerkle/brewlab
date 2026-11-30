@@ -7,6 +7,7 @@ const t = new Date().toISOString();
 const old = { app: "brewlab", gear_items: [
   { id: "legacy", name: "Test grinder", type: "grinder", units: "", grindRanges: JSON.stringify({ step: 0.1, methods: { pourover: { low: 4, high: 5 } } }), catalogId: "zp6", catalogVersion: 4, createdAt: t, updatedAt: t },
   { id: "custom", name: "Custom grinder", type: "grinder", units: "rotations", grindRanges: JSON.stringify({ methods: { pourover: { low: 1, high: 2 } } }), catalogId: "zp6", catalogVersion: 4, createdAt: t, updatedAt: t },
+  { id: "c3", name: "C3 grinder", type: "grinder", units: "rotations", grindRanges: JSON.stringify({ step: 0.1, methods: { pourover: { low: 1.4, high: 2 } } }), catalogId: "timemore-c3-esp", catalogVersion: 1, createdAt: t, updatedAt: t },
 ], recipes: [
   { id: 1, name: "Test recipe", method: "pourover", doseG: 15, waterG: 250, grinderId: "legacy", grindSetting: "4.5", steps: "[]", createdAt: t, updatedAt: t },
   { id: 2, name: "Custom recipe", method: "pourover", doseG: 15, waterG: 250, grinderId: "custom", grindSetting: "1.5", steps: "[]", createdAt: t, updatedAt: t },
@@ -25,11 +26,24 @@ try {
   await p.reload();
   await p.locator("#lg-grind").waitFor();
   assert.equal(await p.locator("#lg-grind").inputValue(), "48");
-  await p.waitForFunction(() => JSON.parse(localStorage.getItem("brewlab.activeBrew") || "null")?.grindUnitVersion === 1);
+  await p.waitForFunction(() => JSON.parse(localStorage.getItem("brewlab.activeBrew") || "null")?.grindUnitVersion === 2);
   await p.reload();
   await p.locator("#lg-grind").waitFor();
   assert.equal(await p.locator("#lg-grind").inputValue(), "48");
   console.log("Legacy active brew converted to clicks and stayed unchanged on reload.");
+  await p.evaluate(() => localStorage.setItem("brewlab.activeBrew", JSON.stringify({
+    plan: { recipeId: null, name: "C3 brew", brewerId: null, brewerName: null, method: "pourover", coffee: null, doseG: 15, waterG: 250, tempC: null, grinderId: "c3", grinderName: "C3 grinder", grindSetting: 1.5, steps: [], inventoryId: null },
+    dose: 15, water: 250, grinderId: "c3", grind: 1.8, grindSecondary: "E", inventoryId: null, phase: "log", startAt: Date.now() - 5000, endAt: Date.now() - 1000, grindUnitVersion: 1,
+  })));
+  await p.reload();
+  await p.locator("#lg-grind").waitFor();
+  assert.equal(await p.locator("#lg-grind").inputValue(), "54");
+  assert.equal(await p.locator("#lg-grind-secondary").inputValue(), "E");
+  await p.waitForFunction(() => JSON.parse(localStorage.getItem("brewlab.activeBrew") || "null")?.grindUnitVersion === 2);
+  await p.reload();
+  await p.locator("#lg-grind").waitFor();
+  assert.equal(await p.locator("#lg-grind").inputValue(), "54");
+  console.log("A version-one active C3 brew converts once and keeps its secondary setting.");
   await p.evaluate(() => localStorage.removeItem("brewlab.activeBrew"));
   await p.goto(`${base}/#/brew/gear`);
   await p.reload();

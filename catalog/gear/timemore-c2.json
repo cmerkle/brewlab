@@ -1,6 +1,6 @@
 {
   "id": "timemore-c2",
-  "version": 4,
+  "version": 5,
   "name": "Timemore Chestnut C2",
   "brand": "Timemore",
   "type": "grinder",
@@ -50,9 +50,7 @@
       "turkish": "Timemore lists no Turkish setting.",
       "immersion": "French press."
     },
-    "unsupported": [
-      "turkish"
-    ]
+    "safeMin": 7
   },
   "rangeInfo": {
     "confidence": "manufacturer",

@@ -1,11 +1,53 @@
 {
   "id": "oxo-brew-conical",
-  "version": 1,
+  "version": 2,
   "name": "OXO Brew Conical Burr Grinder",
   "brand": "OXO",
   "type": "grinder",
   "category": "electric-grinder",
-  "details": "Electric conical burr grinder with 15 numbered settings plus micro-adjustments. No grind chart in the library yet — type your setting.",
+  "details": "Electric conical burr grinder with 15 numbered settings plus micro-adjustments.",
   "units": "",
-  "burrs": "Conical burrs"
+  "burrs": "Conical burrs",
+  "grindRanges": {
+    "scale": "numbered settings, higher is coarser; intermediate micro-adjustments are available",
+    "min": 1,
+    "max": 15,
+    "step": 0.5,
+    "methods": {
+      "espresso": {
+        "low": 1,
+        "high": 5
+      },
+      "rapid": {
+        "low": 2,
+        "high": 3
+      },
+      "pourover": {
+        "low": 6,
+        "high": 10
+      },
+      "batch": {
+        "low": 6,
+        "high": 10
+      },
+      "immersion": {
+        "low": 11,
+        "high": 15
+      },
+      "coldbrew": {
+        "low": 11,
+        "high": 15
+      }
+    },
+    "notes": {
+      "turkish": "No manufacturer range found for Turkish coffee.",
+      "moka": "No manufacturer range found for moka pot.",
+      "aeropress": "No manufacturer range found for AeroPress."
+    }
+  },
+  "rangeInfo": {
+    "confidence": "manufacturer",
+    "source": "https://www.oxo.com/blog/coffee-and-beverages/how-to-use-the-oxo-brew-conical-burr-grinder",
+    "note": "OXO recommends 1–5 for espresso, 6–10 for pour-over and drip, and 11–15 for French press and cold brew. OXO suggests 2–3 for its Rapid Brewer: https://www.oxo.com/blog/coffee-and-beverages/how-to-use-oxo-rapid-brewer. The step is a rounding convention; the grinder also has micro-adjustments."
+  }
 }

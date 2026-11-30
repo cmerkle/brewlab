@@ -310,6 +310,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     grinderId: brew?.grinderId ?? null as string | null,
     grinderName: brew?.grinderName ?? null as string | null,
     grindSetting: brew?.grindSetting ?? null as number | null,
+    grindSecondary: brew?.grindSecondary ?? "",
     inventoryId: brew?.inventoryId ?? null as number | null,
     rating: brew?.rating ?? null as number | null,
     notes: brew?.notes ?? "",
@@ -354,7 +355,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
           <Field label="Recipe" htmlFor="bl-recipe">
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
               const r = recipes.find((x) => x.id === Number(e.target.value));
-              setF((x) => r ? { ...x, recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, doseG: x.doseG ?? r.doseG, waterG: x.waterG ?? r.waterG, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
+              setF((x) => r ? { ...x, recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, doseG: x.doseG ?? r.doseG, waterG: x.waterG ?? r.waterG, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, grindSecondary: x.grindSecondary || ((!x.grinderId || x.grinderId === r.grinderId) ? r.grindSecondary ?? "" : ""), waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
             }}>
               <option value="">{f.recipeName && !f.recipeId ? f.recipeName : "— none —"}</option>
               {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -387,7 +388,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
         </div>
         <div className="grid2">
           <Field label="Grinder" htmlFor="bl-grinder">
-            <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => set("grinderId", e.target.value || null)}>
+            <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; setF((x) => ({ ...x, grinderId: id, grindSecondary: "" })); }}>
               <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "— none —"}</option>
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
@@ -396,6 +397,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
             <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
           </Field>
         </div>
+        <Field label="Secondary grind setting (optional)" htmlFor="bl-grind-secondary" hint="For a separate ring or dial, e.g. micro setting E."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>
         <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />

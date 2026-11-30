@@ -209,7 +209,7 @@ function recipeKey(r: any) {
   const steps = typeof r.steps === "string" ? r.steps : JSON.stringify(r.steps ?? []);
   return JSON.stringify([
     r.userId ?? null, (r.name ?? "").trim().toLowerCase(), r.brewerId ?? null, r.method ?? null, r.coffee ?? null, Number(r.doseG), Number(r.waterG),
-    r.tempC == null ? null : Number(r.tempC), r.grinderId ?? null, r.grindSetting ?? null, JSON.parse(steps || "[]"),
+    r.tempC == null ? null : Number(r.tempC), r.grinderId ?? null, r.grindSetting ?? null, r.grindSecondary ?? null, JSON.parse(steps || "[]"),
     r.notes ?? null, r.inventoryId ?? null, r.waterId ?? null, r.roastLevel ?? null,
   ]);
 }
@@ -459,7 +459,7 @@ export function brewRouter(db: DB) {
     return {
       name: d.name.trim(), brewerId: d.brewerId || null, brewerName: (d.brewerId && names.get(d.brewerId)) || d.brewerName || null,
       method: d.method ?? null, coffee, doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId: d.grinderId || null,
-      grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null,
+      grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null, grindSecondary: d.grindSecondary?.trim() || null,
       steps: JSON.stringify(d.steps ?? []), notes: d.notes ?? null, favorite: d.favorite ? 1 : 0, inventoryId,
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), roastLevel: normalizeRoastLevel(d.roastLevel), userId,
     };
@@ -474,8 +474,8 @@ export function brewRouter(db: DB) {
     const t = nowIso();
     const info = db
       .prepare(
-        `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, notes, favorite, starter, inventoryId, waterId, waterName, roastLevel, userId, createdAt, updatedAt)
-         VALUES (@name, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @notes, @favorite, 0, @inventoryId, @waterId, @waterName, @roastLevel, @userId, @t, @t)`,
+        `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, notes, favorite, starter, inventoryId, waterId, waterName, roastLevel, userId, createdAt, updatedAt)
+         VALUES (@name, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @notes, @favorite, 0, @inventoryId, @waterId, @waterName, @roastLevel, @userId, @t, @t)`,
       )
       .run({ ...vals, t });
     return recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid));
@@ -496,7 +496,8 @@ export function brewRouter(db: DB) {
   r.put("/recipes/:id", (req, res) => {
     const id = Number(req.params.id);
     if (!db.prepare("SELECT 1 FROM recipes WHERE id=? AND userId=?").get(id, uidOf(req))) return bad(res, "Recipe not found", 404);
-    const p = RecipeSchema.safeParse(req.body);
+    const existing = db.prepare("SELECT grinderId, grindSecondary FROM recipes WHERE id=?").get(id) as { grinderId: string | null; grindSecondary: string | null };
+    const p = RecipeSchema.safeParse({ ...req.body, grindSecondary: req.body?.grindSecondary === undefined ? ((req.body?.grinderId ?? null) === existing.grinderId ? existing.grindSecondary : null) : req.body.grindSecondary });
     if (!p.success) return bad(res, firstError(p.error));
     try {
       const vals = recipeValues(p.data, uidOf(req));
@@ -504,7 +505,7 @@ export function brewRouter(db: DB) {
       if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.` });
       db.prepare(
         `UPDATE recipes SET name=@name, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee, doseG=@doseG, waterG=@waterG,
-         tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, steps=@steps, notes=@notes,
+         tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, notes=@notes,
          favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, roastLevel=@roastLevel, updatedAt=@t WHERE id=@id`,
       ).run({ ...vals, id, t: nowIso() });
       res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id)));
@@ -535,7 +536,7 @@ export function brewRouter(db: DB) {
     const vals = {
       name: `${src.name} (Copy)`, brewerId: src.brewerId, brewerName: src.brewerName, method: src.method, coffee: src.coffee,
       doseG: src.doseG, waterG: src.waterG, tempC: src.tempC, grinderId: src.grinderId, grinderName: src.grinderName,
-      grindSetting: src.grindSetting, steps: src.steps, notes: src.notes, favorite: 0,
+      grindSetting: src.grindSetting, grindSecondary: src.grindSecondary ?? null, steps: src.steps, notes: src.notes, favorite: 0,
       // Their bag or water, when it isn't shared with you: the copy keeps the names, not the links.
       inventoryId: src.inventoryId != null && visibleRow(db, uidOf(req), "stash", src.inventoryId) ? src.inventoryId : null,
       waterId: src.waterId != null && visibleRow(db, uidOf(req), "water", src.waterId) ? src.waterId : null, waterName: src.waterName ?? null, roastLevel: src.roastLevel ?? null, userId: uidOf(req),
@@ -613,7 +614,7 @@ export function brewRouter(db: DB) {
       recipeId, recipeName, brewerId,
       brewerName: (brewerId && names.get(brewerId)) || d.brewerName || null, method: d.method ?? null, coffee,
       doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId,
-      grinderName: (grinderId && names.get(grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null,
+      grinderName: (grinderId && names.get(grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null, grindSecondary: d.grindSecondary?.trim() || null,
       steps: d.steps ? JSON.stringify(d.steps) : null, inventoryId, rating: d.rating ?? null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
@@ -694,8 +695,8 @@ export function brewRouter(db: DB) {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, timeline)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @timeline)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, timeline)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @timeline)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
@@ -724,13 +725,13 @@ export function brewRouter(db: DB) {
     }
     const drinkers = req.body?.drinkers === undefined ? null : drinkerIds(req.body.drinkers, uid);
     if (typeof drinkers === "string") return bad(res, drinkers);
-    const p = BrewSchema.safeParse({ ...brewRow(ex), ...req.body });
+    const p = BrewSchema.safeParse({ ...brewRow(ex), ...req.body, ...(req.body?.grindSecondary === undefined && req.body?.grinderId !== undefined && req.body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}) });
     if (!p.success) return bad(res, firstError(p.error));
     try {
       const v = brewValues(p.data, ex.userId);
       db.prepare(
         `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
-         doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, steps=@steps,
+         doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps,
          inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName,
          tasteTags=@tasteTags, processTags=@processTags, timeline=@timeline WHERE id=@id`,
       ).run({ ...v, id });

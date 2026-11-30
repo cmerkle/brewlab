@@ -32,7 +32,8 @@
       },
       "notes": {
         "espresso": "The ZP6 is a filter grinder and can't grind fine enough for espresso — use the DF64 or the K-Ultra."
-      }
+      },
+      "unsupported": ["espresso"]
     }
   },
   "k6": {
@@ -141,7 +142,8 @@
       },
       "notes": {
         "espresso": "The Ode Gen 2 is a filter-only grinder and doesn't grind fine enough for espresso — use the DF64 or the K-Ultra."
-      }
+      },
+      "unsupported": ["espresso"]
     }
   },
   "df64-gen2": {

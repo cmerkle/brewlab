@@ -1,6 +1,6 @@
 {
   "id": "timemore-c3s",
-  "version": 1,
+  "version": 2,
   "name": "Timemore Chestnut C3S",
   "brand": "Timemore",
   "type": "grinder",
@@ -50,9 +50,7 @@
       "turkish": "Timemore lists no Turkish setting.",
       "immersion": "French press."
     },
-    "unsupported": [
-      "turkish"
-    ]
+    "safeMin": 7
   },
   "rangeInfo": {
     "confidence": "manufacturer",

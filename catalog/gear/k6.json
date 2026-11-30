@@ -1,6 +1,6 @@
 {
   "id": "k6",
-  "version": 3,
+  "version": 4,
   "name": "Kingrinder K6",
   "brand": "Kingrinder",
   "type": "grinder",
@@ -53,7 +53,8 @@
     "notes": {
       "moka": "KINGrinder groups moka pot and AeroPress (60–80).",
       "aeropress": "KINGrinder groups moka pot and AeroPress (60–80)."
-    }
+    },
+    "safeMin": 15
   },
   "rangeInfo": {
     "confidence": "manufacturer",

@@ -1,6 +1,6 @@
 {
   "id": "1zpresso-q2",
-  "version": 5,
+  "version": 6,
   "name": "1Zpresso Q2",
   "brand": "1Zpresso",
   "type": "grinder",
@@ -47,11 +47,7 @@
       "espresso": "1Zpresso's Q chart lists no espresso range.",
       "moka": "1Zpresso groups moka pot with AeroPress and drip coffee maker.",
       "aeropress": "1Zpresso groups AeroPress, moka pot and drip coffee maker."
-    },
-    "unsupported": [
-      "turkish",
-      "espresso"
-    ]
+    }
   },
   "rangeInfo": {
     "confidence": "manufacturer",

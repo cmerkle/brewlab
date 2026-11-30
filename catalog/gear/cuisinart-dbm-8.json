@@ -1,6 +1,6 @@
 {
   "id": "cuisinart-dbm-8",
-  "version": 1,
+  "version": 2,
   "name": "Cuisinart Supreme Grind (DBM-8)",
   "brand": "Cuisinart",
   "type": "grinder",
@@ -46,11 +46,7 @@
     "notes": {
       "turkish": "Honest Coffee Guide lists no Turkish range.",
       "espresso": "Honest Coffee Guide lists no espresso range."
-    },
-    "unsupported": [
-      "turkish",
-      "espresso"
-    ]
+    }
   },
   "rangeInfo": {
     "confidence": "community",

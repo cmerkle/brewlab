@@ -1,6 +1,6 @@
 {
   "id": "baratza-sette-270",
-  "version": 1,
+  "version": 3,
   "name": "Baratza Sette 270",
   "brand": "Baratza",
   "type": "grinder",
@@ -9,7 +9,7 @@
   "units": "",
   "burrs": null,
   "grindRanges": {
-    "scale": "macro settings 1–31 (the micro adjustment fine-tunes between them)",
+    "scale": "Macro dial 1–31. The lettered micro ring also changes the grind but is not captured by this number; record its position as the secondary grind setting.",
     "min": 1,
     "max": 31,
     "step": 1,
@@ -49,15 +49,12 @@
     },
     "notes": {
       "turkish": "Honest Coffee Guide lists no Turkish range."
-    },
-    "unsupported": [
-      "turkish"
-    ]
+    }
   },
   "rangeInfo": {
     "confidence": "community",
     "source": "https://honestcoffeeguide.com/baratza-sette-270-grind-settings/",
-    "note": "Honest Coffee Guide's chart (community, not the manufacturer's): espresso 1–7, moka pot 7–18, AeroPress 5–31, V60 9–20, filter coffee machine 4–28, French press 21–31, cold brew 25–31; Turkish N/A. Its V60 row is used for pour-over, “Filter Coffee Machine” for drip, French press for immersion.",
+    "note": "Honest Coffee Guide's chart (community, not the manufacturer's): espresso 1–7, moka pot 7–18, AeroPress 5–31, V60 9–20, filter coffee machine 4–28, French press 21–31, cold brew 25–31; Turkish N/A. Its V60 row is used for pour-over, “Filter Coffee Machine” for drip, French press for immersion. Baratza recommends recording both macro and micro positions: https://dev-shell.baratza.com/en-us/blog/product-guides/switching-grind-settings-with-confidence",
     "estimated": [
       "rapid"
     ],

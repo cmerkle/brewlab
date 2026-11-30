@@ -94,6 +94,7 @@ export interface Gear {
   catalogId: string | null;
   grindUnitMigrationFactor?: number | null;
   grindUnitMigratedAt?: string | null;
+  grindUnitMigrationVersion?: number | null;
   /** Where the grind ranges come from — copied from the library on install, editable. */
   rangeInfo: RangeInfo | null;
   /** Library entry this gear was installed from (catalog/gear), if any. */
@@ -118,6 +119,7 @@ export interface Recipe {
   grinderName: string | null;
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
+  grindSecondary?: string | null;
   steps: Step[];
   notes: string | null;
   favorite: boolean;
@@ -151,6 +153,7 @@ export interface Brew {
   grinderName: string | null;
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
+  grindSecondary?: string | null;
   steps: Step[] | null;
   inventoryId: number | null;
   rating: number | null;
