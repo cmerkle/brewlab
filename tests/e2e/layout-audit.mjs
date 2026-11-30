@@ -15,6 +15,7 @@ const SHOTS = process.env.SHOTS || "";
 // Layout is measured in CSS px, so pixel density doesn't change results; DPR=1 keeps memory low.
 const DPR = Number(process.env.DPR || 1);
 const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY, "i") : null; // e.g. ONLY=Duo
+const PAGE_ONLY = process.env.PAGE_ONLY ? new RegExp(process.env.PAGE_ONLY, "i") : null;
 const IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
 
 const VIEWPORTS = [
@@ -273,6 +274,7 @@ async function runPageInner(ctx, pg, v, errs) {
     });
     await p.goto(`${BASE}/#/${pg.hash}`);
     if (pg.setup) await p.evaluate(() => fetch("/api/setup/restart", { method: "POST" }));
+    await p.waitForLoadState("networkidle");
     await p.reload();
     await p.waitForLoadState("networkidle");
     let issues = [];
@@ -323,7 +325,7 @@ async function runSignedIn(v, errs) {
       v.touch ? { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: IOS_UA } : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
     );
     if (cookie) await ctx.addCookies([{ name: "brewlab_session", value: cookie, url: BASE }]);
-    for (const pg of pages) await runPage(ctx, pg, v, errs);
+    for (const pg of pages.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) await runPage(ctx, pg, v, errs);
     await ctx.close();
   };
   try {
@@ -361,7 +363,12 @@ async function runSignedIn(v, errs) {
       { name: "signed out · sign-in", noNav: true, hash: "", act: async (p) => p.getByTestId("signin").waitFor() },
       { name: "signed out · expired link", noNav: true, hash: "reset/not-a-real-token-at-all-xyz123", act: async (p) => p.getByText("That link has expired").waitFor() },
       { name: "signed out · link can't be checked", noNav: true, hash: "reset/not-a-real-token-at-all-xyz123", act: async (p) => {
-        await p.route("**/api/auth/reset/*", (r) => r.abort("internetdisconnected")); await p.reload(); await p.getByTestId("reset-retry").waitFor();
+        await p.addInitScript(() => {
+          const originalFetch = window.fetch.bind(window);
+          window.fetch = (input, init) => String(input).includes("/api/auth/reset/")
+            ? Promise.reject(new TypeError("Network unavailable")) : originalFetch(input, init);
+        });
+        await p.reload(); await p.getByTestId("reset-retry").waitFor();
       } },
     ]);
   } finally {
@@ -381,7 +388,7 @@ for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
       : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
   );
   const errs = [];
-  for (const pg of PAGES) await runPage(ctx, pg, v, errs);
+  for (const pg of PAGES.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) await runPage(ctx, pg, v, errs);
   // Signed in (sign-in on, a second person, a shared brew): the household's own screens.
   if (!process.env.NO_AUTH) await runSignedIn(v, errs);
   if (errs.length) report.push({ viewport: `${v.name} ${v.w}×${v.h}`, page: "(page errors)", issues: errs });

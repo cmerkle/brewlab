@@ -42,8 +42,12 @@ item by item. This document records the checks and findings that can be verified
 - The full responsive matrix passed on phone and foldable screens in both orientations, desktop,
   and a live fold/rotate sequence. The matrix was rerun after updating the browser-test harness;
   its results are recorded in the release handoff.
-- The optional Docker WebKit run was not completed: pulling its browser image exhausted available
-  disk space. The responsive and accessibility results above are from Chromium.
+- WebKit passed the iPhone SE layout audit in separate runs: 57 sign-in-off screens and 18
+  signed-in or signed-out screens. A focused WebKit smoke test also covered the converter warning
+  and results and the freeze dialog. An initial combined run with a larger fictional history
+  stalled and generated browser core dumps; the smaller-data split runs passed after correcting
+  test-harness navigation timing and offline simulation. The full multi-viewport responsive and
+  accessibility results above are from Chromium; real-device testing remains separate.
 
 ## Remaining decisions before publication
 
