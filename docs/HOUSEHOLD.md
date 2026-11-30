@@ -201,6 +201,7 @@ In authentik: an **LDAP Provider** and an **LDAP outpost**, and a service accoun
 - **Base DN**: `ou=users,dc=ldap,dc=goauthentik,dc=io`
 - **User filter**: `(cn={username})`. For other directories, something like `(uid={username})` or
   `(sAMAccountName={username})`.
+- **Sign-in timeout**: 120 seconds by default, configurable from 10 to 300 seconds for MFA approval. It applies to the user's LDAP bind; connection and directory search timeouts remain short. Set `LDAP_BIND_TIMEOUT_SECONDS` when LDAP is configured by environment variables. Your proxy and identity provider must also allow enough time.
 - **Admin group** / **allowed group**: a group name (`brewlab-admins`) or its full DN.
 
 **Test** looks a username up with the service account and says what it found. On the sign-in

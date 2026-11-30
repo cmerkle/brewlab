@@ -305,7 +305,8 @@ export function authRouter(db: DB) {
       } catch (e: any) {
         if (e instanceof SsoRefused) return bad(res, e.message, 403);
         console.warn(`[ldap] sign-in check failed: ${e?.message ?? e}`);
-        if (!u) return bad(res, "The directory (LDAP) can't be reached right now. Try again, or use a Brewlab password.", 502);
+        if (/timed?\s*out|timeout/i.test(String(e?.message ?? ""))) return bad(res, "The directory sign-in timed out. If you use MFA, approve the request and try again.", 504);
+        return bad(res, "The directory (LDAP) can't be reached right now. Try again, or use a Brewlab password.", 502);
       }
     }
     if (uid == null) {

@@ -58,7 +58,11 @@ export interface LdapConfig {
   /** A first sign-in joins an existing, unlinked account with the same username or email. Default on. */
   linkExisting?: boolean;
   recoveryUrl?: string | null;
+  /** Time allowed for a user's bind, including a second-factor approval. */
+  bindTimeoutSeconds?: number;
 }
+export const DEFAULT_LDAP_BIND_TIMEOUT_SECONDS = 120;
+const ldapBindTimeout = (v: unknown) => { const n = Number(v); return Number.isInteger(n) && n >= 10 && n <= 300 ? n : DEFAULT_LDAP_BIND_TIMEOUT_SECONDS; };
 export interface SsoConfig { oidc: OidcConfig | null; ldap: LdapConfig | null }
 
 const env = (k: string) => (process.env[k]?.trim() ? process.env[k]!.trim() : null);
@@ -77,7 +81,7 @@ function fromEnv(): Partial<SsoConfig> & { oidcEnv: boolean; ldapEnv: boolean } 
     ldap: ldapEnv ? {
       enabled: true, url: env("LDAP_URL")!, bindDn: env("LDAP_BIND_DN"), bindPassword: env("LDAP_BIND_PASSWORD"),
       baseDn: env("LDAP_BASE_DN") ?? "", userFilter: env("LDAP_USER_FILTER") ?? "(cn={username})",
-      adminGroup: env("LDAP_ADMIN_GROUP"), allowedGroup: env("LDAP_ALLOWED_GROUP"), tlsInsecure: env("LDAP_TLS_INSECURE") === "1", allowInsecure: env("LDAP_ALLOW_INSECURE") === "1", linkExisting: env("LDAP_LINK_EXISTING") !== "0", recoveryUrl: env("LDAP_RECOVERY_URL"),
+      adminGroup: env("LDAP_ADMIN_GROUP"), allowedGroup: env("LDAP_ALLOWED_GROUP"), tlsInsecure: env("LDAP_TLS_INSECURE") === "1", allowInsecure: env("LDAP_ALLOW_INSECURE") === "1", linkExisting: env("LDAP_LINK_EXISTING") !== "0", recoveryUrl: env("LDAP_RECOVERY_URL"), bindTimeoutSeconds: ldapBindTimeout(env("LDAP_BIND_TIMEOUT_SECONDS")),
     } : undefined,
   };
 }
@@ -99,7 +103,7 @@ export function ssoView() {
       logoutProvider: c.oidc.logoutProvider !== false, logoutUri: backchannelUri(c.oidc), postLogoutUri: postLogoutUri(c.oidc),
       linkExisting: c.oidc.linkExisting !== false,
     } : null,
-    ldap: c.ldap ? { ...c.ldap, bindPassword: undefined, hasBindPassword: Boolean(c.ldap.bindPassword), linkExisting: c.ldap.linkExisting !== false } : null,
+    ldap: c.ldap ? { ...c.ldap, bindPassword: undefined, hasBindPassword: Boolean(c.ldap.bindPassword), linkExisting: c.ldap.linkExisting !== false, bindTimeoutSeconds: ldapBindTimeout(c.ldap.bindTimeoutSeconds) } : null,
     oidcEnv: c.oidcEnv, ldapEnv: c.ldapEnv,
   };
 }
@@ -139,10 +143,12 @@ export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
     if (!str(body.baseDn)) return "Enter the base DN where people are (authentik: ou=users,dc=ldap,dc=goauthentik,dc=io).";
     const filter = str(body.userFilter) ?? "(cn={username})";
     if (!filter.includes("{username}") || !/^\(.*\)$/.test(filter)) return "The user filter needs {username} and parentheses, like (cn={username}).";
+    const timeout = body.bindTimeoutSeconds === undefined ? ldapBindTimeout(saved.ldap?.bindTimeoutSeconds) : Number(body.bindTimeoutSeconds);
+    if (!Number.isInteger(timeout) || timeout < 10 || timeout > 300) return "LDAP sign-in timeout must be 10 to 300 seconds.";
     saved.ldap = {
       enabled: body.enabled !== false, url: url!, baseDn: str(body.baseDn)!, userFilter: filter,
       bindDn: str(body.bindDn), bindPassword: str(body.bindPassword, 4000) ?? (str(body.bindDn) ? saved.ldap?.bindPassword ?? null : null),
-      adminGroup: str(body.adminGroup, 300), allowedGroup: str(body.allowedGroup, 300), tlsInsecure: Boolean(body.tlsInsecure), allowInsecure: body.allowInsecure === undefined ? saved.ldap?.allowInsecure === true : body.allowInsecure === true, linkExisting: body.linkExisting === undefined ? saved.ldap?.linkExisting !== false : body.linkExisting !== false, recoveryUrl: recoveryUrl === undefined ? saved.ldap?.recoveryUrl ?? null : recoveryUrl,
+      adminGroup: str(body.adminGroup, 300), allowedGroup: str(body.allowedGroup, 300), tlsInsecure: Boolean(body.tlsInsecure), allowInsecure: body.allowInsecure === undefined ? saved.ldap?.allowInsecure === true : body.allowInsecure === true, linkExisting: body.linkExisting === undefined ? saved.ldap?.linkExisting !== false : body.linkExisting !== false, recoveryUrl: recoveryUrl === undefined ? saved.ldap?.recoveryUrl ?? null : recoveryUrl, bindTimeoutSeconds: timeout,
     };
   }
   writeSection("sso", saved.oidc || saved.ldap ? saved : null);
@@ -446,10 +452,10 @@ export async function oidcBackchannel(logoutToken: string): Promise<{ sub: strin
 export const escapeFilter = (s: string) => s.replace(/[\\*()\0]/g, (c) => `\\${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
 
 type LdapClient = Pick<Client, "bind" | "search" | "unbind" | "startTLS">;
-let makeClient = (c: LdapConfig): LdapClient =>
-  new Client({ url: c.url, timeout: 8000, connectTimeout: 5000, tlsOptions: c.url.startsWith("ldaps:") ? { rejectUnauthorized: !c.tlsInsecure } : undefined });
+let makeClient = (c: LdapConfig, purpose: "search" | "user"): LdapClient =>
+  new Client({ url: c.url, timeout: purpose === "user" ? ldapBindTimeout(c.bindTimeoutSeconds) * 1000 : 8000, connectTimeout: 5000, tlsOptions: c.url.startsWith("ldaps:") ? { rejectUnauthorized: !c.tlsInsecure } : undefined });
 /** Tests use a stand-in directory. */
-export const setLdapClientFactory = (f: (c: LdapConfig) => LdapClient) => { makeClient = f; };
+export const setLdapClientFactory = (f: (c: LdapConfig, purpose: "search" | "user") => LdapClient) => { makeClient = f; };
 
 const first = (v: unknown): string | null => (Array.isArray(v) ? (v.length ? String(v[0]) : null) : v == null ? null : Buffer.isBuffer(v) ? v.toString("utf8") : String(v));
 const all = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v == null ? [] : [String(v)]);
@@ -465,7 +471,7 @@ async function secureLdap(client: LdapClient, c: LdapConfig) {
 
 /** Find the person (as the service account), then check their password by binding as them. */
 async function ldapFind(c: LdapConfig, username: string) {
-  const client = makeClient(c);
+  const client = makeClient(c, "search");
   try {
     await secureLdap(client, c);
     if (c.bindDn) await client.bind(c.bindDn, c.bindPassword ?? "");
@@ -486,12 +492,13 @@ export async function ldapSignIn(username: string, password: string): Promise<Id
   const found = await ldapFind(c, username);
   if (found.length !== 1) return null;
   const e = found[0] as Record<string, unknown> & { dn: string };
-  const client = makeClient(c);
+  const client = makeClient(c, "user");
   try {
     await secureLdap(client, c);
     await client.bind(e.dn, password);
-  } catch {
-    return null;
+  } catch (e: any) {
+    if (e?.code === 49 || e?.name === "InvalidCredentialsError") return null;
+    throw e;
   } finally {
     await client.unbind().catch(() => {});
   }

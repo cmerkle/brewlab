@@ -577,7 +577,7 @@ function SignInWays() {
 
 interface SsoView {
   oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string; logoutProvider?: boolean; logoutUri?: string; postLogoutUri?: string; linkExisting?: boolean; recoveryUrl?: string | null } | null;
-  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean; allowInsecure?: boolean; linkExisting?: boolean; recoveryUrl?: string | null } | null;
+  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean; allowInsecure?: boolean; linkExisting?: boolean; recoveryUrl?: string | null; bindTimeoutSeconds?: number } | null;
   oidcEnv: boolean; ldapEnv: boolean;
 }
 
@@ -678,6 +678,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
   const [testUser, setTestUser] = useState("");
   const [linkExisting, setLinkExisting] = useState(l?.linkExisting !== false);
   const [allowInsecure, setAllowInsecure] = useState(l?.allowInsecure === true);
+  const [bindTimeout, setBindTimeout] = useState(String(l?.bindTimeoutSeconds ?? 120));
   const [f, setF] = useState({
     url: l?.url ?? "", bindDn: l?.bindDn ?? "", bindPassword: "", baseDn: l?.baseDn ?? "ou=users,dc=ldap,dc=goauthentik,dc=io",
     userFilter: l?.userFilter ?? "(cn={username})", adminGroup: l?.adminGroup ?? "", allowedGroup: l?.allowedGroup ?? "", recoveryUrl: l?.recoveryUrl ?? "", tlsInsecure: l?.tlsInsecure ?? false,
@@ -704,7 +705,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {l && <button className="danger" onClick={() => act(async () => onSaved(await api.del<SsoView>("/api/auth/sso/ldap")), "Turned off")}>Turn off</button>}
         </div>
       ) : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/ldap", { ...f, linkExisting, allowInsecure })); setOpen(false); }, "Saved"); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/ldap", { ...f, linkExisting, allowInsecure, bindTimeoutSeconds: Number(bindTimeout) })); setOpen(false); }, "Saved"); }}>
           <p className="hint">People sign in on Brewlab's usual form with their directory username and password. In authentik: an LDAP provider and outpost, and a service account that can search.</p>
           {field("url", "Address", "ldap://authentik-ldap:389, or ldaps://…:636")}
           {field("bindDn", "Service account DN", "authentik: cn=<service account>,ou=users,dc=ldap,dc=goauthentik,dc=io. Empty: search anonymously.")}
@@ -714,6 +715,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("adminGroup", "Admin group", `${groupHint} A name or a full DN.`)}
           {field("allowedGroup", "Allowed group", allowHint)}
           {field("recoveryUrl", "Password recovery link", "Optional. Shown on the sign-in screen for people who use this directory.", "url")}
+          <Field label="Sign-in timeout (seconds)" htmlFor="ldap-bind-timeout" hint="Time to approve a directory MFA request. Default 120 seconds; 10–300."><input id="ldap-bind-timeout" type="number" min={10} max={300} step={1} required value={bindTimeout} onChange={(e) => setBindTimeout(e.target.value)} /></Field>
           <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same directory username</span></label>
           <p className="hint">Only enable this if you trust the directory to control usernames. Matching accounts keep their Brewlab role and data.</p>
           <label className="toggle-row"><input type="checkbox" checked={f.tlsInsecure} onChange={(e) => setF({ ...f, tlsInsecure: e.target.checked })} /><span>Accept a self-signed certificate (LDAPS or StartTLS)</span></label>

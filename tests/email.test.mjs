@@ -36,6 +36,8 @@ test("email templates include accessible inline branding and escape user content
   for (const kind of ["invite", "reset", "test"]) {
     const m = emailTemplate(kind, { name: "<Alex & Sam>", username: "alex<test>", link: "https://brewlab.example.test/#/reset/example" });
     assert.match(m.html, /cid:brewlab-wordmark/);
+    assert.match(m.html, /cid:brewlab-wordmark-dark/);
+    assert.match(m.html, /prefers-color-scheme:dark/);
     assert.match(m.html, /alt="Brewlab"/);
     assert.doesNotMatch(m.html, /<Alex/);
     assert.ok(m.text.length > 0);
@@ -61,6 +63,8 @@ test("the admin sets up email; the password is write-only", async () => {
   assert.deepEqual([sent.at(-1).to, sent.at(-1).via, sent.at(-1).from], ["alex@example.test", "smtp.example.test", "Brewlab <brewlab@example.test>"]);
   assert.equal(sent.at(-1).attachments[0].cid, "brewlab-wordmark");
   assert.ok(sent.at(-1).attachments[0].content.length > 0);
+  assert.equal(sent.at(-1).attachments[1].cid, "brewlab-wordmark-dark");
+  assert.ok(sent.at(-1).attachments[1].content.length > 0);
 });
 
 test("directory-only accounts cannot obtain a Brewlab reset link", async () => {

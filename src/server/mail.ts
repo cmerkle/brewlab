@@ -98,15 +98,29 @@ export function emailTemplate(kind: "invite" | "reset" | "test", data: { name?: 
   const action = invite ? "Choose your password" : "Reset your password";
   const text = `${kind === "test" ? "Hello" : `Hi ${name}`},\n\n${title}\n\n${intro}\n\n${kind === "test" ? "" : `${action}:\n${link}\n\n`}${detail}\n\nBrewlab\n`;
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f5f0ea;color:#29211c;font-family:Arial,sans-serif"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f0ea"><tr><td align="center" style="padding:32px 16px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e5d8ca;border-radius:16px"><tr><td style="padding:32px"><img src="cid:brewlab-wordmark" width="160" alt="Brewlab" style="display:block;width:160px;height:auto;border:0"><p style="margin:32px 0 8px;color:#84512f;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">Your household</p><h1 style="margin:0 0 20px;font-size:26px;line-height:1.2;color:#29211c">${escapeHtml(title)}</h1><p style="font-size:16px;line-height:1.6;margin:0 0 16px">${kind === "test" ? "Hello" : `Hi ${escapeHtml(name)}`},</p><p style="font-size:16px;line-height:1.6;margin:0 0 24px">${escapeHtml(intro)}</p>${kind === "test" ? "" : `<p style="margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#8b4d25;color:#ffffff;text-decoration:none;font-weight:bold;border-radius:8px;padding:14px 20px">${escapeHtml(action)}</a></p><p style="font-size:13px;line-height:1.5;color:#66574d;overflow-wrap:anywhere">If the button doesn't work, copy this link:<br><a href="${escapeHtml(link)}" style="color:#75401f">${escapeHtml(link)}</a></p>`}<p style="font-size:14px;line-height:1.6;color:#66574d;margin:24px 0 0">${escapeHtml(detail)}</p></td></tr></table><p style="color:#66574d;font-size:12px;margin:20px 0 0">Sent by your household's Brewlab</p></td></tr></table></body></html>`;
-  return { subject, text, html };
+  // Some mail apps honor dark-mode CSS; others recolor the background without touching images.
+  // The light image has a white background baked in, keeping it legible in the latter too.
+  const themed = html
+    .replace("<html><body", `<html><head><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><style>@media (prefers-color-scheme:dark){.email-bg{background-color:#171412!important}.email-card{background-color:#27211d!important;border-color:#68584d!important}.email-card h1{color:#f2e9df!important}.email-card p,.email-footer{color:#e5d7ca!important}.email-link{color:#dda77c!important}.logo-light{display:none!important}.logo-dark{display:block!important;max-height:none!important;overflow:visible!important}}</style></head><body class="email-bg"`)
+    .replace('<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f0ea">', '<table class="email-bg" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5f0ea">')
+    .replace('<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;', '<table class="email-card" role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;')
+    .replace('<img src="cid:brewlab-wordmark" width="160" alt="Brewlab" style="display:block;width:160px;height:auto;border:0">', '<img class="logo-light" src="cid:brewlab-wordmark" width="160" alt="Brewlab" style="display:block;width:160px;height:auto;border:0"><div class="logo-dark" style="display:none;max-height:0;overflow:hidden;mso-hide:all"><img src="cid:brewlab-wordmark-dark" width="160" alt="Brewlab" style="display:block;width:160px;height:auto;border:0"></div>')
+    .replace('<p style="color:#66574d;font-size:12px;', '<p class="email-footer" style="color:#66574d;font-size:12px;')
+    .replace('<a href="' + escapeHtml(link) + '" style="color:#75401f">', '<a class="email-link" href="' + escapeHtml(link) + '" style="color:#75401f">');
+  return { subject, text, html: themed };
 }
 
 export async function sendMail(to: string, mail: Mail) {
   const c = smtpConfig().config;
   if (!c || !smtpOn()) throw new Error("Email isn't set up.");
-  const built = path.join(process.cwd(), "dist/public/email-wordmark.png");
-  const logo = fs.readFileSync(fs.existsSync(built) ? built : path.join(process.cwd(), "src/web/public/email-wordmark.png"));
-  await makeTransport(c).sendMail({ from: c.from, to, ...mail, attachments: [{ filename: "brewlab-wordmark.png", content: logo, cid: "brewlab-wordmark", contentType: "image/png" }] });
+  const logo = (name: string) => {
+    const built = path.join(process.cwd(), "dist/public", name);
+    return fs.readFileSync(fs.existsSync(built) ? built : path.join(process.cwd(), "src/web/public", name));
+  };
+  await makeTransport(c).sendMail({ from: c.from, to, ...mail, attachments: [
+    { filename: "brewlab-wordmark.png", content: logo("email-wordmark.png"), cid: "brewlab-wordmark", contentType: "image/png" },
+    { filename: "brewlab-wordmark-dark.png", content: logo("email-wordmark-dark.png"), cid: "brewlab-wordmark-dark", contentType: "image/png" },
+  ] });
 }
 
 export const appLink = (path: string) => `${smtpConfig().config!.publicUrl}${path}`;

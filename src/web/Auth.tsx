@@ -221,6 +221,7 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
           </div>
           {error && <div className="note" role="alert">{error}</div>}
           <button className={`${sso?.oidc ? "" : "primary "}block`} type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+          {busy && sso?.ldap && <p className="hint" role="status">Waiting for sign-in. If your directory uses MFA, check for an approval request.</p>}
           <p className="hint">
             {sso?.ldap ? "Your directory (LDAP) username and password work here too. " : ""}
             {sso?.email ? "" : "Forgot your Brewlab password? Your household's admin can set a new one in Settings → Household."}

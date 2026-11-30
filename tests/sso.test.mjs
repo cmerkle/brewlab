@@ -417,13 +417,16 @@ const DIR = {
 const filters = [];
 const ldapSteps = [];
 let ldapTlsFails = false;
-setLdapClientFactory(() => ({
+let ldapBindFailure = null;
+const ldapClients = [];
+setLdapClientFactory((config, purpose) => { ldapClients.push({ config, purpose }); return ({
   async startTLS() { ldapSteps.push("tls"); if (ldapTlsFails) throw new Error("TLS failed"); },
   async bind(dn, pw) {
     ldapSteps.push("bind");
     if (dn === "cn=ldapservice,ou=users,dc=ldap,dc=goauthentik,dc=io" && pw === "svc-pw") return;
+    if (ldapBindFailure) throw ldapBindFailure;
     if (DIR[dn] && DIR[dn].password === pw) return;
-    throw new Error("Invalid credentials");
+    throw Object.assign(new Error("Invalid credentials"), { code: 49 });
   },
   async search(base, opts) {
     filters.push(opts.filter);
@@ -432,7 +435,7 @@ setLdapClientFactory(() => ({
     return { searchEntries: hits, searchReferences: [] };
   },
   async unbind() {},
-}));
+}); });
 
 test("LDAP: sign in with the directory's password; groups decide who may and who's admin", async () => {
   resetSigninLimits();
@@ -441,6 +444,7 @@ test("LDAP: sign in with the directory's password; groups decide who may and who
     baseDn: "ou=users,dc=ldap,dc=goauthentik,dc=io", userFilter: "(cn={username})", adminGroup: "brewlab-admins", allowedGroup: "brewlab-users",
   });
   assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.ldap.bindTimeoutSeconds, 120);
   assert.equal(r.body.ldap.hasBindPassword, true);
   assert.equal((await call(admin, "POST", "/api/auth/sso/ldap/test", { username: "lee" })).body.message, "Found cn=lee,ou=users,dc=ldap,dc=goauthentik,dc=io, in 2 groups (an admin).");
   assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "wrong" })).status, 401);
@@ -448,6 +452,8 @@ test("LDAP: sign in with the directory's password; groups decide who may and who
   assert.equal(sam.status, 200);
   assert.deepEqual([sam.body.user.name, sam.body.user.role], ["Sam Lee", "member"]);
   assert.equal(sam.body.user.username, "sam", "authentik's opaque uid is not used as the username");
+  assert.equal(ldapClients.at(-1).purpose, "user");
+  assert.equal(ldapClients.at(-1).config.bindTimeoutSeconds, 120);
   assert.ok(ldapSteps.indexOf("tls") < ldapSteps.indexOf("bind"), "StartTLS precedes binds");
   const lee = await call("", "POST", "/api/auth/login", { username: "lee", password: "lees-ldap-pw" });
   assert.equal(lee.body.user.role, "admin");
@@ -460,6 +466,22 @@ test("LDAP: sign in with the directory's password; groups decide who may and who
   // Brewlab's own password still wins for a Brewlab account.
   assert.equal((await call("", "POST", "/api/auth/login", { username: "alex", password: "alexpassword" })).status, 200);
   assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "" })).status, 401, "no anonymous binds");
+});
+
+test("LDAP MFA timeout is configurable and reported separately from wrong credentials", async () => {
+  resetSigninLimits();
+  const config = (await call(admin, "GET", "/api/auth/sso")).body.ldap;
+  assert.equal((await call(admin, "PUT", "/api/auth/sso/ldap", { ...config, bindTimeoutSeconds: 301 })).status, 400);
+  assert.equal((await call(admin, "PUT", "/api/auth/sso/ldap", { ...config, bindTimeoutSeconds: 180 })).body.ldap.bindTimeoutSeconds, 180);
+  ldapBindFailure = new Error("BindRequest: Operation timed out");
+  try {
+    const r = await call("", "POST", "/api/auth/login", { username: "sam", password: "directory-password" });
+    assert.equal(r.status, 504);
+    assert.match(r.body.error, /timed out.*MFA/i);
+    assert.equal(ldapClients.at(-1).config.bindTimeoutSeconds, 180);
+  } finally { ldapBindFailure = null; }
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "wrong" })).status, 401);
+  await call(admin, "PUT", "/api/auth/sso/ldap", { ...config, bindTimeoutSeconds: 120 });
 });
 
 test("LDAP: a failed StartTLS never sends a bind password", async () => {
