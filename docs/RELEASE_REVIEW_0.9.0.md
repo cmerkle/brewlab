@@ -47,7 +47,7 @@ item by item. This document records the checks and findings that can be verified
 
 ## Remaining decisions before publication
 
-- The grind converter labels its method-range mapping as an estimate, rejects source settings
+- The grind converter labels its method-range mapping as an estimate, warns about source settings
   outside the chosen range, and no longer shows micron estimates for converted settings. It does
   not provide a calibrated, method-independent physical grind-size conversion.
 - Review and approve the final candidate on Gitea and its public diff and history before pushing

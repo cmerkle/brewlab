@@ -107,7 +107,7 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
         </div>
       )}
       {from && fromRange && sourceError && <p className="note" role="status">{sourceError.message}</p>}
-      {from && fromRange && value != null && !sourceError && (
+      {from && fromRange && value != null && (!sourceError || sourceError.reason === "out-of-range") && (
         <ul className="conv" data-testid="converter-results">
           {grinders.filter((g) => g.id !== from.id).map((g) => {
             const r = convertSetting(value, from, g, method);

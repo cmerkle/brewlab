@@ -31,19 +31,24 @@ test("worked example: ZP6 5.0 → K6 90, K-Ultra 72, Ode 5", () => {
   assert.ok(d.ok); assert.equal(d.display, "5.0 rotations");
 });
 
-test("conversion rejects out-of-range source settings and accepts range boundaries", () => {
-  for (const setting of [23, 85]) {
+test("conversion warns and extrapolates outside source ranges, including physical limits", () => {
+  for (const [setting, expected] of [[23, 29], [85, 106]]) {
     const result = convertSetting(setting, kul, k6, "espresso");
-    assert.equal(result.ok, false);
-    assert.equal(result.reason, "out-of-range");
-    assert.match(result.message, /outside.*Espresso range \(24 clicks–36 clicks\)/);
+    assert.equal(result.ok, true);
+    assert.equal(result.value, expected);
+    assert.match(result.warning, /outside.*Espresso range \(24 clicks–36 clicks\)/);
   }
-  assert.equal(convertSetting(24, kul, k6, "espresso").value, 30);
+  const clamped = convertSetting(500, kul, k6, "espresso");
+  assert.equal(clamped.value, 240);
+  assert.equal(clamped.clamped, true);
+  assert.ok(clamped.warning);
+  assert.equal(convertSetting(24, kul, k6, "espresso").warning, undefined);
   assert.equal(convertSetting(36, kul, k6, "espresso").value, 45);
   const custom = G("custom", "Custom", "clicks", { methods: { espresso: { low: 80, high: 90 } } });
   assert.equal(convertSetting(85, custom, k6, "espresso").value, 38);
   assert.equal(convertSetting(85, custom, G("empty", "Empty", "clicks"), "espresso").reason, "no-data");
-  assert.match(convertSetting(7, ode, zp6, "pourover").message, /range \(4–6\)/);
+  assert.match(convertSetting(7, ode, zp6, "pourover").warning, /range \(4–6\)/);
+  assert.equal(convertSetting(NaN, kul, k6, "espresso").reason, "invalid");
 });
 
 test("unsupported combos show the guide note instead of a setting", () => {
