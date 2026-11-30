@@ -228,6 +228,7 @@ function removeAvatar(row: { avatar?: string | null } | undefined) {
 
 const publicUser = (db: DB, u: any) => ({
   id: u.id, name: u.name, username: u.username, role: u.role, hasPassword: Boolean(u.passwordHash), ldapOnly: Boolean(u.ldapOnly), authSource: u.authSource ?? null, avatar: u.avatar ?? null,
+  links: (db.prepare("SELECT source FROM user_identities WHERE userId=? ORDER BY source").all(u.id) as { source: string }[]).map((x) => x.source),
   email: u.email ?? null,
   invited: Boolean(db.prepare("SELECT 1 FROM password_tokens WHERE userId=? AND purpose='invite' AND expiresAt>?").get(u.id, nowIso())),
   createdAt: u.createdAt,
@@ -277,7 +278,7 @@ export function authRouter(db: DB) {
       signin: on, user,
       household: user ? (db.prepare("SELECT id, name, avatar, role FROM users ORDER BY id").all() as { id: number; name: string; avatar: string | null; role: string }[]) : null,
       // How you sign in: a Brewlab password, and/or linked to the directory.
-      account: acct ? { hasPassword: Boolean(acct.passwordHash), ldapOnly: Boolean(acct.ldapOnly), linked: acct.authSource ?? null, email: acct.email ?? null, welcomed: Boolean(acct.welcomedAt) } : null,
+      account: acct ? { hasPassword: Boolean(acct.passwordHash), ldapOnly: Boolean(acct.ldapOnly), linked: acct.authSource ?? null, links: (db.prepare("SELECT source FROM user_identities WHERE userId=? ORDER BY source").all(user!.id) as { source: string }[]).map((x) => x.source), email: acct.email ?? null, welcomed: Boolean(acct.welcomedAt) } : null,
       sso: on ? { oidc: oidcOn() ? ssoConfig().oidc!.label : null, ldap: ldapOn(), email: smtpOn(), ...(oidcOn() && ssoConfig().oidc?.recoveryUrl ? { oidcRecoveryUrl: ssoConfig().oidc!.recoveryUrl } : {}), ...(ldapOn() && ssoConfig().ldap?.recoveryUrl ? { ldapRecoveryUrl: ssoConfig().ldap!.recoveryUrl } : {}) } : null,
       // The open app signs itself out after this long without use (the server enforces it too).
       idleMinutes: on ? sessionRules(db).minutes : null,
@@ -434,7 +435,9 @@ export function authRouter(db: DB) {
         linkPerson(db, linkUid, identity);
         return res.redirect(302, "/#/more/settings/you");
       }
-      startSession(db, req, res, personFor(db, identity, ssoConfig().oidc!), { sid, idToken });
+      const uid = personFor(db, identity, ssoConfig().oidc!);
+      if ((db.prepare("SELECT ldapOnly FROM users WHERE id=?").get(uid) as { ldapOnly: number } | undefined)?.ldapOnly) throw new SsoRefused("This account requires LDAP sign-in. Use your directory username and password.");
+      startSession(db, req, res, uid, { sid, idToken });
       res.redirect(302, "/");
     } catch (e: any) {
       if (!(e instanceof SsoRefused)) console.warn(`[oidc] sign-in failed: ${e?.message ?? e}`);
@@ -453,7 +456,7 @@ export function authRouter(db: DB) {
     if (!token) return res.status(400).json({ error: "invalid_request", error_description: "logout_token is missing" });
     try {
       const { sub, sid } = await oidcBackchannel(token);
-      const user = sub ? (db.prepare("SELECT id FROM users WHERE authSource='oidc' AND externalId=?").get(sub) as { id: number } | undefined) : undefined;
+      const user = sub ? (db.prepare("SELECT userId AS id FROM user_identities WHERE source='oidc' AND externalId=?").get(sub) as { id: number } | undefined) : undefined;
       if (sid) db.prepare(`DELETE FROM sessions WHERE authSource='oidc' AND sid=?${user ? " AND userId=?" : ""}`).run(...(user ? [sid, user.id] : [sid]));
       else if (user) db.prepare("DELETE FROM sessions WHERE authSource='oidc' AND userId=?").run(user.id);
       res.status(200).end();
@@ -467,7 +470,7 @@ export function authRouter(db: DB) {
     const u = db.prepare("SELECT passwordHash, ldapOnly FROM users WHERE id=?").get(uidOf(req)) as any;
     if (u?.ldapOnly) return bad(res, "Ask a household admin to allow your Brewlab password before unlinking LDAP.", 409);
     if (!u?.passwordHash) return bad(res, "Set a Brewlab password first, or you couldn't sign in any more.", 409);
-    db.prepare("UPDATE users SET authSource=NULL, externalId=NULL, updatedAt=? WHERE id=?").run(nowIso(), uidOf(req));
+    db.transaction(() => { db.prepare("DELETE FROM user_identities WHERE userId=?").run(uidOf(req)); db.prepare("UPDATE users SET authSource=NULL, externalId=NULL, updatedAt=? WHERE id=?").run(nowIso(), uidOf(req)); })();
     res.json({ ok: true });
   });
   /** The admin's SSO settings (secrets write-only; env vars win). */
@@ -709,7 +712,7 @@ export function authRouter(db: DB) {
     if (b.role === "member" && u.role === "admin" && admins() <= 1) return bad(res, "The household needs at least one admin.", 409);
     const localAdmins = () => (db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND passwordHash IS NOT NULL AND ldapOnly=0 AND id<>?").get(id) as { n: number }).n;
     if (b.ldapOnly !== undefined && typeof b.ldapOnly !== "boolean") return bad(res, "ldapOnly must be true or false.");
-    if (b.ldapOnly === true && (!ldapOn() || u.authSource !== "ldap" || !u.externalId)) return bad(res, "First configure LDAP and sign in with this person's directory account.", 409);
+    if (b.ldapOnly === true && (!ldapOn() || !db.prepare("SELECT 1 FROM user_identities WHERE userId=? AND source='ldap'").get(id))) return bad(res, "First configure LDAP and sign in with this person's directory account.", 409);
     if ((b.role === "member" || b.ldapOnly === true) && u.role === "admin" && !u.ldapOnly && u.passwordHash && !localAdmins()) return bad(res, "Keep at least one admin who can sign in with a Brewlab password for recovery.", 409);
     if (b.username !== undefined) {
       const un = String(b.username).trim();
@@ -725,7 +728,7 @@ export function authRouter(db: DB) {
     // Password hashing yields to other requests; re-check the recovery admin before writing.
     const current = db.prepare("SELECT role, passwordHash, ldapOnly, authSource, externalId FROM users WHERE id=?").get(id) as any;
     if (!current) return bad(res, "There's no one with that id in the household.", 404);
-    if (b.ldapOnly === true && (!ldapOn() || current.authSource !== "ldap" || !current.externalId)) return bad(res, "First configure LDAP and sign in with this person's directory account.", 409);
+    if (b.ldapOnly === true && (!ldapOn() || !db.prepare("SELECT 1 FROM user_identities WHERE userId=? AND source='ldap'").get(id))) return bad(res, "First configure LDAP and sign in with this person's directory account.", 409);
     if ((b.role === "member" || b.ldapOnly === true) && current.role === "admin" && !current.ldapOnly && current.passwordHash && !localAdmins()) return bad(res, "Keep at least one admin who can sign in with a Brewlab password for recovery.", 409);
     db.transaction(() => {
       if (b.name !== undefined) db.prepare("UPDATE users SET name=? WHERE id=?").run(cleanName(b.name), id);

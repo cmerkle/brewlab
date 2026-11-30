@@ -9,6 +9,8 @@ turns it on, and nothing changes for a single-person install until then.
 
 ### Households and sign-in
 
+- **OIDC and LDAP together.** A household account can link both directory sign-in methods. Existing duplicate accounts are never merged or deleted automatically.
+- **Sign-in recovery links** are centered and match the Forgot your password link.
 - **LDAP MFA.** Directory sign-in allows 120 seconds by default for MFA approval (configurable); timeouts and connection errors are reported separately from rejected passwords.
 - **Email in dark mode.** Branded emails use the dark wordmark in clients that support dark-mode styling, and keep the light wordmark readable in clients that recolor messages automatically.
 - **LDAP-only sign-in.** An admin can require LDAP for a linked person while keeping a separate local-password admin for recovery. Password-reset links cannot bypass the setting; existing API tokens remain valid.

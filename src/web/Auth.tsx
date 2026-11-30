@@ -9,7 +9,7 @@ export interface Person { id: number; name: string; username: string | null; rol
 export interface Me {
   signin: boolean; user: Person | null; household: { id: number; name: string; avatar?: string | null; role?: string }[] | null;
   /** How you sign in: a Brewlab password and/or linked to the directory (oidc / ldap). */
-  account: { hasPassword: boolean; ldapOnly?: boolean; linked: "oidc" | "ldap" | null; email?: string | null; welcomed?: boolean } | null;
+  account: { hasPassword: boolean; ldapOnly?: boolean; linked: "oidc" | "ldap" | null; links?: ("oidc" | "ldap")[]; email?: string | null; welcomed?: boolean } | null;
   /** The sign-in screen: the OIDC button's label, whether LDAP passwords work, and whether email (reset links) is set up. */
   sso: { oidc: string | null; ldap: boolean; email?: boolean; oidcRecoveryUrl?: string | null; ldapRecoveryUrl?: string | null } | null;
   /** Sign out after this many minutes without use (the household's setting), or null. */
@@ -227,8 +227,8 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
             {sso?.email ? "" : "Forgot your Brewlab password? Your household's admin can set a new one in Settings → Household."}
           </p>
           {(sso?.oidc || sso?.ldap) && <p className="hint">For a directory or single sign-on password, use your provider's password recovery or contact your household admin.</p>}
-          {httpUrl(sso?.oidcRecoveryUrl) && <a className="small" href={httpUrl(sso?.oidcRecoveryUrl)!} target="_blank" rel="noreferrer noopener">Recover {sso?.oidc || "single sign-on"} password ↗</a>}
-          {httpUrl(sso?.ldapRecoveryUrl) && sso?.ldapRecoveryUrl !== sso?.oidcRecoveryUrl && <a className="small" href={httpUrl(sso?.ldapRecoveryUrl)!} target="_blank" rel="noreferrer noopener">Recover directory password ↗</a>}
+          {httpUrl(sso?.oidcRecoveryUrl) && <a className="link small" href={httpUrl(sso?.oidcRecoveryUrl)!} target="_blank" rel="noreferrer noopener">Recover {sso?.oidc || "single sign-on"} password ↗</a>}
+          {httpUrl(sso?.ldapRecoveryUrl) && sso?.ldapRecoveryUrl !== sso?.oidcRecoveryUrl && <a className="link small" href={httpUrl(sso?.ldapRecoveryUrl)!} target="_blank" rel="noreferrer noopener">Recover directory password ↗</a>}
           {sso?.email && <ForgotPassword initial={username} />}
         </form>
       </main>

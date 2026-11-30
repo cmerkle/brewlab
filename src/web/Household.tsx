@@ -5,7 +5,7 @@ import { useData, useDemo, fmtDate, Field, type Sharing } from "./ui";
 import { useMe, signOut, Avatar, SESSION_CHOICES, fmtSessionLength, type Person } from "./Auth";
 import { AvatarCrop } from "./AvatarCrop";
 
-interface Member extends Person { hasPassword: boolean; ldapOnly: boolean; createdAt: string; sessions: number; apiTokens: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
+interface Member extends Person { hasPassword: boolean; ldapOnly: boolean; links?: ("oidc" | "ldap")[]; createdAt: string; sessions: number; apiTokens: number; authSource: "oidc" | "ldap" | null; email: string | null; invited: boolean }
 interface Device { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean }
 interface Token { id: number; name: string; hint: string; createdAt: string; lastUsedAt: string | null; expiresAt: string | null }
 /** How long a new token works (the server's TOKEN_EXPIRY_DAYS); "" = never. */
@@ -328,7 +328,7 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
         {f.password && person.apiTokens > 0 && <RevokeTokens count={person.apiTokens} whose={`${person.name}'s`} checked={f.revokeTokens} onChange={(v) => setF({ ...f, revokeTokens: v })} id={`ep-revoke-${person.id}`} />}
       </>)}
       <RolePicker value={f.role} onChange={(role) => setF({ ...f, role })} />
-      {(person.authSource === "ldap" || person.ldapOnly) && <>
+      {(person.authSource === "ldap" || person.links?.includes("ldap") || person.ldapOnly) && <>
         <label className="toggle-row"><input type="checkbox" checked={f.ldapOnly} onChange={(e) => setF({ ...f, ldapOnly: e.target.checked })} /><span>Require LDAP sign-in for this person</span></label>
         <p className="hint">Their Brewlab password and password-reset links cannot sign them in while this is on. Existing API tokens still work. A household admin can turn it off; keep a local-password admin for recovery.</p>
       </>}
@@ -552,15 +552,17 @@ function SignInWays() {
   const { me, reload } = useMe();
   const linked = me.account?.linked ?? null;
   const oidc = me.sso?.oidc ?? null;
+  const links = me.account?.links ?? (linked ? [linked] : []);
   if (!linked && !oidc) return null;
   return (
     <div className="stack tight" data-testid="sign-in-ways">
       {linked ? (
         <>
-          <p className="small">You sign in with {linked === "oidc" ? oidc ?? "single sign-on" : "the directory (LDAP)"}{me.account?.hasPassword && !me.account?.ldapOnly ? " or your Brewlab password" : ""}.</p>
+          <p className="small">You sign in with {links.map((x) => x === "oidc" ? oidc ?? "single sign-on" : "the directory (LDAP)").join(" and ")}{me.account?.hasPassword && !me.account?.ldapOnly ? " or your Brewlab password" : ""}.</p>
           {me.account?.hasPassword && !me.account?.ldapOnly && (
-            <button className="link small" onClick={() => { if (confirm("Unlink your account? You'll sign in with your Brewlab password only.")) act(async () => { await api.del("/api/auth/me/link"); await reload(); }); }}>Unlink</button>
+            <button className="link small" onClick={() => { if (confirm("Unlink all directory accounts? You'll sign in with your Brewlab password only.")) act(async () => { await api.del("/api/auth/me/link"); await reload(); }); }}>Unlink</button>
           )}
+          {oidc && !links.includes("oidc") && <button className="block" data-testid="oidc-link" onClick={() => act(async () => { location.href = (await api.post<{ url: string }>("/api/auth/oidc/link", {})).url; })}>Link to {oidc}</button>}
         </>
       ) : (
         <>

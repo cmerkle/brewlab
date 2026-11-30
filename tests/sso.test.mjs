@@ -98,6 +98,35 @@ test("first directory sign-in links only an unambiguous existing account", () =>
   d.close();
 });
 
+test("one account can sign in with both OIDC and LDAP without changing its data", () => {
+  const d = openDb(":memory:");
+  const cfg = { adminGroup: null, allowedGroup: null };
+  const oidc = { source: "oidc", externalId: "subject-one", username: "shared-name", name: "Alex", email: null, groups: [] };
+  const ldap = { source: "ldap", externalId: "directory-one", username: "shared-name", name: "Alex", email: null, groups: [] };
+  const uid = personFor(d, oidc, cfg);
+  d.prepare("UPDATE users SET role='admin' WHERE id=?").run(uid);
+  assert.equal(personFor(d, ldap, cfg), uid);
+  assert.equal(personFor(d, oidc, cfg), uid);
+  assert.equal(personFor(d, ldap, cfg), uid);
+  assert.equal(d.prepare("SELECT role FROM users WHERE id=?").get(uid).role, "admin");
+  assert.deepEqual(d.prepare("SELECT source FROM user_identities WHERE userId=? ORDER BY source").all(uid).map((x) => x.source), ["ldap", "oidc"]);
+  assert.throws(() => personFor(d, { ...ldap, externalId: "other-directory" }, cfg), /already linked/);
+  d.close();
+});
+
+test("existing single-provider identities are preserved by the startup migration", () => {
+  const file = path.join(tmp, "identity-migration.db");
+  let d = openDb(file);
+  d.prepare("UPDATE users SET authSource='oidc', externalId='legacy-oidc' WHERE id=1").run();
+  d.close();
+  d = openDb(file);
+  assert.equal(d.prepare("SELECT userId FROM user_identities WHERE source='oidc' AND externalId='legacy-oidc'").get().userId, 1);
+  d.close();
+  d = openDb(file);
+  assert.equal(d.prepare("SELECT COUNT(*) n FROM user_identities WHERE userId=1").get().n, 1);
+  d.close();
+});
+
 /** Brewlab → the provider: start a sign-in (or, with a session, a link) in a browser with this binding cookie. */
 async function startFlow({ session = "", browser = "", link = false } = {}) {
   const r = link
@@ -482,6 +511,27 @@ test("LDAP MFA timeout is configurable and reported separately from wrong creden
   } finally { ldapBindFailure = null; }
   assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "wrong" })).status, 401);
   await call(admin, "PUT", "/api/auth/sso/ldap", { ...config, bindTimeoutSeconds: 120 });
+});
+
+test("an OIDC user's first LDAP sign-in opens the same household account", async () => {
+  resetSigninLimits();
+  const dn = "cn=both-person,ou=users,dc=ldap,dc=goauthentik,dc=io";
+  people["both-code"] = { sub: "both-oidc", preferred_username: "both-person", name: "Both", groups: ["brewlab-users"] };
+  DIR[dn] = { cn: "both-person", uid: "opaque-id", entryUUID: "both-ldap", password: "directory-password", memberOf: ["cn=brewlab-users,ou=groups,dc=ldap,dc=goauthentik,dc=io"] };
+  const oidc = await oidcSignIn("both-code");
+  assert.equal(oidc.error, null);
+  const first = (await call(oidc.cookie, "GET", "/api/auth/me")).body.user;
+  const n = (await call(admin, "GET", "/api/users")).body.length;
+  const ldap = await call("", "POST", "/api/auth/login", { username: "both-person", password: "directory-password" });
+  assert.equal(ldap.status, 200);
+  assert.equal(ldap.body.user.id, first.id);
+  assert.equal((await call(admin, "GET", "/api/users")).body.length, n);
+  assert.deepEqual((await call(ldap.cookie, "GET", "/api/auth/me")).body.account.links, ["ldap", "oidc"]);
+  assert.equal((await call(admin, "PUT", `/api/users/${first.id}`, { ldapOnly: true })).status, 200);
+  assert.match((await oidcSignIn("both-code")).error, /requires LDAP/);
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "both-person", password: "directory-password" })).status, 200);
+  assert.equal((await call(admin, "DELETE", `/api/users/${first.id}`)).status, 200);
+  delete DIR[dn]; delete people["both-code"];
 });
 
 test("LDAP: a failed StartTLS never sends a bind password", async () => {

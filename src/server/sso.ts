@@ -182,7 +182,8 @@ export class SsoRefused extends Error {}
 export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null; allowedGroup: string | null; linkExisting?: boolean }): number {
   if (cfg.allowedGroup && !inGroup(id.groups, cfg.allowedGroup)) throw new SsoRefused(`Only members of ${cfg.allowedGroup} can sign in to Brewlab.`);
   const t = nowIso();
-  const linked = db.prepare("SELECT * FROM users WHERE authSource=? AND externalId=?").get(id.source, id.externalId) as any;
+  const linked = db.prepare("SELECT u.* FROM users u WHERE (u.authSource=? AND u.externalId=?) OR EXISTS (SELECT 1 FROM user_identities i WHERE i.userId=u.id AND i.source=? AND i.externalId=?)").get(id.source, id.externalId, id.source, id.externalId) as any;
+  if (linked?.ldapOnly && id.source === "oidc") throw new SsoRefused("This account requires LDAP sign-in. Use your directory username and password.");
   if (linked) {
     db.prepare("UPDATE users SET email=COALESCE(?, email), updatedAt=? WHERE id=?").run(id.email, t, linked.id);
     if (cfg.adminGroup && !linked.passwordHash) {
@@ -192,20 +193,21 @@ export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null
     }
     return linked.id;
   }
-  if (id.legacyExternalId && db.prepare("SELECT 1 FROM users WHERE authSource=? AND externalId=?").get(id.source, id.legacyExternalId))
+  if (id.legacyExternalId && (db.prepare("SELECT 1 FROM user_identities WHERE source=? AND externalId=?").get(id.source, id.legacyExternalId) || db.prepare("SELECT 1 FROM users WHERE authSource=? AND externalId=?").get(id.source, id.legacyExternalId)))
     throw new SsoRefused("This directory account uses an older binary ID that can't be verified safely. Ask an admin to set a Brewlab password, then sign in and unlink the old directory account before linking it again.");
   // First sign-in: join an existing Brewlab account that isn't linked to anyone yet, with the same
   // username or (verified) email, instead of making a second account (the admin's setting, default on).
   if (cfg.linkExisting !== false) {
-    const byName = id.matchUsername === false ? undefined : db.prepare("SELECT id FROM users WHERE lower(username)=lower(?) AND externalId IS NULL").get(id.username) as { id: number } | undefined;
+    const byName = id.matchUsername === false ? undefined : db.prepare("SELECT id FROM users WHERE lower(username)=lower(?)").get(id.username) as { id: number } | undefined;
     const byMail = id.email && id.emailVerified
-      ? (db.prepare("SELECT id FROM users WHERE lower(email)=lower(?) AND externalId IS NULL").all(id.email) as { id: number }[])
+      ? (db.prepare("SELECT id FROM users WHERE lower(email)=lower(?)").all(id.email) as { id: number }[])
       : [];
     if (byMail.length > 1) throw new SsoRefused("More than one Brewlab account has that email. Sign in with your Brewlab password and link your account in Settings → Account.");
     if (byName && byMail[0] && byName.id !== byMail[0].id)
       throw new SsoRefused("Your username and your email belong to two different Brewlab accounts. Sign in with your Brewlab password and link the right one in Settings → Account.");
     const match = byName?.id ?? byMail[0]?.id;
     if (match != null) {
+      if (id.source === "oidc" && (db.prepare("SELECT ldapOnly FROM users WHERE id=?").get(match) as { ldapOnly: number }).ldapOnly) throw new SsoRefused("This account requires LDAP sign-in. Use your directory username and password.");
       linkPerson(db, match, { ...id, email: id.source === "oidc" && !id.emailVerified ? null : id.email });
       return match;
     }
@@ -215,14 +217,21 @@ export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null
   for (let n = 2, base = username; db.prepare("SELECT 1 FROM users WHERE username=?").get(username); n++) username = `${base}-${n}`;
   const info = db.prepare("INSERT INTO users (name, username, role, authSource, externalId, email, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
     .run(id.name.slice(0, 60) || username, username, inGroup(id.groups, cfg.adminGroup) ? "admin" : "member", id.source, id.externalId, id.email, t, t);
-  return Number(info.lastInsertRowid);
+  const uid = Number(info.lastInsertRowid);
+  db.prepare("INSERT INTO user_identities (userId, source, externalId) VALUES (?, ?, ?)").run(uid, id.source, id.externalId);
+  return uid;
 }
 
 /** Link a signed-in Brewlab account to a directory identity (Settings → You → Link). */
 export function linkPerson(db: DB, uid: number, id: Identity) {
-  const other = db.prepare("SELECT id FROM users WHERE authSource=? AND externalId=? AND id<>?").get(id.source, id.externalId, uid);
-  if (other) throw new SsoRefused("That account is already linked to someone else in the household.");
-  db.prepare("UPDATE users SET authSource=?, externalId=?, email=COALESCE(?, email), updatedAt=? WHERE id=?").run(id.source, id.externalId, id.email, nowIso(), uid);
+  const other = db.prepare("SELECT userId FROM user_identities WHERE source=? AND externalId=? AND userId<>?").get(id.source, id.externalId, uid);
+  if (other || db.prepare("SELECT 1 FROM users WHERE authSource=? AND externalId=? AND id<>?").get(id.source, id.externalId, uid)) throw new SsoRefused("That account is already linked to someone else in the household.");
+  const sameSource = db.prepare("SELECT externalId FROM user_identities WHERE userId=? AND source=?").get(uid, id.source) as { externalId: string } | undefined;
+  if (sameSource && sameSource.externalId !== id.externalId) throw new SsoRefused("This Brewlab account is already linked to a different directory identity. Sign in to the existing account and review its links.");
+  db.transaction(() => {
+    db.prepare("INSERT OR IGNORE INTO user_identities (userId, source, externalId) VALUES (?, ?, ?)").run(uid, id.source, id.externalId);
+    db.prepare("UPDATE users SET authSource=COALESCE(authSource, ?), externalId=COALESCE(externalId, ?), email=COALESCE(?, email), updatedAt=? WHERE id=?").run(id.source, id.externalId, id.email, nowIso(), uid);
+  })();
 }
 
 /* ------------------------------ OpenID Connect ------------------------------ */

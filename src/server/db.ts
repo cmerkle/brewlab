@@ -331,6 +331,8 @@ function migrate(db: DB) {
   if (!has("sessions", "sid")) db.exec("ALTER TABLE sessions ADD COLUMN sid TEXT");
   if (!has("sessions", "idToken")) db.exec("ALTER TABLE sessions ADD COLUMN idToken TEXT");
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_external ON users (authSource, externalId) WHERE externalId IS NOT NULL");
+  db.exec(`CREATE TABLE IF NOT EXISTS user_identities (userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, source TEXT NOT NULL, externalId TEXT NOT NULL, PRIMARY KEY(source, externalId), UNIQUE(userId, source));
+    INSERT OR IGNORE INTO user_identities (userId, source, externalId) SELECT id, authSource, externalId FROM users WHERE authSource IN ('oidc','ldap') AND externalId IS NOT NULL`);
   // How a brew tasted (each drinker's own tags) and how it went (the brewer's), as JSON tag lists,
   // and the timer's record of when each step actually started (JSON; see BrewTimeline).
   if (!has("brews", "tasteTags")) db.exec("ALTER TABLE brews ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
