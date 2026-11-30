@@ -212,6 +212,8 @@ test("OIDC: the first sign-in creates the person; the admin group makes an admin
   assert.equal(lastAuthorize.searchParams.get("redirect_uri"), `${BASE}/api/auth/oidc/callback`);
   const me = (await call(jo.cookie, "GET", "/api/auth/me")).body;
   assert.deepEqual([me.user.name, me.user.username, me.user.role, me.account.linked], ["Jo", "jo", "member", "oidc"]);
+  assert.equal((await call(jo.cookie, "DELETE", "/api/auth/me/link/oidc")).status, 409, "cannot unlink the only usable sign-in method");
+  assert.deepEqual((await call(jo.cookie, "GET", "/api/auth/me")).body.account.links, ["oidc"]);
   // Again: the same person, not a second one.
   const again = await oidcSignIn("jo-code");
   assert.equal((await call(again.cookie, "GET", "/api/auth/me")).body.user.id, me.user.id);
@@ -527,9 +529,21 @@ test("an OIDC user's first LDAP sign-in opens the same household account", async
   assert.equal(ldap.body.user.id, first.id);
   assert.equal((await call(admin, "GET", "/api/users")).body.length, n);
   assert.deepEqual((await call(ldap.cookie, "GET", "/api/auth/me")).body.account.links, ["ldap", "oidc"]);
+  assert.equal((await call(ldap.cookie, "DELETE", "/api/auth/me/link/oidc")).status, 200);
+  assert.deepEqual((await call(ldap.cookie, "GET", "/api/auth/me")).body.account.links, ["ldap"]);
+  assert.equal(db.prepare("SELECT authSource FROM users WHERE id=?").get(first.id).authSource, "ldap", "legacy link follows the remaining method");
+  assert.equal((await oidcSignIn("both-code")).error, null, "OIDC can be linked again");
+  assert.equal((await call(ldap.cookie, "DELETE", "/api/auth/me/link/ldap")).status, 200);
+  assert.deepEqual((await call(ldap.cookie, "GET", "/api/auth/me")).body.account.links, ["oidc"]);
+  assert.equal(db.prepare("SELECT authSource FROM users WHERE id=?").get(first.id).authSource, "oidc");
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "both-person", password: "directory-password" })).body.user.id, first.id, "LDAP can be linked again");
   assert.equal((await call(admin, "PUT", `/api/users/${first.id}`, { ldapOnly: true })).status, 200);
+  assert.equal((await call(ldap.cookie, "DELETE", "/api/auth/me/link/ldap")).status, 401, "enabling LDAP-only ends other sessions");
   assert.match((await oidcSignIn("both-code")).error, /requires LDAP/);
-  assert.equal((await call("", "POST", "/api/auth/login", { username: "both-person", password: "directory-password" })).status, 200);
+  const only = await call("", "POST", "/api/auth/login", { username: "both-person", password: "directory-password" });
+  assert.equal(only.status, 200);
+  assert.equal((await call(only.cookie, "DELETE", "/api/auth/me/link/ldap")).status, 409, "required LDAP cannot be unlinked");
+  assert.equal((await call(only.cookie, "DELETE", "/api/auth/me/link/oidc")).status, 200, "OIDC can be unlinked independently");
   assert.equal((await call(admin, "DELETE", `/api/users/${first.id}`)).status, 200);
   delete DIR[dn]; delete people["both-code"];
 });

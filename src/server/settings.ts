@@ -40,6 +40,7 @@ export const SettingsSchema = z.object({
     /** % of the grinder's range for the method, per doubling of the dose. */
     percent: z.number().min(0).max(100),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
+    coefficients: z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)).optional(),
   }),
   /**
    * Brew setup: move the grind for the bag's roast level, relative to the roast the recipe was

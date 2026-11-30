@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { freshnessAge, validateFrozenPeriods, restState } from "../dist/shared/stash.js";
+import { dosePercent, shiftGrind } from "../dist/shared/grind.js";
+
+test("dose adjustments are symmetric, method-specific, and use grinder reference spans and direction", () => {
+  assert.equal(dosePercent("pourover", 15, 30), 40);
+  assert.equal(dosePercent("pourover", 30, 15), -40);
+  assert.ok(Math.abs(dosePercent("pourover", 20, 15) - 40 * Math.log2(0.75)) < 1e-10);
+  assert.equal(dosePercent("rapid", 15, 30), 20);
+  assert.equal(dosePercent("espresso", 15, 30), 0);
+  assert.equal(dosePercent("pourover", 0, 30), 0);
+  const g = { id: "test", name: "Test", grindRanges: { step: 1, min: 0, max: 100, methods: { pourover: { low: 70, high: 100 } }, adjustmentSpans: { pourover: 10 } } };
+  assert.equal(shiftGrind(g, "pourover", 85, 40).dial, 89);
+  assert.equal(shiftGrind({ ...g, grindRanges: { ...g.grindRanges, direction: "finer-up" } }, "pourover", 85, 40).dial, 81);
+  assert.equal(shiftGrind({ ...g, grindRanges: { ...g.grindRanges, adjustmentSpans: {} } }, "pourover", 85, 40).dial, 97);
+  assert.equal(shiftGrind(g, "pourover", 99, 40).dial, 100);
+});
+
+test("freezing pauses age across multiple cycles and validates corrections", () => {
+  const periods = [{ from: "2026-01-11T00:00:00Z", to: "2026-03-12T00:00:00Z" }, { from: "2026-03-17T00:00:00Z", to: null }];
+  const start = Date.parse("2026-01-01T00:00:00Z");
+  const a = new Date(start + 10 * 86400000).toISOString();
+  const b = new Date(start + 70 * 86400000).toISOString();
+  const c = new Date(start + 75 * 86400000).toISOString();
+  const history = [{from:a, to:b}, {from:c, to:null}];
+  const age = freshnessAge("2026-01-01", history, new Date(start + 85 * 86400000));
+  assert.equal(age.effective, 15);
+  assert.equal(age.frozenDays, 70);
+  assert.equal(age.frozen, true);
+  assert.equal(validateFrozenPeriods(history, "2026-01-01", start + 90 * 86400000), null);
+  assert.match(validateFrozenPeriods([periods[1], periods[0]], "2026-01-01", Date.parse("2027-01-01")), /ordered/);
+  assert.match(validateFrozenPeriods([{from:"2025-12-31T00:00:00Z",to:null}], "2026-01-01", Date.parse("2027-01-01")), /before/);
+  const levels = [{ id:"light", label:"Light", aliases:["light"], rest:14, peakEnd:45 }];
+  assert.equal(restState("2026-01-01", "Light", "2026-01-10", levels), "resting");
+  assert.equal(restState("2026-01-01", "Light", "2026-01-15", levels), "peak");
+  assert.equal(restState("2026-01-01", "Light", "2026-02-16", levels), "past");
+});

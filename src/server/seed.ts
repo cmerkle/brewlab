@@ -316,7 +316,9 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
       const untouched = !mine || mineMethods.every(same);
       const newer = (r.catalogVersion ?? 0) < c.version;
       if (newer && untouched) {
-        upd.run(JSON.stringify(lib), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
+        // Personal adjustment calibration is independent of the library's brewing ranges.
+        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}) };
+        upd.run(JSON.stringify(calibrated), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
         out.updated.push(r.id);
       } else if (newer) {
         const add = (Object.keys(lib.methods) as Method[]).filter((m) => !mine!.methods?.[m] && !mine!.notes?.[m]);

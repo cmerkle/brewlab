@@ -3,7 +3,7 @@ import { BrewAdviceSettings } from "./brew/Advice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useData, useDemo, fmtDate, NumInput, useVocab, usePref, applyTheme, type Theme } from "./ui";
-import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { RatioCalculator } from "./brew/RatioCalculator";
 import { PrefsForm } from "./Setup";
 import { HouseholdSettings, AccountSettings } from "./Household";
@@ -590,8 +590,8 @@ function RoastNudgeSettings() {
   return (
     <section className="card stack" data-testid="roast-nudge-settings">
       <h2>Grind for the roast</h2>
-      <p className="muted small">When the bag you pick in Brew setup is a different roast from the one the recipe was written for, the grind moves: finer for lighter roasts (they're denser and extract more slowly), coarser for darker ones. You can always type your own number.</p>
-      <p className="muted small">The starting values are a rule of thumb, not published numbers (the common advice is just a step or two finer for light roasts and coarser for dark ones). Change them to match how your grinder dials in.</p>
+      <p className="muted small">When the bag you pick in Brew setup is a different roast from the one the recipe was written for, the grind moves: finer for lighter roasts, coarser for darker ones. Lighter roasts often benefit from more extraction effort; darker roasts tend to extract more readily. You can always type your own number.</p>
+      <p className="muted small">These offsets are estimates, not universal measurements. Processing, density, fines and brewer geometry also affect the best grind; adjust them for your coffee and grinder.</p>
       <div className="pref-row">
         <span>Adjust the grind</span>
         <div className="seg big" role="group" aria-label="Adjust the grind for the roast">
@@ -658,6 +658,7 @@ function DoseNudgeSettings() {
   const { settings, saveSettings, act, gear } = useData();
   // Shown at once and saved in order, so quick edits (typing, ticking boxes) never undo each other.
   const [cfg, setCfg] = useState<DoseNudge>(settings.doseNudge);
+  const [exampleMethod, setExampleMethod] = useState<Method>("pourover");
   const latest = useRef(cfg);
   const saved = JSON.stringify(settings.doseNudge);
   useEffect(() => {
@@ -675,7 +676,7 @@ function DoseNudgeSettings() {
   // Worked on the user's own gear (first grinder with a range for a ticked category), so the
   // percentage means something.
   const ex = (() => {
-    for (const m of cfg.methods) {
+    for (const m of [exampleMethod]) {
       for (const g of gear.filter((x) => x.type === "grinder")) {
         const r = rangeFor(g, m);
         if (r && r.high > r.low) return { g, m, r };
@@ -702,14 +703,15 @@ function DoseNudgeSettings() {
           <div className="pref-row">
             <label htmlFor="dn-percent">Per doubling of the dose</label>
             <span className="row">
-              <NumInput id="dn-percent" className="short" value={cfg.percent} min={0} max={100} decimals={1}
-                onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ percent: n }); }} />
+              <select aria-label="Adjustment category" value={exampleMethod} onChange={(e) => setExampleMethod(e.target.value as Method)}>{METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}</select>
+              <NumInput id="dn-percent" className="short" value={cfg.coefficients?.[exampleMethod] ?? cfg.percent} min={0} max={100} decimals={1}
+                onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ coefficients: { ...cfg.coefficients, [exampleMethod]: n } }); }} />
               <span className="muted">% of the range</span>
             </span>
           </div>
           <div className="hint" data-testid="dose-nudge-explain">
             <p>
-              Each <strong>doubling</strong> of the dose moves the grind {fmtGrindNumber(cfg.percent)}% of your grinder's
+              For this category, each <strong>doubling</strong> of the dose moves the grind {fmtGrindNumber(cfg.coefficients?.[exampleMethod] ?? cfg.percent)}% of your grinder's
               low–high range for that grind category (set in Gear) coarser; each <strong>halving</strong> moves it the same
               amount finer. It follows the ratio, not the grams: 1½× the dose moves {Math.round(Math.log2(1.5) * 100)}% as far
               as 2× does, while ½× (−50%) moves the full amount finer.
@@ -720,8 +722,8 @@ function DoseNudgeSettings() {
               </thead>
               <tbody>
                 {FACTORS.map(([f, l]) => {
-                  const pct = (cfg.percent * Math.log2(f));
-                  const d = ex ? (pct / 100) * (ex.r.high - ex.r.low) : 0;
+                  const pct = ((cfg.coefficients?.[exampleMethod] ?? cfg.percent) * Math.log2(f));
+                  const d = ex ? (pct / 100) * (ex.g.grindRanges?.adjustmentSpans?.[exampleMethod] ?? (ex.r.high - ex.r.low)) : 0;
                   return (
                     <tr key={f}>
                       <td>{l}</td>
@@ -744,9 +746,9 @@ function DoseNudgeSettings() {
               </label>
             ))}
           </fieldset>
-          {(cfg.percent !== DEFAULT_DOSE_NUDGE.percent || [...cfg.methods].sort().join() !== [...DEFAULT_DOSE_NUDGE.methods].sort().join()) && (
-            <button className="link" onClick={() => save({ percent: DEFAULT_DOSE_NUDGE.percent, methods: [...DEFAULT_DOSE_NUDGE.methods] })}>
-              Back to the defaults ({DEFAULT_DOSE_NUDGE.percent}%, {DEFAULT_DOSE_NUDGE.methods.map((m) => METHOD_LABELS[m]).join(", ")})
+          {(cfg.percent !== DEFAULT_DOSE_NUDGE.percent || JSON.stringify(cfg.coefficients) !== JSON.stringify(DEFAULT_DOSE_NUDGE.coefficients) || [...cfg.methods].sort().join() !== [...DEFAULT_DOSE_NUDGE.methods].sort().join()) && (
+            <button className="link" onClick={() => save({ percent: DEFAULT_DOSE_NUDGE.percent, coefficients: { ...DEFAULT_DOSE_NUDGE.coefficients }, methods: [...DEFAULT_DOSE_NUDGE.methods] })}>
+              Back to the defaults
             </button>
           )}
         </>

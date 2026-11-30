@@ -11,9 +11,9 @@
         "extra light",
         "very light"
       ],
-      "rest": 14,
+      "rest": 21,
       "peakEnd": 60,
-      "grindShift": -10
+      "grindShift": -20
     },
     {
       "id": "light",
@@ -25,9 +25,9 @@
         "nordic",
         "cinnamon"
       ],
-      "rest": 10,
+      "rest": 14,
       "peakEnd": 45,
-      "grindShift": -5
+      "grindShift": -10
     },
     {
       "id": "medium-light",
@@ -52,7 +52,7 @@
       ],
       "rest": 5,
       "peakEnd": 30,
-      "grindShift": 5
+      "grindShift": 10
     },
     {
       "id": "medium-dark",
@@ -65,8 +65,8 @@
         "full city+"
       ],
       "rest": 4,
-      "peakEnd": 25,
-      "grindShift": 10
+      "peakEnd": 21,
+      "grindShift": 20
     },
     {
       "id": "dark",
@@ -79,7 +79,7 @@
       ],
       "rest": 3,
       "peakEnd": 21,
-      "grindShift": 15
+      "grindShift": 30
     }
   ],
   "processes": [

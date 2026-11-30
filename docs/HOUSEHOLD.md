@@ -145,6 +145,7 @@ directory problem can't lock you out.
 - On first sign-in, a Brewlab account with the same username or verified OIDC email is linked automatically, including an account already linked to the other provider. LDAP matches the directory username. The existing account keeps its role and data. If username and email point to different accounts, the email matches more than one account, or the matching account is already linked to a different identity from the same provider, sign-in is refused. Automatic linking trusts the directory to control usernames and verify email; turn it off in the provider settings if that isn't appropriate. For environment configuration use `OIDC_LINK_EXISTING=0` or `LDAP_LINK_EXISTING=0`. Existing duplicate people are not merged or deleted automatically.
 - Someone who already has a Brewlab account can also link it under **Settings → Account → Link to …**, then
   can use either way. People added by single sign-on can set a Brewlab password too.
+- **Settings → Account → Authentication methods** shows the local password and each directory link separately. OIDC and LDAP can be unlinked individually; Brewlab requires an available sign-in method to remain. If LDAP is required by the household admin, LDAP cannot be unlinked until that requirement is turned off. If automatic matching remains on, a later directory sign-in can link it again.
 - The client secret and the LDAP service account's password are kept in `/data/secrets.json`
   (0600), like the AI key: never in the database, exports or backups, and never shown again.
 

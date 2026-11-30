@@ -305,6 +305,8 @@ function migrate(db: DB) {
   // Coffee used without a logged brew (set via "edit what's left"); remaining = size − brews − this.
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags
   if (!has("inventory_items", "unloggedG")) db.exec("ALTER TABLE inventory_items ADD COLUMN unloggedG REAL NOT NULL DEFAULT 0");
+  if (!has("inventory_items", "frozenPeriods")) db.exec("ALTER TABLE inventory_items ADD COLUMN frozenPeriods TEXT NOT NULL DEFAULT '[]'");
+  if (!has("inventory_items", "restWindow")) db.exec("ALTER TABLE inventory_items ADD COLUMN restWindow TEXT");
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");

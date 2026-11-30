@@ -7,8 +7,12 @@ sharing the gear, the stash and the water. Plus brew improvement suggestions, a 
 every brew, and a round of security and accessibility work. Sign-in stays **off** until an admin
 turns it on, and nothing changes for a single-person install until then.
 
+- **Freshness and frozen storage.** Updated estimated roast windows, optional per-bag recommendations, and editable freeze/thaw history pause a bag's effective freshness age while frozen. History and overrides travel with exports.
+- **Grind adjustments.** Per-category dose coefficients now default to 40% for pour-over and drip and 20% for rapid brewing; roast offsets use 10% steps. Grinders can specify adjustment direction and optional reference spans, and Brew setup shows the recommendation and its components. Existing saved dose settings retain their previous values.
+
 ### Households and sign-in
 
+- **Authentication methods.** Account settings show each password, OIDC and LDAP link separately; people can unlink a directory method without removing the other, while keeping a usable way to sign in.
 - **OIDC and LDAP together.** A household account can link both directory sign-in methods. Existing duplicate accounts are never merged or deleted automatically.
 - **Sign-in recovery links** are centered and match the Forgot your password link.
 - **LDAP MFA.** Directory sign-in allows 120 seconds by default for MFA approval (configurable); timeouts and connection errors are reported separately from rejected passwords.

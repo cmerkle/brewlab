@@ -4,7 +4,7 @@ import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
 import { scaleSteps, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
-import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber } from "../../shared/grind";
+import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
@@ -208,14 +208,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const suggested = nudge?.dial ?? choice.setting;
   const [typedGrind, setTypedGrind] = useState<{ value: number | null } | null>(resume ? { value: resume.grind } : null);
   const grind = typedGrind ? typedGrind.value : suggested;
-  const firstGrinder = useRef(true);
-  useEffect(() => {
-    if (firstGrinder.current) {
-      firstGrinder.current = false;
-      return;
-    }
-    setTypedGrind(null); // another grinder: start from its converted setting
-  }, [grinderId]);
 
   const steps = useMemo(() => (water ? scaleSteps(plan.steps, plan.waterG, water) : plan.steps), [plan, water]);
   const ratio = dose && water ? ratioOf(dose, water) : null;
@@ -458,14 +450,22 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           {grindField("sd-grind", typedGrind ? undefined : "Converted automatically; type your own number if you like.")}
           {nudge && !typedGrind && choice.setting != null && (
             <div className="hint" role="status" data-testid="grind-nudge">
+              <p><strong>Suggested grind: {fmtGrind(nudge.dial, grinder)}</strong>{grinder ? ` · ${grinder.name}` : ""}</p>
+              <p>Recipe baseline: {fmtGrind(choice.setting, grinder)}
+                {dosePct !== 0 && grinder && ` · Dose (${plan.doseG} g → ${dose} g): ${dosePct > 0 ? "+" : ""}${Math.round(dosePct * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${dosePct > 0 ? "coarser" : "finer"}`}
+                {roastAdj && grinder && ` · Roast (${roastAdj.from.label} → ${bagRoast?.label}): ${roastAdj.percent > 0 ? "+" : ""}${Math.round(roastAdj.percent * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${roastAdj.percent > 0 ? "coarser" : "finer"}`}
+                {` · Net: ${nudge.delta > 0 ? "+" : ""}${nudge.delta}`}</p>
               {[
                 roastAdj && bagRoast && `${bagRoast.label} roast ${roastAdj.assumed ? `(recipes count as ${roastAdj.from.label.toLowerCase()} unless set)` : `for a ${roastAdj.from.label.toLowerCase()} recipe`}, so ${roastAdj.percent > 0 ? "coarser" : "finer"}`,
                 dosePct && `${dose! > plan.doseG ? "bigger" : "smaller"} dose than the recipe's ${fmtG(plan.doseG)} g, so ${dosePct > 0 ? "coarser" : "finer"}`,
               ].filter(Boolean).join("; ").replace(/^./, (c) => c.toUpperCase())}
               : {fmtGrind(nudge.dial, grinder)} instead of {fmtGrind(choice.setting, grinder)}.{" "}
               <button type="button" className="link" onClick={() => setTypedGrind({ value: choice.setting })}>Use {fmtGrind(choice.setting, grinder)}</button>
+              {grinder && rangeFor(grinder, method) && (dialToValue(grinder, nudge.dial) < rangeFor(grinder, method)!.low || dialToValue(grinder, nudge.dial) > rangeFor(grinder, method)!.high) && <p>Outside the suggested brewing range; adjust to taste.</p>}
+              <p>Estimated starting point; refine it for taste, extraction and drawdown.</p>
             </div>
           )}
+          {typedGrind && <div className="hint">Your manual grind is kept when settings change; check its units if you switch grinders. {suggested != null && <button type="button" className="link" onClick={() => setTypedGrind(null)}>Restore automatic recommendation ({fmtGrind(suggested, grinder)})</button>}</div>}
 
           {history.length > 0 && (
             <section className="dialin" aria-label="Dial-in history" data-testid="dialin">

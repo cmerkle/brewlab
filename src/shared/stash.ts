@@ -84,6 +84,35 @@ export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) =
 /** One roast level from catalog/coffee-vocab.json: rest = days to rest, peakEnd = last day at its best. */
 export interface RoastLevelDef { id: string; label: string; aliases: string[]; rest: number; peakEnd: number; /** % of the method's grind range (negative = finer). */ grindShift?: number }
 export interface RestWindow { rest: number; peakEnd: number }
+export interface FrozenPeriod { from: string; to: string | null }
+/** Frozen intervals are elapsed instants; roast dates denote local calendar days. */
+export function freshnessAge(roastDate: string | null | undefined, periods: FrozenPeriod[] = [], now = new Date()): { chronological: number | null; effective: number | null; frozenDays: number; frozen: boolean } {
+  const at = now.getTime();
+  // A roast has a calendar date, not a time zone. Once a freeze is recorded, anchor its
+  // estimated midnight to that event's offset so different household devices agree on its age.
+  const zone = periods[0]?.from.match(/(Z|[+-]\d{2}:\d{2})$/)?.[1] ?? "";
+  const start = roastDate ? new Date(`${roastDate}T00:00:00${zone}`).getTime() : NaN;
+  let frozenMs = 0;
+  for (const p of periods) {
+    const a = Date.parse(p.from), b = p.to ? Date.parse(p.to) : at;
+    if (Number.isFinite(a) && Number.isFinite(b)) frozenMs += Math.max(0, Math.min(b, at) - Math.max(a, Number.isFinite(start) ? start : a));
+  }
+  const chronological = Number.isFinite(start) && at >= start ? (at - start) / 86400000 : null;
+  return { chronological, effective: chronological == null ? null : Math.max(0, chronological - frozenMs / 86400000), frozenDays: frozenMs / 86400000, frozen: periods.some((p) => Date.parse(p.from) <= at && (!p.to || Date.parse(p.to) > at)) };
+}
+
+export function validateFrozenPeriods(periods: FrozenPeriod[], roastDate?: string | null, now = Date.now()): string | null {
+  let previousEnd = -Infinity;
+  for (const p of periods) {
+    const start = Date.parse(p.from), end = p.to ? Date.parse(p.to) : Infinity;
+    if (!Number.isFinite(start) || (p.to && !Number.isFinite(end))) return "Enter valid freeze and thaw dates.";
+    if (start > now || (p.to && end > now)) return "Freeze and thaw dates can't be in the future.";
+    if (roastDate && p.from.slice(0, 10) < roastDate) return "A freeze date can't be before the roast date.";
+    if (start < previousEnd || end <= start) return "Freeze periods must be ordered, not overlap, and thaw after freezing.";
+    previousEnd = end;
+  }
+  return null;
+}
 /** Your own windows (More → Rest and peak window), by roast level id; missing ones use the data's. */
 export type RestOverrides = Record<string, RestWindow>;
 
@@ -111,14 +140,15 @@ export function restWindowFor(text: string | null | undefined, levels: RoastLeve
   return { level, rest: o?.rest ?? level.rest, peakEnd: o?.peakEnd ?? level.peakEnd };
 }
 
-export function freshnessNote(daysOffRoast: number | null, roastLevel: string | null | undefined, levels: RoastLevelDef[], overrides: RestOverrides = {}): { text: string; tone: "info" | "ok" | "warn" } | null {
+export function freshnessNote(daysOffRoast: number | null, roastLevel: string | null | undefined, levels: RoastLevelDef[], overrides: RestOverrides = {}, bagWindow?: RestWindow | null): { text: string; tone: "info" | "ok" | "warn" } | null {
   const d = daysOffRoast;
   const w = restWindowFor(roastLevel, levels, overrides);
   if (d == null || d < 0 || !w) return null;
+  const window = bagWindow ?? w;
   const which = roastLevel?.trim() ? ` for a ${w.level.label.toLowerCase()} roast` : "";
-  if (d < w.rest) return { text: `Day ${d} off roast — resting; usually best from about day ${w.rest}${which}`, tone: "info" };
-  if (d <= w.peakEnd) return { text: `Day ${d} off roast — in its peak window${which}`, tone: "ok" };
-  return { text: `Day ${d} off roast — past the usual peak window${which} (day ${w.peakEnd})`, tone: "warn" };
+  if (d < window.rest) return { text: `Day ${d} off roast — resting; usually best from about day ${window.rest}${which}`, tone: "info" };
+  if (d <= window.peakEnd) return { text: `Day ${d} off roast — in its peak window${which}`, tone: "ok" };
+  return { text: `Day ${d} off roast — past the usual peak window${which} (day ${window.peakEnd})`, tone: "warn" };
 }
 
 /** Split "strawberry, citrus · milk chocolate and honey" into tags. */
@@ -135,21 +165,23 @@ export function splitTags(text: string | null | undefined): string[] {
 
 /** Where a bag is in its roast level's rest window today: resting, peak, past — null without a roast date. */
 export type RestState = "resting" | "peak" | "past";
-export function restState(roastDate: string | null | undefined, roastLevel: string | null | undefined, today: string, levels: RoastLevelDef[], overrides: RestOverrides = {}): RestState | null {
-  const w = restWindowFor(roastLevel, levels, overrides);
+export function restState(roastDate: string | null | undefined, roastLevel: string | null | undefined, today: string, levels: RoastLevelDef[], overrides: RestOverrides = {}, periods: FrozenPeriod[] = [], bagWindow?: RestWindow | null): RestState | null {
+  const w = bagWindow ?? restWindowFor(roastLevel, levels, overrides);
   if (!roastDate || !w) return null;
-  const d = Math.round((Date.parse(today + "T12:00:00") - Date.parse(roastDate + "T12:00:00")) / 86_400_000);
+  const now = new Date();
+  const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const d = periods.length ? Math.floor(freshnessAge(roastDate, periods, today === localToday ? now : new Date(today + "T12:00:00")).effective ?? -1) : Math.round((Date.parse(today + "T12:00:00") - Date.parse(roastDate + "T12:00:00")) / 86_400_000);
   if (d < 0) return null;
   return d < w.rest ? "resting" : d <= w.peakEnd ? "peak" : "past";
 }
-export const REST_STATE_LABELS: Record<RestState, string> = { resting: "Resting", peak: "In its peak window", past: "Past its peak" };
+export const REST_STATE_LABELS: Record<RestState, string> = { resting: "Resting", peak: "Peak window", past: "Past peak" };
 
 /** A bag as the filters see it: `rest` is filled in by the caller (it depends on today and your settings). */
-export type FilterableBag = SortableBag & { rest?: RestState | null };
+export type FilterableBag = SortableBag & { rest?: RestState | null; frozenPeriods?: FrozenPeriod[] };
 const STATUS_LABELS: Record<string, string> = { open: "Open", unopened: "Unopened", finished: "Finished" };
 
 export const BAG_FACETS: readonly FacetDef<FilterableBag>[] = [
-  { id: "status", label: "Status", get: (b) => STATUS_LABELS[b.status] ?? b.status },
+  { id: "status", label: "Status", get: (b) => [STATUS_LABELS[b.status] ?? b.status, ...(freshnessAge(b.roastDate, b.frozenPeriods).frozen ? ["Frozen"] : [])] },
   { id: "rest", label: "Rest window", get: (b) => (b.rest ? REST_STATE_LABELS[b.rest] : null) },
   { id: "roaster", label: "Roaster", get: (b) => b.roaster },
   { id: "origin", label: "Origin", get: (b) => b.origin },

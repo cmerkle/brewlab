@@ -222,7 +222,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   // Where a bag is in its rest window (More → Settings → Rest and peak window): 1 for its state.
   add("bag_freshness", "1 for a bag's state in its roast level's rest window: resting, peak or past.", "gauge",
     active.flatMap((b) => {
-      const state = restState(b.roastDate, b.roastLevel, today, levels, settings.restWindows);
+      const state = restState(b.roastDate, b.roastLevel, today, levels, settings.restWindows, b.frozenPeriods, b.restWindow);
       return state ? [{ labels: { ...bagLabels(b), state }, value: 1 }] : [];
     }));
 

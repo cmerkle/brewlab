@@ -553,25 +553,23 @@ function SignInWays() {
   const linked = me.account?.linked ?? null;
   const oidc = me.sso?.oidc ?? null;
   const links = me.account?.links ?? (linked ? [linked] : []);
-  if (!linked && !oidc) return null;
+  const unlink = (source: "oidc" | "ldap") => {
+    const label = source === "oidc" ? oidc || "single sign-on" : "LDAP";
+    if (confirm(`Unlink ${label} from your account?`)) act(async () => { await api.del(`/api/auth/me/link/${source}`); await reload(); }, `${label} unlinked`);
+  };
   return (
-    <div className="stack tight" data-testid="sign-in-ways">
-      {linked ? (
-        <>
-          <p className="small">You sign in with {links.map((x) => x === "oidc" ? oidc ?? "single sign-on" : "the directory (LDAP)").join(" and ")}{me.account?.hasPassword && !me.account?.ldapOnly ? " or your Brewlab password" : ""}.</p>
-          {me.account?.hasPassword && !me.account?.ldapOnly && (
-            <button className="link small" onClick={() => { if (confirm("Unlink all directory accounts? You'll sign in with your Brewlab password only.")) act(async () => { await api.del("/api/auth/me/link"); await reload(); }); }}>Unlink</button>
-          )}
-          {oidc && !links.includes("oidc") && <button className="block" data-testid="oidc-link" onClick={() => act(async () => { location.href = (await api.post<{ url: string }>("/api/auth/oidc/link", {})).url; })}>Link to {oidc}</button>}
-        </>
-      ) : (
-        <>
-          <button className="block" data-testid="oidc-link"
-            onClick={() => act(async () => { location.href = (await api.post<{ url: string }>("/api/auth/oidc/link", {})).url; })}>Link to {oidc}</button>
-          <p className="hint">Then you can sign in with {oidc} as well as your password.</p>
-        </>
-      )}
-    </div>
+    <section className="stack tight" data-testid="sign-in-ways" aria-labelledby="sign-in-methods-title">
+      <h3 id="sign-in-methods-title">Authentication methods</h3>
+      <p className="hint">Checked methods are set up for your account.</p>
+      <label className="toggle-row"><input type="checkbox" checked={Boolean(me.account?.hasPassword)} disabled /><span>Brewlab password{me.account?.ldapOnly ? " (disabled while LDAP is required)" : ""}</span></label>
+      <div className="row wrap"><label className="toggle-row grow"><input type="checkbox" checked={links.includes("oidc")} disabled /><span>{oidc ?? "Single sign-on"} (OIDC){me.account?.ldapOnly && links.includes("oidc") ? " (LDAP required)" : ""}</span></label>
+        {links.includes("oidc") ? <button type="button" className="small-btn" onClick={() => unlink("oidc")}>Unlink OIDC</button> : oidc && <button type="button" className="small-btn" data-testid="oidc-link" onClick={() => act(async () => { location.href = (await api.post<{ url: string }>("/api/auth/oidc/link", {})).url; })}>Link OIDC</button>}
+      </div>
+      <div className="row wrap"><label className="toggle-row grow"><input type="checkbox" checked={links.includes("ldap")} disabled /><span>Directory (LDAP)</span></label>
+        {links.includes("ldap") && <button type="button" className="small-btn" onClick={() => unlink("ldap")}>Unlink LDAP</button>}
+      </div>
+      {!links.includes("ldap") && me.sso?.ldap && <p className="hint">Sign in with your directory credentials to link LDAP when automatic linking is enabled.</p>}
+    </section>
   );
 }
 

@@ -112,9 +112,9 @@ test("coffee words load; roast levels match their spellings; free text gets the 
 
 test("rest and peak window per roast level, with your own overrides", () => {
   const L = vocab.vocab.roastLevels;
-  assert.deepEqual(({ ...restWindowFor("Light", L) }).rest, 10);
+  assert.deepEqual(({ ...restWindowFor("Light", L) }).rest, 14);
   assert.equal(restWindowFor("Light", L, { light: { rest: 12, peakEnd: 50 } }).rest, 12);
-  assert.match(freshnessNote(5, "Light", L).text, /resting; usually best from about day 10 for a light roast/);
+  assert.match(freshnessNote(5, "Light", L).text, /resting; usually best from about day 14 for a light roast/);
   assert.match(freshnessNote(5, "Dark", L).text, /in its peak window for a dark roast/);
   assert.match(freshnessNote(40, "Dark", L).text, /past the usual peak window for a dark roast \(day 21\)/);
   assert.match(freshnessNote(5, null, L).text, /in its peak window$/); // no roast level → Medium, no "for a … roast"
@@ -146,6 +146,28 @@ test("bags: tasting-note tags, roast level matched on save, old notes tidied int
     assert.deepEqual([r.body.roastLevel, r.body.origin, r.body.tastingNotes], ["Medium-dark", "My farm, Narnia", ["strawberry", "citrus"]]);
     r = await call("PUT", `/api/inventory/${r.body.id}`, { rating: 5 }); // a partial update keeps the tags
     assert.deepEqual(r.body.tastingNotes, ["strawberry", "citrus"]);
+    const id = r.body.id;
+    const periods = [{ from: "2024-01-11T12:00:00Z", to: "2024-03-11T12:00:00Z" }, { from: "2024-04-01T12:00:00Z", to: null }];
+    r = await call("PUT", `/api/inventory/${id}`, { roastDate: "2024-01-01", frozenPeriods: periods, restWindow: { rest: 14, peakEnd: 50 } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.frozenPeriods, periods);
+    assert.deepEqual(r.body.restWindow, { rest: 14, peakEnd: 50 });
+    assert.equal((await call("PUT", `/api/inventory/${id}`, { roastDate: "2024-02-01" })).status, 400, "changing roast date validates existing history");
+    assert.equal((await call("PUT", `/api/inventory/${id}`, { frozenPeriods: [periods[1], periods[0]] })).status, 400, "overlapping or unordered history is refused");
+    const backup = (await call("GET", "/api/export")).body;
+    const exported = backup.inventory_items.find((b) => b.id === id);
+    assert.deepEqual(JSON.parse(exported.frozenPeriods), periods);
+    assert.deepEqual(JSON.parse(exported.restWindow), { rest: 14, peakEnd: 50 });
+    const restoredDb = openDb(path.join(dir, "restored.db"));
+    const restoredApp = createApp(restoredDb).app;
+    const restoredServer = await new Promise((resolve) => { const s = restoredApp.listen(0, "127.0.0.1", () => resolve(s)); });
+    try {
+      const response = await fetch(`http://127.0.0.1:${restoredServer.address().port}/api/setup/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(backup) });
+      assert.equal(response.status, 200);
+      const restored = restoredDb.prepare("SELECT frozenPeriods, restWindow FROM inventory_items WHERE id=?").get(id);
+      assert.deepEqual(JSON.parse(restored.frozenPeriods), periods);
+      assert.deepEqual(JSON.parse(restored.restWindow), { rest: 14, peakEnd: 50 });
+    } finally { restoredServer.close(); restoredDb.close(); }
     // Added from Discover: the pick's tasting notes become tags, not a notes line
     const { addToInventory } = await import("../dist/server/routes-brew.js");
     const added = addToInventory(db, 1, { name: "Pick", roaster: "R", tastingNotes: "Mango, papaya and lime", roastLevel: "Light" }).item;

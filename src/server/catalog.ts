@@ -21,6 +21,8 @@ const GrindRangesSchema = z.object({
   step: z.number().positive().nullable().optional(),
   notation: z.enum(["decimal", "thirds"]).optional(),
   dialDivisor: z.number().positive().nullable().optional(),
+  adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),
+  direction: z.enum(["coarser-up", "finer-up"]).optional(),
   methods: z.partialRecord(z.enum(METHODS), Range),
   notes: z.partialRecord(z.enum(METHODS), z.string()).optional(),
   /** Brew methods this grinder can't do. */

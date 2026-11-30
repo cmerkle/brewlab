@@ -11,7 +11,7 @@ import { importFromLink, importFromPhoto, lookupOnline } from "./imports.js";
 import { sameCoffee } from "./rules.js";
 import { waterNameFor } from "./routes-water.js";
 import { normalizeRoastLevel, parseTags, cleanTags, setBagNotes } from "./bags.js";
-import { splitTags } from "../shared/stash.js";
+import { splitTags, validateFrozenPeriods } from "../shared/stash.js";
 import { loadVocab, loadBrewVocab } from "./catalog.js";
 import type { z } from "zod";
 import { uidOf } from "./auth.js";
@@ -113,6 +113,8 @@ export function inventoryRow(db: DB, r: any, uid?: number) {
     // Everyone else's ratings on it (names and stars; their notes are in the bag's details).
     others: uid == null ? [] : (db.prepare("SELECT u.name, n.rating FROM bag_notes n JOIN users u ON u.id=n.userId WHERE n.bagId=? AND n.userId<>? AND n.rating IS NOT NULL ORDER BY u.name").all(r.id, uid) as { name: string; rating: number }[]),
     tastingNotes: parseTags(r.tastingNotes),
+    frozenPeriods: parseJ(r.frozenPeriods) ?? [],
+    restWindow: parseJ(r.restWindow),
     status: deriveStatus(r),
     usedG: used,
     unloggedG: r.unloggedG ?? 0,
@@ -739,12 +741,15 @@ export function brewRouter(db: DB) {
   const invValues = (d: z.infer<typeof InventorySchema>) => {
     if (d.openedDate && d.roastDate && d.openedDate < d.roastDate) throw new Error("Opened date can't be before the roast date.");
     if (d.finishedDate && d.openedDate && d.finishedDate < d.openedDate) throw new Error("Finished date can't be before the opened date.");
+    const frozenError = validateFrozenPeriods(d.frozenPeriods ?? [], d.roastDate);
+    if (frozenError) throw new Error(frozenError);
     return {
       name: d.name, roaster: d.roaster ?? null, origin: d.origin ?? null, processMethod: d.processMethod ?? null, roastLevel: normalizeRoastLevel(d.roastLevel),
       tastingNotes: JSON.stringify(cleanTags(d.tastingNotes)),
       roastDate: d.roastDate ?? null, purchaseDate: d.purchaseDate ?? null, openedDate: d.openedDate ?? null, finishedDate: d.finishedDate ?? null,
       amountG: d.amountG ?? null, price: d.price ?? null, url: d.url ?? null, rating: d.rating ?? null, notes: d.notes ?? null,
       source: d.source ?? "manual", status: deriveStatus(d), photo: d.photo ?? null,
+      frozenPeriods: JSON.stringify(d.frozenPeriods ?? []), restWindow: j(d.restWindow),
     };
   };
   r.post("/inventory", (req, res) => {
@@ -756,8 +761,8 @@ export function brewRouter(db: DB) {
       const t = nowIso();
       const info = db
         .prepare(
-          `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, ownerId, createdAt, updatedAt)
-           VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @ownerId, @t, @t)`,
+          `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
+           VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
         )
         .run({ ...v, ownerId: uidOf(req), t });
       // The rating and notes are the person adding it's own.
@@ -771,7 +776,7 @@ export function brewRouter(db: DB) {
     const id = Number(req.params.id);
     const ex = visibleRow(db, uidOf(req), "stash", id);
     if (!ex) return bad(res, "Bag not found", 404);
-    const p = InventorySchema.safeParse({ ...ex, tastingNotes: parseTags(ex.tastingNotes), ...req.body });
+    const p = InventorySchema.safeParse({ ...ex, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), ...req.body });
     if (!p.success) return bad(res, firstError(p.error));
     // A new photo must be one this person may open (keeping the bag's own is always fine).
     if (p.data.photo && p.data.photo !== ex.photo && !mayUsePhoto(db, uidOf(req), p.data.photo)) return bad(res, photoRefused, 403);
@@ -780,7 +785,7 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, roastLevel=@roastLevel, roastDate=@roastDate,
          purchaseDate=@purchaseDate, openedDate=@openedDate, finishedDate=@finishedDate, amountG=@amountG, price=@price, url=@url, rating=NULL,
-         notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, updatedAt=@t WHERE id=@id`,
+         notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, frozenPeriods=@frozenPeriods, restWindow=@restWindow, updatedAt=@t WHERE id=@id`,
       ).run({ ...v, id, t: nowIso() });
       const b = req.body ?? {};
       setBagNotes(db, id, uidOf(req), { rating: "rating" in b ? v.rating : undefined, notes: "notes" in b ? v.notes : undefined });

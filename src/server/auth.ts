@@ -473,6 +473,25 @@ export function authRouter(db: DB) {
     db.transaction(() => { db.prepare("DELETE FROM user_identities WHERE userId=?").run(uidOf(req)); db.prepare("UPDATE users SET authSource=NULL, externalId=NULL, updatedAt=? WHERE id=?").run(nowIso(), uidOf(req)); })();
     res.json({ ok: true });
   });
+  /** Remove one directory identity, keeping any other sign-in method and its legacy mapping. */
+  r.delete("/auth/me/link/:source", (req, res) => {
+    const source = req.params.source;
+    if (source !== "oidc" && source !== "ldap") return bad(res, "Choose oidc or ldap.", 404);
+    const uid = uidOf(req);
+    const u = db.prepare("SELECT passwordHash, ldapOnly FROM users WHERE id=?").get(uid) as { passwordHash: string | null; ldapOnly: number };
+    const links = db.prepare("SELECT source, externalId FROM user_identities WHERE userId=? ORDER BY source").all(uid) as { source: string; externalId: string }[];
+    if (!links.some((x) => x.source === source)) return bad(res, "That sign-in method isn't linked.", 404);
+    if (source === "ldap" && u.ldapOnly) return bad(res, "Ask a household admin to allow your Brewlab password before unlinking LDAP.", 409);
+    const remaining = links.filter((x) => x.source !== source);
+    const usable = Boolean(u.passwordHash && !u.ldapOnly) || remaining.some((x) => x.source === "ldap" ? ldapOn() : x.source === "oidc" && oidcOn() && !u.ldapOnly);
+    if (!usable) return bad(res, "Keep an available sign-in method, or set a Brewlab password first.", 409);
+    db.transaction(() => {
+      db.prepare("DELETE FROM user_identities WHERE userId=? AND source=?").run(uid, source);
+      const primary = remaining[0];
+      db.prepare("UPDATE users SET authSource=?, externalId=?, updatedAt=? WHERE id=?").run(primary?.source ?? null, primary?.externalId ?? null, nowIso(), uid);
+    })();
+    res.json({ ok: true });
+  });
   /** The admin's SSO settings (secrets write-only; env vars win). */
   r.get("/auth/sso", (_req, res) => res.json(ssoView()));
   r.put("/auth/sso/:kind", (req, res) => {

@@ -83,19 +83,19 @@ test("grind settings are plain numbers: the dial reading (Ode thirds 5.1 = 5⅓ 
 });
 
 test("dose nudge: drip methods go coarser for a bigger dose, finer for a smaller one", () => {
-  // K-Ultra fixture pour-over 64–80 (16 clicks): doubling the dose → +20% → +3.2 → 3 clicks
+  // K-Ultra fixture pour-over 64–80 (16 clicks): doubling the dose → +40% → +6.4 → 6 clicks
   const up = doseAdjustedGrind(kul, "pourover", 72, 20, 40);
-  assert.deepEqual(up, { dial: 75, delta: 3 });
+  assert.deepEqual(up, { dial: 78, delta: 6 });
   const down = doseAdjustedGrind(kul, "pourover", 72, 20, 10);
-  assert.equal(down.dial, 69);
+  assert.equal(down.dial, 66);
   assert.equal(doseAdjustedGrind(kul, "pourover", 72, 20, 20), null); // same dose
   assert.equal(doseAdjustedGrind(kul, "immersion", 80, 20, 40), null); // immersion isn't nudged
   assert.equal(doseAdjustedGrind(kul, "espresso", 30, 18, 20), null);
   assert.equal(doseAdjustedGrind(kul, "pourover", 72, 20, 21), null); // rounds away at a 1-click step
-  // ZP6 fixture 4.5–5.5 rotations: 20 g → 30 g = +0.2 × log2(1.5) ≈ +0.117 → +0.1
-  assert.equal(doseAdjustedGrind(zp6, "pourover", 5.0, 20, 30).dial, 5.1);
-  // Ode thirds: 4–6 range, doubling → +0.4 → lands on the next third
-  assert.equal(doseAdjustedGrind(ode, "pourover", 5, 20, 40).dial, 5.1);
+  // ZP6 fixture 4.5–5.5 rotations: 20 g → 30 g = +0.4 × log2(1.5) ≈ +0.234 → +0.2
+  assert.equal(doseAdjustedGrind(zp6, "pourover", 5.0, 20, 30).dial, 5.2);
+  // Ode thirds: 4–6 range, doubling → +0.8 → lands on the second third
+  assert.equal(doseAdjustedGrind(ode, "pourover", 5, 20, 40).dial, 5.2);
   // No range for the method → no nudge
   assert.equal(doseAdjustedGrind(G("x", "X", "clicks"), "pourover", 10, 20, 40), null);
   // The settings: off, a different share per doubling, other methods.
@@ -132,7 +132,7 @@ test("roast nudge: the grind moves by the bag's roast shift minus the recipe's (
   assert.deepEqual(shiftGrind(kul, "pourover", 72, -10), { dial: 70, delta: -2 });
   assert.equal(shiftGrind(kul, "pourover", 72, 0), null);
   // Roast and dose add up before rounding: −10% (lighter) + 20% (double dose) = +10% → +1.6 → 2 clicks coarser.
-  assert.equal(shiftGrind(kul, "pourover", 72, -10 + dosePercent("pourover", 20, 40)).dial, 74);
+  assert.equal(shiftGrind(kul, "pourover", 72, -10 + dosePercent("pourover", 20, 40)).dial, 77);
 });
 
 test("Work Horse scaled to 35g / 460g pours ~229g then lands on 460g — not 560g", () => {

@@ -186,6 +186,8 @@ export interface Bag {
   processMethod: string | null;
   roastLevel: string | null;
   roastDate: string | null;
+  frozenPeriods: { from: string; to: string | null }[];
+  restWindow: { rest: number; peakEnd: number } | null;
   purchaseDate: string | null;
   openedDate: string | null;
   finishedDate: string | null;
