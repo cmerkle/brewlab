@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+- **Grind guide comparison.** Switch between individual grinder guides and a side-by-side table of saved method ranges.
+
 ## 0.9.1
 
 - **Grinder secondary adjustments.** Configure and name a separate ring or dial in Gear; recipes and brews show it for the relevant grinder while retaining previously saved values. The ZP6's Turkish and espresso methods are disabled by default, and custom ranges are preserved.

@@ -33,6 +33,7 @@ const PAGES = [
   { name: "Recipes", hash: "brew/recipes" },
   { name: "Recipes (row expanded)", hash: "brew/recipes", act: async (p) => p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click() },
   { name: "Guide", hash: "brew/guide" },
+  { name: "Guide comparison", hash: "brew/guide", act: async (p) => p.getByRole("button", { name: "Compare grinders" }).click() },
   { name: "Stash", hash: "brew/stash" },
   { name: "Stash ⋯ menu", hash: "brew/stash", act: async (p) => p.locator('[data-testid="bag-1"] .menu .icon-btn').click() },
   { name: "Brew Log", hash: "brew/log" },

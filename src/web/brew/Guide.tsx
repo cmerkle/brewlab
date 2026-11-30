@@ -1,16 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import { useData, NumInput, usePref } from "../ui";
 import { useGrinders } from "../grindui";
-import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, fmtDialReference, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
+import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, fmtDialReference, fmtGrindNumber, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
 
 export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const grinders = useGrinders();
+  const [view, setView] = usePref<"grinders" | "compare">("guide.view", "grinders");
   return (
     <div className="stack">
       <Converter onEditGrinder={onEditGrinder} />
       <h2>Grind guide</h2>
       <p className="hint">{DRAFT_NOTE} — means the grinder can't do that method.</p>
-      {grinders.map((g) => {
+      <div><div className="seg big" role="group" aria-label="Grind guide view">
+        <button type="button" className={view !== "compare" ? "on" : ""} aria-pressed={view !== "compare"} onClick={() => setView("grinders")}>By grinder</button>
+        <button type="button" className={view === "compare" ? "on" : ""} aria-pressed={view === "compare"} onClick={() => setView("compare")}>Compare grinders</button>
+      </div></div>
+      {view === "compare" ? (grinders.length ? <section className="card" data-testid="guide-comparison">
+        <h3>Compare grind ranges</h3>
+        <p className="hint">Starting ranges in each grinder’s own units; estimated ranges are marked “est.” Scroll sideways to see more grinders. — means the grinder can’t do that method; “No range” means no data yet.</p>
+        <div className="guide-comparison-wrap" role="region" aria-label="Grind range comparison, scroll horizontally" tabIndex={0}>
+          <table className="guide-comparison">
+            <thead><tr><th scope="col">Method</th>{grinders.map((g) => <th scope="col" key={g.id}>{g.name}<br /><span className="muted">{g.units || "settings"}</span></th>)}</tr></thead>
+            <tbody>{METHODS.map((m) => <tr key={m}><th scope="row">{METHOD_LABELS[m]}</th>{grinders.map((g) => {
+              const range = rangeFor(g, m);
+              const estimated = Boolean(g.rangeInfo?.estimated?.includes(m));
+              return <td key={g.id} data-grinder={g.id} data-method={m}>{range ? <>{fmtGrindNumber(valueToDial(g, range.low), g)}{range.low !== range.high ? `–${fmtGrindNumber(valueToDial(g, range.high), g)}` : " (starting point)"}{estimated && <span className="muted"> · est.</span>}</> : !canGrind(g, m) ? <span aria-label={`${g.name} can’t do ${METHOD_LABELS[m]}`} title={missingRange(g, m).message}>—</span> : <span className="muted">No range</span>}</td>;
+            })}</tr>)}</tbody>
+          </table>
+        </div>
+      </section> : <p className="hint">Add a grinder in Gear to compare ranges.</p>) : grinders.map((g) => {
         const r = effectiveRanges(g);
         const custom = Boolean(g.grindRanges && Object.keys(g.grindRanges.methods ?? {}).length);
         return (
