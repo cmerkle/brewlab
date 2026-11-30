@@ -36,13 +36,14 @@ test("conversion rejects out-of-range source settings and accepts range boundari
     const result = convertSetting(setting, kul, k6, "espresso");
     assert.equal(result.ok, false);
     assert.equal(result.reason, "out-of-range");
-    assert.match(result.message, /outside.*Espresso range/);
+    assert.match(result.message, /outside.*Espresso range \(24 clicks–36 clicks\)/);
   }
   assert.equal(convertSetting(24, kul, k6, "espresso").value, 30);
   assert.equal(convertSetting(36, kul, k6, "espresso").value, 45);
   const custom = G("custom", "Custom", "clicks", { methods: { espresso: { low: 80, high: 90 } } });
   assert.equal(convertSetting(85, custom, k6, "espresso").value, 38);
   assert.equal(convertSetting(85, custom, G("empty", "Empty", "clicks"), "espresso").reason, "no-data");
+  assert.match(convertSetting(7, ode, zp6, "pourover").message, /range \(4–6\)/);
 });
 
 test("unsupported combos show the guide note instead of a setting", () => {

@@ -235,7 +235,7 @@ export function conversionSourceError(dial: number, from: GrinderLike, m: Method
   const value = dialToValue(from, dial);
   if (!Number.isFinite(value) || value < Math.min(src.low, src.high) - 1e-9 || value > Math.max(src.low, src.high) + 1e-9) {
     return { ok: false, reason: "out-of-range", grinderId: from.id,
-      message: `${fmtGrind(dial, from)} is outside ${from.name}'s configured ${METHOD_LABELS[m]} range. Choose the method for this setting or enter a target setting manually.` };
+      message: `${fmtGrind(dial, from)} is outside ${from.name}'s configured ${METHOD_LABELS[m]} range (${formatSetting(from, src.low)}–${formatSetting(from, src.high)}). Choose the method for this setting or enter a target setting manually.` };
   }
   return null;
 }
