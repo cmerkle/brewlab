@@ -193,8 +193,7 @@ best), or with the client secret (HS256) when it doesn't, which is authentik's d
 In authentik: an **LDAP Provider** and an **LDAP outpost**, and a service account allowed to search
 (*Search group*). In Brewlab:
 
-- **Address**: `ldap://<outpost>:389` or `ldaps://<outpost>:636` (tick *Accept a self-signed
-  certificate* if needed)
+- **Address**: `ldap://<outpost>:389` uses StartTLS before either password is sent; `ldaps://<outpost>:636` uses TLS immediately. Configure a trusted certificate. The self-signed option disables certificate verification; use it only when you understand the risk. If StartTLS is unavailable, the explicit *Allow unencrypted LDAP binds* option (or `LDAP_ALLOW_INSECURE=1`) sends both service and user passwords in cleartext and should only be used over a separately protected connection.
 - **Service account DN**: `cn=<service account>,ou=users,dc=ldap,dc=goauthentik,dc=io`, and its password
 - **Base DN**: `ou=users,dc=ldap,dc=goauthentik,dc=io`
 - **User filter**: `(cn={username})`. For other directories, something like `(uid={username})` or
@@ -203,6 +202,10 @@ In authentik: an **LDAP Provider** and an **LDAP outpost**, and a service accoun
 
 **Test** looks a username up with the service account and says what it found. On the sign-in
 form, a Brewlab password is tried first, then the directory.
+
+Directory group membership and account status are checked at sign-in, not continuously. If access is removed in the directory, an admin should also open **Household → Edit** for that person and choose **Sign out their devices**; existing API tokens are separate and must also be removed when appropriate. A directory outage does not automatically end sessions.
+
+Binary Active Directory `objectGUID` values are stored as lossless hexadecimal identifiers. If a previously linked account used the older UTF-8 conversion, sign-in refuses an ambiguous legacy ID instead of guessing. An admin can set a Brewlab password for that person; the person can sign in and unlink the old directory identity under Account. Before signing in with LDAP again, ensure automatic linking is enabled and their Brewlab username matches their directory username; otherwise a separate account would be created. Existing personal data stays with the Brewlab account.
 
 ### Set by the server instead
 

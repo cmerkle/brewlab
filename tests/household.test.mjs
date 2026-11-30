@@ -109,6 +109,14 @@ test("an OIDC-only admin can be removed when another admin remains", async () =>
   assert.equal((await admin("DELETE", `/api/users/${id}`)).status, 200);
 });
 
+test("an admin can revoke another person's devices without deleting their account", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  assert.equal((await sam("DELETE", "/api/users/1/sessions")).status, 403);
+  assert.equal((await admin("DELETE", `/api/users/${samId}/sessions`)).status, 200);
+  assert.equal((await sam("GET", "/api/recipes")).status, 401);
+  assert.equal((await sam("POST", "/api/auth/login", { username: "sam", password: "samspassword" })).status, 200);
+});
+
 test("recipes, brews, settings and Discover are each person's; gear, stash and water are shared", async () => {
   // Shared: a bag and a grinder Sam adds are the admin's to see too.
   const bag = (await sam("POST", "/api/inventory", { name: "Kiambu AA", roaster: "Hillside", amountG: 250 })).body;

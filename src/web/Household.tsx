@@ -320,6 +320,7 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
         </button>
       )}
       {!self && (<>
+        {person.sessions > 0 && <button type="button" onClick={() => { if (confirm(`Sign ${person.name} out on all devices?`)) act(async () => { await api.del(`/api/users/${person.id}/sessions`); onDone(); }, "Devices signed out"); }}>Sign out their devices…</button>}
         <Field label="New password" htmlFor={`ep-pass-${person.id}`} hint="Leave empty to keep theirs. A new one signs them out everywhere.">
           <input id={`ep-pass-${person.id}`} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" minLength={8} />
         </Field>
@@ -571,7 +572,7 @@ function SignInWays() {
 
 interface SsoView {
   oidc: { enabled: boolean; issuer: string; clientId: string; hasSecret: boolean; publicUrl: string; label: string; adminGroup: string | null; allowedGroup: string | null; redirectUri: string; logoutProvider?: boolean; logoutUri?: string; postLogoutUri?: string; linkExisting?: boolean } | null;
-  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean; linkExisting?: boolean } | null;
+  ldap: { enabled: boolean; url: string; bindDn: string | null; hasBindPassword: boolean; baseDn: string; userFilter: string; adminGroup: string | null; allowedGroup: string | null; tlsInsecure: boolean; allowInsecure?: boolean; linkExisting?: boolean } | null;
   oidcEnv: boolean; ldapEnv: boolean;
 }
 
@@ -670,6 +671,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
   const [open, setOpen] = useState(false);
   const [testUser, setTestUser] = useState("");
   const [linkExisting, setLinkExisting] = useState(l?.linkExisting !== false);
+  const [allowInsecure, setAllowInsecure] = useState(l?.allowInsecure === true);
   const [f, setF] = useState({
     url: l?.url ?? "", bindDn: l?.bindDn ?? "", bindPassword: "", baseDn: l?.baseDn ?? "ou=users,dc=ldap,dc=goauthentik,dc=io",
     userFilter: l?.userFilter ?? "(cn={username})", adminGroup: l?.adminGroup ?? "", allowedGroup: l?.allowedGroup ?? "", tlsInsecure: l?.tlsInsecure ?? false,
@@ -696,7 +698,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {l && <button className="danger" onClick={() => act(async () => onSaved(await api.del<SsoView>("/api/auth/sso/ldap")), "Turned off")}>Turn off</button>}
         </div>
       ) : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/ldap", { ...f, linkExisting })); setOpen(false); }, "Saved"); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { onSaved(await api.put<SsoView>("/api/auth/sso/ldap", { ...f, linkExisting, allowInsecure })); setOpen(false); }, "Saved"); }}>
           <p className="hint">People sign in on Brewlab's usual form with their directory username and password. In authentik: an LDAP provider and outpost, and a service account that can search.</p>
           {field("url", "Address", "ldap://authentik-ldap:389, or ldaps://…:636")}
           {field("bindDn", "Service account DN", "authentik: cn=<service account>,ou=users,dc=ldap,dc=goauthentik,dc=io. Empty: search anonymously.")}
@@ -707,7 +709,9 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("allowedGroup", "Allowed group", allowHint)}
           <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same directory username</span></label>
           <p className="hint">Only enable this if you trust the directory to control usernames. Matching accounts keep their Brewlab role and data.</p>
-          <label className="toggle-row"><input type="checkbox" checked={f.tlsInsecure} onChange={(e) => setF({ ...f, tlsInsecure: e.target.checked })} /><span>Accept a self-signed certificate (ldaps://)</span></label>
+          <label className="toggle-row"><input type="checkbox" checked={f.tlsInsecure} onChange={(e) => setF({ ...f, tlsInsecure: e.target.checked })} /><span>Accept a self-signed certificate (LDAPS or StartTLS)</span></label>
+          <label className="toggle-row"><input type="checkbox" checked={allowInsecure} onChange={(e) => setAllowInsecure(e.target.checked)} /><span>Allow unencrypted LDAP binds</span></label>
+          <p className="hint">LDAP connections use StartTLS by default. Unencrypted binds expose passwords to the network; use only on a trusted, protected connection.</p>
           <div className="row wrap">
             <button className="primary" type="submit">Save</button>
             <button type="button" onClick={() => setOpen(false)}>Cancel</button>

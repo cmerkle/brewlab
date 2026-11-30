@@ -686,6 +686,13 @@ export function authRouter(db: DB) {
     res.json(publicUser(db, db.prepare("SELECT * FROM users WHERE id=?").get(id)));
   });
   /** Rename, change role, or set a new password (which signs them out everywhere). */
+  r.delete("/users/:id/sessions", (req, res) => {
+    const id = Number(req.params.id);
+    if (id === uidOf(req)) return bad(res, "Use your account settings to sign out your own devices.", 409);
+    if (!db.prepare("SELECT 1 FROM users WHERE id=?").get(id)) return bad(res, "There's no one with that id in the household.", 404);
+    const removed = db.prepare("DELETE FROM sessions WHERE userId=?").run(id).changes;
+    res.json({ ok: true, removed });
+  });
   r.put("/users/:id", async (req, res) => {
     const id = Number(req.params.id);
     const u = db.prepare("SELECT * FROM users WHERE id=?").get(id) as any;

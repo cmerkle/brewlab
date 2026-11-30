@@ -52,6 +52,8 @@ export interface LdapConfig {
   allowedGroup: string | null;
   /** Accept a self-signed certificate on ldaps:// (a LAN directory). */
   tlsInsecure: boolean;
+  /** Explicitly allow simple binds without TLS (unsafe; off by default). */
+  allowInsecure?: boolean;
   /** A first sign-in joins an existing, unlinked account with the same username or email. Default on. */
   linkExisting?: boolean;
 }
@@ -73,7 +75,7 @@ function fromEnv(): Partial<SsoConfig> & { oidcEnv: boolean; ldapEnv: boolean } 
     ldap: ldapEnv ? {
       enabled: true, url: env("LDAP_URL")!, bindDn: env("LDAP_BIND_DN"), bindPassword: env("LDAP_BIND_PASSWORD"),
       baseDn: env("LDAP_BASE_DN") ?? "", userFilter: env("LDAP_USER_FILTER") ?? "(cn={username})",
-      adminGroup: env("LDAP_ADMIN_GROUP"), allowedGroup: env("LDAP_ALLOWED_GROUP"), tlsInsecure: env("LDAP_TLS_INSECURE") === "1", linkExisting: env("LDAP_LINK_EXISTING") !== "0",
+      adminGroup: env("LDAP_ADMIN_GROUP"), allowedGroup: env("LDAP_ALLOWED_GROUP"), tlsInsecure: env("LDAP_TLS_INSECURE") === "1", allowInsecure: env("LDAP_ALLOW_INSECURE") === "1", linkExisting: env("LDAP_LINK_EXISTING") !== "0",
     } : undefined,
   };
 }
@@ -136,7 +138,7 @@ export function saveSso(kind: "oidc" | "ldap", body: any): string | null {
     saved.ldap = {
       enabled: body.enabled !== false, url: url!, baseDn: str(body.baseDn)!, userFilter: filter,
       bindDn: str(body.bindDn), bindPassword: str(body.bindPassword, 4000) ?? (str(body.bindDn) ? saved.ldap?.bindPassword ?? null : null),
-      adminGroup: str(body.adminGroup, 300), allowedGroup: str(body.allowedGroup, 300), tlsInsecure: Boolean(body.tlsInsecure), linkExisting: body.linkExisting === undefined ? saved.ldap?.linkExisting !== false : body.linkExisting !== false,
+      adminGroup: str(body.adminGroup, 300), allowedGroup: str(body.allowedGroup, 300), tlsInsecure: Boolean(body.tlsInsecure), allowInsecure: body.allowInsecure === undefined ? saved.ldap?.allowInsecure === true : body.allowInsecure === true, linkExisting: body.linkExisting === undefined ? saved.ldap?.linkExisting !== false : body.linkExisting !== false,
     };
   }
   writeSection("sso", saved.oidc || saved.ldap ? saved : null);
@@ -151,6 +153,7 @@ export interface Identity {
   emailVerified?: boolean;
   /** A provider-supplied username, rather than a fallback derived from another claim. */
   matchUsername?: boolean;
+  legacyExternalId?: string;
 }
 
 const inGroup = (groups: string[], want: string | null) => {
@@ -179,6 +182,8 @@ export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null
     }
     return linked.id;
   }
+  if (id.legacyExternalId && db.prepare("SELECT 1 FROM users WHERE authSource=? AND externalId=?").get(id.source, id.legacyExternalId))
+    throw new SsoRefused("This directory account uses an older binary ID that can't be verified safely. Ask an admin to set a Brewlab password, then sign in and unlink the old directory account before linking it again.");
   // First sign-in: join an existing Brewlab account that isn't linked to anyone yet, with the same
   // username or (verified) email, instead of making a second account (the admin's setting, default on).
   if (cfg.linkExisting !== false) {
@@ -436,7 +441,7 @@ export async function oidcBackchannel(logoutToken: string): Promise<{ sub: strin
 /** RFC 4515: what someone types can't change the filter. */
 export const escapeFilter = (s: string) => s.replace(/[\\*()\0]/g, (c) => `\\${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
 
-type LdapClient = Pick<Client, "bind" | "search" | "unbind">;
+type LdapClient = Pick<Client, "bind" | "search" | "unbind" | "startTLS">;
 let makeClient = (c: LdapConfig): LdapClient =>
   new Client({ url: c.url, timeout: 8000, connectTimeout: 5000, tlsOptions: c.url.startsWith("ldaps:") ? { rejectUnauthorized: !c.tlsInsecure } : undefined });
 /** Tests use a stand-in directory. */
@@ -445,14 +450,24 @@ export const setLdapClientFactory = (f: (c: LdapConfig) => LdapClient) => { make
 const first = (v: unknown): string | null => (Array.isArray(v) ? (v.length ? String(v[0]) : null) : v == null ? null : Buffer.isBuffer(v) ? v.toString("utf8") : String(v));
 const all = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : v == null ? [] : [String(v)]);
 
+/** Upgrade ldap:// before any bind unless the admin explicitly allows cleartext. */
+async function secureLdap(client: LdapClient, c: LdapConfig) {
+  const u = new URL(c.url);
+  if (u.protocol === "ldap:" && !c.allowInsecure) {
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    await client.startTLS({ host, rejectUnauthorized: !c.tlsInsecure, ...(net.isIP(host) ? {} : { servername: host }) });
+  }
+}
+
 /** Find the person (as the service account), then check their password by binding as them. */
 async function ldapFind(c: LdapConfig, username: string) {
   const client = makeClient(c);
   try {
+    await secureLdap(client, c);
     if (c.bindDn) await client.bind(c.bindDn, c.bindPassword ?? "");
     const { searchEntries } = await client.search(c.baseDn, {
       scope: "sub", filter: c.userFilter.split("{username}").join(escapeFilter(username)), sizeLimit: 2,
-      attributes: ["dn", "cn", "uid", "sAMAccountName", "name", "displayName", "mail", "memberOf", "entryUUID", "objectGUID"],
+      attributes: ["dn", "cn", "uid", "sAMAccountName", "name", "displayName", "mail", "memberOf", "entryUUID", "objectGUID"], explicitBufferAttributes: ["objectGUID"],
     });
     return searchEntries;
   } finally {
@@ -469,6 +484,7 @@ export async function ldapSignIn(username: string, password: string): Promise<Id
   const e = found[0] as Record<string, unknown> & { dn: string };
   const client = makeClient(c);
   try {
+    await secureLdap(client, c);
     await client.bind(e.dn, password);
   } catch {
     return null;
@@ -476,8 +492,16 @@ export async function ldapSignIn(username: string, password: string): Promise<Id
     await client.unbind().catch(() => {});
   }
   const un = first(e.uid) ?? first(e.sAMAccountName) ?? first(e.cn) ?? username;
+  const attr = (name: string) => e[Object.keys(e).find((key) => key.toLowerCase() === name.toLowerCase()) ?? name];
+  const uuid = first(attr("entryUUID"));
+  const rawGuid = attr("objectGUID");
+  const guid = Array.isArray(rawGuid) ? rawGuid[0] : rawGuid;
+  // Some servers change attribute-name case, bypassing ldapts' explicit-buffer match. Its UTF-8
+  // strings are decoded strictly, so encoding them again recovers the original bytes.
+  const binaryGuid = Buffer.isBuffer(guid) ? guid : typeof guid === "string" && guid ? Buffer.from(guid, "utf8") : null;
   return {
-    source: "ldap", externalId: first(e.entryUUID) ?? first(e.objectGUID) ?? e.dn, username: un,
+    source: "ldap", externalId: uuid ?? (binaryGuid ? `objectGUID:${binaryGuid.toString("hex")}` : first(guid)) ?? e.dn, username: un,
+    legacyExternalId: !uuid && binaryGuid ? binaryGuid.toString("utf8") : undefined,
     name: first(e.displayName) ?? first(e.name) ?? first(e.cn) ?? un, email: first(e.mail), groups: all(e.memberOf),
   };
 }

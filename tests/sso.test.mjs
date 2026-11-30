@@ -16,7 +16,7 @@ process.env.OIDC_ALLOW_HTTP = "1"; // the stand-in provider is plain http on loo
 
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
-const { setLdapClientFactory, escapeFilter, ageOidcFlows, personFor } = await import("../dist/server/sso.js");
+const { setLdapClientFactory, escapeFilter, ageOidcFlows, personFor, ldapSignIn } = await import("../dist/server/sso.js");
 const { resetSigninLimits } = await import("../dist/server/auth.js");
 const { SECRETS_FILE } = await import("../dist/server/secrets.js");
 
@@ -405,8 +405,12 @@ const DIR = {
   "cn=lee,ou=users,dc=ldap,dc=goauthentik,dc=io": { password: "lees-ldap-pw", cn: "lee", displayName: "Lee", entryUUID: "e-lee", memberOf: ["cn=brewlab-users,ou=groups,dc=ldap,dc=goauthentik,dc=io", "cn=brewlab-admins,ou=groups,dc=ldap,dc=goauthentik,dc=io"] },
 };
 const filters = [];
+const ldapSteps = [];
+let ldapTlsFails = false;
 setLdapClientFactory(() => ({
+  async startTLS() { ldapSteps.push("tls"); if (ldapTlsFails) throw new Error("TLS failed"); },
   async bind(dn, pw) {
+    ldapSteps.push("bind");
     if (dn === "cn=ldapservice,ou=users,dc=ldap,dc=goauthentik,dc=io" && pw === "svc-pw") return;
     if (DIR[dn] && DIR[dn].password === pw) return;
     throw new Error("Invalid credentials");
@@ -433,6 +437,7 @@ test("LDAP: sign in with the directory's password; groups decide who may and who
   const sam = await call("", "POST", "/api/auth/login", { username: "sam", password: "sams-ldap-pw" });
   assert.equal(sam.status, 200);
   assert.deepEqual([sam.body.user.name, sam.body.user.role], ["Sam Lee", "member"]);
+  assert.ok(ldapSteps.indexOf("tls") < ldapSteps.indexOf("bind"), "StartTLS precedes binds");
   const lee = await call("", "POST", "/api/auth/login", { username: "lee", password: "lees-ldap-pw" });
   assert.equal(lee.body.user.role, "admin");
   // Out of the admin group next time: a member again.
@@ -444,6 +449,30 @@ test("LDAP: sign in with the directory's password; groups decide who may and who
   // Brewlab's own password still wins for a Brewlab account.
   assert.equal((await call("", "POST", "/api/auth/login", { username: "alex", password: "alexpassword" })).status, 200);
   assert.equal((await call("", "POST", "/api/auth/login", { username: "sam", password: "" })).status, 401, "no anonymous binds");
+});
+
+test("LDAP: a failed StartTLS never sends a bind password", async () => {
+  ldapSteps.length = 0; ldapTlsFails = true;
+  try {
+    await assert.rejects(() => ldapSignIn("sam", "sams-ldap-pw"), /TLS failed/);
+    assert.deepEqual(ldapSteps, ["tls"]);
+  } finally { ldapTlsFails = false; }
+});
+
+test("LDAP: binary GUIDs are lossless, and legacy IDs are not silently reassigned", async () => {
+  const a = "cn=guid-a,ou=users,dc=ldap,dc=goauthentik,dc=io";
+  const b = "cn=guid-b,ou=users,dc=ldap,dc=goauthentik,dc=io";
+  DIR[a] = { password: "password-a", cn: "guid-a", objectGUID: Buffer.from([0xff]) };
+  DIR[b] = { password: "password-b", cn: "guid-b", objectGUID: Buffer.from([0xfe]) };
+  const one = await ldapSignIn("guid-a", "password-a");
+  const two = await ldapSignIn("guid-b", "password-b");
+  assert.notEqual(one.externalId, two.externalId);
+  assert.equal(one.legacyExternalId, two.legacyExternalId, "the old UTF-8 conversion collided");
+  const d = openDb(":memory:");
+  d.prepare("INSERT INTO users (name, username, role, authSource, externalId, createdAt, updatedAt) VALUES ('Legacy', 'legacy-guid', 'member', 'ldap', ?, ?, ?)").run(one.legacyExternalId, new Date().toISOString(), new Date().toISOString());
+  assert.throws(() => personFor(d, one, { adminGroup: null, allowedGroup: null }), /older binary ID/);
+  assert.throws(() => personFor(d, two, { adminGroup: null, allowedGroup: null }), /older binary ID/);
+  d.close(); delete DIR[a]; delete DIR[b];
 });
 
 test("LDAP: what's typed can't change the search filter", async () => {
