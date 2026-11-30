@@ -320,6 +320,9 @@ function migrate(db: DB) {
   if (!has("users", "authSource")) db.exec("ALTER TABLE users ADD COLUMN authSource TEXT");
   if (!has("users", "externalId")) db.exec("ALTER TABLE users ADD COLUMN externalId TEXT");
   if (!has("users", "ldapOnly")) db.exec("ALTER TABLE users ADD COLUMN ldapOnly INTEGER NOT NULL DEFAULT 0");
+  if (!has("users", "localDisabled")) db.exec("ALTER TABLE users ADD COLUMN localDisabled INTEGER NOT NULL DEFAULT 0");
+  if (!has("users", "oidcDisabled")) db.exec("ALTER TABLE users ADD COLUMN oidcDisabled INTEGER NOT NULL DEFAULT 0");
+  if (!has("users", "ldapDisabled")) db.exec("ALTER TABLE users ADD COLUMN ldapDisabled INTEGER NOT NULL DEFAULT 0");
   if (!has("users", "email")) db.exec("ALTER TABLE users ADD COLUMN email TEXT");
   // A profile picture: /uploads/avatars/<file> (a small square JPEG made in the browser).
   if (!has("users", "avatar")) db.exec("ALTER TABLE users ADD COLUMN avatar TEXT");

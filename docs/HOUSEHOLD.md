@@ -37,7 +37,7 @@ that works for an hour (the answer is the same whether or not the account exists
 an admin sets a new one. Turning sign-in off again is possible while you're the only person in the
 household (with others in it, *Turn off sign-in…* says to remove them first).
 
-These links reset a **Brewlab password** only. People who sign in solely through OIDC or LDAP use their directory's recovery; a Brewlab reset won't create a local password for them. A person who has both a Brewlab password and directory sign-in may reset the Brewlab password unless LDAP-only is required. Invitations are still available for new local accounts.
+These links reset a **Brewlab password** only. People who sign in solely through OIDC or LDAP use their directory's recovery; a Brewlab reset won't create a local password for them. A person with a Brewlab password and directory sign-in may reset the Brewlab password while local sign-in is enabled and LDAP-only is not required. Disabling local sign-in invalidates pending reset links. Invitations are still available for new local accounts.
 An admin can optionally enter a provider password-recovery link in the OIDC or LDAP settings; it appears on the sign-in screen. Server configuration can use `OIDC_RECOVERY_URL` or `LDAP_RECOVERY_URL` instead.
 
 ## Sign-in sessions
@@ -145,7 +145,7 @@ directory problem can't lock you out.
 - On first sign-in, a Brewlab account with the same username or verified OIDC email is linked automatically, including an account already linked to the other provider. LDAP matches the directory username. The existing account keeps its role and data. If username and email point to different accounts, the email matches more than one account, or the matching account is already linked to a different identity from the same provider, sign-in is refused. Automatic linking trusts the directory to control usernames and verify email; turn it off in the provider settings if that isn't appropriate. For environment configuration use `OIDC_LINK_EXISTING=0` or `LDAP_LINK_EXISTING=0`. Existing duplicate people are not merged or deleted automatically.
 - Someone who already has a Brewlab account can also link it under **Settings → Account → Link to …**, then
   can use either way. People added by single sign-on can set a Brewlab password too.
-- **Settings → Account → Authentication methods** shows the local password and each directory link separately. OIDC and LDAP can be unlinked individually; Brewlab requires an available sign-in method to remain. If LDAP is required by the household admin, LDAP cannot be unlinked until that requirement is turned off. If automatic matching remains on, a later directory sign-in can link it again.
+- **Settings → Account → Authentication methods** lets each person enable or disable their local password and linked directory methods separately. Disabling a method keeps its credentials linked and blocks new sign-ins through it; existing sessions and API tokens remain valid. OIDC and LDAP can also be unlinked individually; Brewlab requires an available sign-in method to remain and preserves a local-password recovery admin. If LDAP is required by the household admin, LDAP cannot be disabled or unlinked until that requirement is turned off. If automatic matching remains on, a later directory sign-in can link an unlinked identity again.
 - The client secret and the LDAP service account's password are kept in `/data/secrets.json`
   (0600), like the AI key: never in the database, exports or backups, and never shown again.
 

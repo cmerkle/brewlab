@@ -15,6 +15,8 @@
   --warn-soft: #fbf1dc;
   --warn: #7a5a12;
   --danger: #a33a2a;
+  --frozen: #245d78;
+  --frozen-soft: #e4f1f6;
   --radius: 16px;
   /* Charts (Insights): one hue, validated on the card surface — chroma, lightness band, ≥ 3:1. */
   --chart-1: #a85a22;
@@ -39,6 +41,8 @@
   --warn-soft: #3a2f16;
   --warn: #e9cd84;
   --danger: #f08a78;
+  --frozen: #a3d3e8;
+  --frozen-soft: #1a3039;
   --chart-1: #cf7f3e;
   --chart-track: #2a241e;
   color-scheme: dark;
@@ -214,6 +218,10 @@ select.pill-select { border-radius: 999px; background: var(--surface) var(--chev
 .status.open { background: var(--ok-soft); color: var(--ok); }
 .status.unopened { background: var(--accent-soft); }
 .status.finished { background: var(--line); color: var(--muted); }
+.status.frozen { background: var(--frozen-soft); color: var(--frozen); }
+.bag-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nudge.frozen-note { background: var(--frozen-soft); color: var(--frozen); }
+.storage-period { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .bag.finished { opacity: .75; }
 .rank { font-weight: 800; color: var(--accent); }
 .verdict { font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); }
@@ -241,6 +249,8 @@ input[type="file"] { padding: 6px; }
 /* Native date inputs have an intrinsic min width — force them into their column. */
 input[type="date"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; width: 100%; }
 input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+input[type="datetime-local"] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; width: 100%; }
+input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; }
 .dates { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 640px) { .dates { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 900px) { .dates { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

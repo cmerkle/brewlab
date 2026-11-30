@@ -12,7 +12,9 @@ turns it on, and nothing changes for a single-person install until then.
 
 ### Households and sign-in
 
-- **Authentication methods.** Account settings show each password, OIDC and LDAP link separately; people can unlink a directory method without removing the other, while keeping a usable way to sign in.
+- **Authentication methods.** Account settings let people enable or disable their local password, OIDC and LDAP sign-ins separately, or unlink a directory identity. At least one available method and a local recovery admin must remain; disabling a method does not end existing sessions.
+- **Frozen storage editor.** Freeze and thaw date fields fit inside the stash card on mobile.
+- **Simpler frozen storage.** Freeze and thaw in their own dialogs; review and correct storage periods from the bag's menu. Frozen bags show a compact badge, paused freshness and the most relevant ages.
 - **OIDC and LDAP together.** A household account can link both directory sign-in methods. Existing duplicate accounts are never merged or deleted automatically.
 - **Sign-in recovery links** are centered and match the Forgot your password link.
 - **LDAP MFA.** Directory sign-in allows 120 seconds by default for MFA approval (configurable); timeouts and connection errors are reported separately from rejected passwords.

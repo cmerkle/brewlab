@@ -127,6 +127,16 @@ test("existing single-provider identities are preserved by the startup migration
   d.close();
 });
 
+test("authentication method preferences survive a database reopen", () => {
+  const file = path.join(tmp, "method-preferences.db");
+  let d = openDb(file);
+  d.prepare("UPDATE users SET localDisabled=1, oidcDisabled=1, ldapDisabled=0 WHERE id=1").run();
+  d.close();
+  d = openDb(file);
+  assert.deepEqual(d.prepare("SELECT localDisabled, oidcDisabled, ldapDisabled FROM users WHERE id=1").get(), { localDisabled: 1, oidcDisabled: 1, ldapDisabled: 0 });
+  d.close();
+});
+
 /** Brewlab → the provider: start a sign-in (or, with a session, a link) in a browser with this binding cookie. */
 async function startFlow({ session = "", browser = "", link = false } = {}) {
   const r = link
@@ -529,6 +539,24 @@ test("an OIDC user's first LDAP sign-in opens the same household account", async
   assert.equal(ldap.body.user.id, first.id);
   assert.equal((await call(admin, "GET", "/api/users")).body.length, n);
   assert.deepEqual((await call(ldap.cookie, "GET", "/api/auth/me")).body.account.links, ["ldap", "oidc"]);
+  assert.equal((await call(ldap.cookie, "PUT", "/api/auth/me", { password: "local-password" })).status, 200);
+  db.prepare("INSERT INTO password_tokens (tokenHash, userId, purpose, createdAt, expiresAt) VALUES ('pending-reset', ?, 'reset', '2025-01-01', '2099-01-01')").run(first.id);
+  assert.equal((await call(ldap.cookie, "PUT", "/api/auth/me/methods/local", { enabled: false })).status, 200);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM password_tokens WHERE userId=? AND purpose='reset'").get(first.id).n, 0, "disabling local login invalidates pending resets");
+  assert.deepEqual((await call(ldap.cookie, "GET", "/api/auth/me")).body.account.methods, { local: false, oidc: true, ldap: true });
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "both-person", password: "local-password" })).status, 401, "disabled local password cannot sign in");
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "both-person", password: "directory-password" })).status, 200, "LDAP remains usable");
+  assert.equal((await call(ldap.cookie, "PUT", "/api/auth/me/methods/oidc", { enabled: false })).status, 200);
+  assert.match((await oidcSignIn("both-code")).error, /disabled/);
+  assert.equal((await call(ldap.cookie, "PUT", "/api/auth/me/methods/ldap", { enabled: false })).status, 409, "cannot disable the last usable method");
+  assert.equal((await call(ldap.cookie, "PUT", "/api/auth/me/methods/oidc", { enabled: true })).status, 200);
+  assert.equal((await oidcSignIn("both-code")).error, null);
+  assert.equal((await call(ldap.cookie, "PUT", "/api/auth/me/methods/ldap", { enabled: false })).status, 200);
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "both-person", password: "directory-password" })).status, 403, "disabled LDAP cannot sign in");
+  assert.equal((await call(ldap.cookie, "PUT", "/api/auth/me/methods/ldap", { enabled: true })).status, 200);
+  assert.equal((await call(ldap.cookie, "PUT", "/api/auth/me/methods/local", { enabled: true })).status, 200);
+  assert.equal((await call("", "POST", "/api/auth/login", { username: "both-person", password: "local-password" })).status, 200);
+  assert.equal((await call(admin, "PUT", "/api/auth/me/methods/local", { enabled: false })).status, 409, "the final recovery admin keeps local sign-in");
   assert.equal((await call(ldap.cookie, "DELETE", "/api/auth/me/link/oidc")).status, 200);
   assert.deepEqual((await call(ldap.cookie, "GET", "/api/auth/me")).body.account.links, ["ldap"]);
   assert.equal(db.prepare("SELECT authSource FROM users WHERE id=?").get(first.id).authSource, "ldap", "legacy link follows the remaining method");
@@ -542,6 +570,8 @@ test("an OIDC user's first LDAP sign-in opens the same household account", async
   assert.match((await oidcSignIn("both-code")).error, /requires LDAP/);
   const only = await call("", "POST", "/api/auth/login", { username: "both-person", password: "directory-password" });
   assert.equal(only.status, 200);
+  assert.equal((await call(only.cookie, "PUT", "/api/auth/me/methods/ldap", { enabled: false })).status, 409, "LDAP required by admin cannot be disabled");
+  assert.equal((await call(only.cookie, "PUT", "/api/auth/me/methods/oidc", { enabled: true })).status, 409, "LDAP-only cannot be bypassed");
   assert.equal((await call(only.cookie, "DELETE", "/api/auth/me/link/ldap")).status, 409, "required LDAP cannot be unlinked");
   assert.equal((await call(only.cookie, "DELETE", "/api/auth/me/link/oidc")).status, 200, "OIDC can be unlinked independently");
   assert.equal((await call(admin, "DELETE", `/api/users/${first.id}`)).status, 200);

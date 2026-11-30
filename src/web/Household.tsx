@@ -550,9 +550,16 @@ function SharingCard() {
 function SignInWays() {
   const { act } = useData();
   const { me, reload } = useMe();
+  const [pending, setPending] = useState(false);
   const linked = me.account?.linked ?? null;
   const oidc = me.sso?.oidc ?? null;
   const links = me.account?.links ?? (linked ? [linked] : []);
+  const methods = me.account?.methods ?? { local: Boolean(me.account?.hasPassword && !me.account?.ldapOnly), oidc: links.includes("oidc") && !me.account?.ldapOnly, ldap: links.includes("ldap") };
+  const toggle = async (source: "local" | "oidc" | "ldap", enabled: boolean) => {
+    setPending(true);
+    try { await act(async () => { await api.put(`/api/auth/me/methods/${source}`, { enabled }); await reload(); }, "Sign-in methods updated"); }
+    finally { setPending(false); }
+  };
   const unlink = (source: "oidc" | "ldap") => {
     const label = source === "oidc" ? oidc || "single sign-on" : "LDAP";
     if (confirm(`Unlink ${label} from your account?`)) act(async () => { await api.del(`/api/auth/me/link/${source}`); await reload(); }, `${label} unlinked`);
@@ -560,12 +567,12 @@ function SignInWays() {
   return (
     <section className="stack tight" data-testid="sign-in-ways" aria-labelledby="sign-in-methods-title">
       <h3 id="sign-in-methods-title">Authentication methods</h3>
-      <p className="hint">Checked methods are set up for your account.</p>
-      <label className="toggle-row"><input type="checkbox" checked={Boolean(me.account?.hasPassword)} disabled /><span>Brewlab password{me.account?.ldapOnly ? " (disabled while LDAP is required)" : ""}</span></label>
-      <div className="row wrap"><label className="toggle-row grow"><input type="checkbox" checked={links.includes("oidc")} disabled /><span>{oidc ?? "Single sign-on"} (OIDC){me.account?.ldapOnly && links.includes("oidc") ? " (LDAP required)" : ""}</span></label>
+      <p className="hint">Choose which linked methods can sign in. Disabling a method keeps it linked and does not sign out existing sessions.</p>
+      <label className="toggle-row"><input type="checkbox" checked={methods.local} disabled={pending || !me.account?.hasPassword || me.account?.ldapOnly} onChange={(e) => toggle("local", e.target.checked)} /><span>Brewlab password{me.account?.ldapOnly ? " (LDAP required)" : !me.account?.hasPassword ? " (set a password first)" : ""}</span></label>
+      <div className="row wrap"><label className="toggle-row grow"><input type="checkbox" checked={methods.oidc} disabled={pending || !links.includes("oidc") || me.account?.ldapOnly} onChange={(e) => toggle("oidc", e.target.checked)} /><span>{oidc ?? "Single sign-on"} (OIDC){me.account?.ldapOnly && links.includes("oidc") ? " (LDAP required)" : ""}</span></label>
         {links.includes("oidc") ? <button type="button" className="small-btn" onClick={() => unlink("oidc")}>Unlink OIDC</button> : oidc && <button type="button" className="small-btn" data-testid="oidc-link" onClick={() => act(async () => { location.href = (await api.post<{ url: string }>("/api/auth/oidc/link", {})).url; })}>Link OIDC</button>}
       </div>
-      <div className="row wrap"><label className="toggle-row grow"><input type="checkbox" checked={links.includes("ldap")} disabled /><span>Directory (LDAP)</span></label>
+      <div className="row wrap"><label className="toggle-row grow"><input type="checkbox" checked={methods.ldap} disabled={pending || !links.includes("ldap") || me.account?.ldapOnly} onChange={(e) => toggle("ldap", e.target.checked)} /><span>Directory (LDAP){me.account?.ldapOnly ? " (required by admin)" : ""}</span></label>
         {links.includes("ldap") && <button type="button" className="small-btn" onClick={() => unlink("ldap")}>Unlink LDAP</button>}
       </div>
       {!links.includes("ldap") && me.sso?.ldap && <p className="hint">Sign in with your directory credentials to link LDAP when automatic linking is enabled.</p>}

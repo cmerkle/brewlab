@@ -9,7 +9,7 @@ export interface Person { id: number; name: string; username: string | null; rol
 export interface Me {
   signin: boolean; user: Person | null; household: { id: number; name: string; avatar?: string | null; role?: string }[] | null;
   /** How you sign in: a Brewlab password and/or linked to the directory (oidc / ldap). */
-  account: { hasPassword: boolean; ldapOnly?: boolean; linked: "oidc" | "ldap" | null; links?: ("oidc" | "ldap")[]; email?: string | null; welcomed?: boolean } | null;
+  account: { hasPassword: boolean; ldapOnly?: boolean; linked: "oidc" | "ldap" | null; links?: ("oidc" | "ldap")[]; methods?: { local: boolean; oidc: boolean; ldap: boolean }; email?: string | null; welcomed?: boolean } | null;
   /** The sign-in screen: the OIDC button's label, whether LDAP passwords work, and whether email (reset links) is set up. */
   sso: { oidc: string | null; ldap: boolean; email?: boolean; oidcRecoveryUrl?: string | null; ldapRecoveryUrl?: string | null } | null;
   /** Sign out after this many minutes without use (the household's setting), or null. */

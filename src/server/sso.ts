@@ -183,6 +183,7 @@ export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null
   if (cfg.allowedGroup && !inGroup(id.groups, cfg.allowedGroup)) throw new SsoRefused(`Only members of ${cfg.allowedGroup} can sign in to Brewlab.`);
   const t = nowIso();
   const linked = db.prepare("SELECT u.* FROM users u WHERE (u.authSource=? AND u.externalId=?) OR EXISTS (SELECT 1 FROM user_identities i WHERE i.userId=u.id AND i.source=? AND i.externalId=?)").get(id.source, id.externalId, id.source, id.externalId) as any;
+  if (linked && (id.source === "oidc" ? linked.oidcDisabled : linked.ldapDisabled)) throw new SsoRefused("This sign-in method is disabled for your Brewlab account.");
   if (linked?.ldapOnly && id.source === "oidc") throw new SsoRefused("This account requires LDAP sign-in. Use your directory username and password.");
   if (linked) {
     db.prepare("UPDATE users SET email=COALESCE(?, email), updatedAt=? WHERE id=?").run(id.email, t, linked.id);
@@ -207,6 +208,8 @@ export function personFor(db: DB, id: Identity, cfg: { adminGroup: string | null
       throw new SsoRefused("Your username and your email belong to two different Brewlab accounts. Sign in with your Brewlab password and link the right one in Settings → Account.");
     const match = byName?.id ?? byMail[0]?.id;
     if (match != null) {
+      const flags = db.prepare("SELECT oidcDisabled, ldapDisabled FROM users WHERE id=?").get(match) as { oidcDisabled: number; ldapDisabled: number };
+      if (id.source === "oidc" ? flags.oidcDisabled : flags.ldapDisabled) throw new SsoRefused("This sign-in method is disabled for your Brewlab account.");
       if (id.source === "oidc" && (db.prepare("SELECT ldapOnly FROM users WHERE id=?").get(match) as { ldapOnly: number }).ldapOnly) throw new SsoRefused("This account requires LDAP sign-in. Use your directory username and password.");
       linkPerson(db, match, { ...id, email: id.source === "oidc" && !id.emailVerified ? null : id.email });
       return match;
