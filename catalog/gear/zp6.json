@@ -1,45 +1,45 @@
 {
   "id": "zp6",
-  "version": 4,
+  "version": 7,
   "name": "1Zpresso ZP6",
   "brand": "1Zpresso",
   "type": "grinder",
   "category": "hand-grinder",
   "details": "Hand grinder for filter coffee. External dial read in numbers (“points”): 10 clicks per number, 9 numbers per rotation; 4.5 = #4 and 5 clicks.",
-  "units": "",
+  "units": "clicks",
   "burrs": "Stock ZP6 burrs (clarity-focused)",
   "grindRanges": {
-    "scale": "dial numbers from zero (burrs closed); 4.5 = #4 and 5 clicks",
+    "scale": "clicks from zero; dial number = clicks ÷ 10 (90 clicks per rotation)",
     "min": 0,
-    "step": 0.1,
+    "step": 1,
     "methods": {
       "moka": {
-        "low": 2,
-        "high": 3
+        "low": 20,
+        "high": 30
       },
       "aeropress": {
-        "low": 3,
-        "high": 4
+        "low": 30,
+        "high": 40
       },
       "rapid": {
-        "low": 3.5,
-        "high": 4.5
+        "low": 35,
+        "high": 45
       },
       "pourover": {
-        "low": 4,
-        "high": 5
+        "low": 40,
+        "high": 50
       },
       "batch": {
-        "low": 4,
-        "high": 5
+        "low": 40,
+        "high": 50
       },
       "immersion": {
-        "low": 5,
-        "high": 6
+        "low": 50,
+        "high": 60
       },
       "coldbrew": {
-        "low": 5.5,
-        "high": 6.5
+        "low": 55,
+        "high": 65
       }
     },
     "notes": {
@@ -47,6 +47,7 @@
       "espresso": "1Zpresso's ZP6 Special chart lists no espresso range.",
       "pourover": "1Zpresso groups siphon with pour over."
     },
+    "dialDivisor": 10,
     "unsupported": [
       "turkish",
       "espresso"

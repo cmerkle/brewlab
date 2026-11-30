@@ -1,11 +1,44 @@
 {
   "id": "timemore-g1",
-  "version": 1,
+  "version": 2,
   "name": "Timemore Chestnut G1",
   "brand": "Timemore",
   "type": "grinder",
   "category": "hand-grinder",
-  "details": "Hand grinder with large conical burrs. No grind chart in the library yet — type your setting.",
+  "details": "Hand grinder with clicks counted from the start point. Timemore advises against grinding at 0–6 clicks.",
   "units": "clicks",
-  "burrs": null
+  "burrs": null,
+  "grindRanges": {
+    "scale": "clicks from the start point",
+    "min": 0,
+    "safeMin": 7,
+    "step": 1,
+    "methods": {
+      "espresso": {
+        "low": 6,
+        "high": 12
+      },
+      "pourover": {
+        "low": 15,
+        "high": 24
+      },
+      "immersion": {
+        "low": 24,
+        "high": 24
+      }
+    },
+    "notes": {
+      "turkish": "No manufacturer range found for this brew method.",
+      "moka": "No manufacturer range found for this brew method.",
+      "aeropress": "No manufacturer range found for this brew method.",
+      "rapid": "No manufacturer range found for this brew method.",
+      "batch": "No manufacturer range found for this brew method.",
+      "coldbrew": "No manufacturer range found for this brew method."
+    }
+  },
+  "rangeInfo": {
+    "confidence": "manufacturer",
+    "source": "https://www.timemore.cn/wp-content/uploads/2020/03/%E6%B3%B0%E6%91%A9%E6%A0%97%E5%AD%90G1%E7%A3%A8%E8%B1%86%E6%9C%BA%E8%AF%B4%E6%98%8E%E4%B9%A6-%E4%B8%AD%E8%8B%B1%E6%96%87.pdf",
+    "note": "Timemore G1 manual: espresso 6–12, pour-over 15–24, French press 24. The manual separately cautions not to grind at 0–6; recommendations respect that caution."
+  }
 }

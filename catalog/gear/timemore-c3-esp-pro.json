@@ -1,11 +1,69 @@
 {
   "id": "timemore-c3-esp-pro",
-  "version": 1,
+  "version": 2,
   "name": "Timemore Chestnut C3 ESP Pro",
   "brand": "Timemore",
   "type": "grinder",
   "category": "hand-grinder",
-  "details": "Espresso-focused hand grinder with a folding handle. No grind chart in the library yet — type your setting.",
+  "details": "Espresso-focused hand grinder with a folding handle and 30 clicks per rotation. Timemore advises not to grind at the finest 0–0.4 rotations.",
   "units": "clicks",
-  "burrs": null
+  "burrs": null,
+  "grindRanges": {
+    "scale": "clicks from the start point; 30 clicks per rotation",
+    "min": 0,
+    "step": 1,
+    "methods": {
+      "espresso": {
+        "low": 24,
+        "high": 33
+      },
+      "moka": {
+        "low": 33,
+        "high": 38
+      },
+      "aeropress": {
+        "low": 33,
+        "high": 42
+      },
+      "rapid": {
+        "low": 38,
+        "high": 51
+      },
+      "pourover": {
+        "low": 42,
+        "high": 60
+      },
+      "batch": {
+        "low": 42,
+        "high": 60
+      },
+      "immersion": {
+        "low": 60,
+        "high": 69
+      },
+      "coldbrew": {
+        "low": 64,
+        "high": 74
+      }
+    },
+    "notes": {
+      "turkish": "Timemore lists no Turkish setting.",
+      "immersion": "French press."
+    },
+    "safeMin": 13,
+    "dialDivisor": 3
+  },
+  "rangeInfo": {
+    "confidence": "manufacturer",
+    "source": "https://manuals.plus/timemore/chestnut-c-timemore-chestnut-pro-and-c3-esp-pro-coffee-grinder-manual.pdf",
+    "note": "Timemore C3 ESP Pro manual: espresso 0.8–1.1 rotations, pour-over 1.4–2.0, French press 2.0–2.3; converted to clicks at 30 clicks per rotation, as specified at https://www.timemore.com/collections/all-products/products/c3-series. Avoid grinding at 0–0.4 rotations.",
+    "estimated": [
+      "moka",
+      "aeropress",
+      "rapid",
+      "batch",
+      "coldbrew"
+    ],
+    "estimateNote": "Estimated by extrapolating the cited ranges, not from the source: moka pot: from the top of the espresso range to halfway to the top of the AeroPress range (or one AeroPress span finer when there's no espresso range); AeroPress: between the espresso and pour-over ranges (or one pour-over span finer when there's no espresso range); Rapid Brewer: from the middle of the AeroPress range to the middle of the pour-over range; drip coffee maker: the pour-over range; cold brew: the French press range moved half its width coarser. Dial in from there."
+  }
 }

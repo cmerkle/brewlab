@@ -1,6 +1,6 @@
 {
   "id": "lagom-p64",
-  "version": 1,
+  "version": 2,
   "name": "Option-O Lagom P64",
   "brand": "Option-O",
   "type": "grinder",
@@ -49,10 +49,7 @@
     },
     "notes": {
       "turkish": "Honest Coffee Guide lists no Turkish range."
-    },
-    "unsupported": [
-      "turkish"
-    ]
+    }
   },
   "rangeInfo": {
     "confidence": "community",

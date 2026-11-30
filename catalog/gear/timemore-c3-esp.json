@@ -1,63 +1,62 @@
 {
   "id": "timemore-c3-esp",
-  "version": 1,
+  "version": 3,
   "name": "Timemore Chestnut C3 ESP",
   "brand": "Timemore",
   "type": "grinder",
   "category": "hand-grinder",
-  "details": "Espresso-focused hand grinder counted in circles (rotations) from the start point (dial turned fully clockwise); 0.7 = 7 on the dial in the first circle. Timemore advises not to grind at the finest 0–0.4 circles.",
-  "units": "rotations",
+  "details": "Espresso-focused hand grinder with 30 clicks per rotation. Timemore advises not to grind at the finest 0–0.4 rotations.",
+  "units": "clicks",
   "burrs": null,
   "grindRanges": {
-    "scale": "circles (rotations) from the start point",
+    "scale": "clicks from the start point; 30 clicks per rotation",
     "min": 0,
-    "step": 0.1,
+    "step": 1,
     "methods": {
       "espresso": {
-        "low": 0.8,
-        "high": 1.1
+        "low": 24,
+        "high": 33
       },
       "moka": {
-        "low": 1.1,
-        "high": 1.2
+        "low": 33,
+        "high": 38
       },
       "aeropress": {
-        "low": 1.1,
-        "high": 1.4
+        "low": 33,
+        "high": 42
       },
       "rapid": {
-        "low": 1.2,
-        "high": 1.7
+        "low": 38,
+        "high": 51
       },
       "pourover": {
-        "low": 1.4,
-        "high": 2
+        "low": 42,
+        "high": 60
       },
       "batch": {
-        "low": 1.4,
-        "high": 2
+        "low": 42,
+        "high": 60
       },
       "immersion": {
-        "low": 2,
-        "high": 2.3
+        "low": 60,
+        "high": 69
       },
       "coldbrew": {
-        "low": 2.2,
-        "high": 2.4
+        "low": 64,
+        "high": 74
       }
     },
     "notes": {
       "turkish": "Timemore lists no Turkish setting.",
       "immersion": "French press."
     },
-    "unsupported": [
-      "turkish"
-    ]
+    "safeMin": 13,
+    "dialDivisor": 3
   },
   "rangeInfo": {
     "confidence": "manufacturer",
     "source": "https://www.manualslib.com/manual/3575839/Timemore-Chestnut-C-Series.html",
-    "note": "Timemore Chestnut C3 series manual (on ManualsLib), C3 ESP table: espresso 0.8–1.1 circles, pour over 1.4–2.0, French press 2.0–2.3. “For reference only.”",
+    "note": "Timemore Chestnut C3 series manual (on ManualsLib), C3 ESP table: espresso 0.8–1.1 circles, pour over 1.4–2.0, French press 2.0–2.3. “For reference only.” Converted from rotations at 30 clicks per rotation (https://www.timemore.com/collections/all-products/products/c3-series).",
     "estimated": [
       "moka",
       "aeropress",

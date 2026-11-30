@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1
+
+- **Grinder secondary adjustments.** Configure and name a separate ring or dial in Gear; recipes and brews show it for the relevant grinder while retaining previously saved values. The ZP6's Turkish and espresso methods are disabled by default, and custom ranges are preserved.
+- **Secondary grinder settings.** Recipes and brew logs can record a separate ring or dial position, including during a guided brew. Conversion uses the main numeric setting and explains that the secondary position is not converted.
+- **Grinder guidance.** Corrected reversed-direction conversion and rounding at grinder limits. Automatic recommendations can use separate safe operating limits, and library guidance distinguishes missing ranges from confirmed limitations. Single-point data is no longer used for interpolation; the grind guide no longer presents generic particle sizes as grinder measurements.
+- **More grinder corrections.** The Timemore C3 ESP now uses clicks, with its linked numeric settings converted from the previous rotation scale. The S3 uses Timemore's current starting ranges; existing customized ranges remain yours. Added manufacturer ranges for the Timemore C3 Pro, C3 ESP Pro, X, X Lite, G1 and Nano, OXO Brew Conical and Mazzer Philos, and clarified the separate adjustment rings on the Sette 270 and Fellow Opus.
+- **1Zpresso grind units.** Library grinders now use clicks consistently. Known older library settings and their linked recipes, brews and numeric suggestions are converted together; custom units that don't match the old library scale are kept. Take a backup before upgrading and restore that backup if rolling back to an older version. Reload every open Brewlab tab or PWA after upgrading before saving a brew or recipe; an already-open older client can otherwise submit settings in the previous units.
+
 ## 0.9.0
 
 Households: everyone in the house can have their own sign-in, recipes, brew log and ratings while

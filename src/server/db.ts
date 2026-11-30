@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS recipes (
   grinderId TEXT,
   grinderName TEXT,
   grindSetting TEXT,
+  grindSecondary TEXT,
   steps TEXT NOT NULL DEFAULT '[]',
   notes TEXT,
   favorite INTEGER NOT NULL DEFAULT 0,
@@ -111,6 +112,7 @@ CREATE TABLE IF NOT EXISTS brews (
   grinderId TEXT,
   grinderName TEXT,
   grindSetting TEXT,
+  grindSecondary TEXT,
   steps TEXT,
   inventoryId INTEGER REFERENCES inventory_items(id) ON DELETE SET NULL,
   rating INTEGER,
@@ -296,11 +298,16 @@ export function openDb(file = DB_PATH): DB {
 function migrate(db: DB) {
   const has = (table: string, col: string) =>
     (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col);
+  if (!has("recipes", "grindSecondary")) db.exec("ALTER TABLE recipes ADD COLUMN grindSecondary TEXT");
+  if (!has("brews", "grindSecondary")) db.exec("ALTER TABLE brews ADD COLUMN grindSecondary TEXT");
   if (!has("inventory_items", "photo")) db.exec("ALTER TABLE inventory_items ADD COLUMN photo TEXT");
   if (!has("gear_items", "catalogId")) db.exec("ALTER TABLE gear_items ADD COLUMN catalogId TEXT");
   if (!has("gear_items", "catalogVersion")) db.exec("ALTER TABLE gear_items ADD COLUMN catalogVersion INTEGER");
   if (!has("gear_items", "category")) db.exec("ALTER TABLE gear_items ADD COLUMN category TEXT");
   if (!has("gear_items", "rangeInfo")) db.exec("ALTER TABLE gear_items ADD COLUMN rangeInfo TEXT"); // JSON: where the ranges come from
+  if (!has("gear_items", "grindUnitMigrationFactor")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigrationFactor REAL");
+  if (!has("gear_items", "grindUnitMigratedAt")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigratedAt TEXT");
+  if (!has("gear_items", "grindUnitMigrationVersion")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigrationVersion INTEGER");
   // Water recipes: a recipe's default water and the water a brew used (name kept if the water is deleted).
   // Coffee used without a logged brew (set via "edit what's left"); remaining = size − brews − this.
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags

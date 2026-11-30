@@ -24,6 +24,41 @@ async function start(file) {
   return { server, call };
 }
 
+test("secondary grind settings survive edits, copies, and export/restore", async () => {
+  const a = await start("secondary.db");
+  const input = { name: "Morning coffee", doseG: 15, waterG: 250, grindSetting: 8, grindSecondary: "E", steps: [] };
+  const made = await a.call("POST", "/api/recipes", input);
+  assert.equal(made.status, 200);
+  assert.equal(made.body.grindSecondary, "E");
+  const { grindSecondary: _old, ...oldClient } = input;
+  assert.equal((await a.call("PUT", `/api/recipes/${made.body.id}`, oldClient)).body.grindSecondary, "E");
+  assert.equal((await a.call("POST", `/api/recipes/${made.body.id}/copy`)).body.grindSecondary, "E");
+  const brew = await a.call("POST", "/api/brews", { recipeId: made.body.id, doseG: 15, waterG: 250, grindSetting: 8, grindSecondary: "F" });
+  assert.equal(brew.status, 200);
+  assert.equal((await a.call("PUT", `/api/brews/${brew.body.id}`, { notes: "Tasty" })).body.grindSecondary, "F");
+  const exported = (await a.call("GET", "/api/export")).body;
+  const b = await start("secondary-restore.db");
+  assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
+  assert.equal((await b.call("GET", "/api/recipes")).body.find((x) => x.id === made.body.id).grindSecondary, "E");
+  assert.equal((await b.call("GET", "/api/brews")).body.find((x) => x.id === brew.body.id).grindSecondary, "F");
+  a.server.close(); b.server.close();
+});
+
+test("secondary adjustment can be configured without grind ranges", async () => {
+  const a = await start("secondary-gear.db");
+  const gear = await a.call("POST", "/api/gear", { name: "Custom mill", type: "grinder", units: "clicks", grindRanges: { methods: {}, secondaryLabel: "Fine dial" } });
+  assert.equal(gear.status, 200);
+  assert.equal(gear.body.grindRanges.secondaryLabel, "Fine dial");
+  const saved = await a.call("PUT", `/api/gear/${gear.body.id}`, { ...gear.body, grindRanges: { methods: {}, secondaryLabel: "" } });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.grindRanges.secondaryLabel, "");
+  const exported = (await a.call("GET", "/api/export")).body;
+  const b = await start("secondary-gear-restore.db");
+  assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
+  assert.equal((await b.call("GET", "/api/gear")).body.find((g) => g.id === gear.body.id).grindRanges.secondaryLabel, "");
+  a.server.closeAllConnections(); a.server.close(); b.server.closeAllConnections(); b.server.close();
+});
+
 test("fresh install: empty, not onboarded, default settings", async () => {
   const { server, call } = await start("fresh.db");
   const s = (await call("GET", "/api/setup")).body;
@@ -111,6 +146,88 @@ test("restore an export into an empty install; refused when data exists", async 
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal((await b.call("GET", "/api/recipes")).body.length, exported.recipes.length);
   assert.equal((await b.call("GET", "/api/setup")).body.onboarded, true);
+  b.server.closeAllConnections(); b.server.close();
+});
+
+test("restoring an old grinder export converts linked settings once across another export and restore", async () => {
+  const a = await start("legacy-click-restore.db");
+  const t = new Date().toISOString();
+  const old = { app: "brewlab", gear_items: [{ id: "legacy", name: "Old grinder", type: "grinder", units: "", grindRanges: JSON.stringify({ step: 0.1, methods: { pourover: { low: 4, high: 5 } } }), catalogId: "zp6", catalogVersion: 4, createdAt: t, updatedAt: t }],
+    recipes: [{ id: 1, name: "Recipe", doseG: 15, waterG: 250, grinderId: "legacy", grindSetting: "4.5", steps: "[]", createdAt: t, updatedAt: t }],
+    brews: [{ id: 1, grinderId: "legacy", grindSetting: "4.8", brewedAt: t }] };
+  const restored = await a.call("POST", "/api/setup/restore", old);
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
+  assert.equal((await a.call("GET", "/api/gear")).body[0].units, "clicks");
+  assert.equal((await a.call("GET", "/api/recipes")).body[0].grindSetting, 45);
+  assert.equal((await a.call("GET", "/api/brews")).body[0].grindSetting, 48);
+  const exported = (await a.call("GET", "/api/export")).body;
+  const b = await start("new-click-restore.db");
+  assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
+  assert.equal((await b.call("GET", "/api/recipes")).body[0].grindSetting, 45);
+  assert.equal((await b.call("GET", "/api/brews")).body[0].grindSetting, 48);
+  a.server.closeAllConnections(); a.server.close(); b.server.closeAllConnections(); b.server.close();
+});
+
+test("C3 ESP upgrade preserves linked and customized settings through export and restore", async () => {
+  const a = await start("c3-restore.db");
+  const t = new Date().toISOString();
+  const old = { app: "brewlab", gear_items: [{ id: "legacy-c3", name: "Directory grinder", type: "grinder", units: "rotations", grindRanges: JSON.stringify({ step: 0.2, adjustmentSpans: { pourover: 0.5 }, methods: { pourover: { low: 1.4, high: 2 } } }), catalogId: "timemore-c3-esp", catalogVersion: 1, createdAt: t, updatedAt: t }], recipes: [{ id: 1, name: "Recipe", doseG: 15, waterG: 250, grinderId: "legacy-c3", grindSetting: "1.5", steps: "[]", createdAt: t, updatedAt: t }], brews: [{ id: 1, grinderId: "legacy-c3", grindSetting: "1.8", brewedAt: t }] };
+  assert.equal((await a.call("POST", "/api/setup/restore", old)).status, 200);
+  const grinder = (await a.call("GET", "/api/gear")).body[0];
+  assert.equal(grinder.units, "clicks");
+  assert.equal(grinder.grindRanges.step, 6);
+  assert.equal(grinder.grindRanges.adjustmentSpans.pourover, 15);
+  assert.equal((await a.call("GET", "/api/recipes")).body[0].grindSetting, 45);
+  assert.equal((await a.call("GET", "/api/brews")).body[0].grindSetting, 54);
+  const exported = (await a.call("GET", "/api/export")).body;
+  const b = await start("c3-restore-again.db");
+  assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
+  assert.equal((await b.call("GET", "/api/recipes")).body[0].grindSetting, 45);
+  assert.equal((await b.call("GET", "/api/brews")).body[0].grindSetting, 54);
+  a.server.closeAllConnections(); a.server.close(); b.server.closeAllConnections(); b.server.close();
+});
+
+test("library range reset refuses to mix differing units", async () => {
+  const a = await start("different-units.db");
+  const t = new Date().toISOString();
+  const old = { app: "brewlab", gear_items: [{ id: "custom", name: "Custom grinder", type: "grinder", units: "rotations", grindRanges: JSON.stringify({ methods: { pourover: { low: 1, high: 2 } } }), catalogId: "zp6", catalogVersion: 4, createdAt: t, updatedAt: t }],
+    recipes: [{ id: 1, name: "Recipe", doseG: 15, waterG: 250, grinderId: "custom", grindSetting: "1.5", steps: "[]", createdAt: t, updatedAt: t }] };
+  assert.equal((await a.call("POST", "/api/setup/restore", old)).status, 200);
+  const result = await a.call("POST", "/api/gear/custom/reset-ranges", {});
+  assert.equal(result.status, 400);
+  assert.match(result.body.error, /different units/);
+  const saved = (await a.call("GET", "/api/gear")).body[0];
+  assert.equal(saved.units, "rotations");
+  assert.deepEqual(saved.grindRanges.methods.pourover, { low: 1, high: 2 });
+  const relabel = await a.call("PUT", "/api/gear/custom", { ...saved, units: "clicks" });
+  assert.equal(relabel.status, 400);
+  assert.match(relabel.body.error, /saved grind settings/);
+  assert.equal((await a.call("POST", "/api/gear/custom/convert-to-clicks", { from: "wrong", factor: 90 })).status, 409);
+  assert.equal((await a.call("POST", "/api/gear/custom/convert-to-clicks", { from: "rotations", factor: 0 })).status, 400);
+  assert.equal((await a.call("POST", "/api/gear/custom/convert-to-clicks", { from: "rotations", factor: 90 })).status, 200);
+  assert.equal((await a.call("GET", "/api/recipes")).body[0].grindSetting, 135);
+  assert.equal((await a.call("GET", "/api/gear")).body[0].units, "clicks");
+  assert.equal((await a.call("POST", "/api/gear/custom/convert-to-clicks", { from: "rotations", factor: 90 })).status, 400);
+  a.server.closeAllConnections(); a.server.close();
+});
+
+test("an existing install migrates old grinder and linked records on startup only once", async () => {
+  const file = path.join(tmp, "old-click-startup.db");
+  const db = openDb(file);
+  const t = new Date().toISOString();
+  db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('seededAt', ?)").run(t);
+  db.prepare("INSERT INTO gear_items (id, name, type, units, grindRanges, catalogId, catalogVersion, createdAt, updatedAt) VALUES ('legacy', 'Old grinder', 'grinder', '', ?, 'zp6', 4, ?, ?)")
+    .run(JSON.stringify({ step: 0.1, methods: { pourover: { low: 4, high: 5 } } }), t, t);
+  db.prepare("INSERT INTO recipes (name, doseG, waterG, grinderId, grindSetting, createdAt, updatedAt) VALUES ('Recipe', 15, 250, 'legacy', '4.5', ?, ?)").run(t, t);
+  db.prepare("INSERT INTO brews (grinderId, grindSetting, brewedAt) VALUES ('legacy', '4.8', ?)").run(t);
+  db.close();
+  const a = await start("old-click-startup.db");
+  assert.equal((await a.call("GET", "/api/recipes")).body[0].grindSetting, 45);
+  assert.equal((await a.call("GET", "/api/brews")).body[0].grindSetting, 48);
+  a.server.closeAllConnections(); a.server.close();
+  const b = await start("old-click-startup.db");
+  assert.equal((await b.call("GET", "/api/recipes")).body[0].grindSetting, 45);
+  assert.equal((await b.call("GET", "/api/brews")).body[0].grindSetting, 48);
   b.server.closeAllConnections(); b.server.close();
 });
 

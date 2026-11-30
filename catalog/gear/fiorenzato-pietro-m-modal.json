@@ -1,6 +1,6 @@
 {
   "id": "fiorenzato-pietro-m-modal",
-  "version": 1,
+  "version": 2,
   "name": "Fiorenzato Pietro (M-Modal burrs)",
   "brand": "Fiorenzato",
   "type": "grinder",
@@ -49,10 +49,7 @@
     },
     "notes": {
       "turkish": "Honest Coffee Guide lists no Turkish range for the M-Modal burrs, and Fiorenzato's chart shows none."
-    },
-    "unsupported": [
-      "turkish"
-    ]
+    }
   },
   "rangeInfo": {
     "confidence": "community",

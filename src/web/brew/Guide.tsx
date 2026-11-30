@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useData, NumInput, usePref } from "../ui";
 import { useGrinders } from "../grindui";
-import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
+import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, fmtDialReference, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
 
 export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const grinders = useGrinders();
@@ -21,7 +21,7 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
             </header>
             {r?.scale && <div className="muted">{r.scale}</div>}
             <table className="guide">
-              <thead><tr><th>Method</th><th>Start</th><th>Range</th><th>≈ µm</th></tr></thead>
+              <thead><tr><th>Method</th><th>Start</th><th>Range</th></tr></thead>
               <tbody>
                 {METHODS.map((m) => {
                   const rec = recommend(g, m);
@@ -31,14 +31,13 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
                       {rec.ok ? (
                         <>
                           <td><strong>{rec.start}</strong></td>
-                          <td>{rec.low} – {rec.high}</td>
-                          <td>{rec.microns.low}–{rec.microns.high}</td>
+                          <td>{rec.low === rec.high ? "Single starting point" : `${rec.low} – ${rec.high}`}</td>
                         </>
                       ) : !canGrind(g, m) ? (
-                        <td colSpan={3} className="muted" title={rec.message}><span aria-label={`can't do ${METHOD_LABELS[m]}`}>—</span></td>
+                        <td colSpan={2} className="muted" title={rec.message}><span aria-label={`can't do ${METHOD_LABELS[m]}`}>—</span></td>
                       ) : (
-                        <td colSpan={3} className="muted">
-                          {NO_DATA_MESSAGE}. <button className="link" onClick={() => onEditGrinder(g.id)}>Edit grinder</button>
+                        <td colSpan={2} className="muted">
+                          {rec.message} <button className="link" onClick={() => onEditGrinder(g.id)}>Edit grinder</button>
                         </td>
                       )}
                     </tr>
@@ -115,7 +114,7 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
               <li key={g.id} data-grinder={g.id}>
                 <span>{g.name}</span>
                 {r.ok ? (
-                  <strong>{r.display}{r.clamped ? <span className="muted"> (at the end of its range)</span> : null}</strong>
+                  <strong>{r.display}{fmtDialReference(r.value, g) ? <span className="muted"> · {fmtDialReference(r.value, g)}</span> : null}{r.clamped ? <span className="muted"> (at a grinder limit)</span> : null}</strong>
                 ) : !canGrind(g, method) ? (
                   <span className="muted" title={r.message} aria-label={`${g.name} can't do ${METHOD_LABELS[method]}`}>—</span>
                 ) : (

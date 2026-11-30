@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { METHODS, valueToDial, rangeFor, type GrindRanges, type Method } from "../shared/grind.js";
+import { METHODS, safeRecommendedDial, rangeFor, type GrindRanges, type Method } from "../shared/grind.js";
 import { evalExpr, type EstimateRules } from "../shared/estimate.js";
 import { PREF_SECTIONS, PREF_LISTS, emptyPrefs, slug, type PrefSection, type Prefs } from "../shared/prefs.js";
 import { AMOUNT_UNITS, VOLUME_UNITS, convertAmount, type WaterAdditive, type WaterBase, type WaterLine } from "../shared/water.js";
@@ -18,9 +18,12 @@ const GrindRangesSchema = z.object({
   scale: z.string().optional(),
   min: z.number().nullable().optional(),
   max: z.number().nullable().optional(),
+  safeMin: z.number().nullable().optional(),
+  safeMax: z.number().nullable().optional(),
   step: z.number().positive().nullable().optional(),
   notation: z.enum(["decimal", "thirds"]).optional(),
   dialDivisor: z.number().positive().nullable().optional(),
+  secondaryLabel: z.string().max(100).optional(),
   adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),
   direction: z.enum(["coarser-up", "finer-up"]).optional(),
   methods: z.partialRecord(z.enum(METHODS), Range),
@@ -62,7 +65,7 @@ export const CatalogGear = z.object({
   const issue = (message: string, path: (string | number)[] = []) => ctx.addIssue({ code: "custom", message, path });
   // The library's contribution rules (CONTRIBUTING.md) — the app, `npm test`, `npm run check:catalog`
   // and the in-app "Suggest to the library" all check exactly these.
-  if (g.grindRanges && !g.rangeInfo) issue("grind ranges need a rangeInfo saying where they come from (confidence + source)", ["rangeInfo"]);
+  if (g.grindRanges && (Object.keys(g.grindRanges.methods).length || g.grindRanges.unsupported?.length) && !g.rangeInfo) issue("grind ranges need a rangeInfo saying where they come from (confidence + source)", ["rangeInfo"]);
   if (g.rangeInfo && !g.grindRanges) issue("rangeInfo without grindRanges — remove it, or add the ranges", ["rangeInfo"]);
   if (g.rangeInfo && !["manufacturer", "community"].includes(g.rangeInfo.confidence))
     issue(g.rangeInfo.confidence
@@ -84,12 +87,15 @@ export const CatalogGear = z.object({
     issue("a brewer needs a grind category (defaultMethod): which grinder range it uses — espresso, pourover, immersion …", ["defaultMethod"]);
   const r = g.grindRanges;
   if (r) {
-    if (!Object.keys(r.methods).length && !r.unsupported?.length) issue("grindRanges has no methods — add at least one, or leave grindRanges out", ["grindRanges", "methods"]);
+    if (!Object.keys(r.methods).length && !r.unsupported?.length && !r.secondaryLabel) issue("grindRanges has no methods — add at least one, or leave grindRanges out", ["grindRanges", "methods"]);
     for (const m of r.unsupported ?? []) {
       if (r.methods[m]) issue(`"${m}" is marked as one this grinder can't do, but has a range — remove one or the other`, ["grindRanges", "unsupported"]);
       if (g.rangeInfo?.estimated?.includes(m)) issue(`"${m}" is marked as one this grinder can't do, so it can't be estimated`, ["rangeInfo", "estimated"]);
     }
     if (r.min != null && r.max != null && r.min > r.max) issue("grindRanges.min is above max", ["grindRanges"]);
+    if (r.safeMin != null && r.safeMax != null && r.safeMin > r.safeMax) issue("safe operating minimum is above maximum", ["grindRanges"]);
+    if (r.safeMin != null && r.max != null && r.safeMin > r.max) issue("safe operating minimum is above the physical maximum", ["grindRanges"]);
+    if (r.safeMax != null && r.min != null && r.safeMax < r.min) issue("safe operating maximum is below the physical minimum", ["grindRanges"]);
     for (const [m, v] of Object.entries(r.methods)) {
       if (!v) continue;
       if (r.min != null && v.low < r.min) issue(`${m}: low ${v.low} is below the grinder's min ${r.min}`, ["grindRanges", "methods", m]);
@@ -232,7 +238,7 @@ export function renderTemplate(t: RecipeTemplateT, owned: OwnedGear[]) {
     grinders[0] ?? null;
   let grindSetting: number | null = null;
   const r = grinder ? rangeFor(grinder, m) : null;
-  if (grinder && r) grindSetting = valueToDial(grinder, r.low + t.grind.position * (r.high - r.low));
+  if (grinder && r && !(r.low === 0 && r.high === 0)) grindSetting = safeRecommendedDial(grinder, r.low + t.grind.position * (r.high - r.low));
   return {
     name: matchedBy === "category" && t.genericName ? t.genericName : t.name,
     matchedBy,
@@ -289,11 +295,11 @@ export function rangeInfoFromCatalog(c: CatalogGearT): GearRangeInfo | null {
  */
 export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string; source?: string; note?: string }) {
   const base = g.catalogId ? catalogGear(g.catalogId) : null;
-  const ranges = g.type === "grinder" && g.grindRanges && (Object.keys(g.grindRanges.methods ?? {}).length || g.grindRanges.unsupported?.length) ? g.grindRanges : null;
+  const ranges = g.type === "grinder" && g.grindRanges && (Object.keys(g.grindRanges.methods ?? {}).length || g.grindRanges.unsupported?.length || g.grindRanges.secondaryLabel) ? g.grindRanges : null;
   const est = (g.rangeInfo?.estimated ?? []).filter((m) => ranges?.methods?.[m]);
   const source = info.source ?? g.rangeInfo?.source ?? undefined;
   const note = info.note ?? g.rangeInfo?.note ?? undefined;
-  const rangeInfo = ranges
+  const rangeInfo = ranges && (Object.keys(ranges.methods).length || ranges.unsupported?.length)
     ? {
         confidence: info.confidence ?? g.rangeInfo?.confidence ?? "", source: source?.trim() || null, ...(note?.trim() ? { note: note.trim() } : {}),
         ...(est.length ? { estimated: est, estimateNote: g.rangeInfo?.estimateNote ?? "" } : {}),

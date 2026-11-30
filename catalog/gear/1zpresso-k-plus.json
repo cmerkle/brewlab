@@ -1,6 +1,6 @@
 {
   "id": "1zpresso-k-plus",
-  "version": 1,
+  "version": 2,
   "name": "1Zpresso K-Plus",
   "brand": "1Zpresso",
   "type": "grinder",
@@ -55,7 +55,8 @@
       "aeropress": "1Zpresso groups AeroPress, moka pot and drip coffee maker.",
       "pourover": "1Zpresso groups siphon with pour over.",
       "immersion": "French press."
-    }
+    },
+    "dialDivisor": 10
   },
   "rangeInfo": {
     "confidence": "manufacturer",

@@ -1,7 +1,7 @@
 // Domain checks for maths that must be exact. Run: npm run build:server && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE } from "../dist/shared/grind.js";
+import { convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, fmtDialReference, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE, activeGrindInCurrentUnits } from "../dist/shared/grind.js";
 import { scaleSteps, applyRatio } from "../dist/shared/brew.js";
 import { applyMatchingRules } from "../dist/server/rules.js";
 import { switchOnExcludes } from "../dist/server/settings.js";
@@ -18,6 +18,36 @@ const zp6 = lib("zp6");
 const k6 = lib("k6");
 const kul = lib("k-ultra");
 const ode = lib("ode-gen2");
+
+test("conversion respects direction, usable ticks, safe limits, and requires ranges", () => {
+  const source = G("s", "Source", "clicks", { direction: "finer-up", methods: { pourover: { low: 0, high: 10 } } });
+  const target = G("t", "Target", "clicks", { step: 0.2, min: 0, max: 0.95, safeMin: 0.2, methods: { pourover: { low: 0, high: 1 } } });
+  assert.equal(convertSetting(0, source, target, "pourover").value, 0.8);
+  assert.equal(convertSetting(10, source, target, "pourover").value, 0.2);
+  const reversedTarget = { ...target, grindRanges: { ...target.grindRanges, direction: "finer-up" } };
+  assert.equal(convertSetting(10, source, reversedTarget, "pourover").value, 0.8);
+  assert.equal(shiftGrind(target, "pourover", 0.4, -100).dial, 0.2);
+  const unsafeRange = G("u", "Unsafe", "clicks", { step: 1, safeMin: 15, methods: { pourover: { low: 0, high: 10 } } });
+  assert.equal(recommend(unsafeRange, "pourover").startValue, 15);
+  const point = G("p", "Point", "clicks", { methods: { pourover: { low: 1, high: 1 } } });
+  assert.equal(convertSetting(1, point, target, "pourover").ok, false);
+  assert.equal(convertSetting(1, source, point, "pourover").ok, false);
+});
+
+test("active brew snapshots are converted only for a migrated grinder and only once", () => {
+  const grinder = { ...zp6, units: "clicks", grindUnitMigrationFactor: 10, grindUnitMigratedAt: "2026-01-01T00:00:00Z" };
+  assert.equal(activeGrindInCurrentUnits(4.5, grinder), 45);
+  assert.equal(activeGrindInCurrentUnits(45, grinder, 1), 45);
+  const newerMigration = { ...grinder, grindUnitMigrationVersion: 2 };
+  assert.equal(activeGrindInCurrentUnits(4.5, newerMigration, 1), 45);
+  assert.equal(activeGrindInCurrentUnits(45, newerMigration, 2), 45);
+  assert.equal(activeGrindInCurrentUnits(4.5, newerMigration, 2, null), 45);
+  assert.equal(activeGrindInCurrentUnits(45, newerMigration, 2, "2026-01-01T00:00:00Z"), 45);
+  assert.equal(activeGrindInCurrentUnits(4.5, zp6), 4.5);
+  assert.equal(activeGrindInCurrentUnits(null, grinder), null);
+  assert.equal(fmtDialReference(45, { ...grinder, grindRanges: { methods: {}, dialDivisor: 10 } }), "4.5 dial units from zero");
+  assert.equal(fmtDialReference(45, zp6), null);
+});
 
 test("worked example: ZP6 5.0 → K6 90, K-Ultra 72, Ode 5", () => {
   const a = convertSetting(5.0, zp6, k6, "pourover");

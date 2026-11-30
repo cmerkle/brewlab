@@ -4,7 +4,7 @@ import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
 import { scaleSteps, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
-import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue } from "../../shared/grind";
+import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
@@ -25,6 +25,7 @@ export interface BrewPlan {
   grinderId: string | null;
   grinderName: string | null;
   grindSetting: number | null;
+  grindSecondary?: string | null;
   steps: Step[];
   inventoryId: number | null;
   /** The recipe's default water recipe. */
@@ -40,7 +41,7 @@ export const planFromRecipe = (r: Recipe): BrewPlan => ({ ...r, recipeId: r.id }
 export const planFromBrew = (b: Brew): BrewPlan => ({
   recipeId: b.recipeId, name: b.recipeName || "Re-brew", brewerId: b.brewerId, brewerName: b.brewerName, method: b.method,
   coffee: b.coffee, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grinderId: b.grinderId, grinderName: b.grinderName,
-  grindSetting: b.grindSetting, steps: b.steps ?? [], inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
+  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, steps: b.steps ?? [], inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
 });
 
 /* ------------------------------ active brew (survives the PWA being closed) ------------------------------ */
@@ -51,6 +52,7 @@ export interface ActiveBrew {
   water: number | null;
   grinderId: string | null;
   grind: number | null;
+  grindSecondary?: string | null;
   tempC?: number | null;
   inventoryId: number | null;
   waterId?: number | null;
@@ -63,6 +65,10 @@ export interface ActiveBrew {
   waitFor?: number | null;
   /** The earlier brew whose "For next time" suggestion this brew applied. */
   suggestionFrom?: number | null;
+  /** Unit-aware snapshots do not need legacy grind conversion when resumed. */
+  grindUnitVersion?: number;
+  grindMigrationMarker?: string | null;
+  planGrindMigrationMarker?: string | null;
 }
 const ACTIVE_KEY = "activeBrew";
 const STALE_MS = 3 * 3600 * 1000;
@@ -74,6 +80,32 @@ export function getActiveBrew(): ActiveBrew | null {
   return a;
 }
 export const clearActiveBrew = () => setPref(ACTIVE_KEY, null);
+
+/** Wait for the gear data before adapting an active brew saved before the unit migration. */
+export function ResumeScaleDialog({ resume, onClose }: { resume: ActiveBrew; onClose: () => void }) {
+  const { loaded, gear, reload, act } = useData();
+  const [acceptedUnknownUnits, setAcceptedUnknownUnits] = useState(false);
+  if (!loaded) return null;
+  const missing = (resume.grindUnitVersion ?? 0) < 2 && [resume.grinderId, resume.plan.grindSetting != null ? resume.plan.grinderId : null]
+    .some((id) => id && !gear.some((item) => item.id === id));
+  if (missing && !acceptedUnknownUnits) return <FullScreen title="Resume brew" onClose={onClose}>
+    <div className="stack">
+      <p>The grinder for this saved brew isn't available, so Brewlab can't verify the units of its saved grind setting. The timer continues to run.</p>
+      <button type="button" onClick={() => act(() => reload(["gear"]))}>Try loading gear again</button>
+      <button type="button" onClick={() => setAcceptedUnknownUnits(true)}>Continue with the saved setting</button>
+    </div>
+  </FullScreen>;
+  const adapt = (value: number | null, id: string | null, marker?: string | null) => activeGrindInCurrentUnits(value, gear.find((item) => item.id === id), resume.grindUnitVersion, marker);
+  const adjusted: ActiveBrew = {
+    ...resume,
+    grindUnitVersion: 2,
+    grindMigrationMarker: gear.find((g) => g.id === resume.grinderId)?.grindUnitMigratedAt ?? null,
+    planGrindMigrationMarker: gear.find((g) => g.id === resume.plan.grinderId)?.grindUnitMigratedAt ?? null,
+    grind: adapt(resume.grind, resume.grinderId, resume.grindMigrationMarker),
+    plan: { ...resume.plan, grindSetting: adapt(resume.plan.grindSetting, resume.plan.grinderId, resume.planGrindMigrationMarker) },
+  };
+  return <ScaleDialog plan={adjusted.plan} resume={adjusted} onClose={onClose} />;
+}
 
 /* ------------------------------ step chime ------------------------------ */
 
@@ -170,8 +202,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const { dose, water, ratio: ratioIn, last, setDoseTyped, setWaterTyped, setRatio: applyR, setBoth } =
     useHeldRatio(resume?.dose ?? plan.doseG, resume?.water ?? plan.waterG);
   const [grinderId, setGrinderIdRaw] = useState<string | null>(resume?.grinderId ?? plan.selectedGrinderId ?? plan.grinderId);
+  const [grindMigrationMarker, setGrindMigrationMarker] = useState(() => resume?.grindMigrationMarker ?? gear.find((g) => g.id === (resume?.grinderId ?? plan.selectedGrinderId ?? plan.grinderId))?.grindUnitMigratedAt ?? null);
+  const [planGrindMigrationMarker] = useState(() => resume?.planGrindMigrationMarker ?? gear.find((g) => g.id === plan.grinderId)?.grindUnitMigratedAt ?? null);
+  const [grindSecondary, setGrindSecondary] = useState(() => resume?.grindSecondary ?? ((resume?.grinderId ?? plan.selectedGrinderId ?? plan.grinderId) === plan.grinderId ? plan.grindSecondary ?? "" : ""));
   const setGrinderId = (id: string) => {
     setGrinderIdRaw(id);
+    setGrindMigrationMarker(gear.find((g) => g.id === id)?.grindUnitMigratedAt ?? null);
+    setGrindSecondary(id === plan.grinderId ? plan.grindSecondary ?? "" : "");
     if (plan.recipeId != null) setPref(`grinder.recipe.${plan.recipeId}`, id);
   };
   const choice = grindFor(plan, grinderId, grinders, gear);
@@ -235,8 +272,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   // Persist the running brew so it can be resumed if iOS closes the app.
   useEffect(() => {
     if ((phase === "timer" || phase === "log") && startAt)
-      setPref(ACTIVE_KEY, { plan, dose, water, grinderId, grind, tempC, inventoryId, waterId, phase: phase as "timer" | "log", startAt, endAt, shifts, waitFor, suggestionFrom } satisfies ActiveBrew);
-  }, [phase, startAt, endAt, shifts, waitFor, plan, dose, water, grinderId, grind, tempC, inventoryId, waterId, suggestionFrom]);
+      setPref(ACTIVE_KEY, { plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, phase: phase as "timer" | "log", startAt, endAt, shifts, waitFor, suggestionFrom, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker } satisfies ActiveBrew);
+  }, [phase, startAt, endAt, shifts, waitFor, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindMigrationMarker, planGrindMigrationMarker]);
 
   const elapsed = startAt ? ((endAt ?? now) - startAt) / 1000 : 0;
   // Step times after any "Next step now" / "Wait" (each step keeps its duration; the clock stays real time).
@@ -326,7 +363,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
       const b = await api.post<Brew & { followUp: FollowUp | null }>("/api/brews", {
         recipeId: plan.recipeId, recipeName: plan.name, brewerId: plan.brewerId, brewerName: plan.brewerName,
         method, coffee: bag?.name ?? plan.coffee, doseG: logDose, waterG: logWater, tempC: logTemp,
-        grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind,
+        grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind, grindSecondary: grindSecondary.trim() || null,
         steps: logWater ? scaleSteps(plan.steps, plan.waterG, logWater) : steps, inventoryId, rating, notes: notes || null,
         totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers,
         tasteTags, processTags, timeline, suggestionFrom,
@@ -448,6 +485,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
 
           <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" onEditGrinder={onEditGrinder} />
           {grindField("sd-grind", typedGrind ? undefined : "Converted automatically; type your own number if you like.")}
+          {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="sd-grind-secondary" hint="This separate adjustment is recorded but not included in conversions."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
           {nudge && !typedGrind && choice.setting != null && (
             <div className="hint" role="status" data-testid="grind-nudge">
               <p><strong>Suggested grind: {fmtGrind(nudge.dial, grinder)}</strong>{grinder ? ` · ${grinder.name}` : ""}</p>
@@ -530,7 +568,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           ) : (
             <div className="next-step done"><div>Last step — tap <strong>Finish</strong> when it's drained.</div></div>
           )}
-          <div className="muted small">Grind: {fmtGrind(grind, grinder) || "—"} on {choice.grinderName ?? "—"}{tempC != null ? ` · ${temp.fmt(tempC)}` : ""} · {dose}g coffee / {water != null ? fmtG(water) : "—"}g {waterLabel.toLowerCase()}{bag ? ` · ${bag.name}` : ""}{waterRec ? ` · ${waterRec.name}` : ""}</div>
+          <div className="muted small">Grind: {fmtGrind(grind, grinder) || "—"}{grindSecondary ? ` · secondary: ${grindSecondary}` : ""} on {choice.grinderName ?? "—"}{tempC != null ? ` · ${temp.fmt(tempC)}` : ""} · {dose}g coffee / {water != null ? fmtG(water) : "—"}g {waterLabel.toLowerCase()}{bag ? ` · ${bag.name}` : ""}{waterRec ? ` · ${waterRec.name}` : ""}</div>
           <StepList steps={steps} active={currentIdx} times={times} follow />
         </div>
       )}
@@ -562,6 +600,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           </div>
           <div className="grid2">
             {grindField("lg-grind")}
+            {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
             <Field label={`Water temperature (${temp.label})`} htmlFor="lg-temp">
               <TempInput id="lg-temp" value={logTemp} onChange={setLogTemp} />
             </Field>

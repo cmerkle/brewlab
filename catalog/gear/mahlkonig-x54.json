@@ -1,6 +1,6 @@
 {
   "id": "mahlkonig-x54",
-  "version": 1,
+  "version": 2,
   "name": "Mahlkönig X54",
   "brand": "Mahlkönig",
   "type": "grinder",
@@ -49,10 +49,7 @@
     },
     "notes": {
       "turkish": "Honest Coffee Guide lists no Turkish range."
-    },
-    "unsupported": [
-      "turkish"
-    ]
+    }
   },
   "rangeInfo": {
     "confidence": "community",

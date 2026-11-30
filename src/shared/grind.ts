@@ -52,12 +52,17 @@ export interface GrindRanges {
   /** Physical min/max of the adjustment, used for clamping. */
   min?: number | null;
   max?: number | null;
+  /** Operating limits for automatic recommendations, separate from the physical zero. */
+  safeMin?: number | null;
+  safeMax?: number | null;
   /** Rounding step in the grinder's own units (e.g. 1 click, 0.1 rotation, 1/3 setting). */
   step?: number | null;
   /** "thirds" = Fellow Ode style notation (5.1 = 5 + 1/3, 5.2 = 5 + 2/3). */
   notation?: "decimal" | "thirds";
   /** Optional secondary readout, e.g. K-Ultra dial = clicks ÷ 10. */
   dialDivisor?: number | null;
+  /** Optional name of a separate adjustment that is recorded, but not converted. */
+  secondaryLabel?: string;
   /** Native linear units, per category, for dose and roast adjustments. */
   adjustmentSpans?: Partial<Record<Method, number>>;
   direction?: "coarser-up" | "finer-up";
@@ -89,6 +94,17 @@ export interface GrinderLike {
   name: string;
   units?: string | null;
   grindRanges?: GrindRanges | null;
+  grindUnitMigrationFactor?: number | null;
+  grindUnitMigratedAt?: string | null;
+  grindUnitMigrationVersion?: number | null;
+}
+
+/** Adapt a pre-migration active brew snapshot once its migrated grinder is loaded. */
+export function activeGrindInCurrentUnits(value: number | null, grinder: GrinderLike | undefined, snapshotVersion?: number, migrationMarker?: string | null): number | null {
+  if (value == null || grinder?.units !== "clicks" || !grinder.grindUnitMigrationFactor || !grinder.grindUnitMigratedAt) return value;
+  const alreadyCurrent = migrationMarker !== undefined ? migrationMarker === grinder.grindUnitMigratedAt : (snapshotVersion ?? 0) >= (grinder.grindUnitMigrationVersion ?? 1);
+  if (alreadyCurrent) return value;
+  return Number((value * grinder.grindUnitMigrationFactor).toPrecision(15));
 }
 
 /** A grinder's ranges are whatever is saved on it — copied from the gear library when it was
@@ -110,7 +126,7 @@ export function rangeFor(g: GrinderLike, m: Method): GrindRange | null {
 export function missingRange(g: GrinderLike, m: Method): { reason: "unsupported" | "no-data"; message: string } {
   const note = noteFor(g, m);
   if (!canGrind(g, m)) return { reason: "unsupported", message: `${g.name} can't grind for ${METHOD_LABELS[m]}.${note ? ` ${note}` : ""}` };
-  if (note) return { reason: "unsupported", message: note };
+  if (note) return { reason: "no-data", message: `${g.name}: ${note}` };
   return { reason: "no-data", message: `${g.name}: ${NO_DATA_MESSAGE}` };
 }
 
@@ -124,8 +140,8 @@ function roundTo(v: number, step: number | null | undefined): number {
   return Math.round(r * 1000) / 1000;
 }
 
-/* Grind settings are plain numbers: exactly what you set on the grinder (88 on a K-Ultra counted
-   in clicks, 5.0 rotations on a ZP6, 5.1 on a Fellow Ode). The math below works on the
+/* Grind settings are plain numbers: exactly what you set on the grinder (88 clicks on a K-Ultra,
+   50 clicks on a ZP6, 5.1 on a Fellow Ode). The math below works on the
    grinder's linear scale ("value"); the stored/typed number is the "dial" reading. They only
    differ for "thirds" notation (Ode: dial 5.1 = value 5⅓). */
 
@@ -149,6 +165,19 @@ export function valueToDial(g: GrinderLike, value: number): number {
   return roundTo(value, r?.step);
 }
 
+/** Round an automatic recommendation to a usable setting inside known operating limits. */
+export function safeRecommendedDial(g: GrinderLike, value: number): number | null {
+  if (!Number.isFinite(value)) return null;
+  const r = effectiveRanges(g);
+  const min = Math.max(r?.min ?? -Infinity, r?.safeMin ?? -Infinity);
+  const max = Math.min(r?.max ?? Infinity, r?.safeMax ?? Infinity);
+  const step = r?.notation === "thirds" ? 1 / 3 : r?.step || 0.01;
+  const minTick = Math.ceil((min - 1e-9) / step);
+  const maxTick = Math.floor((max + 1e-9) / step);
+  if (minTick > maxTick) return null;
+  return valueToDial(g, Math.max(minTick, Math.min(maxTick, Math.round(value / step))) * step);
+}
+
 function stepDecimals(g: GrinderLike | null | undefined): number | null {
   const r = g ? effectiveRanges(g) : null;
   if (r?.notation === "thirds") return null;
@@ -169,6 +198,13 @@ export function fmtGrind(dial: number | null | undefined, g?: GrinderLike | null
   if (dial == null || Number.isNaN(dial)) return "";
   const n = fmtGrindNumber(dial, g);
   return g?.units ? `${n} ${g.units}` : n;
+}
+
+/** Optional continuous numbered-dial reading for grinders whose clicks map to dial numbers. */
+export function fmtDialReference(dial: number | null | undefined, g?: GrinderLike | null): string | null {
+  const divisor = g?.units === "clicks" ? effectiveRanges(g)?.dialDivisor : null;
+  if (dial == null || !Number.isFinite(dial) || !divisor || divisor <= 0) return null;
+  return `${Math.round(dial / divisor * 100) / 100} dial units from zero`;
 }
 
 /** Kept for callers that think in linear values: value → "88 clicks". */
@@ -235,6 +271,7 @@ export function conversionSourceError(dial: number, from: GrinderLike, m: Method
   }
   const value = dialToValue(from, dial);
   if (!Number.isFinite(value)) return { ok: false, reason: "invalid", message: "Enter a valid grind setting.", grinderId: from.id };
+  if (src.low === src.high) return { ok: false, reason: "no-source", message: `${from.name} has only one starting setting for ${METHOD_LABELS[m]}; a range is needed for conversion.`, grinderId: from.id };
   if (value < Math.min(src.low, src.high) - 1e-9 || value > Math.max(src.low, src.high) + 1e-9) {
     return { ok: false, reason: "out-of-range", grinderId: from.id,
       message: `${fmtGrind(dial, from)} is outside ${from.name}'s configured ${METHOD_LABELS[m]} range (${formatSetting(from, src.low)}–${formatSetting(from, src.high)}). Results are extrapolated and may be less reliable.` };
@@ -253,14 +290,19 @@ export function convertSetting(dial: number, from: GrinderLike, to: GrinderLike,
     const why = missingRange(to, m);
     return { ok: false, reason: why.reason, message: why.reason === "no-data" ? NO_DATA_MESSAGE : why.message, grinderId: to.id };
   }
+  if (dst.low === dst.high) return { ok: false, reason: "no-data", message: `${to.name} has only one starting setting for ${METHOD_LABELS[m]}; a range is needed for conversion.`, grinderId: to.id };
   const span = src.high - src.low;
-  const position = span === 0 ? 0.5 : (value - src.low) / span;
-  let out = dst.low + position * (dst.high - dst.low);
+  const position = (value - src.low) / span;
+  const reversed = (effectiveRanges(from)?.direction === "finer-up") !== (effectiveRanges(to)?.direction === "finer-up");
+  let out = dst.low + (reversed ? 1 - position : position) * (dst.high - dst.low);
   const r = effectiveRanges(to);
+  const min = Math.max(r?.min ?? -Infinity, r?.safeMin ?? -Infinity);
+  const max = Math.min(r?.max ?? Infinity, r?.safeMax ?? Infinity);
   let clamped = false;
-  if (r?.min != null && out < r.min) { out = r.min; clamped = true; }
-  if (r?.max != null && out > r.max) { out = r.max; clamped = true; }
-  const outDial = valueToDial(to, out);
+  if (out < min) { out = min; clamped = true; }
+  if (out > max) { out = max; clamped = true; }
+  const outDial = safeRecommendedDial(to, out);
+  if (outDial == null) return { ok: false, reason: "invalid", message: `${to.name} has no valid setting within its configured limits.`, grinderId: to.id };
   return { ok: true, value: outDial, display: fmtGrind(outDial, to), position, clamped, ...(error ? { warning: error.message } : {}) };
 }
 
@@ -273,7 +315,9 @@ export function recommend(g: GrinderLike, m: Method):
     const why = missingRange(g, m);
     return { ok: false, reason: why.reason, message: why.reason === "no-data" ? NO_DATA_MESSAGE : why.message };
   }
-  const mid = valueToDial(g, (r.low + r.high) / 2);
+  if (r.low === 0 && r.high === 0) return { ok: false, reason: "no-data", message: `${g.name} has no verified starting range for ${METHOD_LABELS[m]}.` };
+  const mid = safeRecommendedDial(g, (r.low + r.high) / 2);
+  if (mid == null) return { ok: false, reason: "no-data", message: `${g.name} has no valid setting within its configured limits.` };
   return {
     ok: true,
     low: formatSetting(g, r.low),
@@ -335,11 +379,12 @@ export function shiftGrind(g: GrinderLike, m: Method, dial: number, percent: num
   if (!span) return null;
   const er = effectiveRanges(g);
   let v = dialToValue(g, dial) + (percent / 100) * span * (er?.direction === "finer-up" ? -1 : 1);
-  if (er?.min != null) v = Math.max(er.min, v);
-  if (er?.max != null) v = Math.min(er.max, v);
+  const min = Math.max(er?.min ?? -Infinity, er?.safeMin ?? -Infinity);
+  const max = Math.min(er?.max ?? Infinity, er?.safeMax ?? Infinity);
+  v = Math.max(min, Math.min(max, v));
   const step = er?.notation === "thirds" ? 1 / 3 : er?.step || 0.01;
-  const minTick = er?.min == null ? -Infinity : Math.ceil((er.min - 1e-9) / step);
-  const maxTick = er?.max == null ? Infinity : Math.floor((er.max + 1e-9) / step);
+  const minTick = Math.ceil((min - 1e-9) / step);
+  const maxTick = Math.floor((max + 1e-9) / step);
   if (minTick > maxTick) return null;
   const tick = Math.max(minTick, Math.min(maxTick, Math.round(v / step)));
   const out = valueToDial(g, tick * step);

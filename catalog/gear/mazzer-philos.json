@@ -1,11 +1,45 @@
 {
   "id": "mazzer-philos",
-  "version": 1,
+  "version": 2,
   "name": "Mazzer Philos",
   "brand": "Mazzer",
   "type": "grinder",
   "category": "electric-grinder",
-  "details": "Single-dose electric grinder with 64 mm flat burrs (brew or espresso burr sets). No grind chart in the library yet — type your setting.",
+  "details": "Single-dose electric grinder with 64 mm flat burrs (brew or espresso burr sets). Mazzer recommends dialing in for the coffee and burr set.",
   "units": "",
-  "burrs": null
+  "burrs": null,
+  "grindRanges": {
+    "scale": "numbered adjustment disk; higher numbers are coarser",
+    "step": 1,
+    "methods": {
+      "espresso": {
+        "low": 10,
+        "high": 40
+      },
+      "moka": {
+        "low": 50,
+        "high": 80
+      },
+      "pourover": {
+        "low": 80,
+        "high": 120
+      },
+      "batch": {
+        "low": 80,
+        "high": 120
+      }
+    },
+    "notes": {
+      "turkish": "No manufacturer range found for Turkish coffee.",
+      "aeropress": "No manufacturer range found for AeroPress.",
+      "rapid": "No manufacturer range found for Rapid Brewer.",
+      "immersion": "No manufacturer range found for immersion brewing.",
+      "coldbrew": "No manufacturer range found for cold brew."
+    }
+  },
+  "rangeInfo": {
+    "confidence": "manufacturer",
+    "source": "https://www.mazzer.com/wp-content/uploads/2024/04/IPH0L001S-QQQ.pdf",
+    "note": "Mazzer Philos manual: espresso 10–40, moka 50–80, and filter 80–120. The filter range is used for pour-over and drip as a broad starting point; individual burr sets and coffees require dialing in."
+  }
 }

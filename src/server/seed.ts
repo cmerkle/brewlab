@@ -5,7 +5,7 @@ import path from "node:path";
 import { type DB, nowIso, deriveStatus } from "./db.js";
 import { toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
-import { loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, type OwnedGear, type GearRangeInfo } from "./catalog.js";
+import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, type OwnedGear, type GearRangeInfo } from "./catalog.js";
 import type { GrindRanges, Method } from "../shared/grind.js";
 
 export const SEED_DIR = process.env.SEED_DIR || path.resolve("seed-data");
@@ -132,7 +132,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         id: r.id, name: r.name, brewerId: r.brewerId ?? null, brewerName: gearName.get(r.brewerId) ?? r.brewerName ?? null,
         method: r.method ?? brewerMethod.get(r.brewerId) ?? null,
         coffee: r.coffee ?? null, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC ?? null, grinderId: r.grinderId ?? null,
-        grinderName: gearName.get(r.grinderId) ?? r.grinderName ?? null, grindSetting: r.grindSetting ?? null,
+        grinderName: gearName.get(r.grinderId) ?? r.grinderName ?? null, grindSetting: r.grindSetting ?? null, grindSecondary: r.grindSecondary ?? null,
         steps: JSON.stringify(r.steps ?? []), notes: r.notes ?? null, favorite: r.favorite ? 1 : 0, starter: 0,
         inventoryId: r.inventoryId ?? null, waterId: r.waterId ?? null, waterName: waterName(r.waterId) ?? r.waterName ?? null,
         createdAt: r.createdAt ?? t, updatedAt: r.updatedAt ?? t,
@@ -147,7 +147,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         brewerName: gearName.get(x.brewerId) ?? x.brewerName ?? null, method: x.method ?? brewerMethod.get(x.brewerId) ?? null,
         coffee: x.coffee ?? null, doseG: x.doseG ?? null, waterG: x.waterG ?? null, tempC: x.tempC ?? null,
         grinderId: x.grinderId ?? null, grinderName: gearName.get(x.grinderId) ?? x.grinderName ?? null,
-        grindSetting: x.grindSetting ?? null, steps: x.steps ? JSON.stringify(x.steps) : null,
+        grindSetting: x.grindSetting ?? null, grindSecondary: x.grindSecondary ?? null, steps: x.steps ? JSON.stringify(x.steps) : null,
         inventoryId: x.inventoryId ?? null, rating: x.rating ?? null, notes: x.notes ?? null,
         totalTimeSec: x.totalTimeSec ?? null, brewedAt: x.brewedAt ?? t,
         waterId: x.waterId ?? null, waterName: waterName(x.waterId) ?? x.waterName ?? null,
@@ -264,10 +264,12 @@ export function counts(db: DB) {
  */
 export function normalizeGrindSettings(db: DB): number {
   const grinders = new Map(
-    (db.prepare("SELECT id, name, units, grindRanges FROM gear_items").all() as any[]).map((g) => [
-      g.id, { id: g.id, name: g.name, units: g.units, grindRanges: g.grindRanges ? JSON.parse(g.grindRanges) : null },
+    (db.prepare("SELECT id, name, units, grindRanges, catalogId FROM gear_items").all() as any[]).map((g) => [
+      g.id, { id: g.id, name: g.name, units: g.units, catalogId: g.catalogId, grindRanges: g.grindRanges ? JSON.parse(g.grindRanges) : null },
     ]),
   );
+  const migrationFile = path.join(CATALOG_DIR, "grind-unit-migrations.json");
+  const legacyUnits = fs.existsSync(migrationFile) ? JSON.parse(fs.readFileSync(migrationFile, "utf8")) as Record<string, { from: string }> : {};
   let changed = 0;
   db.transaction(() => {
     for (const table of ["recipes", "brews"] as const) {
@@ -276,12 +278,81 @@ export function normalizeGrindSettings(db: DB): number {
       for (const r of rows) {
         const raw = String(r.grindSetting);
         if (/^-?\d+(\.\d+)?$/.test(raw.trim())) continue;
-        const n = toGrindNumber(raw, grinders.get(r.grinderId) ?? null);
+        const grinder = grinders.get(r.grinderId);
+        const migration = grinder?.catalogId ? legacyUnits[grinder.catalogId] : null;
+        // Free-form text may already describe clicks or a dial value. Don't guess which.
+        if (migration && (grinder?.units ?? "") === migration.from) continue;
+        const n = toGrindNumber(raw, grinder ?? null);
         upd.run(n == null ? null : n, r.id);
         changed++;
       }
     }
   })();
+  return changed;
+}
+
+/** Convert known legacy catalog units and every linked numeric setting in one transaction. */
+export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; factor: number }): string[] {
+  const file = path.join(CATALOG_DIR, "grind-unit-migrations.json");
+  if (!fs.existsSync(file)) return [];
+  const migrations = JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, { from: string; factor: number; defaultStepFrom?: number; defaultStepTo?: number; snapshotVersion?: number }>;
+  const rows = db.prepare("SELECT id, units, grindRanges, catalogId, catalogVersion FROM gear_items WHERE type='grinder' AND catalogId IS NOT NULL").all() as any[];
+  const changed: string[] = [];
+  const times = nowIso();
+  const scale = (n: number, f: number) => Number((n * f).toPrecision(15));
+  for (const row of rows) {
+    if (manual && row.id !== manual.id) continue;
+    const m = manual ?? migrations[row.catalogId];
+    const lib = catalogGear(row.catalogId);
+    if (!m || !lib || lib.units !== "clicks" || (row.units ?? "") !== m.from || (!manual && (row.catalogVersion ?? 0) >= lib.version) || !row.grindRanges) continue;
+    try { const migrated = db.transaction(() => {
+      const ranges = JSON.parse(row.grindRanges) as GrindRanges;
+      if (ranges.notation === "thirds") return false;
+      const defaultStep = !manual && "defaultStepFrom" in m && ranges.step === m.defaultStepFrom;
+      for (const key of ["min", "max", "safeMin", "safeMax", "step"] as const) if (typeof ranges[key] === "number") ranges[key] = scale(ranges[key]!, m.factor);
+      if (defaultStep && "defaultStepTo" in m && typeof m.defaultStepTo === "number") ranges.step = m.defaultStepTo;
+      if (ranges.safeMin == null && lib.grindRanges?.safeMin != null) ranges.safeMin = lib.grindRanges.safeMin;
+      if (ranges.safeMax == null && lib.grindRanges?.safeMax != null) ranges.safeMax = lib.grindRanges.safeMax;
+      for (const v of Object.values(ranges.methods ?? {})) if (v) { v.low = scale(v.low, m.factor); v.high = scale(v.high, m.factor); }
+      for (const k of Object.keys(ranges.adjustmentSpans ?? {}) as Method[]) {
+        const n = ranges.adjustmentSpans?.[k];
+        if (n != null) ranges.adjustmentSpans![k] = scale(n, m.factor);
+      }
+      const previousScale = ranges.scale;
+      ranges.scale = [lib.grindRanges?.scale, previousScale ? `Previous scale: ${previousScale}` : null].filter(Boolean).join(". ");
+      if (ranges.dialDivisor != null) ranges.dialDivisor = scale(ranges.dialDivisor, m.factor);
+      else if (lib.grindRanges?.dialDivisor) ranges.dialDivisor = lib.grindRanges.dialDivisor;
+      for (const table of ["recipes", "brews"] as const) {
+        const settings = db.prepare(`SELECT id, grindSetting FROM ${table} WHERE grinderId=? AND grindSetting IS NOT NULL`).all(row.id) as any[];
+        const update = db.prepare(`UPDATE ${table} SET grindSetting=? WHERE id=?`);
+        for (const entry of settings) {
+          const v = Number(entry.grindSetting);
+          if (!Number.isFinite(v)) throw new Error(`Cannot safely migrate ${table} grind setting ${entry.id}`);
+          update.run(scale(v, m.factor), entry.id);
+        }
+      }
+      const suggestions = db.prepare("SELECT brewId, userId, advice FROM brew_suggestions").all() as any[];
+      for (const suggestion of suggestions) {
+        const advice = JSON.parse(suggestion.advice);
+        let edited = false;
+        for (const change of advice.changes ?? []) {
+          if (change.kind !== "grind" || change.grinderId !== row.id) continue;
+          for (const k of ["from", "to"]) if (typeof change[k] === "number") change[k] = scale(change[k], m.factor);
+          edited = true;
+        }
+        if (edited) {
+          advice.note = [advice.note, "Grind settings were converted to clicks. Numbers in the original written advice may use the old units."].filter(Boolean).join(" ");
+          db.prepare("UPDATE brew_suggestions SET advice=? WHERE brewId=? AND userId=?").run(JSON.stringify(advice), suggestion.brewId, suggestion.userId);
+        }
+      }
+      const snapshotVersion = manual ? 2 : ("snapshotVersion" in m ? m.snapshotVersion ?? 1 : 1);
+      db.prepare("UPDATE gear_items SET units='clicks', grindRanges=?, catalogVersion=?, grindUnitMigrationFactor=?, grindUnitMigratedAt=?, grindUnitMigrationVersion=? WHERE id=?")
+        .run(JSON.stringify(ranges), lib.version, m.factor, times, snapshotVersion, row.id);
+      return true;
+    })(); if (migrated) changed.push(row.id); } catch (error) {
+      console.warn(`[grind] ${row.id}: existing settings were kept because their unit migration could not be completed safely:`, error);
+    }
+  }
   return changed;
 }
 
@@ -297,7 +368,7 @@ export function normalizeGrindSettings(db: DB): number {
  *    ranges equal the library's → record the library's source.
  */
 export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string[] } {
-  const rows = db.prepare("SELECT id, grindRanges, rangeInfo, catalogId, catalogVersion FROM gear_items WHERE type='grinder' AND catalogId IS NOT NULL").all() as any[];
+  const rows = db.prepare("SELECT id, units, grindRanges, rangeInfo, catalogId, catalogVersion FROM gear_items WHERE type='grinder' AND catalogId IS NOT NULL").all() as any[];
   const out = { updated: [] as string[], merged: [] as string[] };
   const upd = db.prepare("UPDATE gear_items SET grindRanges=?, rangeInfo=?, catalogVersion=?, updatedAt=? WHERE id=?");
   const t = nowIso();
@@ -305,6 +376,9 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
     for (const r of rows) {
       const c = catalogGear(r.catalogId);
       if (!c?.grindRanges) continue;
+      // Ranges in different units cannot be merged safely. A separate unit migration must
+      // convert the installed grinder and its linked records together before syncing them.
+      if ((r.units ?? "") !== (c.units ?? "")) continue;
       const lib = c.grindRanges as GrindRanges;
       const mine: GrindRanges | null = r.grindRanges ? JSON.parse(r.grindRanges) : null;
       const info: GearRangeInfo | null = r.rangeInfo ? JSON.parse(r.rangeInfo) : null;
@@ -317,7 +391,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
       const newer = (r.catalogVersion ?? 0) < c.version;
       if (newer && untouched) {
         // Personal adjustment calibration is independent of the library's brewing ranges.
-        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}) };
+        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}) };
         upd.run(JSON.stringify(calibrated), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
         out.updated.push(r.id);
       } else if (newer) {
@@ -329,7 +403,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
         const libEst = c.rangeInfo?.estimated ?? [];
         const next: GearRangeInfo = { ...(info ?? {}), estimated: [...new Set([...(info?.estimated ?? []), ...add.filter((m) => libEst.includes(m))])] };
         if (add.length) next.note = [info?.note, `Added from the gear library (v${c.version}): ${add.join(", ")}.`].filter(Boolean).join(" ");
-        upd.run(JSON.stringify({ ...mine, methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
+        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
         if (add.length) out.merged.push(`${r.id} (+${add.join(", ")})`);
       } else if (!info && untouched && mine) {
         const li = rangeInfoFromCatalog(c);
