@@ -548,13 +548,15 @@ function BackupsCard() {
 
 /** Brew setup's "grind for the roast" adjustment: on/off, a shift per roast level, the baseline, which methods. */
 function RoastNudgeSettings() {
-  const { settings, saveSettings, act, gear } = useData();
+  const { settings, saveSettings, reloadSetup, act, gear } = useData();
   const vocab = useVocab();
   // Shown at once and saved in order, like the dose card.
   const [cfg, setCfg] = useState<RoastNudge>(settings.roastNudge);
   const latest = useRef(cfg);
+  const pending = useRef(0);
   const saved = JSON.stringify(settings.roastNudge);
   useEffect(() => {
+    if (pending.current) return;
     latest.current = settings.roastNudge;
     setCfg(settings.roastNudge);
   }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -563,11 +565,19 @@ function RoastNudgeSettings() {
     const next = { ...latest.current, ...patch };
     latest.current = next;
     setCfg(next);
-    queue.current = queue.current.then(() => act(() => saveSettings({ roastNudge: next })));
+    pending.current++;
+    queue.current = queue.current.then(async () => {
+      const ok = await act(() => saveSettings({ roastNudge: next }));
+      pending.current--;
+      if (!ok && !pending.current) await act(async () => {
+        const current = await reloadSetup();
+        if (!pending.current) { latest.current = current.settings.roastNudge; setCfg(current.settings.roastNudge); }
+      });
+    });
   };
   const setShift = (id: string, n: number) => {
     const lv = vocab.roastLevels.find((l) => l.id === id);
-    const shifts = { ...cfg.shifts };
+    const shifts = { ...latest.current.shifts };
     if (lv && (lv.grindShift ?? 0) === n) delete shifts[id]; // same as the starting value: keep following it
     else shifts[id] = n;
     save({ shifts });
@@ -638,7 +648,7 @@ function RoastNudgeSettings() {
             {METHODS.map((m) => (
               <label key={m} className="check">
                 <input type="checkbox" checked={cfg.methods.includes(m)}
-                  onChange={(e) => save({ methods: e.target.checked ? METHODS.filter((x) => x === m || cfg.methods.includes(x)) : cfg.methods.filter((x) => x !== m) })} />
+                  onChange={(e) => save({ methods: e.target.checked ? METHODS.filter((x) => x === m || latest.current.methods.includes(x)) : latest.current.methods.filter((x) => x !== m) })} />
                 {METHOD_LABELS[m]}
               </label>
             ))}
@@ -655,13 +665,15 @@ function RoastNudgeSettings() {
 }
 
 function DoseNudgeSettings() {
-  const { settings, saveSettings, act, gear } = useData();
+  const { settings, saveSettings, reloadSetup, act, gear } = useData();
   // Shown at once and saved in order, so quick edits (typing, ticking boxes) never undo each other.
   const [cfg, setCfg] = useState<DoseNudge>(settings.doseNudge);
   const [exampleMethod, setExampleMethod] = useState<Method>("pourover");
   const latest = useRef(cfg);
+  const pending = useRef(0);
   const saved = JSON.stringify(settings.doseNudge);
   useEffect(() => {
+    if (pending.current) return;
     latest.current = settings.doseNudge;
     setCfg(settings.doseNudge);
   }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -669,7 +681,15 @@ function DoseNudgeSettings() {
     const next = { ...latest.current, ...patch };
     latest.current = next;
     setCfg(next);
-    queue.current = queue.current.then(() => act(() => saveSettings({ doseNudge: next })));
+    pending.current++;
+    queue.current = queue.current.then(async () => {
+      const ok = await act(() => saveSettings({ doseNudge: next }));
+      pending.current--;
+      if (!ok && !pending.current) await act(async () => {
+        const current = await reloadSetup();
+        if (!pending.current) { latest.current = current.settings.doseNudge; setCfg(current.settings.doseNudge); }
+      });
+    });
   };
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   // A worked example on the user's own gear, so the percentage means something.
@@ -705,7 +725,7 @@ function DoseNudgeSettings() {
             <span className="row">
               <select aria-label="Adjustment category" value={exampleMethod} onChange={(e) => setExampleMethod(e.target.value as Method)}>{METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}</select>
               <NumInput id="dn-percent" className="short" value={cfg.coefficients?.[exampleMethod] ?? cfg.percent} min={0} max={100} decimals={1}
-                onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ coefficients: { ...cfg.coefficients, [exampleMethod]: n } }); }} />
+                onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ coefficients: { ...latest.current.coefficients, [exampleMethod]: n } }); }} />
               <span className="muted">% of the range</span>
             </span>
           </div>
@@ -741,7 +761,7 @@ function DoseNudgeSettings() {
             {METHODS.map((m) => (
               <label key={m} className="check">
                 <input type="checkbox" checked={cfg.methods.includes(m)}
-                  onChange={(e) => save({ methods: e.target.checked ? METHODS.filter((x) => x === m || cfg.methods.includes(x)) : cfg.methods.filter((x) => x !== m) })} />
+                  onChange={(e) => save({ methods: e.target.checked ? METHODS.filter((x) => x === m || latest.current.methods.includes(x)) : latest.current.methods.filter((x) => x !== m) })} />
                 {METHOD_LABELS[m]}
               </label>
             ))}

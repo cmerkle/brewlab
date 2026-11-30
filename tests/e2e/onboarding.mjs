@@ -499,9 +499,14 @@ try {
   const dnTable = await dnCard.locator('[data-testid="dose-nudge-table"]').innerText();
   check(/1½×\s+\+23\.4%/.test(dnTable) && /½×\s+−40%/.test(dnTable) && /clicks/.test(dnTable),
     `the setting explains the scaling with a table on your gear: ${dnTable.replace(/\s+/g, " ").slice(0, 160)}`);
+  await p.route("**/api/settings", async (route) => { await new Promise((resolve) => setTimeout(resolve, 800)); await route.continue(); }, { times: 1 });
   await p.fill("#dn-percent", "35");
   await dnCard.getByLabel("French press / immersion").check();
-  await p.waitForTimeout(400);
+  for (let i = 0; i < 100; i++) {
+    const d = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
+    if (d.coefficients?.pourover === 35 && d.methods.includes("immersion")) break;
+    await p.waitForTimeout(100);
+  }
   let dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
   check(dn.coefficients?.pourover === 35 && dn.methods.includes("immersion"), `per-method coefficient and methods saved: ${JSON.stringify(dn)}`);
   await dnCard.getByRole("button", { name: /Back to the defaults/ }).click();
@@ -518,9 +523,14 @@ try {
   const lightSel = rnCard.getByLabel("Light: grind", { exact: true });
   check((await lightSel.inputValue()) === "-5" && (await rnCard.getByLabel("Dark: grind", { exact: true }).inputValue()) === "15" && /Example: .*pour-over.*recipe for medium-light/i.test(await rnCard.locator("caption").innerText()),
     `the roast card lists each level's shift with a worked example (${rnHead.replace(/\s+/g, " ")})`);
+  await p.route("**/api/settings", async (route) => { await new Promise((resolve) => setTimeout(resolve, 800)); await route.continue(); }, { times: 1 });
   await lightSel.selectOption("-8");
   await p.selectOption("#rn-baseline", "medium");
-  await p.waitForTimeout(400);
+  for (let i = 0; i < 100; i++) {
+    const r = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
+    if (r.shifts.light === -8 && r.baseline === "medium") break;
+    await p.waitForTimeout(100);
+  }
   let rn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
   check(rn.shifts.light === -8 && rn.baseline === "medium", `shift and baseline saved: ${JSON.stringify(rn)}`);
   await rnCard.getByRole("button", { name: "Back to the starting values" }).click();
@@ -820,6 +830,12 @@ try {
   check((await p.locator('[data-testid="prefs-notes"] .ptag.on').count()) === 0 && (await p.locator('[data-testid="prefs-notes"] .ptag').count()) > 20, "built-in tags are there, all off");
   check(await p.locator('[data-testid="pref-roasts-prefer"]').getByRole("button", { name: "Ultra light", exact: true }).isVisible(), "roast level includes Ultra light");
   const tagIn = (id) => p.locator(`[data-testid="${id}"]`);
+  // Hold the first save while subsequent edits are made: its stale response must not
+  // replace newer local edits or cause the queued saves to discard them.
+  await p.route("**/api/settings", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  }, { times: 1 });
   // Toggle a built-in "Do not include" tag on
   await tagIn("pref-notes-exclude").getByRole("button", { name: "Cinnamon", exact: true }).click();
   // Add your own tags
@@ -829,12 +845,17 @@ try {
   }
   // Remove a built-in tag, then restore it
   await tagIn("pref-origins-exclude").getByRole("button", { name: "Remove Blend" }).click();
-  await p.waitForTimeout(500);
+  for (let i = 0; i < 100; i++) {
+    const prefs = (await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs;
+    if (prefs.origins.exclude.some((t) => t.label === "Peaberries" && t.on)
+      && !prefs.origins.exclude.some((t) => t.id === "blends")) break;
+    await p.waitForTimeout(100);
+  }
   let pr = (await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs;
   const onL = (sec, list) => pr[sec][list].filter((t) => t.on).map((t) => t.label);
   check(onL("notes", "exclude").join() === "Cinnamon" && onL("origins", "exclude").join() === "Peaberries" && onL("roasters", "prefer").join() === "Good Roasters"
     && onL("origins", "avoid").join() === "Sumatra" && onL("notes", "prefer").join() === "Strawberry jam" && !pr.origins.exclude.some((t) => t.id === "blends"),
-    "tap toggles a tag, Enter adds one (switched on), × removes one");
+    `tap toggles a tag, Enter adds one (switched on), × removes one: ${JSON.stringify([onL("notes", "exclude"), onL("origins", "exclude"), onL("roasters", "prefer"), onL("origins", "avoid"), onL("notes", "prefer"), pr.origins.exclude.some((t) => t.id === "blends")])}`);
   await p.locator('[data-testid="prefs-origins"]').getByRole("button", { name: /Restore 1 built-in tag you removed/ }).click();
   await p.waitForTimeout(400);
   pr = (await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs;

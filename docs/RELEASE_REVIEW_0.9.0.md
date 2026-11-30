@@ -28,10 +28,10 @@ item by item. This document records the checks and findings that can be verified
 - `npm run typecheck`, build, catalog validation, and the unit/integration suite passed.
 - The 0.8.1 upgrade rehearsal retained the demo rows, links, settings, photo and household owner;
   the pre-upgrade backup remained readable; export/restore and rollback passed.
-- Clean-install onboarding passed 200/200 before the browser-test dependency update. A later run
-  with Playwright 1.55.1 passed 197/200; three taste-preference/research checks failed and need
-  investigation. The storage browser test covered freeze, thaw, history corrections, invalid
-  dates and a bag without a roast date.
+- Clean-install onboarding passed 200/200 with Playwright 1.55.1, including deliberately delayed
+  saves while editing taste preferences and dose and roast adjustment settings. Those editors now
+  preserve queued changes when earlier saves complete. The storage browser test covered freeze,
+  thaw, history corrections, invalid dates and a bag without a roast date.
 - The private seeded checklist passed 19/19 required and 12/12 additional items in a disposable
   container after adapting a temporary copy for current navigation and UI timing, setting its
   expected time zone, and replacing a rate-limited external page with a local non-product fixture.
@@ -50,8 +50,6 @@ item by item. This document records the checks and findings that can be verified
 - The grind converter labels its method-range mapping as an estimate, rejects source settings
   outside the chosen range, and no longer shows micron estimates for converted settings. It does
   not provide a calibrated, method-independent physical grind-size conversion.
-- Investigate the three failing taste-preference/research onboarding checks with the current
-  browser-test dependency before publication.
 - Review and approve the final candidate on Gitea and its public diff and history before pushing
   any branch to GitHub.
 - Decide when to merge to GitHub `main`: that push triggers the workflow that publishes the
