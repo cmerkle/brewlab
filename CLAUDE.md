@@ -10,7 +10,8 @@ your own deployment.
 Brewlab is a self-hosted coffee app (one Docker container): **Brew** (recipes with a guided
 timer, ratio calculator, grind guide/converter, stash, brew log, gear) and **Discover** (a weekly
 board that starts with popular picks and learns from the user's ratings), sharing one SQLite
-database. One person per instance, no accounts, no login.
+database. One household per instance: sign-in is off by default (everything is user 1, the admin);
+with it on, each person has their own recipes, brews, Discover and settings (see Households below).
 
 ## Stack
 
@@ -23,11 +24,15 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **This repo is public. No personal data** in code, tests, catalog, demo or docs — no real
   addresses, hostnames, emails or someone's coffee history. Tests use fictional names.
   `tests/privacy.test.mjs` checks tracked files against a hashed list of known personal terms.
-- There is no login: never weaken the network warnings in README/compose, and keep the link
-  importer's private-address guard.
+- Sign-in is optional and off by default: never weaken the network warnings in README/compose
+  (sign-in doesn't make Brewlab safe for the open internet), and keep the link importer's
+  private-address guard.
 - An AI provider is optional. The app must work fully without one (Tesseract / manual
   candidates). Never "research" coffees from model memory — research needs web search.
-- Seed import is idempotent (upsert by id). Never duplicate rows on re-import.
+- Seed import is idempotent (upsert by id). Never duplicate rows on re-import. Never merge or delete
+  user rows automatically at startup (the old recipe de-duplication lost favorite/shared state).
+- Links from people, imports or AI answers are http(s) only: `linkUrl` (schemas.ts) on save,
+  `httpUrl` (src/shared/url.ts) before rendering any `href` from data.
 - **Gear is data, never code.** Library ids must not appear in `src/` (a test enforces it).
 - If behaviour is ambiguous, ask before guessing. Don't invent behaviour.
 
@@ -69,7 +74,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the water and typing water moves the coffee; only the ratio field and quick-toggles (1:13–1:17
   plus 1:2) change it, and they hold whichever of coffee/water was edited last (coffee by default).
 - The brew timer reads **grams only**, even when the water field is in oz.
-- Stash status is derived from dates: unopened → open → finished. Finished bags leave the Stash for
+- Stash status is derived from dates: unopened → open → finished. Logging a brew from an unopened bag opens it
+  (`openOnBrew`: `openedDate` = the brew's local day, not before `roastDate`; open or finished bags are left alone). Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`. Remaining =
   `amountG` − logged brew doses − `unloggedG` (set by "edit what's left",
   `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). Sorting and
@@ -129,6 +135,18 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Ratings are half stars** (0.5–5, step 0.5; `ratingSchema` in schemas.ts, stored as-is in the INTEGER columns).
   `Stars` input: each star has a left (x.5) and right (x) tap zone. Display with `fmtRating`; Insights shows half
   columns only once a half rating exists (`ratingCounts`).
+- **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
+  `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
+  `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).
+  Words and rules of thumb are data: `catalog/brew-vocab.json` (`taste`/`process` words with `leans` → `leans`
+  causes with `changes`: grind % of the method range, temp ΔC, dose %, technique text; `limits`), validated in
+  catalog.ts and `check:catalog`. `settings.brewAdvice` (per person, off by default): `when` "off" (rated below
+  `belowRating` or a tag leans somewhere) / "always", `useAi`. `makeSuggestion` → AI (`adviseBrew`, no web search;
+  `checkAiAdvice` clamps grind to the dial, temp ≤ 100, dose/water within ½–2×) else rules; stored in
+  `brew_suggestions` (brewer only; status new → applied/dismissed/kept/declined). Brew setup's banner =
+  `GET /api/recipes/:id/suggestion` (the latest brew of that recipe); Apply fills fields only and the saved brew
+  carries `suggestionFrom` → `followUp` (rated higher → offer Save to recipe / as new). Never changes a recipe
+  by itself. Tag facets (`tasted`, `went`) are left out of metrics (free text).
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
   (`settings.metrics`, Settings → Your data); 404 while off. Computed per scrape from the DB; per-dimension
   families reuse `BREW_FACETS`; per-bag gauges only for bags not finished (bounded labels). Missing label
@@ -145,7 +163,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   releases API once a day (cron 03:00 + startup, at most daily); "Check now" always works. Repo from
   `LIBRARY_REPO`; tests point `UPDATE_CHECK_URL` at a local stub. Never send anything about the user.
 - Release: bump `package.json` version, add a `## X.Y.Z` section to CHANGELOG.md, run
-  `scripts/upgrade-test.sh` (old tag → this checkout on the same volume) and, for UI changes,
+  `scripts/upgrade-test.sh` (old tag, or `OLD_IMAGE=ghcr.io/…:<version>` for the published image → this
+  checkout on the same volume; checks rows, links, ratings, settings, an uploaded photo, household
+  ownership, backups, restoring an export into an empty instance, and rolling back to the snapshot) and, for UI changes,
   `tests/e2e/screenshots.mjs`; then push tag `vX.Y.Z`. On GitHub, `release.yml` makes the Release
   from that CHANGELOG section (tag must match package.json) and `docker.yml` publishes the image.
 
@@ -159,6 +179,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - Local dev server (bind localhost!): `npm run build && HOST=127.0.0.1 DATA_DIR=./.dev-data PORT=3100 DISABLE_CRON=1 npm start`
 - E2E (Playwright, `cd tests/e2e && npm i && npx playwright install chromium`):
   - first-run setup on an EMPTY install: `BASE=http://localhost:3103 node onboarding.mjs`
+  - household (sign-in, two people) and brew suggestions, each on an install with demo data:
+    `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
+    by keyboard). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
     `ONLY="Duo outer landscape" BASE=… node layout-audit.mjs` (iPhone SE / 6.1 / Pro Max, iPhone
@@ -170,8 +194,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 
 - Image runs **Node 24 LTS**; dev works on Node 20, so deps stay on Node-20-compatible majors:
   `better-sqlite3@12` (v13 needs Node ≥22), `openai@6`, `@google/genai@2`. Check `engines` before bumping.
-- Link importer has an SSRF guard (`isPrivateAddress`, re-checked per redirect hop); tests need
-  `IMPORT_ALLOW_HOSTS=<fixture host>`. Shopify `/products/<handle>.js` first, then the page
+- Link importer has an SSRF guard: `isPrivateAddress` (ipaddr.js; only plain public unicast is
+  allowed — mapped IPv4 is judged as IPv4, NAT64/6to4/Teredo refused) and `guardedGet` (node http(s)
+  with a `lookup` that refuses private answers, so the address checked is the one connected to: no DNS
+  rebinding; used for the page, Shopify and every redirect hop; lookup errors fail closed). Never fetch
+  a user-supplied URL with plain `fetch`. Tests need `IMPORT_ALLOW_HOSTS=<fixture host>`. Shopify `/products/<handle>.js` first, then the page
   (JSON-LD / OG / labelled text; "label on one line, value on the next" only in product context).
   Roaster sites rate-limit server-side fetches (429) — don't vary headers to get around it.
 - Nightly backups to /data/backups (03:00). How many are kept: `settings.backupKeep` (More → Settings → Backups;
@@ -184,8 +211,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. The tab bar ignores
   side safe-area insets and caps the bottom inset at 34px.
 - **More** (`#/more`, `More` in More.tsx) lists the pages that aren't in the main bar plus the ratio calculator and Settings
-  (`#/more/settings`, `Settings`), which holds every preference card in four groups (Brewing, Discover and AI,
-  Your data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs
+  (`#/more/settings/<tab>`, `Settings`), which holds every preference card in tabs (Brewing, Discover & AI, Account,
+  Household, Your data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs
   (Guide, Gear, Water, Insights); on desktop `MainNav` measures a hidden copy of every tab and moves
   `OVERFLOW` tabs into More, Insights first, only when the top bar has no room. A tab in More gets ‹ More. Sub-pages show `<BackButton label="More" />`.
 - **Title-bar actions** are rendered by App.tsx from the route (`headerActions()`), never
@@ -214,14 +241,65 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Gear library browser** (`src/web/GearLibrary.tsx`, used by Gear → Add gear and setup's Brewers / Grinders steps):
   Brewers / Grinders tabs (last tab is a per-device pref), one search over both (the empty state offers the other tab),
   kind chips, brewers grouped by kind and grinders by brand. `CATEGORY_LABELS` lives there.
+- **Households** (`src/server/auth.ts`, `sharing.ts`, `sso.ts`, `src/web/Auth.tsx`, `Household.tsx`, docs/HOUSEHOLD.md):
+  `authenticate(db)` puts `req.user` on every request (user 1, the admin, while `meta.signin` isn't "1");
+  routes use `uidOf(req)`. **Personal tables** (`PERSONAL_TABLES`: recipes, brews, board_editions, picks,
+  tastings, avoids, refresh_candidates) have `userId` (DEFAULT 1) — every query on them filters by it.
+  **Shared areas** (`SHARED_TABLES`: gear, stash, water) have `ownerId`; `visibleRows`/`visibleRow` apply
+  the admin's `settings.sharing` (a household setting): shared = everyone's, else your own. Recipes:
+  `recipeScope` (off / per-recipe via `recipes.shared` / all); others' are read-only. Brews `?who=` only
+  with `sharing.insights`. Settings split: `HOUSEHOLD_SETTING_KEYS` in `settings`, the rest per person
+  in `user_settings` (`getSettings(db, uid)`); Discover status in `discover_state`. `settings.sessions` (household):
+  `{ minutes }` without use before a device must sign in again (default 180 days; checked in `identify` from
+  `lastSeenAt`, so a shorter rule applies to existing sessions; an old `{ days, idleMinutes }` value is read as the
+  shorter). `/auth/me` returns it as `idleMinutes`; the app's `useIdleSignOut` signs an open app out too, and keeps
+  the session alive with pings while `brewlab.activeBrew` is set (never during a brew). `ADMIN_ONLY` in auth.ts
+  lists admin routes; a new household-wide endpoint goes there. Sessions/tokens are stored as SHA-256 (API tokens:
+  `expiresAt` chosen when made, `TOKEN_EXPIRY_DAYS` 30/90/180/365 or null = never, the default);
+  cookie-auth writes need same-origin (`crossSite`). SSO (OIDC + LDAP, alongside passwords): config in
+  secrets.json `sso` or `OIDC_*`/`LDAP_*` env; `personFor` creates/links people (`users.authSource`,
+  `externalId`). OIDC uses `openid-client` (discovery, PKCE, ID-token signature via JWKS); https only,
+  `OIDC_ALLOW_HTTP=1` allows http for local-network providers. Each flow is bound to the browser
+  (`brewlab_oidc` cookie, Path=/api/auth so sign-out receives it; its hash in `pending`), single-use, 10 min; linking is `POST /auth/oidc/link`,
+  bound to the session; `forgetOidcFlows` on logout, settings change, user removal. ID-token signatures are checked
+  in `verifyProviderJwt` (jose): HS256/384/512 with the client secret (authentik without a signing key) or asymmetric
+  via `jwks_uri`; never `none`. Sessions from OIDC store `authSource='oidc'`, `sid`, `idToken`: logout returns
+  `logoutUrl` (end-session, `logoutProvider` setting, default on) and `POST /api/auth/oidc/backchannel-logout`
+  (public; `oidcBackchannel` checks signature/iss/aud/iat/event/no nonce/jti once) ends sessions by sid or sub. Reset links are
+  consumed inside the password transaction; API tokens are only deleted on a password change/reset when
+  `revokeTokens` is sent (the UI asks). Uploads: `uploadGuard` (app.ts) — avatars for anyone signed in,
+  bag photos per `visibleRow`, unreferenced photos only for their uploader (`bag-u<uid>-<random>`).
+  Attaching a photo to a bag (create/edit) uses the same rule (`mayUsePhoto`), so a known photo URL
+  can't be "borrowed" onto your own bag to open it.
+  Water usage (`waterRow(db, r, uid)`) counts only the viewer's own log and visible recipes. Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
+  counts once in the stash); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
+  (Insights grams = `gramsOf`: dose × share). Bag rating/notes are per person in `bag_notes` (`setBagNotes`;
+  `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
+  Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; `AvatarCrop` (drag / pinch /
+  slider / wheel / keys in a round frame) makes a 256 px JPEG in the browser); `AccountMenu` (Auth.tsx) top right in the title bar while sign-in is on. Settings is in tabs
+  (`#/more/settings/<tab>`, `settingsTabs`/`SettingsTabs` in More.tsx: brewing, discover, you, household, data, app).
+  Members get a read-only Household tab (`MemberHousehold`; `/auth/me` `household` carries roles) and
+  `GET /api/export/mine` (their own data; the full `/api/export` is admin-only). Saving a brew/recipe drops links
+  to a recipe or gear you can't see (names kept); a bag or water you can't see is a 400, so Brew setup starts
+  without one on a re-brew. Metrics average a shared brew's ratings (brewer + `brew_drinkers`).
+  AI keys: `runAs` (llm.ts, AsyncLocalStorage set after `authenticate` and per person in the weekly refresh) picks
+  the key — own (`secrets.json` `aiUsers`) else the household's (env / admin's) for admins or when `sharing.ai`.
+  Email (`mail.ts`, nodemailer): config in `secrets.json` `smtp` or `SMTP_*`; `password_tokens` (reset 1 h, invite
+  7 days, SHA-256); `/api/auth/forgot|reset` are public and answer the same whether or not an account exists.
+  Tests: `tests/household.test.mjs`, `tests/sso.test.mjs`, `tests/email.test.mjs`, e2e `tests/e2e/household.mjs` (with
+  `smtp-sink.mjs`)
+  (on demo data, sign-in off; it turns it off again).
 - **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
-  inside a scroller. Never render a fixed overlay inside `<main>` without a portal; the layout audit
+  inside a scroller. Opening one moves focus inside (the title, unless a field has autoFocus), Tab wraps
+  inside it, everything else under `<body>` is `inert` (`applyInert`; toasts are portalled and marked
+  `data-dialog-exempt`), and closing restores focus to the opener. `Menu` ("⋯") is an ARIA menu with
+  arrow keys; the account menu is a disclosure (plain buttons). `tests/e2e/keyboard.mjs` covers it. Never render a fixed overlay inside `<main>` without a portal; the layout audit
   enforces "dialog directly under body".
 - **Back navigation** (always a way back): every dialog uses `FullScreen` — top-left "‹ Back"
   (aria-label "Back"), a history entry, and the left-edge swipe. Never put the only exit at the
   top-right (Dynamic Island). Nested dialogs render as overlays. Sub-pages show `<BackButton label="More" />`.
 - WebKit runs: `docker run --rm --network host -v <e2e>:/e2e -w /e2e -e BROWSER=webkit -e BASE=…
-  mcr.microsoft.com/playwright:v1.47.2-jammy node …`. Linux WebKit can't synthesize Touch events
+  mcr.microsoft.com/playwright:v1.55.1-jammy node …`. Linux WebKit can't synthesize Touch events
   and emulated-viewport resizes go stale — harness limits, not app bugs.
 - UI test hooks: recipe rows are collapsed (`recipe-toggle`), row Brew button is
   `data-testid="recipe-brew"`; the g/oz unit and per-recipe grinder are localStorage prefs.

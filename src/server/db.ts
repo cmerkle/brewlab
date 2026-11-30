@@ -180,7 +180,105 @@ CREATE TABLE IF NOT EXISTS refresh_candidates (
   data TEXT NOT NULL,
   createdAt TEXT NOT NULL
 );
+
+-- The household (one per install). User 1 always exists: it's the admin, and while sign-in is off
+-- (meta.signin != '1') every request is user 1 — the app works like a single-person install.
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  username TEXT UNIQUE COLLATE NOCASE,
+  passwordHash TEXT,
+  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('admin','member')),
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+
+-- Signed-in browsers: the cookie holds a random token, the table only its SHA-256.
+CREATE TABLE IF NOT EXISTS sessions (
+  tokenHash TEXT PRIMARY KEY,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  device TEXT,
+  createdAt TEXT NOT NULL,
+  lastSeenAt TEXT NOT NULL,
+  expiresAt TEXT NOT NULL
+);
+
+-- API tokens for scripts (backups from cron, Prometheus): "Authorization: Bearer <token>".
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  tokenHash TEXT NOT NULL UNIQUE,
+  hint TEXT NOT NULL,
+  createdAt TEXT NOT NULL,
+  lastUsedAt TEXT
+);
+
+-- Each person's own preferences (the household-wide ones stay in settings).
+CREATE TABLE IF NOT EXISTS user_settings (
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (userId, key)
+);
+
+-- "Who drank this?": the other people a brew was for, each with their own rating and notes. The
+-- brew itself (dose, grind, the bag it used) is the brewer's (brews.userId) and counts once.
+CREATE TABLE IF NOT EXISTS brew_drinkers (
+  brewId INTEGER NOT NULL REFERENCES brews(id) ON DELETE CASCADE,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rating INTEGER,
+  notes TEXT,
+  PRIMARY KEY (brewId, userId)
+);
+
+-- "For next time": a suggestion for the brewer from how a brew tasted and went (rules of thumb or
+-- AI). status: new → next ("use next time") → applied (a later brew used it; appliedBrewId), or
+-- dismissed / kept (saved to the recipe) / declined (didn't save it to the recipe).
+CREATE TABLE IF NOT EXISTS brew_suggestions (
+  brewId INTEGER NOT NULL REFERENCES brews(id) ON DELETE CASCADE,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  basis TEXT NOT NULL,
+  model TEXT,
+  advice TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new',
+  appliedBrewId INTEGER REFERENCES brews(id) ON DELETE SET NULL,
+  createdAt TEXT NOT NULL,
+  PRIMARY KEY (brewId, userId)
+);
+
+-- Each person's own rating and notes on a bag (the bag itself can be the household's).
+CREATE TABLE IF NOT EXISTS bag_notes (
+  bagId INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rating INTEGER,
+  notes TEXT,
+  PRIMARY KEY (bagId, userId)
+);
+
+-- Emailed links (password reset: 1 hour; invite: 7 days). Only the SHA-256 of the token is kept.
+CREATE TABLE IF NOT EXISTS password_tokens (
+  tokenHash TEXT PRIMARY KEY,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK (purpose IN ('reset','invite')),
+  createdAt TEXT NOT NULL,
+  expiresAt TEXT NOT NULL
+);
+
+-- Each person's Discover refresh status (refresh_state was the single-person one).
+CREATE TABLE IF NOT EXISTS discover_state (
+  userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  lastRunAt TEXT,
+  lastStatus TEXT,
+  lastNote TEXT
+);
 `;
+
+/** Tables the household can share (each row has an ownerId: who added it). */
+export const SHARED_TABLES = ["gear_items", "inventory_items", "water_recipes"] as const;
+
+/** Tables whose rows belong to one person (userId; rows from before households are user 1's). */
+export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates"] as const;
 
 export function openDb(file = DB_PATH): DB {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -190,6 +288,7 @@ export function openDb(file = DB_PATH): DB {
   db.exec(SCHEMA);
   migrate(db);
   db.prepare("INSERT OR IGNORE INTO refresh_state (id, lastStatus, lastNote) VALUES (1, 'never', '')").run();
+  migrateHousehold(db);
   return db;
 }
 
@@ -206,20 +305,87 @@ function migrate(db: DB) {
   // Coffee used without a logged brew (set via "edit what's left"); remaining = size − brews − this.
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags
   if (!has("inventory_items", "unloggedG")) db.exec("ALTER TABLE inventory_items ADD COLUMN unloggedG REAL NOT NULL DEFAULT 0");
+  if (!has("inventory_items", "frozenPeriods")) db.exec("ALTER TABLE inventory_items ADD COLUMN frozenPeriods TEXT NOT NULL DEFAULT '[]'");
+  if (!has("inventory_items", "restWindow")) db.exec("ALTER TABLE inventory_items ADD COLUMN restWindow TEXT");
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
+  // Households: personal rows carry their owner; older rows are user 1's (the admin).
+  for (const t of PERSONAL_TABLES) if (!has(t, "userId")) db.exec(`ALTER TABLE ${t} ADD COLUMN userId INTEGER NOT NULL DEFAULT 1`);
+  // Shared areas (gear, stash, water) remember who added each item, for when sharing is off.
+  for (const t of SHARED_TABLES) if (!has(t, "ownerId")) db.exec(`ALTER TABLE ${t} ADD COLUMN ownerId INTEGER NOT NULL DEFAULT 1`);
+  // A recipe its owner shares with the household (when the admin allows sharing recipe by recipe).
+  if (!has("recipes", "shared")) db.exec("ALTER TABLE recipes ADD COLUMN shared INTEGER NOT NULL DEFAULT 0");
+  // Single sign-on: which directory a person signs in with (oidc / ldap) and their id there.
+  if (!has("users", "authSource")) db.exec("ALTER TABLE users ADD COLUMN authSource TEXT");
+  if (!has("users", "externalId")) db.exec("ALTER TABLE users ADD COLUMN externalId TEXT");
+  if (!has("users", "ldapOnly")) db.exec("ALTER TABLE users ADD COLUMN ldapOnly INTEGER NOT NULL DEFAULT 0");
+  if (!has("users", "localDisabled")) db.exec("ALTER TABLE users ADD COLUMN localDisabled INTEGER NOT NULL DEFAULT 0");
+  if (!has("users", "oidcDisabled")) db.exec("ALTER TABLE users ADD COLUMN oidcDisabled INTEGER NOT NULL DEFAULT 0");
+  if (!has("users", "ldapDisabled")) db.exec("ALTER TABLE users ADD COLUMN ldapDisabled INTEGER NOT NULL DEFAULT 0");
+  if (!has("users", "email")) db.exec("ALTER TABLE users ADD COLUMN email TEXT");
+  // A profile picture: /uploads/avatars/<file> (a small square JPEG made in the browser).
+  if (!has("users", "avatar")) db.exec("ALTER TABLE users ADD COLUMN avatar TEXT");
+  // When someone finished (or skipped) their own short welcome; the admin did the household's setup.
+  if (!has("users", "welcomedAt")) db.exec("ALTER TABLE users ADD COLUMN welcomedAt TEXT");
+  // When an API token stops working (chosen when it's made); null = never (tokens from before this never expire).
+  if (!has("api_tokens", "expiresAt")) db.exec("ALTER TABLE api_tokens ADD COLUMN expiresAt TEXT");
+  // A session started by single sign-on: the provider's session id (back-channel logout) and the ID
+  // token (the hint when signing out of the provider too).
+  if (!has("sessions", "authSource")) db.exec("ALTER TABLE sessions ADD COLUMN authSource TEXT");
+  if (!has("sessions", "sid")) db.exec("ALTER TABLE sessions ADD COLUMN sid TEXT");
+  if (!has("sessions", "idToken")) db.exec("ALTER TABLE sessions ADD COLUMN idToken TEXT");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS users_external ON users (authSource, externalId) WHERE externalId IS NOT NULL");
+  db.exec(`CREATE TABLE IF NOT EXISTS user_identities (userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, source TEXT NOT NULL, externalId TEXT NOT NULL, PRIMARY KEY(source, externalId), UNIQUE(userId, source));
+    INSERT OR IGNORE INTO user_identities (userId, source, externalId) SELECT id, authSource, externalId FROM users WHERE authSource IN ('oidc','ldap') AND externalId IS NOT NULL`);
+  // How a brew tasted (each drinker's own tags) and how it went (the brewer's), as JSON tag lists,
+  // and the timer's record of when each step actually started (JSON; see BrewTimeline).
+  if (!has("brews", "tasteTags")) db.exec("ALTER TABLE brews ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
+  if (!has("brews", "processTags")) db.exec("ALTER TABLE brews ADD COLUMN processTags TEXT NOT NULL DEFAULT '[]'");
+  if (!has("brews", "timeline")) db.exec("ALTER TABLE brews ADD COLUMN timeline TEXT");
+  if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);
     if (!has(t, "waterName")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterName TEXT`);
   }
 }
 
+/**
+ * Households: user 1 (the admin) exists from the start and owns everything from before; the
+ * personal settings and the Discover status move to it once.
+ */
+function migrateHousehold(db: DB) {
+  const t = new Date().toISOString();
+  db.prepare("INSERT OR IGNORE INTO users (id, name, role, createdAt, updatedAt) VALUES (1, 'Me', 'admin', ?, ?)").run(t, t);
+  // The admin's setup is the household's first-run setup: no separate welcome for them.
+  db.prepare("UPDATE users SET welcomedAt=createdAt WHERE id=1 AND welcomedAt IS NULL").run();
+  if (db.prepare("SELECT 1 FROM meta WHERE key='householdMigrated'").get()) return;
+  db.transaction(() => {
+    const personal = (db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[]).filter((r) => !HOUSEHOLD_SETTING_KEYS.includes(r.key));
+    const up = db.prepare("INSERT OR IGNORE INTO user_settings (userId, key, value) VALUES (1, ?, ?)");
+    for (const r of personal) up.run(r.key, r.value);
+    const st = db.prepare("SELECT lastRunAt, lastStatus, lastNote FROM refresh_state WHERE id=1").get() as any;
+    db.prepare("INSERT OR IGNORE INTO discover_state (userId, lastRunAt, lastStatus, lastNote) VALUES (1, ?, ?, ?)")
+      .run(st?.lastRunAt ?? null, st?.lastStatus ?? "never", st?.lastNote ?? "");
+    db.prepare("INSERT INTO meta (key, value) VALUES ('householdMigrated', ?)").run(t);
+  })();
+}
+
+/** Settings that are the household's (one value for the install), not each person's. */
+export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "sharing", "sessions"];
+
 export const nowIso = () => new Date().toISOString();
 
 /** Today's date (YYYY-MM-DD) in the container's local time zone (TZ). */
 export function todayLocal(): string {
   const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** The local calendar day (YYYY-MM-DD) of a timestamp, in the server's time zone (TZ). */
+export function localDayOf(iso: string): string {
+  const d = new Date(iso);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }

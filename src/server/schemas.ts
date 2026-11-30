@@ -1,5 +1,6 @@
 import { CATEGORIES } from "./catalog.js";
 import { z } from "zod";
+import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 
@@ -70,6 +71,16 @@ export const RecipeSchema = z.object({
   roastLevel: str(100),
 });
 
+const tagList = z.array(z.string().max(60, "A tag can be at most 60 characters")).max(30, "At most 30 tags");
+/** When each step actually started (seconds from Start timer) next to its plan, and when it finished. */
+export const TimelineSchema = z.object({
+  steps: z.array(z.object({ plannedSec: z.number().min(0).max(36000), startSec: z.number().min(0).max(36000) })).max(50),
+  finishSec: z.number().min(0).max(36000).nullable(),
+});
+/** A web link: http(s) only (empty → null). People, imports and AI answers all go through this. */
+const linkUrl = z.string().max(2000).nullable().optional()
+  .refine((u) => u == null || u.trim() === "" || httpUrl(u) != null, "Links must start with http:// or https://")
+  .transform((u) => (u == null || u.trim() === "" ? null : httpUrl(u)));
 export const BrewSchema = z.object({
   recipeId: z.number().int().nullable().optional(),
   recipeName: str(200),
@@ -91,6 +102,12 @@ export const BrewSchema = z.object({
   brewedAt: z.string().optional(),
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
+  /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */
+  tasteTags: tagList.optional(),
+  processTags: tagList.optional(),
+  timeline: TimelineSchema.nullable().optional(),
+  /** This brew followed the suggestion made for that earlier brew (its id). */
+  suggestionFrom: z.number().int().nullable().optional(),
 });
 
 const ppmIn = (label: string) =>
@@ -126,12 +143,14 @@ export const InventorySchema = z.object({
   processMethod: str(200),
   roastLevel: str(100),
   roastDate: date,
+  frozenPeriods: z.array(z.object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }).nullable() })).max(500).optional(),
+  restWindow: z.object({ rest: z.number().int().min(0).max(365), peakEnd: z.number().int().min(1).max(730) }).refine((w) => w.rest < w.peakEnd, "Best-until day must be after best-from day").nullable().optional(),
   purchaseDate: date,
   openedDate: date,
   finishedDate: date,
   amountG: optNum("amountG", "Bag size"),
   price: optNum("price", "Price"),
-  url: z.string().max(2000).url("Link must be a full URL (https://…)").nullable().optional().or(z.literal("").transform(() => null)),
+  url: linkUrl,
   rating: ratingSchema.nullable().optional(),
   notes: str(5000),
   source: z.enum(["manual", "Coffee Recommendations"]).optional(),
@@ -151,7 +170,7 @@ export const RecommendationSchema = z
     roastLevel: z.string().max(100).nullable().optional(),
     priceAmount: z.number().nullable().optional(),
     priceText: z.string().max(100).nullable().optional(),
-    url: z.string().max(2000).nullable().optional(),
+    url: linkUrl,
   })
   .strict();
 
@@ -164,6 +183,8 @@ export const GrindRangesSchema = z
     step: z.number().positive().nullable().optional(),
     notation: z.enum(["decimal", "thirds"]).optional(),
     dialDivisor: z.number().positive().nullable().optional(),
+    adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),
+    direction: z.enum(["coarser-up", "finer-up"]).optional(),
     methods: z.partialRecord(z.enum(METHODS), z.object({ low: rangeVal, high: rangeVal })).default({}),
     notes: z.partialRecord(z.enum(METHODS), z.string().max(500)).optional(),
     unsupported: z.array(z.enum(METHODS)).max(METHODS.length).optional(),
@@ -210,7 +231,7 @@ export const AvoidSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   roaster: str(200),
   reason: str(2000),
-  url: str(2000),
+  url: linkUrl,
 });
 
 export const CandidateSchema = z.object({
@@ -223,7 +244,7 @@ export const CandidateSchema = z.object({
   roastLevel: str(100),
   priceAmount: z.number().nullable().optional(),
   priceText: str(100),
-  url: str(2000),
+  url: linkUrl,
   whyFit: str(2000),
   brewTip: str(1000),
   funkRisk: str(500),

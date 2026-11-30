@@ -1,4 +1,5 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { householdSettings } from "./settings.js";
 import fs from "node:fs";
 import path from "node:path";
 import { type DB, nowIso, deriveStatus } from "./db.js";
@@ -183,7 +184,9 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         report.avoids++;
       }
       if (board.refresh) {
-        db.prepare("UPDATE refresh_state SET lastRunAt=?, lastStatus=?, lastNote=? WHERE id=1")
+        // The seed is the admin's (user 1), like every personal row it writes.
+        db.prepare(`INSERT INTO discover_state (userId, lastRunAt, lastStatus, lastNote) VALUES (1, ?, ?, ?)
+          ON CONFLICT(userId) DO UPDATE SET lastRunAt=excluded.lastRunAt, lastStatus=excluded.lastStatus, lastNote=excluded.lastNote`)
           .run(board.refresh.lastRunAt ?? null, board.refresh.lastStatus ?? null, board.refresh.lastNote ?? null);
       }
     }
@@ -194,8 +197,10 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
 }
 
 /** Gear the instance owns, in the shape the recipe renderer needs. */
-export function ownedGear(db: DB): OwnedGear[] {
-  return (db.prepare("SELECT id, catalogId, name, type, category, units, grindRanges FROM gear_items").all() as any[]).map((g) => ({
+/** The gear one person can brew with (all of it while gear is shared). The seed's is the admin's. */
+export function ownedGear(db: DB, uid = 1): OwnedGear[] {
+  const own = householdSettings(db).sharing.gear ? "" : " WHERE ownerId=?";
+  return (db.prepare(`SELECT id, catalogId, name, type, category, units, grindRanges FROM gear_items${own}`).all(...(own ? [uid] : [])) as any[]).map((g) => ({
     ...g,
     grindRanges: g.grindRanges ? JSON.parse(g.grindRanges) : null,
   }));
@@ -311,7 +316,9 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
       const untouched = !mine || mineMethods.every(same);
       const newer = (r.catalogVersion ?? 0) < c.version;
       if (newer && untouched) {
-        upd.run(JSON.stringify(lib), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
+        // Personal adjustment calibration is independent of the library's brewing ranges.
+        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}) };
+        upd.run(JSON.stringify(calibrated), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
         out.updated.push(r.id);
       } else if (newer) {
         const add = (Object.keys(lib.methods) as Method[]).filter((m) => !mine!.methods?.[m] && !mine!.notes?.[m]);

@@ -1,3 +1,4 @@
+import { httpUrl } from "../../shared/url";
 // More → Water: water recipes (a base water, a volume and additives), from the library or your own.
 // Recipes name a default water and brews record theirs, so the Brew Log can compare waters.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -88,7 +89,7 @@ export function Water() {
           </div>}
           <div className="row wrap">
             <button onClick={() => setEditing(w)}>Edit</button>
-            {w.source && <a className="small" href={w.source} target="_blank" rel="noreferrer">Source</a>}
+            {httpUrl(w.source) && <a className="small" href={httpUrl(w.source)!} target="_blank" rel="noreferrer">Source</a>}
           </div>
         </section>
       ))}
@@ -130,7 +131,7 @@ function AddWater({ onClose, onCustom }: { onClose: () => void; onCustom: () => 
             {t.notes && <div className="small muted">{t.notes}</div>}
             <div className="row wrap">
               <button className={t.owned ? "" : "primary"} onClick={() => add(t)} aria-label={`Add ${t.name}`}>{t.owned ? "Add another copy" : "Add"}</button>
-              <a className="small" href={t.source} target="_blank" rel="noreferrer">Source</a>
+              {httpUrl(t.source) && <a className="small" href={httpUrl(t.source)!} target="_blank" rel="noreferrer">Source</a>}
             </div>
           </section>
         ))}
@@ -303,7 +304,7 @@ function WaterEditor({ water, onClose }: { water: WaterRecipe | null; onClose: (
                   <Field label="Adds KH (ppm), if known" htmlFor={`wr-lkh-${i}`}><NumInput id={`wr-lkh-${i}`} value={l.kh ?? null} onChange={(n) => setLine(l.key, { kh: n })} min={0} max={5000} decimals={1} /></Field>
                 </div>
               )}
-              {a?.note && <div className="hint">{a.note}{a.source && <> <a href={a.source} target="_blank" rel="noreferrer">Source</a></>}</div>}
+              {a?.note && <div className="hint">{a.note}{httpUrl(a.source) && <> <a href={httpUrl(a.source)!} target="_blank" rel="noreferrer">Source</a></>}</div>}
               <button type="button" className="link danger" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>Remove additive</button>
             </div>
           );

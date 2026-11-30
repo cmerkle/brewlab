@@ -58,6 +58,9 @@ export interface GrindRanges {
   notation?: "decimal" | "thirds";
   /** Optional secondary readout, e.g. K-Ultra dial = clicks ÷ 10. */
   dialDivisor?: number | null;
+  /** Native linear units, per category, for dose and roast adjustments. */
+  adjustmentSpans?: Partial<Record<Method, number>>;
+  direction?: "coarser-up" | "finer-up";
   methods: Partial<Record<Method, GrindRange>>;
   /** Per-method notes, e.g. why a combination doesn't work. */
   notes?: Partial<Record<Method, string>>;
@@ -216,21 +219,35 @@ export type ConvertResult =
       value: number;
       display: string;
       position: number;
-      microns: number | null;
       clamped: boolean;
+      warning?: string;
     }
-  | { ok: false; reason: "no-data" | "unsupported" | "no-source"; message: string; grinderId: string };
+  | { ok: false; reason: "no-data" | "unsupported" | "no-source" | "out-of-range" | "invalid"; message: string; grinderId: string };
 
 export const NO_DATA_MESSAGE = "No conversion data yet — add starting ranges for this grinder";
 
-/** Convert a dial number on `from` for brew method `m` to a dial number on `to`. */
-export function convertSetting(dial: number, from: GrinderLike, to: GrinderLike, m: Method): ConvertResult {
-  const value = dialToValue(from, dial);
+/** Check the source once, including when there are no target grinders. */
+export function conversionSourceError(dial: number, from: GrinderLike, m: Method): Extract<ConvertResult, { ok: false }> | null {
   const src = rangeFor(from, m);
   if (!src) {
     const why = missingRange(from, m);
     return { ok: false, reason: why.reason === "no-data" ? "no-source" : "unsupported", message: why.message, grinderId: from.id };
   }
+  const value = dialToValue(from, dial);
+  if (!Number.isFinite(value)) return { ok: false, reason: "invalid", message: "Enter a valid grind setting.", grinderId: from.id };
+  if (value < Math.min(src.low, src.high) - 1e-9 || value > Math.max(src.low, src.high) + 1e-9) {
+    return { ok: false, reason: "out-of-range", grinderId: from.id,
+      message: `${fmtGrind(dial, from)} is outside ${from.name}'s configured ${METHOD_LABELS[m]} range (${formatSetting(from, src.low)}–${formatSetting(from, src.high)}). Results are extrapolated and may be less reliable.` };
+  }
+  return null;
+}
+
+/** Convert a dial number on `from` for brew method `m` to a dial number on `to`. */
+export function convertSetting(dial: number, from: GrinderLike, to: GrinderLike, m: Method): ConvertResult {
+  const error = conversionSourceError(dial, from, m);
+  if (error && error.reason !== "out-of-range") return error;
+  const value = dialToValue(from, dial);
+  const src = rangeFor(from, m)!;
   const dst = rangeFor(to, m);
   if (!dst) {
     const why = missingRange(to, m);
@@ -244,9 +261,7 @@ export function convertSetting(dial: number, from: GrinderLike, to: GrinderLike,
   if (r?.min != null && out < r.min) { out = r.min; clamped = true; }
   if (r?.max != null && out > r.max) { out = r.max; clamped = true; }
   const outDial = valueToDial(to, out);
-  const mic = METHOD_MICRONS[m];
-  const microns = Math.round(mic.low + Math.min(Math.max(position, 0), 1) * (mic.high - mic.low));
-  return { ok: true, value: outDial, display: fmtGrind(outDial, to), position, microns, clamped };
+  return { ok: true, value: outDial, display: fmtGrind(outDial, to), position, clamped, ...(error ? { warning: error.message } : {}) };
 }
 
 /** Starting recommendation for a grinder & method: midpoint of the range. */
@@ -289,15 +304,24 @@ export function validateRanges(methods: Partial<Record<Method, { low?: number | 
  * How Brew setup adjusts the grind for a different dose (a setting: More → Settings).
  * `percent` = share of the grinder's range for that method to move per doubling (or halving).
  */
-export interface DoseNudge { enabled: boolean; percent: number; methods: Method[] }
+export interface DoseNudge { enabled: boolean; percent: number; methods: Method[]; coefficients?: Partial<Record<Method, number>> }
 /** Defaults: drip methods, where a bigger bed drains slower and wants a coarser grind. */
-export const DEFAULT_DOSE_NUDGE: DoseNudge = { enabled: true, percent: 20, methods: ["rapid", "pourover", "batch"] };
+export const DEFAULT_DOSE_NUDGE: DoseNudge = { enabled: true, percent: 20, methods: ["rapid", "pourover", "batch"], coefficients: { rapid: 20, pourover: 40, batch: 40, espresso: 0, aeropress: 0, moka: 0, immersion: 0, coldbrew: 0, turkish: 0 } };
 
 /** How far the dose nudge moves the grind, in % of the method range (0 = not at all). */
 export function dosePercent(m: Method, recipeDoseG: number, doseG: number, cfg: DoseNudge = DEFAULT_DOSE_NUDGE): number {
-  if (!cfg.enabled || !(cfg.percent > 0) || !cfg.methods.includes(m)) return 0;
-  if (!(recipeDoseG > 0) || !(doseG > 0) || doseG === recipeDoseG) return 0;
-  return cfg.percent * Math.log2(doseG / recipeDoseG);
+  const coefficient = cfg.coefficients?.[m] ?? cfg.percent;
+  if (!cfg.enabled || !(coefficient > 0) || !cfg.methods.includes(m)) return 0;
+  if (!Number.isFinite(recipeDoseG) || !Number.isFinite(doseG) || !(recipeDoseG > 0) || !(doseG > 0) || doseG === recipeDoseG) return 0;
+  return coefficient * Math.log2(doseG / recipeDoseG);
+}
+
+export function adjustmentSpan(g: GrinderLike, m: Method): number | null {
+  if (!canGrind(g, m)) return null;
+  const span = effectiveRanges(g)?.adjustmentSpans?.[m];
+  if (span != null && Number.isFinite(span) && span > 0) return span;
+  const range = rangeFor(g, m);
+  return range && range.high > range.low ? range.high - range.low : null;
 }
 
 /**
@@ -307,13 +331,18 @@ export function dosePercent(m: Method, recipeDoseG: number, doseG: number, cfg: 
  */
 export function shiftGrind(g: GrinderLike, m: Method, dial: number, percent: number): { dial: number; delta: number } | null {
   if (!percent) return null;
-  const r = rangeFor(g, m);
-  if (!r || r.high <= r.low) return null;
+  const span = adjustmentSpan(g, m);
+  if (!span) return null;
   const er = effectiveRanges(g);
-  let v = dialToValue(g, dial) + (percent / 100) * (r.high - r.low);
+  let v = dialToValue(g, dial) + (percent / 100) * span * (er?.direction === "finer-up" ? -1 : 1);
   if (er?.min != null) v = Math.max(er.min, v);
   if (er?.max != null) v = Math.min(er.max, v);
-  const out = valueToDial(g, v);
+  const step = er?.notation === "thirds" ? 1 / 3 : er?.step || 0.01;
+  const minTick = er?.min == null ? -Infinity : Math.ceil((er.min - 1e-9) / step);
+  const maxTick = er?.max == null ? Infinity : Math.floor((er.max + 1e-9) / step);
+  if (minTick > maxTick) return null;
+  const tick = Math.max(minTick, Math.min(maxTick, Math.round(v / step)));
+  const out = valueToDial(g, tick * step);
   const delta = Math.round((dialToValue(g, out) - dialToValue(g, dial)) * 1000) / 1000;
   if (Math.abs(delta) < 1e-9) return null;
   return { dial: out, delta };

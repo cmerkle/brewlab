@@ -1,3 +1,6 @@
+# Soft link for AGENTS.md
+AGENTS.md
+
 # Dependencies & build output
 node_modules/
 dist/

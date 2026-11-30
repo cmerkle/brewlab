@@ -1,6 +1,7 @@
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
 import type { Hardness, VolumeUnit, WaterAdditive, WaterBase, WaterLine } from "../shared/water";
+import type { Advice, AdviceChange } from "../shared/suggest";
 
 export interface WaterRecipe {
   id: number;
@@ -51,6 +52,8 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
   }
   const res = await fetch(url, init);
   const data = await res.json().catch(() => ({}));
+  // Signed out (session expired, password reset, removed from the household): back to the sign-in screen.
+  if (res.status === 401 && data?.signin) window.dispatchEvent(new Event("brewlab:signed-out"));
   if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data);
   return data as T;
 }
@@ -123,6 +126,12 @@ export interface Recipe {
   waterName: string | null;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
+  /** Households: who it belongs to; `mine` false = someone else's, shared with you (read-only). */
+  userId?: number;
+  mine?: boolean;
+  owner?: string | null;
+  /** Shared with the household (when the admin allows sharing recipe by recipe). */
+  shared?: boolean;
 }
 
 export interface Brew {
@@ -149,7 +158,25 @@ export interface Brew {
   /** The water recipe this brew used (name kept if that water is deleted). */
   waterId: number | null;
   waterName: string | null;
+  /** Households: false = someone else's brew you drank (only your rating and notes are yours). */
+  mine?: boolean;
+  /** Who made it, when it isn't you. */
+  brewedBy?: string | null;
+  /** Who drank it ("Who drank this?"), the brewer first. */
+  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[] }[];
+  /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
+  share?: number;
+  /** How it tasted (yours) and how it went (the brewer's). */
+  tasteTags: string[];
+  processTags: string[];
+  /** When each step actually started, from the timer (null for brews logged by hand or before). */
+  timeline: BrewTimeline | null;
 }
+export interface BrewTimeline { steps: { plannedSec: number; startSec: number }[]; finishSec: number | null }
+
+/** "For next time" (src/server/advice.ts). */
+export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
+export interface FollowUp { fromBrewId: number; before: number | null; after: number | null; better: boolean; recipeId: number | null; changes: AdviceChange[] }
 
 export interface Bag {
   id: number;
@@ -159,6 +186,8 @@ export interface Bag {
   processMethod: string | null;
   roastLevel: string | null;
   roastDate: string | null;
+  frozenPeriods: { from: string; to: string | null }[];
+  restWindow: { rest: number; peakEnd: number } | null;
   purchaseDate: string | null;
   openedDate: string | null;
   finishedDate: string | null;
@@ -176,6 +205,8 @@ export interface Bag {
   /** Coffee used without a logged brew (from editing what's left; can be negative). */
   unloggedG: number;
   remainingG: number | null;
+  /** Households: the others' ratings of this bag (yours is `rating`). */
+  others?: { name: string; rating: number }[];
 }
 
 export interface Pick {

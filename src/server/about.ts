@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Router } from "express";
 import type { DB } from "./db.js";
 import { LIBRARY_REPO } from "./catalog.js";
-import { getSettings } from "./settings.js";
+import { householdSettings } from "./settings.js";
 import { compareVersions, parseVersion } from "../shared/version.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -77,7 +77,7 @@ export async function checkForUpdate(db: DB, fetchImpl: Fetch = fetch): Promise<
 
 /** The daily check (cron): only when switched on, and at most once a day. */
 export async function dailyUpdateCheck(db: DB): Promise<UpdateStatus | null> {
-  if (!getSettings(db).updateCheck) return null;
+  if (!householdSettings(db).updateCheck) return null;
   const last = lastUpdateStatus(db);
   if (last && Date.now() - Date.parse(last.checkedAt) < DAY - 3600 * 1000) return null;
   return checkForUpdate(db);
@@ -96,7 +96,7 @@ export function aboutInfo(db: DB) {
       contributing: `${repo}/blob/main/CONTRIBUTING.md`,
     },
     update: {
-      enabled: getSettings(db).updateCheck,
+      enabled: householdSettings(db).updateCheck,
       ...(st ?? { checkedAt: null, latest: null, url: null, error: null }),
       newer: !!(st?.latest && compareVersions(st.latest, VERSION) > 0),
     },

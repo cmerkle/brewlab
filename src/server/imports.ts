@@ -3,8 +3,12 @@
 import * as cheerio from "cheerio";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import dns from "node:dns/promises";
+import dns from "node:dns";
+import http from "node:http";
+import https from "node:https";
 import net from "node:net";
+import zlib from "node:zlib";
+import ipaddr from "ipaddr.js";
 import { llmEnabled, readLabelWithVision, researchSupported, lookupBagOnline, type BagLookupT, type LookupInput } from "./llm.js";
 
 const execFileP = promisify(execFile);
@@ -236,42 +240,102 @@ export function extractFromHtml(html: string, url: string): ImportResult {
   );
 }
 
-/* SSRF guard: the importer fetches user-supplied URLs server-side, so never let it reach
-   private / loopback / link-local / CGNAT (Tailscale) addresses — checked on every redirect hop.
-   IMPORT_ALLOW_HOSTS (comma-separated hostnames/IPs) is an explicit escape hatch. */
+/* SSRF guard: the importer fetches user-supplied URLs server-side, so it must never reach a
+   private, loopback, link-local, CGNAT (Tailscale), multicast or other special-purpose address.
+   Policy: only plain public unicast addresses (ipaddr.js "unicast"; an IPv4-mapped IPv6 address is
+   judged as the IPv4 it carries, and NAT64 / 6to4 / Teredo forms are refused). The check runs inside
+   the DNS lookup of the connection itself (`guardedGet`), so the address checked is the address
+   connected to — no window for DNS rebinding — on the first request, the Shopify request and every
+   redirect. IMPORT_ALLOW_HOSTS (comma-separated hostnames/IPs) is an explicit escape hatch for test
+   fixtures. */
 export function isPrivateAddress(ip: string): boolean {
-  let a = ip.toLowerCase();
+  let a = String(ip).trim();
   if (a.startsWith("[") && a.endsWith("]")) a = a.slice(1, -1);
-  const mapped = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) a = mapped[1];
-  if (net.isIPv4(a)) {
-    const [x, y] = a.split(".").map(Number);
-    return (
-      x === 0 || x === 10 || x === 127 || x >= 224 ||
-      (x === 100 && y >= 64 && y <= 127) || // CGNAT / Tailscale
-      (x === 169 && y === 254) ||
-      (x === 172 && y >= 16 && y <= 31) ||
-      (x === 192 && y === 168) ||
-      (x === 192 && y === 0) ||
-      (x === 198 && (y === 18 || y === 19))
-    );
+  if (a.includes("%")) return true; // a zone id: link-local by definition
+  if (!net.isIP(a)) return true; // not an IP literal — treat as unsafe
+  try {
+    return ipaddr.process(a).range() !== "unicast";
+  } catch {
+    return true;
   }
-  if (net.isIPv6(a)) {
-    return a === "::" || a === "::1" || /^f[cd]/.test(a) || /^fe[89ab]/.test(a) || a.startsWith("ff");
-  }
-  return true; // not an IP — treat as unsafe
 }
 
 const allowedHosts = () =>
   new Set((process.env.IMPORT_ALLOW_HOSTS || "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean));
+const hostOf = (u: URL) => u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+const localName = (h: string) => h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal");
+const privateError = () => Object.assign(new Error("private"), { code: "EPRIVATE" });
 
+/** Every address a hostname resolves to (the callback API, so tests can stand in for DNS). */
+const resolveAll = (host: string, family = 0) =>
+  new Promise<{ address: string; family: number }[]>((ok, fail) =>
+    dns.lookup(host, { all: true, family }, (err, addrs) => (err ? fail(err) : ok(addrs as { address: string; family: number }[]))));
+
+/** A quick check before any request, for a clear message (the connection checks again itself). */
 async function assertPublicHost(u: URL): Promise<void> {
-  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const host = hostOf(u);
   if (allowedHosts().has(host)) return;
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal"))
-    throw new Error("private");
-  const addrs = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true })).map((r) => r.address);
-  if (addrs.length === 0 || addrs.some(isPrivateAddress)) throw new Error("private");
+  if (localName(host)) throw privateError();
+  const addrs = net.isIP(host) ? [host] : (await resolveAll(host)).map((r) => r.address);
+  if (addrs.length === 0 || addrs.some(isPrivateAddress)) throw privateError();
+}
+
+/** The DNS lookup a guarded connection uses: refuses the connection if any answer isn't public. */
+function guardedLookup(hostname: string, options: dns.LookupOptions, cb: (...args: any[]) => void) {
+  resolveAll(hostname, (options?.family as number) || 0).then((addrs) => {
+    if (!addrs.length) return cb(Object.assign(new Error(`No address for ${hostname}`), { code: "ENOTFOUND" }));
+    if (addrs.some((a) => isPrivateAddress(a.address))) return cb(privateError());
+    if (options?.all) cb(null, addrs);
+    else cb(null, addrs[0].address, addrs[0].family);
+  }, (err) => cb(err)); // fail closed
+}
+
+export interface GuardedResponse { status: number; ok: boolean; headers: { get(name: string): string | null }; text(): Promise<string>; json(): Promise<any> }
+const MAX_BYTES = 3_000_000;
+
+/**
+ * GET `u` without following redirects, only to public addresses (see above). TLS and the Host
+ * header keep the URL's hostname. Bodies are capped at 3 MB and decompressed.
+ */
+export function guardedGet(u: URL, headers: Record<string, string>, timeoutMs = 15000): Promise<GuardedResponse> {
+  const host = hostOf(u);
+  const allowed = allowedHosts().has(host);
+  if (!allowed && (localName(host) || (net.isIP(host) && isPrivateAddress(host)))) return Promise.reject(privateError());
+  const mod = u.protocol === "https:" ? https : u.protocol === "http:" ? http : null;
+  if (!mod) return Promise.reject(new Error("Only http and https links can be fetched."));
+  return new Promise((resolve, reject) => {
+    const req = mod.request(u, {
+      method: "GET", agent: false, timeout: timeoutMs,
+      headers: { ...headers, "Accept-Encoding": "gzip, deflate, br" },
+      ...(allowed ? {} : { lookup: guardedLookup as any }),
+    }, (res) => {
+      const enc = String(res.headers["content-encoding"] || "").toLowerCase();
+      const stream = enc === "gzip" ? res.pipe(zlib.createGunzip()) : enc === "deflate" ? res.pipe(zlib.createInflate()) : enc === "br" ? res.pipe(zlib.createBrotliDecompress()) : res;
+      const chunks: Buffer[] = [];
+      let size = 0;
+      const body = new Promise<Buffer>((ok, fail) => {
+        stream.on("data", (c: Buffer) => {
+          if (size >= MAX_BYTES) return;
+          chunks.push(c);
+          size += c.length;
+          if (size >= MAX_BYTES) { ok(Buffer.concat(chunks)); req.destroy(); }
+        });
+        stream.on("end", () => ok(Buffer.concat(chunks)));
+        stream.on("error", (e: Error) => (size ? ok(Buffer.concat(chunks)) : fail(e)));
+      });
+      const charset = /charset=([\w-]+)/i.exec(String(res.headers["content-type"] || ""))?.[1] ?? "utf-8";
+      const text = async () => { try { return new TextDecoder(charset).decode(await body); } catch { return new TextDecoder().decode(await body); } };
+      const status = res.statusCode ?? 0;
+      resolve({
+        status, ok: status >= 200 && status < 300,
+        headers: { get: (n: string) => { const v = res.headers[n.toLowerCase()]; return v == null ? null : Array.isArray(v) ? v.join(", ") : String(v); } },
+        text, json: async () => JSON.parse(await text()),
+      });
+    });
+    req.on("timeout", () => req.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })));
+    req.on("error", reject);
+    req.end();
+  });
 }
 
 /* ------------------------------ Shopify product data ------------------------------
@@ -284,12 +348,7 @@ async function fetchShopifyProduct(u: URL): Promise<any | null> {
   if (!m) return null;
   const jsUrl = new URL(`${m[1]}.js`, u.origin);
   try {
-    await assertPublicHost(jsUrl);
-    const r = await fetch(jsUrl, {
-      headers: { "User-Agent": BROWSER_UA, Accept: "application/json", "Accept-Language": "en-US,en;q=0.9" },
-      redirect: "manual",
-      signal: AbortSignal.timeout(15000),
-    });
+    const r = await guardedGet(jsUrl, { "User-Agent": BROWSER_UA, Accept: "application/json", "Accept-Language": "en-US,en;q=0.9" });
     if (!r.ok || !/json|javascript/i.test(r.headers.get("content-type") || "")) return null;
     const j = await r.json();
     return j && typeof j.title === "string" ? j : null;
@@ -362,7 +421,7 @@ export async function importFromLink(url: string): Promise<ImportResult> {
   // 2. The page itself: JSON-LD / Open Graph / labelled page text.
   let pageResult: ImportResult | null = null;
   let pageError: string | null = null;
-  let res: Response | null = null;
+  let res: GuardedResponse | null = null;
   try {
     // Follow redirects manually so every hop gets the private-address check.
     for (let hop = 0; hop < 6; hop++) {
@@ -372,11 +431,12 @@ export async function importFromLink(url: string): Promise<ImportResult> {
         if (e?.message === "private") return privateMsg;
         throw e;
       }
-      res = await fetch(u, {
-        headers: { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" },
-        redirect: "manual",
-        signal: AbortSignal.timeout(15000),
-      });
+      try {
+        res = await guardedGet(u, { "User-Agent": BROWSER_UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-US,en;q=0.9" });
+      } catch (e: any) {
+        if (e?.code === "EPRIVATE") return privateMsg; // checked at connect time (DNS rebinding)
+        throw e;
+      }
       const loc = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && loc) {
         u = new URL(loc, u);

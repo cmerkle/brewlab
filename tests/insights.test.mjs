@@ -110,3 +110,14 @@ test("rankBy can weigh groups: grams of coffee per grinder, largest first, share
   assert.equal(Math.round(byGrams.rows[0].share * 100), 43);
   assert.equal(byGrams.missing, 1);
 });
+
+test("a brew for several people counts each person's share of the coffee", () => {
+  const r = { from: new Date(2026, 0, 1), to: new Date(2026, 0, 31) };
+  const brews = [
+    { brewedAt: "2026-01-10T08:00:00", doseG: 20, waterG: 320, rating: null, brewerName: null, grinderName: null, share: 0.5 },
+    { brewedAt: "2026-01-11T08:00:00", doseG: 15, waterG: 250, rating: null, brewerName: null, grinderName: null },
+  ];
+  assert.equal(I.gramsOf(brews[0]), 10);
+  assert.equal(I.kpis(brews, [], r).grams, 25);
+  assert.equal(I.gramsEvents(brews)[0].value, 10);
+});

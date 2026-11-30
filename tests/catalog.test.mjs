@@ -261,6 +261,7 @@ test("library updates reach installed grinders: untouched → the library's new 
   ins.run("k-ultra", "1Zpresso K-Ultra", JSON.stringify(old), lib.version - 1, t, t);
   const mine = { ...old, methods: { ...old.methods, pourover: { low: 64, high: 80 } }, notes: { turkish: "Not for me." } };
   ins.run("k-ultra-2", "My K-Ultra", JSON.stringify(mine), lib.version - 1, t, t);
+  ins.run("k-ultra-3", "Calibrated grinder", JSON.stringify({ ...old, adjustmentSpans: { pourover: 10 }, direction: "finer-up" }), lib.version - 1, t, t);
   const r = syncGearWithLibrary(db);
   const get = (id) => { const x = db.prepare("SELECT grindRanges, rangeInfo, catalogVersion FROM gear_items WHERE id=?").get(id); return { ...x, grindRanges: JSON.parse(x.grindRanges), rangeInfo: JSON.parse(x.rangeInfo) }; };
   const a = get("k-ultra");
@@ -274,7 +275,10 @@ test("library updates reach installed grinders: untouched → the library's new 
   assert.ok(!b.grindRanges.methods.turkish, "a method you noted as not for you isn't added");
   assert.ok(b.rangeInfo.estimated.includes("coldbrew") && !b.rangeInfo.estimated.includes("moka"), "estimates stay marked");
   assert.match(b.rangeInfo.note, /Added from the gear library/);
-  assert.deepEqual(r.updated, ["k-ultra"]);
+  const calibrated = get("k-ultra-3").grindRanges;
+  assert.deepEqual(calibrated.adjustmentSpans, { pourover: 10 });
+  assert.equal(calibrated.direction, "finer-up");
+  assert.deepEqual(r.updated, ["k-ultra", "k-ultra-3"]);
   assert.equal(syncGearWithLibrary(db).merged.length, 0, "runs once per library version");
   db.close();
 });

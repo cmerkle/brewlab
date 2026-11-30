@@ -3,6 +3,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
+import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
 import { G_PER_OZ } from "../shared/brew";
 import { tagMatches } from "../shared/filters";
@@ -52,7 +53,14 @@ export interface Settings {
   metrics: boolean;
   backupKeep: number | null;
   restWindows: RestOverrides;
+  /** What the household shares (the admin's choice; Settings → Household → Sharing). */
+  sharing: Sharing;
+  /** Brew improvement suggestions (src/shared/suggest.ts). */
+  brewAdvice: BrewAdviceSettings;
+  /** Sign-in sessions (the admin's): signed out after this many minutes without use. */
+  sessions: { minutes: number };
 }
+export interface Sharing { gear: boolean; stash: boolean; water: boolean; recipes: "off" | "per-recipe" | "all"; insights: boolean; ai: boolean }
 /** Set on the online demo (DEMO=1): each visitor's copy is dropped after `idleMinutes` idle. */
 export interface DemoInfo { idleMinutes: number; repo: string }
 export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; demo?: DemoInfo | null }
@@ -85,6 +93,9 @@ export const DEFAULT_SETTINGS: Settings = {
   metrics: false,
   backupKeep: null,
   restWindows: {},
+  sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false },
+  brewAdvice: DEFAULT_BREW_ADVICE,
+  sessions: { minutes: 180 * 1440 },
 };
 
 /* ------------------------------ coffee words (catalog/coffee-vocab.json) ------------------------------ */
@@ -253,11 +264,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, reload, toast, act }}>
       {children}
-      <div className="toasts" role="status" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`}>{t.msg}</div>
-        ))}
-      </div>
+      {/* At the document root, outside what an open dialog makes inert, so it's still announced. */}
+      {createPortal(
+        <div className="toasts" role="status" aria-live="polite" data-dialog-exempt="">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast ${t.kind}`}>{t.msg}</div>
+          ))}
+        </div>,
+        document.body,
+      )}
     </Ctx.Provider>
   );
 }
@@ -436,7 +451,24 @@ export function Stars({ value, onChange, label = "Rating" }: { value: number | n
      leaving the page; closing via the button removes that entry again;
    - closes on a swipe from the left edge (iOS home-screen apps have no reliable back swipe). */
 
-type DialogEntry = { id: number; close: () => void };
+type DialogEntry = { id: number; close: () => void; el: HTMLElement | null };
+
+/**
+ * Only the top-most dialog can be used: everything else at the document root (the app, dialogs
+ * underneath) is made inert — not focusable, clickable or read out — except elements marked
+ * data-dialog-exempt (the toasts). With no dialog open, nothing is inert.
+ */
+function applyInert() {
+  const top = dialogStack[dialogStack.length - 1]?.el ?? null;
+  for (const child of Array.from(document.body.children) as HTMLElement[]) {
+    const keep = !top || child === top || child.hasAttribute("data-dialog-exempt") || child.tagName === "SCRIPT";
+    if (keep) child.removeAttribute("inert");
+    else child.setAttribute("inert", "");
+  }
+}
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), summary';
+const focusables = (el: HTMLElement) =>
+  (Array.from(el.querySelectorAll(FOCUSABLE)) as HTMLElement[]).filter((x) => !x.hasAttribute("hidden") && x.getClientRects().length > 0);
 const dialogStack: DialogEntry[] = [];
 export const anyDialogOpen = () => dialogStack.length > 0;
 let nextDialogId = 1;
@@ -511,17 +543,33 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
   closeRef.current = onClose;
   const [isTop, setIsTop] = useState(true);
   const entryRef = useRef<DialogEntry | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     ensurePopListener();
-    const entry: DialogEntry = { id: nextDialogId++, close: () => closeRef.current() };
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const entry: DialogEntry = { id: nextDialogId++, close: () => closeRef.current(), el: boxRef.current };
     entryRef.current = entry;
     dialogStack.push(entry);
+    applyInert();
+    // Focus into the dialog: a field that asked for it (autoFocus), else the title.
+    if (!boxRef.current?.contains(document.activeElement)) titleRef.current?.focus({ preventScroll: true });
     history.pushState({ brewlabDialogDepth: dialogStack.length, brewlabDialogId: entry.id }, "");
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && dialogStack[dialogStack.length - 1] === entry) closeRef.current();
+      if (dialogStack[dialogStack.length - 1] !== entry) return;
+      if (e.key === "Escape") closeRef.current();
+      // Tab and Shift+Tab go round inside the dialog.
+      if (e.key === "Tab" && boxRef.current) {
+        const list = focusables(boxRef.current);
+        if (!list.length) { e.preventDefault(); titleRef.current?.focus(); return; }
+        const first = list[0], last = list[list.length - 1];
+        const at = document.activeElement;
+        if (e.shiftKey && (at === first || at === titleRef.current || !boxRef.current.contains(at))) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (at === last || !boxRef.current.contains(at))) { e.preventDefault(); first.focus(); }
+      }
     };
     window.addEventListener("keydown", onKey);
     const sync = () => setIsTop(dialogStack[dialogStack.length - 1] === entry);
@@ -532,6 +580,9 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
       document.body.style.overflow = prev;
       const i = dialogStack.indexOf(entry);
       if (i >= 0) dialogStack.splice(i, 1);
+      applyInert();
+      // Back to what opened it (when it's still there and usable).
+      if (opener && opener.isConnected && !opener.closest("[inert]")) opener.focus({ preventScroll: true });
       // Closed by a button (not by the back gesture): drop the history entry we added.
       if (history.state && history.state.brewlabDialogId === entry.id) {
         ignorePops++;
@@ -549,12 +600,13 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
   // container (the touch layout's <main>) to that container — the dialog then sat under the
   // app header with its Back button hidden. At the document root it always covers the screen.
   return createPortal(
-    <div className="fullscreen" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fullscreen" role="dialog" aria-modal="true" aria-label={title} ref={boxRef}>
       <header className="fs-head">
         <BackButton onClick={() => closeRef.current()} />
-        <h2>{title}</h2>
+        <h2 ref={titleRef} tabIndex={-1}>{title}</h2>
       </header>
-      <div className={bodyClassName ? `fs-body ${bodyClassName}` : "fs-body"}>{children}</div>
+      {/* Scrolls on small screens, so it can take focus too (keyboard scrolling). */}
+      <div className={bodyClassName ? `fs-body ${bodyClassName}` : "fs-body"} tabIndex={0} role="region" aria-label={title}>{children}</div>
       {footer && <footer className="fs-foot">{footer}</footer>}
     </div>,
     document.body,
@@ -582,29 +634,42 @@ export const fmtTime = (sec: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** "⋯" overflow menu for secondary actions. */
+/**
+ * "⋯" overflow menu for secondary actions: an ARIA menu with its keyboard behaviour — opening moves
+ * focus to the first item, ↑/↓ (and Home/End) move between items, Escape closes it and returns to
+ * the button, Tab closes it.
+ */
 export function Menu({ items, label = "More actions" }: { items: { label: string; onClick: () => void; danger?: boolean }[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const itemEls = () => Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
   useEffect(() => {
     if (!open) return;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", close);
-    };
+    itemEls()[0]?.focus();
+    const outside = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
+  const onKey = (e: React.KeyboardEvent) => {
+    if (!open) return;
+    const list = itemEls();
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    const go = (n: number) => { e.preventDefault(); list[(n + list.length) % list.length]?.focus(); };
+    if (e.key === "ArrowDown") go(i + 1);
+    else if (e.key === "ArrowUp") go(i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(list.length - 1);
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setOpen(false); btn.current?.focus(); }
+    else if (e.key === "Tab") setOpen(false);
+  };
   return (
-    <div className="menu" ref={ref}>
-      <button className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+    <div className="menu" ref={ref} onKeyDown={onKey}>
+      <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
       {open && (
-        <div className="menu-pop" role="menu">
+        <div className="menu-pop" role="menu" aria-label={label}>
           {items.map((it) => (
-            <button key={it.label} role="menuitem" className={it.danger ? "danger" : ""} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
+            <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
           ))}
         </div>
       )}

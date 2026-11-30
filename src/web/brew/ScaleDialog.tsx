@@ -1,12 +1,16 @@
+import { WhoDrank } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
 import { scaleSteps, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
-import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber } from "../../shared/grind";
+import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
+import { AdviceCard, BrewTagFields, FollowUpCard, NextTimeBanner } from "./Advice";
+import type { FollowUp, Suggestion } from "../api";
+import type { AdviceChange } from "../../shared/suggest";
 
 export interface BrewPlan {
   recipeId: number | null;
@@ -57,6 +61,8 @@ export interface ActiveBrew {
   shifts?: StepShift[];
   /** "Wait": the step held until you tap Next step now. */
   waitFor?: number | null;
+  /** The earlier brew whose "For next time" suggestion this brew applied. */
+  suggestionFrom?: number | null;
 }
 const ACTIVE_KEY = "activeBrew";
 const STALE_MS = 3 * 3600 * 1000;
@@ -161,7 +167,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const espresso = method === "espresso";
   const waterLabel = espresso ? "Yield" : "Water";
 
-  const { dose, water, ratio: ratioIn, last, setDoseTyped, setWaterTyped, setRatio: applyR } =
+  const { dose, water, ratio: ratioIn, last, setDoseTyped, setWaterTyped, setRatio: applyR, setBoth } =
     useHeldRatio(resume?.dose ?? plan.doseG, resume?.water ?? plan.waterG);
   const [grinderId, setGrinderIdRaw] = useState<string | null>(resume?.grinderId ?? plan.selectedGrinderId ?? plan.grinderId);
   const setGrinderId = (id: string) => {
@@ -171,10 +177,16 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const choice = grindFor(plan, grinderId, grinders, gear);
   const grinder = grinders.find((g) => g.id === choice.grinderId) ?? null;
   const [tempC, setTempC] = useState<number | null>(resume?.tempC !== undefined ? resume.tempC : plan.tempC);
-  const [inventoryId, setInventoryId] = useState<number | null>(resume?.inventoryId ?? plan.inventoryId);
-  const [waterId, setWaterId] = useState<number | null>(resume?.waterId !== undefined ? resume.waterId : plan.waterId ?? null);
+  // A re-brew of someone else's brew may name a bag or water you don't see (not shared): start
+  // without it (its name stays on the brew), so saving doesn't fail.
+  const seen = <T,>(id: T | null | undefined, list: { id: T }[]) => (id != null && list.some((x) => x.id === id) ? id : null);
+  const [inventoryId, setInventoryId] = useState<number | null>(resume?.inventoryId ?? seen(plan.inventoryId, bags));
+  const [waterId, setWaterId] = useState<number | null>(resume?.waterId !== undefined ? resume.waterId : seen(plan.waterId, waters));
+  const keptWater = waterId == null && seen(plan.waterId, waters) == null ? plan.waterName ?? null : null;
   const waterRec = waters.find((w) => w.id === waterId) ?? null;
-  const [phase, setPhase] = useState<"setup" | "timer" | "log">(resume?.phase ?? "setup");
+  const [phase, setPhase] = useState<"setup" | "timer" | "log" | "done">(resume?.phase ?? "setup");
+  // The earlier brew whose "For next time" suggestion this brew applied (Brew setup's Apply).
+  const [suggestionFrom, setSuggestionFrom] = useState<number | null>(resume?.suggestionFrom ?? null);
   const [startAt, setStartAt] = useState<number | null>(resume?.startAt ?? null);
   const [endAt, setEndAt] = useState<number | null>(resume?.endAt ?? null);
   const [shifts, setShifts] = useState<StepShift[]>(resume?.shifts ?? []);
@@ -196,14 +208,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const suggested = nudge?.dial ?? choice.setting;
   const [typedGrind, setTypedGrind] = useState<{ value: number | null } | null>(resume ? { value: resume.grind } : null);
   const grind = typedGrind ? typedGrind.value : suggested;
-  const firstGrinder = useRef(true);
-  useEffect(() => {
-    if (firstGrinder.current) {
-      firstGrinder.current = false;
-      return;
-    }
-    setTypedGrind(null); // another grinder: start from its converted setting
-  }, [grinderId]);
 
   const steps = useMemo(() => (water ? scaleSteps(plan.steps, plan.waterG, water) : plan.steps), [plan, water]);
   const ratio = dose && water ? ratioOf(dose, water) : null;
@@ -231,8 +235,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   // Persist the running brew so it can be resumed if iOS closes the app.
   useEffect(() => {
     if ((phase === "timer" || phase === "log") && startAt)
-      setPref(ACTIVE_KEY, { plan, dose, water, grinderId, grind, tempC, inventoryId, waterId, phase: phase as "timer" | "log", startAt, endAt, shifts, waitFor } satisfies ActiveBrew);
-  }, [phase, startAt, endAt, shifts, waitFor, plan, dose, water, grinderId, grind, tempC, inventoryId, waterId]);
+      setPref(ACTIVE_KEY, { plan, dose, water, grinderId, grind, tempC, inventoryId, waterId, phase: phase as "timer" | "log", startAt, endAt, shifts, waitFor, suggestionFrom } satisfies ActiveBrew);
+  }, [phase, startAt, endAt, shifts, waitFor, plan, dose, water, grinderId, grind, tempC, inventoryId, waterId, suggestionFrom]);
 
   const elapsed = startAt ? ((endAt ?? now) - startAt) / 1000 : 0;
   // Step times after any "Next step now" / "Wait" (each step keeps its duration; the clock stays real time).
@@ -266,6 +270,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   // Log form state
   const [rating, setRating] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
+  const [drinkers, setDrinkers] = useState<number[]>([]);
+  const [tasteTags, setTasteTags] = useState<string[]>([]);
+  const [processTags, setProcessTags] = useState<string[]>([]);
+  // "For next time": after saving, the new suggestion (and a follow-up on the one this brew applied).
+  const [saved, setSaved] = useState<{ brew: Brew; advice: Suggestion | null; thinking: boolean; followUp: FollowUp | null } | null>(null);
   const [logDose, setLogDose] = useState<number | null>(resume ? resume.dose : null);
   const [logWater, setLogWater] = useState<number | null>(resume ? resume.water : null);
   const [logTime, setLogTime] = useState<number | null>(resume?.endAt ? Math.round((resume.endAt - resume.startAt) / 1000) : null);
@@ -309,17 +318,32 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
     setError(null);
     setSaving(true);
     try {
-      await api.post("/api/brews", {
+      // When each step actually started (after any Next step now / Wait), for "For next time".
+      const finishSec = startAt && endAt ? Math.round((endAt - startAt) / 1000) : null;
+      const timeline = startAt && steps.length
+        ? { steps: steps.map((s, i) => ({ plannedSec: s.atSec ?? 0, startSec: Math.round(times[i] ?? 0) })).filter((_, i) => finishSec == null || (times[i] ?? 0) <= finishSec), finishSec }
+        : null;
+      const b = await api.post<Brew & { followUp: FollowUp | null }>("/api/brews", {
         recipeId: plan.recipeId, recipeName: plan.name, brewerId: plan.brewerId, brewerName: plan.brewerName,
         method, coffee: bag?.name ?? plan.coffee, doseG: logDose, waterG: logWater, tempC: logTemp,
         grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind,
         steps: logWater ? scaleSteps(plan.steps, plan.waterG, logWater) : steps, inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, waterId,
+        totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers,
+        tasteTags, processTags, timeline, suggestionFrom,
       });
       clearActiveBrew();
       await reload(["brews", "bags", "water"]);
-      toast("Brew saved to the log");
-      onClose();
+      const follow = b.followUp?.better && b.followUp.changes.length ? b.followUp : null;
+      const done = () => { toast("Brew saved to the log"); onClose(); };
+      if (!settings.brewAdvice.enabled && !follow) return done();
+      // "For next time": ask (the server decides whether something's off), then show it here.
+      setSaved({ brew: b, advice: null, thinking: settings.brewAdvice.enabled, followUp: follow });
+      setPhase("done");
+      if (settings.brewAdvice.enabled) {
+        const s = await api.post<Suggestion | null>(`/api/brews/${b.id}/suggestion`, { auto: true }).catch(() => null);
+        if (!s && !follow) return done();
+        setSaved({ brew: b, advice: s, thinking: false, followUp: follow });
+      }
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -328,8 +352,22 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   };
 
 
+  /** Brew setup's "Last time's suggestion" → Apply: the numbers go into the fields (the recipe stays as it is). */
+  const applySuggestion = (sg: Suggestion, changes: AdviceChange[]) => {
+    // A new dose keeps the water (and the other way round); the ratio follows.
+    let d = dose, w = water;
+    for (const c of changes) {
+      if (c.to == null) continue;
+      if (c.kind === "temp") setTempC(c.to);
+      if (c.kind === "grind") setTypedGrind({ value: c.to });
+      if (c.kind === "dose") d = c.to;
+      if (c.kind === "water") w = c.to;
+    }
+    if (d !== dose || w !== water) setBoth(d, w);
+    setSuggestionFrom(sg.brewId);
+  };
   const waterPicker = (id: string) => (
-    <WaterSelect id={id} value={waterId} onChange={setWaterId} keptName={waterId == null && plan.waterId == null ? plan.waterName : null} />
+    <WaterSelect id={id} value={waterId} onChange={setWaterId} keptName={keptWater} />
   );
   const bagPicker = (id: string) => (
     <Field label="Coffee from your Stash" htmlFor={id}>
@@ -348,7 +386,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
     </Field>
   );
 
-  const title = phase === "setup" ? "Brew setup" : phase === "timer" ? plan.name : "Save to Brew Log";
+  const title = phase === "setup" ? "Brew setup" : phase === "timer" ? plan.name : phase === "done" ? "For next time" : "Save to Brew Log";
   return (
     <>
     <FullScreen
@@ -368,6 +406,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
               <button className="primary grow" onClick={start}>Start timer</button>
             )}
           </div>
+        ) : phase === "done" ? (
+          <button className="primary block" onClick={onClose} data-testid="advice-done">Done</button>
         ) : (
           <div className="row">
             <button onClick={() => { clearActiveBrew(); onClose(); }}>Discard</button>
@@ -379,6 +419,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
       {phase === "setup" && (
         <div className="stack">
           <div className="muted">{plan.name}{plan.brewerName ? ` · ${plan.brewerName}` : ""}</div>
+          {!resume && <NextTimeBanner recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={choice.grinderId} onApply={applySuggestion} />}
           <div className="grid3">
             <Field label="Coffee (g)" htmlFor="sd-dose">
               <NumInput id="sd-dose" value={dose} onChange={setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} />
@@ -409,14 +450,22 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           {grindField("sd-grind", typedGrind ? undefined : "Converted automatically; type your own number if you like.")}
           {nudge && !typedGrind && choice.setting != null && (
             <div className="hint" role="status" data-testid="grind-nudge">
+              <p><strong>Suggested grind: {fmtGrind(nudge.dial, grinder)}</strong>{grinder ? ` · ${grinder.name}` : ""}</p>
+              <p>Recipe baseline: {fmtGrind(choice.setting, grinder)}
+                {dosePct !== 0 && grinder && ` · Dose (${plan.doseG} g → ${dose} g): ${dosePct > 0 ? "+" : ""}${Math.round(dosePct * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${dosePct > 0 ? "coarser" : "finer"}`}
+                {roastAdj && grinder && ` · Roast (${roastAdj.from.label} → ${bagRoast?.label}): ${roastAdj.percent > 0 ? "+" : ""}${Math.round(roastAdj.percent * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${roastAdj.percent > 0 ? "coarser" : "finer"}`}
+                {` · Net: ${nudge.delta > 0 ? "+" : ""}${nudge.delta}`}</p>
               {[
                 roastAdj && bagRoast && `${bagRoast.label} roast ${roastAdj.assumed ? `(recipes count as ${roastAdj.from.label.toLowerCase()} unless set)` : `for a ${roastAdj.from.label.toLowerCase()} recipe`}, so ${roastAdj.percent > 0 ? "coarser" : "finer"}`,
                 dosePct && `${dose! > plan.doseG ? "bigger" : "smaller"} dose than the recipe's ${fmtG(plan.doseG)} g, so ${dosePct > 0 ? "coarser" : "finer"}`,
               ].filter(Boolean).join("; ").replace(/^./, (c) => c.toUpperCase())}
               : {fmtGrind(nudge.dial, grinder)} instead of {fmtGrind(choice.setting, grinder)}.{" "}
               <button type="button" className="link" onClick={() => setTypedGrind({ value: choice.setting })}>Use {fmtGrind(choice.setting, grinder)}</button>
+              {grinder && rangeFor(grinder, method) && (dialToValue(grinder, nudge.dial) < rangeFor(grinder, method)!.low || dialToValue(grinder, nudge.dial) > rangeFor(grinder, method)!.high) && <p>Outside the suggested brewing range; adjust to taste.</p>}
+              <p>Estimated starting point; refine it for taste, extraction and drawdown.</p>
             </div>
           )}
+          {typedGrind && <div className="hint">Your manual grind is kept when settings change; check its units if you switch grinders. {suggested != null && <button type="button" className="link" onClick={() => setTypedGrind(null)}>Restore automatic recommendation ({fmtGrind(suggested, grinder)})</button>}</div>}
 
           {history.length > 0 && (
             <section className="dialin" aria-label="Dial-in history" data-testid="dialin">
@@ -462,7 +511,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
                 <>
                   <div className="next-count">{fmtTime(nextAt - elapsed)}</div>
                   <div>{waitFor != null ? "then wait for " : "until "}<strong>{next.label}</strong>{next.targetWaterG != null ? ` → ${fmtG(next.targetWaterG)} g` : ""}</div>
-                  <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stepProgress * 100)}>
+                  <div className="progress" role="progressbar" aria-label="This step" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stepProgress * 100)}>
                     <span style={{ width: `${stepProgress * 100}%` }} />
                   </div>
                 </>
@@ -486,8 +535,21 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
         </div>
       )}
 
+      {phase === "done" && saved && (
+        <div className="stack" data-testid="after-brew">
+          <p className="ok-note small" role="status">Saved to your Brew Log.</p>
+          {saved.followUp && <FollowUpCard f={saved.followUp} onDone={() => setSaved({ ...saved, followUp: null })} />}
+          {saved.thinking && <p className="muted" role="status" data-testid="advice-thinking">Thinking about what to change next time…</p>}
+          {!saved.thinking && saved.advice && <AdviceCard brew={saved.brew} initial={saved.advice} auto />}
+        </div>
+      )}
       {phase === "log" && (
         <div className="stack">
+          {resume && (
+            <div className="ok-note small" role="status" data-testid="unsaved-brew">
+              You didn't save this brew from {new Date(resume.endAt ?? resume.startAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{new Date(resume.endAt ?? resume.startAt).toDateString() !== new Date().toDateString() ? `, ${fmtDate(new Date(resume.endAt ?? resume.startAt).toISOString())}` : ""}. Save it to your log, or Discard.
+            </div>
+          )}
           <div className="muted">{plan.name} · {fmtTime(logTime ?? 0)} · grind {fmtGrind(grind, grinder) || "—"} on {choice.grinderName ?? "—"}</div>
           <div className="grid3">
             <Field label="Coffee (g)" htmlFor="lg-dose">
@@ -506,7 +568,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           </div>
           {bagPicker("lg-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
-          <Field label="Rating"><Stars value={rating} onChange={setRating} /></Field>
+          <WhoDrank value={drinkers} onChange={setDrinkers} />
+          <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>
+          <BrewTagFields idPrefix="lg" taste={tasteTags} onTaste={setTasteTags} process={processTags} onProcess={setProcessTags} bagNotes={bag?.tastingNotes ?? []} />
           <Field label="Notes" htmlFor="lg-notes"><textarea id="lg-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           <ErrorBox error={error} />
         </div>
@@ -541,7 +605,7 @@ export function StepList({ steps, active, follow, times }: { steps: Step[]; acti
     ol.scrollTo({ top: Math.max(0, top), behavior: "smooth" }); // offsets are relative to the ol (position: relative)
   }, [active, follow]);
   return (
-    <ol ref={ref} className={follow ? "steps follow" : "steps"} data-testid="steps">
+    <ol ref={ref} className={follow ? "steps follow" : "steps"} data-testid="steps" tabIndex={follow ? 0 : undefined} aria-label={follow ? "Pour steps" : undefined}>
       {steps.map((s, i) => (
         <li key={i} className={active === i ? "active" : active != null && i < active ? "done" : ""}>
           <span className="at">{fmtTime(times?.[i] ?? s.atSec ?? 0)}</span>

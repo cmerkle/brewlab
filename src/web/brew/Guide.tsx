@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useData, NumInput, usePref } from "../ui";
 import { useGrinders } from "../grindui";
-import { METHODS, METHOD_LABELS, recommend, convertSetting, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
+import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
 
 export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const grinders = useGrinders();
@@ -78,9 +78,11 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
     setValue(v);
   };
   const fromRange = from ? rangeFor(from, method) : null;
+  const sourceError = from && value != null ? conversionSourceError(value, from, method) : null;
   return (
     <section className="card converter" aria-label="Grind-size converter">
       <h2>Grind-size converter</h2>
+      <p className="hint">Estimated from each grinder’s recommended range for the selected method. Use as a starting point and dial in to taste.</p>
       <div className="tabs small" role="tablist" aria-label="Brew method">
         {METHODS.map((m) => (
           <button key={m} role="tab" aria-selected={method === m} className={method === m ? "on" : ""} onClick={() => setMethod(m)}>{METHOD_LABELS[m].split(" (")[0]}</button>
@@ -104,7 +106,8 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
           {missingRange(from, method).reason === "no-data" && <button className="link" onClick={() => onEditGrinder(from.id)}>Edit grinder</button>}
         </div>
       )}
-      {from && fromRange && value != null && (
+      {from && fromRange && sourceError && <p className="note" role="status">{sourceError.message}</p>}
+      {from && fromRange && value != null && (!sourceError || sourceError.reason === "out-of-range") && (
         <ul className="conv" data-testid="converter-results">
           {grinders.filter((g) => g.id !== from.id).map((g) => {
             const r = convertSetting(value, from, g, method);
@@ -112,7 +115,7 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
               <li key={g.id} data-grinder={g.id}>
                 <span>{g.name}</span>
                 {r.ok ? (
-                  <strong>{r.display}{r.microns ? <span className="muted"> · ~{r.microns} µm</span> : null}{r.clamped ? <span className="muted"> (at the end of its range)</span> : null}</strong>
+                  <strong>{r.display}{r.clamped ? <span className="muted"> (at the end of its range)</span> : null}</strong>
                 ) : !canGrind(g, method) ? (
                   <span className="muted" title={r.message} aria-label={`${g.name} can't do ${METHOD_LABELS[method]}`}>—</span>
                 ) : (

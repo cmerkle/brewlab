@@ -1,0 +1,683 @@
+// Sign-in and the household: off by default (everything is the admin's, like a one-person
+// install); once the admin turns it on, everyone signs in and their recipes, brews, Discover and
+// settings are their own while gear, the stash and water are shared.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-house-"));
+process.env.DATA_DIR = tmp;
+process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"));
+process.env.DISABLE_CRON = "1";
+
+const { createApp } = await import("../dist/server/app.js");
+const { openDb } = await import("../dist/server/db.js");
+const { hashPassword, checkPassword, resetSigninLimits } = await import("../dist/server/auth.js");
+
+const { app, db } = createApp(openDb(path.join(tmp, "house.db")));
+const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+const BASE = `http://127.0.0.1:${server.address().port}`;
+after(() => server.close());
+
+/** A browser: keeps its session cookie; same-origin like the app's own fetches. */
+const browser = () => {
+  let cookie = "";
+  const call = async (method, url, body, headers = {}) => {
+    const r = await fetch(BASE + url, {
+      method, headers: { "content-type": "application/json", "sec-fetch-site": "same-origin", cookie, ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const set = r.headers.get("set-cookie");
+    if (set) cookie = /Max-Age=0/.test(set) ? "" : set.split(";")[0];
+    const text = await r.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: r.status, body: json, set };
+  };
+  call.cookie = () => cookie;
+  return call;
+};
+const plain = (method, url, body, headers = {}) =>
+  fetch(BASE + url, { method, headers: { "content-type": "application/json", ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+const recipe = (name) => ({ name, doseG: 15, waterG: 250, steps: [] });
+
+test("passwords are scrypt hashes, checked in constant time", async () => {
+  const h = await hashPassword("correct horse");
+  assert.match(h, /^scrypt\$16384\$8\$1\$/);
+  assert.equal(await checkPassword("correct horse", h), true);
+  assert.equal(await checkPassword("wrong horse", h), false);
+  assert.equal(await checkPassword("anything", null), false);
+  assert.notEqual(await hashPassword("correct horse"), h, "salted");
+});
+
+test("sign-in starts off: every request is the admin's, like before households", async () => {
+  const me = await (await plain("GET", "/api/auth/me")).json();
+  assert.equal(me.signin, false);
+  assert.deepEqual(me.user, { id: 1, name: "Me", username: null, role: "admin", avatar: null });
+  assert.equal((await plain("POST", "/api/recipes", recipe("Morning V60"))).status, 200);
+  assert.equal((await plain("GET", "/api/backups")).status, 200);
+  // Members need sign-in first; tokens too.
+  assert.equal((await plain("POST", "/api/users", { name: "Sam", username: "sam", password: "longenough" })).status, 400);
+  assert.equal((await plain("POST", "/api/auth/tokens", { name: "cron" })).status, 400);
+});
+
+test("simultaneous enable requests cannot overwrite the first admin password", async () => {
+  const isolated = openDb(":memory:");
+  const app2 = createApp(isolated).app;
+  const server2 = await new Promise((resolve) => { const s = app2.listen(0, "127.0.0.1", () => resolve(s)); });
+  const base = `http://127.0.0.1:${server2.address().port}`;
+  const post = (body) => fetch(`${base}/api/auth/enable`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  try {
+    const results = await Promise.all([post({ username: "first", password: "first-password" }), post({ username: "second", password: "second-password" })]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    const winner = results[0].status === 200 ? ["first", "first-password"] : ["second", "second-password"];
+    const row = isolated.prepare("SELECT username, passwordHash FROM users WHERE id=1").get();
+    assert.equal(row.username, winner[0]);
+    assert.equal(await checkPassword(winner[1], row.passwordHash), true);
+  } finally { server2.close(); isolated.close(); }
+});
+
+test("turning off sign-in rechecks whether a person was added during password verification", async () => {
+  const isolated = openDb(":memory:");
+  const app2 = createApp(isolated).app;
+  const server2 = await new Promise((resolve) => { const s = app2.listen(0, "127.0.0.1", () => resolve(s)); });
+  const base = `http://127.0.0.1:${server2.address().port}`;
+  try {
+    const enabled = await fetch(`${base}/api/auth/enable`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "alex-password" }) });
+    const cookie = enabled.headers.get("set-cookie").split(";")[0];
+    const prepare = isolated.prepare.bind(isolated);
+    let inserted = false;
+    isolated.prepare = (sql) => {
+      if (!inserted && sql === "SELECT passwordHash, ldapOnly, localDisabled FROM users WHERE id=?") {
+        inserted = true;
+        queueMicrotask(() => prepare("INSERT INTO users (name, username, role, createdAt, updatedAt) VALUES ('Sam', 'sam', 'member', ?, ?)").run(new Date().toISOString(), new Date().toISOString()));
+      }
+      return prepare(sql);
+    };
+    const response = await fetch(`${base}/api/auth/disable`, { method: "POST", headers: { "content-type": "application/json", cookie, "sec-fetch-site": "same-origin" }, body: JSON.stringify({ password: "alex-password" }) });
+    assert.equal(response.status, 409);
+    assert.equal((await (await fetch(`${base}/api/auth/me`)).json()).signin, true);
+    assert.equal(isolated.prepare("SELECT COUNT(*) n FROM users").get().n, 2);
+  } finally { server2.close(); isolated.close(); }
+});
+
+const admin = browser();
+const sam = browser();
+
+
+test("the admin turns sign-in on and stays signed in on that device", async () => {
+  assert.equal((await admin("POST", "/api/auth/enable", { username: "alex", password: "short" })).status, 400);
+  assert.equal((await admin("POST", "/api/auth/enable", { username: "no spaces", password: "longenough1" })).status, 400);
+  const on = await admin("POST", "/api/auth/enable", { name: "Alex", username: "alex", password: "longenough1" });
+  assert.equal(on.status, 200);
+  assert.match(on.set, /^brewlab_session=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=15552000/);
+  assert.equal(on.body.user.name, "Alex");
+  assert.equal((await admin("GET", "/api/recipes")).body.length, 1, "what was there is the admin's");
+  // Without a session: 401, except what the sign-in screen and health checks need.
+  assert.equal((await plain("GET", "/api/recipes")).status, 401);
+  assert.equal((await (await plain("GET", "/api/recipes")).json()).signin, true);
+  assert.equal((await plain("GET", "/uploads/bag-1.jpg")).status, 401);
+  assert.equal((await plain("GET", "/metrics")).status, 401);
+  assert.deepEqual(Object.keys(await (await plain("GET", "/api/health")).json()).sort(), ["ok", "version"]);
+  assert.equal((await plain("GET", "/api/about")).status, 200);
+  assert.equal((await (await plain("GET", "/api/auth/me")).json()).user, null);
+  assert.equal((await plain("PUT", "/api/auth/me", { name: "Nobody" })).status, 401, "the public account read does not expose account writes");
+  // The session table holds a hash, never the cookie's token.
+  const token = decodeURIComponent(admin.cookie().split("=")[1]);
+  assert.ok(!db.prepare("SELECT 1 FROM sessions WHERE tokenHash=?").get(token));
+});
+
+test("the admin adds a member, who signs in with their own password", async () => {
+  const add = await admin("POST", "/api/users", { name: "Sam", username: "sam", password: "samspassword" });
+  assert.equal(add.status, 200);
+  assert.equal(add.body.role, "member");
+  assert.equal(add.body.hasPassword, true);
+  assert.equal((await admin("POST", "/api/users", { name: "Sam 2", username: "SAM", password: "samspassword" })).status, 409, "usernames ignore case");
+  assert.equal((await sam("POST", "/api/auth/login", { username: "sam", password: "nope-nope" })).status, 401);
+  const ok = await sam("POST", "/api/auth/login", { username: "Sam", password: "samspassword" });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.user.name, "Sam");
+  const me = (await sam("GET", "/api/auth/me")).body;
+  assert.deepEqual(me.household.map((u) => u.name), ["Alex", "Sam"]);
+});
+
+test("an OIDC-only admin can be removed when another admin remains", async () => {
+  const id = Number(db.prepare("INSERT INTO users (name, username, role, authSource, externalId, createdAt, updatedAt) VALUES ('Directory admin', 'directory-admin', 'admin', 'oidc', 'test-oidc', ?, ?)").run(new Date().toISOString(), new Date().toISOString()).lastInsertRowid);
+  assert.equal((await admin("DELETE", `/api/users/${id}`)).status, 200);
+});
+
+test("an admin can revoke another person's devices without deleting their account", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  assert.equal((await sam("DELETE", "/api/users/1/sessions")).status, 403);
+  assert.equal((await admin("DELETE", `/api/users/${samId}/sessions`)).status, 200);
+  assert.equal((await sam("GET", "/api/recipes")).status, 401);
+  assert.equal((await sam("POST", "/api/auth/login", { username: "sam", password: "samspassword" })).status, 200);
+});
+
+test("recipes, brews, settings and Discover are each person's; gear, stash and water are shared", async () => {
+  // Shared: a bag and a grinder Sam adds are the admin's to see too.
+  const bag = (await sam("POST", "/api/inventory", { name: "Kiambu AA", roaster: "Hillside", amountG: 250 })).body;
+  assert.ok((await admin("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
+  const water = (await admin("POST", "/api/water", { name: "Soft", volume: 1, volumeUnit: "L", additives: [] }));
+  assert.equal(water.status, 200, JSON.stringify(water.body));
+  assert.ok((await sam("GET", "/api/water")).body.some((w) => w.name === "Soft"));
+  // Personal: recipes and brews.
+  const r = (await sam("POST", "/api/recipes", recipe("Sam's AeroPress"))).body;
+  assert.deepEqual((await sam("GET", "/api/recipes")).body.map((x) => x.name), ["Sam's AeroPress"]);
+  assert.ok(!(await admin("GET", "/api/recipes")).body.some((x) => x.id === r.id));
+  assert.equal((await admin("GET", `/api/recipes/${r.id}`)).status, 404);
+  assert.equal((await admin("PUT", `/api/recipes/${r.id}`, recipe("Hijacked"))).status, 404);
+  assert.equal((await admin("DELETE", `/api/recipes/${r.id}`)).status, 404);
+  assert.equal((await sam("GET", `/api/recipes/${r.id}`)).body.name, "Sam's AeroPress");
+  // Both can save a recipe with the same name.
+  assert.equal((await admin("POST", "/api/recipes", recipe("Sam's AeroPress"))).status, 200);
+  const brew = (await sam("POST", "/api/brews", { doseG: 18, waterG: 300, inventoryId: bag.id, rating: 4 })).body;
+  assert.equal((await admin("GET", "/api/brews")).body.length, 0);
+  assert.equal((await sam("GET", "/api/brews")).body.length, 1);
+  await admin("DELETE", `/api/brews/${brew.id}`);
+  assert.equal((await sam("GET", "/api/brews")).body.length, 1, "the admin can't delete Sam's brew");
+  // The bag's remaining counts everyone's brews; its page lists your own.
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 232);
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.brews.length, 0);
+  // Settings: personal ones are yours, household ones only the admin changes.
+  await sam("PUT", "/api/settings", { defaultRatio: 14, tempUnit: "F" });
+  assert.equal((await admin("GET", "/api/setup")).body.settings.defaultRatio, 16);
+  assert.equal((await sam("GET", "/api/setup")).body.settings.tempUnit, "F");
+  assert.equal((await sam("PUT", "/api/settings", { metrics: true })).status, 403);
+  assert.equal((await admin("PUT", "/api/settings", { metrics: true })).status, 200);
+  assert.equal((await sam("GET", "/api/setup")).body.settings.metrics, true, "household settings are everyone's");
+  // Discover: tastings, avoids, candidates and boards.
+  await sam("POST", "/api/discover/tastings", { name: "Sidama", roaster: "Hillside", verdict: "loved" });
+  assert.equal((await admin("GET", "/api/discover/tastings")).body.length, 0);
+  await sam("POST", "/api/discover/candidates", { name: "Gesha", roaster: "Hillside" });
+  const pub = await sam("POST", "/api/discover/refresh", {});
+  assert.equal(pub.body.status, "published");
+  assert.equal((await sam("GET", "/api/discover/board")).body.latestEdition.picks[0].name, "Gesha");
+  assert.equal((await admin("GET", "/api/discover/board")).body.latestEdition, null);
+  const pick = (await sam("GET", "/api/discover/board")).body.latestEdition.picks[0];
+  assert.equal((await admin("PATCH", `/api/discover/picks/${pick.id}`, { status: "saved" })).status, 404);
+  assert.equal((await sam("GET", "/api/discover/taste")).body.rated >= 1, true);
+  assert.equal((await admin("GET", "/api/discover/taste")).body.rated, 0);
+});
+
+test("members can't do the household's admin jobs", async () => {
+  for (const [m, u] of [["GET", "/api/users"], ["GET", "/api/backups"], ["POST", "/api/backups"], ["GET", "/api/export"],
+    ["POST", "/api/setup/restore"], ["PUT", "/api/ai?scope=household"], ["GET", "/api/ai?scope=household"], ["POST", "/api/about/check"], ["GET", "/metrics"]]) {
+    assert.equal((await sam(m, u, m === "GET" ? undefined : {})).status, 403, `${m} ${u}`);
+  }
+  assert.equal((await admin("GET", "/api/users")).status, 200);
+});
+
+test("sharing: the admin chooses what the household shares", async () => {
+  const share = async (patch) => {
+    const r = await admin("PUT", "/api/settings", { sharing: { ...(await admin("GET", "/api/setup")).body.settings.sharing, ...patch } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  };
+  assert.deepEqual((await sam("GET", "/api/setup")).body.settings.sharing, { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false });
+  assert.equal((await sam("PUT", "/api/settings", { sharing: { gear: false, stash: true, water: true, recipes: "all", insights: true } })).status, 403);
+
+  // Gear: shared, then each person's own (items stay with whoever added them; older ones are the admin's).
+  const grinder = (await sam("POST", "/api/gear/from-catalog", { catalogId: "comandante-c40" })).body;
+  assert.equal(grinder.name, "Comandante C40");
+  await share({ gear: false });
+  assert.deepEqual((await sam("GET", "/api/gear")).body.map((g) => g.id), [grinder.id]);
+  assert.ok(!(await admin("GET", "/api/gear")).body.some((g) => g.id === grinder.id));
+  assert.equal((await admin("PUT", `/api/gear/${grinder.id}`, { name: "Mine now", type: "grinder" })).status, 404);
+  const own = (await admin("POST", "/api/gear/from-catalog", { catalogId: "comandante-c40" })).body;
+  assert.equal(own.name, "Comandante C40", "no (2): Sam's isn't the admin's to see");
+  assert.equal((await admin("GET", "/api/catalog")).body.gear.find((g) => g.id === "comandante-c40").owned, true);
+  await share({ gear: true });
+  assert.ok((await admin("GET", "/api/gear")).body.some((g) => g.id === grinder.id), "on again: everyone's gear together");
+
+  // Stash and water work the same way.
+  const bag = (await sam("POST", "/api/inventory", { name: "Sam's Huila", roaster: "Hillside" })).body;
+  await share({ stash: false, water: false });
+  assert.ok(!(await admin("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).status, 404);
+  assert.equal((await admin("POST", "/api/brews", { doseG: 15, waterG: 250, inventoryId: bag.id })).status, 400, "can't brew from a bag you don't see");
+  assert.ok((await sam("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
+  assert.ok(!(await sam("GET", "/api/water")).body.some((w) => w.name === "Soft"), "the admin's water is theirs alone");
+  await share({ stash: true, water: true });
+
+  // Recipes: off, recipe by recipe, or all.
+  const mine = (await sam("POST", "/api/recipes", recipe("Sam's Switch"))).body;
+  assert.equal(mine.shared, false);
+  assert.ok(!(await admin("GET", "/api/recipes")).body.some((r) => r.id === mine.id), "per recipe: private until shared");
+  assert.equal((await admin("PATCH", `/api/recipes/${mine.id}/shared`, { shared: true })).status, 404, "only the owner shares it");
+  await sam("PATCH", `/api/recipes/${mine.id}/shared`, { shared: true });
+  const seen = (await admin("GET", "/api/recipes")).body.find((r) => r.id === mine.id);
+  assert.equal(seen.owner, "Sam");
+  assert.equal(seen.mine, false);
+  assert.equal((await admin("PUT", `/api/recipes/${mine.id}`, recipe("Edited"))).status, 404, "only the owner edits");
+  const copy = (await admin("POST", `/api/recipes/${mine.id}/copy`)).body;
+  assert.equal(copy.name, "Sam's Switch");
+  assert.equal(copy.userId, 1, "a copy is the admin's own");
+  const b = (await admin("POST", "/api/brews", { doseG: 15, waterG: 250, recipeId: mine.id })).body;
+  assert.equal(b.recipeName, "Sam's Switch", "you can brew from a shared recipe");
+  await share({ recipes: "off" });
+  assert.ok(!(await admin("GET", "/api/recipes")).body.some((r) => r.id === mine.id), "off: even shared ones are private");
+  await share({ recipes: "all" });
+  assert.ok((await admin("GET", "/api/recipes")).body.some((r) => r.name === "Sam's AeroPress"), "all: every recipe");
+  await share({ recipes: "per-recipe" });
+
+  // Insights and brew logs.
+  assert.equal((await admin("GET", "/api/brews?who=household")).status, 403);
+  await share({ insights: true });
+  const all = (await admin("GET", "/api/brews?who=household")).body;
+  assert.deepEqual([...new Set(all.map((x) => x.userId))].sort(), [1, 2]);
+  assert.ok((await admin("GET", "/api/brews?who=2")).body.every((x) => x.userId === 2));
+  assert.ok((await admin("GET", "/api/brews")).body.every((x) => x.userId === 1), "your own log is still just yours");
+  await share({ insights: false });
+});
+
+test("another site can't act with someone's session", async () => {
+  assert.equal((await sam("POST", "/api/recipes", recipe("CSRF"), { "sec-fetch-site": "cross-site" })).status, 403);
+  assert.equal((await sam("POST", "/api/recipes", recipe("CSRF"), { "sec-fetch-site": "same-site" })).status, 403);
+  const noFetchMeta = await fetch(BASE + "/api/recipes", {
+    method: "POST", headers: { "content-type": "application/json", cookie: sam.cookie(), origin: "http://evil.example" }, body: JSON.stringify(recipe("CSRF")),
+  });
+  assert.equal(noFetchMeta.status, 403);
+  assert.equal((await sam("GET", "/api/recipes", undefined, { "sec-fetch-site": "cross-site" })).status, 200, "reads are fine");
+});
+
+test("who drank this: one brew in each drinker's log, each with their own rating and notes", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const bag = (await admin("POST", "/api/inventory", { name: "Shared Sidama", roaster: "Hillside", amountG: 250 })).body;
+  assert.equal((await admin("POST", "/api/brews", { doseG: 20, waterG: 320, inventoryId: bag.id, drinkers: [999] })).status, 400, "only people in the household");
+  const made = await admin("POST", "/api/brews", { doseG: 20, waterG: 320, inventoryId: bag.id, rating: 4, notes: "Sweet", drinkers: [samId] });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  assert.deepEqual(made.body.drinkers.map((d) => d.name), ["Alex", "Sam"]);
+  assert.equal(made.body.share, 0.5);
+  // Sam's log has it, made by Alex, without Alex's rating.
+  let mine = (await sam("GET", "/api/brews")).body.find((b) => b.id === made.body.id);
+  assert.deepEqual([mine.brewedBy, mine.mine, mine.rating, mine.notes, mine.share], ["Alex", false, null, null, 0.5]);
+  // Sam rates it; dose changes are ignored (it's Alex's brew).
+  const rated = await sam("PUT", `/api/brews/${made.body.id}`, { rating: 2.5, notes: "Too bright for me", doseG: 99 });
+  assert.equal(rated.status, 200, JSON.stringify(rated.body));
+  assert.deepEqual([rated.body.rating, rated.body.notes, rated.body.doseG], [2.5, "Too bright for me", 20]);
+  const alexView = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.body.id);
+  assert.deepEqual([alexView.rating, alexView.notes, alexView.mine], [4, "Sweet", true]);
+  // How it tasted is each drinker's own; how it went is the brewer's; suggestions are the brewer's.
+  await admin("PUT", `/api/brews/${made.body.id}`, { tasteTags: ["sweet"], processTags: ["stalled"] });
+  const tagged = await sam("PUT", `/api/brews/${made.body.id}`, { tasteTags: ["Bitter"], processTags: ["fast drawdown"] });
+  assert.deepEqual([tagged.body.tasteTags, tagged.body.processTags], [["bitter"], ["stalled"]], "Sam's own taste; the brewer's process stays");
+  const both = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.body.id);
+  assert.deepEqual([both.tasteTags, both.drinkers.map((d) => d.tasteTags)], [["sweet"], [["sweet"], ["bitter"]]]);
+  assert.equal((await sam("POST", `/api/brews/${made.body.id}/suggestion`, {})).status, 404, "only the brewer gets suggestions");
+  const forAlex = (await admin("POST", `/api/brews/${made.body.id}/suggestion`, {})).body;
+  assert.ok(forAlex.advice.changes.some((c) => c.kind === "grind"), "Sam's 'bitter' and Alex's 'stalled' count");
+  // The bag loses the coffee once.
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 230);
+  // Sam's taste counts Sam's rating.
+  const coffees = (await sam("GET", "/api/discover/taste")).body.coffees;
+  assert.ok(coffees.some((c) => c.name === "Shared Sidama" && c.sources.includes("1 brew avg 2.5★")), JSON.stringify(coffees));
+  // Alex takes Sam off; Sam's row goes. Adding back starts unrated.
+  await admin("PUT", `/api/brews/${made.body.id}`, { drinkers: [] });
+  assert.ok(!(await sam("GET", "/api/brews")).body.some((b) => b.id === made.body.id));
+  await admin("PUT", `/api/brews/${made.body.id}`, { drinkers: [samId] });
+  // Sam takes it out of their own log only.
+  await sam("DELETE", `/api/brews/${made.body.id}`);
+  assert.ok(!(await sam("GET", "/api/brews")).body.some((b) => b.id === made.body.id));
+  assert.ok((await admin("GET", "/api/brews")).body.some((b) => b.id === made.body.id), "still Alex's");
+});
+
+test("someone else's private recipe or gear: a re-brew keeps the names, not the links", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  await admin("PUT", "/api/settings", { sharing: { ...before, stash: false, water: false, recipes: "off" } });
+  const r = (await admin("POST", "/api/recipes", recipe("Alex's secret recipe"))).body;
+  const bag = (await admin("POST", "/api/inventory", { name: "Alex's own bag", amountG: 250 })).body;
+  const water = (await admin("POST", "/api/water", { name: "Alex's water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] })).body;
+  assert.ok(r.id && bag.id && water.id, JSON.stringify([r, bag, water]));
+  const b = await sam("POST", "/api/brews", { doseG: 15, waterG: 250, recipeId: r.id, recipeName: "Alex's secret recipe", coffee: "Alex's own bag", waterName: "Alex's water" });
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  assert.deepEqual([b.body.recipeId, b.body.recipeName, b.body.coffee, b.body.waterName], [null, "Alex's secret recipe", "Alex's own bag", "Alex's water"]);
+  // A bag or water you don't see is still refused (the app leaves them off a re-brew).
+  assert.equal((await sam("POST", "/api/brews", { doseG: 15, waterG: 250, inventoryId: bag.id })).status, 400);
+  assert.equal((await sam("POST", "/api/brews", { doseG: 15, waterG: 250, waterId: water.id })).status, 400);
+  await sam("DELETE", `/api/brews/${b.body.id}`);
+  await admin("PUT", "/api/settings", { sharing: before });
+});
+
+test("everyone can download their own data; the household's metrics count everyone's ratings", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const roles = (await sam("GET", "/api/auth/me")).body.household.map((u) => [u.name, u.role]);
+  assert.deepEqual(roles, [["Alex", "admin"], ["Sam", "member"]], "a member sees who's in the household and who's admin");
+  const made = (await admin("POST", "/api/brews", { doseG: 18, waterG: 300, rating: 4, drinkers: [samId], brewedAt: "2099-01-01T08:00:00.000Z" })).body;
+  await sam("PUT", `/api/brews/${made.id}`, { rating: 5, notes: "Lovely" });
+  const res = await fetch(BASE + "/api/export/mine", { headers: { cookie: sam.cookie() } });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-disposition") ?? "", /attachment; filename="brewlab-sam-\d{4}-\d{2}-\d{2}\.json"/);
+  const mine = await res.json();
+  assert.equal(mine.kind, "brewlab-personal-export");
+  assert.equal(mine.person.name, "Sam");
+  const it = mine.brews.find((x) => x.id === made.id);
+  assert.deepEqual([it.rating, it.notes, it.brewedBy], [5, "Lovely", "Alex"], "brews made for Sam carry Sam's rating");
+  assert.ok(!mine.recipes.some((x) => x.userId !== samId), "only Sam's recipes");
+  assert.ok(!JSON.stringify(mine).includes("scrypt$"));
+  // Metrics: the household's rating of that brew is the average of Alex's 4 and Sam's 5.
+  await admin("PUT", "/api/settings", { metrics: true });
+  const text = await (await fetch(BASE + "/metrics", { headers: { cookie: admin.cookie() } })).text();
+  assert.match(text, /^brewlab_last_brew_rating 4\.5$/m);
+  await admin("PUT", "/api/settings", { metrics: false });
+  await admin("DELETE", `/api/brews/${made.id}`);
+});
+
+test("a shared bag: each person's own rating and notes", async () => {
+  const bag = (await admin("POST", "/api/inventory", { name: "Gesha Lot 7", roaster: "Hillside", rating: 4, notes: "Jasmine" })).body;
+  assert.deepEqual([bag.rating, bag.notes], [4, "Jasmine"]);
+  const samSees = (await sam("GET", "/api/inventory")).body.find((b) => b.id === bag.id);
+  assert.deepEqual([samSees.rating, samSees.notes], [null, null], "Sam hasn't rated it");
+  const r = await sam("PUT", `/api/inventory/${bag.id}`, { rating: 2, notes: "Not for me" });
+  assert.deepEqual([r.body.rating, r.body.notes], [2, "Not for me"]);
+  // A change to the bag itself keeps everyone's notes.
+  await sam("PUT", `/api/inventory/${bag.id}`, { amountG: 200 });
+  const alex = (await admin("GET", `/api/inventory/${bag.id}`)).body;
+  assert.deepEqual([alex.rating, alex.notes, alex.amountG], [4, "Jasmine", 200]);
+  assert.deepEqual(alex.household, [{ name: "Sam", rating: 2, notes: "Not for me" }]);
+  assert.equal(db.prepare("SELECT rating, notes FROM inventory_items WHERE id=?").get(bag.id).rating, null, "nothing per-person on the bag itself");
+});
+
+test("AI keys: each person's own, or the household's when the admin shares it", async () => {
+  const { SECRETS_FILE } = await import("../dist/server/secrets.js");
+  const key = (k) => ({ provider: "anthropic", apiKey: k });
+  // The admin's key is the household's.
+  assert.equal((await admin("PUT", "/api/ai", key("sk-ant-household-0000"))).status, 200);
+  assert.equal((await admin("GET", "/api/ai")).body.using, "household");
+  // Sam has none until the admin shares it.
+  assert.equal((await sam("GET", "/api/ai")).body.using, "none");
+  assert.equal((await sam("GET", "/api/ai")).body.enabled, false);
+  await admin("PUT", "/api/settings", { sharing: { ...(await admin("GET", "/api/setup")).body.settings.sharing, ai: true } });
+  const shared = (await sam("GET", "/api/ai")).body;
+  assert.deepEqual([shared.using, shared.enabled, shared.saved], ["household", true, null], "Sam doesn't see the household's key details");
+  // Sam's own key wins, and is Sam's alone.
+  const own = await sam("PUT", "/api/ai", key("sk-ant-sams-own-1111"));
+  assert.equal(own.status, 200, JSON.stringify(own.body));
+  assert.deepEqual([own.body.source, own.body.saved.hasKey], ["own", true]);
+  assert.equal((await sam("GET", "/api/ai")).body.using, "own");
+  assert.equal((await admin("GET", "/api/ai")).body.using, "household");
+  assert.ok(!JSON.stringify((await sam("GET", "/api/ai?scope=own")).body).includes("sk-ant"), "keys are never sent back");
+  const file = JSON.parse(fs.readFileSync(SECRETS_FILE, "utf8"));
+  assert.equal(file.aiUsers[String((await sam("GET", "/api/auth/me")).body.user.id)].apiKey, "sk-ant-sams-own-1111");
+  assert.equal(file.ai.apiKey, "sk-ant-household-0000");
+  assert.equal((await sam("DELETE", "/api/ai")).status, 200);
+  assert.equal((await sam("GET", "/api/ai")).body.using, "household");
+  await admin("PUT", "/api/settings", { sharing: { ...(await admin("GET", "/api/setup")).body.settings.sharing, ai: false } });
+  assert.equal((await sam("GET", "/api/ai")).body.using, "none");
+  await admin("DELETE", "/api/ai");
+});
+
+test("profile pictures: checked by their bytes, shown to the household", async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+  const put = (body, type, b = sam) => fetch(BASE + "/api/auth/me/avatar", { method: "PUT", headers: { "content-type": type, cookie: b.cookie(), "sec-fetch-site": "same-origin" }, body });
+  assert.equal((await put(Buffer.from("<svg onload=alert(1)>"), "image/jpeg")).status, 400, "not really an image");
+  const r = await put(jpeg, "image/jpeg");
+  assert.equal(r.status, 200);
+  const url = (await r.json()).user.avatar;
+  assert.match(url, /^\/uploads\/avatars\/u\d+-[0-9a-f]{12}\.jpg$/);
+  assert.equal((await fetch(BASE + url)).status, 401, "pictures need sign-in");
+  assert.equal((await fetch(BASE + url, { headers: { cookie: admin.cookie() } })).status, 200);
+  assert.ok((await admin("GET", "/api/auth/me")).body.household.some((u) => u.avatar === url));
+  assert.equal((await sam("DELETE", "/api/auth/me/avatar")).body.user.avatar, null);
+  assert.equal((await fetch(BASE + url, { headers: { cookie: admin.cookie() } })).status, 404, "the old file is gone");
+});
+
+test("a new member gets their own welcome once; the admin doesn't", async () => {
+  assert.equal((await admin("GET", "/api/auth/me")).body.account.welcomed, true, "the admin did the household's setup");
+  assert.equal((await sam("GET", "/api/auth/me")).body.account.welcomed, false);
+  assert.equal((await sam("POST", "/api/auth/me/welcomed")).status, 200);
+  assert.equal((await sam("GET", "/api/auth/me")).body.account.welcomed, true);
+});
+
+test("security headers: no framing by other sites, no MIME sniffing", async () => {
+  for (const url of ["/", "/api/health", "/api/recipes", "/uploads/nope.jpg"]) {
+    const r = await fetch(BASE + url);
+    assert.equal(r.headers.get("x-frame-options"), "DENY", url);
+    assert.equal(r.headers.get("content-security-policy"), "frame-ancestors 'none'", url);
+    assert.equal(r.headers.get("x-content-type-options"), "nosniff", url);
+    assert.equal(r.headers.get("referrer-policy"), "same-origin", url);
+  }
+});
+
+test("API tokens work for scripts, are shown once and can be revoked", async () => {
+  const t = (await admin("POST", "/api/auth/tokens", { name: "nightly backup" })).body;
+  assert.match(t.token, /^blt_[A-Za-z0-9_-]{32}$/);
+  const list = (await admin("GET", "/api/auth/tokens")).body;
+  assert.equal(list.length, 1);
+  assert.equal(list[0].hint, t.token.slice(-4));
+  assert.ok(!JSON.stringify(list).includes(t.token));
+  const auth = { authorization: `Bearer ${t.token}` };
+  assert.equal((await plain("POST", "/api/backups", {}, auth)).status, 200);
+  // Tokens skip the same-site check (no cookie to ride on).
+  assert.equal((await plain("POST", "/api/recipes", recipe("From cron"), { ...auth, origin: "http://elsewhere.example" })).status, 200);
+  assert.equal((await plain("GET", "/api/recipes", undefined, { authorization: "Bearer blt_nope" })).status, 401);
+  await admin("DELETE", `/api/auth/tokens/${t.id}`);
+  assert.equal((await plain("GET", "/api/recipes", undefined, auth)).status, 401);
+  // A member's token is a member: no admin jobs.
+  const st = (await sam("POST", "/api/auth/tokens", { name: "shortcut" })).body;
+  assert.equal((await plain("GET", "/api/backups", undefined, { authorization: `Bearer ${st.token}` })).status, 403);
+  // Expiry: chosen when it's made (never, the default, or 30/90/180/365 days); an expired token stops working.
+  assert.equal(st.expiresAt, null, "never expires by default");
+  assert.equal((await admin("POST", "/api/auth/tokens", { name: "odd", expiresDays: 7 })).status, 400);
+  const short = (await admin("POST", "/api/auth/tokens", { name: "prometheus", expiresDays: 30 })).body;
+  const days = (Date.parse(short.expiresAt) - Date.now()) / 86_400_000;
+  assert.ok(days > 29.9 && days <= 30, String(days));
+  const sauth = { authorization: `Bearer ${short.token}` };
+  assert.equal((await plain("GET", "/api/recipes", undefined, sauth)).status, 200);
+  assert.equal((await admin("GET", "/api/auth/tokens")).body.find((x) => x.id === short.id).expiresAt, short.expiresAt);
+  db.prepare("UPDATE api_tokens SET expiresAt=? WHERE id=?").run(new Date(Date.now() - 1000).toISOString(), short.id);
+  assert.equal((await plain("GET", "/api/recipes", undefined, sauth)).status, 401, "expired");
+  await admin("DELETE", `/api/auth/tokens/${short.id}`);
+});
+
+test("passwords: change your own, the admin resets others' (signing them out)", async () => {
+  const other = browser();
+  await other("POST", "/api/auth/login", { username: "sam", password: "samspassword" });
+  assert.equal((await sam("PUT", "/api/auth/me", { currentPassword: "wrong", password: "samsnewpassword" })).status, 401);
+  assert.equal((await sam("PUT", "/api/auth/me", { currentPassword: "samspassword", password: "samsnewpassword" })).status, 200);
+  assert.equal((await sam("GET", "/api/recipes")).status, 200, "this device stays signed in");
+  assert.equal((await other("GET", "/api/recipes")).status, 401, "other devices are signed out");
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  assert.equal((await admin("PUT", `/api/users/${samId}`, { password: "resetbyadmin" })).status, 200);
+  assert.equal((await sam("GET", "/api/recipes")).status, 401, "a reset signs them out everywhere");
+  assert.equal((await sam("POST", "/api/auth/login", { username: "sam", password: "resetbyadmin" })).status, 200);
+  assert.equal((await sam("PUT", "/api/auth/me", { name: "Samira" })).body.user.name, "Samira");
+});
+
+test("sign-in sessions: the admin sets how long a device stays signed in without use", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sessions;
+  assert.deepEqual(before, { minutes: 180 * 1440 }, "180 days without use, by default");
+  assert.equal((await sam("PUT", "/api/settings", { sessions: { minutes: 15 } })).status, 403, "a member can't change it");
+  assert.equal((await admin("PUT", "/api/settings", { sessions: { minutes: 2 } })).status, 400, "at least 5 minutes");
+  assert.equal((await admin("PUT", "/api/settings", { sessions: { minutes: 367 * 1440 } })).status, 400, "at most a year");
+  // An older two-part value saved before is read as the shorter of the two.
+  db.prepare("INSERT INTO settings (key, value) VALUES ('sessions', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(JSON.stringify({ days: 30, idleMinutes: 60 }));
+  assert.deepEqual((await admin("GET", "/api/setup")).body.settings.sessions, { minutes: 60 });
+  db.prepare("UPDATE settings SET value=? WHERE key='sessions'").run(JSON.stringify({ days: 7, idleMinutes: null }));
+  assert.deepEqual((await admin("GET", "/api/setup")).body.settings.sessions, { minutes: 7 * 1440 });
+  const fresh = async () => {
+    const c = ((await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "longenough1" }) })).headers.get("set-cookie") ?? "").split(";")[0];
+    return { c, hash: crypto.createHash("sha256").update(c.split("=")[1]).digest("hex") };
+  };
+  const seen = (hash, msAgo) => db.prepare("UPDATE sessions SET lastSeenAt=? WHERE tokenHash=?").run(new Date(Date.now() - msAgo).toISOString(), hash);
+  const status = (c) => fetch(`${BASE}/api/recipes`, { headers: { cookie: c } }).then((r) => r.status);
+  // A short limit: 15 minutes.
+  assert.equal((await admin("PUT", "/api/settings", { sessions: { minutes: 15 } })).status, 200);
+  assert.equal((await (await fetch(`${BASE}/api/auth/me`, { headers: { cookie: admin.cookie() } })).json()).idleMinutes, 15, "the app is told the limit");
+  let s1 = await fresh();
+  seen(s1.hash, 10 * 60_000);
+  assert.equal(await status(s1.c), 200, "used 10 minutes ago: still signed in");
+  const after = db.prepare("SELECT lastSeenAt FROM sessions WHERE tokenHash=?").get(s1.hash).lastSeenAt;
+  assert.ok(Date.now() - Date.parse(after) < 60_000, "and that use counts (minute by minute for a short limit)");
+  seen(s1.hash, 16 * 60_000);
+  assert.equal(await status(s1.c), 401, "16 minutes without use: signed out");
+  assert.equal(db.prepare("SELECT 1 FROM sessions WHERE tokenHash=?").get(s1.hash), undefined, "and the session is gone");
+  // A long limit, shortened: applies to devices already signed in.
+  assert.equal((await admin("PUT", "/api/settings", { sessions: { minutes: 30 * 1440 } })).status, 200);
+  s1 = await fresh();
+  seen(s1.hash, 29 * 86_400_000);
+  assert.equal(await status(s1.c), 200, "29 days without use with a 30-day rule: still signed in");
+  seen(s1.hash, 31 * 86_400_000); // its stored expiry is still in the future
+  assert.equal(await status(s1.c), 401, "31 days: signed out");
+  // API tokens aren't sessions.
+  const tok = (await admin("POST", "/api/auth/tokens", { name: "cron" })).body;
+  db.prepare("UPDATE api_tokens SET lastUsedAt=? WHERE id=?").run(new Date(Date.now() - 400 * 86_400_000).toISOString(), tok.id);
+  assert.equal((await fetch(`${BASE}/api/recipes`, { headers: { authorization: `Bearer ${tok.token}` } })).status, 200, "a token works regardless");
+  await admin("DELETE", `/api/auth/tokens/${tok.id}`);
+  await admin("PUT", "/api/settings", { sessions: before });
+});
+
+test("signing out with a session that already expired still clears the browser", async () => {
+  const c = (await (await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "longenough1" }) })).headers.get("set-cookie") ?? "").split(";")[0];
+  assert.match(c, /^brewlab_session=/);
+  const hash = crypto.createHash("sha256").update(c.split("=")[1]).digest("hex");
+  db.prepare("UPDATE sessions SET expiresAt=? WHERE tokenHash=?").run(new Date(Date.now() - 1000).toISOString(), hash); // only this one
+  assert.equal((await fetch(`${BASE}/api/recipes`, { headers: { cookie: c } })).status, 401, "expired");
+  const r = await fetch(`${BASE}/api/auth/logout`, { method: "POST", headers: { cookie: c, "sec-fetch-site": "same-origin" } });
+  assert.equal(r.status, 200, "sign-out still answers OK (the app then shows the sign-in screen)");
+  assert.match(r.headers.get("set-cookie") ?? "", /brewlab_session=;.*Max-Age=0/, "and clears the cookie");
+});
+
+test("sessions: list your devices and sign out the others", async () => {
+  const phone = browser();
+  await phone("POST", "/api/auth/login", { username: "alex", password: "longenough1" });
+  const list = (await admin("GET", "/api/auth/sessions")).body;
+  assert.equal(list.length, 2);
+  assert.equal(list.filter((s) => s.current).length, 1);
+  await admin("DELETE", "/api/auth/sessions/others");
+  assert.equal((await phone("GET", "/api/recipes")).status, 401);
+  assert.equal((await admin("GET", "/api/recipes")).status, 200);
+  assert.equal((await phone("POST", "/api/auth/logout")).status, 200);
+});
+
+test("ten wrong passwords lock that address out for a while", async () => {
+  resetSigninLimits();
+  const b = browser();
+  for (let i = 0; i < 10; i++) assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: `wrong-${i}-pw` })).status, 401);
+  assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: "longenough1" })).status, 429);
+  resetSigninLimits();
+  assert.equal((await b("POST", "/api/auth/login", { username: "alex", password: "longenough1" })).status, 200);
+});
+
+test("parallel password attempts cannot bypass the sign-in limit", async () => {
+  resetSigninLimits();
+  const attempts = await Promise.all(Array.from({ length: 20 }, (_, i) => plain("POST", "/api/auth/login", { username: "alex", password: `wrong-${i}-pw` })));
+  assert.equal(attempts.filter((r) => r.status === 401).length, 10);
+  assert.equal(attempts.filter((r) => r.status === 429).length, 10);
+  resetSigninLimits();
+});
+
+test("water usage is each person's own: shared water never shows someone else's private activity", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const setSharing = (patch) => admin("PUT", "/api/settings", { sharing: { ...before, water: true, ...patch } });
+  await setSharing({ recipes: "per-recipe", insights: false });
+  const w = (await admin("POST", "/api/water", { name: "Private test water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [] })).body;
+  const r1 = (await admin("POST", "/api/recipes", { ...recipe("Alex's water recipe"), waterId: w.id })).body;
+  await admin("POST", "/api/brews", { doseG: 15, waterG: 250, waterId: w.id, rating: 5 });
+  await admin("POST", "/api/brews", { doseG: 15, waterG: 250, waterId: w.id, rating: 4, drinkers: [samId] });
+  const shared = (await admin("GET", "/api/brews")).body.find((b) => b.waterId === w.id && b.drinkers.length > 1);
+  await sam("PUT", `/api/brews/${shared.id}`, { rating: 2 });
+  const usage = async (who) => (await who("GET", "/api/water")).body.find((x) => x.id === w.id).usage;
+  assert.deepEqual(await usage(admin), { recipes: 1, brews: 2, rated: 2, avgRating: 4.5 }, "Alex: Alex's own");
+  assert.deepEqual(await usage(sam), { recipes: 0, brews: 1, rated: 1, avgRating: 2 }, "Sam: the brew made for Sam, with Sam's rating; not Alex's private recipe");
+  await admin("PATCH", `/api/recipes/${r1.id}/shared`, { shared: true });
+  assert.equal((await usage(sam)).recipes, 1, "a recipe shared with Sam counts");
+  await admin("PATCH", `/api/recipes/${r1.id}/shared`, { shared: false });
+  await setSharing({ recipes: "all", insights: true });
+  assert.deepEqual(await usage(sam), { recipes: 1, brews: 1, rated: 1, avgRating: 2 }, "all recipes shared: counted; brews stay Sam's own even with Insights shared");
+  await setSharing({ recipes: "off", insights: false });
+  assert.equal((await usage(sam)).recipes, 0);
+  // Changes come back with the same, per-person usage.
+  const edited = (await sam("PUT", `/api/water/${w.id}`, { name: "Private test water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [], notes: "x" })).body;
+  assert.deepEqual(edited.usage, await usage(sam));
+  await admin("PUT", "/api/settings", { sharing: before });
+});
+
+test("photos: a bag's photo only for those who see the bag; a new upload only for its uploader", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082", "hex");
+  const form = new FormData();
+  form.append("photo", new Blob([png], { type: "image/png" }), "bag.png");
+  const up = await fetch(`${BASE}/api/import/photo?read=0`, { method: "POST", headers: { cookie: admin.cookie(), "sec-fetch-site": "same-origin" }, body: form });
+  const photo = (await up.json()).photo;
+  assert.match(photo, /^\/uploads\/bag-u1-[0-9a-f]{32}\.png$/, "an unguessable name");
+  const get = (who, p = photo) => fetch(`${BASE}${p}`, { headers: { cookie: who.cookie() } }).then((r) => r.status);
+  assert.equal(await get(admin), 200, "the uploader");
+  assert.equal(await get(sam), 404, "not someone else, before a bag uses it");
+  const bag = (await admin("POST", "/api/inventory", { name: "Photo bag", photo })).body;
+  await admin("PUT", "/api/settings", { sharing: { ...before, stash: true } });
+  assert.equal(await get(sam), 200, "a shared bag's photo");
+  await admin("PUT", "/api/settings", { sharing: { ...before, stash: false } });
+  assert.equal(await get(sam), 404, "not when the stash isn't shared");
+  assert.equal(await get(admin), 200);
+  // Sam saw the photo's address while the stash was shared. Attaching it to Sam's own bag (new or
+  // edited) must not open it again.
+  const borrow = await sam("POST", "/api/inventory", { name: "Borrowed", photo });
+  assert.equal(borrow.status, 403, "can't attach a photo Sam can't open");
+  const own = (await sam("POST", "/api/inventory", { name: "Sam's own bag" })).body;
+  assert.equal((await sam("PUT", `/api/inventory/${own.id}`, { photo })).status, 403, "not by editing either");
+  assert.equal(await get(sam), 404, "still not visible to Sam");
+  // Sam's own upload, and a photo on a bag Sam can see (Duplicate), still work.
+  const sform = new FormData();
+  sform.append("photo", new Blob([png], { type: "image/png" }), "mine.png");
+  const mine = (await (await fetch(`${BASE}/api/import/photo?read=0`, { method: "POST", headers: { cookie: sam.cookie(), "sec-fetch-site": "same-origin" }, body: sform })).json()).photo;
+  assert.equal((await sam("PUT", `/api/inventory/${own.id}`, { photo: mine })).status, 200);
+  assert.equal((await admin("POST", "/api/inventory", { name: "Alex's copy", photo })).status, 200, "the owner may reuse it (Duplicate)");
+  for (const b of (await admin("GET", "/api/inventory")).body.filter((x) => x.name === "Alex's copy")) await admin("DELETE", `/api/inventory/${b.id}`);
+  await sam("DELETE", `/api/inventory/${own.id}`);
+  assert.equal(await get(sam, "/uploads/..%2Fbrewlab.db"), 404);
+  assert.equal(await get(sam, "/uploads/nested/x.png"), 404);
+  await admin("DELETE", `/api/inventory/${bag.id}`);
+  await admin("PUT", "/api/settings", { sharing: before });
+});
+
+test("the household keeps an admin; removing a member keeps the stash right", async () => {
+  const users = (await admin("GET", "/api/users")).body;
+  const samId = users.find((u) => u.username === "sam").id;
+  assert.equal((await admin("PUT", "/api/users/1", { role: "member" })).status, 409, "the last admin stays an admin");
+  assert.equal((await admin("DELETE", "/api/users/1")).status, 409, "you can't remove yourself");
+  assert.equal((await admin("POST", "/api/auth/disable", { password: "longenough1" })).status, 409, "not while others are in the household");
+  const bag = (await admin("GET", "/api/inventory")).body.find((b) => b.name === "Kiambu AA");
+  assert.equal(bag.remainingG, 232);
+  assert.equal((await admin("DELETE", `/api/users/${samId}`)).status, 200);
+  assert.equal((await sam("GET", "/api/recipes")).status, 401);
+  for (const t of ["recipes", "brews", "tastings", "board_editions", "picks", "refresh_candidates", "user_settings", "sessions", "api_tokens"])
+    assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${t} WHERE userId=?`).get(samId).n, 0, t);
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 232, "their brews' coffee stays used");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM inventory_items WHERE ownerId=?").get(samId).n, 0, "what they added is the admin's now");
+});
+
+test("export leaves out passwords; the admin can turn sign-in off again when alone", async () => {
+  const ex = (await admin("GET", "/api/export")).body;
+  assert.deepEqual(ex.users.map((u) => u.username), ["alex"]);
+  assert.ok(!JSON.stringify(ex).includes("scrypt$"));
+  assert.ok(Array.isArray(ex.user_settings) && Array.isArray(ex.discover_state));
+  assert.equal((await admin("POST", "/api/auth/disable", { password: "wrong" })).status, 401);
+  assert.equal((await admin("POST", "/api/auth/disable", { password: "longenough1" })).body.signin, false);
+  assert.equal((await plain("GET", "/api/recipes")).status, 200);
+});
+
+test("an install from before households: data and settings become the admin's", async () => {
+  const file = path.join(tmp, "old.db");
+  const Database = (await import("better-sqlite3")).default;
+  const old = new Database(file);
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE refresh_state (id INTEGER PRIMARY KEY CHECK (id = 1), lastRunAt TEXT, lastStatus TEXT, lastNote TEXT);
+    INSERT INTO settings VALUES ('defaultRatio', '15'), ('metrics', 'true');
+    INSERT INTO refresh_state VALUES (1, '2026-01-05T08:00:00.000Z', 'published', 'old board');`);
+  old.close();
+  const d = openDb(file);
+  assert.equal(d.prepare("SELECT role FROM users WHERE id=1").get().role, "admin");
+  const { getSettings } = await import("../dist/server/settings.js");
+  assert.equal(getSettings(d, 1).defaultRatio, 15);
+  assert.equal(getSettings(d, 1).metrics, true);
+  assert.equal(getSettings(d, 2).defaultRatio, 16, "someone new starts from the defaults");
+  assert.equal(getSettings(d, 2).metrics, true, "… with the household's settings");
+  assert.equal(d.prepare("SELECT lastNote FROM discover_state WHERE userId=1").get().lastNote, "old board");
+  d.close();
+});

@@ -1,10 +1,14 @@
+import { httpUrl } from "../shared/url";
+import { BrewAdviceSettings } from "./brew/Advice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { useData, useDemo, fmtDate, NumInput, useVocab, usePref, applyTheme, type Theme } from "./ui";
-import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { RatioCalculator } from "./brew/RatioCalculator";
 import { PrefsForm } from "./Setup";
-import { AiProvider } from "./AiProvider";
+import { HouseholdSettings, AccountSettings } from "./Household";
+import { useIsAdmin, useMe, signOut, Avatar, type Me } from "./Auth";
+import { AiSettings } from "./AiProvider";
 import { NAV_ICONS as I, Icon } from "./icons";
 
 interface Health {
@@ -33,8 +37,19 @@ const PAGES = [
  */
 export function More({ inMore }: { inMore: string[] }) {
   const [calc, setCalc] = useState(false);
+  const { me } = useMe();
   return (
     <div className="stack">
+      {me.signin && me.user && (
+        <section className="card account-bar" data-testid="account-bar">
+          <Avatar person={me.user} size={40} />
+          <span className="grow">
+            <span className="small muted">Signed in as</span>
+            <strong>{me.user.name}</strong>
+          </span>
+          <button className="small-btn" onClick={signOut} data-testid="more-sign-out">Sign out</button>
+        </section>
+      )}
       <section className="card" data-testid="more-pages">
         <ul className="link-list">
           {PAGES.filter((x) => !("id" in x) || inMore.includes(x.id)).map((x) => {
@@ -48,10 +63,44 @@ export function More({ inMore }: { inMore: string[] }) {
   );
 }
 
-/** More → Settings: everything that isn't a tool. */
-export function Settings() {
+/** The Settings tabs this person sees (Account only with sign-in on; Household for admins). */
+export function settingsTabs(me: Me, demo: boolean) {
+  const admin = me.user?.role === "admin";
+  return [
+    { id: "brewing", label: "Brewing" },
+    { id: "discover", label: "Discover & AI" },
+    ...(me.signin && !demo ? [{ id: "you", label: "Account" }] : []),
+    { id: "household", label: "Household" },
+    { id: "data", label: "Your data" },
+    { id: "app", label: "App" },
+  ];
+}
+
+/** The tab row above Settings (rendered by App, like Discover's). */
+export function SettingsTabs({ active }: { active: string }) {
+  const { me } = useMe();
+  const tabs = settingsTabs(me, Boolean(useDemo()));
+  const on = tabs.some((t) => t.id === active) ? active : "brewing";
+  const nav = useRef<HTMLElement>(null);
+  // On a narrow screen the row scrolls: keep the open tab in view.
+  useEffect(() => { nav.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [on]);
+  return (
+    <nav className="tabs" aria-label="Settings sections" data-testid="settings-tabs" ref={nav}>
+      {tabs.map((t) => (
+        <a key={t.id} href={`#/more/settings/${t.id}`} className={on === t.id ? "on" : ""} aria-current={on === t.id ? "page" : undefined}>{t.label}</a>
+      ))}
+    </nav>
+  );
+}
+
+/** More → Settings: everything that isn't a tool, in tabs. */
+export function Settings({ tab = "" }: { tab?: string }) {
   const { act, settings, saveSettings, reloadSetup } = useData();
   const demo = useDemo();
+  const { me } = useMe();
+  const admin = useIsAdmin(); // household-wide settings are the admin's
+  const tabs = settingsTabs(me, Boolean(demo));
+  const t = tabs.some((x) => x.id === tab) ? tab : "brewing";
   const [health, setHealth] = useState<Health | null>(null);
   const load = useCallback(() => {
     api.get<Health>("/api/health").then(setHealth).catch(() => {});
@@ -59,12 +108,9 @@ export function Settings() {
   useEffect(load, [load]);
   const ios = /iphone|ipad/i.test(navigator.userAgent);
 
-  const group = (title: string) => <h2 className="group">{title}</h2>;
-
-  // Four groups instead of one long scroll: brewing, Discover and AI, your data, and the app itself.
   return (
-    <div className="stack" data-testid="settings">
-      {group("Brewing")}
+    <div className="stack" data-testid="settings" data-tab={t}>
+      {t === "brewing" && <>
       <section className="card" data-testid="settings-units">
         <h2>Units and defaults</h2>
         <PrefsForm />
@@ -72,8 +118,9 @@ export function Settings() {
       <DoseNudgeSettings />
       <RoastNudgeSettings />
       <RestSettings />
+      </>}
 
-      {group("Discover and AI")}
+      {t === "discover" && <>
       <section className="card" data-testid="settings-discover">
         <div className="pref-row">
           <h2>Discover</h2>
@@ -86,34 +133,55 @@ export function Settings() {
         </div>
         <p className="muted small">The weekly board of coffees to try. Off hides the Discover tab; nothing is deleted.</p>
       </section>
+      <BrewAdviceSettings demo={Boolean(demo)} />
       <section className="card" data-testid="ai-card">
         <h2>AI provider</h2>
-        <p className="muted small">Optional. Reads bag photos and researches the weekly Discover board. Without it, Brewlab uses OCR and you add board candidates yourself.</p>
-        {demo ? <p className="note small">Not available in the online demo — on your own install you add your provider's key here.</p> : <AiProvider />}
+        <p className="muted small">Optional. Reads bag photos, researches the weekly Discover board and, if you turn them on, makes brew improvement suggestions. Without it, Brewlab uses OCR, you add board candidates yourself, and suggestions use rules of thumb.</p>
+        {demo ? <p className="note small">Not available in the online demo — on your own install you add your provider's key here.</p>
+          : <AiSettings admin={admin} signin={me.signin} />}
       </section>
+      </>}
 
-      {group("Your data")}
+      {t === "you" && <AccountSettings />}
+      {t === "household" && <HouseholdSettings />}
+
+      {t === "data" && <>
       {demo ? (
         <section className="card" data-testid="demo-data-card">
           <h2>Backups</h2>
           <p className="muted small">Your own install backs up nightly and keeps snapshots you can download. In the demo you can still export this copy's data:</p>
           <a className="button block" href="/api/export" download>Export all data</a>
         </section>
-      ) : (
+      ) : admin ? (
         <>
           <BackupsCard />
           <MetricsCard />
         </>
+      ) : (
+        <>
+          <section className="card stack" data-testid="my-export">
+            <h2>Your data</h2>
+            <p className="muted small">Download your recipes, brew log (with your ratings of brews made for you), bag ratings and notes, tastings, avoid list and settings as one JSON file.</p>
+            <a className="button block" href="/api/export/mine" download data-testid="export-mine">Download my data</a>
+          </section>
+          <section className="card" data-testid="backups-admin-only">
+            <h2>Backups</h2>
+            <p className="muted small">Brewlab backs up the whole household every night. Your household's admin looks after backups, the full export and metrics.</p>
+          </section>
+        </>
       )}
-      <section className="card" data-testid="settings-setup">
-        <h2>Setup</h2>
-        <button className="block" onClick={() => act(async () => { await api.post("/api/setup/restart"); await reloadSetup(); })}>
-          Run setup again
-        </button>
-        <p className="muted small">Setup again only adds — your gear, recipes and data stay.</p>
-      </section>
+      {admin && (
+        <section className="card" data-testid="settings-setup">
+          <h2>Setup</h2>
+          <button className="block" onClick={() => act(async () => { await api.post("/api/setup/restart"); await reloadSetup(); })}>
+            Run setup again
+          </button>
+          <p className="muted small">Setup again only adds — your gear, recipes and data stay.</p>
+        </section>
+      )}
+      </>}
 
-      {group("App")}
+      {t === "app" && <>
       <AppearanceSettings />
       {!standalone() && (
         <section className="card">
@@ -145,6 +213,7 @@ export function Settings() {
         </section>
       )}
       <ScreenInfo />
+      </>}
     </div>
   );
 }
@@ -152,8 +221,10 @@ export function Settings() {
 /** Prometheus metrics for Grafana: an on/off switch, the address and a scrape config to copy. */
 function MetricsCard() {
   const { settings, saveSettings, act } = useData();
+  const { me } = useMe();
   const url = `${location.origin}/metrics`;
-  const job = `scrape_configs:\n  - job_name: brewlab\n    scrape_interval: 60s\n    static_configs:\n      - targets: ["${location.host}"]`;
+  // With sign-in on, Prometheus sends an admin's API token (Settings → Account → API tokens).
+  const job = `scrape_configs:\n  - job_name: brewlab\n    scrape_interval: 60s${location.protocol === "https:" ? "\n    scheme: https" : ""}${me.signin ? "\n    authorization:\n      credentials_file: /etc/prometheus/brewlab.token   # or credentials: blt_…" : ""}\n    static_configs:\n      - targets: ["${location.host}"]`;
   return (
     <section className="card stack" data-testid="metrics-settings">
       <div className="pref-row">
@@ -168,11 +239,20 @@ function MetricsCard() {
       <p className="muted small">
         For Grafana or any Prometheus scraper: brews and coffee used (in total, by recent days, and by brewer, grinder, recipe, method, water, coffee, roaster,
         origin, roast level and process), ratings, your stash bag by bag (coffee left, days off roast, rest window), spending, gear, Discover and backups.
-        Like the rest of Brewlab there's no login, so anyone who can open Brewlab can read them.
+        {me.signin ? " Only admins can read them." : " Sign-in is off, so anyone who can open Brewlab can read them."}
       </p>
       {settings.metrics && (
         <>
           <p className="small">Address: <a href={url} target="_blank" rel="noreferrer" data-testid="metrics-url">{url}</a></p>
+          {me.signin ? (
+            <p className="small" data-testid="metrics-token">
+              Sign-in is on, so Prometheus needs an API token. Make one under <a href="#/more/settings/you">Settings → Account → API tokens</a> (an
+              admin's, and <strong>Never expires</strong> so scraping doesn't stop), then put it in <code>prometheus.yml</code> as below: in a file
+              (<code>credentials_file</code>) or pasted in place (<code>credentials</code>).
+            </p>
+          ) : (
+            <p className="muted small" data-testid="metrics-token">If you turn sign-in on, Prometheus will need an admin's API token in <code>prometheus.yml</code>; this card will show how.</p>
+          )}
           <pre className="prompt" aria-label="Prometheus scrape config">{job}</pre>
         </>
       )}
@@ -197,6 +277,7 @@ function deviceSummary() {
 function About() {
   const { settings, saveSettings, act } = useData();
   const demo = useDemo();
+  const admin = useIsAdmin();
   const [info, setInfo] = useState<AboutInfo | null>(null);
   const [checking, setChecking] = useState(false);
   useEffect(() => {
@@ -220,14 +301,14 @@ function About() {
       {u.newer && (
         <div className="ok-note small" data-testid="update-available">
           <strong>Brewlab {u.latest} is out.</strong>{" "}
-          {u.url && <a href={u.url} target="_blank" rel="noopener noreferrer">Release notes</a>}
+          {httpUrl(u.url) && <a href={httpUrl(u.url)!} target="_blank" rel="noopener noreferrer">Release notes</a>}
           <br />To update, run this on the server (your data stays):
           <code className="cmd">docker compose pull &amp;&amp; docker compose up -d</code>
           or, if you build from source:
           <code className="cmd">git pull &amp;&amp; docker compose up -d --build</code>
         </div>
       )}
-      {!demo && <>
+      {!demo && admin && <>
       <label className="toggle-row">
         <input type="checkbox" checked={settings.updateCheck} data-testid="update-check"
           onChange={(e) => {
@@ -467,13 +548,15 @@ function BackupsCard() {
 
 /** Brew setup's "grind for the roast" adjustment: on/off, a shift per roast level, the baseline, which methods. */
 function RoastNudgeSettings() {
-  const { settings, saveSettings, act, gear } = useData();
+  const { settings, saveSettings, reloadSetup, act, gear } = useData();
   const vocab = useVocab();
   // Shown at once and saved in order, like the dose card.
   const [cfg, setCfg] = useState<RoastNudge>(settings.roastNudge);
   const latest = useRef(cfg);
+  const pending = useRef(0);
   const saved = JSON.stringify(settings.roastNudge);
   useEffect(() => {
+    if (pending.current) return;
     latest.current = settings.roastNudge;
     setCfg(settings.roastNudge);
   }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -482,11 +565,19 @@ function RoastNudgeSettings() {
     const next = { ...latest.current, ...patch };
     latest.current = next;
     setCfg(next);
-    queue.current = queue.current.then(() => act(() => saveSettings({ roastNudge: next })));
+    pending.current++;
+    queue.current = queue.current.then(async () => {
+      const ok = await act(() => saveSettings({ roastNudge: next }));
+      pending.current--;
+      if (!ok && !pending.current) await act(async () => {
+        const current = await reloadSetup();
+        if (!pending.current) { latest.current = current.settings.roastNudge; setCfg(current.settings.roastNudge); }
+      });
+    });
   };
   const setShift = (id: string, n: number) => {
     const lv = vocab.roastLevels.find((l) => l.id === id);
-    const shifts = { ...cfg.shifts };
+    const shifts = { ...latest.current.shifts };
     if (lv && (lv.grindShift ?? 0) === n) delete shifts[id]; // same as the starting value: keep following it
     else shifts[id] = n;
     save({ shifts });
@@ -509,8 +600,8 @@ function RoastNudgeSettings() {
   return (
     <section className="card stack" data-testid="roast-nudge-settings">
       <h2>Grind for the roast</h2>
-      <p className="muted small">When the bag you pick in Brew setup is a different roast from the one the recipe was written for, the grind moves: finer for lighter roasts (they're denser and extract more slowly), coarser for darker ones. You can always type your own number.</p>
-      <p className="muted small">The starting values are a rule of thumb, not published numbers (the common advice is just a step or two finer for light roasts and coarser for dark ones). Change them to match how your grinder dials in.</p>
+      <p className="muted small">When the bag you pick in Brew setup is a different roast from the one the recipe was written for, the grind moves: finer for lighter roasts, coarser for darker ones. Lighter roasts often benefit from more extraction effort; darker roasts tend to extract more readily. You can always type your own number.</p>
+      <p className="muted small">These offsets are estimates, not universal measurements. Processing, density, fines and brewer geometry also affect the best grind; adjust them for your coffee and grinder.</p>
       <div className="pref-row">
         <span>Adjust the grind</span>
         <div className="seg big" role="group" aria-label="Adjust the grind for the roast">
@@ -557,7 +648,7 @@ function RoastNudgeSettings() {
             {METHODS.map((m) => (
               <label key={m} className="check">
                 <input type="checkbox" checked={cfg.methods.includes(m)}
-                  onChange={(e) => save({ methods: e.target.checked ? METHODS.filter((x) => x === m || cfg.methods.includes(x)) : cfg.methods.filter((x) => x !== m) })} />
+                  onChange={(e) => save({ methods: e.target.checked ? METHODS.filter((x) => x === m || latest.current.methods.includes(x)) : latest.current.methods.filter((x) => x !== m) })} />
                 {METHOD_LABELS[m]}
               </label>
             ))}
@@ -574,12 +665,15 @@ function RoastNudgeSettings() {
 }
 
 function DoseNudgeSettings() {
-  const { settings, saveSettings, act, gear } = useData();
+  const { settings, saveSettings, reloadSetup, act, gear } = useData();
   // Shown at once and saved in order, so quick edits (typing, ticking boxes) never undo each other.
   const [cfg, setCfg] = useState<DoseNudge>(settings.doseNudge);
+  const [exampleMethod, setExampleMethod] = useState<Method>("pourover");
   const latest = useRef(cfg);
+  const pending = useRef(0);
   const saved = JSON.stringify(settings.doseNudge);
   useEffect(() => {
+    if (pending.current) return;
     latest.current = settings.doseNudge;
     setCfg(settings.doseNudge);
   }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -587,14 +681,22 @@ function DoseNudgeSettings() {
     const next = { ...latest.current, ...patch };
     latest.current = next;
     setCfg(next);
-    queue.current = queue.current.then(() => act(() => saveSettings({ doseNudge: next })));
+    pending.current++;
+    queue.current = queue.current.then(async () => {
+      const ok = await act(() => saveSettings({ doseNudge: next }));
+      pending.current--;
+      if (!ok && !pending.current) await act(async () => {
+        const current = await reloadSetup();
+        if (!pending.current) { latest.current = current.settings.doseNudge; setCfg(current.settings.doseNudge); }
+      });
+    });
   };
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   // A worked example on the user's own gear, so the percentage means something.
   // Worked on the user's own gear (first grinder with a range for a ticked category), so the
   // percentage means something.
   const ex = (() => {
-    for (const m of cfg.methods) {
+    for (const m of [exampleMethod]) {
       for (const g of gear.filter((x) => x.type === "grinder")) {
         const r = rangeFor(g, m);
         if (r && r.high > r.low) return { g, m, r };
@@ -621,14 +723,15 @@ function DoseNudgeSettings() {
           <div className="pref-row">
             <label htmlFor="dn-percent">Per doubling of the dose</label>
             <span className="row">
-              <NumInput id="dn-percent" className="short" value={cfg.percent} min={0} max={100} decimals={1}
-                onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ percent: n }); }} />
+              <select aria-label="Adjustment category" value={exampleMethod} onChange={(e) => setExampleMethod(e.target.value as Method)}>{METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}</select>
+              <NumInput id="dn-percent" className="short" value={cfg.coefficients?.[exampleMethod] ?? cfg.percent} min={0} max={100} decimals={1}
+                onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ coefficients: { ...latest.current.coefficients, [exampleMethod]: n } }); }} />
               <span className="muted">% of the range</span>
             </span>
           </div>
           <div className="hint" data-testid="dose-nudge-explain">
             <p>
-              Each <strong>doubling</strong> of the dose moves the grind {fmtGrindNumber(cfg.percent)}% of your grinder's
+              For this category, each <strong>doubling</strong> of the dose moves the grind {fmtGrindNumber(cfg.coefficients?.[exampleMethod] ?? cfg.percent)}% of your grinder's
               low–high range for that grind category (set in Gear) coarser; each <strong>halving</strong> moves it the same
               amount finer. It follows the ratio, not the grams: 1½× the dose moves {Math.round(Math.log2(1.5) * 100)}% as far
               as 2× does, while ½× (−50%) moves the full amount finer.
@@ -639,8 +742,8 @@ function DoseNudgeSettings() {
               </thead>
               <tbody>
                 {FACTORS.map(([f, l]) => {
-                  const pct = (cfg.percent * Math.log2(f));
-                  const d = ex ? (pct / 100) * (ex.r.high - ex.r.low) : 0;
+                  const pct = ((cfg.coefficients?.[exampleMethod] ?? cfg.percent) * Math.log2(f));
+                  const d = ex ? (pct / 100) * (ex.g.grindRanges?.adjustmentSpans?.[exampleMethod] ?? (ex.r.high - ex.r.low)) : 0;
                   return (
                     <tr key={f}>
                       <td>{l}</td>
@@ -658,14 +761,14 @@ function DoseNudgeSettings() {
             {METHODS.map((m) => (
               <label key={m} className="check">
                 <input type="checkbox" checked={cfg.methods.includes(m)}
-                  onChange={(e) => save({ methods: e.target.checked ? METHODS.filter((x) => x === m || cfg.methods.includes(x)) : cfg.methods.filter((x) => x !== m) })} />
+                  onChange={(e) => save({ methods: e.target.checked ? METHODS.filter((x) => x === m || latest.current.methods.includes(x)) : latest.current.methods.filter((x) => x !== m) })} />
                 {METHOD_LABELS[m]}
               </label>
             ))}
           </fieldset>
-          {(cfg.percent !== DEFAULT_DOSE_NUDGE.percent || [...cfg.methods].sort().join() !== [...DEFAULT_DOSE_NUDGE.methods].sort().join()) && (
-            <button className="link" onClick={() => save({ percent: DEFAULT_DOSE_NUDGE.percent, methods: [...DEFAULT_DOSE_NUDGE.methods] })}>
-              Back to the defaults ({DEFAULT_DOSE_NUDGE.percent}%, {DEFAULT_DOSE_NUDGE.methods.map((m) => METHOD_LABELS[m]).join(", ")})
+          {(cfg.percent !== DEFAULT_DOSE_NUDGE.percent || JSON.stringify(cfg.coefficients) !== JSON.stringify(DEFAULT_DOSE_NUDGE.coefficients) || [...cfg.methods].sort().join() !== [...DEFAULT_DOSE_NUDGE.methods].sort().join()) && (
+            <button className="link" onClick={() => save({ percent: DEFAULT_DOSE_NUDGE.percent, coefficients: { ...DEFAULT_DOSE_NUDGE.coefficients }, methods: [...DEFAULT_DOSE_NUDGE.methods] })}>
+              Back to the defaults
             </button>
           )}
         </>

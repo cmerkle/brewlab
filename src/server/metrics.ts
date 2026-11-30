@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import type express from "express";
 import { type DB, DB_PATH, deriveStatus } from "./db.js";
-import { getSettings } from "./settings.js";
+import { getSettings, householdSettings } from "./settings.js";
 import { listBackups } from "./backup.js";
 import { loadVocab } from "./catalog.js";
 import { llmConfig } from "./llm.js";
@@ -47,13 +47,22 @@ export function collect(db: DB, now = new Date()): Family[] {
   const fams: Family[] = [];
   const add = (name: string, help: string, type: Family["type"], samples: Family["samples"]) => fams.push({ name: `brewlab_${name}`, help, type, samples });
   const one = (name: string, help: string, value: number, type: Family["type"] = "gauge") => add(name, help, type, [{ labels: {}, value }]);
-  const settings = getSettings(db);
+  const settings = getSettings(db, 1); // the admin's (e.g. rest windows)
   const today = localDay(now);
 
   add("info", "Brewlab is running; the version is a label.", "gauge", [{ labels: { version: VERSION }, value: 1 }]);
 
   /* ---------------- brews ---------------- */
   const brews = db.prepare("SELECT * FROM brews ORDER BY brewedAt").all() as (FilterBrew & { id: number; totalTimeSec: number | null; tempC: number | null })[];
+  // A brew shared with others carries the household's rating: the average of everyone who rated
+  // it (the brewer and the others who drank it), to the half star — like a bag's rating.
+  const theirs = new Map<number, number[]>();
+  for (const d of db.prepare("SELECT brewId, rating FROM brew_drinkers WHERE rating IS NOT NULL").all() as { brewId: number; rating: number }[])
+    theirs.set(d.brewId, [...(theirs.get(d.brewId) ?? []), d.rating]);
+  for (const b of brews) {
+    const rs = [...(b.rating != null ? [b.rating] : []), ...(theirs.get(b.id) ?? [])];
+    b.rating = rs.length ? Math.round((rs.reduce((a, x) => a + x, 0) / rs.length) * 2) / 2 : null;
+  }
   const bagRows = (db.prepare("SELECT * FROM inventory_items").all() as any[]).map((r) => inventoryRow(db, r));
   const bagMap = new Map<number, FilterBag>(bagRows.map((b) => [b.id, b]));
   const items = withBags(brews, bagMap);
@@ -97,7 +106,8 @@ export function collect(db: DB, now = new Date()): Family[] {
 
   // One family per dimension: brews, grams and average rating. "none" = not recorded.
   for (const f of BREW_FACETS) {
-    if (f.id === "rating") continue;
+    // Rating has its own families; free-typed tags (how it tasted / went) would make unbounded labels.
+    if (f.id === "rating" || f.id === "tasted" || f.id === "went") continue;
     const dim = snake(f.id);
     const g = new Map<string, { n: number; grams: number; rSum: number; rN: number }>();
     for (const b of items) {
@@ -212,7 +222,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   // Where a bag is in its rest window (More → Settings → Rest and peak window): 1 for its state.
   add("bag_freshness", "1 for a bag's state in its roast level's rest window: resting, peak or past.", "gauge",
     active.flatMap((b) => {
-      const state = restState(b.roastDate, b.roastLevel, today, levels, settings.restWindows);
+      const state = restState(b.roastDate, b.roastLevel, today, levels, settings.restWindows, b.frozenPeriods, b.restWindow);
       return state ? [{ labels: { ...bagLabels(b), state }, value: 1 }] : [];
     }));
 
@@ -237,7 +247,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   add("tastings", "Tasting log entries by verdict.", "gauge",
     (db.prepare("SELECT verdict, COUNT(*) n FROM tastings GROUP BY verdict").all() as { verdict: string; n: number }[]).map((r) => ({ labels: { verdict: r.verdict }, value: r.n })));
   one("avoids", "Coffees on the avoid list.", count("SELECT COUNT(*) n FROM avoids"));
-  const rs = db.prepare("SELECT lastRunAt, lastStatus FROM refresh_state WHERE id=1").get() as { lastRunAt: string | null; lastStatus: string | null } | undefined;
+  const rs = db.prepare("SELECT lastRunAt, lastStatus FROM discover_state WHERE userId=1").get() as { lastRunAt: string | null; lastStatus: string | null } | undefined;
   one("discover_last_refresh_timestamp_seconds", "When the board was last refreshed (Unix time).", ts(rs?.lastRunAt));
   add("discover_last_refresh_info", "1, with the last refresh's status as a label.", "gauge", rs?.lastStatus ? [{ labels: { status: rs.lastStatus }, value: 1 }] : []);
 
@@ -256,7 +266,7 @@ export function collect(db: DB, now = new Date()): Family[] {
 /** GET /metrics — only when switched on in Settings; 404 otherwise, like any unknown path. */
 export function metricsHandler(db: DB): express.RequestHandler {
   return (_req, res) => {
-    if (!getSettings(db).metrics) return res.status(404).type("text/plain").send("Metrics are off. Turn them on in Brewlab: More → Settings → Prometheus metrics.\n");
+    if (!householdSettings(db).metrics) return res.status(404).type("text/plain").send("Metrics are off. Turn them on in Brewlab: More → Settings → Prometheus metrics.\n");
     res.type("text/plain; version=0.0.4; charset=utf-8").send(render(collect(db)));
   };
 }

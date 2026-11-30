@@ -32,7 +32,7 @@ It's built for phones first and works just as well on tablets and computers. Ins
 
 To put a demo online that people can try without installing (a private, throwaway copy of the fictional demo data for each visitor), see [docs/DEMO.md](docs/DEMO.md).
 
-> ⚠️ **There is no login.** Anyone who can reach Brewlab can read and change everything in it. Run it on your home network or behind Tailscale/WireGuard, and if you put it behind a public hostname, **add authentication in your reverse proxy** (an access list, basic auth, Authelia, Cloudflare Access…). Never forward its port on your router.
+> ⚠️ **Sign-in is off until you turn it on.** Out of the box, anyone who can reach Brewlab can read and change everything in it. Turn on sign-in in **More → Settings → Household** (that's also where you add the people you live with; see [docs/HOUSEHOLD.md](docs/HOUSEHOLD.md)). Even with sign-in on, run Brewlab on your home network or behind Tailscale/WireGuard; it isn't hardened like a public website. If you put it behind a public hostname, use HTTPS and **add authentication in your reverse proxy** too (an access list, Authelia, authentik, Cloudflare Access…). Never forward its port on your router.
 
 ---
 
@@ -74,7 +74,7 @@ Browsers only offer "Install" (and the offline shell) over HTTPS. Put Brewlab be
 - **iPhone (Safari):** Share → *Add to Home Screen*.
 - **Desktop (Chrome/Edge):** the install icon in the address bar.
 
-And again: if that hostname is reachable from the internet, add authentication in the proxy.
+And again: if that hostname is reachable from the internet, turn on sign-in and add authentication in the proxy. Behind a proxy, set `TRUST_PROXY_HOPS=1` so sign-in cookies are marked secure and the sign-in limits see each visitor's address.
 
 ## Your gear, not ours
 
@@ -121,6 +121,17 @@ The **Stash** and its **Archive** have the same filter button (each tab keeps it
 
 **Ratings go in half stars** (½ to 5). Tap the left half of a star for x.5 and the right half for the whole star; tap your rating again to clear it.
 
+## For next time (brew improvement suggestions)
+
+When you log a brew, add **How it tasted** (the bag's own notes come first, plus words like sour, bitter, hollow, sweet) and **How it went** (stalled, fast drawdown, channeling…) as tags. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags; how it went is the brewer's.
+
+Turn on **Brew improvement suggestions** in Settings → Discover & AI (off by default) and, after a brew, Brewlab suggests one or two things to change next time: grind, temperature, dose or technique, with the numbers in your grinder's units. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
+
+- **Without AI** it uses general rules of thumb, kept as data in `catalog/brew-vocab.json`: bitter or harsh → grind coarser and cooler water; sour, thin or a fast drawdown → finer and hotter; stalled → coarser and gentler pours; sour *and* bitter → even out the extraction first; watery → more coffee. They're labelled as rules of thumb.
+- **With an AI provider** (and *Use AI* left on), it sends the brew in full (recipe, grinder and its range, steps planned vs. actual, everyone's tags, ratings and notes, and your last few brews of the same recipe) and checks the answer: grind numbers stay inside the grinder's dial, temperatures at most 100 °C. If the AI can't answer, you get the rules of thumb.
+
+Nothing changes in a recipe on its own. **Brew setup** shows *Last time's suggestion* the next time you brew that recipe, with **Apply** (fills in the fields for this brew only). If the brew that followed it rates higher, Brewlab asks whether to **Save to recipe**, **Save as a new recipe** or leave it.
+
 ## Prometheus metrics (Grafana)
 
 Turn on **More → Settings → Prometheus metrics** and Brewlab serves `GET /metrics` in the Prometheus text format (it's a 404 while off, the default). Scrape it like any target:
@@ -146,7 +157,7 @@ All metrics start with `brewlab_`. Among them:
 | `bag_remaining_grams`, `bag_size_grams`, `bag_used_grams`, `bag_brews_total`, `bag_price`, `bag_rating`, `bag_days_off_roast`, `bag_days_open`, `bag_freshness{state}` | Each bag not finished yet, labelled with id, name, roaster, origin, roast level, process and status; `state` is resting / peak / past for its rest window |
 | `gear_items{type}`, `recipes{kind}`, `water_recipes`, `discover_*`, `tastings{verdict}`, `avoids`, `backups`, `last_backup_timestamp_seconds`, `database_bytes`, `info{version}` | Everything else |
 
-There's no login on `/metrics`, the same as the rest of the app: keep Brewlab on your LAN (see *Network exposure*).
+With sign-in off, `/metrics` is open like the rest of the app: keep Brewlab on your LAN (see *Network exposure*). With sign-in on, Prometheus needs an admin's API token (Settings → Account → API tokens; choose **Never expires** so scraping doesn't stop) in `prometheus.yml`: `authorization: { credentials_file: /etc/prometheus/brewlab.token }` (or `credentials: <token>`) in the scrape job. Settings → Your data → Prometheus metrics shows the job for your install. The metrics cover the whole household; a brew someone made for others carries the average of everyone's ratings of it.
 
 History metrics carry their time in a label (`brews_by_month_total{month}`, `brews_by_day_total{day}` for the last 400 days, `brews_by_weekday_hour_total{weekday,hour}`, `spent_by_month_total`, `bags_bought_by_month_total`, `coffee_bought_by_month_grams_total`, `coffee_brewed_cost_by_month_total`), so charts show your whole history from the first scrape. Also: `brews_by_ratio_total`, per-method averages (dose, ratio, time, temperature), every bag you've had by roaster / origin / roast level / process with average bag ratings, `bags_by_tasting_note_total`, price per kg, cost per brew, and how long bags last.
 
@@ -209,6 +220,9 @@ All optional, set as environment variables. Compose reads a `.env` file next to 
 | Variable | Default | Purpose |
 |---|---|---|
 | `TZ` | `UTC` | Time zone for the Monday 08:00 refresh, nightly backup and "today". |
+| `TRUST_PROXY_HOPS` | *(unset)* | How many reverse proxies are in front (usually `1`). Then sign-in cookies are secure over HTTPS and wrong-password limits count each visitor's address, not the proxy's. |
+| `OIDC_*`, `LDAP_*` | *(unset)* | Single sign-on set by the server instead of in Settings → Household; see [docs/HOUSEHOLD.md](docs/HOUSEHOLD.md). |
+| `SMTP_*`, `PUBLIC_URL` | *(unset)* | Email for password resets and invites, set by the server instead of in Settings → Household → Email. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | *(unset)* | AI provider via environment instead of the in-app form. `LLM_MODEL` is required except for Anthropic. |
 | `BACKUP_KEEP` | `14` | Snapshots to keep, unless set in More → Settings → Backups. |
 | `DISABLE_CRON` | *(unset)* | `1` turns off the weekly refresh and nightly backup. |

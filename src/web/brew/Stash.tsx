@@ -1,7 +1,9 @@
+import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
-import { useData, useDemo, Field, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput } from "../ui";
-import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag } from "../../shared/stash";
+import { useMe } from "../Auth";
+import { useData, useDemo, Field, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, fmtRating } from "../ui";
+import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { grindLabel } from "../grindui";
@@ -38,7 +40,7 @@ export function Stash({ view }: { view?: string }) {
   const [sheet, setSheet] = useState(false);
   const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
   const pool: (Bag & FilterableBag)[] = useMemo(() => (archive ? finished : current).map((b) => ({
-    ...b, rest: b.status === "finished" ? null : restState(b.roastDate, b.roastLevel, today, vocab.roastLevels, settings.restWindows),
+    ...b, rest: b.status === "finished" ? null : restState(b.roastDate, b.roastLevel, today, vocab.roastLevels, settings.restWindows, b.frozenPeriods, b.restWindow),
   })), [bags, archive, vocab, settings.restWindows, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const matchQ = (b: FilterableBag) => bagMatches(b, q, fmtDate);
   const shown = sortBags(pool.filter((b) => matchesFilters(b, BAG_FACETS, BAG_DATES, filters) && matchQ(b)), by, sort.dir);
@@ -96,9 +98,13 @@ export function Stash({ view }: { view?: string }) {
 
 /** Rest / peak guidance from the roast date (filter coffee; espresso usually wants a little longer). */
 /** Rest / peak guidance from the roast date and roast level; the windows are a setting (More). */
-export function freshness(b: Pick<Bag, "roastDate" | "status" | "roastLevel">, levels: RoastLevelDef[], overrides?: RestOverrides): { text: string; tone: "info" | "ok" | "warn" } | null {
+export function freshness(b: Pick<Bag, "roastDate" | "status" | "roastLevel" | "frozenPeriods" | "restWindow">, levels: RoastLevelDef[], overrides?: RestOverrides): { text: string; tone: "info" | "ok" | "warn" } | null {
   if (b.status === "finished") return null;
-  return freshnessNote(daysSince(b.roastDate), b.roastLevel, levels, overrides);
+  const age = freshnessAge(b.roastDate, b.frozenPeriods);
+  const note = freshnessNote(b.frozenPeriods?.length ? (age.effective == null ? null : Math.floor(age.effective)) : daysSince(b.roastDate), b.roastLevel, levels, overrides, b.restWindow);
+  if (!note || !b.frozenPeriods?.length) return note;
+  const text = note.text.replace("off roast", "effective age");
+  return age.frozen ? { text: `Frozen · ${text} (estimated clock paused)`, tone: "info" } : { ...note, text };
 }
 
 /** Low-stock estimate from the bag's own average dose (20 g if it has no brews yet). */
@@ -113,20 +119,24 @@ export function stock(b: Bag, brews: Brew[]): { text: string; tone: "warn" } | n
 }
 
 function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDuplicate: () => void }) {
+  const signin = useMe().me.signin;
   const { reload, act, brews, limits, gear, settings } = useData();
   const [open, setOpen] = useState(false);
-  const [detail, setDetail] = useState<{ recipes: Recipe[]; brews: Brew[] } | null>(null);
+  const [detail, setDetail] = useState<{ recipes: Recipe[]; brews: Brew[]; household?: { name: string; rating: number | null; notes: string | null }[] } | null>(null);
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [sizing, setSizing] = useState(false);
   const [size, setSize] = useState<number | null>(null);
+  const [storage, setStorage] = useState<"freeze" | "thaw" | "history" | null>(null);
   const roast = daysSince(b.roastDate);
   const opened = daysSince(b.openedDate);
   const vocab = useVocab();
   const fresh = freshness(b, vocab.roastLevels, settings.restWindows);
+  const age = freshnessAge(b.roastDate, b.frozenPeriods);
+  const activeFreeze = age.frozen ? b.frozenPeriods.find((p) => !p.to) : undefined;
   const low = stock(b, brews);
 
-  const loadDetail = () => api.get<{ recipes: Recipe[]; brews: Brew[] }>(`/api/inventory/${b.id}`).then(setDetail);
+  const loadDetail = () => api.get<NonNullable<typeof detail>>(`/api/inventory/${b.id}`).then(setDetail);
   const toggle = () =>
     act(async () => {
       if (!open) await loadDetail();
@@ -162,20 +172,21 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
       <header>
         {b.photo && <img className="bag-thumb" src={b.photo} alt="" loading="lazy" />}
         <h3>{b.name}</h3>
-        <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>
-        <Menu label={`More actions for ${b.name}`} items={[{ label: "Edit", onClick: onEdit }, { label: "Duplicate", onClick: onDuplicate }, { label: "Delete", onClick: del, danger: true }]} />
+        {!age.frozen && <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>}
+        <Menu label={`More actions for ${b.name}`} items={[{ label: "Edit", onClick: onEdit }, { label: "Duplicate", onClick: onDuplicate }, { label: "Storage history", onClick: () => setStorage("history") }, { label: "Delete", onClick: del, danger: true }]} />
       </header>
+      {age.frozen && <div className="bag-badges"><span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span><span className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</span></div>}
       <div className="muted">{[b.roaster, b.origin, b.processMethod, b.roastLevel].filter(Boolean).join(" · ")}</div>
       {b.tastingNotes.length > 0 && <ul className="tag-list" aria-label="Tasting notes" data-testid="bag-tags">{b.tastingNotes.map((t) => <li key={t}>{t}</li>)}</ul>}
       {(fresh || low) && (
         <div className="nudges">
           {low && <span className="nudge warn" data-testid="bag-low">{low.text}</span>}
-          {fresh && <span className={`nudge ${fresh.tone}`}>{fresh.text}</span>}
+          {age.frozen ? <span className="nudge frozen-note"><span aria-hidden="true">❄︎</span> Freshness clock paused.</span> : fresh && <span className={`nudge ${fresh.tone}`}>{fresh.text}</span>}
         </div>
       )}
       <dl className="facts">
-        <div><dt>Since roast</dt><dd>{roast != null ? `${roast} days` : "—"}</dd></div>
-        <div><dt>Since opened</dt><dd>{opened != null ? `${opened} days` : "—"}</dd></div>
+        {(b.frozenPeriods?.length ?? 0) === 0 ? <div><dt>Since roast</dt><dd>{roast != null ? dayLabel(roast) : "—"}</dd></div> : <div><dt>Effective age</dt><dd>{age.effective == null ? "—" : durationLabel(age.effective)}</dd></div>}
+        {age.frozen && activeFreeze ? <div><dt>Frozen for</dt><dd>{durationLabel((Date.now() - Date.parse(activeFreeze.from)) / 86400000)}</dd></div> : <div><dt>Since opened</dt><dd>{opened != null ? dayLabel(opened) : "—"}</dd></div>}
         <div>
           <dt>Remaining</dt>
           <dd data-testid="bag-remaining">
@@ -190,6 +201,7 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
         </div>
         <div><dt>Price</dt><dd>{b.price != null ? `$${b.price}` : "—"}</dd></div>
       </dl>
+      {!b.roastDate && (b.frozenPeriods?.length ?? 0) > 0 && <p className="hint">Roast date unknown. <button type="button" className="link" onClick={onEdit}>Add roast date</button> to estimate freshness.</p>}
       {b.unloggedG !== 0 && b.remainingG != null && (
         <div className="muted small" data-testid="bag-unlogged">
           {b.unloggedG > 0 ? `Includes ${b.unloggedG} g used without a logged brew.` : `${-b.unloggedG} g more than the logged brews leave.`}
@@ -207,12 +219,17 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
         {b.purchaseDate && <>Bought {fmtDate(b.purchaseDate)} · </>}
         {b.openedDate && <span data-testid="bag-opened">Opened {fmtDate(b.openedDate)} · </span>}
         {b.finishedDate && <span data-testid="bag-finished">Finished {fmtDate(b.finishedDate)} · </span>}
+        {activeFreeze && <>Frozen {fmtDate(activeFreeze.from)} · </>}
         Source: {b.source}
       </div>
-      {b.rating != null && <Stars value={b.rating} />}
-      {b.notes && <p className="small">{b.notes}</p>}
-      {b.url && <a href={b.url} target="_blank" rel="noreferrer noopener" className="small">Roaster page ↗</a>}
+      {b.rating != null && (signin ? <div className="row small"><span className="muted">You</span><Stars value={b.rating} /></div> : <Stars value={b.rating} />)}
+      {b.notes && <p className="small">{signin && <span className="muted">Your notes: </span>}{b.notes}</p>}
+      {(b.others?.length ?? 0) > 0 && (
+        <p className="small muted" data-testid="bag-others">{b.others!.map((o) => `${o.name} ${fmtRating(o.rating)}★`).join(" · ")}</p>
+      )}
+      {httpUrl(b.url) && <a href={httpUrl(b.url)!} target="_blank" rel="noreferrer noopener" className="small">Roaster page ↗</a>}
       <div className="row wrap">
+        {b.status !== "finished" && <button onClick={() => setStorage(age.frozen ? "thaw" : "freeze")}>{age.frozen ? "Thaw…" : "Freeze…"}</button>}
         {b.status === "unopened" && <button className="primary" onClick={markOpened}>Mark opened</button>}
         {b.status === "open" && <button className="primary" onClick={() => setFinishing(true)}>Mark finished</button>}
         <button onClick={toggle} aria-expanded={open}>{open ? "Hide" : "Recipes & brews"}</button>
@@ -221,6 +238,14 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
       </div>
       {open && detail && (
         <div className="expand">
+          {(detail.household?.length ?? 0) > 0 && (
+            <>
+              <h4>The household on this bag</h4>
+              <ul className="plain small" data-testid="bag-household">
+                {detail.household!.map((h) => <li key={h.name}><strong>{h.name}</strong>{h.rating ? ` · ${fmtRating(h.rating)}★` : ""}{h.notes ? ` — ${h.notes}` : ""}</li>)}
+              </ul>
+            </>
+          )}
           <h4>Linked recipes</h4>
           {detail.recipes.length === 0 ? <p className="muted small">No recipes linked to this bag.</p> : (
             <div className="rows">{detail.recipes.map((r) => <RecipeCard key={r.id} r={r} onBrew={setBrewing} />)}</div>
@@ -233,8 +258,108 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
       )}
       {brewing && <ScaleDialog plan={{ ...brewing, inventoryId: brewing.inventoryId ?? b.id }} onClose={() => { setBrewing(null); if (open) loadDetail().catch(() => {}); }} />}
       {finishing && <FinishDialog bag={b} onClose={() => setFinishing(false)} />}
+      {storage && <StorageDialog bag={b} mode={storage} onClose={() => setStorage(null)} />}
     </article>
   );
+}
+
+const dayLabel = (days: number) => days === 0 ? "Today" : `${days} ${Math.abs(days) === 1 ? "day" : "days"}`;
+function durationLabel(days: number): string {
+  const minutes = Math.max(0, Math.floor(days * 1440));
+  if (minutes < 60) return minutes < 1 ? "Just now" : `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  if (minutes < 1440) { const hours = Math.floor(minutes / 60); return `${hours} ${hours === 1 ? "hour" : "hours"}`; }
+  return dayLabel(Math.floor(days));
+}
+const localDateTime = (iso: string) => {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+/** Retain the selected local offset so roast-day comparisons use the date the person entered. */
+function storageTimestamp(value: string): string {
+  const d = new Date(value);
+  if (!value || !Number.isFinite(d.getTime())) return "";
+  const offset = -d.getTimezoneOffset(), sign = offset < 0 ? "-" : "+";
+  return `${value}:00${sign}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0")}:${String(Math.abs(offset) % 60).padStart(2, "0")}`;
+}
+function localNow(): string {
+  const d = new Date(), offset = -d.getTimezoneOffset(), sign = offset < 0 ? "-" : "+";
+  return `${localDateTime(d.toISOString())}:${String(d.getSeconds()).padStart(2, "0")}.${String(d.getMilliseconds()).padStart(3, "0")}${sign}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, "0")}:${String(Math.abs(offset) % 60).padStart(2, "0")}`;
+}
+
+/** Freeze/thaw are quick actions; the same saved intervals can also be corrected in history. */
+function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "thaw" | "history"; onClose: () => void }) {
+  const { reload, toast } = useData();
+  const [periods, setPeriods] = useState<FrozenPeriod[]>(bag.frozenPeriods ?? []);
+  const [initialNow] = useState(localNow);
+  const [when, setWhen] = useState(() => localDateTime(initialNow));
+  const [editing, setEditing] = useState<number | "new" | null>(null);
+  const [draft, setDraft] = useState({ from: "", to: "" });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const age = freshnessAge(bag.roastDate, periods);
+  const save = async (next: FrozenPeriod[], close: boolean) => {
+    setError(null);
+    setBusy(true);
+    try {
+      const sorted = [...next].sort((a, b) => Date.parse(a.from) - Date.parse(b.from));
+      await api.put(`/api/inventory/${bag.id}`, { frozenPeriods: sorted });
+      await reload(["bags"]);
+      setPeriods(sorted);
+      setEditing(null);
+      toast(mode === "freeze" ? "Marked frozen" : mode === "thaw" ? "Marked thawed" : "Storage history saved");
+      if (close) onClose();
+    } catch (e: any) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  const quickSave = () => {
+    const at = when === localDateTime(initialNow) ? initialNow : storageTimestamp(when);
+    if (!at) return setError("Choose a valid date and time.");
+    if (mode === "freeze") return void save([...periods, { from: at, to: null }], true);
+    const i = periods.findIndex((p) => !p.to);
+    if (i < 0) return setError("This bag is no longer marked frozen. Refresh and try again.");
+    void save(periods.map((p, j) => j === i ? { ...p, to: at } : p), true);
+  };
+  const edit = (i: number | "new") => {
+    const p = i === "new" ? null : periods[i];
+    setDraft({ from: p ? localDateTime(p.from) : localDateTime(localNow()), to: p?.to ? localDateTime(p.to) : "" });
+    setError(null);
+    setEditing(i);
+  };
+  const saveDraft = () => {
+    const original = typeof editing === "number" ? periods[editing] : null;
+    const from = original && draft.from === localDateTime(original.from) ? original.from : storageTimestamp(draft.from);
+    const to = original?.to && draft.to === localDateTime(original.to) ? original.to : draft.to ? storageTimestamp(draft.to) : null;
+    if (!from || (draft.to && !to)) return setError("Enter valid freeze and thaw dates.");
+    const entry = { from, to };
+    void save(editing === "new" ? [...periods, entry] : periods.map((p, i) => i === editing ? entry : p), false);
+  };
+  const title = mode === "freeze" ? `Freeze ${bag.name}` : mode === "thaw" ? `Thaw ${bag.name}` : "Storage history";
+  return <FullScreen title={title} onClose={onClose} footer={mode === "history" ? undefined : <div className="row"><button disabled={busy} onClick={onClose}>Cancel</button><button className="primary grow" disabled={busy} onClick={quickSave}>{mode === "freeze" ? "Freeze" : "Thaw"}</button></div>}>
+    <div className="stack form" data-testid="storage-dialog">
+      {mode !== "history" ? <>
+        <p>{mode === "freeze" ? "Freezing pauses the estimated freshness clock until you thaw the beans. This assumes sealed freezer storage." : "Thawing resumes the estimated freshness clock from where it paused."}</p>
+        {!bag.roastDate && <p className="hint">The roast date is unknown, so Brewlab can't estimate freshness until you add it to the bag.</p>}
+        <Field label={mode === "freeze" ? "Frozen on" : "Thawed on"} htmlFor="storage-when"><input id="storage-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Field>
+      </> : <>
+        <p className="hint">Frozen periods pause the estimated freshness clock, assuming sealed freezer storage. Days since opening continue as calendar time.</p>
+        <dl className="facts"><div><dt>Since roast</dt><dd>{bag.roastDate ? dayLabel(daysSince(bag.roastDate)!) : "Unknown"}</dd></div><div><dt>Effective age</dt><dd>{age.effective == null ? "Unknown" : durationLabel(age.effective)}</dd></div><div><dt>Total frozen</dt><dd>{periods.length ? durationLabel(age.frozenDays) : "None"}</dd></div><div><dt>Since opened</dt><dd>{bag.openedDate ? dayLabel(daysSince(bag.openedDate)!) : "—"}</dd></div></dl>
+        {!periods.length && editing == null && <p className="muted">No frozen storage periods yet.</p>}
+        {periods.map((p, i) => <section className="storage-period" key={`${p.from}-${i}`}>
+          <div className="row wrap"><strong>{p.to ? "Frozen period" : "Currently frozen"}</strong><span className="muted small">{durationLabel(((p.to ? Date.parse(p.to) : Date.now()) - Date.parse(p.from)) / 86400000)}</span></div>
+          <p className="small">Frozen {fmtDate(p.from)}{p.to ? ` · Thawed ${fmtDate(p.to)}` : " · Still frozen"}</p>
+          {editing !== i && <div className="row wrap"><button className="small-btn" disabled={busy || editing !== null} onClick={() => edit(i)}>Edit</button><button className="small-btn" disabled={busy || editing !== null} onClick={() => { if (confirm("Remove this frozen period?")) void save(periods.filter((_, j) => j !== i), false); }}>Delete</button></div>}
+          {editing === i && editor()}
+        </section>)}
+        {editing === "new" && <section className="storage-period"><h3>New frozen period</h3>{editor()}</section>}
+        {editing == null && <button onClick={() => edit("new")}>Add freeze period</button>}
+      </>}
+      <ErrorBox error={error} />
+    </div>
+  </FullScreen>;
+
+  function editor() {
+    return <div className="stack tight"><Field label="Frozen on" htmlFor="history-from"><input id="history-from" type="datetime-local" value={draft.from} onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))} /></Field><Field label="Thawed on (leave empty if still frozen)" htmlFor="history-to"><input id="history-to" type="datetime-local" value={draft.to} onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))} /></Field><div className="row wrap"><button className="primary" disabled={busy} onClick={saveDraft}>Save period</button><button disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div></div>;
+  }
 }
 
 /** Finishing a bag can log a verdict, which feeds the Discover matching rules. */
@@ -386,6 +511,7 @@ function ImagePicker({ id, label, onImage, disabled }: { id: string; label: stri
  * everything about the coffee is copied; opened/finished dates and the rating start empty.
  */
 function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onClose: () => void }) {
+  const signin = useMe().me.signin;
   const src = bag ?? copyOf ?? null;
   const { limits, reload, toast } = useData();
   const [f, setF] = useState({
@@ -395,6 +521,7 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
     price: src?.price ?? null as number | null, url: src?.url ?? "", rating: bag?.rating ?? null as number | null, notes: src?.notes ?? "",
     photo: src?.photo ?? null as string | null,
     tastingNotes: src?.tastingNotes ?? ([] as string[]),
+    restWindow: src?.restWindow ?? null as { rest: number; peakEnd: number } | null,
   });
   const vocab = useVocab();
   const { bags } = useData();
@@ -560,7 +687,7 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
                     {look.filled.length
                       ? <>Filled from the web: {look.filled.map((k) => `${FIELD_LABELS[k] ?? k}${look.sources?.[k] === "search" ? "*" : ""}`).join(", ")}.</>
                       : "Nothing new — the form already had those details."}
-                    {look.url && <> <a href={look.url} target="_blank" rel="noreferrer noopener">Roaster's page ↗</a></>}
+                    {httpUrl(look.url) && <> <a href={httpUrl(look.url)!} target="_blank" rel="noreferrer noopener">Roaster's page ↗</a></>}
                     {look.filled.some((k) => look.sources?.[k] === "search") && <div className="muted">* from the AI's read of that page — worth a quick check.</div>}
                   </div>
                 )}
@@ -599,6 +726,10 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
         <div className="dates">
           {dateF("roastDate", "Roast date")}{dateF("purchaseDate", "Purchase date")}{dateF("openedDate", "Opened date")}{dateF("finishedDate", "Finished date")}
         </div>
+        <details><summary>Roaster's freshness recommendation</summary><p className="hint">Optional estimates for this bag; otherwise your roast-level settings apply.</p>
+          <label className="check"><input type="checkbox" checked={f.restWindow != null} onChange={(e) => set("restWindow", e.target.checked ? { rest: 7, peakEnd: 35 } : null)} /> Use a custom window for this bag</label>
+          {f.restWindow && <div className="grid2"><Field label="Best from day" htmlFor="bf-rest"><NumInput id="bf-rest" value={f.restWindow.rest} min={0} max={365} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, rest: n }); }} /></Field><Field label="Best until day" htmlFor="bf-peak"><NumInput id="bf-peak" value={f.restWindow.peakEnd} min={1} max={730} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, peakEnd: n }); }} /></Field></div>}
+        </details>
         <div className="grid2">
           <Field label="Bag size (g)" htmlFor="bf-amount"><NumInput id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>
           <Field label="Price ($)" htmlFor="bf-price"><NumInput id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={2} /></Field>
@@ -610,8 +741,8 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
           </Field>
         )}
         <Field label="Roaster / product link" htmlFor="bf-url"><input id="bf-url" type="url" value={f.url} onChange={(e) => set("url", e.target.value)} /></Field>
-        <Field label="Rating"><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
-        <Field label="Notes" htmlFor="bf-notes"><textarea id="bf-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+        <Field label={signin ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
+        <Field label={signin ? "Your notes" : "Notes"} htmlFor="bf-notes" hint={signin ? "Only yours: everyone in the household has their own rating and notes on a bag." : undefined}><textarea id="bf-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         <ErrorBox error={error} />
       </div>
     </FullScreen>

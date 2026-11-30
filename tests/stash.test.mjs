@@ -112,9 +112,9 @@ test("coffee words load; roast levels match their spellings; free text gets the 
 
 test("rest and peak window per roast level, with your own overrides", () => {
   const L = vocab.vocab.roastLevels;
-  assert.deepEqual(({ ...restWindowFor("Light", L) }).rest, 10);
+  assert.deepEqual(({ ...restWindowFor("Light", L) }).rest, 14);
   assert.equal(restWindowFor("Light", L, { light: { rest: 12, peakEnd: 50 } }).rest, 12);
-  assert.match(freshnessNote(5, "Light", L).text, /resting; usually best from about day 10 for a light roast/);
+  assert.match(freshnessNote(5, "Light", L).text, /resting; usually best from about day 14 for a light roast/);
   assert.match(freshnessNote(5, "Dark", L).text, /in its peak window for a dark roast/);
   assert.match(freshnessNote(40, "Dark", L).text, /past the usual peak window for a dark roast \(day 21\)/);
   assert.match(freshnessNote(5, null, L).text, /in its peak window$/); // no roast level → Medium, no "for a … roast"
@@ -146,9 +146,31 @@ test("bags: tasting-note tags, roast level matched on save, old notes tidied int
     assert.deepEqual([r.body.roastLevel, r.body.origin, r.body.tastingNotes], ["Medium-dark", "My farm, Narnia", ["strawberry", "citrus"]]);
     r = await call("PUT", `/api/inventory/${r.body.id}`, { rating: 5 }); // a partial update keeps the tags
     assert.deepEqual(r.body.tastingNotes, ["strawberry", "citrus"]);
+    const id = r.body.id;
+    const periods = [{ from: "2024-01-11T12:00:00Z", to: "2024-03-11T12:00:00Z" }, { from: "2024-04-01T12:00:00Z", to: null }];
+    r = await call("PUT", `/api/inventory/${id}`, { roastDate: "2024-01-01", frozenPeriods: periods, restWindow: { rest: 14, peakEnd: 50 } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.frozenPeriods, periods);
+    assert.deepEqual(r.body.restWindow, { rest: 14, peakEnd: 50 });
+    assert.equal((await call("PUT", `/api/inventory/${id}`, { roastDate: "2024-02-01" })).status, 400, "changing roast date validates existing history");
+    assert.equal((await call("PUT", `/api/inventory/${id}`, { frozenPeriods: [periods[1], periods[0]] })).status, 400, "overlapping or unordered history is refused");
+    const backup = (await call("GET", "/api/export")).body;
+    const exported = backup.inventory_items.find((b) => b.id === id);
+    assert.deepEqual(JSON.parse(exported.frozenPeriods), periods);
+    assert.deepEqual(JSON.parse(exported.restWindow), { rest: 14, peakEnd: 50 });
+    const restoredDb = openDb(path.join(dir, "restored.db"));
+    const restoredApp = createApp(restoredDb).app;
+    const restoredServer = await new Promise((resolve) => { const s = restoredApp.listen(0, "127.0.0.1", () => resolve(s)); });
+    try {
+      const response = await fetch(`http://127.0.0.1:${restoredServer.address().port}/api/setup/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(backup) });
+      assert.equal(response.status, 200);
+      const restored = restoredDb.prepare("SELECT frozenPeriods, restWindow FROM inventory_items WHERE id=?").get(id);
+      assert.deepEqual(JSON.parse(restored.frozenPeriods), periods);
+      assert.deepEqual(JSON.parse(restored.restWindow), { rest: 14, peakEnd: 50 });
+    } finally { restoredServer.close(); restoredDb.close(); }
     // Added from Discover: the pick's tasting notes become tags, not a notes line
     const { addToInventory } = await import("../dist/server/routes-brew.js");
-    const added = addToInventory(db, { name: "Pick", roaster: "R", tastingNotes: "Mango, papaya and lime", roastLevel: "Light" }).item;
+    const added = addToInventory(db, 1, { name: "Pick", roaster: "R", tastingNotes: "Mango, papaya and lime", roastLevel: "Light" }).item;
     assert.deepEqual([added.tastingNotes, added.notes], [["mango", "papaya", "lime"], null]);
     // Rest windows: the peak has to end after the rest
     assert.equal((await call("PUT", "/api/settings", { restWindows: { light: { rest: 20, peakEnd: 10 } } })).status, 400);
@@ -166,20 +188,20 @@ test("Discover: Preferred / Rather-avoid tags steer the prompt and the ranking; 
   const { setSettings, getSettings } = await import("../dist/server/settings.js");
   const { tasteSummary, tasteProfileText, scoreCandidate, ratedCoffees } = await import("../dist/server/taste.js");
   const add = (p, sec, list, label) => ({ ...p, [sec]: { ...p[sec], [list]: [...p[sec][list], { id: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"), label, on: true }] } });
-  let p = getSettings(db).prefs;
+  let p = getSettings(db, 1).prefs;
   p = add(p, "roasters", "prefer", "Good Roasters");
   p = add(p, "roasters", "avoid", "Meh Coffee");
   p = add(p, "origins", "prefer", "Kenya");
   p = add(p, "origins", "avoid", "Sumatra");
   p = { ...p, notes: { ...p.notes, prefer: p.notes.prefer.map((t) => (t.label === "Berries" ? { ...t, on: true } : t)) } };
-  setSettings(db, { prefs: p });
-  const prompt = tasteProfileText(tasteSummary(db), getSettings(db));
+  setSettings(db, 1, { prefs: p });
+  const prompt = tasteProfileText(tasteSummary(db, 1), getSettings(db, 1));
   assert.match(prompt, /They prefer[^]*- Roasters: Good Roasters/);
   assert.match(prompt, /They prefer[^]*- Tasting notes: Berries/);
   assert.match(prompt, /rather avoid[^]*- Origins: Sumatra/);
   assert.doesNotMatch(prompt, /Citrus/, "tags that are off aren't mentioned");
-  const prefs = getSettings(db).prefs;
-  const s = tasteSummary(db);
+  const prefs = getSettings(db, 1).prefs;
+  const s = tasteSummary(db, 1);
   const c = (o) => ({ kind: "pick", name: "X", roaster: "Other", origin: "Colombia", ...o });
   const { tagHit } = await import("../dist/shared/prefs.js");
   assert.equal(tagHit({ label: "Peaberries" }, "Kenya Peaberry"), "Peaberry");
@@ -196,6 +218,7 @@ test("Discover: Preferred / Rather-avoid tags steer the prompt and the ranking; 
   assert.match(meh.reason, /rather-avoid list \(roasters: Meh Coffee\)/);
   // A rated bag's tags reach the taste summary as its notes
   db.prepare("INSERT INTO inventory_items (name, rating, tastingNotes, source, status, createdAt, updatedAt) VALUES ('Berry bag', 5, '[\"strawberry\",\"raspberry\"]', 'manual', 'unopened', 'x', 'x')").run();
-  assert.match(ratedCoffees(db).find((x) => x.name === "Berry bag").notes, /strawberry, raspberry/);
+  (await import("../dist/server/bags.js")).moveBagNotes(db); // a bag rating is now its owner's own (as at startup)
+  assert.match(ratedCoffees(db, 1).find((x) => x.name === "Berry bag").notes, /strawberry, raspberry/);
   db.close();
 });

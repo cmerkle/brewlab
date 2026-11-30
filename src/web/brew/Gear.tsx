@@ -91,7 +91,9 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     scale: base?.scale ?? "",
     notation: (base?.notation ?? "decimal") as "decimal" | "thirds",
     dialDivisor: base?.dialDivisor ?? null as number | null,
+    direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
   });
+  const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
   const [cannot, setCannot] = useState<Method[]>(() => [...(base?.unsupported ?? [])]);
   // Per-method notes (e.g. "can't do espresso", "the maker groups moka with AeroPress").
@@ -175,7 +177,8 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
       grindRanges = Object.keys(methods).length || unsupported.length
         ? { methods, ...(unsupported.length ? { unsupported } : {}), step: f.step, min: f.min, max: f.max, scale: f.scale || undefined,
             notation: f.notation === "thirds" ? "thirds" : undefined, dialDivisor: f.dialDivisor,
-            notes: Object.keys(cleanNotes).length ? cleanNotes : undefined }
+            notes: Object.keys(cleanNotes).length ? cleanNotes : undefined,
+            adjustmentSpans: Object.keys(spans).length ? spans : undefined, direction: f.direction === "finer-up" ? f.direction : undefined }
         : null;
     }
     const body = {
@@ -332,6 +335,11 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div>
+            <details><summary>Advanced grind adjustments</summary>
+              <p className="hint">Optional reference span in the grinder's native units for each category. Empty uses that category's low–high range.</p>
+              <Field label="Adjustment direction" htmlFor="ge-direction"><select id="ge-direction" value={f.direction} onChange={(e) => set("direction", e.target.value as "coarser-up" | "finer-up")}><option value="coarser-up">Higher numbers are coarser</option><option value="finer-up">Higher numbers are finer</option></select></Field>
+              {METHODS.map((m) => <Field key={m} label={`${METHOD_LABELS[m]} reference span`} htmlFor={`ge-span-${m}`}><NumInput id={`ge-span-${m}`} value={spans[m] ?? null} min={0.001} decimals={3} onChange={(n) => setSpans((s) => { const next = { ...s }; if (n == null) delete next[m]; else if (n > 0) next[m] = n; return next; })} /></Field>)}
+            </details>
             <Field label="Scale description" htmlFor="ge-scale"><input id="ge-scale" value={f.scale} onChange={(e) => set("scale", e.target.value)} /></Field>
             <div className="grid2">
               <Field label="Dial notation" htmlFor="ge-notation" hint="Thirds: the digit after the point counts thirds, like the Fellow Ode (5.1 = 5⅓, 5.2 = 5⅔).">

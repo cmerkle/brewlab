@@ -4,7 +4,7 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { type DB, DATA_DIR, nowIso } from "./db.js";
-import { getSettings, setSettings } from "./settings.js";
+import { householdSettings, setSettings } from "./settings.js";
 
 export const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, "backups");
 export const BACKUP_KEEP = Math.max(1, Number(process.env.BACKUP_KEEP || 14));
@@ -30,7 +30,7 @@ export function listBackups() {
 }
 
 /** How many snapshots to keep: the user's setting (More → Settings → Backups), else BACKUP_KEEP. */
-export const keepFor = (db: DB) => getSettings(db).backupKeep ?? BACKUP_KEEP;
+export const keepFor = (db: DB) => householdSettings(db).backupKeep ?? BACKUP_KEEP;
 
 /** Delete all but the newest `keep` snapshots; returns the names removed. */
 export function pruneBackups(keep: number) {
@@ -51,23 +51,26 @@ export async function createBackup(db: DB, kind: "nightly" | "manual") {
   return { name, bytes: fs.statSync(file).size };
 }
 
-const TABLES = ["gear_items", "water_recipes", "recipes", "brews", "inventory_items", "board_editions", "picks", "tastings", "avoids", "refresh_state", "refresh_candidates"];
+const TABLES = ["gear_items", "water_recipes", "recipes", "brews", "inventory_items", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions"];
 
 export function exportAll(db: DB) {
   const out: Record<string, unknown> = { app: "brewlab", exportedAt: nowIso() };
+  // The household's people without their passwords: after a restore they sign in again once the
+  // admin has set new ones (sign-in starts off).
+  out.users = db.prepare("SELECT id, name, username, role, createdAt, updatedAt FROM users ORDER BY id").all();
   for (const t of TABLES) out[t] = db.prepare(`SELECT * FROM ${t}`).all();
   return out;
 }
 
 export function backupRouter(db: DB) {
   const r = express.Router();
-  const state = () => ({ dir: BACKUP_DIR, keep: keepFor(db), keepDefault: BACKUP_KEEP, custom: getSettings(db).backupKeep != null, backups: listBackups() });
+  const state = () => ({ dir: BACKUP_DIR, keep: keepFor(db), keepDefault: BACKUP_KEEP, custom: householdSettings(db).backupKeep != null, backups: listBackups() });
   r.get("/backups", (_req, res) => res.json(state()));
   // Retention: { keep: number } or { keep: null } for the BACKUP_KEEP default. Applies right away.
   r.put("/backups/retention", (req, res) => {
     const keep = req.body?.keep;
     if (keep !== null && !(Number.isInteger(keep) && keep >= 1 && keep <= 365)) return res.status(400).json({ error: "Keep between 1 and 365 backups" });
-    setSettings(db, { backupKeep: keep });
+    setSettings(db, 1, { backupKeep: keep }); // a household setting (user id doesn't matter)
     const removed = pruneBackups(keepFor(db));
     res.json({ ...state(), removed });
   });

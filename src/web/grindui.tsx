@@ -31,7 +31,7 @@ export function grindFor(
   targetId: string | null,
   grinders: Gear[],
   gear: Gear[],
-): GrindChoice & { message?: string; microns?: number | null } {
+): GrindChoice & { message?: string; warning?: string } {
   const orig = grinders.find((g) => g.id === recipe.grinderId);
   if (!targetId || targetId === recipe.grinderId) {
     return { grinderId: recipe.grinderId, grinderName: orig?.name ?? recipe.grinderName, setting: recipe.grindSetting, converted: false };
@@ -47,7 +47,7 @@ export function grindFor(
   if (v == null) return { grinderId: target.id, grinderName: target.name, setting: null, converted: false, message: "The recipe's grind setting has no number to convert." };
   const r = convertSetting(v, orig, target, m);
   if (!r.ok) return { grinderId: target.id, grinderName: target.name, setting: null, converted: false, message: r.message };
-  return { grinderId: target.id, grinderName: target.name, setting: r.value, converted: true, microns: r.microns };
+  return { grinderId: target.id, grinderName: target.name, setting: r.value, converted: true, warning: r.warning };
 }
 
 export function GrinderSwitcher({
@@ -87,11 +87,12 @@ export function GrinderSwitcher({
         {choice.setting != null ? (
           <>
             <strong>{fmtGrind(choice.setting, target)}</strong>
-            {choice.converted ? <span className="muted"> · converted from {fmtGrind(recipe.grindSetting, orig)}{choice.microns ? ` · ~${choice.microns} µm` : ""}</span> : <span className="muted"> · original</span>}
+            {choice.converted ? <span className="muted"> · estimated from {fmtGrind(recipe.grindSetting, orig)} using {METHOD_LABELS[m]} ranges; dial in to taste</span> : <span className="muted"> · original</span>}
+            {choice.warning && <p className="note" role="status">{choice.warning}</p>}
           </>
         ) : (
           <span className={target && !canGrind(target, m) ? "muted" : "note"}>
-            {target && !canGrind(target, m) ? `— ${target.name} can't do ${METHOD_LABELS[m]}; type a setting if you like.` : choice.message}
+            {choice.message}
             {noData && onEditGrinder && value && (
               <>
                 {" "}

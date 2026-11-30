@@ -3,21 +3,22 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import cron from "node-cron";
-import { openDb, UPLOAD_DIR, DB_PATH } from "./db.js";
+import { openDb, UPLOAD_DIR, DB_PATH, type DB } from "./db.js";
 import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, syncGearWithLibrary, migrateEspressoCapable } from "./seed.js";
 import { loadCatalog, loadWaterCatalog } from "./catalog.js";
-import { brewRouter, dedupeRecipes, sweepUploads } from "./routes-brew.js";
+import { brewRouter, sweepUploads, mayUsePhoto } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
 import { waterRouter } from "./routes-water.js";
-import { tidyBags } from "./bags.js";
+import { tidyBags, moveBagNotes } from "./bags.js";
 import { discoverRouter, runRefresh } from "./routes-discover.js";
-import { llmConfig } from "./llm.js";
+import { llmConfig, runAs } from "./llm.js";
 import { tesseractAvailable } from "./imports.js";
 import { setupRouter } from "./routes-setup.js";
-import { markExistingInstallOnboarded, applySeedTaste, migrateTastePrefs } from "./settings.js";
+import { markExistingInstallOnboarded, applySeedTaste, migrateTastePrefs, getSettings, householdSettings } from "./settings.js";
 import { SEED_DIR } from "./seed.js";
 import { aboutRouter, dailyUpdateCheck, VERSION } from "./about.js";
 import { metricsHandler } from "./metrics.js";
+import { authenticate, authRouter, userOf, uidOf } from "./auth.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -39,6 +40,8 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   const tidied = tidyBags(db);
   if (tidied.roast) console.log(`[stash] ${tidied.roast} roast level(s) matched to the roast list`);
   if (tidied.tags) console.log(`[stash] tasting notes moved into tags on ${tidied.tags} bag(s)`);
+  const moved = moveBagNotes(db);
+  if (moved) console.log(`[stash] ${moved} bag rating(s)/note(s) are now their owner's own`);
   const grinds = normalizeGrindSettings(db);
   if (grinds) console.log(`[grind] ${grinds} grind setting(s) converted to plain numbers`);
   if (seeded) console.log("First run — seed imported:", seeded);
@@ -46,17 +49,42 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   if (markExistingInstallOnboarded(db)) console.log("[setup] existing data — first-run setup skipped");
   if (migrateTastePrefs(db)) console.log("[discover] taste settings moved to tag-based preferences (what was on stays on)");
   if (applySeedTaste(db, SEED_DIR)) console.log("[discover] taste settings applied from seed data (taste.json)");
-  const removed = dedupeRecipes(db);
-  if (removed) console.log(`Removed ${removed} duplicate recipe(s).`);
+  // No automatic recipe de-duplication: recipes that look alike can differ in what the comparison
+  // doesn't see (favorite, sharing, owner), and deleting one silently loses that. New identical
+  // recipes are refused when they're made instead (identicalExists, 409).
+}
+
+/**
+ * Headers on every response: no framing by other sites (clickjacking), no MIME sniffing, and no
+ * full URL in the Referer when following a link out. The CSP only sets frame-ancestors, so the
+ * inline theme script in index.html keeps working.
+ */
+export function securityHeaders(_req: express.Request, res: express.Response, next: express.NextFunction) {
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "same-origin");
+  next();
 }
 
 /** The JSON API for one database: everything under /api (plus /metrics), ending in the 404 and error handlers. */
 export function apiApp(db: ReturnType<typeof openDb>) {
   const app = express();
   app.disable("x-powered-by");
+  // Behind a reverse proxy: req.secure (secure cookies) and req.ip (sign-in limits) from its headers.
+  if (Number(process.env.TRUST_PROXY_HOPS) > 0) app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS));
   app.use(express.json({ limit: "2mb" }));
+  app.use(authenticate(db)); // req.user on everything below (the admin while sign-in is off)
+  // AI calls in this request use this person's key (or the household's, when they may).
+  app.use((req, _res, next) => {
+    const u = userOf(req);
+    if (!u) return next();
+    runAs({ uid: u.id, admin: u.role === "admin", shared: () => householdSettings(db).sharing.ai }, next);
+  });
 
-  app.get("/api/health", async (_req, res) => {
+  app.get("/api/health", async (req, res) => {
+    // Signed out (with sign-in on): just that it's up, for health checks.
+    if (!userOf(req)) return res.json({ ok: true, version: VERSION });
     const c = llmConfig();
     res.json({
       ok: true, db: process.env.DEMO === "1" ? "in memory (online demo)" : DB_PATH, llm: c.enabled,
@@ -65,6 +93,7 @@ export function apiApp(db: ReturnType<typeof openDb>) {
     });
   });
   app.get("/metrics", metricsHandler(db)); // Prometheus; off unless switched on in Settings
+  app.use("/api", authRouter(db));
   app.use("/api", brewRouter(db));
   app.use("/api", backupRouter(db));
   app.use("/api", waterRouter(db));
@@ -89,12 +118,27 @@ export function staticApp() {
   return app;
 }
 
+/**
+ * Who may open an uploaded file: a profile picture, anyone signed in (the household sees them); a
+ * bag photo, whoever can see that bag (the stash may not be shared); a photo no bag uses yet (just
+ * uploaded for a new bag), only the person who uploaded it. Anything else: not found.
+ */
+function uploadGuard(db: DB) {
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const rel = decodeURIComponent(req.path).replace(/^\/+/, "");
+    if (/^avatars\/[^/]+$/.test(rel)) return next();
+    if (!/^[^/]+$/.test(rel)) return res.status(404).end();
+    return mayUsePhoto(db, uidOf(req), `/uploads/${rel}`) ? next() : res.status(404).end();
+  };
+}
+
 export function createApp(db = openDb()) {
   prepareDb(db);
   const app = express();
   app.disable("x-powered-by");
+  app.use(securityHeaders);
   app.use(apiApp(db));
-  app.use("/uploads", express.static(UPLOAD_DIR, { fallthrough: false }));
+  app.use("/uploads", authenticate(db), uploadGuard(db), express.static(UPLOAD_DIR, { fallthrough: false }));
   const pub = staticApp();
   if (pub) app.use(pub);
   return { app, db };
@@ -138,8 +182,13 @@ export function startServer() {
     cron.schedule(
       "0 8 * * 1",
       async () => {
-        const r = await runRefresh(db, { trigger: "schedule" });
-        console.log(`[refresh] ${r.status}: ${r.note}`);
+        // Each person's own board (those who have Discover on).
+        for (const u of db.prepare("SELECT id, name FROM users ORDER BY id").all() as { id: number; name: string }[]) {
+          if (!getSettings(db, u.id).discoverEnabled) continue;
+          const role = (db.prepare("SELECT role FROM users WHERE id=?").get(u.id) as { role: string }).role;
+          const r = await runAs({ uid: u.id, admin: role === "admin", shared: () => householdSettings(db).sharing.ai }, () => runRefresh(db, u.id, { trigger: "schedule" }));
+          console.log(`[refresh] ${u.name}: ${r.status}: ${r.note}`);
+        }
       },
       { timezone: process.env.TZ || "UTC" },
     );

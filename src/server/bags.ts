@@ -49,3 +49,33 @@ export function tidyBags(db: DB): { roast: number; tags: number } {
   })();
   return { roast, tags };
 }
+
+/**
+ * Households: a bag's rating and notes are each person's own (bag_notes). Ratings and notes still
+ * on the bag itself (older installs, seeds, restored exports) become those of whoever added the
+ * bag — the admin for anything from before households — once, and leave the bag.
+ */
+export function moveBagNotes(db: DB): number {
+  const rows = db.prepare("SELECT id, ownerId, rating, notes FROM inventory_items WHERE rating IS NOT NULL OR notes IS NOT NULL").all() as any[];
+  if (!rows.length) return 0;
+  const put = db.prepare(`INSERT INTO bag_notes (bagId, userId, rating, notes) VALUES (?, ?, ?, ?)
+    ON CONFLICT(bagId, userId) DO UPDATE SET rating=COALESCE(bag_notes.rating, excluded.rating), notes=COALESCE(bag_notes.notes, excluded.notes)`);
+  db.transaction(() => {
+    for (const r of rows) {
+      const owner = db.prepare("SELECT 1 FROM users WHERE id=?").get(r.ownerId) ? r.ownerId : 1;
+      put.run(r.id, owner, r.rating, r.notes);
+    }
+    db.prepare("UPDATE inventory_items SET rating=NULL, notes=NULL WHERE rating IS NOT NULL OR notes IS NOT NULL").run();
+  })();
+  return rows.length;
+}
+
+/** One person's rating and notes on a bag. */
+export function setBagNotes(db: DB, bagId: number, userId: number, v: { rating?: number | null; notes?: string | null }) {
+  const cur = (db.prepare("SELECT rating, notes FROM bag_notes WHERE bagId=? AND userId=?").get(bagId, userId) as any) ?? { rating: null, notes: null };
+  const rating = v.rating !== undefined ? v.rating : cur.rating;
+  const notes = v.notes !== undefined ? (v.notes?.trim() ? v.notes : null) : cur.notes;
+  if (rating == null && notes == null) db.prepare("DELETE FROM bag_notes WHERE bagId=? AND userId=?").run(bagId, userId);
+  else db.prepare("INSERT INTO bag_notes (bagId, userId, rating, notes) VALUES (?, ?, ?, ?) ON CONFLICT(bagId, userId) DO UPDATE SET rating=excluded.rating, notes=excluded.notes")
+    .run(bagId, userId, rating, notes);
+}

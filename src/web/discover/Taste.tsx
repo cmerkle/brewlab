@@ -50,13 +50,15 @@ export function ResetPrefs() {
  * Also used in first-run setup (with fewer sections).
  */
 export function PrefsEditor({ sections = PREF_SECTIONS, defaults }: { sections?: readonly PrefSection[]; defaults?: Prefs | null }) {
-  const { settings, saveSettings, act, bags } = useData();
+  const { settings, saveSettings, reloadSetup, act, bags } = useData();
   const vocab = useVocab();
   const [p, setP] = useState<Prefs>(settings.prefs);
   const latest = useRef(p);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const pending = useRef(0);
   const saved = JSON.stringify(settings.prefs);
   useEffect(() => {
+    if (pending.current) return;
     latest.current = settings.prefs;
     setP(settings.prefs);
   }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -70,7 +72,15 @@ export function PrefsEditor({ sections = PREF_SECTIONS, defaults }: { sections?:
     const next: Prefs = { ...latest.current, [sec]: { ...latest.current[sec], [list]: f(latest.current[sec][list]) } };
     latest.current = next;
     setP(next);
-    queue.current = queue.current.then(() => act(() => saveSettings({ prefs: next })));
+    pending.current++;
+    queue.current = queue.current.then(async () => {
+      const ok = await act(() => saveSettings({ prefs: next }));
+      pending.current--;
+      if (!ok && !pending.current) await act(async () => {
+        const current = await reloadSetup();
+        if (!pending.current) { latest.current = current.settings.prefs; setP(current.settings.prefs); }
+      });
+    });
   };
   const suggestions: Record<PrefSection, string[]> = {
     roasters: [...new Set(bags.map((b) => b.roaster).filter(Boolean) as string[])].sort(),

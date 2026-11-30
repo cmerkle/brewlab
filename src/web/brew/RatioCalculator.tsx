@@ -34,7 +34,13 @@ export function useHeldRatio(initDose: number | null, initWater: number | null, 
     setDose(o.doseG);
     setWater(o.waterG);
   };
-  return { dose, water, ratio, last, setDoseTyped, setWaterTyped, setRatio };
+  /** Both at once (e.g. a suggestion's new dose with the same water); the ratio follows. */
+  const setBoth = (d: number | null, w: number | null) => {
+    setDose(d);
+    setWater(w);
+    if (d && w) setRatioIn(ratioOf(d, w));
+  };
+  return { dose, water, ratio, last, setDoseTyped, setWaterTyped, setRatio, setBoth };
 }
 
 export function RatioCalculator({ onClose, initial }: { onClose: () => void; initial?: { doseG: number | null; waterG: number | null } }) {

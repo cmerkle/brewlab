@@ -189,7 +189,7 @@ try {
   await p.fill("#sd-dose", "15");
   await p.waitForTimeout(200);
   const nudge = p.locator('[data-testid="grind-nudge"]');
-  check((await p.inputValue("#sd-grind")) === "23" && /Smaller dose.*finer: 23 clicks instead of 24 clicks/.test(await nudge.innerText()),
+  check((await p.inputValue("#sd-grind")) === "22" && /Smaller dose.*finer: 22 clicks instead of 24 clicks/.test(await nudge.innerText()),
     `half the dose on a V60 → a touch finer (${await p.inputValue("#sd-grind")})`);
   // A light-roast bag on a recipe with no roast (counts as medium-light) → finer still; both reasons shown.
   await p.selectOption("#sd-bag", String(lightBag.id));
@@ -199,9 +199,11 @@ try {
     `light bag → finer for the roast as well (${await p.inputValue("#sd-grind")}: ${both.replace(/\s+/g, " ").slice(0, 160)})`);
   await p.selectOption("#sd-bag", "");
   await p.waitForTimeout(200);
-  check((await p.inputValue("#sd-grind")) === "23", "no bag → only the dose nudge again");
+  check((await p.inputValue("#sd-grind")) === "22", "no bag → only the dose nudge again");
   await p.selectOption("#sd-bag", String(lightBag.id));
   await nudge.getByRole("button", { name: "Use 24 clicks" }).click();
+  await nudge.waitFor({ state: "detached" });
+  await p.waitForFunction(() => document.querySelector("#sd-grind")?.value === "24");
   check((await p.inputValue("#sd-grind")) === "24" && !(await nudge.count()), "one tap back to the recipe's grind");
   await p.selectOption("#sd-bag", "");
   // The ratio calculator holds the ratio like Brew setup: typing coffee or water moves the other one.
@@ -284,6 +286,11 @@ try {
   await p.getByRole("link", { name: /^Settings/ }).click();
   await p.getByTestId("settings").waitFor();
   check(p.url().endsWith("#/more/settings") && (await p.locator("h1").first().innerText()) === "Settings", "More → Settings opens the settings page");
+  // Settings is in tabs; Brewing first.
+  check(await p.getByTestId("settings-tabs").getByRole("link", { name: "Brewing" }).getAttribute("aria-current") === "page", "Settings opens on its Brewing tab");
+  await p.getByTestId("settings-tabs").getByRole("link", { name: "App" }).click();
+  await p.getByRole("group", { name: "Theme" }).waitFor();
+  check(p.url().endsWith("#/more/settings/app"), "a Settings tab has its own address");
   // Appearance: dark by default, light for this device when picked (kept across reloads), back to dark.
   {
     const theme = () => p.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor,
@@ -304,7 +311,7 @@ try {
   await p.getByRole("button", { name: "Back to More" }).click();
   await p.getByTestId("more-pages").waitFor();
   check(p.url().endsWith("#/more"), "Settings → Back to More");
-  await p.goto(`${BASE}/#/more/settings`);
+  await p.goto(`${BASE}/#/more/settings/data`);
   await p.getByRole("button", { name: "Run setup again" }).click();
   await p.locator('[data-testid="setup"]').waitFor();
   check((await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs.notes.prefer[0].on === true, "re-running setup keeps Discover's taste tags");
@@ -490,13 +497,18 @@ try {
   const dnCard = p.locator('[data-testid="dose-nudge-settings"]');
   await dnCard.waitFor();
   const dnTable = await dnCard.locator('[data-testid="dose-nudge-table"]').innerText();
-  check(/1½×\s+\+11\.7%/.test(dnTable) && /½×\s+−20%/.test(dnTable) && /clicks/.test(dnTable),
+  check(/1½×\s+\+23\.4%/.test(dnTable) && /½×\s+−40%/.test(dnTable) && /clicks/.test(dnTable),
     `the setting explains the scaling with a table on your gear: ${dnTable.replace(/\s+/g, " ").slice(0, 160)}`);
-  await p.fill("#dn-percent", "40");
+  await p.route("**/api/settings", async (route) => { await new Promise((resolve) => setTimeout(resolve, 800)); await route.continue(); }, { times: 1 });
+  await p.fill("#dn-percent", "35");
   await dnCard.getByLabel("French press / immersion").check();
-  await p.waitForTimeout(400);
+  for (let i = 0; i < 100; i++) {
+    const d = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
+    if (d.coefficients?.pourover === 35 && d.methods.includes("immersion")) break;
+    await p.waitForTimeout(100);
+  }
   let dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
-  check(dn.percent === 40 && dn.methods.includes("immersion"), `percent and methods saved: ${JSON.stringify(dn)}`);
+  check(dn.coefficients?.pourover === 35 && dn.methods.includes("immersion"), `per-method coefficient and methods saved: ${JSON.stringify(dn)}`);
   await dnCard.getByRole("button", { name: /Back to the defaults/ }).click();
   await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "Off" }).click();
   await p.waitForTimeout(400);
@@ -511,9 +523,14 @@ try {
   const lightSel = rnCard.getByLabel("Light: grind", { exact: true });
   check((await lightSel.inputValue()) === "-5" && (await rnCard.getByLabel("Dark: grind", { exact: true }).inputValue()) === "15" && /Example: .*pour-over.*recipe for medium-light/i.test(await rnCard.locator("caption").innerText()),
     `the roast card lists each level's shift with a worked example (${rnHead.replace(/\s+/g, " ")})`);
+  await p.route("**/api/settings", async (route) => { await new Promise((resolve) => setTimeout(resolve, 800)); await route.continue(); }, { times: 1 });
   await lightSel.selectOption("-8");
   await p.selectOption("#rn-baseline", "medium");
-  await p.waitForTimeout(400);
+  for (let i = 0; i < 100; i++) {
+    const r = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
+    if (r.shifts.light === -8 && r.baseline === "medium") break;
+    await p.waitForTimeout(100);
+  }
   let rn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
   check(rn.shifts.light === -8 && rn.baseline === "medium", `shift and baseline saved: ${JSON.stringify(rn)}`);
   await rnCard.getByRole("button", { name: "Back to the starting values" }).click();
@@ -557,7 +574,7 @@ try {
   check((await p.inputValue("#sd-grind")) === "24" && !(await p.getByTestId("grind-nudge").count()), "light bag + light recipe → the recipe's grind");
   await p.getByRole("button", { name: "Back" }).first().click();
   await fetch(`${BASE}/api/inventory/${lightBag.id}`, { method: "DELETE" });
-  await p.goto(`${BASE}/#/more/settings`);
+  await p.goto(`${BASE}/#/more/settings/app`);
   await p.reload();
 
   // More → About: version, bug report / gear links, update check off by default (not clicked:
@@ -589,7 +606,9 @@ try {
   check(/template=gear\.yml/.test(await about.getByTestId("request-gear").getAttribute("href")), "Ask for gear opens the gear form");
 
   // More → Backups: make three, keep 2 (confirm), delete one (confirm), back to the default.
+  await p.goto(`${BASE}/#/more/settings/data`);
   const bk = p.locator('[data-testid="backups"]');
+  await bk.waitFor();
   const bkRows = bk.locator(".backup-row");
   const bkBefore = await bkRows.count();
   for (let i = 0; i < 3; i++) {
@@ -787,8 +806,8 @@ try {
   await p.getByLabel("Search your stash").fill("strawberry");
   const tcard = p.locator(`[data-testid="bag-${tb.id}"]`);
   await tcard.waitFor();
-  check(/resting; usually best from about day 10 for a light roast/.test(await tcard.innerText()) && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
-    "the card shows the tags and a light roast's rest (day 10); search finds a tag");
+  check(/resting; usually best from about day 14 for a light roast/.test(await tcard.innerText()) && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
+    "the card shows the tags and a light roast's rest (day 14); search finds a tag");
   // Your own rest window for light roasts
   await p.goto(`${BASE}/#/more/settings`);
   const rest = p.locator('[data-testid="rest-settings"]');
@@ -811,6 +830,12 @@ try {
   check((await p.locator('[data-testid="prefs-notes"] .ptag.on').count()) === 0 && (await p.locator('[data-testid="prefs-notes"] .ptag').count()) > 20, "built-in tags are there, all off");
   check(await p.locator('[data-testid="pref-roasts-prefer"]').getByRole("button", { name: "Ultra light", exact: true }).isVisible(), "roast level includes Ultra light");
   const tagIn = (id) => p.locator(`[data-testid="${id}"]`);
+  // Hold the first save while subsequent edits are made: its stale response must not
+  // replace newer local edits or cause the queued saves to discard them.
+  await p.route("**/api/settings", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    await route.continue();
+  }, { times: 1 });
   // Toggle a built-in "Do not include" tag on
   await tagIn("pref-notes-exclude").getByRole("button", { name: "Cinnamon", exact: true }).click();
   // Add your own tags
@@ -820,12 +845,17 @@ try {
   }
   // Remove a built-in tag, then restore it
   await tagIn("pref-origins-exclude").getByRole("button", { name: "Remove Blend" }).click();
-  await p.waitForTimeout(500);
+  for (let i = 0; i < 100; i++) {
+    const prefs = (await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs;
+    if (prefs.origins.exclude.some((t) => t.label === "Peaberries" && t.on)
+      && !prefs.origins.exclude.some((t) => t.id === "blends")) break;
+    await p.waitForTimeout(100);
+  }
   let pr = (await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs;
   const onL = (sec, list) => pr[sec][list].filter((t) => t.on).map((t) => t.label);
   check(onL("notes", "exclude").join() === "Cinnamon" && onL("origins", "exclude").join() === "Peaberries" && onL("roasters", "prefer").join() === "Good Roasters"
     && onL("origins", "avoid").join() === "Sumatra" && onL("notes", "prefer").join() === "Strawberry jam" && !pr.origins.exclude.some((t) => t.id === "blends"),
-    "tap toggles a tag, Enter adds one (switched on), × removes one");
+    `tap toggles a tag, Enter adds one (switched on), × removes one: ${JSON.stringify([onL("notes", "exclude"), onL("origins", "exclude"), onL("roasters", "prefer"), onL("origins", "avoid"), onL("notes", "prefer"), pr.origins.exclude.some((t) => t.id === "blends")])}`);
   await p.locator('[data-testid="prefs-origins"]').getByRole("button", { name: /Restore 1 built-in tag you removed/ }).click();
   await p.waitForTimeout(400);
   pr = (await (await fetch(`${BASE}/api/setup`)).json()).settings.prefs;

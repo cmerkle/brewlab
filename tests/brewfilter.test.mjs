@@ -75,7 +75,7 @@ test("stash facets: tags match one by one, rest window from today and the settin
   const go = (flt) => list.filter((b) => F.matchesFilters(b, S.BAG_FACETS, S.BAG_DATES, flt)).map((b) => b.id).join(",");
   assert.equal(go(f({ notes: ["strawberry"] })), "1,2", "a tag matches any bag that has it, whatever the case");
   assert.equal(go(f({ notes: ["cacao", "lime"] })), "1,3");
-  assert.equal(go(f({ rest: ["In its peak window"] })), "1");
+  assert.equal(go(f({ rest: ["Peak window"] })), "1");
   assert.equal(go(f({ status: ["Unopened"], rating: ["Not rated"] })), "3");
   assert.equal(go(f({}, { bought: { from: "2026-11-01" } })), "2", "a range leaves out bags without that date");
   const notes = F.facetOptions(list, S.BAG_FACETS, S.BAG_DATES, "notes", F.NO_FILTERS, () => true);

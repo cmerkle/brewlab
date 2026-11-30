@@ -15,6 +15,7 @@ const SHOTS = process.env.SHOTS || "";
 // Layout is measured in CSS px, so pixel density doesn't change results; DPR=1 keeps memory low.
 const DPR = Number(process.env.DPR || 1);
 const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY, "i") : null; // e.g. ONLY=Duo
+const PAGE_ONLY = process.env.PAGE_ONLY ? new RegExp(process.env.PAGE_ONLY, "i") : null;
 const IOS_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
 
 const VIEWPORTS = [
@@ -35,6 +36,7 @@ const PAGES = [
   { name: "Stash", hash: "brew/stash" },
   { name: "Stash ⋯ menu", hash: "brew/stash", act: async (p) => p.locator('[data-testid="bag-1"] .menu .icon-btn').click() },
   { name: "Brew Log", hash: "brew/log" },
+  { name: "Brew details", hash: "brew/log", act: async (p) => p.locator('[data-testid="brew-details-open"]').first().click() },
   { name: "Gear", hash: "brew/gear" },
   { name: "Water", hash: "brew/water" },
   { name: "Stash archive", hash: "brew/stash/archive" },
@@ -58,15 +60,36 @@ const PAGES = [
   { name: "Your taste (research prompt open)", hash: "discover/taste", act: async (p) => p.getByRole("button", { name: /Show what the weekly research is told/ }).click() },
   { name: "More", hash: "more" },
   { name: "Settings", hash: "more/settings" },
+  { name: "Settings · Discover & AI", hash: "more/settings/discover" },
+  { name: "Settings · Household", hash: "more/settings/household" },
+  { name: "Settings · Your data", hash: "more/settings/data" },
+  { name: "Settings · App", hash: "more/settings/app" },
   { name: "dialog: Brew setup", hash: "brew/recipes", dialog: true, act: async (p) => p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click() },
   { name: "dialog: Timer", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.waitForTimeout(300); } },
   { name: "dialog: Timer running", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.waitForTimeout(300); } },
   { name: "dialog: Save to Brew Log", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.getByRole("button", { name: "Finish" }).click(); } },
+  // "For next time" (brew improvement suggestions, rules of thumb): after a sour, fast brew, then Brew setup's banner.
+  { name: "dialog: For next time", hash: "brew/recipes", dialog: true, act: async (p) => {
+    await p.evaluate(() => fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: false } }) }));
+    await p.reload();
+    await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.getByRole("button", { name: "Finish" }).click();
+    await p.getByRole("radio", { name: "3 stars", exact: true }).click();
+    await p.fill("#lg-taste", "sour"); await p.press("#lg-taste", "Enter");
+    await p.fill("#lg-process", "fast drawdown"); await p.press("#lg-process", "Enter");
+    await p.getByRole("button", { name: "Save brew" }).click();
+    await p.locator('[data-testid="advice-card"]').waitFor();
+  } },
+  { name: "dialog: Brew setup (last time's suggestion)", hash: "brew/recipes", dialog: true, act: async (p) => {
+    await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click();
+    await p.locator('[data-testid="next-time"]').waitFor();
+  } },
   { name: "dialog: Ratio calculator", hash: "more", dialog: true, act: async (p) => p.getByRole("button", { name: /Ratio calculator/ }).click() },
   { name: "dialog: Recipe editor", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click(); await p.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click(); } },
   { name: "dialog: Add a bag", hash: "brew/stash", dialog: true, act: async (p) => p.getByRole("button", { name: "Add a bag" }).click() },
   { name: "dialog: Edit bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Edit" }).click(); await p.locator("#bf-left").waitFor(); } },
   { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.locator('[data-testid="bag-copy-note"]').waitFor(); } },
+  { name: "dialog: Freeze bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"]').getByRole("button", { name: "Freeze…" }).click(); await p.getByTestId("storage-dialog").waitFor(); } },
+  { name: "dialog: Storage history", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Storage history" }).click(); await p.getByTestId("storage-dialog").waitFor(); } },
   { name: "dialog: Finish bag", hash: "brew/stash", dialog: true, act: async (p) => p.locator('[data-testid="bag-1"]').getByRole("button", { name: "Mark finished" }).click() },
   { name: "dialog: Brew log form", hash: "brew/log", dialog: true, act: async (p) => p.locator('[data-testid="brew-1"]').getByRole("button", { name: "Edit" }).click() },
   { name: "dialog: Filter brews", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").waitFor(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); } },
@@ -125,6 +148,15 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
     return null;
   };
   const scope = isDialog ? document.querySelector('[role="dialog"]') : document.body;
+  // 0. a segmented switch that hides part of a button (its overflow is clipped, so the checks below miss it)
+  for (const seg of document.querySelectorAll(".seg")) {
+    const s = seg.getBoundingClientRect();
+    if (!s.width) continue;
+    for (const btn of seg.querySelectorAll("button")) {
+      const r = btn.getBoundingClientRect();
+      if (r.width && (r.right > s.right + 1 || r.left < s.left - 1)) issues.push(`switch button cut off (${Math.round(r.left)}..${Math.round(r.right)} in ${Math.round(s.left)}..${Math.round(s.right)}): "${btn.textContent.trim()}"`);
+    }
+  }
   // 1. horizontal page overflow
   const sw = document.documentElement.scrollWidth;
   if (sw > vw + 1) issues.push(`page scrolls horizontally (scrollWidth ${sw} > ${vw})`);
@@ -212,17 +244,22 @@ async function navChecks(p, v) {
   }, { vw: v.w, vh: v.h, touch: v.touch });
 }
 
-const browser = await ENGINE.launch();
-const report = [];
-let total = 0;
-for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
-  const ctx = await browser.newContext(
-    v.touch
-      ? { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: IOS_UA }
-      : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
-  );
-  const errs = [];
-  for (const pg of PAGES) {
+/** One screen in one viewport, with a hard time limit: a screen that never settles is reported, not waited on forever. */
+async function runPage(ctx, pg, v, errs) {
+  if (process.env.VERBOSE) console.log(`… ${v.name} · ${pg.name}`);
+  let timer;
+  const limit = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error("timed out after 120 s")), 120_000); });
+  try {
+    await Promise.race([runPageInner(ctx, pg, v, errs), limit]);
+  } catch (e) {
+    total++;
+    report.push({ viewport: `${v.name} ${v.w}×${v.h}`, page: pg.name, issues: [`could not finish: ${e.message}`] });
+    for (const p of ctx.pages()) await p.close().catch(() => {});
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function runPageInner(ctx, pg, v, errs) {
     // A fresh tab per screen keeps memory flat across the run.
     const p = await ctx.newPage();
     p.on("dialog", (d) => d.dismiss().catch(() => {}));
@@ -237,6 +274,7 @@ for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
     });
     await p.goto(`${BASE}/#/${pg.hash}`);
     if (pg.setup) await p.evaluate(() => fetch("/api/setup/restart", { method: "POST" }));
+    await p.waitForLoadState("networkidle");
     await p.reload();
     await p.waitForLoadState("networkidle");
     let issues = [];
@@ -244,7 +282,7 @@ for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
       if (pg.act) await pg.act(p);
       await p.waitForTimeout(200);
       issues = await p.evaluate(auditInPage, { isDialog: !!pg.dialog, deviceW: v.w, deviceH: v.h });
-      if (!pg.dialog && !pg.setup) issues.push(...(await navChecks(p, v)));
+      if (!pg.dialog && !pg.setup && !pg.noNav) issues.push(...(await navChecks(p, v)));
       if (SHOTS) {
         fs.mkdirSync(SHOTS, { recursive: true });
         await p.evaluate(() => window.scrollTo(0, 0));
@@ -258,6 +296,101 @@ for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
     if (issues.length) report.push({ viewport: `${v.name} ${v.w}×${v.h}`, page: pg.name, issues });
     await p.close();
   }
+
+/**
+ * The signed-in screens: turns sign-in on (admin "audit-admin"), adds a member and a brew made for
+ * them, audits as each person and signed out, then turns sign-in off again.
+ */
+async function runSignedIn(v, errs) {
+  const J = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
+  const fetch = (u, o = {}) => globalThis.fetch(u, { ...o, signal: AbortSignal.timeout(20_000) });
+  const login = async (u, pw) => {
+    const r = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: J, body: JSON.stringify({ username: u, password: pw }) });
+    return r.ok ? (r.headers.get("set-cookie") ?? "").split(";")[0].split("=")[1] : null;
+  };
+  let admin = await login("audit-admin", "audit-password");
+  if (!admin) {
+    const r = await fetch(`${BASE}/api/auth/enable`, { method: "POST", headers: J, body: JSON.stringify({ name: "Audit Admin", username: "audit-admin", password: "audit-password" }) });
+    admin = (r.headers.get("set-cookie") ?? "").split(";")[0].split("=")[1];
+  }
+  const A = { ...J, cookie: `brewlab_session=${admin}` };
+  let member = (await (await fetch(`${BASE}/api/users`, { headers: A })).json()).find?.((u) => u.username === "audit-member");
+  if (!member) member = await (await fetch(`${BASE}/api/users`, { method: "POST", headers: A, body: JSON.stringify({ name: "Audit Member with a long name", username: "audit-member", password: "member-password" }) })).json();
+  await fetch(`${BASE}/api/brews`, { method: "POST", headers: A, body: JSON.stringify({ doseG: 18, waterG: 300, rating: 4, tasteTags: ["sweet", "juicy"], processTags: ["even drawdown"], drinkers: [member.id], recipeName: "Shared morning brew" }) });
+  await fetch(`${BASE}/api/auth/me/welcomed`, { method: "POST", headers: A });
+  const memberCookie = await login("audit-member", "member-password");
+  await fetch(`${BASE}/api/auth/me/welcomed`, { method: "POST", headers: { ...J, cookie: `brewlab_session=${memberCookie}` } });
+  const as = async (cookie, pages) => {
+    const ctx = await browser.newContext(
+      v.touch ? { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: IOS_UA } : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
+    );
+    if (cookie) await ctx.addCookies([{ name: "brewlab_session", value: cookie, url: BASE }]);
+    for (const pg of pages.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) await runPage(ctx, pg, v, errs);
+    await ctx.close();
+  };
+  try {
+    await as(admin, [
+      { name: "signed in · Settings · Account", hash: "more/settings/you" },
+      { name: "signed in · Settings · Household", hash: "more/settings/household" },
+      { name: "signed in · Settings · Your data (metrics)", hash: "more/settings/data", act: async (p) => {
+        await p.evaluate(() => fetch("/api/settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ metrics: true }) }));
+        await p.reload(); await p.locator('[data-testid="metrics-token"]').waitFor();
+      } },
+      { name: "signed in · account menu", hash: "brew/recipes", act: async (p) => { await p.getByTestId("account-button").click(); await p.getByTestId("account-menu").waitFor(); } },
+      { name: "signed in · edit a person", hash: "more/settings/household", act: async (p) => { await p.getByRole("button", { name: /^Edit Audit Member/ }).click(); await p.fill(`[id^="ep-pass-"]`, "a-new-password"); } },
+      { name: "signed in · turn off sign-in (others in it)", hash: "more/settings/household", act: async (p) => { await p.getByRole("button", { name: "Turn off sign-in…" }).click(); await p.getByTestId("turn-off-blocked").waitFor(); } },
+      { name: "signed in · OpenID Connect setup (long address)", hash: "more/settings/household", act: async (p) => {
+        const sso = p.getByTestId("sso-card");
+        await sso.getByRole("button", { name: "Set up…" }).first().click();
+        await sso.getByLabel("Brewlab's address").fill("https://brewlab.a-rather-long-household-domain.example.com");
+        await sso.locator("code.cmd").first().waitFor();
+      } },
+      { name: "signed in · LDAP setup", hash: "more/settings/household", act: async (p) => { await p.getByTestId("sso-card").getByRole("button", { name: "Set up…" }).nth(1).click(); await p.getByTestId("ldap-form").waitFor(); } },
+      { name: "signed in · email setup", hash: "more/settings/household", act: async (p) => { await p.getByTestId("email-card").getByRole("button", { name: "Set up…" }).click(); } },
+      { name: "signed in · new API token", hash: "more/settings/you", act: async (p) => {
+        const t = p.getByTestId("tokens-card");
+        await t.getByLabel("New token for").fill("audit token"); await t.getByRole("button", { name: "Make a token" }).click(); await p.getByTestId("new-token").waitFor();
+      } },
+      { name: "signed in · change password", hash: "more/settings/you", act: async (p) => { await p.getByRole("button", { name: /Change password/ }).click(); await p.getByTestId("change-password").waitFor(); } },
+      { name: "signed in · brew details (shared brew)", hash: "brew/log", dialog: true, act: async (p) => { await p.getByTestId("brew-details-open").first().click(); await p.getByTestId("brew-details").waitFor(); } },
+    ]);
+    await as(memberCookie, [
+      { name: "member · Settings · Household", hash: "more/settings/household", act: async (p) => p.getByTestId("member-household").waitFor() },
+      { name: "member · Settings · Your data", hash: "more/settings/data", act: async (p) => p.getByTestId("my-export").waitFor() },
+      { name: "member · brew made for them", hash: "brew/log", dialog: true, act: async (p) => { await p.getByTestId("brew-details-open").first().click(); await p.getByTestId("brew-details").waitFor(); } },
+    ]);
+    await as(null, [
+      { name: "signed out · sign-in", noNav: true, hash: "", act: async (p) => p.getByTestId("signin").waitFor() },
+      { name: "signed out · expired link", noNav: true, hash: "reset/not-a-real-token-at-all-xyz123", act: async (p) => p.getByText("That link has expired").waitFor() },
+      { name: "signed out · link can't be checked", noNav: true, hash: "reset/not-a-real-token-at-all-xyz123", act: async (p) => {
+        await p.addInitScript(() => {
+          const originalFetch = window.fetch.bind(window);
+          window.fetch = (input, init) => String(input).includes("/api/auth/reset/")
+            ? Promise.reject(new TypeError("Network unavailable")) : originalFetch(input, init);
+        });
+        await p.reload(); await p.getByTestId("reset-retry").waitFor();
+      } },
+    ]);
+  } finally {
+    await fetch(`${BASE}/api/settings`, { method: "PUT", headers: A, body: JSON.stringify({ metrics: false }) });
+    for (const u of await (await fetch(`${BASE}/api/users`, { headers: A })).json()) if (u.username !== "audit-admin") await fetch(`${BASE}/api/users/${u.id}`, { method: "DELETE", headers: A });
+    await fetch(`${BASE}/api/auth/disable`, { method: "POST", headers: A, body: JSON.stringify({ password: "audit-password" }) });
+  }
+}
+
+const browser = await ENGINE.launch();
+const report = [];
+let total = 0;
+for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
+  const ctx = await browser.newContext(
+    v.touch
+      ? { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: IOS_UA }
+      : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
+  );
+  const errs = [];
+  for (const pg of PAGES.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) await runPage(ctx, pg, v, errs);
+  // Signed in (sign-in on, a second person, a shared brew): the household's own screens.
+  if (!process.env.NO_AUTH) await runSignedIn(v, errs);
   if (errs.length) report.push({ viewport: `${v.name} ${v.w}×${v.h}`, page: "(page errors)", issues: errs });
   await ctx.close();
 }

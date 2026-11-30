@@ -9,6 +9,7 @@ import { METHODS, valueToDial, rangeFor, type GrindRanges, type Method } from ".
 import { evalExpr, type EstimateRules } from "../shared/estimate.js";
 import { PREF_SECTIONS, PREF_LISTS, emptyPrefs, slug, type PrefSection, type Prefs } from "../shared/prefs.js";
 import { AMOUNT_UNITS, VOLUME_UNITS, convertAmount, type WaterAdditive, type WaterBase, type WaterLine } from "../shared/water.js";
+import { LEANS, type BrewVocab } from "../shared/suggest.js";
 
 export const CATALOG_DIR = process.env.CATALOG_DIR || path.resolve("catalog");
 
@@ -20,6 +21,8 @@ const GrindRangesSchema = z.object({
   step: z.number().positive().nullable().optional(),
   notation: z.enum(["decimal", "thirds"]).optional(),
   dialDivisor: z.number().positive().nullable().optional(),
+  adjustmentSpans: z.partialRecord(z.enum(METHODS), z.number().positive()).optional(),
+  direction: z.enum(["coarser-up", "finer-up"]).optional(),
   methods: z.partialRecord(z.enum(METHODS), Range),
   notes: z.partialRecord(z.enum(METHODS), z.string()).optional(),
   /** Brew methods this grinder can't do. */
@@ -494,6 +497,50 @@ export function loadVocab(dir = CATALOG_DIR, fresh = false): { vocab: CoffeeVoca
     out = { vocab: EMPTY_VOCAB, error: e.message };
   }
   if (dir === CATALOG_DIR) vocabCache = out;
+  return out;
+}
+
+/* ---------- brew words (catalog/brew-vocab.json): how a brew tasted / went, and the rules of thumb ---------- */
+
+const Lean = z.enum(LEANS);
+const BrewWordSchema = z.object({
+  label: z.string().min(1).max(60), leans: z.array(Lean).optional(), aliases: z.array(z.string().min(1).max(60)).optional(),
+  good: z.boolean().optional(), tip: z.string().min(1).max(400).optional(),
+}).refine((w) => !(w.good && w.leans?.length), "a word is either good or leans toward a problem");
+const LeanChangeSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("grind"), percent: z.number().min(-30).max(30).refine((x) => x !== 0, "percent can't be 0") }),
+  z.object({ kind: z.literal("temp"), deltaC: z.number().min(-10).max(10).refine((x) => x !== 0, "deltaC can't be 0") }),
+  z.object({ kind: z.literal("dose"), percent: z.number().min(-30).max(30).refine((x) => x !== 0, "percent can't be 0") }),
+  z.object({ kind: z.literal("technique"), text: z.string().min(1).max(400) }),
+]);
+const BrewVocabSchema = z.object({
+  about: z.string().optional(),
+  version: z.number().int().positive(),
+  leans: z.object(Object.fromEntries(LEANS.map((l) => [l, z.object({ label: z.string().min(1), why: z.string().min(1), changes: z.array(LeanChangeSchema).min(1) })])) as Record<(typeof LEANS)[number], z.ZodObject<any>>),
+  taste: z.array(BrewWordSchema),
+  process: z.array(BrewWordSchema),
+  limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5) }),
+}).superRefine((v, ctx) => {
+  for (const k of ["taste", "process"] as const) {
+    const seen = new Set<string>();
+    for (const w of v[k]) for (const n of [w.label, ...(w.aliases ?? [])].map((x) => x.toLowerCase())) {
+      if (seen.has(n)) ctx.addIssue({ code: "custom", path: [k], message: `"${n}" is listed twice` });
+      seen.add(n);
+    }
+  }
+});
+let brewVocabCache: { vocab: BrewVocab; error: string | null } | null = null;
+const EMPTY_BREW_VOCAB = { version: 1, leans: Object.fromEntries(LEANS.map((l) => [l, { label: l, why: "", changes: [] }])), taste: [], process: [], limits: { tempMinC: 80, tempMaxC: 100, maxChanges: 2 } } as unknown as BrewVocab;
+export function loadBrewVocab(dir = CATALOG_DIR, fresh = false): { vocab: BrewVocab; error: string | null } {
+  if (brewVocabCache && !fresh && dir === CATALOG_DIR) return brewVocabCache;
+  let out: { vocab: BrewVocab; error: string | null };
+  try {
+    const p = BrewVocabSchema.safeParse(JSON.parse(fs.readFileSync(path.join(dir, "brew-vocab.json"), "utf8")));
+    out = p.success ? { vocab: p.data as BrewVocab, error: null } : { vocab: EMPTY_BREW_VOCAB, error: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  } catch (e: any) {
+    out = { vocab: EMPTY_BREW_VOCAB, error: e.message };
+  }
+  if (dir === CATALOG_DIR) brewVocabCache = out;
   return out;
 }
 

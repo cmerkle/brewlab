@@ -2,7 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import type { DB } from "./db.js";
+import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
+import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
@@ -39,6 +40,7 @@ export const SettingsSchema = z.object({
     /** % of the grinder's range for the method, per doubling of the dose. */
     percent: z.number().min(0).max(100),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
+    coefficients: z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)).optional(),
   }),
   /**
    * Brew setup: move the grind for the bag's roast level, relative to the roast the recipe was
@@ -51,6 +53,17 @@ export const SettingsSchema = z.object({
     shifts: z.record(z.string().regex(/^[a-z0-9-]{1,40}$/), z.number().min(-50).max(50)),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
   }),
+  /**
+   * Brew improvement suggestions (off by default): after a brew, what to change next time, from how
+   * it tasted and went. "off" = only when it's rated below `belowRating` or a tag points to a
+   * problem. Rules of thumb (catalog/brew-vocab.json), or the AI provider when `useAi` and there is one.
+   */
+  brewAdvice: z.object({
+    enabled: z.boolean(),
+    when: z.enum(["off", "always"]),
+    belowRating: z.number().min(0.5).max(5),
+    useAi: z.boolean(),
+  }),
   /** Check GitHub once a day for a newer release (off by default: it's a request to github.com). */
   updateCheck: z.boolean(),
   /** Prometheus metrics at GET /metrics (off by default). */
@@ -59,20 +72,56 @@ export const SettingsSchema = z.object({
   restWindows: z.record(z.string().regex(/^[a-z0-9-]{1,40}$/), restWindow),
   /** Backups: how many snapshots to keep (newest first). null = the BACKUP_KEEP default. */
   backupKeep: z.number().int().min(1).max(365).nullable(),
+  /**
+   * What the household shares (the admin's choice): gear, stash and water on/off (off = each
+   * person's own); recipes off / recipe by recipe / all; Insights (see the household's or one
+   * person's brews) on/off.
+   */
+  sharing: z.object({
+    gear: z.boolean(), stash: z.boolean(), water: z.boolean(),
+    recipes: z.enum(["off", "per-recipe", "all"]),
+    insights: z.boolean(),
+    /** Members without their own AI key may use the household's (the admin's). */
+    ai: z.boolean().default(false),
+  }),
+  /**
+   * Sign-in sessions (the admin's choice): a device is signed out after `minutes` without use (from
+   * its last use; the open app too, never during a brew). API tokens aren't sessions and keep their
+   * own expiry. An older two-part value ({ days, idleMinutes }) becomes the shorter of the two.
+   */
+  sessions: z.preprocess(
+    (v: any) => (v && typeof v === "object" && !("minutes" in v) && "days" in v
+      ? { minutes: Math.min(Number(v.days) * 1440, v.idleMinutes == null ? Infinity : Number(v.idleMinutes)) }
+      : v),
+    z.object({ minutes: z.number().int().min(5).max(366 * 1440) }),
+  ),
   /** "Do not include" suggestions the user said no to ("<section>:<tag id>"). */
   dismissedSuggestions: z.array(z.string().max(90)),
 });
 export type Settings = z.infer<typeof SettingsSchema>;
+/** Sessions: signed out after 180 days without use (as before this was a setting). */
+export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Settings["sessions"];
+export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
   tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true,
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null,
   restWindows: {},
+  sharing: { ...DEFAULT_SHARING },
   doseNudge: { ...DEFAULT_DOSE_NUDGE, methods: [...DEFAULT_DOSE_NUDGE.methods] },
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
+  brewAdvice: { ...DEFAULT_BREW_ADVICE },
+  sessions: { ...DEFAULT_SESSIONS },
 };
 
-export function getSettings(db: DB): Settings {
-  const rows = db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[];
+/**
+ * One person's settings: their own preferences (user_settings) plus the household's (settings:
+ * HOUSEHOLD_SETTING_KEYS — update check, metrics, backups).
+ */
+export function getSettings(db: DB, userId: number): Settings {
+  const rows = [
+    ...(db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[]).filter((r) => HOUSEHOLD_SETTING_KEYS.includes(r.key)),
+    ...(db.prepare("SELECT key, value FROM user_settings WHERE userId=?").all(userId) as { key: string; value: string }[]).filter((r) => !HOUSEHOLD_SETTING_KEYS.includes(r.key)),
+  ];
   const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of rows) {
     try {
@@ -86,17 +135,33 @@ export function getSettings(db: DB): Settings {
   // One bad key shouldn't reset the rest: fall back key by key.
   const shape = SettingsSchema.shape as Record<string, z.ZodType>;
   const fixed: Record<string, unknown> = {};
-  for (const k of Object.keys(DEFAULT_SETTINGS)) fixed[k] = shape[k].safeParse(out[k]).success ? out[k] : (DEFAULT_SETTINGS as any)[k];
+  for (const k of Object.keys(DEFAULT_SETTINGS)) {
+    const r = shape[k].safeParse(out[k]);
+    fixed[k] = r.success ? r.data : (DEFAULT_SETTINGS as any)[k];
+  }
   return fixed as Settings;
 }
 
+/** The household-wide settings alone (no one person's). */
+export const householdSettings = (db: DB) => getSettings(db, 0);
 
-export function setSettings(db: DB, patch: unknown): Settings {
-  const merged = { ...getSettings(db), ...(patch as object) };
+/** Household keys in a patch (only the admin may change them). */
+export const householdKeysIn = (patch: unknown) =>
+  patch && typeof patch === "object" ? Object.keys(patch).filter((k) => HOUSEHOLD_SETTING_KEYS.includes(k)) : [];
+
+export function setSettings(db: DB, userId: number, patch: unknown): Settings {
+  const before = getSettings(db, userId);
+  const merged = { ...before, ...(patch as object) };
   const s = SettingsSchema.parse(merged);
-  const up = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+  const house = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+  const mine = db.prepare("INSERT INTO user_settings (userId, key, value) VALUES (?, ?, ?) ON CONFLICT(userId, key) DO UPDATE SET value=excluded.value");
+  const keys = new Set(Object.keys((patch as object) ?? {}));
   db.transaction(() => {
-    for (const [k, v] of Object.entries(s)) up.run(k, JSON.stringify(v));
+    for (const [k, v] of Object.entries(s)) {
+      if (HOUSEHOLD_SETTING_KEYS.includes(k)) {
+        if (keys.has(k)) house.run(k, JSON.stringify(v));
+      } else mine.run(userId, k, JSON.stringify(v));
+    }
   })();
   return s;
 }
@@ -131,8 +196,8 @@ export function applySeedTaste(db: DB, seedDir: string) {
     const patch: Partial<Settings> = {};
     if (typeof j.palateNotes === "string") patch.palateNotes = j.palateNotes;
     // "avoidRules": ids of "Do not include" tags to switch on (the starter ids: cinnamon, decaf …).
-    if (Array.isArray(j.avoidRules)) patch.prefs = switchOnExcludes(getSettings(db).prefs, j.avoidRules);
-    setSettings(db, patch);
+    if (Array.isArray(j.avoidRules)) patch.prefs = switchOnExcludes(getSettings(db, 1).prefs, j.avoidRules);
+    setSettings(db, 1, patch); // the seed is the admin's (user 1)
     applied = true;
   }
   db.prepare("INSERT INTO meta (key, value) VALUES ('tasteSeeded', ?)").run(new Date().toISOString());
@@ -169,7 +234,7 @@ export function switchOnExcludes(prefs: Prefs, ids: string[]): Prefs {
  * left in the table (ignored) so an older version still finds them.
  */
 export function migrateTastePrefs(db: DB): boolean {
-  const rows = new Map((db.prepare("SELECT key, value FROM settings").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]));
+  const rows = new Map((db.prepare("SELECT key, value FROM user_settings WHERE userId=1").all() as { key: string; value: string }[]).map((r) => [r.key, r.value]));
   if (rows.has("prefs") || !["ruleDefs", "avoidRules", "tasteQuiz", "tastePrefs"].some((k) => rows.has(k))) return false;
   const read = (k: string): any => {
     try {
@@ -217,7 +282,7 @@ export function migrateTastePrefs(db: DB): boolean {
   turnOn(p.origins.prefer, tp.origins?.prefer);
   turnOn(p.origins.avoid, tp.origins?.avoid);
   const dismissed = (read("dismissedSuggestions") ?? []).map((id: string) => (OLD_RULES[id] ? `${OLD_RULES[id].section}:${id}` : id));
-  setSettings(db, { prefs: p, dismissedSuggestions: dismissed });
+  setSettings(db, 1, { prefs: p, dismissedSuggestions: dismissed });
   return true;
 }
 

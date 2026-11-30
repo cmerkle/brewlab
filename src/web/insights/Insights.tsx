@@ -1,11 +1,13 @@
 // More → Insights: your coffee habits and preferences at a glance. Everything below the filter row
 // follows the same period (and, for the coffee charts, the same scope), so the numbers agree.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useData, usePref } from "../ui";
+import { api, type Brew } from "../api";
+import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
-  ratingCounts, ratioCounts, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
+  ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
   type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
 import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart } from "./charts";
@@ -32,7 +34,20 @@ function delta(now: number | null, prev: number | null, period: Period, f: (n: n
 }
 
 export function Insights() {
-  const { brews, bags, loaded } = useData();
+  const { brews: myBrews, bags, loaded, settings } = useData();
+  const { me } = useMe();
+  // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
+  const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
+  const [whoPick, setWho] = usePref<string>("insights.who", "me");
+  const who = whoPick === "household" || others.some((u) => String(u.id) === whoPick) ? whoPick : "me";
+  const [theirs, setTheirs] = useState<{ who: string; brews: Brew[] } | null>(null);
+  useEffect(() => {
+    if (who === "me") return;
+    let live = true;
+    api.get<Brew[]>(`/api/brews?who=${who}`).then((b) => live && setTheirs({ who, brews: b }), () => live && setWho("me"));
+    return () => { live = false; };
+  }, [who, myBrews]); // eslint-disable-line react-hooks/exhaustive-deps
+  const brews = who === "me" ? myBrews : theirs?.who === who ? theirs.brews : [];
   const [period, setPeriod] = usePref<Period>("insights.period", "30d");
   const [scope, setScope] = usePref<Scope>("insights.scope", "brewed");
   const [unitPick, setUnitPick] = useState<Unit | null>(null);
@@ -53,7 +68,7 @@ export function Insights() {
     const kPrev = prev ? kpis(brews, bags as InsightBag[], prev) : null;
     // Coffee charts: brews (each from its Stash bag) or bags, by the scope.
     const coffeeItems: { bag: InsightBag | null; rating: number | null; doseG: number }[] =
-      fromBrews ? inP.map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, doseG: b.doseG ?? 0 }))
+      fromBrews ? inP.map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, doseG: gramsOf(b) }))
         : (bags as InsightBag[]).filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: (b as any).rating ?? null, doseG: 0 }));
     const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating }));
     return { range, prev, inP, k, kPrev, coffeeItems, ratedWithBag, bagMap };
@@ -90,13 +105,20 @@ export function Insights() {
   ];
   // Waters only when some brew recorded one; an odd card out spans the row.
   const gearShown = gearCards
-    .map((g) => ({ g, r: rankBy(d.inP, g.key, (b) => b.rating, 8, measure === "grams" ? (b) => b.doseG ?? 0 : undefined) }))
+    .map((g) => ({ g, r: rankBy(d.inP, g.key, (b) => b.rating, 8, measure === "grams" ? gramsOf : undefined) }))
     .filter(({ g, r }) => g.title !== "Waters" || r.rows.length > 0);
   const best = bestRated(d.ratedWithBag, (x) => (x.bag ? (x.bag as any)[bestBy] : null), (x) => x.rating);
 
   return (
     <div className="stack insights" data-testid="insights">
       <div className="insight-filters" role="group" aria-label="What to show">
+        {others.length > 0 && (
+          <div className="seg big" role="group" aria-label="Whose brews" data-testid="insights-who">
+            {[["me", "Me"], ["household", "Household"], ...others.map((u) => [String(u.id), u.name])].map(([id, label]) => (
+              <button key={id} className={who === id ? "on" : ""} aria-pressed={who === id} onClick={() => setWho(id)}>{label}</button>
+            ))}
+          </div>
+        )}
         <div className="seg big" role="group" aria-label="Period">
           {(Object.keys(PERIODS) as Period[]).map((k) => (
             <button key={k} className={p === k ? "on" : ""} aria-pressed={p === k} aria-label={PERIODS[k].label} title={PERIODS[k].label} onClick={() => { setPeriod(k); setUnitPick(null); }}>{PERIODS[k].short}</button>
@@ -116,7 +138,7 @@ export function Insights() {
           <StatTile label="Average ratio" value={d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—"} />
           <StatTile label="Coffees" value={String(d.k.coffees)} />
           <StatTile label="Bags finished" value={String(d.k.bagsFinished)} />
-          <StatTile label="Spent on bags" value={d.k.spent != null ? money(d.k.spent) : "—"} />
+          <StatTile label={me.signin ? "Household spent on bags" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
           <StatTile label="Brewing streak" value={`${streak(brews, now)} day${streak(brews, now) === 1 ? "" : "s"}`} />
         </div>
       </section>
@@ -142,7 +164,7 @@ export function Insights() {
           <LineChart data={cumGrams.map((x) => ({ label: x.label, value: x.total, day: x.day }))} format={(g) => grams(Math.round(g))} ariaLabel="Coffee used, running total" />
         </ChartCard>
 
-        <ChartCard testId="chart-cum-spend" title="Spent on beans" sub={`Running total by purchase date · ${money(cumSpend.at(-1)?.total ?? 0)}`}
+        <ChartCard testId="chart-cum-spend" title={me.signin ? "The household's spend on beans" : "Spent on beans"} sub={`Running total by purchase date · ${money(cumSpend.at(-1)?.total ?? 0)}`}
           table={{ head: ["Day", "Bought", "Total"], rows: cumSpend.filter((x) => x.day).map((x) => [x.label, money(x.day), money(x.total)]) }}>
           <LineChart data={cumSpend.map((x) => ({ label: x.label, value: x.total, day: x.day }))} format={(n) => money(n)} ariaLabel="Spent on beans, running total" dayWord="bought that day" />
           {spend.skipped > 0 && <p className="muted small insight-foot">{spend.skipped} bag{spend.skipped === 1 ? " has" : "s have"} no price or purchase date, so {spend.skipped === 1 ? "isn't" : "aren't"} counted.</p>}

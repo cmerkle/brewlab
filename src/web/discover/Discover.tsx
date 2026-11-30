@@ -1,3 +1,4 @@
+import { httpUrl } from "../../shared/url";
 import { useCallback, useEffect, useState } from "react";
 import { api, type Avoid, type Edition, type Pick, type Tasting } from "../api";
 import { useData, useDemo, Field, ErrorBox, NumInput, fmtDate } from "../ui";
@@ -39,12 +40,32 @@ export function Discover({ tab }: { tab: string }) {
   return (
     <div className="stack">
       <RefreshStatus r={board.refresh} />
-      {board.latestEdition ? <EditionView e={board.latestEdition} reload={load} /> : <p className="muted">No board yet.</p>}
+      {board.latestEdition ? <EditionView e={board.latestEdition} reload={load} /> : <NoBoard />}
     </div>
   );
 }
 
+/** Before the first board: when it comes and what shapes it. */
+function NoBoard() {
+  const { settings } = useData();
+  return (
+    <section className="card stack" data-testid="no-board">
+      <h2>No board yet</h2>
+      {settings.discoverEnabled ? (
+        <p className="muted small">A new board arrives every Monday morning. It starts with popular picks and follows your taste once you've rated a few coffees in your stash and brew log.</p>
+      ) : (
+        <p className="muted small">The weekly board is off for you. Turn it on in Settings → Discover &amp; AI to get a new board every Monday morning.</p>
+      )}
+      <div className="row wrap">
+        <a className="button primary" href="#/discover/refresh">Refresh now</a>
+        <a className="button" href="#/discover/taste">Your taste</a>
+      </div>
+    </section>
+  );
+}
+
 function RefreshStatus({ r }: { r: Board["refresh"] }) {
+  if (!r.lastRunAt) return null;
   return (
     <div className="refresh-status small" data-testid="refresh-status">
       Last refresh: {r.lastRunAt ? new Date(r.lastRunAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "never"} ·{" "}
@@ -121,7 +142,7 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
       {!compact && p.whyFit && <p className="small"><strong>Why it fits:</strong> {p.whyFit}</p>}
       {!compact && p.brewTip && <p className="small"><strong>Brew tip:</strong> {p.brewTip}</p>}
       {p.funkRisk && <p className="small"><strong>Funk risk:</strong> {p.funkRisk}</p>}
-      {p.url && <a className="small" href={p.url} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
+      {httpUrl(p.url) && <a className="small" href={httpUrl(p.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
       <div className="row wrap">
         {inv === "added" ? (
           <span className="tag in-inv" data-testid="in-inventory">In inventory</span>
@@ -233,7 +254,7 @@ function Avoids() {
           <li key={a.id} className="card">
             <header><h3>{a.name}</h3><span className="muted">{a.roaster}</span></header>
             {a.reason && <p className="small">{a.reason}</p>}
-            {a.url && <a className="small" href={a.url} target="_blank" rel="noreferrer noopener">Link ↗</a>}
+            {httpUrl(a.url) && <a className="small" href={httpUrl(a.url)!} target="_blank" rel="noreferrer noopener">Link ↗</a>}
             <button className="link danger" onClick={async () => { if (confirm(`Remove ${a.name} from the avoid list?`)) { await api.del(`/api/discover/avoids/${a.id}`); load(); } }}>Remove</button>
           </li>
         ))}

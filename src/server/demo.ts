@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import Database from "better-sqlite3";
 import { openDb, type DB } from "./db.js";
-import { apiApp, prepareDb, staticApp } from "./app.js";
+import { apiApp, prepareDb, staticApp, securityHeaders } from "./app.js";
 import { DEMO_DIR } from "./routes-setup.js";
 import { VERSION } from "./about.js";
 
@@ -28,6 +28,11 @@ const BLOCKED: [method: string, re: RegExp][] = [
   ["POST", /^\/api\/about\/check$/], // asks GitHub
   ["POST", /^\/api\/setup\/restore$/], // up to 50 MB into memory
   ["*", /^\/metrics$/],
+  ["POST", /^\/api\/auth\/(enable|tokens)$/], // sign-in and the household stay off: one visitor, one copy
+  ["*", /^\/api\/users(\/|$)/],
+  ["*", /^\/api\/auth\/(sso|oidc)(\/|$)/],
+  ["*", /^\/api\/auth\/me\/avatar$/], // pictures go on the disk
+  ["*", /^\/api\/auth\/(smtp|forgot)(\/|$)/], // no email from the demo
   ["*", /^\/uploads\//],
 ];
 export const blocked = (method: string, p: string) => BLOCKED.some(([m, re]) => (m === "*" || m === method) && re.test(p));
@@ -105,6 +110,7 @@ export async function demoApp() {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 1)); // Fly/Render put one proxy in front
+  app.use(securityHeaders);
 
   // Monitors (no cookie) get a summary without making a copy; a visitor's own request goes to their copy.
   app.get("/api/health", (req, res, next) => {
