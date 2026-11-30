@@ -1,0 +1,37 @@
+{
+  "zp6": {
+    "from": "",
+    "factor": 10
+  },
+  "1zpresso-je": {
+    "from": "rotations",
+    "factor": 30
+  },
+  "1zpresso-jx": {
+    "from": "rotations",
+    "factor": 30
+  },
+  "1zpresso-q2": {
+    "from": "rotations",
+    "factor": 30
+  },
+  "1zpresso-q-air": {
+    "from": "rotations",
+    "factor": 30
+  },
+  "1zpresso-jx-pro": {
+    "from": "rotations",
+    "factor": 40
+  },
+  "1zpresso-je-plus": {
+    "from": "rotations",
+    "factor": 40
+  },
+  "timemore-c3-esp": {
+    "from": "rotations",
+    "factor": 30,
+    "defaultStepFrom": 0.1,
+    "defaultStepTo": 1,
+    "snapshotVersion": 2
+  }
+}

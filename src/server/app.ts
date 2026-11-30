@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import cron from "node-cron";
 import { openDb, UPLOAD_DIR, DB_PATH, type DB } from "./db.js";
-import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, syncGearWithLibrary, migrateEspressoCapable } from "./seed.js";
+import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, syncGearWithLibrary, migrateEspressoCapable } from "./seed.js";
 import { loadCatalog, loadWaterCatalog } from "./catalog.js";
 import { brewRouter, sweepUploads, mayUsePhoto } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
@@ -33,6 +33,9 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   const seeded = seedIfNeeded(db);
   const linked = linkGearToCatalog(db);
   if (linked) console.log(`[catalog] linked ${linked} existing gear item(s) to the library`);
+  const grinds = normalizeGrindSettings(db);
+  if (grinds) console.log(`[grind] ${grinds} grind setting(s) converted to plain numbers`);
+  for (const id of migrateGrindUnits(db)) console.log(`[grind] ${id}: converted to clicks`);
   const synced = syncGearWithLibrary(db);
   for (const id of synced.updated) console.log(`[catalog] ${id}: ranges updated from the gear library`);
   for (const m of synced.merged) console.log(`[catalog] ${m}: methods added from the gear library (your own ranges kept)`);
@@ -42,8 +45,6 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   if (tidied.tags) console.log(`[stash] tasting notes moved into tags on ${tidied.tags} bag(s)`);
   const moved = moveBagNotes(db);
   if (moved) console.log(`[stash] ${moved} bag rating(s)/note(s) are now their owner's own`);
-  const grinds = normalizeGrindSettings(db);
-  if (grinds) console.log(`[grind] ${grinds} grind setting(s) converted to plain numbers`);
   if (seeded) console.log("First run — seed imported:", seeded);
   // Installs that already have data (seeded, or from before first-run setup existed) skip it.
   if (markExistingInstallOnboarded(db)) console.log("[setup] existing data — first-run setup skipped");

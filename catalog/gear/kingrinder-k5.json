@@ -1,6 +1,6 @@
 {
   "id": "kingrinder-k5",
-  "version": 1,
+  "version": 2,
   "name": "Kingrinder K5",
   "brand": "Kingrinder",
   "type": "grinder",
@@ -58,7 +58,7 @@
   "rangeInfo": {
     "confidence": "manufacturer",
     "source": "https://www.kingrinder.com/",
-    "note": "Kingrinder's “Grind Setting Chart of KINGrinder (Clicks)” on its site, K5 column: extra fine 28–40, fine 40–60, medium-fine 60–80, medium 80–100, coarse 140. Kingrinder's chart is by grind size, not brew method; mapped as their K4/K6 manual pairs them (extra fine → Turkish, fine → espresso, medium-fine → moka pot/AeroPress, medium → pour-over, coarse → French press). Same page: 40 clicks per round, 18 µm per click.",
+    "note": "Kingrinder's “Grind Setting Chart of KINGrinder (Clicks)” on its site, K5 column: extra fine 28–40, fine 40–60, medium-fine 60–80, medium 80–100, coarse 140. Kingrinder's chart is by grind size, not brew method; mapped as their K4/K6 manual pairs them (extra fine → Turkish, fine → espresso, medium-fine → moka pot/AeroPress, medium → pour-over, coarse → French press). Same page: 40 clicks per round, 18 µm per click. The manufacturer uses broad grind-size categories; their mapping to specific brew methods is an inference, not a manufacturer method recommendation.",
     "estimated": [
       "rapid",
       "batch",

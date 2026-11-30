@@ -1,6 +1,6 @@
 {
   "id": "capresso-infinity",
-  "version": 1,
+  "version": 2,
   "name": "Capresso Infinity",
   "brand": "Capresso",
   "type": "grinder",
@@ -49,10 +49,7 @@
     },
     "notes": {
       "turkish": "Honest Coffee Guide lists no Turkish range."
-    },
-    "unsupported": [
-      "turkish"
-    ]
+    }
   },
   "rangeInfo": {
     "confidence": "community",

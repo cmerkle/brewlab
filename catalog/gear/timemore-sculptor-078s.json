@@ -1,6 +1,6 @@
 {
   "id": "timemore-sculptor-078s",
-  "version": 1,
+  "version": 2,
   "name": "Timemore Sculptor 078S",
   "brand": "Timemore",
   "type": "grinder",
@@ -49,10 +49,7 @@
     },
     "notes": {
       "turkish": "Honest Coffee Guide lists no Turkish range."
-    },
-    "unsupported": [
-      "turkish"
-    ]
+    }
   },
   "rangeInfo": {
     "confidence": "community",

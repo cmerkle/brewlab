@@ -1,6 +1,6 @@
 {
   "id": "kingrinder-k4",
-  "version": 1,
+  "version": 2,
   "name": "Kingrinder K4",
   "brand": "Kingrinder",
   "type": "grinder",
@@ -53,7 +53,8 @@
     "notes": {
       "moka": "KINGrinder groups moka pot and AeroPress (60–90).",
       "aeropress": "KINGrinder groups moka pot and AeroPress (60–90)."
-    }
+    },
+    "safeMin": 15
   },
   "rangeInfo": {
     "confidence": "manufacturer",

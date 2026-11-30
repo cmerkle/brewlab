@@ -1,11 +1,44 @@
 {
   "id": "timemore-x",
-  "version": 1,
+  "version": 2,
   "name": "Timemore Chestnut X",
   "brand": "Timemore",
   "type": "grinder",
   "category": "hand-grinder",
-  "details": "Hand grinder with external adjustment. No grind chart in the library yet — type your setting.",
+  "details": "Hand grinder with external adjustment. Timemore advises not to grind between 0 and 3 clicks.",
   "units": "clicks",
-  "burrs": null
+  "burrs": null,
+  "grindRanges": {
+    "scale": "Main dial plus secondary fine adjustment, in main-dial clicks; for example 7 with the secondary dial at −0.2 is 6.8.",
+    "min": 0,
+    "safeMin": 3.2,
+    "step": 0.2,
+    "methods": {
+      "espresso": {
+        "low": 5,
+        "high": 7
+      },
+      "pourover": {
+        "low": 15,
+        "high": 18
+      },
+      "immersion": {
+        "low": 18,
+        "high": 22
+      }
+    },
+    "notes": {
+      "turkish": "No manufacturer range found for this brew method.",
+      "moka": "No manufacturer range found for this brew method.",
+      "aeropress": "No manufacturer range found for this brew method.",
+      "rapid": "No manufacturer range found for this brew method.",
+      "batch": "No manufacturer range found for this brew method.",
+      "coldbrew": "No manufacturer range found for this brew method."
+    }
+  },
+  "rangeInfo": {
+    "confidence": "manufacturer",
+    "source": "https://www.notice-facile.com/en/manual/2494241/timemore%2Bchestnut-x",
+    "note": "Timemore manual starting ranges. Do not grind from 0 to 3 clicks. Dial in for the coffee."
+  }
 }

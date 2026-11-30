@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { Gear, Recipe } from "./api";
 import { useData } from "./ui";
-import { convertSetting, fmtGrind, NO_DATA_MESSAGE, CATEGORY_METHOD, METHOD_LABELS, canGrind, type Method, rangeFor } from "../shared/grind";
+import { convertSetting, fmtGrind, fmtDialReference, NO_DATA_MESSAGE, CATEGORY_METHOD, METHOD_LABELS, canGrind, type Method, rangeFor } from "../shared/grind";
 
 export function useGrinders() {
   const { gear } = useData();
@@ -53,7 +53,7 @@ export function grindFor(
 export function GrinderSwitcher({
   recipe, value, onChange, idPrefix, onEditGrinder,
 }: {
-  recipe: Pick<Recipe, "grinderId" | "grinderName" | "grindSetting" | "method" | "brewerId">;
+  recipe: Pick<Recipe, "grinderId" | "grinderName" | "grindSetting" | "method" | "brewerId" | "grindSecondary">;
   value: string | null;
   onChange: (id: string) => void;
   idPrefix: string;
@@ -87,7 +87,9 @@ export function GrinderSwitcher({
         {choice.setting != null ? (
           <>
             <strong>{fmtGrind(choice.setting, target)}</strong>
+            {fmtDialReference(choice.setting, target) && <span className="muted"> · {fmtDialReference(choice.setting, target)}</span>}
             {choice.converted ? <span className="muted"> · estimated from {fmtGrind(recipe.grindSetting, orig)} using {METHOD_LABELS[m]} ranges; dial in to taste</span> : <span className="muted"> · original</span>}
+            {choice.converted && recipe.grindSecondary && <p className="hint">The original secondary setting ({recipe.grindSecondary}) is not included in this conversion. Set the target grinder's secondary dial separately.</p>}
             {choice.warning && <p className="note" role="status">{choice.warning}</p>}
           </>
         ) : (
@@ -107,9 +109,9 @@ export function GrinderSwitcher({
 }
 
 /** "K-Ultra 88 clicks" / "Ode 5.1" for a recorded brew or recipe (grinder looked up by id). */
-export function grindLabel(r: { grinderId: string | null; grinderName: string | null; grindSetting: number | null }, gear: Gear[], withName = true): string {
+export function grindLabel(r: { grinderId: string | null; grinderName: string | null; grindSetting: number | null; grindSecondary?: string | null }, gear: Gear[], withName = true): string {
   const g = gear.find((x) => x.id === r.grinderId) ?? null;
-  const n = fmtGrind(r.grindSetting, g);
+  const n = [fmtGrind(r.grindSetting, g), r.grindSecondary ? `${g?.grindRanges?.secondaryLabel || "Secondary"}: ${r.grindSecondary}` : ""].filter(Boolean).join(" · ");
   const name = g?.name ?? r.grinderName;
   if (!withName) return n || "—";
   return name ? `${name}${n ? ` ${n}` : ""}` : n || "—";

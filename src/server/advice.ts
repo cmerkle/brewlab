@@ -8,7 +8,7 @@ import { loadBrewVocab } from "./catalog.js";
 import { parseTags } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
 import { adviseFromRules, somethingOff, LEANS, type Advice, type AdviceChange, type AdviceInput } from "../shared/suggest.js";
-import { dialToValue, valueToDial, effectiveRanges, rangeFor, fmtGrind, METHODS, type GrinderLike, type Method } from "../shared/grind.js";
+import { dialToValue, safeRecommendedDial, effectiveRanges, rangeFor, fmtGrind, METHODS, type GrinderLike, type Method } from "../shared/grind.js";
 
 export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
 
@@ -107,11 +107,7 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
     if (c.kind === "grind") {
       from = input.grindSetting;
       if (to != null && input.grinder) {
-        const er = effectiveRanges(input.grinder);
-        let v = dialToValue(input.grinder, to);
-        if (er?.min != null) v = Math.max(er.min, v);
-        if (er?.max != null) v = Math.min(er.max, v);
-        to = valueToDial(input.grinder, v);
+        to = safeRecommendedDial(input.grinder, dialToValue(input.grinder, to));
       }
       if (from == null || !input.grinder) to = null;
     } else if (c.kind === "temp") {
