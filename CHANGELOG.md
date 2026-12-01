@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+
+- **Brew log editing.** Saving an existing brew or its rating keeps the screen open, so you can save tasting notes and request next-brew suggestions without reopening it. Suggestions use the saved changes.
+
 ## 0.9.2
 
 - **Grind guide comparison.** Switch between individual grinder guides and a side-by-side table of saved method ranges.

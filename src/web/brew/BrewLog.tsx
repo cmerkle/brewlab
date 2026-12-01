@@ -168,6 +168,7 @@ export function BrewLog() {
       {editing && <BrewForm brew={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {viewing && <BrewDetails brew={viewing} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null}
         selfId={viewingOther ? Number(who) : me.user?.id}
+        onSaved={setViewing}
         onClose={() => setViewing(null)} onRebrew={() => { const b = viewing; setViewing(null); rebrew(b); }}
         onEdit={viewingOther || viewing.mine === false ? undefined : () => { const b = viewing; setViewing(null); setEditing(b); }} />}
     </div>
@@ -221,8 +222,8 @@ function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boo
  * rating and notes (editable), and everyone else's ratings. The brewer also gets Edit brew (the full
  * editor); viewing someone else's log (`whose`) it's all read-only.
  */
-function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew }: {
-  brew: Brew; whose: string | null; selfId: number | undefined; onClose: () => void; onEdit?: () => void; onRebrew: () => void;
+function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSaved }: {
+  brew: Brew; whose: string | null; selfId: number | undefined; onClose: () => void; onEdit?: () => void; onRebrew: () => void; onSaved: (brew: Brew) => void;
 }) {
   const { me } = useMe();
   const { reload, act } = useData();
@@ -239,9 +240,13 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew }: {
   // The rating here is the log owner's (yours, or theirs when viewing their log); list everyone else's.
   const others = (b.drinkers ?? []).filter((d) => d.id !== selfId);
   const save = () => act(async () => {
-    await api.put(`/api/brews/${b.id}`, { rating, notes: notes.trim() || null, tasteTags: taste, ...(own ? { processTags: process } : {}) });
+    const saved = await api.put<Brew>(`/api/brews/${b.id}`, { rating, notes: notes.trim() || null, tasteTags: taste, ...(own ? { processTags: process } : {}) });
     await reload(["brews"]);
-    onClose();
+    setRating((current) => current === rating ? saved.rating : current);
+    setNotes((current) => current === notes ? saved.notes ?? "" : current);
+    setTaste((current) => same(current, taste) ? saved.tasteTags ?? [] : current);
+    if (own) setProcess((current) => same(current, process) ? saved.processTags ?? [] : current);
+    onSaved(saved);
   }, "Saved");
   const remove = () => {
     if (!confirm(`Take this brew out of your log? It stays in ${b.brewedBy ?? "their"}'s.`)) return;
@@ -286,7 +291,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew }: {
             </ul>
           </section>
         )}
-        {own && <AdviceCard brew={b} offerAsk={settings.brewAdvice.enabled} />}
+        {own && <AdviceCard brew={b} offerAsk={settings.brewAdvice.enabled} unsaved={changed} />}
         {theirs && <button type="button" className="link danger small" onClick={remove} data-testid="remove-from-log">Remove from my log</button>}
       </div>
     </FullScreen>
@@ -294,7 +299,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew }: {
 }
 
 function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void }) {
-  const { limits, gear, bags, recipes, reload, toast, act } = useData();
+  const { limits, gear, bags, recipes, reload, toast, act, settings } = useData();
   const temp = useTemp();
   const grinders = gear.filter((g) => g.type === "grinder");
   const brewers = gear.filter((g) => g.type === "brewer");
@@ -322,21 +327,27 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     tasteTags: brew?.tasteTags ?? [] as string[],
     processTags: brew?.processTags ?? [] as string[],
   });
+  const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
+  const [savedForm, setSavedForm] = useState(() => JSON.stringify(f));
+  const [saving, setSaving] = useState(false);
+  const changed = JSON.stringify(f) !== savedForm;
   // This is the brewer's full editor; someone else's brew opens Details & rating instead.
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     setError(null);
+    if (saving) return;
+    setSaving(true);
     const body = { ...f, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null };
     try {
-      if (brew) await api.put(`/api/brews/${brew.id}`, body);
-      else await api.post("/api/brews", body);
+      const saved = brew ? await api.put<Brew>(`/api/brews/${brew.id}`, body) : await api.post<Brew>("/api/brews", body);
       await reload(["brews", "bags", "water"]);
       toast("Brew saved");
-      onClose();
+      if (brew) { setSavedBrew(saved); setSavedForm(JSON.stringify(f)); }
+      else onClose();
     } catch (e: any) {
       setError(e.message);
-    }
+    } finally { setSaving(false); }
   };
   const del = async () => {
     if (!brew || !confirm((brew.drinkers?.length ?? 0) > 1 ? `Delete this brew? It's also gone from ${brew.drinkers!.slice(1).map((d) => d.name).join(" and ")}'s log.` : "Delete this brew?")) return;
@@ -348,7 +359,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
   };
   return (
     <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={onClose}
-      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save brew</button></div>}>
+      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save brew"}</button></div>}>
       <div className="stack form" data-testid="brew-form">
         <>
         <div className="grid2">
@@ -406,6 +417,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
         <BrewTagFields idPrefix="bl" taste={f.tasteTags} onTaste={(t) => set("tasteTags", t)} process={f.processTags} onProcess={(t) => set("processTags", t)}
           bagNotes={bags.find((x) => x.id === f.inventoryId)?.tastingNotes ?? []} />
         <Field label={f.drinkers.length ? "Your notes" : "Notes"} htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+        {savedBrew && <AdviceCard brew={savedBrew} offerAsk={settings.brewAdvice.enabled} unsaved={changed || saving} />}
         <ErrorBox error={error} />
       </div>
     </FullScreen>
