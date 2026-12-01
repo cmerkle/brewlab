@@ -1,7 +1,7 @@
 import { useMe } from "../Auth";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
-import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab } from "../ui";
+import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard } from "../ui";
 import { GrinderSwitcher, grindLabel, methodOf } from "../grindui";
 import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, type Step } from "../../shared/brew";
@@ -234,6 +234,8 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
   }));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const initialForm = useRef(JSON.stringify(f));
+  const close = () => { if (!saving && confirmDiscard(JSON.stringify(f) !== initialForm.current)) onClose(); };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const setStep = (i: number, patch: Partial<Step>) => set("steps", f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   const effMethod = f.method ?? methodOf({ method: null, brewerId: f.brewerId }, gear);
@@ -260,8 +262,8 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
 
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
   return (
-    <FullScreen title={recipe ? "Edit recipe" : "New recipe"} onClose={onClose}
-      footer={<div className="row"><button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
+    <FullScreen title={recipe ? "Edit recipe" : "New recipe"} onClose={close}
+      footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
       <div className="stack form">
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <div className="grid2">

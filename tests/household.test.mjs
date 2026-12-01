@@ -191,7 +191,16 @@ test("recipes, brews, settings and Discover are each person's; gear, stash and w
   assert.equal((await admin("PUT", "/api/settings", { metrics: true })).status, 200);
   assert.equal((await sam("GET", "/api/setup")).body.settings.metrics, true, "household settings are everyone's");
   // Discover: tastings, avoids, candidates and boards.
-  await sam("POST", "/api/discover/tastings", { name: "Sidama", roaster: "Hillside", verdict: "loved" });
+  const tasting = (await sam("POST", "/api/discover/tastings", { name: "Sidama", roaster: "Hillside", verdict: "loved" })).body;
+  const tastingEdit = { name: "Sidama", roaster: "Hillside", verdict: "liked", notes: "Updated" };
+  assert.equal((await admin("PUT", `/api/discover/tastings/${tasting.id}`, tastingEdit)).status, 404);
+  const updatedTasting = (await sam("PUT", `/api/discover/tastings/${tasting.id}`, tastingEdit)).body;
+  assert.equal(updatedTasting.createdAt, tasting.createdAt);
+  assert.equal(updatedTasting.notes, "Updated");
+  const avoid = (await sam("POST", "/api/discover/avoids", { name: "Other coffee", roaster: "Hillside" })).body;
+  const avoidEdit = { name: "Other coffee", roaster: "Hillside", origin: "Ethiopia", reason: "Updated" };
+  assert.equal((await admin("PUT", `/api/discover/avoids/${avoid.id}`, avoidEdit)).status, 404);
+  assert.equal((await sam("PUT", `/api/discover/avoids/${avoid.id}`, avoidEdit)).body.origin, "Ethiopia");
   assert.equal((await admin("GET", "/api/discover/tastings")).body.length, 0);
   await sam("POST", "/api/discover/candidates", { name: "Gesha", roaster: "Hillside" });
   const pub = await sam("POST", "/api/discover/refresh", {});

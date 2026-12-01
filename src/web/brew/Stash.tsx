@@ -2,7 +2,7 @@ import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { useData, useDemo, Field, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, fmtRating } from "../ui";
+import { useData, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, fmtRating, confirmDiscard } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
@@ -402,7 +402,7 @@ function FinishDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
 }
 
 type Draft = Record<string, string | number | undefined>;
-interface ImportRes { found: boolean; message: string; draft?: Draft; fields?: string[]; rawText?: string; photo?: string }
+interface ImportRes { found: boolean; message: string; draft?: Draft; fields?: string[]; aiFields?: string[]; rawText?: string; photo?: string; rateLimited?: boolean }
 interface LookupRes { found: boolean; message: string; draft?: Draft; sources?: Record<string, "page" | "search">; url?: string }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -523,6 +523,7 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
     tastingNotes: src?.tastingNotes ?? ([] as string[]),
     restWindow: src?.restWindow ?? null as { rest: number; peakEnd: number } | null,
   });
+  const initialForm = useRef(JSON.stringify(f));
   const vocab = useVocab();
   const { bags } = useData();
   const usedTags = [...new Set(bags.flatMap((x) => x.tastingNotes))];
@@ -537,21 +538,26 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
     api.get<{ researchSupported: boolean }>("/api/ai").then((a) => setCanLookup(Boolean(a.researchSupported))).catch(() => {});
   }, [demo]);
   const [link, setLink] = useState("");
+  const currentLink = useRef(link);
+  currentLink.current = link;
+  const [rateLimited, setRateLimited] = useState(false);
+  const [productText, setProductText] = useState("");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
-  const applyDraft = (r: ImportRes) => {
+  const applyDraft = (r: ImportRes, before?: typeof f, sourceLink?: string) => {
     setImp(r);
     if (r.photo) setF((x) => ({ ...x, photo: r.photo! }));
-    if (!r.found || !r.draft) return;
-    const d = r.draft;
     setF((x) => {
       const n = { ...x };
-      for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel", "roastDate"] as const) if (d[k]) n[k] = String(d[k]);
-      if (d.amountG != null) n.amountG = Number(d.amountG);
-      if (d.price != null) n.price = Number(d.price);
-      if (d.url) n.url = String(d.url);
-      if (d.tastingNotes) n.tastingNotes = [...new Set([...n.tastingNotes, ...splitTags(String(d.tastingNotes))])];
-      if (d.details) n.notes = [n.notes, String(d.details)].filter(Boolean).join(" · ");
+      const unchanged = (k: keyof typeof f) => !before || JSON.stringify(x[k]) === JSON.stringify(before[k]);
+      const d = r.found ? r.draft : undefined;
+      if (unchanged("url") && httpUrl(d?.url ?? sourceLink)) n.url = String(d?.url ?? sourceLink);
+      if (!d) return n;
+      for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel", "roastDate"] as const) if (d[k] && unchanged(k)) n[k] = String(d[k]);
+      if (d.amountG != null && unchanged("amountG")) n.amountG = Number(d.amountG);
+      if (d.price != null && d.priceCurrency === "USD" && unchanged("price")) n.price = Number(d.price);
+      if (d.tastingNotes && unchanged("tastingNotes")) n.tastingNotes = [...new Set([...n.tastingNotes, ...splitTags(String(d.tastingNotes))])];
+      if (d.details && unchanged("notes")) n.notes = [n.notes, String(d.details)].filter(Boolean).join(" · ");
       return n;
     });
   };
@@ -569,7 +575,7 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
           for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel"] as const)
             if (d[k] && !n[k]) { n[k] = String(d[k]); filled.push(k); }
           if (d.amountG != null && n.amountG == null) { n.amountG = Number(d.amountG); filled.push("amountG"); }
-          if (d.price != null && n.price == null) { n.price = Number(d.price); filled.push("price"); }
+          if (d.price != null && d.priceCurrency === "USD" && n.price == null) { n.price = Number(d.price); filled.push("price"); }
           if (d.url && !n.url) { n.url = String(d.url); filled.push("url"); }
           if (d.tastingNotes && !n.tastingNotes.length) { n.tastingNotes = splitTags(String(d.tastingNotes)); filled.push("tastingNotes"); }
           if (d.details && !n.notes.includes(String(d.details))) { n.notes = [n.notes, String(d.details)].filter(Boolean).join(" · "); filled.push("details"); }
@@ -606,11 +612,16 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
         await lookup({ name: v("name"), roaster: v("roaster"), origin: v("origin"), processMethod: v("processMethod"), roastLevel: v("roastLevel") });
     }
   };
-  const fromLink = async () => {
+  const fromLink = async (fromText = false) => {
+    const before = f;
+    const requestedLink = link;
     setBusy("link");
     setImp(null);
     try {
-      applyDraft(await api.post<ImportRes>("/api/import/link", { url: link }));
+      const result = await api.post<ImportRes>(fromText ? "/api/import/text" : "/api/import/link", fromText ? { text: productText } : { url: requestedLink });
+      if (currentLink.current !== requestedLink) { setImp({ found: false, message: "The link changed while fetching. Fetch the new link to fill its details." }); return; }
+      if (!fromText) setRateLimited(Boolean(result.rateLimited));
+      applyDraft(result, before, requestedLink);
     } catch (e: any) {
       setImp({ found: false, message: e.message });
     } finally {
@@ -619,6 +630,7 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
   };
   // Coffee left: follows the bag size until you type your own (coffee used without logging a brew).
   const [leftTyped, setLeftTyped] = useState<number | null | undefined>(undefined);
+  const close = () => { if (confirmDiscard(JSON.stringify(f) !== initialForm.current || leftTyped !== undefined || Boolean(link || productText))) onClose(); };
   const leftAuto = bag && f.amountG != null ? Math.round((f.amountG - bag.usedG - (bag.unloggedG ?? 0)) * 10) / 10 : null;
   const left = leftTyped !== undefined ? leftTyped : leftAuto == null ? null : Math.max(0, leftAuto);
   const save = async () => {
@@ -647,8 +659,8 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
   );
 
   return (
-    <FullScreen title={bag ? "Edit bag" : copyOf ? "Add another bag" : "Add a bag"} onClose={onClose}
-      footer={<div className="row"><button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save bag</button></div>}>
+    <FullScreen title={bag ? "Edit bag" : copyOf ? "Add another bag" : "Add a bag"} onClose={close}
+      footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={save}>Save bag</button></div>}>
       <div className="stack form" data-testid="bag-form">
         {copyOf && (
           <p className="note small" data-testid="bag-copy-note">
@@ -665,17 +677,21 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
             <ImagePicker id="bf-photo" label="Photo of the bag" disabled={!!busy} onImage={(file) => fromPhoto(file)} />
             <div className="field">
               <label htmlFor="bf-link">Roaster product link</label>
-              <div className="row">
+              <p className="hint">If AI web search is available, Fetch can use it to find missing details. Check the results before saving.</p>
+              <div className="row import-link-row">
                 <input id="bf-link" type="url" placeholder="https://roaster.com/products/…" value={link} onChange={(e) => setLink(e.target.value)} />
-                <button onClick={fromLink} disabled={!link || !!busy}>{busy === "link" ? "Fetching…" : "Fetch"}</button>
+                <button onClick={() => fromLink()} disabled={!link || !!busy}>{busy === "link" ? "Fetching…" : "Fetch"}</button>
               </div>
+              {rateLimited && <><Field label="Product details copied from the page" htmlFor="bf-product-text"><textarea id="bf-product-text" rows={4} value={productText} onChange={(e) => setProductText(e.target.value)} maxLength={50000} /></Field><button type="button" onClick={() => fromLink(true)} disabled={!productText.trim() || !!busy}>Fill from pasted details</button></>}
             </div>
             {busy === "photo" && <p className="muted" role="status">Reading the label…</p>}
             {busy === "lookup" && <p className="muted" role="status">Looking it up on the roaster's site…</p>}
             {imp && (
               <div className={imp.found ? "ok-box" : "note"} role="status" data-testid="import-result">
                 {imp.message}
-                {imp.found && imp.fields && <div className="small">Filled: {imp.fields.join(", ")}</div>}
+                {imp.found && imp.fields && <div className="small">Available: {imp.fields.filter((k) => k !== "price" || imp.draft?.priceCurrency === "USD").map((k) => FIELD_LABELS[k] ?? k).join(", ")}</div>}
+                {imp.found && imp.draft?.price != null && imp.draft.priceCurrency !== "USD" && <p className="small">Price wasn't filled because the source didn't confirm a USD price. Check the product page and enter it yourself.</p>}
+                {imp.aiFields?.length ? <p className="small">AI web search reported: {imp.aiFields.map((k) => FIELD_LABELS[k] ?? k).join(", ")}. Changes you made while fetching were kept. Verify AI details against the product page{imp.aiFields.includes("price") ? ", including currency and bag size" : ""}.</p> : null}
                 {imp.rawText && <details><summary>Text read from the photo</summary><pre>{imp.rawText}</pre></details>}
               </div>
             )}
@@ -685,10 +701,11 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
                 {look.found && (
                   <div className="small">
                     {look.filled.length
-                      ? <>Filled from the web: {look.filled.map((k) => `${FIELD_LABELS[k] ?? k}${look.sources?.[k] === "search" ? "*" : ""}`).join(", ")}.</>
+                      ? <>Filled from the web: {look.filled.map((k) => `${FIELD_LABELS[k] ?? k}${look.sources?.[k] === "search" || (k === "price" && look.sources?.priceCurrency === "search") ? "*" : ""}`).join(", ")}.</>
                       : "Nothing new — the form already had those details."}
                     {httpUrl(look.url) && <> <a href={httpUrl(look.url)!} target="_blank" rel="noreferrer noopener">Roaster's page ↗</a></>}
-                    {look.filled.some((k) => look.sources?.[k] === "search") && <div className="muted">* from the AI's read of that page — worth a quick check.</div>}
+                    {look.filled.some((k) => look.sources?.[k] === "search" || (k === "price" && look.sources?.priceCurrency === "search")) && <div className="muted">* from the AI's read of that page — check the details, including the currency and bag size for prices.</div>}
+                    {look.draft?.price != null && look.draft.priceCurrency !== "USD" && <div className="muted">Price wasn't filled because the source didn't confirm a USD price. Check the product page and enter it yourself.</div>}
                   </div>
                 )}
               </div>
@@ -732,7 +749,7 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
         </details>
         <div className="grid2">
           <Field label="Bag size (g)" htmlFor="bf-amount"><NumInput id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>
-          <Field label="Price ($)" htmlFor="bf-price"><NumInput id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={2} /></Field>
+          <Field label="Price (USD)" htmlFor="bf-price"><NumInput id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={2} /></Field>
         </div>
         {bag && f.amountG != null && (
           <Field label="Coffee left (g)" htmlFor="bf-left"
@@ -746,28 +763,5 @@ function BagForm({ bag, copyOf, onClose }: { bag: Bag | null; copyOf?: Bag; onCl
         <ErrorBox error={error} />
       </div>
     </FullScreen>
-  );
-}
-
-const CUSTOM = "__custom";
-/** A list to pick from, plus "Custom…" for your own words (a value not on the list shows as custom). */
-function ChoiceField({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: string[]; onChange: (v: string) => void }) {
-  const known = options.find((o) => o.toLowerCase() === value.trim().toLowerCase());
-  const [custom, setCustom] = useState(Boolean(value.trim()) && !known);
-  useEffect(() => {
-    if (value.trim() && !known && options.length) setCustom(true);
-  }, [options.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <Field label={label} htmlFor={id}>
-      <select id={id} value={custom ? CUSTOM : known ?? ""} onChange={(e) => {
-        if (e.target.value === CUSTOM) { setCustom(true); if (known) onChange(""); }
-        else { setCustom(false); onChange(e.target.value); }
-      }}>
-        <option value="">—</option>
-        {options.map((o) => <option key={o} value={o}>{o}</option>)}
-        <option value={CUSTOM}>Custom…</option>
-      </select>
-      {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}
-    </Field>
   );
 }

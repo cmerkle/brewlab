@@ -116,6 +116,18 @@ test("migration adds inventory_items.photo to a database created by an older ver
   db.close();
 });
 
+test("older avoid lists gain optional origin and process fields without losing entries", () => {
+  const file = path.join(tmp, "old-avoids.db");
+  const old = new Database(file);
+  old.exec("CREATE TABLE avoids (id INTEGER PRIMARY KEY, name TEXT NOT NULL, roaster TEXT, reason TEXT, url TEXT); INSERT INTO avoids (id, name, roaster) VALUES (1, 'Old Coffee', 'Example Roasters')");
+  old.close();
+  const db = openDb(file);
+  const row = db.prepare("SELECT name, origin, processMethod FROM avoids WHERE id=1").get();
+  assert.deepEqual(row, { name: "Old Coffee", origin: null, processMethod: null });
+  db.close();
+  openDb(file).close();
+});
+
 test("backups are valid SQLite copies and rotate to BACKUP_KEEP", async () => {
   const db = openDb(path.join(tmp, "live.db"));
   db.prepare("INSERT INTO tastings (name, verdict, createdAt) VALUES ('Test', 'liked', 'x')").run();
@@ -154,6 +166,15 @@ test("lookup: product page beats the search summary; empty stays empty; only fie
 
     const blocked = await lookupOnline({ name: "Hillside" }, { search, fetchPage: async () => { throw new Error("429"); } });
     assert.equal(blocked.draft.origin, "Ethiopia (search)", "a rate-limited page falls back to what search reported");
+    assert.equal(blocked.draft.priceCurrency, "USD");
+    assert.equal(blocked.sources.priceCurrency, "search");
+    const cad = await lookupOnline({ name: "Hillside" }, { search, fetchPage: async (url) => ({ found: true, source: "link", message: "", fields: ["price"], draft: { price: 25, priceCurrency: "CAD", url } }) });
+    assert.equal(cad.draft.priceCurrency, "CAD", "AI cannot relabel an explicitly non-USD price");
+    const matching = await lookupOnline({ name: "Hillside" }, { search, fetchPage: async (url) => ({ found: true, source: "link", message: "", fields: ["price"], draft: { price: 25, url } }) });
+    assert.equal(matching.draft.priceCurrency, "USD");
+    assert.equal(matching.sources.priceCurrency, "search");
+    const differing = await lookupOnline({ name: "Hillside" }, { search, fetchPage });
+    assert.equal(differing.draft.priceCurrency, undefined, "a different search price does not identify the page price's currency");
 
     const miss = await lookupOnline({ name: "Nope" }, { search: async () => ({ found: false, url: "", name: "", roaster: "", origin: "", processMethod: "", roastLevel: "", tastingNotes: "", details: "", amountG: null, price: null }), fetchPage });
     assert.equal(miss.found, false);

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMe, WhoDrank } from "../Auth";
 import { api, type Brew } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
@@ -237,6 +237,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
   const { settings, bags } = useData();
   const same = (a: string[], c: string[] | undefined) => JSON.stringify(a) === JSON.stringify(c ?? []);
   const changed = rating !== b.rating || notes !== (b.notes ?? "") || !same(taste, b.tasteTags) || (own && !same(process, b.processTags));
+  const close = () => { if (confirmDiscard(changed)) onClose(); };
   // The rating here is the log owner's (yours, or theirs when viewing their log); list everyone else's.
   const others = (b.drinkers ?? []).filter((d) => d.id !== selfId);
   const save = () => act(async () => {
@@ -253,10 +254,10 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
     act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags"]); onClose(); }, "Removed from your log");
   };
   return (
-    <FullScreen title={b.recipeName ?? "Brew"} onClose={onClose}
+    <FullScreen title={b.recipeName ?? "Brew"} onClose={close}
       footer={readOnly ? <div className="row"><button className="primary grow" onClick={onRebrew}>Re-brew</button></div>
         : <div className="row">
-          {onEdit ? <button onClick={onEdit} data-testid="edit-brew">Edit brew</button> : <button onClick={onRebrew}>Re-brew</button>}
+          {onEdit ? <button onClick={() => { if (confirmDiscard(changed)) onEdit(); }} data-testid="edit-brew">Edit brew</button> : <button onClick={() => { if (confirmDiscard(changed)) onRebrew(); }}>Re-brew</button>}
           <button className="primary grow" onClick={save} disabled={!changed} data-testid="save-rating">Save my rating</button>
         </div>}>
       <div className="stack" data-testid="brew-details">
@@ -331,6 +332,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(f));
   const [saving, setSaving] = useState(false);
   const changed = JSON.stringify(f) !== savedForm;
+  const close = () => { if (!saving && confirmDiscard(changed)) onClose(); };
   // This is the brewer's full editor; someone else's brew opens Details & rating instead.
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -358,8 +360,8 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     if (ok) onClose();
   };
   return (
-    <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={onClose}
-      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={onClose}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save brew"}</button></div>}>
+    <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={close}
+      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={close}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save brew"}</button></div>}>
       <div className="stack form" data-testid="brew-form">
         <>
         <div className="grid2">
