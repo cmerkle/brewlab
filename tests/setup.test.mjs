@@ -24,6 +24,18 @@ async function start(file) {
   return { server, call };
 }
 
+test("avoid-list origin and process survive export and restore", async () => {
+  const a = await start("avoid-details.db");
+  const made = await a.call("POST", "/api/discover/avoids", { name: "Test Coffee", roaster: "Example", origin: "Custom Region", processMethod: "Washed" });
+  assert.equal(made.status, 200);
+  const exported = (await a.call("GET", "/api/export")).body;
+  const b = await start("avoid-details-restored.db");
+  assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
+  const row = (await b.call("GET", "/api/discover/avoids")).body.find((x) => x.name === "Test Coffee");
+  assert.equal(row.origin, "Custom Region"); assert.equal(row.processMethod, "Washed");
+  a.server.closeAllConnections(); a.server.close(); b.server.closeAllConnections(); b.server.close();
+});
+
 test("secondary grind settings survive edits, copies, and export/restore", async () => {
   const a = await start("secondary.db");
   const input = { name: "Morning coffee", doseG: 15, waterG: 250, grindSetting: 8, grindSecondary: "E", steps: [] };

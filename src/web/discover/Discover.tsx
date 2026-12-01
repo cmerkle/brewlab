@@ -1,7 +1,7 @@
 import { httpUrl } from "../../shared/url";
-import { useCallback, useEffect, useState } from "react";
-import { api, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, Field, ErrorBox, NumInput, fmtDate } from "../ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
+import { useData, useDemo, useVocab, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -136,12 +136,10 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
       <dl className="facts">
         <div><dt>Process</dt><dd>{p.processMethod || "—"}</dd></div>
         <div><dt>Roast</dt><dd>{p.roastLevel || "—"}</dd></div>
-        <div><dt>Price</dt><dd>{p.priceText || (p.priceAmount != null ? `$${p.priceAmount}` : "—")}</dd></div>
+        <div><dt>Price (USD)</dt><dd>{p.priceAmount != null ? `$${p.priceAmount}` : "—"}</dd></div>
       </dl>
       {p.tastingNotes && <p><strong>Notes:</strong> {p.tastingNotes}</p>}
       {!compact && p.whyFit && <p className="small"><strong>Why it fits:</strong> {p.whyFit}</p>}
-      {!compact && p.brewTip && <p className="small"><strong>Brew tip:</strong> {p.brewTip}</p>}
-      {p.funkRisk && <p className="small"><strong>Funk risk:</strong> {p.funkRisk}</p>}
       {httpUrl(p.url) && <a className="small" href={httpUrl(p.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
       <div className="row wrap">
         {inv === "added" ? (
@@ -179,42 +177,60 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
 }
 
 function Tastings() {
+  const vocab = useVocab();
   const [list, setList] = useState<Tasting[]>([]);
   const [f, setF] = useState({ name: "", roaster: "", origin: "", processMethod: "", verdict: "", notes: "" });
   const [err, setErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<Tasting | null>(null);
+  const initial = useRef(JSON.stringify(f));
+  const openEdit = (entry: Tasting) => {
+    const values = { name: entry.name ?? "", roaster: entry.roaster ?? "", origin: entry.origin ?? "", processMethod: entry.processMethod ?? "", verdict: entry.verdict ?? "", notes: entry.notes ?? "" };
+    initial.current = JSON.stringify(values);
+    setF(values); setEditing(entry); setErr(null); setAdding(true);
+  };
   const load = useCallback(async () => setList(await api.get<Tasting[]>("/api/discover/tastings")), []);
   useEffect(() => {
     load();
   }, [load]);
   const add = async () => {
+    if (saving) return;
     setErr(null);
+    setSaving(true);
     try {
-      await api.post("/api/discover/tastings", f);
+      if (editing) await api.put(`/api/discover/tastings/${editing.id}`, f);
+      else await api.post("/api/discover/tastings", f);
       setF({ name: "", roaster: "", origin: "", processMethod: "", verdict: "", notes: "" });
-      load();
+      await load();
+      setAdding(false);
+      setEditing(null);
     } catch (e: any) {
       setErr(e.message);
-    }
+    } finally { setSaving(false); }
   };
+  const close = () => { if (saving || !confirmDiscard(JSON.stringify(f) !== initial.current)) return; setAdding(false); setEditing(null); setErr(null); setF({ name: "", roaster: "", origin: "", processMethod: "", verdict: "", notes: "" }); };
   return (
     <div className="stack">
-      <ul className="log" data-testid="tasting-log">
+      {list.length === 0 && <p className="muted small">No coffees in your tasting log yet.</p>}
+      <ul className="cards card-list" data-testid="tasting-log">
         {list.map((t) => (
           <li key={t.id} className="card">
             <header><h3>{t.name}</h3><span className={`verdict ${t.verdict}`}>{VERDICTS.find((v) => v.id === t.verdict)?.label ?? t.verdict}</span></header>
             <div className="muted small">{[t.roaster, t.origin, t.processMethod].filter(Boolean).join(" · ")} · {fmtDate(t.createdAt)}</div>
             {t.notes && <p className="small">{t.notes}</p>}
-            <button className="link danger" onClick={async () => { if (confirm(`Remove ${t.name} from the tasting log?`)) { await api.del(`/api/discover/tastings/${t.id}`); load(); } }}>Remove</button>
+            <div className="row wrap"><button onClick={() => openEdit(t)}>Edit</button><button className="danger" onClick={async () => { if (confirm(`Remove ${t.name} from the tasting log?`)) { await api.del(`/api/discover/tastings/${t.id}`); load(); } }}>Remove</button></div>
           </li>
         ))}
       </ul>
-      <section className="card">
-        <h3>Log a coffee</h3>
+      <button className="primary" onClick={() => { initial.current = JSON.stringify(f); setAdding(true); }}>Log a coffee</button>
+      {adding && <FullScreen title={editing ? "Edit tasting" : "Log a coffee"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to tasting log"}</button></div>}>
+        <div className="stack form" data-testid="tasting-form">
         <div className="grid2">
           <Field label="Coffee" htmlFor="t-name"><input id="t-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Roaster" htmlFor="t-roaster"><input id="t-roaster" value={f.roaster} onChange={(e) => setF({ ...f, roaster: e.target.value })} /></Field>
-          <Field label="Origin" htmlFor="t-origin"><input id="t-origin" value={f.origin} onChange={(e) => setF({ ...f, origin: e.target.value })} /></Field>
-          <Field label="Process" htmlFor="t-proc"><input id="t-proc" value={f.processMethod} onChange={(e) => setF({ ...f, processMethod: e.target.value })} /></Field>
+          <ChoiceField id="t-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => setF((x) => ({ ...x, origin: v }))} />
+          <ChoiceField id="t-proc" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => setF((x) => ({ ...x, processMethod: v }))} />
         </div>
         <Field label="Verdict" htmlFor="t-verdict">
           <select id="t-verdict" value={f.verdict} onChange={(e) => setF({ ...f, verdict: e.target.value })}>
@@ -223,122 +239,100 @@ function Tastings() {
         </Field>
         <Field label="Notes" htmlFor="t-notes"><textarea id="t-notes" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
         <ErrorBox error={err} />
-        <button className="primary" onClick={add}>Add to tasting log</button>
-      </section>
+        </div>
+      </FullScreen>}
     </div>
   );
 }
 
 function Avoids() {
+  const vocab = useVocab();
   const [list, setList] = useState<Avoid[]>([]);
-  const [f, setF] = useState({ name: "", roaster: "", reason: "", url: "" });
+  const [f, setF] = useState({ name: "", roaster: "", origin: "", processMethod: "", reason: "", url: "" });
   const [err, setErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState<Avoid | null>(null);
+  const initial = useRef(JSON.stringify(f));
+  const openEdit = (entry: Avoid) => {
+    const values = { name: entry.name ?? "", roaster: entry.roaster ?? "", origin: entry.origin ?? "", processMethod: entry.processMethod ?? "", reason: entry.reason ?? "", url: entry.url ?? "" };
+    initial.current = JSON.stringify(values);
+    setF(values); setEditing(entry); setErr(null); setAdding(true);
+  };
   const load = useCallback(async () => setList(await api.get<Avoid[]>("/api/discover/avoids")), []);
   useEffect(() => {
     load();
   }, [load]);
   const add = async () => {
+    if (saving) return;
     setErr(null);
+    setSaving(true);
     try {
-      await api.post("/api/discover/avoids", f);
-      setF({ name: "", roaster: "", reason: "", url: "" });
-      load();
+      if (editing) await api.put(`/api/discover/avoids/${editing.id}`, f);
+      else await api.post("/api/discover/avoids", f);
+      setF({ name: "", roaster: "", origin: "", processMethod: "", reason: "", url: "" });
+      await load();
+      setAdding(false);
+      setEditing(null);
     } catch (e: any) {
       setErr(e.message);
-    }
+    } finally { setSaving(false); }
   };
+  const close = () => { if (saving || !confirmDiscard(JSON.stringify(f) !== initial.current)) return; setAdding(false); setEditing(null); setErr(null); setF({ name: "", roaster: "", origin: "", processMethod: "", reason: "", url: "" }); };
   return (
     <div className="stack">
-      <ul className="log" data-testid="avoid-list">
+      {list.length === 0 && <p className="muted small">Your avoid list is empty.</p>}
+      <ul className="cards card-list" data-testid="avoid-list">
         {list.map((a) => (
           <li key={a.id} className="card">
             <header><h3>{a.name}</h3><span className="muted">{a.roaster}</span></header>
+            {(a.origin || a.processMethod) && <div className="muted small">{[a.origin, a.processMethod].filter(Boolean).join(" · ")}</div>}
             {a.reason && <p className="small">{a.reason}</p>}
             {httpUrl(a.url) && <a className="small" href={httpUrl(a.url)!} target="_blank" rel="noreferrer noopener">Link ↗</a>}
-            <button className="link danger" onClick={async () => { if (confirm(`Remove ${a.name} from the avoid list?`)) { await api.del(`/api/discover/avoids/${a.id}`); load(); } }}>Remove</button>
+            <div className="row wrap"><button onClick={() => openEdit(a)}>Edit</button><button className="danger" onClick={async () => { if (confirm(`Remove ${a.name} from the avoid list?`)) { await api.del(`/api/discover/avoids/${a.id}`); load(); } }}>Remove</button></div>
           </li>
         ))}
       </ul>
-      <section className="card">
-        <h3>Add to the avoid list</h3>
+      <button className="primary" onClick={() => { initial.current = JSON.stringify(f); setAdding(true); }}>Add to avoid list</button>
+      {adding && <FullScreen title={editing ? "Edit avoid entry" : "Add to avoid list"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to avoid list"}</button></div>}>
+        <div className="stack form" data-testid="avoid-form">
         <div className="grid2">
           <Field label="Coffee" htmlFor="a-name"><input id="a-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Roaster" htmlFor="a-roaster"><input id="a-roaster" value={f.roaster} onChange={(e) => setF({ ...f, roaster: e.target.value })} /></Field>
+          <ChoiceField id="a-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => setF((x) => ({ ...x, origin: v }))} />
+          <ChoiceField id="a-proc" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => setF((x) => ({ ...x, processMethod: v }))} />
         </div>
         <Field label="Reason" htmlFor="a-reason"><textarea id="a-reason" rows={2} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
         <Field label="Link" htmlFor="a-url"><input id="a-url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Field>
         <ErrorBox error={err} />
-        <button className="primary" onClick={add}>Add</button>
-      </section>
+        </div>
+      </FullScreen>}
     </div>
   );
 }
 
 const EMPTY_CAND = {
   kind: "pick", name: "", roaster: "", origin: "", processMethod: "", tastingNotes: "", roastLevel: "",
-  priceAmount: null as number | null, priceText: "", url: "", whyFit: "", brewTip: "", funkRisk: "",
+  priceAmount: null as number | null, url: "", whyFit: "",
 };
 
 function Refresh({ board, reload }: { board: Board; reload: () => void }) {
-  const [f, setF] = useState(EMPTY_CAND);
-  const [err, setErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<(Record<string, any> & { id: number }) | null>(null);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any>(null);
-  const set = (k: keyof typeof EMPTY_CAND, v: any) => setF((x) => ({ ...x, [k]: v }));
-  const [link, setLink] = useState("");
-  const [fetching, setFetching] = useState(false);
-  const [linkMsg, setLinkMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const demo = useDemo(); // the online demo doesn't fetch other sites
-  const fromLink = async () => {
-    setFetching(true);
-    setLinkMsg(null);
-    try {
-      const r = await api.post<{ found: boolean; message: string; draft?: Record<string, any> }>("/api/import/link", { url: link });
-      if (r.found && r.draft) {
-        const d = r.draft;
-        setF((x) => ({
-          ...x,
-          name: d.name ?? x.name, roaster: d.roaster ?? x.roaster, origin: d.origin ?? x.origin,
-          processMethod: d.processMethod ?? x.processMethod, tastingNotes: d.tastingNotes ?? x.tastingNotes,
-          roastLevel: d.roastLevel ?? x.roastLevel, priceAmount: d.price ?? x.priceAmount,
-          priceText: d.price != null ? `$${d.price}${d.amountG ? ` / ${d.amountG} g` : ""}` : x.priceText, url: d.url ?? link,
-        }));
-      }
-      setLinkMsg({ ok: r.found, text: r.message });
-    } catch (e: any) {
-      setLinkMsg({ ok: false, text: e.message });
-    } finally {
-      setFetching(false);
-    }
-  };
-  const addCand = async () => {
-    setErr(null);
-    try {
-      await api.post("/api/discover/candidates", f);
-      setF(EMPTY_CAND);
-      reload();
-    } catch (e: any) {
-      setErr(e.message);
-    }
-  };
   const run = async () => {
     setRunning(true);
     setResult(null);
     try {
       setResult(await api.post("/api/discover/refresh"));
     } catch (e: any) {
-      setResult({ status: "error", note: e.message, dropped: [], kept: [] });
+      setResult(e instanceof ApiError && e.body?.status === "error" ? e.body : { status: "error", note: e.message, dropped: [], kept: [] });
     } finally {
       setRunning(false);
       reload();
     }
   };
-  const t = (k: keyof typeof EMPTY_CAND, label: string, area = false) => (
-    <Field label={label} htmlFor={`c-${k}`}>
-      {area ? <textarea id={`c-${k}`} rows={2} value={(f as any)[k]} onChange={(e) => set(k, e.target.value)} />
-        : <input id={`c-${k}`} value={(f as any)[k]} onChange={(e) => set(k, e.target.value)} />}
-    </Field>
-  );
   return (
     <div className="stack">
       <RefreshStatus r={board.refresh} />
@@ -347,48 +341,136 @@ function Refresh({ board, reload }: { board: Board; reload: () => void }) {
         <p className="small">
           Runs automatically on Mondays around 8 a.m.{" "}
           {board.llm.researchSupported
-            ? `Research runs on ${board.llm.provider} (${board.llm.model}): it checks roasters' own pages, then applies the matching rules and publishes. Candidates entered below take priority over research.`
+            ? `Research runs on ${board.llm.provider} (${board.llm.model}): it checks roasters' own pages, considers your suggested coffees alongside its own discoveries, then applies the matching rules and publishes.`
             : `${board.llm.problem ? `LLM setup problem: ${board.llm.problem} ` : board.llm.enabled ? `The ${board.llm.provider} provider has no web search, so research is manual. ` : "No AI provider is connected (More → Settings → AI provider), so research is manual. "}Enter candidates below; the refresh drops anything tried, on the avoid list, already in the stash, or matching a switched-on "Do not include" tag (Your taste), ranks the rest by your ratings and publishes them.`}
         </p>
         <button className="primary" onClick={run} disabled={running}>{running ? "Refreshing…" : "Run refresh now"}</button>
         {result && (
-          <div className="ok-box" data-testid="refresh-result">
+          <div className={result.status === "published" ? "ok-box" : result.status === "error" ? "error" : "note"} role="status" data-testid="refresh-result">
             <strong>{result.status}</strong> — {result.note}
+            {result.suggestions?.length > 0 && <ul className="small">{result.suggestions.map((s: any, i: number) => <li key={i}><strong>{s.name}</strong> ({s.roaster}): {s.reason}</li>)}</ul>}
             {result.dropped?.length > 0 && (
               <ul className="small">{result.dropped.map((d: any, i: number) => <li key={i}>Dropped <strong>{d.candidate.name}</strong> ({d.candidate.roaster}): {d.reason}</li>)}</ul>
             )}
           </div>
         )}
       </section>
-      <section className="card">
-        <h3>Candidates waiting for the next refresh ({board.candidates.length})</h3>
-        <ul className="plain small" data-testid="candidates">
-          {board.candidates.map((c) => (
-            <li key={c.id}>{c.kind === "wildcard" ? "🃏 " : ""}{c.name} — {c.roaster}{c.processMethod ? ` · ${c.processMethod}` : ""}{" "}
-              <button className="link danger" onClick={async () => { await api.del(`/api/discover/candidates/${c.id}`); reload(); }}>Remove</button></li>
-          ))}
-        </ul>
-        <h4>Add a candidate</h4>
-        {!demo && <div className="field">
-          <label htmlFor="c-link">Fill from a roaster product link</label>
-          <div className="row">
-            <input id="c-link" type="url" placeholder="https://roaster.example/products/coffee" value={link} onChange={(e) => setLink(e.target.value)} />
-            <button onClick={fromLink} disabled={!link || fetching}>{fetching ? "Fetching…" : "Fetch"}</button>
+      <section className="stack" aria-label="Candidates waiting for the next refresh">
+        <h3>Suggested coffees for the next refresh ({board.candidates.length})</h3>
+        <p className="muted small">{board.llm.researchSupported ? "Research considers these as leads; adding one doesn't guarantee it will appear on the board. Suggestions not added stay here." : "Without AI web search, these are the candidates for your next refresh. Those not added stay here."}</p>
+        {board.candidates.length === 0 ? <p className="muted small">No candidates waiting yet.</p> : (
+          <div className="cards" data-testid="candidates">
+            {board.candidates.map((c) => <CandidateCard key={c.id} candidate={c} reload={reload} onEdit={() => setEditing(c)} />)}
           </div>
-          {linkMsg && <div className={linkMsg.ok ? "ok-box small" : "note"} role="status" data-testid="cand-link-result">{linkMsg.text}{linkMsg.ok ? " Add why it fits and a brew tip yourself." : ""}</div>}
-        </div>}
-        <div className="grid2">
-          {t("name", "Coffee")}{t("roaster", "Roaster")}{t("origin", "Origin")}{t("processMethod", "Process")}
-          {t("tastingNotes", "Tasting notes")}{t("roastLevel", "Roast level")}{t("priceText", "Price as listed")}
-          <Field label="Price (USD number)" htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={2} /></Field>
-        </div>
-        {t("url", "Roaster product page")}{t("whyFit", "Why it fits", true)}{t("brewTip", "Brew tip")}{t("funkRisk", "Funk risk")}
-        <Field label="Kind" htmlFor="c-kind">
-          <select id="c-kind" value={f.kind} onChange={(e) => set("kind", e.target.value)}><option value="pick">Ranked pick</option><option value="wildcard">Wildcard</option></select>
-        </Field>
-        <ErrorBox error={err} />
-        <button onClick={addCand}>Add candidate</button>
+        )}
+        <button className="primary" onClick={() => setAdding(true)}>Add candidate</button>
       </section>
+      {adding && <CandidateForm onClose={() => setAdding(false)} onSaved={async () => { await reload(); setAdding(false); }} />}
+      {editing && <CandidateForm candidate={editing} onClose={() => setEditing(null)} onSaved={async () => { await reload(); setEditing(null); }} />}
     </div>
   );
+}
+
+
+/** A queued candidate is not yet a ranked pick, but uses the same visual language. */
+function CandidateCard({ candidate: c, reload, onEdit }: { candidate: Record<string, any> & { id: number }; reload: () => void; onEdit: () => void }) {
+  const { act } = useData();
+  return <article className={`card pick ${c.kind}`} data-testid={`candidate-${c.id}`}>
+    <header><h3>{c.name}</h3>{c.kind === "wildcard" && <span className="tag wild">wildcard</span>}</header>
+    <div className="muted">{c.roaster}{c.origin ? ` · ${c.origin}` : ""}</div>
+    <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div><div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price (USD)</dt><dd>{c.priceAmount != null ? `$${c.priceAmount}` : "—"}</dd></div></dl>
+    {c.tastingNotes && <p><strong>Notes:</strong> {c.tastingNotes}</p>}
+    {c.whyFit && <p className="small"><strong>Why it fits:</strong> {c.whyFit}</p>}
+    {httpUrl(c.url) && <a className="small" href={httpUrl(c.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
+    <div className="row wrap"><button onClick={onEdit}>Edit</button><button className="danger" onClick={() => act(async () => { await api.del(`/api/discover/candidates/${c.id}`); reload(); }, "Candidate removed")}>Remove</button></div>
+  </article>;
+}
+
+function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<string, any> & { id: number }; onClose: () => void; onSaved: () => Promise<void> }) {
+  const vocab = useVocab();
+  const [f, setF] = useState(() => candidate ? { ...EMPTY_CAND, ...Object.fromEntries(Object.keys(EMPTY_CAND).map((k) => [k, candidate[k] ?? (EMPTY_CAND as any)[k]])) } as typeof EMPTY_CAND : EMPTY_CAND);
+  const [err, setErr] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const set = (k: keyof typeof EMPTY_CAND, v: any) => setF((x) => ({ ...x, [k]: v }));
+  const [link, setLink] = useState("");
+  const currentLink = useRef(link);
+  currentLink.current = link;
+  const [fetching, setFetching] = useState(false);
+  const [linkMsg, setLinkMsg] = useState<{ ok: boolean; text: string; aiFields?: string[] } | null>(null);
+  const [rateLimited, setRateLimited] = useState(false);
+  const [productText, setProductText] = useState("");
+  const initial = useRef(JSON.stringify(f));
+  const close = () => { if (!saving && confirmDiscard(JSON.stringify(f) !== initial.current || Boolean(link || productText))) onClose(); };
+  const demo = useDemo(); // the online demo doesn't fetch other sites
+  const fromLink = async (fromText = false) => {
+    const before = f;
+    const requestedLink = link;
+    setFetching(true);
+    setLinkMsg(null);
+    try {
+      const r = await api.post<{ found: boolean; message: string; rateLimited?: boolean; aiFields?: string[]; draft?: Record<string, any> }>(fromText ? "/api/import/text" : "/api/import/link", fromText ? { text: productText } : { url: requestedLink });
+      if (currentLink.current !== requestedLink) { setLinkMsg({ ok: false, text: "The link changed while fetching. Fetch the new link to fill its details." }); return; }
+      if (!fromText) setRateLimited(Boolean(r.rateLimited));
+      setF((x) => {
+        const n = { ...x }, d = r.found ? r.draft : undefined;
+        for (const k of ["name", "roaster", "origin", "processMethod", "tastingNotes", "roastLevel"] as const)
+          if (d?.[k] != null && x[k] === before[k]) n[k] = String(d[k]);
+        if (d?.priceCurrency === "USD" && d.price != null && x.priceAmount === before.priceAmount) n.priceAmount = d.price;
+        if (x.url === before.url && httpUrl(d?.url ?? requestedLink)) n.url = d?.url ?? requestedLink;
+        return n;
+      });
+      setLinkMsg({ ok: r.found, text: r.message, aiFields: r.aiFields });
+    } catch (e: any) {
+      setLinkMsg({ ok: false, text: e.message });
+    } finally {
+      setFetching(false);
+    }
+  };
+  const addCand = async () => {
+    if (saving) return;
+    setErr(null);
+    setSaving(true);
+    try {
+      if (candidate) await api.put(`/api/discover/candidates/${candidate.id}`, { ...candidate, ...f });
+      else await api.post("/api/discover/candidates", f);
+      await onSaved();
+    } catch (e: any) {
+      setErr(e.message);
+    } finally { setSaving(false); }
+  };
+  const t = (k: keyof typeof EMPTY_CAND, label: string, area = false) => (
+    <Field label={label} htmlFor={`c-${k}`}>
+      {area ? <textarea id={`c-${k}`} rows={2} value={(f as any)[k]} onChange={(e) => set(k, e.target.value)} />
+        : <input id={`c-${k}`} value={(f as any)[k]} onChange={(e) => set(k, e.target.value)} />}
+    </Field>
+  );
+  return <FullScreen title={candidate ? "Edit candidate" : "Add candidate"} onClose={close}
+    footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={addCand} disabled={saving}>{saving ? "Saving…" : candidate ? "Save candidate" : "Add candidate"}</button></div>}>
+      <div className="stack form" data-testid="candidate-form">
+        {!demo && <div className="field">
+          <label htmlFor="c-link">Fill from a roaster product link</label>
+          <p className="hint">If AI web search is available, Fetch can use it to find missing details. Check the results before saving.</p>
+          <div className="row import-link-row">
+            <input id="c-link" type="url" placeholder="https://roaster.example/products/coffee" value={link} onChange={(e) => setLink(e.target.value)} />
+            <button onClick={() => fromLink()} disabled={!link || fetching}>{fetching ? "Fetching…" : "Fetch"}</button>
+          </div>
+          {linkMsg && <div className={linkMsg.ok ? "ok-box small" : "note"} role="status" data-testid="cand-link-result">{linkMsg.text}{linkMsg.aiFields?.length ? <p>AI web search reported: {linkMsg.aiFields.map((k) => ({ processMethod: "process", roastLevel: "roast level", tastingNotes: "tasting notes", amountG: "bag size", price: "USD price" } as Record<string, string>)[k] ?? k).join(", ")}. Changes you made while fetching were kept. Verify AI details against the product page{linkMsg.aiFields.includes("price") ? ", including currency and bag size" : ""}.</p> : null}{linkMsg.ok ? " Add why it fits yourself." : ""}</div>}
+          {rateLimited && <><Field label="Product details copied from the page" htmlFor="c-product-text"><textarea id="c-product-text" rows={4} value={productText} onChange={(e) => setProductText(e.target.value)} maxLength={50000} /></Field><button type="button" onClick={() => fromLink(true)} disabled={!productText.trim() || fetching}>Fill from pasted details</button></>}
+        </div>}
+        <div className="grid2">
+          {t("name", "Coffee")}{t("roaster", "Roaster")}
+          <ChoiceField id="c-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => set("origin", v)} />
+          <ChoiceField id="c-processMethod" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => set("processMethod", v)} />
+          {t("tastingNotes", "Tasting notes")}
+          <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">—</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel} (as entered)</option>}</select></Field>
+          <Field label="Price (USD number)" htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={2} /></Field>
+        </div>
+        {t("url", "Roaster product page")}{t("whyFit", "Why it fits", true)}
+        <Field label="Kind" htmlFor="c-kind">
+          <select id="c-kind" value={f.kind} onChange={(e) => set("kind", e.target.value)}><option value="pick">Ranked pick</option><option value="wildcard">Wildcard</option></select>
+          <p className="hint">Ranked picks appear first; at most one wildcard appears last. AI research considers your choice but may choose differently.</p>
+        </Field>
+        <ErrorBox error={err} />
+      </div>
+    </FullScreen>;
 }

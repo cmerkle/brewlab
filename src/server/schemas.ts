@@ -235,6 +235,8 @@ export const TastingSchema = z.object({
 export const AvoidSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   roaster: str(200),
+  origin: str(200),
+  processMethod: str(200),
   reason: str(2000),
   url: linkUrl,
 });

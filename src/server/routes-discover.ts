@@ -1,9 +1,10 @@
 import { httpUrl } from "../shared/url.js";
+import { publicResearchUrl } from "./imports.js";
 import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
 import { TastingSchema, AvoidSchema, CandidateSchema, type Candidate, firstError } from "./schemas.js";
 import { addToInventory } from "./routes-brew.js";
-import { applyMatchingRules, type Dropped } from "./rules.js";
+import { applyMatchingRules, norm, type Dropped } from "./rules.js";
 import { llmConfig, researchSupported, researchCandidates } from "./llm.js";
 import { getSettings, setSettings } from "./settings.js";
 import { PREF_SECTIONS } from "../shared/prefs.js";
@@ -49,6 +50,7 @@ export interface RefreshResult {
   editionId?: number;
   kept: Candidate[];
   dropped: Dropped[];
+  suggestions?: { name: string; roaster: string; outcome: "published" | "retained"; reason: string }[];
 }
 
 /** Apply the matching rules and publish an edition. Ranks: picks first (in given order), wildcard last. */
@@ -100,53 +102,74 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
 }
 
 /** One person's weekly refresh (cron or manual). */
-export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candidate[]; trigger: "manual" | "schedule" }): Promise<RefreshResult> {
+export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candidate[]; trigger: "manual" | "schedule" }, deps = { researchSupported, researchCandidates, llmConfig }): Promise<RefreshResult> {
   const weekLabel = weekLabelFor();
+  let hadQueuedSuggestions = false;
   try {
     let cands = opts.candidates;
     let seasonNote: string | null = null;
     let source = opts.trigger === "schedule" ? "Scheduled refresh" : "Manual refresh";
-    let fromQueue = false;
-    if (!cands || cands.length === 0) {
-      const queued = (db.prepare("SELECT * FROM refresh_candidates WHERE userId=? ORDER BY id").all(uid) as any[]).map((r) => JSON.parse(r.data));
-      if (queued.length) {
-        cands = queued;
-        fromQueue = true;
-        source += " (entered candidates)";
-      }
-    }
-    if ((!cands || cands.length === 0) && researchSupported()) {
+    const queued = (!cands || cands.length === 0)
+      ? (db.prepare("SELECT id, data FROM refresh_candidates WHERE userId=? ORDER BY id").all(uid) as { id: number; data: string }[])
+      : [];
+    const queuedCandidates: Candidate[] = queued.map((r) => JSON.parse(r.data));
+    hadQueuedSuggestions = queued.length > 0;
+    if ((!cands || cands.length === 0) && deps.researchSupported()) {
       const latest = db.prepare("SELECT id FROM board_editions WHERE userId=? ORDER BY createdAt DESC, id DESC LIMIT 1").get(uid) as any;
       const prev = latest ? (db.prepare("SELECT name, roaster FROM picks WHERE editionId=?").all(latest.id) as any[]) : [];
       const ctx = ruleContext(db, uid);
       const fmt = (x: any) => `${x.name} (${x.roaster ?? "?"})`;
-      const out = await researchCandidates({
+      const out = await deps.researchCandidates({
         weekLabel,
         palate: tasteProfileText(tasteSummary(db, uid), getSettings(db, uid)),
         tried: ctx.tastings.map(fmt),
         avoid: ctx.avoids.map(fmt),
         stash: ctx.stash.filter((s) => s.status !== "finished").map(fmt),
         previous: prev.map(fmt),
+        seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url: await publicResearchUrl(url) }))),
       });
       cands = out.candidates.map((c) => CandidateSchema.parse(c));
       seasonNote = out.seasonNote;
-      source += ` (LLM research: ${llmConfig().provider})`;
+      source += ` (LLM research: ${deps.llmConfig().provider}${queued.length ? "; suggested coffees considered" : ""})`;
+    } else if ((!cands || cands.length === 0) && queued.length) {
+      cands = queuedCandidates;
+      source += " (entered candidates)";
     }
     if (!cands || cands.length === 0) {
-      const c = llmConfig();
-      const note = c.researchSupported
+      const c = deps.llmConfig();
+      const note = (c.researchSupported
         ? "No candidates came back from research — nothing published."
         : c.enabled
           ? `The ${c.provider} provider has no web search, so research is manual — add candidates on the Refresh tab, then run the refresh.`
-          : `No AI provider is connected${c.problem ? ` (${c.problem})` : " (More → Settings → AI provider)"} and no candidates have been entered — add candidates on the Refresh tab, then run the refresh.`;
+          : `No AI provider is connected${c.problem ? ` (${c.problem})` : " (More → Settings → AI provider)"} and no candidates have been entered — add candidates on the Refresh tab, then run the refresh.`) + (queued.length ? " Your suggestions remain queued." : "");
       setRefresh(db, uid, "waiting_for_candidates", note);
       return { status: "nothing_to_publish", note, kept: [], dropped: [] };
     }
     const result = publishEdition(db, uid, cands, weekLabel, seasonNote, source, { rankByTaste: !source.includes("LLM research") });
-    if (fromQueue) db.prepare("DELETE FROM refresh_candidates WHERE userId=?").run(uid);
+    if (queued.length) {
+      const same = (a: Candidate, b: Candidate) => !!norm(a.name) && !!norm(a.roaster) && norm(a.name) === norm(b.name) && norm(a.roaster) === norm(b.roaster);
+      result.suggestions = queued.map((row, i) => {
+        const suggestion = queuedCandidates[i];
+        const published = result.kept.some((c) => same(c, suggestion));
+        if (published && result.status === "published") {
+          // Preserve edits made while research was running.
+          const removed = db.prepare("DELETE FROM refresh_candidates WHERE userId=? AND id=? AND data=?").run(uid, row.id, row.data).changes > 0;
+          return { name: suggestion.name, roaster: suggestion.roaster, outcome: removed ? "published" as const : "retained" as const, reason: removed ? "Added to the board." : "A matching coffee was added; your edited suggestion remains queued." };
+        }
+        const dropped = result.dropped.find((d) => same(d.candidate, suggestion));
+        const considered = cands.some((c) => same(c, suggestion));
+        return { name: suggestion.name, roaster: suggestion.roaster, outcome: "retained" as const, reason: dropped ? `Filtered: ${dropped.reason}.` : considered ? "Not added to the board; it may not have fit in the available slots." : "Not included in the research results." };
+      });
+      const retained = result.suggestions.filter((s) => s.outcome === "retained").length;
+      const published = result.suggestions.length - retained;
+      result.note += ` Suggestions: ${published} added to the board; ${retained} remain queued.`;
+      if (published) result.note += ` Added: ${result.suggestions.filter((s) => s.outcome === "published").map((s) => `${s.name} (${s.roaster})`).join(", ")}.`;
+      if (retained) result.note += ` ${result.suggestions.filter((s) => s.outcome === "retained").map((s) => `${s.name} (${s.roaster}): ${s.reason}`).join(" ")}`;
+      setRefresh(db, uid, result.status, result.note);
+    }
     return result;
   } catch (e: any) {
-    const note = `Refresh failed: ${e?.message ?? e}`;
+    const note = `Refresh failed: ${e?.message ?? e}${hadQueuedSuggestions ? ". Your suggestions remain queued." : ""}`;
     setRefresh(db, uid, "error", note);
     return { status: "error", note, kept: [], dropped: [] };
   }
@@ -226,6 +249,15 @@ export function discoverRouter(db: DB) {
       .run(d.name, d.roaster ?? null, d.origin ?? null, d.processMethod ?? null, d.verdict, d.notes ?? null, nowIso(), uidOf(req));
     res.json(db.prepare("SELECT * FROM tastings WHERE id=?").get(info.lastInsertRowid));
   });
+  r.put("/tastings/:id", (req, res) => {
+    const p = TastingSchema.safeParse(req.body);
+    if (!p.success) return bad(res, firstError(p.error));
+    const d = p.data;
+    const result = db.prepare("UPDATE tastings SET name=?, roaster=?, origin=?, processMethod=?, verdict=?, notes=? WHERE id=? AND userId=?")
+      .run(d.name, d.roaster ?? null, d.origin ?? null, d.processMethod ?? null, d.verdict, d.notes ?? null, req.params.id, uidOf(req));
+    if (!result.changes) return bad(res, "Tasting not found", 404);
+    res.json(db.prepare("SELECT * FROM tastings WHERE id=? AND userId=?").get(req.params.id, uidOf(req)));
+  });
   r.delete("/tastings/:id", (req, res) => {
     db.prepare("DELETE FROM tastings WHERE id=? AND userId=?").run(req.params.id, uidOf(req));
     res.json({ ok: true });
@@ -236,8 +268,17 @@ export function discoverRouter(db: DB) {
     const p = AvoidSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
     const d = p.data;
-    const info = db.prepare("INSERT INTO avoids (name, roaster, reason, url, userId) VALUES (?, ?, ?, ?, ?)").run(d.name, d.roaster ?? null, d.reason ?? null, d.url ?? null, uidOf(req));
+    const info = db.prepare("INSERT INTO avoids (name, roaster, origin, processMethod, reason, url, userId) VALUES (?, ?, ?, ?, ?, ?, ?)").run(d.name, d.roaster ?? null, d.origin ?? null, d.processMethod ?? null, d.reason ?? null, d.url ?? null, uidOf(req));
     res.json(db.prepare("SELECT * FROM avoids WHERE id=?").get(info.lastInsertRowid));
+  });
+  r.put("/avoids/:id", (req, res) => {
+    const p = AvoidSchema.safeParse(req.body);
+    if (!p.success) return bad(res, firstError(p.error));
+    const d = p.data;
+    const result = db.prepare("UPDATE avoids SET name=?, roaster=?, origin=?, processMethod=?, reason=?, url=? WHERE id=? AND userId=?")
+      .run(d.name, d.roaster ?? null, d.origin ?? null, d.processMethod ?? null, d.reason ?? null, d.url ?? null, req.params.id, uidOf(req));
+    if (!result.changes) return bad(res, "Avoid entry not found", 404);
+    res.json(db.prepare("SELECT * FROM avoids WHERE id=? AND userId=?").get(req.params.id, uidOf(req)));
   });
   r.delete("/avoids/:id", (req, res) => {
     db.prepare("DELETE FROM avoids WHERE id=? AND userId=?").run(req.params.id, uidOf(req));
@@ -250,6 +291,13 @@ export function discoverRouter(db: DB) {
     if (!p.success) return bad(res, firstError(p.error));
     const info = db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, ?)").run(JSON.stringify(p.data), nowIso(), uidOf(req));
     res.json({ id: Number(info.lastInsertRowid), ...p.data });
+  });
+  r.put("/candidates/:id", (req, res) => {
+    const p = CandidateSchema.safeParse(req.body);
+    if (!p.success) return bad(res, firstError(p.error));
+    const result = db.prepare("UPDATE refresh_candidates SET data=? WHERE id=? AND userId=?").run(JSON.stringify(p.data), req.params.id, uidOf(req));
+    if (!result.changes) return bad(res, "Candidate not found", 404);
+    res.json({ id: Number(req.params.id), ...p.data });
   });
   r.delete("/candidates/:id", (req, res) => {
     db.prepare("DELETE FROM refresh_candidates WHERE id=? AND userId=?").run(req.params.id, uidOf(req));

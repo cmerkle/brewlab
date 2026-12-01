@@ -183,6 +183,9 @@ Set a provider in the app under **More → Settings → AI provider**: choose on
 - **The key is write-only.** The app only reports whether one is saved. It's stored in `/data/secrets.json` (owner-only permissions), outside the database, so it's not in exports or backups.
 - **Environment variables work too** (see [`.env.example`](.env.example)), and they take precedence when `LLM_API_KEY` or `LLM_BASE_URL` is set.
 - **Without a provider everything still works:** bag photos use local OCR (Tesseract), and on *Discover → Refresh* you add candidates yourself (paste or import a roaster link).
+- **Suggested coffees:** add candidates on *Discover → Refresh* as leads for the next AI research. The AI considers them alongside other coffees; a suggestion isn't guaranteed a place on the board. Without AI web search, the queued candidates are filtered and ranked directly. Suggestions added to a board leave the queue; the others remain, including when research fails or nothing is published. The refresh result explains what happened.
+
+**Fetching a product link** in the Stash or Discover reads the page directly. With a provider that supports web search, Brewlab also sends the product URL (without its query string or fragment) to the provider to find missing details. Directly read values take priority; AI search results are estimates to check against the product page. If the site blocks automated requests and no details are found, paste details from the page or fill the form yourself.
 
 **Adding a bag from a photo:** take a photo, choose one from your photos or files, paste an image, or drop it in (desktop). The image is converted to a JPEG on your device first, so iPhone HEIC photos and screenshots work. With a provider that has web search, Brewlab then looks the coffee up on the **roaster's own site**:
 - it reads the product page with the same importer as a pasted link, falling back to what the search reported from that page;
