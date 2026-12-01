@@ -180,7 +180,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         report.tastings++;
       }
       for (const a of board.avoids ?? []) {
-        upsert(db, "avoids", { id: a.id, name: a.name, roaster: a.roaster ?? null, reason: a.reason ?? null, url: a.url ?? null });
+        upsert(db, "avoids", { id: a.id, name: a.name, roaster: a.roaster ?? null, ...(a.origin !== undefined ? { origin: a.origin } : {}), ...(a.processMethod !== undefined ? { processMethod: a.processMethod } : {}), reason: a.reason ?? null, url: a.url ?? null });
         report.avoids++;
       }
       if (board.refresh) {

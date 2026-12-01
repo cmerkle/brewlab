@@ -51,7 +51,10 @@ const PAGES = [
   { name: "Past editions", hash: "discover/archive" },
   { name: "Tasting log", hash: "discover/tastings" },
   { name: "Avoid list", hash: "discover/avoid" },
+  { name: "dialog: Log a coffee", hash: "discover/tastings", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Log a coffee" }).click(); await p.getByTestId("tasting-form").waitFor(); } },
+  { name: "dialog: Add to avoid list", hash: "discover/avoid", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add to avoid list" }).click(); await p.getByTestId("avoid-form").waitFor(); } },
   { name: "Refresh", hash: "discover/refresh" },
+  { name: "dialog: Add candidate", hash: "discover/refresh", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add candidate" }).click(); await p.getByTestId("candidate-form").waitFor(); } },
   { name: "Your taste", hash: "discover/taste" },
   { name: "Your taste (tags on, long own tag)", hash: "discover/taste", act: async (p) => {
     await p.locator('[data-testid="pref-notes-prefer"]').getByRole("button", { name: "Berries", exact: true }).click();

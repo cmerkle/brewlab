@@ -226,7 +226,7 @@ test("matching rules drop tried, avoided, and whatever switched-on Do-not-includ
   assert.equal(dropped.length, 5);
 });
 
-import { extractFromHtml, draftFromOcrText } from "../dist/server/imports.js";
+import { extractFromHtml, draftFromOcrText, importFromProductText, importLinkWithSearch } from "../dist/server/imports.js";
 
 test("link import: JSON-LD product with a one-paragraph description splits fields at sentence ends", () => {
   const h = `<html><head><meta property="og:type" content="product"><script type="application/ld+json">{"@type":"Product","name":"Kenya Kiambu AA","brand":{"name":"Example Roasters"},"description":"Tasting notes: blackcurrant, grapefruit, demerara. Origin: Kenya. Process: Washed. Roast level: Light. 12 oz bag.","offers":{"price":"24.00"}}</script></head><body><main>x</main></body></html>`;
@@ -236,6 +236,13 @@ test("link import: JSON-LD product with a one-paragraph description splits field
     { ...r.draft, url: undefined },
     { name: "Kenya Kiambu AA", roaster: "Example Roasters", origin: "Kenya", processMethod: "Washed", roastLevel: "Light", tastingNotes: "blackcurrant, grapefruit, demerara", amountG: 340, price: 24, url: undefined },
   );
+});
+
+test("link import preserves explicitly stated currency without guessing USD", () => {
+  const html = (currency) => `<html><head><script type="application/ld+json">${JSON.stringify({ "@type": "Product", name: "Morning coffee", offers: { price: 25, ...(currency ? { priceCurrency: currency } : {}) } })}</script></head></html>`;
+  assert.equal(extractFromHtml(html("USD"), "https://example.org/").draft.priceCurrency, "USD");
+  assert.equal(extractFromHtml(html("CAD"), "https://example.org/").draft.priceCurrency, "CAD");
+  assert.equal(extractFromHtml(html(""), "https://example.org/").draft.priceCurrency, undefined);
 });
 
 test("link import: labelled page text works; never invents a name without product markup", () => {
@@ -318,6 +325,49 @@ test("link import end-to-end: Shopify data used even when the page itself is blo
     delete process.env.IMPORT_ALLOW_HOSTS;
     srv.close();
   }
+});
+
+test("rate-limited product pages offer a pasted-text fallback", async () => {
+  const srv = http.createServer((_req, res) => { res.writeHead(429); res.end(); });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  process.env.IMPORT_ALLOW_HOSTS = "127.0.0.1";
+  try {
+    const r = await importFromLink(`http://127.0.0.1:${srv.address().port}/products/example`);
+    assert.equal(r.found, false);
+    assert.equal(r.rateLimited, true);
+    assert.match(r.message, /429/);
+    const pasted = importFromProductText("Coffee: Morning Lot\nRoaster: Example Roasters\nOrigin: Ethiopia\nProcess: Washed\nTasting notes: peach, jasmine\nBag size: 250 g");
+    assert.equal(pasted.found, true);
+    assert.deepEqual({ name: pasted.draft.name, roaster: pasted.draft.roaster, origin: pasted.draft.origin, process: pasted.draft.processMethod, tasting: pasted.draft.tastingNotes, amount: pasted.draft.amountG },
+      { name: "Morning Lot", roaster: "Example Roasters", origin: "Ethiopia", process: "Washed", tasting: "peach, jasmine", amount: 250 });
+    assert.equal(importFromProductText("A lovely morning").found, false);
+  } finally { delete process.env.IMPORT_ALLOW_HOSTS; srv.close(); }
+});
+
+test("link AI search fills gaps only from the requested product and keeps safe fallbacks", async () => {
+  const page = { found: true, source: "link", message: "ok", fields: ["name", "origin"], draft: { name: "Morning Lot", origin: "Ethiopia", url: "https://roaster.example/products/morning" } };
+  const hit = { found: true, url: "https://roaster.example/products/morning", name: "Different name", roaster: "Example Roasters", origin: "Kenya", processMethod: "Washed", roastLevel: "", tastingNotes: "peach", details: "", amountG: null, price: null };
+  let request;
+  const deps = { fetchPage: async () => page, available: () => true, checkHost: async () => {}, search: async (o) => { request = o; return hit; } };
+  const r = await importLinkWithSearch("https://roaster.example/products/morning?token=secret#x", deps);
+  assert.equal(request.url, "https://roaster.example/products/morning");
+  assert.equal(r.draft.name, "Morning Lot"); assert.equal(r.draft.origin, "Ethiopia");
+  assert.equal(r.draft.processMethod, "Washed"); assert.match(r.message, /AI web search/);
+  const price = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, fetchPage: async () => ({ ...page, draft: { ...page.draft, price: 25 } }), search: async () => ({ ...hit, price: 25 }) });
+  assert.equal(price.draft.priceCurrency, "USD");
+  const foreign = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, fetchPage: async () => ({ ...page, draft: { ...page.draft, price: 25, priceCurrency: "CAD" } }), search: async () => ({ ...hit, price: 25 }) });
+  assert.equal(foreign.draft.priceCurrency, "CAD");
+  const blocked = { found: false, source: "link", message: "429", rateLimited: true };
+  const fallback = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, fetchPage: async () => blocked });
+  assert.equal(fallback.found, true); assert.equal(fallback.draft.name, "Different name");
+  const wrongProduct = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, fetchPage: async () => blocked, search: async () => ({ ...hit, url: "https://roaster.example/products/other" }) });
+  assert.deepEqual(wrongProduct, blocked);
+  const privateHost = await importLinkWithSearch("http://127.0.0.1/private", { ...deps, fetchPage: async () => blocked, checkHost: async () => { throw new Error("private"); }, search: async () => { throw new Error("should not search"); } });
+  assert.deepEqual(privateHost, blocked);
+  const unavailable = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, available: () => false, search: async () => { throw new Error("should not search"); } });
+  assert.deepEqual(unavailable, page);
+  const error = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, search: async () => { throw new Error("provider down"); } });
+  assert.deepEqual(error, page);
 });
 
 test("non-product page with an infobox table (label/value cells) stays an honest empty state", () => {

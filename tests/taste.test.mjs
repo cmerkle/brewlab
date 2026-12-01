@@ -18,6 +18,8 @@ const { openDb } = await import("../dist/server/db.js");
 const { tasteSummary, tasteProfileText, featuresOf } = await import("../dist/server/taste.js");
 const { getSettings, setSettings, applySeedTaste } = await import("../dist/server/settings.js");
 const { SECRETS_FILE } = await import("../dist/server/secrets.js");
+const { runRefresh } = await import("../dist/server/routes-discover.js");
+const { researchPrompt } = await import("../dist/server/llm.js");
 
 async function start(file) {
   const db = openDb(path.join(tmp, file));
@@ -37,6 +39,84 @@ const tasting = (db, name, roaster, origin, processMethod, verdict, notes = null
   db.prepare("INSERT INTO tastings (name, roaster, origin, processMethod, verdict, notes, createdAt) VALUES (?,?,?,?,?,?,?)").run(name, roaster, origin, processMethod, verdict, notes, t0);
 const cand = (name, origin, processMethod, tastingNotes = "", kind = "pick") =>
   ({ kind, name, roaster: "Test Roasters", origin, processMethod, tastingNotes, roastLevel: "Light", priceAmount: 20, priceText: "$20", url: "", whyFit: "", brewTip: "", funkRisk: "low" });
+
+test("queued coffees seed AI research without replacing discoveries; failures preserve the queue", async () => {
+  const { db, stop } = await start("research-seeds.db");
+  const insert = (c) => db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, 1)").run(JSON.stringify(c), t0);
+  const queued = () => db.prepare("SELECT id, data FROM refresh_candidates WHERE userId=1 ORDER BY id").all();
+  try {
+    insert(cand("Suggested Coffee", "Ethiopia", "Washed", "", "wildcard"));
+    let input;
+    const deps = { researchSupported: () => true, llmConfig: () => ({ provider: "test", researchSupported: true }), researchCandidates: async (o) => {
+      input = o;
+      insert(cand("Added During Research", "Kenya", "Washed"));
+      return { weekLabel: "test", seasonNote: "", candidates: [cand("Fresh Discovery", "Colombia", "Washed")] };
+    } };
+    const result = await runRefresh(db, 1, { trigger: "manual" }, deps);
+    assert.equal(result.status, "published");
+    assert.deepEqual(input.seeds.map((s) => s.name), ["Suggested Coffee"]);
+    assert.equal(input.seeds[0].kind, "wildcard");
+    assert.deepEqual(result.kept.map((c) => c.name), ["Fresh Discovery"], "a seed is not forced onto the board");
+    assert.deepEqual(queued().map((r) => JSON.parse(r.data).name), ["Suggested Coffee", "Added During Research"], "unselected and newly added suggestions stay queued");
+    assert.equal(result.suggestions[0].outcome, "retained");
+    assert.match(researchPrompt(input), /alongside your own research/);
+    assert.match(researchPrompt(input), /use its requested kind/);
+    const failed = await runRefresh(db, 1, { trigger: "schedule" }, { ...deps, researchCandidates: async () => { throw new Error("provider unavailable"); } });
+    assert.equal(failed.status, "error"); assert.equal(queued().length, 2);
+    const empty = await runRefresh(db, 1, { trigger: "schedule" }, { ...deps, researchCandidates: async () => ({ weekLabel: "test", seasonNote: "", candidates: [] }) });
+    assert.equal(empty.status, "nothing_to_publish"); assert.equal(queued().length, 2);
+    const manual = await runRefresh(db, 1, { trigger: "manual" }, { ...deps, researchSupported: () => false });
+    assert.equal(manual.status, "published"); assert.equal(manual.kept[0].name, "Added During Research"); assert.equal(queued().length, 0);
+  } finally { stop(); db.close(); }
+});
+
+test("published suggestions are removed only if unchanged during research", async () => {
+  const { db, stop } = await start("research-edit-race.db");
+  try {
+    const seed = cand("Suggested Coffee", "Ethiopia", "Washed");
+    const id = Number(db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, 1)").run(JSON.stringify(seed), t0).lastInsertRowid);
+    const deps = { researchSupported: () => true, llmConfig: () => ({ provider: "test", researchSupported: true }), researchCandidates: async () => {
+      db.prepare("UPDATE refresh_candidates SET data=? WHERE id=?").run(JSON.stringify({ ...seed, whyFit: "Changed while researching" }), id);
+      return { weekLabel: "test", seasonNote: "", candidates: [seed] };
+    } };
+    const result = await runRefresh(db, 1, { trigger: "manual" }, deps);
+    assert.equal(result.status, "published");
+    assert.equal(result.suggestions[0].outcome, "retained");
+    assert.equal(JSON.parse(db.prepare("SELECT data FROM refresh_candidates WHERE id=?").get(id).data).whyFit, "Changed while researching");
+  } finally { stop(); db.close(); }
+});
+
+test("refresh reports filtered suggestions and clears only those published", async () => {
+  const { db, stop } = await start("research-outcomes.db");
+  try {
+    const insert = (c) => db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, 1)").run(JSON.stringify(c), t0);
+    const filtered = cand("Excluded Coffee", "Ethiopia", "Washed");
+    const accepted = cand("Accepted Coffee", "Kenya", "Washed");
+    insert(filtered); insert(accepted);
+    db.prepare("INSERT INTO avoids (name, roaster, userId) VALUES (?, ?, 1)").run(filtered.name, filtered.roaster);
+    const deps = { researchSupported: () => true, llmConfig: () => ({ provider: "test", researchSupported: true }), researchCandidates: async () => ({ weekLabel: "test", seasonNote: "", candidates: [filtered, accepted] }) };
+    const result = await runRefresh(db, 1, { trigger: "schedule" }, deps);
+    assert.equal(result.status, "published");
+    assert.match(result.suggestions.find((s) => s.name === filtered.name).reason, /avoid list/);
+    assert.equal(result.suggestions.find((s) => s.name === accepted.name).outcome, "published");
+    assert.match(db.prepare("SELECT lastNote FROM discover_state WHERE userId=1").get().lastNote, /Excluded Coffee.*avoid list/);
+    const remaining = db.prepare("SELECT data FROM refresh_candidates WHERE userId=1").all();
+    assert.deepEqual(remaining.map((r) => JSON.parse(r.data).name), [filtered.name]);
+  } finally { stop(); db.close(); }
+});
+
+test("queued candidates can be edited without dropping legacy details", async () => {
+  const { db, call, stop } = await start("edit-candidate.db");
+  try {
+    const made = await call("POST", "/api/discover/candidates", cand("Morning", "Ethiopia", "Washed"));
+    const updated = await call("PUT", `/api/discover/candidates/${made.body.id}`, { ...made.body, priceAmount: 27 });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.priceAmount, 27);
+    assert.equal(updated.body.priceText, "$20");
+    assert.equal((await call("PUT", "/api/discover/candidates/999999", cand("Other", "Kenya", "Washed"))).status, 404);
+    assert.equal((await call("GET", "/api/discover/board")).body.candidates[0].priceAmount, 27);
+  } finally { stop(); db.close(); }
+});
 
 test("features: origin, process, roast and note keywords", () => {
   const f = featuresOf({ name: "Guji Natural", origin: "Guji", processMethod: "Natural", roastLevel: "Light", tastingNotes: "blueberry, jasmine" }).map((x) => `${x.kind}:${x.name}`);

@@ -7,7 +7,7 @@ import { type DB, nowIso, todayLocal, localDayOf, deriveStatus, UPLOAD_DIR } fro
 import { RecipeSchema, BrewSchema, InventorySchema, GearSchema, RecommendationSchema, TastingSchema, LIMITS, firstError } from "./schemas.js";
 import { validateRanges, METHODS, toGrindNumber, CATEGORY_METHOD, type Method } from "../shared/grind.js";
 import { loadCatalog, catalogGear, gearFromCatalog, libraryEntryFor, rangeInfoFromCatalog, loadEstimateRules } from "./catalog.js";
-import { importFromLink, importFromPhoto, lookupOnline } from "./imports.js";
+import { importLinkWithSearch, importFromPhoto, importFromProductText, lookupOnline } from "./imports.js";
 import { sameCoffee } from "./rules.js";
 import { waterNameFor } from "./routes-water.js";
 import { migrateGrindUnits } from "./seed.js";
@@ -928,7 +928,12 @@ export function brewRouter(db: DB) {
   r.post("/import/link", async (req, res) => {
     const url = String(req.body?.url ?? "").trim();
     if (!url) return bad(res, "Paste the roaster's product link first.");
-    res.json(await importFromLink(url));
+    res.json(await importLinkWithSearch(url));
+  });
+  r.post("/import/text", (req, res) => {
+    const text = req.body?.text;
+    if (typeof text !== "string" || !text.trim() || text.length > 50000) return bad(res, "Paste product details (up to 50,000 characters).");
+    res.json(importFromProductText(text));
   });
 
   return r;

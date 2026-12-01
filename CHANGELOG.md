@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.4
+
+- **Stash prices.** Imported prices are filled only when the currency is identified as USD; other or unknown currencies are left for manual entry.
+- **Discover and editing.** Edit queued suggestions, see refresh outcomes, and keep suggestions that weren't published. Import results identify AI-supplied fields and preserve changes made while fetching. Forms ask before discarding unsaved work, and the candidate kind explains ranked picks and wildcards.
+- **Discover lists.** The Tasting log and Avoid list use cards and separate dialogs for adding and editing entries, with origin and process choices and custom values.
+- **Discover research.** Queued coffees and their selected ranked-pick or wildcard kind are now suggestions for AI research alongside its own discoveries. Without AI web search, they remain manual candidates. Suggestions stay queued when a refresh fails or publishes nothing.
+- **Discover refresh.** Queued candidates appear as cards, and a dedicated dialog makes it easier to add a candidate.
+- **Discover candidates.** Simplified pricing to USD, removed brew tip and funk risk fields, and added roast, origin, and process selectors with custom options where appropriate.
+- **Coffee links.** Fetch can use an available AI provider with web search to fill missing details from the same product page. The Fetch button stays readable on narrow screens; if a roaster blocks the request, paste product details or enter them manually.
+
 ## 0.9.3
 
 - **Brew log editing.** Saving an existing brew or its rating keeps the screen open, so you can save tasting notes and request next-brew suggestions without reopening it. Suggestions use the saved changes.

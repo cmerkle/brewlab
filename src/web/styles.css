@@ -166,6 +166,8 @@ html.tabbar .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
 /* ---------- layout ---------- */
 .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.import-link-row input { flex: 1 1 0; min-width: 0; }
+.import-link-row button { flex: 0 0 auto; white-space: nowrap; }
 .row.wrap { flex-wrap: wrap; }
 .grow { flex: 1; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -191,6 +193,7 @@ html.tabbar .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
 /* Rounded ends clip the native arrow (Windows Chrome draws it at the very edge): draw our own. */
 select.pill-select { border-radius: 999px; background: var(--surface) var(--chevron) no-repeat right 13px center / 11px 7px; flex: 1 1 140px; max-width: 260px; padding-left: 14px; padding-right: 31px; -webkit-appearance: none; appearance: none; text-overflow: ellipsis; }
 .cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+ul.card-list { list-style: none; padding: 0; margin: 0; }
 .grid2, .grid3 { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 560px) {
   .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

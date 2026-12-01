@@ -237,4 +237,4 @@ export interface Pick {
 
 export interface Edition { id: number; weekLabel: string; seasonNote: string | null; createdAt: string; picks: Pick[] }
 export interface Tasting { id: number; name: string; roaster: string | null; origin: string | null; processMethod: string | null; verdict: string; notes: string | null; createdAt: string }
-export interface Avoid { id: number; name: string; roaster: string | null; reason: string | null; url: string | null }
+export interface Avoid { id: number; name: string; roaster: string | null; origin: string | null; processMethod: string | null; reason: string | null; url: string | null }

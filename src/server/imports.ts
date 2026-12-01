@@ -22,6 +22,8 @@ export interface BagDraft {
   roastDate?: string;
   amountG?: number;
   price?: number;
+  /** Currency of price, only when explicitly stated by the source. */
+  priceCurrency?: string;
   tastingNotes?: string;
   /** Stated details with no dedicated field (region, producer, variety, altitude) → notes. */
   details?: string;
@@ -29,8 +31,8 @@ export interface BagDraft {
 }
 
 export type ImportResult =
-  | { found: true; draft: BagDraft; fields: string[]; source: string; message: string; rawText?: string }
-  | { found: false; message: string; source: string; rawText?: string };
+  | { found: true; draft: BagDraft; fields: string[]; source: string; message: string; rawText?: string; aiFields?: string[] }
+  | { found: false; message: string; source: string; rawText?: string; rateLimited?: boolean };
 
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -144,13 +146,13 @@ function finalize(draft: BagDraft, source: string, rawText?: string, coffeeEvide
     if (typeof v === "number" && !Number.isFinite(v)) continue;
     (d as any)[k] = typeof v === "string" ? v.trim() : v;
   }
-  const fields = Object.keys(d).filter((k) => k !== "url");
+  const fields = Object.keys(d).filter((k) => k !== "url" && k !== "priceCurrency");
   if (!coffeeEvidence || fields.length === 0) {
     return {
       found: false,
       source,
       rawText,
-      message: source === "link" ? "No coffee details were found on that page." : "Couldn't read any coffee details from that photo.",
+      message: source === "link" ? "No coffee details were found on that page." : source === "text" ? "No coffee details were found in the pasted text. You can fill the form in yourself." : "Couldn't read any coffee details from that photo.",
     };
   }
   return { found: true, draft: d, fields, source, rawText, message: `Filled ${fields.length} field${fields.length === 1 ? "" : "s"} — check them before saving.` };
@@ -197,6 +199,7 @@ export function extractFromHtml(html: string, url: string): ImportResult {
   let price: number | undefined;
   const offers = p?.offers ? (Array.isArray(p.offers) ? p.offers[0] : p.offers) : null;
   const rawPrice = offers?.price ?? offers?.lowPrice ?? (meta("product:price:amount") || meta("og:price:amount"));
+  const currency = clean(offers?.priceCurrency || meta("product:price:currency") || meta("og:price:currency")).toUpperCase();
   if (rawPrice !== undefined && rawPrice !== "") {
     const n = parseFloat(String(rawPrice).replace(/[^0-9.]/g, ""));
     if (Number.isFinite(n) && n > 0) price = n;
@@ -231,7 +234,7 @@ export function extractFromHtml(html: string, url: string): ImportResult {
       tastingNotes: tasting,
       details: detailsLine(f),
       amountG,
-      price: evidence ? price : undefined,
+      price: evidence ? price : undefined, priceCurrency: evidence && price && /^[A-Z]{3}$/.test(currency) ? currency : undefined,
       url,
     },
     "link",
@@ -278,6 +281,18 @@ async function assertPublicHost(u: URL): Promise<void> {
   if (localName(host)) throw privateError();
   const addrs = net.isIP(host) ? [host] : (await resolveAll(host)).map((r) => r.address);
   if (addrs.length === 0 || addrs.some(isPrivateAddress)) throw privateError();
+}
+
+/** Remove query secrets and only share public product URLs with an external research provider. */
+export async function publicResearchUrl(value: unknown): Promise<string | undefined> {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  try {
+    const u = new URL(value);
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || localName(hostOf(u)) || (net.isIP(hostOf(u)) && isPrivateAddress(hostOf(u)))) return undefined;
+    await assertPublicHost(u);
+    u.search = ""; u.hash = "";
+    return u.href;
+  } catch { return undefined; }
 }
 
 /** The DNS lookup a guarded connection uses: refuses the connection if any answer isn't public. */
@@ -385,6 +400,7 @@ export function extractFromShopify(prod: any, url: string): BagDraft & { evidenc
     details: detailsLine(f),
     amountG,
     price: Number.isFinite(price) && (price as number) > 0 ? price : undefined,
+    priceCurrency: Number.isFinite(price) && (price as number) > 0 && /^[A-Z]{3}$/.test(clean(prod.currency).toUpperCase()) ? clean(prod.currency).toUpperCase() : undefined,
     url,
     evidence: coffeeWords || signals >= 2,
   };
@@ -396,6 +412,8 @@ function mergeDrafts(a: BagDraft, b: BagDraft): BagDraft {
   for (const [k, v] of Object.entries(a)) {
     if (v !== undefined && v !== null && v !== "") (out as any)[k] = v;
   }
+  // A currency from the page only describes its own amount; never attach it to a different Shopify price.
+  if (a.price != null && a.priceCurrency == null && b.price !== a.price) delete out.priceCurrency;
   return out;
 }
 
@@ -447,7 +465,9 @@ export async function importFromLink(url: string): Promise<ImportResult> {
       break;
     }
     if (res && res.ok) pageResult = extractFromHtml((await res.text()).slice(0, 3_000_000), url);
-    else if (res) pageError = `The page returned HTTP ${res.status}, so no details could be read.`;
+    else if (res) pageError = res.status === 429
+      ? "The roaster's site is limiting or blocking automated requests (HTTP 429). Try again later, or copy the product details from the page and paste them below."
+      : `The page returned HTTP ${res.status}, so no details could be read.`;
     else if (!pageError) pageError = "That page redirected too many times.";
   } catch (e: any) {
     pageError = `Couldn't fetch that page (${e?.cause?.code || e?.code || e?.name || "network error"}).`;
@@ -459,7 +479,57 @@ export async function importFromLink(url: string): Promise<ImportResult> {
     return finalize(merged, "link");
   }
   if (pageResult) return pageResult;
-  return { found: false, source: "link", message: pageError ?? "No coffee details were found on that page." };
+  return { found: false, source: "link", message: pageError ?? "No coffee details were found on that page.", ...(res?.status === 429 ? { rateLimited: true } : {}) };
+}
+
+/** Direct extraction is authoritative; web search may fill gaps for this exact public product URL. */
+export async function importLinkWithSearch(url: string, deps = {
+  fetchPage: importFromLink, search: lookupBagOnline, available: researchSupported,
+  checkHost: assertPublicHost,
+}): Promise<ImportResult> {
+  const page = await deps.fetchPage(url);
+  if (!deps.available()) return page;
+  if (!page.found && page.message.includes("private or local network address")) return page;
+  let target: URL;
+  try {
+    target = new URL(url);
+    if (!/^https?:$/.test(target.protocol) || target.username || target.password) return page;
+    await deps.checkHost(target);
+  } catch { return page; }
+  // Query strings and fragments may contain session tokens; never send them to the AI provider.
+  target.search = "";
+  target.hash = "";
+  let hit: BagLookupT;
+  try { hit = await deps.search({ url: target.href }); } catch { return page; }
+  if (!hit.found) return page;
+  let found: URL;
+  try { found = new URL(hit.url); } catch { return page; }
+  const normalizedPath = (p: string) => p.replace(/\/+$/, "") || "/";
+  if (!/^https?:$/.test(found.protocol) || found.username || found.password || found.hostname.toLowerCase() !== target.hostname.toLowerCase() || found.port !== target.port || normalizedPath(found.pathname) !== normalizedPath(target.pathname)) return page;
+  const draft: BagDraft = page.found ? { ...page.draft } : { url: target.href };
+  const aiFields: string[] = [];
+  for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) {
+    const value = hit[k];
+    if ((draft as any)[k] != null || value == null || (typeof value === "string" && !value.trim()) || (typeof value === "number" && !Number.isFinite(value))) continue;
+    (draft as any)[k] = typeof value === "string" ? value.trim() : value;
+    if (k === "price") draft.priceCurrency = "USD";
+    aiFields.push(k);
+  }
+  // Web search can identify the currency of an otherwise unattributed matching price.
+  if (!draft.priceCurrency && draft.price != null && hit.price != null && draft.price === hit.price) { draft.priceCurrency = "USD"; aiFields.push("price"); }
+  if (!aiFields.length) return page;
+  const result = finalize(draft, "link+search");
+  if (!result.found) return page;
+  return { ...result, aiFields, message: `Filled ${result.fields.length} field${result.fields.length === 1 ? "" : "s"}; ${aiFields.length} from AI web search. Check the product page before saving.` };
+}
+
+/** Parse text a person copied from a product page, without making another network request. */
+export function importFromProductText(text: string): ImportResult {
+  const t = text.replace(/\r/g, "");
+  const f = fieldsFromText(t, t);
+  return finalize({ name: labelled(t, ["coffee", "name", "lot"]), roaster: labelled(t, ["roaster", "roasted by"]),
+    origin: f.origin || findOrigins(t), processMethod: f.process, roastLevel: f.roast,
+    tastingNotes: f.tasting, amountG: findBagSize(f.sizeText), details: detailsLine(f) }, "text");
 }
 
 /* ------------------------------ Bag photo ------------------------------ */
@@ -580,14 +650,17 @@ export async function lookupOnline(known: LookupInput, deps = { search: lookupBa
   // 1. The product page itself, read by the link importer (a 429 or odd page just falls through).
   try {
     const page = await deps.fetchPage(url);
-    if (page.found) for (const [k, v] of Object.entries(page.draft)) if (k !== "url") put(k as keyof BagDraft, v, "page");
+    if (page.found) for (const [k, v] of Object.entries(page.draft)) if (k !== "url" && k !== "priceCurrency") put(k as keyof BagDraft, v, "page");
+    if (page.found && page.draft.price != null && page.draft.priceCurrency) draft.priceCurrency = page.draft.priceCurrency;
   } catch {
     /* the search result below still helps */
   }
   // 2. What the search reported from that page fills the gaps.
   for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) put(k, (hit as any)[k], "search");
+  if (sources.price === "search") { draft.priceCurrency = "USD"; sources.priceCurrency = "search"; }
+  else if (!draft.priceCurrency && draft.price != null && hit.price != null && draft.price === hit.price) { draft.priceCurrency = "USD"; sources.priceCurrency = "search"; }
   draft.url = url;
-  const n = Object.keys(sources).length;
+  const n = Object.keys(sources).filter((k) => k !== "priceCurrency").length;
   return {
     found: true, url, draft, sources,
     message: n ? `Found it on the roaster's site — ${n} detail${n === 1 ? "" : "s"} available.` : "Found the roaster's page, but it didn't state any extra details.",

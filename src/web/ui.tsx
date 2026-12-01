@@ -401,6 +401,25 @@ export function WaterInput({
   );
 }
 
+const CUSTOM_CHOICE = "__custom";
+/** A vocabulary choice with an editable custom value. */
+export function ChoiceField({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: string[]; onChange: (v: string) => void }) {
+  const known = options.find((o) => o.toLowerCase() === value.trim().toLowerCase());
+  const [custom, setCustom] = useState(Boolean(value.trim()) && !known);
+  useEffect(() => { if (value.trim() && !known && options.length) setCustom(true); }, [value, known, options.length]);
+  return <Field label={label} htmlFor={id}>
+    <select id={id} value={custom ? CUSTOM_CHOICE : known ?? ""} onChange={(e) => {
+      if (e.target.value === CUSTOM_CHOICE) { setCustom(true); if (known) onChange(""); }
+      else { setCustom(false); onChange(e.target.value); }
+    }}>
+      <option value="">—</option>
+      {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      <option value={CUSTOM_CHOICE}>Custom…</option>
+    </select>
+    {custom && <input id={`${id}-custom`} aria-label={`${label} (your own)`} value={value} onChange={(e) => onChange(e.target.value)} placeholder={`Your own ${label.toLowerCase()}`} />}
+  </Field>;
+}
+
 export function Field({ label, htmlFor, children, hint }: { label: string; htmlFor?: string; children: React.ReactNode; hint?: React.ReactNode }) {
   return (
     <div className="field">
@@ -534,6 +553,11 @@ export function BackButton({ onClick, label = "Back" }: { onClick: () => void; l
       <span>{label}</span>
     </button>
   );
+}
+
+/** Confirm before discarding unsaved changes, including dialog back and swipe navigation. */
+export function confirmDiscard(dirty: boolean): boolean {
+  return !dirty || window.confirm("Discard your unsaved changes?");
 }
 
 /** Full-screen dialog: fixed to the viewport so it is always visible on a phone. */
