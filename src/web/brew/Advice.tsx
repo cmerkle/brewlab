@@ -79,7 +79,7 @@ export function AdviceBody({ s }: { s: Suggestion }) {
  * "For next time" on a brew's Details page and after logging: the suggestion with Use next time /
  * Dismiss / Ask again, or a button to ask for one. Only for the brewer.
  */
-export function AdviceCard({ brew, initial, auto = false, offerAsk = true }: { brew: Brew; initial?: Suggestion | null; auto?: boolean; offerAsk?: boolean }) {
+export function AdviceCard({ brew, initial, auto = false, offerAsk = true, unsaved = false }: { brew: Brew; initial?: Suggestion | null; auto?: boolean; offerAsk?: boolean; unsaved?: boolean }) {
   const { act } = useData();
   const [s, setS] = useState<Suggestion | null | undefined>(initial);
   const [busy, setBusy] = useState(false);
@@ -96,11 +96,12 @@ export function AdviceCard({ brew, initial, auto = false, offerAsk = true }: { b
   return (
     <section className="card stack advice" data-testid="advice-card">
       <h3>For next time</h3>
+      {unsaved && <p className="hint">Save your changes before requesting a suggestion.</p>}
       {busy && <p className="muted small" role="status">Thinking about what to change…</p>}
       {!busy && !s && (
         <>
           <p className="muted small">Get a suggestion for what to change next time, from how this brew tasted and went.</p>
-          <div className="row wrap"><button onClick={ask} data-testid="advice-ask">Suggest improvements</button></div>
+          <div className="row wrap"><button onClick={ask} disabled={unsaved} data-testid="advice-ask">Suggest improvements</button></div>
         </>
       )}
       {!busy && s && (
@@ -116,7 +117,7 @@ export function AdviceCard({ brew, initial, auto = false, offerAsk = true }: { b
           )}
           <div className="row wrap">
             {s.advice.changes.length > 0 && s.status !== "dismissed" && s.status !== "applied" && <button onClick={() => status("dismissed")}>Dismiss</button>}
-            <button className="link" onClick={ask} data-testid="advice-again">Ask again</button>
+            <button className="link" onClick={ask} disabled={unsaved} data-testid="advice-again">Ask again</button>
           </div>
         </>
       )}

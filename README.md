@@ -127,6 +127,8 @@ When you log a brew, add **How it tasted** (the bag's own notes come first, plus
 
 Turn on **Brew improvement suggestions** in Settings → Discover & AI (off by default) and, after a brew, Brewlab suggests one or two things to change next time: grind, temperature, dose or technique, with the numbers in your grinder's units. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
 
+You can return to a logged brew after tasting it, add your rating, tags and notes, and save without leaving the Details & rating or Edit brew screen. Request a suggestion there after saving; if you make more changes, save them first so the suggestion uses the latest details.
+
 - **Without AI** it uses general rules of thumb, kept as data in `catalog/brew-vocab.json`: bitter or harsh → grind coarser and cooler water; sour, thin or a fast drawdown → finer and hotter; stalled → coarser and gentler pours; sour *and* bitter → even out the extraction first; watery → more coffee. They're labelled as rules of thumb.
 - **With an AI provider** (and *Use AI* left on), it sends the brew in full (recipe, grinder and its range, steps planned vs. actual, everyone's tags, ratings and notes, and your last few brews of the same recipe) and checks the answer: grind numbers stay inside the grinder's dial, temperatures at most 100 °C. If the AI can't answer, you get the rules of thumb.
 
@@ -134,7 +136,7 @@ Nothing changes in a recipe on its own. **Brew setup** shows *Last time's sugges
 
 ## Prometheus metrics (Grafana)
 
-Turn on **More → Settings → Prometheus metrics** and Brewlab serves `GET /metrics` in the Prometheus text format (it's a 404 while off, the default). Scrape it like any target:
+Turn on **More → Settings → Your data → Prometheus metrics** and Brewlab serves `GET /metrics` in the Prometheus text format (it's a 404 while off, the default). Scrape it like any target:
 
 ```yaml
 scrape_configs:
