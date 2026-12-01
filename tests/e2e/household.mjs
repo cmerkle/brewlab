@@ -325,8 +325,7 @@ try {
   check(true, "a server error: the same, with Try again");
   await p.unroute("**/api/auth/reset/*");
   await p.getByTestId("reset-retry").click();
-  await p.locator('[data-testid="reset"]').waitFor();
-  check(await p.getByText("For Sam.").isVisible(), "Try again opens the reset page for Sam once Brewlab answers");
+  check(await p.getByText("For Sam.").waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false), "Try again opens the reset page for Sam once Brewlab answers");
   await p.getByLabel("Password", { exact: true }).fill("samsnewpass1");
   await p.getByLabel("Password again").fill("samsnewpass1");
   await shot("reset");

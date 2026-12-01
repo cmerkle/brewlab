@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.3
 
-- **Brew log editing.** Saving changes keeps the brew open so you can request next-brew suggestions without reopening it.
+- **Brew log editing.** Saving an existing brew or its rating keeps the screen open, so you can save tasting notes and request next-brew suggestions without reopening it. Suggestions use the saved changes.
 
 ## 0.9.2
 

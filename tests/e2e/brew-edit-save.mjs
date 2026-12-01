@@ -1,7 +1,7 @@
 // Saving an existing brew keeps its editor open and suggestions use saved changes.
 // Run against a throwaway demo-data instance: BASE=http://localhost:3103 node brew-edit-save.mjs
 import assert from 'node:assert/strict';
-import { chromium, devices } from 'playwright';
+import { chromium, webkit, devices } from 'playwright';
 
 const base = process.env.BASE ?? 'http://localhost:3103';
 const api = async (method, path, body) => {
@@ -9,7 +9,7 @@ const api = async (method, path, body) => {
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
   return r.json();
 };
-const browser = await chromium.launch();
+const browser = await (process.env.BROWSER === 'webkit' ? webkit : chromium).launch();
 const page = await (await browser.newContext({ ...devices['iPhone 13'] })).newPage();
 try {
   const settings = (await api('GET', '/api/setup')).settings.brewAdvice;

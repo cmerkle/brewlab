@@ -60,6 +60,7 @@ try {
   await banner.waitFor();
   check(/Last time's suggestion/.test(await banner.innerText()), "Brew setup shows last time's suggestion");
   await p.getByTestId("next-time-apply").click();
+  await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, recipe.tempC + 2);
   const tempField = Number(await p.locator("#sd-temp").inputValue());
   check(tempField === (recipe.tempC ?? 0) + 2, `Apply sets the temperature (${tempField})`);
   await brew(4.5, ["sweet"], []);
@@ -87,6 +88,7 @@ try {
   await p.getByTestId("advice-done").click();
   await openRecipe();
   await p.getByTestId("next-time-apply").click();
+  await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, base.tempC + 2);
   await p.fill("#sd-temp", String(base.tempC));
   await brew(4.5, [], []);
   await p.locator('[data-testid="follow-up"]').waitFor();
