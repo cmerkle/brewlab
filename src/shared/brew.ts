@@ -7,6 +7,17 @@ export interface Step {
   atSec?: number | null;
 }
 
+/** Flag incomplete numeric targets without forbidding recipes that use non-pour steps. */
+export function incompleteWaterTarget(steps: Step[], water: number | null): boolean {
+  const targets = steps.flatMap((s) => s.targetWaterG != null ? [s.targetWaterG] : []);
+  return water != null && targets.length > 0 && targets[targets.length - 1] < water - 0.05;
+}
+
+/** No step carries a water target: the timer can't show pours and scaling has nothing to move (flagged on AI recommendations). */
+export function noWaterTargets(steps: Step[]): boolean {
+  return steps.length > 0 && steps.every((s) => s.targetWaterG == null);
+}
+
 /** Validate an editable recommendation before it is saved or sent to the timer. */
 export function validateBrewPlan(name: string, dose: number | null, water: number | null, steps: Step[]): string | null {
   if (!name.trim()) return "Enter a recipe name.";
@@ -26,7 +37,18 @@ export function validateBrewPlan(name: string, dose: number | null, water: numbe
 
 /** Text quantities may not track the numeric targets when a recipe is scaled. */
 export function hasUnscaledQuantities(steps: Step[]): boolean {
-  return steps.some((s) => /\b\d+(?:[.,]\d+)?\s*(?:g(?:rams?)?|ml|oz|ounces?)\b/i.test(`${s.label} ${s.detail ?? ""}`));
+  // A label's own target ("Pour to 320g") is rewritten by scaleSteps (relabel), so it doesn't count.
+  return steps.some((s) => {
+    const label = s.targetWaterG != null ? s.label.replace(targetRe(s.targetWaterG), "") : s.label;
+    return /\b\d+(?:[.,]\d+)?\s*(?:g(?:rams?)?|ml|oz|ounces?)\b/i.test(`${label} ${s.detail ?? ""}`);
+  });
+}
+
+/** Step text that names a time ("by 2:30", "for 30 seconds", "2 min"): it doesn't change when the step times are scaled. */
+export function hasTimeText(steps: Step[]): boolean {
+  // A ratio written as one ("ratio 1:16", "1:16 ratio") isn't a time.
+  const ratio = /\bratio\s*(?:of\s*)?1:\d+(?:\.\d+)?\b|\b1:\d+(?:\.\d+)?\s*ratio\b/gi;
+  return steps.some((s) => /\b\d{1,2}:\d{2}\b|\b\d+(?:[.,]\d+)?\s*(?:s|secs?|seconds?|m|mins?|minutes?)\b/i.test(`${s.label} ${s.detail ?? ""}`.replace(ratio, "")));
 }
 
 export const G_PER_OZ = 28.349523125;
@@ -37,6 +59,22 @@ export const ozToG = (oz: number) => oz * G_PER_OZ;
 
 export function round1(n: number) {
   return Math.round(n * 10) / 10;
+}
+
+/** Brew setup's "Timing for a different dose" (a setting; off by default): step times grow by `percent` per doubling of the dose. */
+export interface TimeNudge { enabled: boolean; percent: number }
+export const DEFAULT_TIME_NUDGE: TimeNudge = { enabled: false, percent: 20 };
+
+/** How much longer (>1) or shorter (<1) the steps run for this dose: (1 + percent/100) ^ log2(dose / recipe dose). */
+export function timeFactor(recipeDoseG: number, doseG: number | null, percent: number | null): number {
+  if (!percent || !(percent > 0) || doseG == null || !Number.isFinite(doseG) || !(recipeDoseG > 0) || !(doseG > 0) || doseG === recipeDoseG) return 1;
+  return Math.pow(1 + percent / 100, Math.log2(doseG / recipeDoseG));
+}
+
+/** Step start times multiplied by `factor` (whole seconds); a factor of 1 leaves them alone. */
+export function scaleStepTimes(steps: Step[], factor: number): Step[] {
+  if (factor === 1 || !Number.isFinite(factor) || factor <= 0) return steps;
+  return steps.map((s) => (s.atSec == null ? s : { ...s, atSec: Math.round(s.atSec * factor) }));
 }
 
 /**
@@ -54,10 +92,15 @@ export function scaleSteps(steps: Step[], baseWaterG: number, newWaterG: number)
   });
 }
 
+/** "<target> g" inside a step label, as scaleSteps rewrites it. */
+function targetRe(t: number): RegExp {
+  return new RegExp(`\\b${String(t).replace(".", "\\.")}\\s?g\\b`);
+}
+
 /** "Pour to 160g" → "Pour to 230g" when the target changes. */
 function relabel(label: string, oldT: number, newT: number): string {
   if (!label) return label;
-  const re = new RegExp(`\\b${String(oldT).replace(".", "\\.")}\\s?g\\b`);
+  const re = targetRe(oldT);
   return re.test(label) ? label.replace(re, `${fmtG(newT)}g`) : label;
 }
 

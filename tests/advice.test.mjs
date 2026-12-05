@@ -245,6 +245,14 @@ test("stash recommendations use selected gear and brew history, and reject unsaf
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal(result.body.inventoryId, bag.id);
   assert.equal(result.body.grinderName, "Test ZP6");
+  AI_REPLY = { ...AI_REPLY, grindSecondary: "invented secondary dial" };
+  assert.equal((await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).body.grindSecondary, null, "a grinder without a separate adjustment cannot receive a secondary setting");
+  const dual = (await call("POST", "/api/gear", { name: "Dual dial test grinder", type: "grinder", units: "rotations", grindRanges: { ...spec.zp6.grindRanges, secondaryLabel: "Fine dial" } })).body;
+  AI_REPLY = { ...AI_REPLY, grinderId: dual.id, grindSecondary: "B" };
+  const dualResult = await call("POST", `/api/inventory/${bag.id}/recommend-brew`, { ...request, grinders: [dual.id] });
+  assert.equal(dualResult.status, 200);
+  assert.equal(dualResult.body.grindSecondary, "B", "a real secondary dial is preserved");
+  AI_REPLY = { ...AI_REPLY, grinderId: grinder.id, grindSecondary: null };
   assert.match(prompts.at(-1), /Start with the coffee/);
   assert.match(prompts.at(-1), /Do not simply reproduce or anchor on an earlier recipe/);
   assert.match(prompts.at(-1), /Follow the drinker.s notes/);

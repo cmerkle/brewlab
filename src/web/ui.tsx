@@ -5,7 +5,7 @@ import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
-import { G_PER_OZ } from "../shared/brew";
+import { G_PER_OZ, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { tagMatches } from "../shared/filters";
 
 /* ------------------------------ App data ------------------------------ */
@@ -49,6 +49,8 @@ export interface Settings {
   dismissedSuggestions: string[];
   doseNudge: DoseNudge;
   roastNudge: RoastNudge;
+  /** Brew setup: stretch the step times for a different dose (src/shared/brew.ts timeFactor). */
+  timeNudge: TimeNudge;
   updateCheck: boolean;
   metrics: boolean;
   backupKeep: number | null;
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
   doseNudge: DEFAULT_DOSE_NUDGE,
   roastNudge: DEFAULT_ROAST_NUDGE,
+  timeNudge: DEFAULT_TIME_NUDGE,
   updateCheck: false,
   metrics: false,
   backupKeep: null,

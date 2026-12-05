@@ -17,8 +17,8 @@ try {
     await page.getByRole("button", { name: "Recommend a brew" }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();
     await page.getByRole("button", { name: "Brew now" }).waitFor();
-    const bounds = await page.evaluate(() => Object.fromEntries(["re-brewer", "re-method", "re-dose", "re-water", "re-temp", "re-grinder", "re-grind"].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, { x: r.x, y: r.y, w: r.width }]; })));
-    const pairs = [["re-brewer", "re-method"], ["re-dose", "re-water"], ["re-water", "re-temp"], ["re-grinder", "re-grind"]];
+    const bounds = await page.evaluate(() => Object.fromEntries(["re-brewer", "re-method", "re-dose", "re-water", "re-ratio", "re-grinder", "re-grind"].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, { x: r.x, y: r.y, w: r.width }]; })));
+    const pairs = [["re-brewer", "re-method"], ["re-dose", "re-water"], ["re-water", "re-ratio"], ["re-grinder", "re-grind"]];
     for (const [a, b] of pairs) {
       if (width >= 560) { assert.ok(Math.abs(bounds[a].y - bounds[b].y) < 2, `${width}: ${a} and ${b} are not aligned`); assert.ok(Math.abs(bounds[a].w - bounds[b].w) < 2, `${width}: ${a} and ${b} differ in width`); }
       else assert.ok(bounds[b].y > bounds[a].y, `${width}: ${a} and ${b} should stack`);
