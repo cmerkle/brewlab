@@ -12,6 +12,7 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import { METHODS } from "../shared/grind.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readSecrets, readSection, writeSection, type AiSecrets } from "./secrets.js";
 
@@ -265,6 +266,15 @@ function validated<T>(schema: z.ZodType<T>, data: unknown, what: string): T {
   return r.data;
 }
 
+/** A complete proposed recipe, using only selected gear IDs and the grinder's native units. */
+export const BrewRecipeOut = z.object({
+  name: z.string(), brewerId: z.string(), grinderId: z.string(), method: z.enum(METHODS),
+  doseG: z.number(), waterG: z.number(), tempC: z.number(), grindSetting: z.number().nullable(),
+  grindSecondary: z.string().nullable(), notes: z.string(), preparation: z.string(),
+  steps: z.array(z.object({ label: z.string(), detail: z.string(), atSec: z.number(), targetWaterG: z.number().nullable() })),
+});
+export type BrewRecipeOutT = z.infer<typeof BrewRecipeOut>;
+
 /* ------------------------------ adapters ------------------------------ */
 
 interface Adapter {
@@ -274,6 +284,7 @@ interface Adapter {
   lookup(o: LookupInput): Promise<BagLookupT>;
   /** Structured answer without web search (brew suggestions). */
   advise(prompt: string): Promise<BrewAdviceOutT>;
+  recommendRecipe(prompt: string, signal?: AbortSignal): Promise<BrewRecipeOutT>;
   /** Smallest possible call, for More → Settings → AI provider → Test. */
   ping(): Promise<string>;
 }
@@ -340,6 +351,12 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       return validated(BrewAdviceOut, res.parsed_output, "Suggestion");
     },
 
+    async recommendRecipe(prompt, signal) {
+      const res = await client.beta.messages.parse({ ...FALLBACK, model: c.model!, max_tokens: 8000,
+        output_config: { effort: "medium", format: betaZodOutputFormat(BrewRecipeOut) }, messages: [{ role: "user", content: prompt }] }, { signal });
+      if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The model didn't return a recipe.");
+      return validated(BrewRecipeOut, res.parsed_output, "Recipe");
+    },
     async ping() {
       const msg = await client.messages.create({ model: c.model!, max_tokens: 16, messages: [{ role: "user", content: PING }] });
       return msg.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
@@ -387,6 +404,11 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       if (!res.output_parsed) throw new Error("The model didn't give a suggestion.");
       return validated(BrewAdviceOut, res.output_parsed, "Suggestion");
     },
+    async recommendRecipe(prompt, signal) {
+      const res = await client.responses.parse({ model: c.model!, input: prompt, text: { format: zodTextFormat(BrewRecipeOut, "brew_recipe") } }, { signal });
+      if (!res.output_parsed) throw new Error("The model didn't return a recipe.");
+      return validated(BrewRecipeOut, res.output_parsed, "Recipe");
+    },
     async ping() {
       const res = await client.responses.create({ model: c.model!, input: PING, max_output_tokens: 16 });
       return (res.output_text ?? "").trim();
@@ -430,6 +452,10 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       });
       return validated(BrewAdviceOut, parseJsonLoose(res.text), "Suggestion");
     },
+    async recommendRecipe(prompt, signal) {
+      const res = await ai.models.generateContent({ model: c.model!, contents: prompt, config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(BrewRecipeOut), abortSignal: signal } });
+      return validated(BrewRecipeOut, parseJsonLoose(res.text), "Recipe");
+    },
     async ping() {
       const res = await ai.models.generateContent({ model: c.model!, contents: PING });
       return (res.text ?? "").trim();
@@ -460,6 +486,10 @@ function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter
     async advise(prompt) {
       const res = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + jsonInstruction(BrewAdviceOut) }] });
       return validated(BrewAdviceOut, parseJsonLoose(res.choices[0]?.message?.content), "Suggestion");
+    },
+    async recommendRecipe(prompt, signal) {
+      const res = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + jsonInstruction(BrewRecipeOut) }] }, { signal });
+      return validated(BrewRecipeOut, parseJsonLoose(res.choices[0]?.message?.content), "Recipe");
     },
     async ping() {
       const res = await client.chat.completions.create({ model: c.model!, max_tokens: 16, messages: [{ role: "user", content: PING }] });
@@ -493,3 +523,5 @@ export const lookupBagOnline = async (o: LookupInput) => adapter().lookup(o);
 export const adviseBrew = async (prompt: string) => adapter().advise(prompt);
 /** The model in use for this request (shown with an AI suggestion). */
 export const llmModel = () => llmConfig().model ?? null;
+
+export const recommendRecipe = async (prompt: string, signal?: AbortSignal) => adapter().recommendRecipe(prompt, signal);

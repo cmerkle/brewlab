@@ -69,6 +69,7 @@ test("what would write outside the copy or call out is turned away", async () =>
     assert.match(r.json.error, /online demo/);
   }
   assert.ok(blocked("GET", "/api/backups/brewlab-x.db"));
+  assert.ok(blocked("POST", "/api/inventory/1/recommend-brew"));
   assert.ok(!blocked("GET", "/api/export") && !blocked("POST", "/api/discover/refresh") && !blocked("GET", "/api/about"));
   assert.equal((await a("GET", "/api/export")).status, 200, "exporting your own copy still works");
 });

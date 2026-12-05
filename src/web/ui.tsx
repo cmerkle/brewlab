@@ -556,8 +556,8 @@ export function BackButton({ onClick, label = "Back" }: { onClick: () => void; l
 }
 
 /** Confirm before discarding unsaved changes, including dialog back and swipe navigation. */
-export function confirmDiscard(dirty: boolean): boolean {
-  return !dirty || window.confirm("Discard your unsaved changes?");
+export function confirmDiscard(dirty: boolean, message = "Discard your unsaved changes?"): boolean {
+  return !dirty || window.confirm(message);
 }
 
 /** Full-screen dialog: fixed to the viewport so it is always visible on a phone. */

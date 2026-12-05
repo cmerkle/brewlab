@@ -4,11 +4,12 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { llmConfig, readLabelWithVision, researchCandidates, parseJsonLoose, lookupBagOnline } from "../dist/server/llm.js";
+import { llmConfig, readLabelWithVision, researchCandidates, parseJsonLoose, lookupBagOnline, recommendRecipe } from "../dist/server/llm.js";
 
 const LABEL = { name: "Southern Weather", roaster: "Onyx Coffee Lab", origin: "Colombia", processMethod: "Washed", roastLevel: "Medium", roastDate: "2026-11-10", amountG: 340 };
 const cand = (o) => ({ kind: "pick", name: "Hambela", roaster: "Onyx", origin: "Ethiopia", processMethod: "Washed", tastingNotes: "jasmine, peach", roastLevel: "Light", priceAmount: 24, url: "https://onyx.example/hambela", whyFit: "w", ...o });
 const RESEARCH = { weekLabel: "Week of Nov 23, 2026", seasonNote: "Holiday releases.", candidates: [cand({}), cand({ kind: "wildcard", name: "Gesha" })] };
+const RECIPE = { name: "Example brew", brewerId: "brewer", grinderId: "grinder", method: "pourover", doseG: 18, waterG: 300, tempC: 94, grindSetting: 5, grindSecondary: null, notes: "Adjust to taste", preparation: "Rinse the filter", steps: [{ label: "Bloom", detail: "Pour", atSec: 0, targetWaterG: 50 }] };
 const IMG = Buffer.from("fake-png-bytes");
 const LOOKUP = { found: true, url: "https://roaster.example/products/hillside", name: "Hillside", roaster: "Sample Roasters", origin: "Ethiopia", processMethod: "Natural", roastLevel: "Light", tastingNotes: "blueberry, jasmine", details: "Guji; 74110", amountG: 340, price: 22 };
 const LOOK_IN = { name: "Hillside", roaster: "Sample Roasters" };
@@ -39,7 +40,8 @@ before(async () => {
       const send = (o) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(o)); };
       const isResearch = JSON.stringify(json).includes("Research this week");
       const isLookup = JSON.stringify(json).includes("A coffee bag's label says");
-      const payload = JSON.stringify(isResearch ? RESEARCH : isLookup ? LOOKUP : LABEL);
+      const isRecipe = JSON.stringify(json).includes("Recommend one detailed coffee brewing recipe");
+      const payload = JSON.stringify(isRecipe ? RECIPE : isResearch ? RESEARCH : isLookup ? LOOKUP : LABEL);
       if (req.url.startsWith("/v1/messages")) {
         if (json.stream) return anthropicSSE(res, payload);
         return send({ id: "msg_1", type: "message", role: "assistant", model: json.model, content: [{ type: "text", text: payload }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
@@ -162,4 +164,17 @@ test("bag lookup: web search with structured output on every provider that has s
 
   setEnv({ LLM_PROVIDER: "openai-compatible", LLM_MODEL: "llava", LLM_BASE_URL: `${base}/v1` });
   await assert.rejects(lookupBagOnline(LOOK_IN), /can't be looked up online/);
+});
+
+
+test("complete brew recipes use structured output with each supported provider", async () => {
+  for (const env of [
+    { LLM_API_KEY: "test", LLM_BASE_URL: base },
+    { LLM_PROVIDER: "openai", LLM_API_KEY: "test", LLM_MODEL: "test", LLM_BASE_URL: `${base}/v1` },
+    { LLM_PROVIDER: "gemini", LLM_API_KEY: "test", LLM_MODEL: "test", LLM_BASE_URL: base },
+    { LLM_PROVIDER: "openai-compatible", LLM_MODEL: "test", LLM_BASE_URL: `${base}/v1` },
+  ]) {
+    setEnv(env);
+    assert.deepEqual(await recommendRecipe("Recommend one detailed coffee brewing recipe"), RECIPE);
+  }
 });

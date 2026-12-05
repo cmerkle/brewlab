@@ -4,7 +4,7 @@ import { api, ApiError, type Recipe } from "../api";
 import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard } from "../ui";
 import { GrinderSwitcher, grindLabel, methodOf } from "../grindui";
 import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
-import { fmtRatio, ratioOf, type Step } from "../../shared/brew";
+import { fmtRatio, ratioOf, validateBrewPlan, type Step } from "../../shared/brew";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { roastLevelOf } from "../../shared/stash";
@@ -178,6 +178,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
         <div className="row-body">
           <dl className="facts">
             <div><dt>Brewer</dt><dd>{r.brewerName ?? "—"}{!r.brewerId && r.brewerName ? " (removed from gear)" : ""}</dd></div>
+            {r.method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[r.method]}</dd></div>}
             <div><dt>Dose</dt><dd>{r.doseG} g</dd></div>
             <div><dt>{espresso ? "Yield" : "Water"}</dt><dd>{r.waterG} g</dd></div>
             <div><dt>Ratio</dt><dd>{fmtRatio(ratioOf(r.doseG, r.waterG))}</dd></div>
@@ -205,7 +206,8 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () => void }) {
+export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void }) {
+  const source = draft ?? recipe;
   const { gear, bags, limits, reload, toast, settings } = useData();
   const vocab = useVocab();
   const baselineLabel = vocab.roastLevels.find((l) => l.id === settings.roastNudge.baseline)?.label ?? "Medium-light";
@@ -213,29 +215,35 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
   const brewers = gear.filter((g) => g.type === "brewer");
   const grinders = gear.filter((g) => g.type === "grinder");
   const [f, setF] = useState(() => ({
-    name: recipe?.name ?? "",
-    brewerId: (recipe?.brewerId ?? brewers[0]?.id ?? null) as string | null,
-    brewerName: recipe?.brewerName ?? null,
-    method: (recipe?.method ?? null) as Method | null,
-    coffee: recipe?.coffee ?? "",
-    doseG: recipe?.doseG ?? 20 as number | null,
-    waterG: recipe?.waterG ?? 320 as number | null,
-    tempC: recipe?.tempC ?? 93 as number | null,
-    grinderId: (recipe?.grinderId ?? grinders[0]?.id ?? null) as string | null,
-    grinderName: recipe?.grinderName ?? null,
-    grindSetting: recipe?.grindSetting ?? null as number | null,
-    grindSecondary: recipe?.grindSecondary ?? "",
-    steps: (recipe?.steps ?? [{ label: "Pour to 320g", targetWaterG: 320, atSec: 0, detail: "" }]) as Step[],
-    notes: recipe?.notes ?? "",
-    inventoryId: recipe?.inventoryId ?? null as number | null,
-    waterId: recipe?.waterId ?? null as number | null,
-    waterName: recipe?.waterName ?? null as string | null,
-    roastLevel: recipe?.roastLevel ?? null as string | null,
+    name: source?.name ?? "",
+    brewerId: (source?.brewerId ?? brewers[0]?.id ?? null) as string | null,
+    brewerName: source?.brewerName ?? null,
+    method: (source?.method ?? null) as Method | null,
+    coffee: source?.coffee ?? "",
+    doseG: source?.doseG ?? 20 as number | null,
+    waterG: source?.waterG ?? 320 as number | null,
+    tempC: source?.tempC ?? 93 as number | null,
+    grinderId: (source?.grinderId ?? grinders[0]?.id ?? null) as string | null,
+    grinderName: source?.grinderName ?? null,
+    grindSetting: source?.grindSetting ?? null as number | null,
+    grindSecondary: source?.grindSecondary ?? "",
+    steps: (source?.steps ?? [{ label: "Pour to 320g", targetWaterG: 320, atSec: 0, detail: "" }]) as Step[],
+    notes: source?.notes ?? "",
+    inventoryId: source?.inventoryId ?? null as number | null,
+    waterId: source?.waterId ?? null as number | null,
+    waterName: source?.waterName ?? null as string | null,
+    roastLevel: source?.roastLevel ?? null as string | null,
   }));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [savedId, setSavedId] = useState<number | null>(recipe?.id ?? null);
   const initialForm = useRef(JSON.stringify(f));
-  const close = () => { if (!saving && confirmDiscard(JSON.stringify(f) !== initialForm.current)) onClose(); };
+  // An AI recommendation that was never saved is lost on close, so ask even when it's untouched.
+  const unsavedDraft = draft != null && savedId == null;
+  const close = () => {
+    if (saving) return;
+    if (unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(JSON.stringify(f) !== initialForm.current)) onClose();
+  };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const setStep = (i: number, patch: Partial<Step>) => set("steps", f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   const effMethod = f.method ?? methodOf({ method: null, brewerId: f.brewerId }, gear);
@@ -244,15 +252,16 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
 
   const save = async () => {
     setError(null);
+    if (draft) { const problem = validateBrewPlan(f.name, f.doseG, f.waterG, f.steps); if (problem) { setError(problem); return; } }
     setSaving(true);
     try {
       const body = { ...f, coffee: f.coffee || null, notes: f.notes || null,
         steps: f.steps.map((s) => ({ ...s, detail: s.detail || null })) };
-      if (recipe) await api.put(`/api/recipes/${recipe.id}`, body);
-      else await api.post("/api/recipes", body);
+      const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, body) : await api.post<Recipe>("/api/recipes", body);
+      setSavedId(saved.id); initialForm.current = JSON.stringify(f);
       await reload(["recipes", "water"]);
       toast("Recipe saved");
-      onClose();
+      if (!draft) onClose();
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -260,11 +269,20 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
     }
   };
 
+  const brewNow = () => {
+    const problem = validateBrewPlan(f.name, f.doseG, f.waterG, f.steps);
+    if (problem) { setError(problem); return; }
+    const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
+    onBrew?.({ ...f, recipeId: savedId, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: grinder?.name ?? f.grinderName,
+      doseG: f.doseG!, waterG: f.waterG!, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null });
+  };
+
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
   return (
-    <FullScreen title={recipe ? "Edit recipe" : "New recipe"} onClose={close}
-      footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
-      <div className="stack form">
+    <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
+      footer={draft ? <div className="row"><button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button><button className="primary grow" disabled={saving} onClick={brewNow}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
+      <div className="stack form" data-testid={draft ? "recommended-recipe-editor" : undefined}>
+        {draft && <p className="muted small">AI-generated starting point. Review and adjust the recipe before saving or brewing.</p>}
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <div className="grid2">
           <Field label="Brewer" htmlFor="re-brewer">
@@ -273,7 +291,7 @@ export function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClo
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
-          <Field label="Brew method (for grind conversion)" htmlFor="re-method">
+          <Field label="Grind category" hint="Selects the reference range for grinder conversions and adjustments. Choose the range closest to this recipe." htmlFor="re-method">
             <select id="re-method" value={f.method ?? ""} onChange={(e) => set("method", (e.target.value || null) as Method | null)}>
               <option value="">Brewer default ({METHOD_LABELS[effMethod]})</option>
               {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}

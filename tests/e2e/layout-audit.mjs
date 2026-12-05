@@ -89,6 +89,7 @@ const PAGES = [
   } },
   { name: "dialog: Ratio calculator", hash: "more", dialog: true, act: async (p) => p.getByRole("button", { name: /Ratio calculator/ }).click() },
   { name: "dialog: Recipe editor", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click(); await p.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click(); } },
+  { name: "dialog: Recommend a brew", hash: "brew/stash", dialog: true, act: async (p) => { await p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })); await p.reload(); await p.getByRole("button", { name: "Recommend a brew" }).first().click(); await p.getByTestId("recommend-brew-form").waitFor(); await p.unroute("**/api/ai"); } },
   { name: "dialog: Add a bag", hash: "brew/stash", dialog: true, act: async (p) => p.getByRole("button", { name: "Add a bag" }).click() },
   { name: "dialog: Edit bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Edit" }).click(); await p.locator("#bf-left").waitFor(); } },
   { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.locator('[data-testid="bag-copy-note"]').waitFor(); } },

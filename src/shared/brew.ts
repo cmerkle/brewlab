@@ -7,6 +7,28 @@ export interface Step {
   atSec?: number | null;
 }
 
+/** Validate an editable recommendation before it is saved or sent to the timer. */
+export function validateBrewPlan(name: string, dose: number | null, water: number | null, steps: Step[]): string | null {
+  if (!name.trim()) return "Enter a recipe name.";
+  if (dose == null || !Number.isFinite(dose) || dose < 0.1 || dose > 500) return "Coffee must be between 0.1 and 500 g.";
+  if (water == null || !Number.isFinite(water) || water < 1 || water > 5000) return "Water must be between 1 and 5000 g.";
+  if (!steps.length) return "Add at least one step.";
+  let previousTime = -1, previousWater = 0;
+  for (const [i, step] of steps.entries()) {
+    if (!step.label.trim()) return `Enter a label for step ${i + 1}.`;
+    if (step.atSec == null || !Number.isFinite(step.atSec) || step.atSec < 0 || step.atSec > 36000 || step.atSec < previousTime) return `Step ${i + 1}: enter a time in order (0–36000 seconds).`;
+    if (step.targetWaterG != null && (!Number.isFinite(step.targetWaterG) || step.targetWaterG < previousWater || step.targetWaterG > water)) return `Step ${i + 1}: cumulative water must not decrease or exceed total water.`;
+    previousTime = step.atSec;
+    if (step.targetWaterG != null) previousWater = step.targetWaterG;
+  }
+  return null;
+}
+
+/** Text quantities may not track the numeric targets when a recipe is scaled. */
+export function hasUnscaledQuantities(steps: Step[]): boolean {
+  return steps.some((s) => /\b\d+(?:[.,]\d+)?\s*(?:g(?:rams?)?|ml|oz|ounces?)\b/i.test(`${s.label} ${s.detail ?? ""}`));
+}
+
 export const G_PER_OZ = 28.349523125;
 export const RATIO_TOGGLES = [13, 14, 15, 16, 16.7, 17, 2] as const;
 

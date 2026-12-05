@@ -43,8 +43,8 @@ export class ApiError extends Error {
   }
 }
 
-async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: {} };
+async function req<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const init: RequestInit = { method, headers: {}, signal };
   if (body instanceof FormData) init.body = body;
   else if (body !== undefined) {
     (init.headers as Record<string, string>)["Content-Type"] = "application/json";
@@ -60,7 +60,7 @@ async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
 
 export const api = {
   get: <T>(u: string) => req<T>("GET", u),
-  post: <T>(u: string, b?: unknown) => req<T>("POST", u, b ?? {}),
+  post: <T>(u: string, b?: unknown, signal?: AbortSignal) => req<T>("POST", u, b ?? {}, signal),
   put: <T>(u: string, b: unknown) => req<T>("PUT", u, b),
   patch: <T>(u: string, b: unknown) => req<T>("PATCH", u, b),
   del: <T>(u: string) => req<T>("DELETE", u),

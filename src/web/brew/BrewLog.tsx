@@ -8,6 +8,7 @@ import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { ScaleDialog, StepList, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps } from "../../shared/brew";
 import { grindLabel } from "../grindui";
+import { METHOD_LABELS } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { AdviceCard, BrewTagFields } from "./Advice";
 
@@ -192,6 +193,7 @@ function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boo
   const grind = grindLabel(b, gear);
   const facts: [string, string | null][] = [
     ["Brewer", b.brewerName],
+    ["Grind category", b.method ? METHOD_LABELS[b.method] : null],
     ["Coffee", bag ? `${bag.name}${bag.roaster ? ` · ${bag.roaster}` : ""}` : b.coffee],
     ["Dose", `${b.doseG} g`],
     [gear.find((g) => g.id === b.brewerId)?.defaultMethod === "espresso" || b.method === "espresso" ? "Yield" : "Water", `${b.waterG} g`],

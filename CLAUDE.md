@@ -70,6 +70,15 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - Brew flow: **Brew setup** (dose/water/ratio/temp/bag/grinder) → *Ready to brew* → timer screen
   idle at 0:00 → *Start timer* → *Finish* → log (temp and grind still editable). The active brew is
   persisted only once the timer runs.
+- **Recommend a brew** (`POST /api/inventory/:id/recommend-brew`, `src/web/brew/RecommendBrew.tsx`; AI only, no web search):
+  the bag (visible to you), the brewers/grinders picked (visible gear only), notes, freshness (`freshnessAge`, frozen
+  time excluded) and that bag's brews go in the prompt; the bag goes without its id, owner or timestamps and gear as its id plus descriptive fields. The answer
+  (`BrewRecipeOut`) is refused unless it uses picked gear, a method the grinder can do, a grind inside the dial and safe
+  limits, and ordered steps (`validateBrewPlan`); a method without a range gets no grind. The button shows only while
+  `/api/ai` says `enabled` (never in the demo; the endpoint is in `blocked()`). The result opens in `RecipeEditor` as a
+  `draft` ("Recommended recipe") — that editor *is* this flow's Brew setup, so *Brew now* opens the timer directly
+  (`ScaleDialog startAtTimer`, Back still reaches setup) and nothing is saved unless the user taps Save recipe. Closing an
+  unsaved draft asks first. Cancelling aborts the provider call (client `AbortSignal` → server `res` close).
 - Pour steps scale off **water**, not dose. In Brew setup and the ratio calculator (one hook, `useHeldRatio`) the **ratio holds**: typing coffee moves
   the water and typing water moves the coffee; only the ratio field and quick-toggles (1:13–1:17
   plus 1:2) change it, and they hold whichever of coffee/water was edited last (coffee by default).

@@ -100,7 +100,7 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
     <section className="card converter" aria-label="Grind-size converter">
       <h2>Grind-size converter</h2>
       <p className="hint">Estimated from each grinder’s recommended range for the selected method. Use as a starting point and dial in to taste.</p>
-      <div className="tabs small" role="tablist" aria-label="Brew method">
+      <div className="tabs small" role="tablist" aria-label="Grind category">
         {METHODS.map((m) => (
           <button key={m} role="tab" aria-selected={method === m} className={method === m ? "on" : ""} onClick={() => setMethod(m)}>{METHOD_LABELS[m].split(" (")[0]}</button>
         ))}
