@@ -7,7 +7,8 @@ import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, 
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { grindLabel } from "../grindui";
-import { RecipeCard } from "./Recipes";
+import { RecipeCard, RecipeEditor } from "./Recipes";
+import { RecommendBrew } from "./RecommendBrew";
 import { ScaleDialog, type BrewPlan } from "./ScaleDialog";
 
 const VERDICTS = [
@@ -21,6 +22,10 @@ const VERDICTS = [
 export function Stash({ view }: { view?: string }) {
   const { bags, loaded, settings } = useData();
   const vocab = useVocab();
+  const demo = useDemo();
+  // Recommend a brew needs an AI provider for this person; ask once per visit, not per bag.
+  const [aiReady, setAiReady] = useState(false);
+  useEffect(() => { if (!demo) api.get<{ enabled: boolean }>("/api/ai").then((a) => setAiReady(Boolean(a.enabled)), () => setAiReady(false)); }, [demo]);
   const [editing, setEditing] = useState<Bag | "new" | null>(null);
   const [copying, setCopying] = useState<Bag | null>(null);
   useAction("add-bag", () => setEditing("new"));
@@ -86,7 +91,7 @@ export function Stash({ view }: { view?: string }) {
       )}
       {archive && finished.length > 0 && !q && <p className="muted small">Finished bags. Their brews and tasting notes are kept.</p>}
       <div className="cards">
-        {shown.map((b) => <BagCard key={b.id} b={b} onEdit={() => setEditing(b)} onDuplicate={() => setCopying(b)} />)}
+        {shown.map((b) => <BagCard key={b.id} b={b} canRecommend={aiReady} onEdit={() => setEditing(b)} onDuplicate={() => setCopying(b)} />)}
       </div>
       {sheet && <FilterSheet title={archive ? "Filter the archive" : "Filter your stash"} items={pool} facets={BAG_FACETS} dates={BAG_DATES} filters={filters}
         onChange={setFilters} onClose={() => setSheet(false)} query={matchQ} noun={["bag", "bags"]} />}
@@ -118,8 +123,11 @@ export function stock(b: Bag, brews: Brew[]): { text: string; tone: "warn" } | n
   return null;
 }
 
-function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDuplicate: () => void }) {
+function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommend: boolean; onEdit: () => void; onDuplicate: () => void }) {
   const signin = useMe().me.signin;
+  const [recommending, setRecommending] = useState(false);
+  const [recommendedDraft, setRecommendedDraft] = useState<BrewPlan | null>(null);
+  const [recommendedBrew, setRecommendedBrew] = useState(false);
   const { reload, act, brews, limits, gear, settings } = useData();
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<{ recipes: Recipe[]; brews: Brew[]; household?: { name: string; rating: number | null; notes: string | null }[] } | null>(null);
@@ -229,6 +237,7 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
       )}
       {httpUrl(b.url) && <a href={httpUrl(b.url)!} target="_blank" rel="noreferrer noopener" className="small">Roaster page ↗</a>}
       <div className="row wrap">
+        {b.status !== "finished" && canRecommend && <button onClick={() => setRecommending(true)}>Recommend a brew</button>}
         {b.status !== "finished" && <button onClick={() => setStorage(age.frozen ? "thaw" : "freeze")}>{age.frozen ? "Thaw…" : "Freeze…"}</button>}
         {b.status === "unopened" && <button className="primary" onClick={markOpened}>Mark opened</button>}
         {b.status === "open" && <button className="primary" onClick={() => setFinishing(true)}>Mark finished</button>}
@@ -256,7 +265,9 @@ function BagCard({ b, onEdit, onDuplicate }: { b: Bag; onEdit: () => void; onDup
           )}
         </div>
       )}
-      {brewing && <ScaleDialog plan={{ ...brewing, inventoryId: brewing.inventoryId ?? b.id }} onClose={() => { setBrewing(null); if (open) loadDetail().catch(() => {}); }} />}
+      {recommending && <RecommendBrew bag={b} onClose={() => setRecommending(false)} onBrew={(plan) => { setRecommending(false); setRecommendedDraft(plan); }} />}
+      {recommendedDraft && <RecipeEditor recipe={null} draft={recommendedDraft} onClose={() => setRecommendedDraft(null)} onBrew={(plan) => { setRecommendedDraft(null); setRecommendedBrew(true); setBrewing(plan); }} />}
+      {brewing && <ScaleDialog plan={{ ...brewing, inventoryId: brewing.inventoryId ?? b.id }} startAtTimer={recommendedBrew} onClose={() => { setRecommendedBrew(false); setBrewing(null); if (open) loadDetail().catch(() => {}); }} />}
       {finishing && <FinishDialog bag={b} onClose={() => setFinishing(false)} />}
       {storage && <StorageDialog bag={b} mode={storage} onClose={() => setStorage(null)} />}
     </article>

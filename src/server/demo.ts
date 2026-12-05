@@ -23,6 +23,7 @@ const ID_RE = /^[A-Za-z0-9_-]{24}$/;
 /** What the demo turns away: anything that writes outside the visitor's copy or calls out. */
 const BLOCKED: [method: string, re: RegExp][] = [
   ["*", /^\/api\/import\//], // bag photos (shared disk, OCR), link import and AI lookup (outbound)
+  ["POST", /^\/api\/inventory\/[^/]+\/recommend-brew$/], // AI calls are unavailable in the public demo
   ["*", /^\/api\/ai(\/|$)/], // the AI key lives in a shared file
   ["*", /^\/api\/backups(\/|$)/], // backup files are on the shared disk
   ["POST", /^\/api\/about\/check$/], // asks GitHub

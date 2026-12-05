@@ -121,6 +121,8 @@ The **Stash** and its **Archive** have the same filter button (each tab keeps it
 
 **Ratings go in half stars** (½ to 5). Tap the left half of a star for x.5 and the right half for the whole star; tap your rating again to clear it.
 
+With an AI provider connected, **Recommend a brew** on a Stash bag suggests a full recipe using the brewers and grinders you select. Brew it straight away or save it to Recipes. The request sends the bag details, public roaster link, your notes, and the bag’s brews in your log to the provider. The link is context only; the recommendation does not browse the page. Treat the result as a starting point and check it before brewing. Frozen storage pauses the estimated age sent with the request.
+
 ## For next time (brew improvement suggestions)
 
 When you log a brew, add **How it tasted** (the bag's own notes come first, plus words like sour, bitter, hollow, sweet) and **How it went** (stalled, fast drawdown, channeling…) as tags. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags; how it went is the brewer's.

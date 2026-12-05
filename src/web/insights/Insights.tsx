@@ -100,7 +100,7 @@ export function Insights() {
     { title: "Brewers", key: (b) => b.brewerName },
     { title: "Grinders", key: (b) => b.grinderName },
     { title: "Recipes", key: (b) => b.recipeName },
-    { title: "Brew methods", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
+    { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
   ];
   // Waters only when some brew recorded one; an odd card out spans the row.

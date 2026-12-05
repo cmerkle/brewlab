@@ -2,7 +2,7 @@ import { WhoDrank } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
-import { scaleSteps, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift } from "../../shared/brew";
+import { scaleSteps, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift, hasUnscaledQuantities } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
@@ -14,6 +14,7 @@ import type { AdviceChange } from "../../shared/suggest";
 
 export interface BrewPlan {
   recipeId: number | null;
+  notes?: string | null;
   name: string;
   brewerId: string | null;
   brewerName: string | null;
@@ -185,8 +186,9 @@ function useWakeLock(active: boolean) {
   }, [active]);
 }
 
-export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
+export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer = false }: {
   plan: BrewPlan;
+  startAtTimer?: boolean;
   onClose: () => void;
   onEditGrinder?: (id: string) => void;
   resume?: ActiveBrew;
@@ -221,7 +223,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const [waterId, setWaterId] = useState<number | null>(resume?.waterId !== undefined ? resume.waterId : seen(plan.waterId, waters));
   const keptWater = waterId == null && seen(plan.waterId, waters) == null ? plan.waterName ?? null : null;
   const waterRec = waters.find((w) => w.id === waterId) ?? null;
-  const [phase, setPhase] = useState<"setup" | "timer" | "log" | "done">(resume?.phase ?? "setup");
+  const [phase, setPhase] = useState<"setup" | "timer" | "log" | "done">(resume?.phase ?? (startAtTimer ? "timer" : "setup"));
   // The earlier brew whose "For next time" suggestion this brew applied (Brew setup's Apply).
   const [suggestionFrom, setSuggestionFrom] = useState<number | null>(resume?.suggestionFrom ?? null);
   const [startAt, setStartAt] = useState<number | null>(resume?.startAt ?? null);
@@ -246,7 +248,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const [typedGrind, setTypedGrind] = useState<{ value: number | null } | null>(resume ? { value: resume.grind } : null);
   const grind = typedGrind ? typedGrind.value : suggested;
 
-  const steps = useMemo(() => (water ? scaleSteps(plan.steps, plan.waterG, water) : plan.steps), [plan, water]);
+  const steps = useMemo(() => (water && water !== plan.waterG ? scaleSteps(plan.steps, plan.waterG, water) : plan.steps), [plan, water]);
+  const previousWater = useRef(water);
+  const [scaledTextWarning, setScaledTextWarning] = useState(false);
+  useEffect(() => {
+    if (water != null && previousWater.current != null && water !== previousWater.current && hasUnscaledQuantities(plan.steps)) setScaledTextWarning(true);
+    previousWater.current = water;
+  }, [water, plan.steps]);
   const ratio = dose && water ? ratioOf(dose, water) : null;
   const lowCoffee = bag && bag.remainingG != null && dose != null && dose > bag.remainingG;
 
@@ -280,6 +288,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
   const times = useMemo(() => stepTimes(steps, shifts), [steps, shifts]);
   const { idx: currentIdx, holding } = timerState(times, elapsed, waitFor);
   const cur = steps[currentIdx];
+  const concurrent = steps.map((step, i) => ({ step, time: times[i] })).filter((item, i) => i <= currentIdx && item.time === times[currentIdx]);
   const next = steps[currentIdx + 1];
   const stepStart = times[currentIdx] ?? 0;
   const nextAt = times[currentIdx + 1] ?? 0;
@@ -462,9 +471,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
               <NumInput id="sd-dose" value={dose} onChange={setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} />
             </Field>
             <WaterInput id="sd-water" label={waterLabel} grams={water} onChange={setWaterTyped} />
-            <Field label="Ratio 1:" htmlFor="sd-ratio">
-              <NumInput id="sd-ratio" value={ratioIn} onChange={applyR} decimals={1} min={1} max={30} />
-            </Field>
+            <Field label="Ratio 1:" htmlFor="sd-ratio"><NumInput id="sd-ratio" value={ratioIn} onChange={applyR} decimals={1} min={1} max={30} /></Field>
           </div>
           <div className="toggles" role="group" aria-label="Ratio quick toggles">
             {RATIO_TOGGLES.map((r) => (
@@ -475,10 +482,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
             <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
           </div>
           <div className="hint">The ratio stays put: change the coffee and the {waterLabel.toLowerCase()} follows, and the other way round. A new ratio keeps {last === "water" ? `the ${waterLabel.toLowerCase()}` : "the coffee dose"} fixed (whichever you edited last).</div>
-          <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp">
-            <TempInput id="sd-temp" value={tempC} onChange={setTempC} />
-          </Field>
-
+          <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp"><TempInput id="sd-temp" value={tempC} onChange={setTempC} /></Field>
           {bagPicker("sd-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
           {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
@@ -522,6 +526,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
             </section>
           )}
 
+          {scaledTextWarning && <div className="note" role="status">Pour targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setScaledTextWarning(false)}>Dismiss</button></div>}
           <h3>Pours</h3>
           <StepList steps={steps} />
           <div className="muted">Final pour lands on {water != null ? `${fmtG(water)}g` : "—"} · {fmtRatio(ratio)}</div>
@@ -534,9 +539,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume }: {
           {!startAt && <div className="hint" data-testid="timer-ready">Set up and ready — tap <strong>Start timer</strong> when you start pouring.</div>}
           <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
           <div className="now-step">
-            <div className="target" data-testid="timer-target">{cur?.targetWaterG != null ? `${fmtG(cur.targetWaterG)} g` : "—"}</div>
-            <div className="step-label">{cur?.label}</div>
-            {cur?.detail && <div className="muted">{cur.detail}</div>}
+            {!startAt && concurrent.length > 1 && <div className="hint">Review these steps before starting the timer.</div>}
+            {concurrent.map(({ step }, i) => <div key={i}>
+              <div className="target" data-testid={i === concurrent.length - 1 ? "timer-target" : undefined}>{step.targetWaterG != null ? `${fmtG(step.targetWaterG)} g` : "—"}</div>
+              <div className="step-label">{step.label}</div>{step.detail && <div className="muted">{step.detail}</div>}
+            </div>)}
           </div>
           {next ? (
             <div className={`next-step${holding ? " holding" : ""}`} data-testid="next-step">

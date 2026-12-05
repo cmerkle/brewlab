@@ -247,6 +247,7 @@ test("sharing: the admin chooses what the household shares", async () => {
   await share({ stash: false, water: false });
   assert.ok(!(await admin("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
   assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).status, 404);
+  assert.equal((await admin("POST", `/api/inventory/${bag.id}/recommend-brew`, { brewers: ["other"], grinders: ["other"] })).status, 404, "recommendations cannot read another person's private bag");
   assert.equal((await admin("POST", "/api/brews", { doseG: 15, waterG: 250, inventoryId: bag.id })).status, 400, "can't brew from a bag you don't see");
   assert.ok((await sam("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
   assert.ok(!(await sam("GET", "/api/water")).body.some((w) => w.name === "Soft"), "the admin's water is theirs alone");

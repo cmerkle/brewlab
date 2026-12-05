@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- **Recommend a brew.** With an AI provider connected, a Stash bag can ask for a recipe using the brewers and grinders you pick, your notes and the bag's earlier brews; brew it straight away or save it to your recipes. The recommendation uses the bag's estimated age (frozen time doesn't count), can be edited before brewing, and can be cancelled while it's being made.
+- "Brew method" is now called **Grind category** everywhere, since it picks the grinder's reference range rather than how you brew.
+- **Brew timer.** Steps that start at the same moment are all shown together, and Brew setup warns when it rescales pours whose written instructions mention amounts (the text isn't changed for you).
+
 ## 0.9.4
 
 - **Stash prices.** Imported prices are filled only when the currency is identified as USD; other or unknown currencies are left for manual entry.
