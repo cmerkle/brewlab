@@ -74,14 +74,19 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the bag (visible to you), the brewers/grinders picked (visible gear only), notes, freshness (`freshnessAge`, frozen
   time excluded) and that bag's brews go in the prompt; the bag goes without its id, owner or timestamps and gear as its id plus descriptive fields. The answer
   (`BrewRecipeOut`) is refused unless it uses picked gear, a method the grinder can do, a grind inside the dial and safe
-  limits, and ordered steps (`validateBrewPlan`); a method without a range gets no grind. The button shows only while
+  limits, and ordered steps (`validateBrewPlan`); a method without a range gets no grind, and a secondary grind is kept only for a grinder with a separate secondary adjustment. The button shows only while
   `/api/ai` says `enabled` (never in the demo; the endpoint is in `blocked()`). The result opens in `RecipeEditor` as a
   `draft` ("Recommended recipe") — that editor *is* this flow's Brew setup, so *Brew now* opens the timer directly
   (`ScaleDialog startAtTimer`, Back still reaches setup) and nothing is saved unless the user taps Save recipe. Closing an
   unsaved draft asks first. Cancelling aborts the provider call (client `AbortSignal` → server `res` close).
-- Pour steps scale off **water**, not dose. In Brew setup and the ratio calculator (one hook, `useHeldRatio`) the **ratio holds**: typing coffee moves
+- Pour steps scale off **water**, not dose. In Brew setup, the recipe editor and the ratio calculator (one hook, `useHeldRatio`) the **ratio holds**: typing coffee moves
   the water and typing water moves the coffee; only the ratio field and quick-toggles (1:13–1:17
   plus 1:2) change it, and they hold whichever of coffee/water was edited last (coffee by default).
+- **Timing for a different dose** (`timeFactor`/`scaleStepTimes` in `src/shared/brew.ts`, `settings.timeNudge`, Settings →
+  Brewing; off by default, 20%): step times × (1 + percent/100)^log2(dose / recipe dose). Brew setup shows a "Timing per 2×
+  dose" field whenever the dose differs and the recipe has timed steps (the setting fills it; empty/0 = recipe times; the note's *Use recipe timing* clears it); the value persists with the
+  active brew and the logged steps carry the scaled times. The recipe editor also scales the steps' water targets with the water, always from the
+  steps as last edited by hand (never keystroke by keystroke, which would round them away). Recommendations apply timing relative to the original suggested dose before saving or brewing; step times beyond the API limit block starting. Both editors warn about unscaled written quantities and incomplete numeric water targets. A recommendation with no water targets at all is flagged in its editor (`noWaterTargets`; hand-written recipes may have none). Switching grinders in the recipe editor converts the setting or clears it when conversion is unavailable.
 - The brew timer reads **grams only**, even when the water field is in oz.
 - Stash status is derived from dates: unopened → open → finished. Logging a brew from an unopened bag opens it
   (`openOnBrew`: `openedDate` = the brew's local day, not before `roastDate`; open or finished bags are left alone). Finished bags leave the Stash for
@@ -190,7 +195,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - first-run setup on an EMPTY install: `BASE=http://localhost:3103 node onboarding.mjs`
   - household (sign-in, two people) and brew suggestions, each on an install with demo data:
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
-    by keyboard). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
+    `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
+    `time-nudge.mjs`. The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
@@ -358,7 +365,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `meta.onboarded` isn't "1"; installs with data are marked onboarded at startup. Preferences in
   the `settings` table (`src/server/settings.ts`): tempUnit (DB always °C — use
   `useTemp`/`TempInput`), waterUnit (instance default; per-device g/oz pref wins), defaultRatio,
-  discoverEnabled, prefs, palateNotes, dismissedSuggestions, doseNudge, roastNudge, updateCheck, backupKeep, restWindows. Demo data (`demo/`, fictional) and restore
+  discoverEnabled, prefs, palateNotes, dismissedSuggestions, doseNudge, roastNudge, timeNudge, updateCheck, backupKeep, restWindows. Demo data (`demo/`, fictional) and restore
   only go into an empty DB.
 - **Discover taste** (`src/server/taste.ts`): summary from Stash ratings, brew ratings and
   tastings → stage popular (0 rated) / mixed (1–4) / tailored (5+), the research prompt, ranking of

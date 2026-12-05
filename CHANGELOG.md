@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.1
+
+- **Timing for a different dose**: Brew setup can stretch or shorten the step times when you brew more or less coffee than the recipe (by a percent per doubling, 20% to start). It's off by default: turn it on in Settings → Brewing, or type a percent in Brew setup for one brew.
+- The recipe editor (and the recommended recipe from Recommend a brew) has the brew ratio with its quick toggles, and the ratio holds as in Brew setup: changing the coffee moves the water and the other way round, with the steps' water targets following.
+- Recipe editing converts grind settings when switching grinders, or asks for a new setting if conversion isn't possible. Scaling warns about written quantities and incomplete water targets.
+- Recommend a brew adjusts timing from the original recommendation, and only accepts a secondary grind setting for a grinder with a separate adjustment. Timing adjustments that exceed supported step limits are stopped before brewing.
+- The recipe editor keeps each grinder's separate adjustment (like a fine dial) when you switch grinders, and a recommendation whose steps have no water targets is flagged so you can add them.
+- Brew setup no longer warns about "pour targets were scaled" for step labels like "Pour to 320g", which it rewrites itself; the warning is only for amounts written elsewhere in the step text.
+
 ## 0.10.0
 
 - **Recommend a brew.** With an AI provider connected, a Stash bag can ask for a recipe using the brewers and grinders you pick, your notes and the bag's earlier brews; brew it straight away or save it to your recipes. The recommendation uses the bag's estimated age (frozen time doesn't count), can be edited before brewing, and can be cancelled while it's being made.

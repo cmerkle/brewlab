@@ -6,6 +6,7 @@ import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
 import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
+import { DEFAULT_TIME_NUDGE } from "../shared/brew.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
 import { loadTasteDefaults } from "./catalog.js";
 
@@ -41,6 +42,12 @@ export const SettingsSchema = z.object({
     percent: z.number().min(0).max(100),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
     coefficients: z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)).optional(),
+  }),
+  /** Brew setup: stretch or shorten the step times when the dose differs from the recipe's (Brew setup's field starts here). */
+  timeNudge: z.object({
+    enabled: z.boolean(),
+    /** % longer per doubling of the dose (shorter by the same factor per halving). */
+    percent: z.number().min(0).max(100),
   }),
   /**
    * Brew setup: move the grind for the bag's roast level, relative to the roast the recipe was
@@ -109,6 +116,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sharing: { ...DEFAULT_SHARING },
   doseNudge: { ...DEFAULT_DOSE_NUDGE, methods: [...DEFAULT_DOSE_NUDGE.methods] },
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
+  timeNudge: { ...DEFAULT_TIME_NUDGE },
   brewAdvice: { ...DEFAULT_BREW_ADVICE },
   sessions: { ...DEFAULT_SESSIONS },
 };

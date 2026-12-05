@@ -2,7 +2,7 @@ import { WhoDrank } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
-import { scaleSteps, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift, hasUnscaledQuantities } from "../../shared/brew";
+import { scaleSteps, scaleStepTimes, timeFactor, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
@@ -70,6 +70,8 @@ export interface ActiveBrew {
   grindUnitVersion?: number;
   grindMigrationMarker?: string | null;
   planGrindMigrationMarker?: string | null;
+  /** Brew setup's "Timing per 2× dose" (% per doubling; null = off). */
+  timePct?: number | null;
 }
 const ACTIVE_KEY = "activeBrew";
 const STALE_MS = 3 * 3600 * 1000;
@@ -248,7 +250,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const [typedGrind, setTypedGrind] = useState<{ value: number | null } | null>(resume ? { value: resume.grind } : null);
   const grind = typedGrind ? typedGrind.value : suggested;
 
-  const steps = useMemo(() => (water && water !== plan.waterG ? scaleSteps(plan.steps, plan.waterG, water) : plan.steps), [plan, water]);
+  // Timing for a different dose (setting; Brew setup's field can change it for this brew): step times × timeScale.
+  const [timePct, setTimePct] = useState<number | null>(resume ? resume.timePct ?? null : settings.timeNudge.enabled ? settings.timeNudge.percent : null);
+  const timeScale = timeFactor(plan.doseG, dose, timePct);
+  // Only a recipe with timed steps (a step after 0:00) has anything to stretch.
+  const timedSteps = plan.steps.some((s) => (s.atSec ?? 0) > 0);
+  const steps = useMemo(() => scaleStepTimes(water && water !== plan.waterG ? scaleSteps(plan.steps, plan.waterG, water) : plan.steps, timeScale), [plan, water, timeScale]);
+  const timingTooLong = steps.some((s) => s.atSec != null && s.atSec > (limits?.atSec.max ?? 36000));
   const previousWater = useRef(water);
   const [scaledTextWarning, setScaledTextWarning] = useState(false);
   useEffect(() => {
@@ -280,8 +288,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   // Persist the running brew so it can be resumed if iOS closes the app.
   useEffect(() => {
     if ((phase === "timer" || phase === "log") && startAt)
-      setPref(ACTIVE_KEY, { plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, phase: phase as "timer" | "log", startAt, endAt, shifts, waitFor, suggestionFrom, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker } satisfies ActiveBrew);
-  }, [phase, startAt, endAt, shifts, waitFor, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindMigrationMarker, planGrindMigrationMarker]);
+      setPref(ACTIVE_KEY, { plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, phase: phase as "timer" | "log", startAt, endAt, shifts, waitFor, suggestionFrom, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct } satisfies ActiveBrew);
+  }, [phase, startAt, endAt, shifts, waitFor, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindMigrationMarker, planGrindMigrationMarker, timePct]);
 
   const elapsed = startAt ? ((endAt ?? now) - startAt) / 1000 : 0;
   // Step times after any "Next step now" / "Wait" (each step keeps its duration; the clock stays real time).
@@ -311,7 +319,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
 
   // The ratio holds (useHeldRatio): typing coffee moves the water and typing water moves the coffee.
 
-  const valid = dose != null && water != null && dose >= (limits?.doseG.min ?? 0) && water >= (limits?.waterG.min ?? 0);
+  const valid = dose != null && water != null && dose >= (limits?.doseG.min ?? 0) && water >= (limits?.waterG.min ?? 0) && !timingTooLong;
 
   // Log form state
   const [rating, setRating] = useState<number | null>(null);
@@ -373,7 +381,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         recipeId: plan.recipeId, recipeName: plan.name, brewerId: plan.brewerId, brewerName: plan.brewerName,
         method, coffee: bag?.name ?? plan.coffee, doseG: logDose, waterG: logWater, tempC: logTemp,
         grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind, grindSecondary: grindSecondary.trim() || null,
-        steps: logWater ? scaleSteps(plan.steps, plan.waterG, logWater) : steps, inventoryId, rating, notes: notes || null,
+        steps: logWater ? scaleStepTimes(scaleSteps(plan.steps, plan.waterG, logWater), timeScale) : steps, inventoryId, rating, notes: notes || null,
         totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers,
         tasteTags, processTags, timeline, suggestionFrom,
       });
@@ -449,7 +457,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
             {startAt ? (
               <button className="primary grow" onClick={finish}>Finish</button>
             ) : (
-              <button className="primary grow" onClick={start}>Start timer</button>
+              <button className="primary grow" disabled={timingTooLong} onClick={start}>Start timer</button>
             )}
           </div>
         ) : phase === "done" ? (
@@ -482,6 +490,21 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
             <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
           </div>
           <div className="hint">The ratio stays put: change the coffee and the {waterLabel.toLowerCase()} follows, and the other way round. A new ratio keeps {last === "water" ? `the ${waterLabel.toLowerCase()}` : "the coffee dose"} fixed (whichever you edited last).</div>
+          {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
+          {timedSteps && dose !== plan.doseG && (
+            <>
+              <Field label="Timing per 2× dose (%)" htmlFor="sd-timing" hint="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
+                <NumInput id="sd-timing" className="short" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} />
+              </Field>
+              {timeScale !== 1 && (
+                <div className="hint" role="status" data-testid="time-nudge">
+                  {fmtG(dose!)} g instead of the recipe's {fmtG(plan.doseG)} g: steps run {Math.round(Math.abs(timeScale - 1) * 100)}% {timeScale > 1 ? "longer" : "shorter"} (last step at {fmtTime(steps.at(-1)?.atSec ?? 0)} instead of {fmtTime(plan.steps.at(-1)?.atSec ?? 0)}).{" "}
+                  <button type="button" className="link" onClick={() => setTimePct(null)}>Use recipe timing</button>
+                  {hasTimeText(plan.steps) && <p data-testid="time-nudge-text">Times written in the step instructions (like "by 2:30" or "30 seconds") aren't changed; go by the timer.</p>}
+                </div>
+              )}
+            </>
+          )}
           <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp"><TempInput id="sd-temp" value={tempC} onChange={setTempC} /></Field>
           {bagPicker("sd-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
@@ -527,6 +550,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
           )}
 
           {scaledTextWarning && <div className="note" role="status">Pour targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setScaledTextWarning(false)}>Dismiss</button></div>}
+          {incompleteWaterTarget(steps, water) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
           <h3>Pours</h3>
           <StepList steps={steps} />
           <div className="muted">Final pour lands on {water != null ? `${fmtG(water)}g` : "—"} · {fmtRatio(ratio)}</div>
@@ -535,6 +559,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
 
       {phase === "timer" && (
         <div className="timer">
+          {timingTooLong && <div className="note" role="alert">Step times exceed the supported limit. Go back and reduce the timing adjustment before starting.</div>}
           {resume && startAt && <div className="hint">Resumed — the timer kept running while the app was closed.</div>}
           {!startAt && <div className="hint" data-testid="timer-ready">Set up and ready — tap <strong>Start timer</strong> when you start pouring.</div>}
           <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>

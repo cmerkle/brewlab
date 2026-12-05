@@ -1,10 +1,11 @@
 import { useMe } from "../Auth";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
-import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard } from "../ui";
-import { GrinderSwitcher, grindLabel, methodOf } from "../grindui";
+import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtTime } from "../ui";
+import { GrinderSwitcher, grindFor, grindLabel, methodOf } from "../grindui";
 import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
-import { fmtRatio, ratioOf, validateBrewPlan, type Step } from "../../shared/brew";
+import { fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
+import { useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { roastLevelOf } from "../../shared/stash";
@@ -237,28 +238,55 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState<number | null>(recipe?.id ?? null);
+  const [timePct, setTimePct] = useState<number | null>(draft && settings.timeNudge.enabled ? settings.timeNudge.percent : null);
+  const [quantityWarning, setQuantityWarning] = useState(false);
+  const [grindMessage, setGrindMessage] = useState<string | null>(null);
+  // Grinder switches convert from the setting last typed (or the original), so A → B → A gives the original back.
+  const grindOrigin = useRef({ grinderId: f.grinderId, grindSetting: f.grindSetting });
+  // Separate adjustments belong to their grinder; retain edits when switching away and back.
+  const secondaryByGrinder = useRef(new Map<string, string>(f.grinderId ? [[f.grinderId, f.grindSecondary]] : []));
   const initialForm = useRef(JSON.stringify(f));
+  const savedTiming = useRef(timePct);
   // An AI recommendation that was never saved is lost on close, so ask even when it's untouched.
   const unsavedDraft = draft != null && savedId == null;
   const close = () => {
     if (saving) return;
-    if (unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(JSON.stringify(f) !== initialForm.current)) onClose();
+    if (unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(JSON.stringify(f) !== initialForm.current || (draft != null && timePct !== savedTiming.current))) onClose();
   };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
-  const setStep = (i: number, patch: Partial<Step>) => set("steps", f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  // Coffee, water and ratio work as in Brew setup (the ratio holds), and the steps' water targets follow the water.
+  const held = useHeldRatio(f.doseG, f.waterG, settings.defaultRatio);
+  // Steps are always scaled from `base` (the steps as last edited by hand and the water they were written for), never
+  // from the previous keystroke's result: typing 3 → 33 → 330 must not round the targets away on the way.
+  const base = useRef({ steps: f.steps, water: f.waterG });
+  const lastWater = useRef(f.waterG);
+  useEffect(() => {
+    const to = held.water;
+    if (to) lastWater.current = to;
+    const { steps: baseSteps, water: from } = base.current;
+    if (to && from && to === from) setQuantityWarning(false);
+    else if (to && from && hasUnscaledQuantities(baseSteps)) setQuantityWarning(true);
+    setF((x) => ({ ...x, doseG: held.dose, waterG: to, steps: !to || !from ? x.steps : to === from ? baseSteps : scaleSteps(baseSteps, from, to) }));
+  }, [held.dose, held.water]);
+  /** A step edited, added or removed by hand: the new steps become the base for later water changes. */
+  const setSteps = (steps: Step[]) => { base.current = { steps, water: lastWater.current }; set("steps", steps); };
+  const setStep = (i: number, patch: Partial<Step>) => setSteps(f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   const effMethod = f.method ?? methodOf({ method: null, brewerId: f.brewerId }, gear);
   const pickedBag = bags.find((b) => b.id === f.inventoryId) ?? null;
   const pickedRoast = roastLevelOf(pickedBag?.roastLevel, vocab.roastLevels);
+  const timingFactor = draft ? timeFactor(draft.doseG, f.doseG, timePct) : 1;
+  const finalSteps = scaleStepTimes(f.steps, timingFactor);
+  const timingTooLong = finalSteps.some((s) => s.atSec != null && s.atSec > (limits?.atSec.max ?? 36000));
 
   const save = async () => {
     setError(null);
-    if (draft) { const problem = validateBrewPlan(f.name, f.doseG, f.waterG, f.steps); if (problem) { setError(problem); return; } }
+    if (draft) { const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps); if (problem) { setError(problem); return; } }
     setSaving(true);
     try {
       const body = { ...f, coffee: f.coffee || null, notes: f.notes || null,
-        steps: f.steps.map((s) => ({ ...s, detail: s.detail || null })) };
+        steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })) };
       const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, body) : await api.post<Recipe>("/api/recipes", body);
-      setSavedId(saved.id); initialForm.current = JSON.stringify(f);
+      setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
       await reload(["recipes", "water"]);
       toast("Recipe saved");
       if (!draft) onClose();
@@ -270,11 +298,11 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
   };
 
   const brewNow = () => {
-    const problem = validateBrewPlan(f.name, f.doseG, f.waterG, f.steps);
+    const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps);
     if (problem) { setError(problem); return; }
     const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
     onBrew?.({ ...f, recipeId: savedId, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: grinder?.name ?? f.grinderName,
-      doseG: f.doseG!, waterG: f.waterG!, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null });
+      doseG: f.doseG!, waterG: f.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null });
   };
 
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
@@ -327,36 +355,60 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
         )}
         <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} label="Water recipe (default)" />
         <div className="grid3">
-          <Field label="Coffee (g)" htmlFor="re-dose"><NumInput id="re-dose" value={f.doseG} onChange={(n) => set("doseG", n)} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
-          <WaterInput id="re-water" label={effMethod === "espresso" ? "Yield" : "Water"} grams={f.waterG} onChange={(n) => set("waterG", n)} />
-          <Field label={`Temp (${temp.label})`} htmlFor="re-temp"><TempInput id="re-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
+          <Field label="Coffee (g)" htmlFor="re-dose"><NumInput id="re-dose" value={held.dose} onChange={held.setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
+          <WaterInput id="re-water" label={effMethod === "espresso" ? "Yield" : "Water"} grams={held.water} onChange={held.setWaterTyped} />
+          <Field label="Ratio 1:" htmlFor="re-ratio"><NumInput id="re-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
         </div>
-        <div className="muted">Ratio {fmtRatio(f.doseG && f.waterG ? ratioOf(f.doseG, f.waterG) : null)}</div>
+        <div className="toggles" role="group" aria-label="Ratio quick toggles">
+          {RATIO_TOGGLES.map((r) => (
+            <button key={r} type="button" className={held.ratio != null && Math.abs(held.ratio - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>
+          ))}
+        </div>
+        <div className="hint">The ratio stays put: change the coffee and the {effMethod === "espresso" ? "yield" : "water"} follows, and the other way round; the steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}. A new ratio keeps {held.last === "water" ? `the ${effMethod === "espresso" ? "yield" : "water"}` : "the coffee dose"} fixed (whichever you edited last).</div>
+        {draft && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
+          <Field label="Timing per 2× dose (%)" htmlFor="re-timing" hint="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
+          {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}
+          {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before saving or brewing.</div>}
+        </>}
+        <Field label={`Water temperature (${temp.label})`} htmlFor="re-temp"><TempInput id="re-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
         <div className="grid2">
           <Field label="Grinder" htmlFor="re-grinder">
-            <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; setF((x) => ({ ...x, grinderId: id, grindSecondary: "" })); }}>
+            <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; if (id === f.grinderId) return;
+              if (f.grinderId) secondaryByGrinder.current.set(f.grinderId, f.grindSecondary);
+              const secondary = id ? secondaryByGrinder.current.get(id) ?? "" : "";
+              const origin = grindOrigin.current;
+              if (id != null && id === origin.grinderId) { setGrindMessage(null); setF((x) => ({ ...x, grinderId: id, grinderName: grinders.find((g) => g.id === id)?.name ?? null, grindSetting: origin.grindSetting, grindSecondary: secondary })); return; }
+              const choice = id ? grindFor({ ...f, grinderId: origin.grinderId, grindSetting: origin.grindSetting }, id, grinders, gear) : null;
+              setGrindMessage(choice?.warning ?? choice?.message ?? (choice?.converted ? "Estimated from the previous grinder; dial in to taste." : "Enter a setting for this grinder."));
+              setF((x) => ({ ...x, grinderId: id, grinderName: choice?.grinderName ?? null, grindSetting: choice?.setting ?? null, grindSecondary: secondary })); }}>
               {(!f.grinderId || !grinders.some((g) => g.id === f.grinderId)) && <option value="">{f.grinderName ?? "— none —"}</option>}
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </Field>
           <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="re-grind" hint="Just the number you set on the grinder, e.g. 5.0, 72 or 5.1">
-            <NumInput id="re-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
+            <NumInput id="re-grind" value={f.grindSetting} onChange={(n) => { set("grindSetting", n); setGrindMessage(null); grindOrigin.current = { grinderId: f.grinderId, grindSetting: n }; }} min={0} max={10000} decimals={2} />
           </Field>
         </div>
+        {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
         {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" hint="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         <h3>Steps</h3>
+        {draft && !f.steps.some((s) => s.targetWaterG != null && s.targetWaterG > 0) && <div className="note" role="status">No water targets were provided. Review the instructions and add targets if this brew needs timed pours.</div>}
+        {quantityWarning && <div className="note" role="status">Water targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setQuantityWarning(false)}>Dismiss</button></div>}
+        {draft && noWaterTargets(f.steps) && <div className="note" role="status" data-testid="no-water-targets">This recommendation has no water targets. Add them to the steps so the timer can show each pour and scaling can adjust them.</div>}
+        {incompleteWaterTarget(f.steps, f.waterG) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
         {f.steps.map((s, i) => (
           <div key={i} className="step-edit">
             <input aria-label={`Step ${i + 1} label`} placeholder="Label" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
             <input aria-label={`Step ${i + 1} detail`} placeholder="Detail" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
             <div className="grid2">
               <Field label="Target water (g, cumulative)" htmlFor={`re-st${i}`}><NumInput id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
-              <Field label="At (seconds)" htmlFor={`re-sa${i}`}><NumInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} decimals={0} /></Field>
+              <Field label="At (seconds)" htmlFor={`re-sa${i}`}><NumInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} decimals={0} />
+                {timingFactor !== 1 && s.atSec != null && finalSteps[i]?.atSec != null && <span className="muted small" data-testid={`re-scaled-at${i}`}>Starts at {fmtTime(finalSteps[i].atSec!)} with the timing adjustment</span>}</Field>
             </div>
-            <button type="button" className="link danger" onClick={() => set("steps", f.steps.filter((_, j) => j !== i))}>Remove step</button>
+            <button type="button" className="link danger" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>Remove step</button>
           </div>
         ))}
-        <button type="button" onClick={() => set("steps", [...f.steps, { label: "", targetWaterG: f.waterG, atSec: (f.steps.at(-1)?.atSec ?? 0) + 30, detail: "" }])}>Add step</button>
+        <button type="button" onClick={() => setSteps([...f.steps, { label: "", targetWaterG: f.waterG, atSec: (f.steps.at(-1)?.atSec ?? 0) + 30, detail: "" }])}>Add step</button>
         <Field label="Notes" htmlFor="re-notes"><textarea id="re-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         <ErrorBox error={error} />
       </div>

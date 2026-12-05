@@ -50,6 +50,22 @@ try {
   await page.getByText("Enter a recipe name.").waitFor();
   await page.locator("#re-name").fill("Edited recommendation");
   assert.equal(await page.locator("#re-method").inputValue(), "pourover");
+  // Coffee, water and ratio work as in Brew setup: the ratio holds and the steps follow the water.
+  assert.equal(await page.locator("#re-ratio").inputValue(), "16.7");
+  await page.locator("#re-dose").fill("20");
+  const water = Number(await page.locator("#re-water").inputValue());
+  assert.ok(water > 330 && water < 336, `water follows the held ratio (got ${water})`);
+  await page.locator("#re-ratio").fill("15");
+  assert.equal(await page.locator("#re-water").inputValue(), "300");
+  assert.equal(await page.locator("#re-st1").inputValue(), "50", "a step's water target scales with the water");
+  // Typed one key at a time (as on a phone), the steps scale from where they started, not from each keystroke.
+  await page.locator("#re-water").fill("");
+  await page.locator("#re-water").pressSequentially("330");
+  await page.waitForFunction(() => document.getElementById("re-st1")?.value === "55", null, { timeout: 5000 });
+  await page.locator("#re-water").fill("");
+  await page.locator("#re-water").pressSequentially("300");
+  await page.waitForFunction(() => document.getElementById("re-st1")?.value === "50", null, { timeout: 5000 });
+  assert.equal(await page.locator("#re-dose").inputValue(), "20");
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("button", { name: "Back", exact: true }).click();
   assert.equal(await page.locator("#re-name").inputValue(), "Edited recommendation");
@@ -62,6 +78,8 @@ try {
   assert.equal(saved.steps[0].detail, "Pour slowly");
   assert.equal(saved.notes, "My recipe notes");
   assert.equal(saved.method, "pourover");
+  assert.equal(saved.doseG, 20);
+  assert.equal(saved.waterG, 300);
   await page.getByLabel("Step 1 detail").fill("Edited after saving");
   await page.getByRole("button", { name: "Brew now" }).click();
   await page.getByRole("button", { name: "Start timer" }).waitFor();

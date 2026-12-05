@@ -89,6 +89,11 @@ test("fresh install: empty, not onboarded, default settings", async () => {
   assert.deepEqual((await call("PUT", "/api/settings", { doseNudge: dn })).body.doseNudge, dn);
   assert.equal((await call("PUT", "/api/settings", { doseNudge: { ...dn, percent: 150 } })).status, 400);
   assert.equal((await call("PUT", "/api/settings", { doseNudge: { ...dn, methods: ["siphon"] } })).status, 400);
+  // Dose → timing adjustment: off, 20% per doubling by default.
+  assert.deepEqual(s.settings.timeNudge, { enabled: false, percent: 20 });
+  assert.deepEqual((await call("PUT", "/api/settings", { timeNudge: { enabled: true, percent: 12.5 } })).body.timeNudge, { enabled: true, percent: 12.5 });
+  assert.equal((await call("PUT", "/api/settings", { timeNudge: { enabled: true, percent: 150 } })).status, 400);
+  assert.equal((await call("PUT", "/api/settings", { timeNudge: { enabled: true, percent: -5 } })).status, 400);
   // Roast → grind adjustment: off, medium-light baseline, the vocab's shifts, every method by default.
   assert.deepEqual({ ...s.settings.roastNudge, methods: s.settings.roastNudge.methods.length }, { enabled: false, baseline: "medium-light", shifts: {}, methods: 9 });
   const rn = { enabled: false, baseline: "medium", shifts: { light: -8, dark: 12.5 }, methods: ["pourover"] };

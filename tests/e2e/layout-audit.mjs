@@ -89,7 +89,7 @@ const PAGES = [
   } },
   { name: "dialog: Ratio calculator", hash: "more", dialog: true, act: async (p) => p.getByRole("button", { name: /Ratio calculator/ }).click() },
   { name: "dialog: Recipe editor", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click(); await p.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click(); } },
-  { name: "dialog: Recommend a brew", hash: "brew/stash", dialog: true, act: async (p) => { await p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })); await p.reload(); await p.getByRole("button", { name: "Recommend a brew" }).first().click(); await p.getByTestId("recommend-brew-form").waitFor(); await p.unroute("**/api/ai"); } },
+  { name: "dialog: Recommend a brew", hash: "brew/stash", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: "Recommend a brew" }).first().click(); await p.getByTestId("recommend-brew-form").waitFor(); } },
   { name: "dialog: Add a bag", hash: "brew/stash", dialog: true, act: async (p) => p.getByRole("button", { name: "Add a bag" }).click() },
   { name: "dialog: Edit bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Edit" }).click(); await p.locator("#bf-left").waitFor(); } },
   { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.locator('[data-testid="bag-copy-note"]').waitFor(); } },
@@ -277,11 +277,13 @@ async function runPageInner(ctx, pg, v, errs) {
         localStorage.removeItem("brewlab.activeBrew");
       } catch {}
     });
+    if (pg.beforeLoad) await pg.beforeLoad(p);
     await p.goto(`${BASE}/#/${pg.hash}`);
     if (pg.setup) await p.evaluate(() => fetch("/api/setup/restart", { method: "POST" }));
     await p.waitForLoadState("networkidle");
-    await p.reload();
-    await p.waitForLoadState("networkidle");
+    // A pre-load mock must remain in force for the first app initialization. Reloading can
+    // reuse WebKit's cached response instead of the route's mocked response.
+    if (!pg.beforeLoad) { await p.reload(); await p.waitForLoadState("networkidle"); }
     let issues = [];
     try {
       if (pg.act) await pg.act(p);
@@ -393,7 +395,13 @@ for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
       : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
   );
   const errs = [];
-  for (const pg of PAGES.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) await runPage(ctx, pg, v, errs);
+  for (const pg of PAGES.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) {
+    // Mocked responses need a fresh cache; WebKit may reuse a prior tab's real AI response.
+    const isolated = pg.beforeLoad ? await browser.newContext(
+      v.touch ? { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: IOS_UA } : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
+    ) : null;
+    try { await runPage(isolated ?? ctx, pg, v, errs); } finally { if (isolated) await isolated.close(); }
+  }
   // Signed in (sign-in on, a second person, a shared brew): the household's own screens.
   if (!process.env.NO_AUTH) await runSignedIn(v, errs);
   if (errs.length) report.push({ viewport: `${v.name} ${v.w}×${v.h}`, page: "(page errors)", issues: errs });

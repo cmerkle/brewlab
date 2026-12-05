@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, fmtDialReference, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE, activeGrindInCurrentUnits } from "../dist/shared/grind.js";
-import { scaleSteps, applyRatio, validateBrewPlan, hasUnscaledQuantities } from "../dist/shared/brew.js";
+import { scaleSteps, applyRatio, validateBrewPlan, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets } from "../dist/shared/brew.js";
 import { applyMatchingRules } from "../dist/server/rules.js";
 import { switchOnExcludes } from "../dist/server/settings.js";
 import { loadTasteDefaults } from "../dist/server/catalog.js";
@@ -394,8 +394,19 @@ test("can-do: a method the grinder can't do has no range and says so in conversi
 test("recommended plans validate steps and flag water quantities that cannot be scaled safely", () => {
   const steps = [{ label: "Prepare", atSec: 0, targetWaterG: 0 }, { label: "Bloom", atSec: 0, targetWaterG: 50, detail: "Pour 50 g over 20 seconds" }, { label: "Finish", atSec: 45, targetWaterG: 300 }];
   assert.equal(validateBrewPlan("Morning", 18, 300, steps), null);
+  assert.equal(incompleteWaterTarget(steps, 300), false);
+  assert.equal(incompleteWaterTarget(steps.slice(0, 2), 300), true);
+  assert.equal(incompleteWaterTarget([{ label: "Steep", targetWaterG: null }], 300), false);
+  assert.equal(noWaterTargets([{ label: "Bloom", atSec: 0, targetWaterG: null }, { label: "Pour", atSec: 30, targetWaterG: null }]), true);
+  assert.equal(noWaterTargets(steps), false);
+  assert.equal(noWaterTargets([]), false);
   assert.equal(hasUnscaledQuantities(steps), true);
   assert.equal(hasUnscaledQuantities([{ label: "Wait 30 seconds", detail: "Use 93 °C water" }]), false);
+  // A label's own target is rewritten when scaled, so it isn't flagged; other amounts still are.
+  assert.equal(hasUnscaledQuantities([{ label: "Pour to 320g", detail: "Switch open — percolation half", targetWaterG: 320 }]), false);
+  assert.equal(hasUnscaledQuantities([{ label: "Pour to 320 g", targetWaterG: 320 }]), false);
+  assert.equal(hasUnscaledQuantities([{ label: "Pour to 320g", detail: "Then 50 g more", targetWaterG: 320 }]), true);
+  assert.equal(hasUnscaledQuantities([{ label: "Bloom with 60g", targetWaterG: 50 }]), true);
   assert.match(validateBrewPlan("", 18, 300, steps), /name/i);
   assert.match(validateBrewPlan("Morning", 18, 300, []), /at least one/i);
   assert.match(validateBrewPlan("Morning", 18, 300, [steps[2], steps[1]]), /step 2.*time/i);

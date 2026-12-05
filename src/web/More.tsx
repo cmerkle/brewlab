@@ -2,7 +2,8 @@ import { httpUrl } from "../shared/url";
 import { BrewAdviceSettings } from "./brew/Advice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { useData, useDemo, fmtDate, NumInput, useVocab, usePref, applyTheme, type Theme } from "./ui";
+import { useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme } from "./ui";
+import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { RatioCalculator } from "./brew/RatioCalculator";
 import { PrefsForm } from "./Setup";
@@ -116,6 +117,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
         <PrefsForm />
       </section>
       <DoseNudgeSettings />
+      <TimeNudgeSettings />
       <RoastNudgeSettings />
       <RestSettings />
       </>}
@@ -658,6 +660,72 @@ function RoastNudgeSettings() {
               Back to the starting values
             </button>
           )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function TimeNudgeSettings() {
+  const { settings, saveSettings, reloadSetup, act } = useData();
+  const [cfg, setCfg] = useState<TimeNudge>(settings.timeNudge);
+  const latest = useRef(cfg);
+  const pending = useRef(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const saved = JSON.stringify(settings.timeNudge);
+  useEffect(() => {
+    if (pending.current) return;
+    latest.current = settings.timeNudge;
+    setCfg(settings.timeNudge);
+  }, [saved]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Shown at once and saved in order, so quick edits never undo each other; a failed save shows what's stored again.
+  const save = (patch: Partial<TimeNudge>) => {
+    const next = { ...latest.current, ...patch };
+    latest.current = next;
+    setCfg(next);
+    pending.current++;
+    queue.current = queue.current.then(async () => {
+      const ok = await act(() => saveSettings({ timeNudge: next }));
+      pending.current--;
+      if (!ok && !pending.current) await act(async () => {
+        const current = await reloadSetup();
+        if (!pending.current) { latest.current = current.settings.timeNudge; setCfg(current.settings.timeNudge); }
+      });
+    });
+  };
+  const FACTORS: [number, string][] = [[0.5, "½×"], [1.5, "1½×"], [2, "2×"], [3, "3×"]];
+  return (
+    <section className="card stack" data-testid="time-nudge-settings">
+      <h2>Timing for a different dose</h2>
+      <p className="muted small">A bigger dose takes longer to pour and drain. When you brew more or less coffee than the recipe, Brew setup can stretch or shorten the step times. Brew setup also has the field, so you can change it for one brew.</p>
+      <div className="pref-row">
+        <span>Adjust the timing</span>
+        <div className="seg big" role="group" aria-label="Adjust the timing for the dose">
+          {[true, false].map((v) => (
+            <button key={String(v)} className={cfg.enabled === v ? "on" : ""} aria-pressed={cfg.enabled === v} onClick={() => save({ enabled: v })}>{v ? "On" : "Off"}</button>
+          ))}
+        </div>
+      </div>
+      {cfg.enabled && (
+        <>
+          <div className="pref-row">
+            <label htmlFor="tn-percent">Per doubling of the dose</label>
+            <span className="row">
+              <NumInput id="tn-percent" className="short" value={cfg.percent} min={0} max={100} decimals={1}
+                onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ percent: n }); }} />
+              <span className="muted">% longer</span>
+            </span>
+          </div>
+          <table className="guide" data-testid="time-nudge-table">
+            <thead><tr><th>Dose vs recipe</th><th>Step times</th><th>A 3:00 brew</th></tr></thead>
+            <tbody>
+              {FACTORS.map(([f, l]) => {
+                const k = timeFactor(1, f, cfg.percent);
+                return <tr key={f}><td>{l}</td><td>{k >= 1 ? "+" : "−"}{Math.round(Math.abs(k - 1) * 100)}%</td><td>{fmtTime(Math.round(180 * k))}</td></tr>;
+              })}
+            </tbody>
+          </table>
+          {cfg.percent !== DEFAULT_TIME_NUDGE.percent && <button className="link" onClick={() => save({ percent: DEFAULT_TIME_NUDGE.percent })}>Back to the default ({DEFAULT_TIME_NUDGE.percent}%)</button>}
         </>
       )}
     </section>
