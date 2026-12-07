@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { FullScreen, NumInput, WaterInput, Field, useData } from "../ui";
-import { applyRatio, ratioOf, RATIO_TOGGLES, fmtRatio, type LastEdited } from "../../shared/brew";
+import { applyRatio, heldAmounts, ratioOf, RATIO_TOGGLES, fmtRatio, type LastEdited } from "../../shared/brew";
 
-const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * Coffee, water and ratio fields where the ratio holds (Brew setup and the ratio calculator):
@@ -18,13 +17,13 @@ export function useHeldRatio(initDose: number | null, initWater: number | null, 
   const setDoseTyped = (n: number | null) => {
     setDose(n);
     setLast("dose");
-    if (n && ratio) setWater(round1(n * ratio));
+    if (n && ratio) setWater(heldAmounts(1, ratio, n).waterG);
     else if (n && water) setRatioIn(ratioOf(n, water));
   };
   const setWaterTyped = (n: number | null) => {
     setWater(n);
     setLast("water");
-    if (n && ratio) setDose(round1(n / ratio));
+    if (n && ratio) setDose(heldAmounts(1, ratio, null, n).doseG);
     else if (n && dose) setRatioIn(ratioOf(dose, n));
   };
   const setRatio = (r: number | null) => {

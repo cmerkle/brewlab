@@ -738,3 +738,37 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .their-steps[open] summary { margin-bottom: 6px; }
 .fs-head h2:focus:not(:focus-visible) { outline: none; }
 .fs-body:focus:not(:focus-visible) { outline: none; }
+
+/* Assistant entry and conversation */
+.assistant-compose .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.assistant-button { width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--surface); color: var(--text); border: 1px solid var(--line); flex: none; }
+.assistant-chat { display: flex; flex-direction: column; gap: 16px; max-width: 760px; margin: 0 auto; min-height: 100%; }
+.assistant-welcome { padding: 24px 0 8px; }
+.assistant-welcome h3 { margin-bottom: 8px; }
+.assistant-privacy { color: var(--muted); }
+.assistant-privacy summary { cursor: pointer; }
+.assistant-message { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.assistant-message.user { align-items: flex-end; }
+.assistant-speaker { color: var(--muted); font-size: .78rem; font-weight: 600; }
+.assistant-bubble { max-width: min(88%, 640px); padding: 12px 16px; border-radius: 18px; background: var(--surface); overflow-wrap: anywhere; }
+.assistant-message.user .assistant-bubble { background: var(--accent-soft); }
+.assistant-review { display: block; margin-top: 12px; }
+.assistant-thinking { color: var(--muted); }
+.assistant-lookups { margin: 8px 0 0; }
+.assistant-about { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.assistant-about strong { overflow-wrap: anywhere; min-width: 0; }
+.assistant-about button { margin-left: auto; }
+.assistant-draft { display: flex; flex-direction: column; align-items: flex-start; }
+.assistant-sources { margin-top: 10px; }
+.assistant-sources ul { margin: 4px 0 0; padding-left: 18px; }
+.assistant-sources a { overflow-wrap: anywhere; }
+.assistant-tools { justify-content: space-between; align-items: baseline; gap: 12px; }
+.assistant-warnings { margin: 10px 0 0; padding-left: 18px; }
+.assistant-changes { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.assistant-draft .assistant-warnings { margin-top: 4px; }
+.assistant-saved { margin: 12px 0 0; color: var(--muted); font-weight: 600; }
+.assistant-welcome .assistant-privacy { margin-top: 16px; }
+.assistant-compose { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 760px; margin: 0 auto; }
+.assistant-compose textarea { flex: 1 1 auto; min-width: 0; resize: vertical; max-height: 35vh; }
+.assistant-compose button { flex: none; }
+@media (orientation: landscape) and (max-height: 540px) { html.tabbar .assistant-button { width: 34px; height: 34px; min-height: 34px; } }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
 import { api, type Brew } from "../api";
 import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard } from "../ui";
@@ -11,6 +12,10 @@ import { useHeldRatio } from "./RatioCalculator";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS } from "../../shared/grind";
 import { WaterSelect } from "./Water";
+import { dayKey } from "../../shared/insights";
+import { localDay } from "../../shared/filters";
+import { CoffeeField } from "./CoffeeField";
+import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { AdviceCard, BrewTagFields } from "./Advice";
 
 export function BrewLog() {
@@ -228,6 +233,7 @@ function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boo
 function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSaved }: {
   brew: Brew; whose: string | null; selfId: number | undefined; onClose: () => void; onEdit?: () => void; onRebrew: () => void; onSaved: (brew: Brew) => void;
 }) {
+  const canAsk = useAssistantAvailable();
   const { me } = useMe();
   const { reload, act } = useData();
   const readOnly = Boolean(whose);
@@ -269,6 +275,8 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
           {b.brewedBy ? ` · ${b.brewedBy} made this brew${(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => (d.id === me.user?.id ? "you" : d.name)).join(", ")}` : " for you"}` : (b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}
         </p>
         <BrewFacts brew={b} />
+        {/* Only brews in your own log (yours, or made for you): the assistant can't see another person's log. */}
+        {canAsk && !readOnly && <button type="button" className="link small" style={{ alignSelf: "flex-start" }} data-testid="ask-brew" onClick={() => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` })}>Ask the assistant about this brew</button>}
         {readOnly ? (
           <section className="stack tight">
             <h3 className="small">{whose}'s rating</h3>
@@ -302,57 +310,75 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
   );
 }
 
-function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void }) {
+export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null };
+export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings } = useData();
   const temp = useTemp();
   const grinders = gear.filter((g) => g.type === "grinder");
   const brewers = gear.filter((g) => g.type === "brewer");
+  const draftRecipe = draft?.recipeId != null ? recipes.find((r) => r.id === draft.recipeId) ?? null : null;
+  const today = dayKey(new Date());
+  // A new log is dated today unless you pick another day; an edit keeps its time unless you change the day.
+  const savedDay = brew ? localDay(brew.brewedAt) : null;
+  const [brewedOn, setBrewedOn] = useState(() => resume?.brewedOn ?? savedDay ?? (draft?.brewedOn && draft.brewedOn <= today ? draft.brewedOn : today));
   const [f, setF] = useState({
-    recipeId: brew?.recipeId ?? null as number | null,
-    recipeName: brew?.recipeName ?? "",
-    brewerId: brew?.brewerId ?? null as string | null,
+    recipeId: brew?.recipeId ?? draftRecipe?.id ?? null as number | null,
+    recipeName: brew?.recipeName ?? draftRecipe?.name ?? "",
+    brewerId: brew?.brewerId ?? draft?.brewerId ?? draftRecipe?.brewerId ?? null as string | null,
     brewerName: brew?.brewerName ?? null as string | null,
-    coffee: brew?.coffee ?? "",
-    doseG: brew?.doseG ?? null as number | null,
-    waterG: brew?.waterG ?? null as number | null,
-    tempC: brew?.tempC ?? null as number | null,
-    grinderId: brew?.grinderId ?? null as string | null,
+    coffee: brew?.coffee ?? draft?.coffee ?? "",
+    doseG: brew?.doseG ?? draft?.doseG ?? null as number | null,
+    waterG: brew?.waterG ?? draft?.waterG ?? null as number | null,
+    tempC: brew?.tempC ?? draft?.tempC ?? null as number | null,
+    grinderId: brew?.grinderId ?? draft?.grinderId ?? null as string | null,
     grinderName: brew?.grinderName ?? null as string | null,
-    grindSetting: brew?.grindSetting ?? null as number | null,
+    grindSetting: brew?.grindSetting ?? draft?.grindSetting ?? null as number | null,
     grindSecondary: brew?.grindSecondary ?? "",
-    inventoryId: brew?.inventoryId ?? null as number | null,
-    rating: brew?.rating ?? null as number | null,
-    notes: brew?.notes ?? "",
-    totalTimeSec: brew?.totalTimeSec ?? null as number | null,
+    inventoryId: brew?.inventoryId ?? draft?.inventoryId ?? null as number | null,
+    rating: brew?.rating ?? draft?.rating ?? null as number | null,
+    notes: brew?.notes ?? draft?.notes ?? "",
+    totalTimeSec: brew?.totalTimeSec ?? draft?.totalTimeSec ?? null as number | null,
     waterId: brew?.waterId ?? null as number | null,
     waterName: brew?.waterName ?? null as string | null,
     // The other people it was for ("Who drank this?").
     drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
-    tasteTags: brew?.tasteTags ?? [] as string[],
-    processTags: brew?.processTags ?? [] as string[],
+    tasteTags: brew?.tasteTags ?? draft?.tasteTags ?? [] as string[],
+    processTags: brew?.processTags ?? draft?.processTags ?? [] as string[],
+    ...((resume?.f ?? {}) as {}),
   });
   const held = useHeldRatio(f.doseG, f.waterG, settings.defaultRatio);
   const waterLabel = gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "yield" : "water";
   const form = { ...f, doseG: held.dose, waterG: held.water };
+  useReportEdits(onEdit, { f: form, brewedOn });
   const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
   const [savedForm, setSavedForm] = useState(() => JSON.stringify(form));
   const [saving, setSaving] = useState(false);
-  const changed = JSON.stringify(form) !== savedForm;
-  const close = () => { if (!saving && confirmDiscard(changed)) onClose(); };
+  const changed = JSON.stringify(form) !== savedForm || brewedOn !== (savedBrew ? localDay(savedBrew.brewedAt) : today);
+  const close = () => { if (!saving && (onEdit != null || confirmDiscard(changed))) onClose(); };
   // This is the brewer's full editor; someone else's brew opens Details & rating instead.
   const [error, setError] = useState<string | null>(null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
     setError(null);
     if (saving) return;
+    // A day the brew can't have been made isn't quietly swapped for today: say so and keep the form.
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(brewedOn) || brewedOn > today) {
+      setError("Brewed on must be today or an earlier day.");
+      requestAnimationFrame(() => document.getElementById("bl-date")?.focus());
+      return;
+    }
     setSaving(true);
-    const body = { ...form, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null };
+    // Another day: noon local time, so it stays on that day in every time zone view of the log.
+    const moved = (brew ? brewedOn !== localDay(savedBrew?.brewedAt ?? brew.brewedAt) : brewedOn < today);
+    const [y, m, d] = brewedOn.split("-").map(Number);
+    const body = { ...form, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null,
+      ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };
     try {
       const saved = brew ? await api.put<Brew>(`/api/brews/${brew.id}`, body) : await api.post<Brew>("/api/brews", body);
       await reload(["brews", "bags", "water"]);
       toast("Brew saved");
-      if (brew) { setSavedBrew(saved); setSavedForm(JSON.stringify(form)); }
-      else onClose();
+      if (brew && !onSaved) { setSavedBrew(saved); setSavedForm(JSON.stringify(form)); }
+      else { onSaved?.(); onClose(); }
     } catch (e: any) {
       setError(e.message);
     } finally { setSaving(false); }
@@ -370,6 +396,8 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
       footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={close}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save brew"}</button></div>}>
       <div className="stack form" data-testid="brew-form">
         <>
+        {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
+        <Field label="Brewed on" htmlFor="bl-date"><input id="bl-date" type="date" value={brewedOn} max={today} onChange={(e) => setBrewedOn(e.target.value || savedDay || today)} /></Field>
         <div className="grid2">
           <Field label="Recipe" htmlFor="bl-recipe">
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
@@ -389,17 +417,7 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
           </Field>
         </div>
         <div className="grid2">
-          <Field label="From your inventory" htmlFor="bl-bag">
-            <select id="bl-bag" value={f.inventoryId ?? ""} onChange={(e) => {
-              const id = e.target.value ? Number(e.target.value) : null;
-              const bag = bags.find((b) => b.id === id);
-              setF((x) => ({ ...x, inventoryId: id, coffee: bag ? bag.name : x.coffee }));
-            }}>
-              <option value="">— none —</option>
-              {bags.filter((b) => b.status !== "finished" || b.id === f.inventoryId).map((b) => <option key={b.id} value={b.id}>{b.name}{b.roaster ? ` — ${b.roaster}` : ""}</option>)}
-            </select>
-          </Field>
-          <Field label="Coffee" htmlFor="bl-coffee"><input id="bl-coffee" value={f.coffee} onChange={(e) => set("coffee", e.target.value)} /></Field>
+          <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({ ...x, ...v }))} />
         </div>
         <div className="grid3">
           <Field label="Coffee (g)" htmlFor="bl-dose"><NumInput id="bl-dose" value={held.dose} onChange={held.setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>

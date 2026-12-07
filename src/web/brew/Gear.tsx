@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
+import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
 import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref } from "../ui";
@@ -71,21 +72,27 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void }) {
+export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; defaultMethod: Method | null };
+/**
+ * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
+ * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
+ */
+export function GearEditor({ item, template, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void } & DraftProps) {
   const { reload, toast, recipes, act } = useData();
   const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
-  const base: GrindRanges | null = item?.grindRanges ?? null;
+  const src = item ?? template ?? null;
+  const base: GrindRanges | null = src?.grindRanges ?? null;
   const [f, setF] = useState({
-    name: item?.name ?? "",
-    type: (item?.type ?? "grinder") as GearT["type"],
-    brand: item?.brand ?? "",
-    details: item?.details ?? "",
-    units: item?.units ?? "clicks",
-    burrs: item?.burrs ?? "",
-    variants: (item?.variants ?? []).join(", "),
-    defaultMethod: (item?.defaultMethod ?? null) as Method | null,
-    category: (item?.category ?? "") as string,
+    name: src?.name ?? draft?.name ?? "",
+    type: (src?.type ?? (draft ? draft.type ?? "other" : "grinder")) as GearT["type"],
+    brand: src?.brand ?? draft?.brand ?? "",
+    details: src?.details ?? draft?.details ?? "",
+    units: src?.units ?? (draft ? draft.units ?? "" : "clicks"),
+    burrs: src?.burrs ?? draft?.burrs ?? "",
+    variants: (src?.variants ?? []).join(", "),
+    defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
+    category: (src?.category ?? "") as string,
     step: base?.step ?? null as number | null,
     min: base?.min ?? null as number | null,
     max: base?.max ?? null as number | null,
@@ -97,13 +104,15 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     secondaryLabel: base?.secondaryLabel ?? "",
     secondaryEnabled: Boolean(base?.secondaryLabel),
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
+    ...((resume?.f ?? {}) as {}),
   });
-  const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => ({ ...base?.adjustmentSpans }));
+  const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
-  const [cannot, setCannot] = useState<Method[]>(() => [...(base?.unsupported ?? [])]);
+  const [cannot, setCannot] = useState<Method[]>(() => resume?.cannot ?? [...(base?.unsupported ?? [])]);
   // Per-method notes (e.g. "can't do espresso", "the maker groups moka with AeroPress").
-  const [notes, setNotes] = useState<Partial<Record<Method, string>>>(() => ({ ...(base?.notes ?? {}) }));
+  const [notes, setNotes] = useState<Partial<Record<Method, string>>>(() => resume?.notes ?? ({ ...(base?.notes ?? {}) }));
   const [ranges, setRanges] = useState<RangeForm>(() => {
+    if (resume?.ranges) return resume.ranges;
     const out: RangeForm = {};
     for (const m of METHODS) {
       const r = base?.methods?.[m];
@@ -111,7 +120,15 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     }
     return out;
   });
-  const [info, setInfo] = useState<RangeInfo>(() => ({ ...(item?.rangeInfo ?? {}), estimated: item?.rangeInfo?.estimated ?? [] }));
+  // Where the ranges came from and which are estimates: kept with the rest when a draft's editor is reopened.
+  const [info, setInfo] = useState<RangeInfo>(() => resume?.info ?? ({ ...(src?.rangeInfo ?? {}), estimated: src?.rangeInfo?.estimated ?? [] }));
+  // The library entry as it first opened: Save installs it, and sends edits only when something differs from it. The
+  // snapshot travels with the edits, so a reopened editor still compares with the library's own values.
+  const [opened] = useState<string>(() => resume?.pristine ?? JSON.stringify({ f, spans, cannot, notes, ranges, info }));
+  useReportEdits(onEdit, { f, spans, cannot, notes, ranges, info, pristine: opened });
+  const [saving, setSaving] = useState(false);
+  // The copy Save installed: a retry (after a failed edit, or a second tap) saves to it instead of installing again.
+  const installed = useRef<GearT | null>(null);
   const setRange = (m: Method, patch: { low?: number | null; high?: number | null }) => {
     setRanges((r) => ({ ...r, [m]: { low: r[m]?.low ?? null, high: r[m]?.high ?? null, ...patch } }));
     // A range you type yourself is no longer the library's estimate.
@@ -165,6 +182,7 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const save = async () => {
+    if (saving) return;
     setError(null);
     if (f.type === "brewer" && !f.defaultMethod) return setError("Choose a grind category — it says which grind range this brewer uses.");
     let grindRanges: GrindRanges | null = null;
@@ -204,15 +222,22 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
           } }
         : {}),
     };
+    setSaving(true);
     try {
       if (item) await api.put(`/api/gear/${item.id}`, body);
+      else if (template) {
+        const copy = installed.current ??= await api.post<GearT>("/api/gear/from-catalog", { catalogId: template.id });
+        if (JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
+          await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template.name ? copy.name : f.name });
+      }
       else await api.post("/api/gear", body);
       await reload(["gear", "recipes"]);
       toast(`${f.name} saved`);
+      onSaved?.();
       onClose();
     } catch (e: any) {
       setError(e.message);
-    }
+    } finally { setSaving(false); }
   };
   const remove = async () => {
     if (!item) return;
@@ -226,9 +251,13 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
   };
 
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : "Add gear"} onClose={onClose}
-      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save</button></div>}>
+    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : "Add gear"} onClose={onClose}
+      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
       <div className="stack form">
+        {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
+            the library's, not the model's. */}
+        {(draft || aiEdit || (template && onEdit)) && <AiDraftNote onDiscard={onDiscard} warnings={warnings} changes={aiEdit ? changes : undefined}
+          text={aiEdit ? AI_EDIT_NOTE : draft ? "AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." : "Suggested by the assistant and filled in from the Brewlab library, with its cited ranges. Check the details before saving."} />}
         <div className="grid2">
           <Field label="Name" htmlFor="ge-name"><input id="ge-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Type" htmlFor="ge-type">

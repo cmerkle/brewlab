@@ -269,6 +269,14 @@ CREATE TABLE IF NOT EXISTS password_tokens (
   expiresAt TEXT NOT NULL
 );
 
+-- "Use coffee" requests already applied, by the client's operation id, so a retry or a second tap
+-- doesn't take the grams twice. Old rows are pruned (a day is plenty for a retry).
+CREATE TABLE IF NOT EXISTS use_ops (
+  opId TEXT PRIMARY KEY,
+  bagId INTEGER NOT NULL,
+  createdAt TEXT NOT NULL
+);
+
 -- Each person's Discover refresh status (refresh_state was the single-person one).
 CREATE TABLE IF NOT EXISTS discover_state (
   userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

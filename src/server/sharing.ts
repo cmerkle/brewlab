@@ -25,10 +25,11 @@ export function visibleRow<T = any>(db: DB, uid: number, area: SharedArea, id: u
 }
 
 /** Every row this person sees (optionally with an extra condition and order). */
-export function visibleRows<T = any>(db: DB, uid: number, area: SharedArea, opts: { where?: string; args?: unknown[]; order?: string; cols?: string } = {}): T[] {
+export function visibleRows<T = any>(db: DB, uid: number, area: SharedArea, opts: { where?: string; args?: unknown[]; order?: string; cols?: string; limit?: number } = {}): T[] {
   const s = scope(db, uid, area);
   const where = [s.sql, opts.where].filter(Boolean).join(" AND ");
-  return db.prepare(`SELECT ${opts.cols ?? "*"} FROM ${TABLE[area]} WHERE ${where}${opts.order ? ` ORDER BY ${opts.order}` : ""}`).all(...s.args, ...(opts.args ?? [])) as T[];
+  const limit = opts.limit != null ? ` LIMIT ${Math.max(0, Math.floor(opts.limit))}` : "";
+  return db.prepare(`SELECT ${opts.cols ?? "*"} FROM ${TABLE[area]} WHERE ${where}${opts.order ? ` ORDER BY ${opts.order}` : ""}${limit}`).all(...s.args, ...(opts.args ?? [])) as T[];
 }
 
 /**

@@ -13,6 +13,8 @@ export interface SortableBag {
   purchaseDate: string | null;
   openedDate: string | null;
   finishedDate: string | null;
+  /** When the bag was added to Brewlab (ISO timestamp). */
+  createdAt?: string | null;
   rating: number | null;
   price: number | null;
   remainingG: number | null;
@@ -28,6 +30,7 @@ export const BAG_SORTS = {
   processMethod: { label: "Process", kind: "text", dir: "asc" },
   roastDate: { label: "Roast date", kind: "date", dir: "desc" },
   purchaseDate: { label: "Purchase date", kind: "date", dir: "desc" },
+  createdAt: { label: "Date added", kind: "date", dir: "desc" },
   openedDate: { label: "Opened date", kind: "date", dir: "desc" },
   finishedDate: { label: "Finished date", kind: "date", dir: "desc" },
   rating: { label: "Rating", kind: "number", dir: "desc" },
