@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Brewlab assistant:** a chat in the title bar for questions about your coffee, which can prepare a brew log, recipe, gear or Stash bag for you to review and save in the usual editor. It never saves anything by itself.
+  - Shown only while an AI provider is connected (your own, or the household's when shared), with a per-person on/off in Settings → Discover & AI. Conversations last only while open; closing one asks first.
+  - Knows your Stash first (with roast date, rest and what's left), your gear and its grind ranges, your recipes and 30 recent brews, and answers in your temperature and water units.
+  - Drafts: a recipe can go straight to the timer with Brew now; gear the library knows is offered from the library with its cited ranges; a brew can be logged for an earlier day. Ids it can't use and grinds outside the dial are left empty with a note instead of failing the reply. Saved drafts are marked ✓.
+  - Web search (on by default, Settings → Discover & AI; providers with search, not OpenAI-compatible): it can look up what your records don't cover, like a coffee on its roaster's site, and lists the pages it used. When preparing a draft it fills every field it can.
+  - Drafts use Brewlab's own roast levels, processes and origins; brewer drafts include their grind category, bag drafts their roast and purchase dates, brew drafts their total time.
+  - New conversation clears the thread; replies are announced to screen readers. Reopening a draft keeps what you typed into it, the reply's notes about a draft also show in its editor, and the assistant is told what you actually saved.
+  - Stop cancels a slow reply and keeps the conversation. On phones Enter adds a line; Send sends.
+- Recipe editor: one Coffee selector for Stash bags or a custom name; step start times explain what's missing or out of order and focus that step.
+- Log a brew and Edit brew have a Brewed on date (today for a new log; an edit keeps its time unless you change the day).
+- Stash and Archive can sort by Date added (newest first by default).
+- **Use coffee:** take grams from a bag without logging a brew, from the bag's ⋯ menu (Use coffee…) or the Use some link next to Remaining; type the grams and press Enter. Like a brew, it opens an unopened bag.
 - Manual brew logging and editing now include a held ratio and quick ratio choices, matching Brew setup.
 
 ## 0.10.1

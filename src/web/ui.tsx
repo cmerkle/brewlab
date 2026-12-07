@@ -42,7 +42,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 
 
 export interface Settings {
-  tempUnit: "C" | "F"; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean;
+  tempUnit: "C" | "F"; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean;
   /** Discover → Your taste: tag-based preferences (see src/shared/prefs.ts). */
   prefs: Prefs;
   palateNotes: string;
@@ -87,7 +87,7 @@ interface Data {
 }
 const Ctx = createContext<Data | null>(null);
 export const DEFAULT_SETTINGS: Settings = {
-  tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true,
+  tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
   doseNudge: DEFAULT_DOSE_NUDGE,
   roastNudge: DEFAULT_ROAST_NUDGE,

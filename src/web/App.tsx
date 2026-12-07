@@ -16,6 +16,8 @@ import { Discover } from "./discover/Discover";
 import { More, Settings, SettingsTabs } from "./More";
 import { NAV_ICONS as I, Icon } from "./icons";
 import { ResumeScaleDialog, getActiveBrew, type ActiveBrew } from "./brew/ScaleDialog";
+import { Assistant } from "./brew/Assistant";
+import { api } from "./api";
 
 const DISCOVER_TABS = [
   { id: "board", label: "Board" },
@@ -219,7 +221,7 @@ export function App() {
     <div className="pagebar">
       {subPage && <BackButton onClick={goBack} label="More" />}
       <h1>{title}</h1>
-      <div className="head-actions">{headerActions()}<AccountMenu /></div>
+      <div className="head-actions">{headerActions()}<AssistantButton /><AccountMenu /></div>
     </div>
   );
 
@@ -275,6 +277,30 @@ export function App() {
     </DataProvider>
     </AuthGate>
   );
+}
+
+/**
+ * The assistant's title-bar button: only while it's switched on for you and an AI provider is usable
+ * (your own key, or the household's when it's shared with you). Checked again on navigation and focus,
+ * so connecting a provider in Settings shows it without a reload.
+ */
+function AssistantButton() {
+  const { settings } = useData();
+  const demo = useDemo();
+  const [open, setOpen] = useState(false);
+  const [ai, setAi] = useState(false);
+  const [canSearch, setCanSearch] = useState(false);
+  const wanted = !demo && settings.assistantEnabled;
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    const check = () => api.get<{ enabled: boolean; researchSupported?: boolean }>("/api/ai").then((a) => { if (live) { setAi(Boolean(a.enabled)); setCanSearch(Boolean(a.researchSupported)); } }, () => { if (live) setAi(false); });
+    check();
+    window.addEventListener("hashchange", check); window.addEventListener("focus", check);
+    return () => { live = false; window.removeEventListener("hashchange", check); window.removeEventListener("focus", check); };
+  }, [wanted]);
+  if (!wanted || (!ai && !open)) return null;
+  return <><button type="button" className="assistant-button" aria-label="Brewlab assistant" title="Brewlab assistant" onClick={() => setOpen(true)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3c.7 4.4 2.6 6.3 7 7-4.4.7-6.3 2.6-7 7-.7-4.4-2.6-6.3-7-7 4.4-.7 6.3-2.6 7-7Z"/><path d="M19 15c.3 1.9 1.1 2.7 3 3-1.9.3-2.7 1.1-3 3-.3-1.9-1.1-2.7-3-3 1.9-.3 2.7-1.1 3-3Z"/></svg></button>{open && <Assistant search={canSearch && settings.assistantWebSearch} onClose={() => setOpen(false)} />}</>;
 }
 
 type NavItem = { id: string; href: string; label: string; short?: string; icon: string; on: boolean };

@@ -1,3 +1,4 @@
+import { AiDraftNote, useReportEdits, type DraftProps } from "./AiDraft";
 import { useMe } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
@@ -207,8 +208,8 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void }) {
-  const source = draft ?? recipe;
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, resume, onEdit, warnings }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: () => void } & DraftProps) {
+  const source = draft ?? recipe ?? initial;
   const { gear, bags, limits, reload, toast, settings } = useData();
   const vocab = useVocab();
   const baselineLabel = vocab.roastLevels.find((l) => l.id === settings.roastNudge.baseline)?.label ?? "Medium-light";
@@ -217,24 +218,28 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
   const grinders = gear.filter((g) => g.type === "grinder");
   const [f, setF] = useState(() => ({
     name: source?.name ?? "",
-    brewerId: (source?.brewerId ?? brewers[0]?.id ?? null) as string | null,
+    brewerId: (initial ? initial.brewerId ?? null : source?.brewerId ?? brewers[0]?.id ?? null) as string | null,
     brewerName: source?.brewerName ?? null,
     method: (source?.method ?? null) as Method | null,
-    coffee: source?.coffee ?? "",
-    doseG: source?.doseG ?? 20 as number | null,
-    waterG: source?.waterG ?? 320 as number | null,
-    tempC: source?.tempC ?? 93 as number | null,
-    grinderId: (source?.grinderId ?? grinders[0]?.id ?? null) as string | null,
+    coffee: source?.coffee || (source?.inventoryId != null ? bags.find((b) => b.id === source.inventoryId)?.name ?? "" : ""),
+    doseG: (initial ? initial.doseG ?? null : source?.doseG ?? 20) as number | null,
+    waterG: (initial ? initial.waterG ?? null : source?.waterG ?? 320) as number | null,
+    tempC: (initial ? initial.tempC ?? null : source?.tempC ?? 93) as number | null,
+    grinderId: (initial ? initial.grinderId ?? null : source?.grinderId ?? grinders[0]?.id ?? null) as string | null,
     grinderName: source?.grinderName ?? null,
     grindSetting: source?.grindSetting ?? null as number | null,
     grindSecondary: source?.grindSecondary ?? "",
-    steps: (source?.steps ?? [{ label: "Pour to 320g", targetWaterG: 320, atSec: 0, detail: "" }]) as Step[],
+    steps: (source?.steps ?? (initial ? [] : [{ label: "Pour to 320g", targetWaterG: 320, atSec: 0, detail: "" }])) as Step[],
     notes: source?.notes ?? "",
     inventoryId: source?.inventoryId ?? null as number | null,
     waterId: source?.waterId ?? null as number | null,
     waterName: source?.waterName ?? null as string | null,
     roastLevel: source?.roastLevel ?? null as string | null,
+    ...((resume?.f ?? {}) as {}),
   }));
+  useReportEdits(onEdit, { f });
+  const [customCoffee, setCustomCoffee] = useState(() => f.inventoryId == null ? f.coffee : "");
+  const [customCoffeeSelected, setCustomCoffeeSelected] = useState(() => f.inventoryId == null && Boolean(f.coffee));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedId, setSavedId] = useState<number | null>(recipe?.id ?? null);
@@ -270,7 +275,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
   }, [held.dose, held.water]);
   /** A step edited, added or removed by hand: the new steps become the base for later water changes. */
   const setSteps = (steps: Step[]) => { base.current = { steps, water: lastWater.current }; set("steps", steps); };
-  const setStep = (i: number, patch: Partial<Step>) => setSteps(f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
+  const setStep = (i: number, patch: Partial<Step>) => { setError(null); setSteps(f.steps.map((s, j) => (j === i ? { ...s, ...patch } : s))); };
   const effMethod = f.method ?? methodOf({ method: null, brewerId: f.brewerId }, gear);
   const pickedBag = bags.find((b) => b.id === f.inventoryId) ?? null;
   const pickedRoast = roastLevelOf(pickedBag?.roastLevel, vocab.roastLevels);
@@ -278,9 +283,18 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
   const finalSteps = scaleStepTimes(f.steps, timingFactor);
   const timingTooLong = finalSteps.some((s) => s.atSec != null && s.atSec > (limits?.atSec.max ?? 36000));
 
+  const showPlanError = (problem: string) => {
+    setError(problem);
+    const match = /(?:Step|step) (\d+)/.exec(problem);
+    const index = match ? Number(match[1]) - 1 : null;
+    const id = index == null ? (/name/i.test(problem) ? "re-name" : /coffee/i.test(problem) ? "re-dose" : /water/i.test(problem) ? "re-water" : null)
+      : /label/i.test(problem) ? `re-label${index}` : /water/i.test(problem) ? `re-st${index}` : `re-sa${index}`;
+    if (id) requestAnimationFrame(() => document.getElementById(id)?.focus());
+  };
+
   const save = async () => {
     setError(null);
-    if (draft) { const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps); if (problem) { setError(problem); return; } }
+    if (draft || initial) { const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
     setSaving(true);
     try {
       const body = { ...f, coffee: f.coffee || null, notes: f.notes || null,
@@ -289,7 +303,9 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
       setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
       await reload(["recipes", "water"]);
       toast("Recipe saved");
-      if (!draft) onClose();
+      onSaved?.();
+      // A recommendation stays open after saving, so Brew now is still one tap away.
+      if (!draft && !(initial && onBrew)) onClose();
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -299,7 +315,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
 
   const brewNow = () => {
     const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps);
-    if (problem) { setError(problem); return; }
+    if (problem) { showPlanError(problem); return; }
     const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
     onBrew?.({ ...f, recipeId: savedId, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: grinder?.name ?? f.grinderName,
       doseG: f.doseG!, waterG: f.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null });
@@ -308,9 +324,9 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
   return (
     <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
-      footer={draft ? <div className="row"><button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button><button className="primary grow" disabled={saving} onClick={brewNow}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
+      footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button><button className="primary grow" disabled={saving} onClick={brewNow}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
       <div className="stack form" data-testid={draft ? "recommended-recipe-editor" : undefined}>
-        {draft && <p className="muted small">AI-generated starting point. Review and adjust the recipe before saving or brewing.</p>}
+        {(draft || initial) && <AiDraftNote text={`AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <div className="grid2">
           <Field label="Brewer" htmlFor="re-brewer">
@@ -326,21 +342,24 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
             </select>
           </Field>
         </div>
-        <div className="grid2">
-          <Field label="From your inventory" htmlFor="re-bag">
-            <select id="re-bag" value={f.inventoryId ?? ""} onChange={(e) => {
-              const id = e.target.value ? Number(e.target.value) : null;
+        <Field label="Coffee" htmlFor="re-bag">
+            <select id="re-bag" value={f.inventoryId != null ? String(f.inventoryId) : customCoffeeSelected ? "custom" : ""} onChange={(e) => {
+              const value = e.target.value;
+              if (value === "custom") { setCustomCoffeeSelected(true); setF((x) => ({ ...x, inventoryId: null, coffee: customCoffee })); requestAnimationFrame(() => document.getElementById("re-coffee")?.focus()); return; }
+              setCustomCoffeeSelected(false);
+              const id = value ? Number(value) : null;
               const bag = bags.find((b) => b.id === id);
               // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).
               const roast = roastLevelOf(bag?.roastLevel, vocab.roastLevels)?.label ?? null;
-              setF((x) => ({ ...x, inventoryId: id, coffee: bag ? bag.name : x.coffee, roastLevel: x.roastLevel ?? roast }));
+              setF((x) => ({ ...x, inventoryId: id, coffee: bag?.name ?? "", roastLevel: x.roastLevel ?? roast }));
             }}>
               <option value="">— none —</option>
+              {f.inventoryId != null && !pickedBag && <option value={f.inventoryId}>{f.coffee || "Coffee"} (unavailable)</option>}
               {bags.filter((b) => b.status !== "finished" || b.id === f.inventoryId).map((b) => <option key={b.id} value={b.id}>{b.name}{b.roaster ? ` — ${b.roaster}` : ""}</option>)}
+              <option value="custom">Custom…</option>
             </select>
-          </Field>
-          <Field label="Coffee" htmlFor="re-coffee"><input id="re-coffee" value={f.coffee} onChange={(e) => set("coffee", e.target.value)} /></Field>
-        </div>
+        </Field>
+        {customCoffeeSelected && f.inventoryId == null && <Field label="Custom coffee" htmlFor="re-coffee"><input id="re-coffee" value={f.coffee} onChange={(e) => { setCustomCoffee(e.target.value); set("coffee", e.target.value); }} /></Field>}
         <Field label="Written for a roast" htmlFor="re-roast" hint={`Brew setup moves the grind for a bag of another roast (Settings → Grind for the roast). Not set: ${baselineLabel.toLowerCase()}.`}>
           <select id="re-roast" value={f.roastLevel ?? ""} onChange={(e) => set("roastLevel", e.target.value || null)}>
             <option value="">Not set</option>
@@ -398,19 +417,23 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew }: { recipe: Recip
         {incompleteWaterTarget(f.steps, f.waterG) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
         {f.steps.map((s, i) => (
           <div key={i} className="step-edit">
-            <input aria-label={`Step ${i + 1} label`} placeholder="Label" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
+            <strong className="small">Step {i + 1}</strong>
+            <input id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Label" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
             <input aria-label={`Step ${i + 1} detail`} placeholder="Detail" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
             <div className="grid2">
               <Field label="Target water (g, cumulative)" htmlFor={`re-st${i}`}><NumInput id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
-              <Field label="At (seconds)" htmlFor={`re-sa${i}`}><NumInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} decimals={0} />
+              <Field label="Start time (seconds)" htmlFor={`re-sa${i}`} hint="Seconds from the start of the timer; use 0 for the first step."><NumInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} decimals={0} />
                 {timingFactor !== 1 && s.atSec != null && finalSteps[i]?.atSec != null && <span className="muted small" data-testid={`re-scaled-at${i}`}>Starts at {fmtTime(finalSteps[i].atSec!)} with the timing adjustment</span>}</Field>
             </div>
+            {(initial || draft) && s.atSec == null && <p className="hint" data-testid={`missing-step-time-${i}`}>Add a start time for this step before saving. The time is measured from when you start the timer.</p>}
+            {error && new RegExp(`(?:Step|step) ${i + 1}(?:\\D|$)`).test(error) && <div className="error small" role="alert">{error}</div>}
             <button type="button" className="link danger" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>Remove step</button>
           </div>
         ))}
         <button type="button" onClick={() => setSteps([...f.steps, { label: "", targetWaterG: f.waterG, atSec: (f.steps.at(-1)?.atSec ?? 0) + 30, detail: "" }])}>Add step</button>
         <Field label="Notes" htmlFor="re-notes"><textarea id="re-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-        <ErrorBox error={error} />
+        {/* A step's problem is shown under that step, not here as well. */}
+        <ErrorBox error={error && /(?:Step|step) \d+/.test(error) && f.steps.length ? null : error} />
       </div>
     </FullScreen>
   );

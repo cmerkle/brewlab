@@ -95,6 +95,14 @@ export function SettingsTabs({ active }: { active: string }) {
 }
 
 /** More → Settings: everything that isn't a tool, in tabs. */
+/** Settings → Discover & AI: the assistant on/off and its web search (per person). */
+function AssistantSettings() {
+  const { act, settings, saveSettings } = useData();
+  const [canSearch, setCanSearch] = useState<boolean | null>(null);
+  useEffect(() => { api.get<{ researchSupported?: boolean }>("/api/ai").then((a) => setCanSearch(Boolean(a.researchSupported)), () => setCanSearch(null)); }, []);
+  return <section className="card" data-testid="assistant-settings"><div className="pref-row"><h2>Brewlab assistant</h2><div className="seg big" role="group" aria-label="Brewlab assistant">{[true, false].map((v) => <button key={String(v)} className={settings.assistantEnabled === v ? "on" : ""} aria-pressed={settings.assistantEnabled === v} onClick={() => act(() => saveSettings({ assistantEnabled: v }))}>{v ? "On" : "Off"}</button>)}</div></div><p className="muted small">A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</p>{settings.assistantEnabled && <><div className="pref-row"><h3>Web search</h3><div className="seg" role="group" aria-label="Assistant web search">{[true, false].map((v) => <button key={String(v)} className={settings.assistantWebSearch === v ? "on" : ""} aria-pressed={settings.assistantWebSearch === v} onClick={() => act(() => saveSettings({ assistantWebSearch: v }))}>{v ? "On" : "Off"}</button>)}</div></div><p className="muted small">Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</p></>}</section>;
+}
+
 export function Settings({ tab = "" }: { tab?: string }) {
   const { act, settings, saveSettings, reloadSetup } = useData();
   const demo = useDemo();
@@ -136,6 +144,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
         <p className="muted small">The weekly board of coffees to try. Off hides the Discover tab; nothing is deleted.</p>
       </section>
       <BrewAdviceSettings demo={Boolean(demo)} />
+      {!demo && <AssistantSettings />}
       <section className="card" data-testid="ai-card">
         <h2>AI provider</h2>
         <p className="muted small">Optional. Reads bag photos, researches the weekly Discover board and, if you turn them on, makes brew improvement suggestions. Without it, Brewlab uses OCR, you add board candidates yourself, and suggestions use rules of thumb.</p>

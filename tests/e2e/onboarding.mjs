@@ -549,7 +549,7 @@ try {
   await rCard.getByTestId("recipe-toggle").click();
   await rCard.getByRole("button", { name: "Edit" }).click();
   // Picking a stash bag fills an empty roast from it; a roast you chose stays, with a button for the bag's.
-  const coffee0 = await p.inputValue("#re-coffee");
+  const coffee0 = await p.locator("#re-coffee").count() ? await p.inputValue("#re-coffee") : "";
   await p.selectOption("#re-roast", "");
   await p.selectOption("#re-bag", String(lightBag.id));
   check((await p.inputValue("#re-roast")) === "Light" && !(await p.getByTestId("re-roast-from-bag").count()), "picking a light bag fills the recipe's roast");
@@ -561,7 +561,7 @@ try {
   await fromBag.click();
   check((await p.inputValue("#re-roast")) === "Light" && !(await fromBag.count()), "one tap sets the bag's roast");
   await p.selectOption("#re-bag", "");
-  await p.fill("#re-coffee", coffee0);
+  if (coffee0) { await p.selectOption("#re-bag", "custom"); await p.fill("#re-coffee", coffee0); }
   await p.getByRole("button", { name: "Save recipe" }).click();
   await p.getByRole("heading", { name: "Edit recipe" }).waitFor({ state: "detached" });
   if ((await rCard.getByTestId("recipe-toggle").getAttribute("aria-expanded")) !== "true") await rCard.getByTestId("recipe-toggle").click();
@@ -1034,6 +1034,7 @@ try {
   await p.setInputFiles("#bf-photo-choose", { name: "screenshot.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") });
   await p.locator('[data-testid="import-result"]').waitFor({ timeout: 90000 });
   check(uploads.length === 1, "a chosen image is uploaded and read");
+  await p.locator("img.bag-photo").waitFor({ state: "visible" });
   check(await p.locator("img.bag-photo").isVisible(), "the photo is attached to the bag");
   check((await p.locator("img.bag-photo").getAttribute("src")).endsWith(".jpg"), "converted to JPEG on the device");
   check(!(await p.locator('[data-testid="lookup-online"]').count()), "no “look it up online” without a search-capable AI provider");

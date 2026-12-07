@@ -1,3 +1,4 @@
+import { AiDraftNote, useReportEdits, type DraftProps } from "./AiDraft";
 import { useEffect, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
@@ -71,20 +72,21 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void }) {
+export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; defaultMethod: Method | null };
+export function GearEditor({ item, onClose, draft, onSaved, resume, onEdit, warnings }: { item: GearT | null; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void } & DraftProps) {
   const { reload, toast, recipes, act } = useData();
   const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
   const base: GrindRanges | null = item?.grindRanges ?? null;
   const [f, setF] = useState({
-    name: item?.name ?? "",
-    type: (item?.type ?? "grinder") as GearT["type"],
-    brand: item?.brand ?? "",
-    details: item?.details ?? "",
-    units: item?.units ?? "clicks",
-    burrs: item?.burrs ?? "",
+    name: item?.name ?? draft?.name ?? "",
+    type: (item?.type ?? (draft ? draft.type ?? "other" : "grinder")) as GearT["type"],
+    brand: item?.brand ?? draft?.brand ?? "",
+    details: item?.details ?? draft?.details ?? "",
+    units: item?.units ?? (draft ? draft.units ?? "" : "clicks"),
+    burrs: item?.burrs ?? draft?.burrs ?? "",
     variants: (item?.variants ?? []).join(", "),
-    defaultMethod: (item?.defaultMethod ?? null) as Method | null,
+    defaultMethod: (item?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     category: (item?.category ?? "") as string,
     step: base?.step ?? null as number | null,
     min: base?.min ?? null as number | null,
@@ -97,13 +99,15 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     secondaryLabel: base?.secondaryLabel ?? "",
     secondaryEnabled: Boolean(base?.secondaryLabel),
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
+    ...((resume?.f ?? {}) as {}),
   });
-  const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => ({ ...base?.adjustmentSpans }));
+  const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
-  const [cannot, setCannot] = useState<Method[]>(() => [...(base?.unsupported ?? [])]);
+  const [cannot, setCannot] = useState<Method[]>(() => resume?.cannot ?? [...(base?.unsupported ?? [])]);
   // Per-method notes (e.g. "can't do espresso", "the maker groups moka with AeroPress").
-  const [notes, setNotes] = useState<Partial<Record<Method, string>>>(() => ({ ...(base?.notes ?? {}) }));
+  const [notes, setNotes] = useState<Partial<Record<Method, string>>>(() => resume?.notes ?? ({ ...(base?.notes ?? {}) }));
   const [ranges, setRanges] = useState<RangeForm>(() => {
+    if (resume?.ranges) return resume.ranges;
     const out: RangeForm = {};
     for (const m of METHODS) {
       const r = base?.methods?.[m];
@@ -111,6 +115,7 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     }
     return out;
   });
+  useReportEdits(onEdit, { f, spans, cannot, notes, ranges });
   const [info, setInfo] = useState<RangeInfo>(() => ({ ...(item?.rangeInfo ?? {}), estimated: item?.rangeInfo?.estimated ?? [] }));
   const setRange = (m: Method, patch: { low?: number | null; high?: number | null }) => {
     setRanges((r) => ({ ...r, [m]: { low: r[m]?.low ?? null, high: r[m]?.high ?? null, ...patch } }));
@@ -209,6 +214,7 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
       else await api.post("/api/gear", body);
       await reload(["gear", "recipes"]);
       toast(`${f.name} saved`);
+      onSaved?.();
       onClose();
     } catch (e: any) {
       setError(e.message);
@@ -229,6 +235,7 @@ function GearEditor({ item, onClose }: { item: GearT | null; onClose: () => void
     <FullScreen title={item ? `Edit ${item.name}` : "Add gear"} onClose={onClose}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" onClick={save}>Save</button></div>}>
       <div className="stack form">
+        {draft && <AiDraftNote text="AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." warnings={warnings} />}
         <div className="grid2">
           <Field label="Name" htmlFor="ge-name"><input id="ge-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Type" htmlFor="ge-type">

@@ -275,6 +275,27 @@ export const BrewRecipeOut = z.object({
 });
 export type BrewRecipeOutT = z.infer<typeof BrewRecipeOut>;
 
+/** A reviewable brew draft; the assistant never saves it. */
+export const AssistantOut = z.object({
+  answer: z.string().max(5000),
+  /** Pages a web search used for the answer (empty without search). */
+  sources: z.array(z.object({ title: z.string().max(300), url: z.string().max(2000) })).max(10),
+  draft: z.object({
+    coffee: z.string().max(200).nullable(), inventoryId: z.number().int().nullable(), recipeId: z.number().int().nullable(),
+    /** YYYY-MM-DD when the person names another day; null = today. */
+    brewedOn: z.string().max(10).nullable(),
+    brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(),
+    doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(),
+    tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(),
+    rating: z.number().min(0.5).max(5).multipleOf(0.5).nullable(),
+    tasteTags: z.array(z.string().max(60)).max(30), processTags: z.array(z.string().max(60)).max(30), notes: z.string().max(5000).nullable(),
+    totalTimeSec: z.number().min(0).max(36000).nullable(),
+  }).nullable(),
+  recipeDraft: z.object({ name: z.string().max(200).nullable(), brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(), inventoryId: z.number().int().nullable(), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) }).nullable(),
+  gearDraft: z.object({ name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(), defaultMethod: z.enum(METHODS).nullable() }).nullable(),
+  bagDraft: z.object({ name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() }).nullable(),
+});
+
 /* ------------------------------ adapters ------------------------------ */
 
 interface Adapter {
@@ -285,6 +306,8 @@ interface Adapter {
   /** Structured answer without web search (brew suggestions). */
   advise(prompt: string): Promise<BrewAdviceOutT>;
   recommendRecipe(prompt: string, signal?: AbortSignal): Promise<BrewRecipeOutT>;
+  /** `search`: let the model use the provider's web search (never for openai-compatible). */
+  assistant(prompt: string, signal?: AbortSignal, search?: boolean): Promise<z.infer<typeof AssistantOut>>;
   /** Smallest possible call, for More → Settings → AI provider → Test. */
   ping(): Promise<string>;
 }
@@ -297,7 +320,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
   // Server-side refusal fallback: on a policy decline the API re-runs the request on a fallback model.
   const FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
   /** Web search + structured output; server-tool turns can pause, so resume until the model finishes. */
-  async function search<T>(schema: z.ZodType<T>, prompt: string, effort: "medium" | "high", maxUses: number, what: string): Promise<T> {
+  async function search<T>(schema: z.ZodType<T>, prompt: string, effort: "medium" | "high", maxUses: number, what: string, signal?: AbortSignal): Promise<T> {
     const params = {
       ...FALLBACK,
       model: c.model!,
@@ -307,7 +330,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       messages: [{ role: "user" as const, content: prompt }] as Anthropic.Beta.BetaMessageParam[],
     };
     for (let i = 0; i < 5; i++) {
-      const msg = await client.beta.messages.stream(params as any).finalMessage();
+      const msg = await client.beta.messages.stream(params as any, { signal }).finalMessage();
       if (msg.stop_reason === "pause_turn") {
         params.messages = [...params.messages, { role: "assistant", content: msg.content }];
         continue;
@@ -356,6 +379,12 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
         output_config: { effort: "medium", format: betaZodOutputFormat(BrewRecipeOut) }, messages: [{ role: "user", content: prompt }] }, { signal });
       if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The model didn't return a recipe.");
       return validated(BrewRecipeOut, res.parsed_output, "Recipe");
+    },
+    async assistant(prompt, signal, web) {
+      if (web) return search(AssistantOut, prompt, "medium", 5, "Assistant", signal);
+      const res = await client.beta.messages.parse({ ...FALLBACK, model: c.model!, max_tokens: 4000, output_config: { effort: "medium", format: betaZodOutputFormat(AssistantOut) }, messages: [{ role: "user", content: prompt }] }, { signal });
+      if (!res.parsed_output) throw new Error("The assistant returned no response.");
+      return validated(AssistantOut, res.parsed_output, "Assistant");
     },
     async ping() {
       const msg = await client.messages.create({ model: c.model!, max_tokens: 16, messages: [{ role: "user", content: PING }] });
@@ -409,6 +438,11 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       if (!res.output_parsed) throw new Error("The model didn't return a recipe.");
       return validated(BrewRecipeOut, res.output_parsed, "Recipe");
     },
+    async assistant(prompt, signal, web) {
+      const res = await client.responses.parse({ model: c.model!, ...(web ? { tools: [{ type: "web_search" as const }] } : {}), input: prompt, text: { format: zodTextFormat(AssistantOut, "brewlab_assistant") } }, { signal });
+      if (!res.output_parsed) throw new Error("The assistant returned no response.");
+      return validated(AssistantOut, res.output_parsed, "Assistant");
+    },
     async ping() {
       const res = await client.responses.create({ model: c.model!, input: PING, max_output_tokens: 16 });
       return (res.output_text ?? "").trim();
@@ -456,6 +490,13 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       const res = await ai.models.generateContent({ model: c.model!, contents: prompt, config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(BrewRecipeOut), abortSignal: signal } });
       return validated(BrewRecipeOut, parseJsonLoose(res.text), "Recipe");
     },
+    async assistant(prompt, signal, web) {
+      // Search grounding and a response schema don't combine on every model: with search, JSON is asked for in the prompt.
+      const res = web
+        ? await ai.models.generateContent({ model: c.model!, contents: prompt + jsonInstruction(AssistantOut), config: { tools: [{ googleSearch: {} }], abortSignal: signal } })
+        : await ai.models.generateContent({ model: c.model!, contents: prompt, config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(AssistantOut), abortSignal: signal } });
+      return validated(AssistantOut, parseJsonLoose(res.text), "Assistant");
+    },
     async ping() {
       const res = await ai.models.generateContent({ model: c.model!, contents: PING });
       return (res.text ?? "").trim();
@@ -491,6 +532,10 @@ function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter
       const res = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + jsonInstruction(BrewRecipeOut) }] }, { signal });
       return validated(BrewRecipeOut, parseJsonLoose(res.choices[0]?.message?.content), "Recipe");
     },
+    async assistant(prompt, signal) {
+      const res = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + jsonInstruction(AssistantOut) }] }, { signal });
+      return validated(AssistantOut, parseJsonLoose(res.choices[0]?.message?.content), "Assistant");
+    },
     async ping() {
       const res = await client.chat.completions.create({ model: c.model!, max_tokens: 16, messages: [{ role: "user", content: PING }] });
       return (res.choices[0]?.message?.content ?? "").trim();
@@ -525,3 +570,4 @@ export const adviseBrew = async (prompt: string) => adapter().advise(prompt);
 export const llmModel = () => llmConfig().model ?? null;
 
 export const recommendRecipe = async (prompt: string, signal?: AbortSignal) => adapter().recommendRecipe(prompt, signal);
+export const askAssistant = async (prompt: string, signal?: AbortSignal, search = false) => adapter().assistant(prompt, signal, search && researchSupported());

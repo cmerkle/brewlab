@@ -412,4 +412,13 @@ test("recommended plans validate steps and flag water quantities that cannot be 
   assert.match(validateBrewPlan("Morning", 18, 300, [steps[2], steps[1]]), /step 2.*time/i);
   assert.match(validateBrewPlan("Morning", 18, 300, [steps[2], { ...steps[1], atSec: 50 }]), /step 2.*water/i);
   assert.match(validateBrewPlan("Morning", 18, 200, steps), /step 3.*water/i);
+  assert.match(validateBrewPlan("Morning", 18, 300, [{ label: "Bloom", atSec: 0 }, { label: "Finish", atSec: null }]), /step 2.*start time.*seconds/i);
+});
+
+test("assistant answers drop Markdown and inline citations", async () => {
+  const { plainText } = await import("../dist/shared/assistant.js");
+  assert.equal(plainText("The roaster lists it at $25 USD. ([roaster.example](https://roaster.example/products/lot))"), "The roaster lists it at $25 USD.");
+  assert.equal(plainText("It's **light** — see [the page](https://roaster.example/lot) for more."), "It's light — see the page for more.");
+  assert.equal(plainText("## Notes\n* peach\n* `fig`"), "Notes\n- peach\n- fig");
+  assert.equal(plainText("Ratio 1:16, then 3:00 total."), "Ratio 1:16, then 3:00 total.", "ordinary text is untouched");
 });

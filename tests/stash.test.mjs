@@ -74,6 +74,10 @@ test("stash sort: every field, both directions; missing values always last; acce
   assert.equal(ids(sortBags(bags, "price", "asc")), "2,1,3");
   assert.equal(ids(sortBags(bags, "price", "desc")), "3,1,2");
   assert.equal(ids(sortBags(bags, "openedDate", "desc")), "3,1,2");
+  const added = [B(1, { createdAt: "2026-11-02T09:00:00.000Z" }), B(2, { createdAt: "2026-11-20T18:30:00.000Z" }), B(3, { createdAt: "2026-11-02T08:00:00.000Z" })];
+  assert.equal(BAG_SORTS.createdAt.label, "Date added");
+  assert.equal(ids(sortBags(added, "createdAt", "desc")), "2,1,3"); // newest added first, to the time of day
+  assert.equal(ids(sortBags(added, "createdAt", "asc")), "3,1,2");
   for (const k of Object.keys(BAG_SORTS)) assert.equal(sortBags(bags, k, "asc").length, 3, k);
   assert.equal(ids(bags), "1,2,3"); // the input isn't reordered
 });
@@ -221,4 +225,31 @@ test("Discover: Preferred / Rather-avoid tags steer the prompt and the ranking; 
   (await import("../dist/server/bags.js")).moveBagNotes(db); // a bag rating is now its owner's own (as at startup)
   assert.match(ratedCoffees(db, 1).find((x) => x.name === "Berry bag").notes, /strawberry, raspberry/);
   db.close();
+});
+
+test("use coffee: grams taken without a brew count down what's left and open an unopened bag", async () => {
+  const db = openDb(path.join(tmp, "brewlab-use.db"));
+  const { app } = createApp(db);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    const bag = (await call("POST", "/api/inventory", { name: "Use Test", amountG: 340 })).body;
+    assert.equal(bag.status, "unopened");
+    let r = await call("POST", `/api/inventory/${bag.id}/use`, { grams: 20 });
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.body.remainingG, r.body.unloggedG, r.body.status], [320, 20, "open"]);
+    assert.ok(r.body.openedDate, "using coffee opens the bag, like a brew");
+    r = await call("POST", `/api/inventory/${bag.id}/use`, { grams: 12.5 });
+    assert.deepEqual([r.body.remainingG, r.body.unloggedG], [307.5, 32.5], "uses add up");
+    await call("POST", "/api/brews", { doseG: 18, waterG: 300, inventoryId: bag.id });
+    assert.equal((await call("GET", "/api/inventory")).body.find((b) => b.id === bag.id).remainingG, 289.5, "logged brews still count");
+    for (const grams of [0, -5, "20", null, 20000]) assert.equal((await call("POST", `/api/inventory/${bag.id}/use`, { grams })).status, 400, String(grams));
+    const unsized = (await call("POST", "/api/inventory", { name: "No size" })).body;
+    assert.match((await call("POST", `/api/inventory/${unsized.id}/use`, { grams: 10 })).body.error, /bag size/);
+    assert.equal((await call("POST", "/api/inventory/999999/use", { grams: 10 })).status, 404);
+  } finally { server.close(); }
 });

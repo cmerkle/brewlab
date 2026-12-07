@@ -196,6 +196,8 @@ export interface Bag {
   purchaseDate: string | null;
   openedDate: string | null;
   finishedDate: string | null;
+  /** When it was added to Brewlab. */
+  createdAt: string;
   amountG: number | null;
   price: number | null;
   url: string | null;
