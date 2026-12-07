@@ -27,7 +27,9 @@ export function validateBrewPlan(name: string, dose: number | null, water: numbe
   let previousTime = -1, previousWater = 0;
   for (const [i, step] of steps.entries()) {
     if (!step.label.trim()) return `Enter a label for step ${i + 1}.`;
-    if (step.atSec == null || !Number.isFinite(step.atSec) || step.atSec < 0 || step.atSec > 36000 || step.atSec < previousTime) return `Step ${i + 1}: enter a time in order (0–36000 seconds).`;
+    if (step.atSec == null) return `Step ${i + 1}: enter a start time in seconds. Use 0 for the start of the timer.`;
+    if (!Number.isFinite(step.atSec) || step.atSec < 0 || step.atSec > 36000) return `Step ${i + 1}: enter a time between 0 and 36000 seconds.`;
+    if (step.atSec < previousTime) return `Step ${i + 1}: the start time must be no earlier than the previous step.`;
     if (step.targetWaterG != null && (!Number.isFinite(step.targetWaterG) || step.targetWaterG < previousWater || step.targetWaterG > water)) return `Step ${i + 1}: cumulative water must not decrease or exceed total water.`;
     previousTime = step.atSec;
     if (step.targetWaterG != null) previousWater = step.targetWaterG;
@@ -119,6 +121,18 @@ export function fmtRatio(r: number | null): string {
 }
 
 export type LastEdited = "dose" | "water" | null;
+
+/**
+ * Brew setup's coffee and water for a recipe at another dose or water, ratio held: a new dose moves the
+ * water, a new water moves the coffee (both given: as given). One rule for Brew setup and the assistant.
+ */
+export function heldAmounts(recipeDoseG: number, recipeWaterG: number, doseG?: number | null, waterG?: number | null): { doseG: number; waterG: number } {
+  const ratio = ratioOf(recipeDoseG, recipeWaterG);
+  if (doseG != null && waterG != null) return { doseG, waterG };
+  if (doseG != null) return { doseG, waterG: ratio ? round1(doseG * ratio) : recipeWaterG };
+  if (waterG != null) return { doseG: ratio ? round1(waterG / ratio) : recipeDoseG, waterG };
+  return { doseG: recipeDoseG, waterG: recipeWaterG };
+}
 
 /**
  * Apply a ratio (quick-toggle or typed). Holds whichever of coffee / water the

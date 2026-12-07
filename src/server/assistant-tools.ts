@@ -1,0 +1,380 @@
+// The assistant's read-only lookups: the model asks for what it needs instead of getting every record
+// in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
+// plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
+// goes in the prompt so the model knows what exists; the tools give the details and everything older.
+import { z } from "zod";
+import type { DB } from "./db.js";
+import { localDayOf, todayLocal } from "./db.js";
+import type { AssistantTool } from "./llm.js";
+import type { Settings } from "./settings.js";
+import { visibleRow, visibleRows, recipeScope } from "./sharing.js";
+import { brewCount, brewLog, gearRow, inventoryRow, recipeRow } from "./routes-brew.js";
+import { waterRow, concentrateMap } from "./routes-water.js";
+import { loadCatalog, loadVocab, loadBrewVocab, loadWaterCatalog } from "./catalog.js";
+import { adviceInput, suggestionFor } from "./advice.js";
+import { adviseFromRules, findWord } from "../shared/suggest.js";
+import { roastLevelOf } from "../shared/stash.js";
+import { dosePercent, roastPercent, shiftGrind, rangeFor } from "../shared/grind.js";
+import { heldAmounts, scaleSteps, scaleStepTimes, timeFactor, type Step } from "../shared/brew.js";
+import { unitsFor } from "../shared/water.js";
+import { tasteSummary, describe } from "./taste.js";
+import { freshnessAge, freshnessNote } from "../shared/stash.js";
+import { fold } from "../shared/filters.js";
+import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
+import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, gramsOf, type Period } from "../shared/insights.js";
+import { httpUrl } from "../shared/url.js";
+
+/** Stash order: open, then unopened, then finished; newest first. */
+export const STASH_ORDER = `CASE WHEN finishedDate IS NOT NULL THEN 2 WHEN openedDate IS NOT NULL THEN 0 ELSE 1 END, COALESCE(openedDate, purchaseDate, createdAt) DESC`;
+const RECIPE_SELECT = "SELECT r.*, u.name ownerName FROM recipes r LEFT JOIN users u ON u.id=r.userId";
+
+const clip = (s: string | null | undefined, n = 400) => (s == null ? null : s.length > n ? `${s.slice(0, n)}…` : s);
+/** Every word of the query must appear in the text (accents and case ignored), like the app's own search. */
+const matches = (query: string | undefined, ...fields: unknown[]) => {
+  if (!query?.trim()) return true;
+  const text = fold(fields.flat().filter((x) => x != null).join(" "));
+  return fold(query).split(/\s+/).filter(Boolean).every((w) => text.includes(w));
+};
+const page = <T,>(items: T[], offset: number, limit: number) => ({ total: items.length, offset, items: items.slice(offset, offset + limit), more: offset + limit < items.length });
+
+/** A visible recipe by id (with owner), or undefined. */
+export function visibleRecipe(db: DB, uid: number, id: unknown) {
+  const sc = recipeScope(db, uid);
+  const r = db.prepare(`${RECIPE_SELECT} WHERE ${sc.sql} AND r.id=?`).get(...sc.args, id) as any;
+  return r ? { ...recipeRow(r), owner: r.userId === uid ? null : r.ownerName ?? null } : undefined;
+}
+function visibleRecipes(db: DB, uid: number, limit?: number) {
+  const sc = recipeScope(db, uid);
+  const lim = limit != null ? ` LIMIT ${Math.max(0, Math.floor(limit))}` : "";
+  return (db.prepare(`${RECIPE_SELECT} WHERE ${sc.sql} ORDER BY r.userId<>?, r.name COLLATE NOCASE${lim}`).all(...sc.args, uid) as any[])
+    .map((r) => ({ ...recipeRow(r), owner: r.userId === uid ? null : r.ownerName ?? null }));
+}
+function recipeCount(db: DB, uid: number): number {
+  const sc = recipeScope(db, uid);
+  return (db.prepare(`SELECT COUNT(*) n FROM recipes r WHERE ${sc.sql}`).get(...sc.args) as { n: number }).n;
+}
+/** A list loaded once per request (lookups often ask for the same one several times). */
+const once = <T,>(load: () => T) => { let v: T | undefined; return () => (v ??= load()); };
+
+/** Where the assistant was opened from: a bag, recipe or brew, or Brew setup with what's on screen. */
+export interface Focus {
+  kind: "bag" | "recipe" | "brew" | "setup";
+  id?: number | string | null;
+  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null } | null;
+}
+
+/** Local midnight after a YYYY-MM-DD day: the next calendar day, not +24 h (a daylight-saving day is 23 or 25 hours). */
+function nextLocalMidnight(day: string): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d + 1);
+}
+
+export function assistantContext(db: DB, uid: number, settings: Settings) {
+  const now = new Date(), levels = loadVocab().vocab.roastLevels;
+  const freshness = (b: any) => {
+    const age = freshnessAge(b.roastDate, b.frozenPeriods, now);
+    const days = age.effective == null ? null : Math.floor(age.effective);
+    return { restDays: days, frozen: age.frozen, freshness: days == null ? null : freshnessNote(days, b.roastLevel, levels, settings.restWindows, b.restWindow)?.text ?? null };
+  };
+  const bagBrief = (b: any) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, tastingNotes: b.tastingNotes,
+    status: b.status, roastDate: b.roastDate, openedDate: b.openedDate, amountG: b.amountG, remainingG: b.remainingG, rating: b.rating, ...freshness(b) });
+  const bags = once(() => visibleRows(db, uid, "stash", { order: STASH_ORDER }).map((r: any) => inventoryRow(db, r, uid)));
+  const allBrews = once(() => brewLog(db, uid));
+  const allRecipes = once(() => visibleRecipes(db, uid));
+  const gearRows = visibleRows(db, uid, "gear", { order: "type, name" }).map(gearRow);
+  const grinder = (id: string) => gearRows.find((g: any) => g.id === id && g.type === "grinder");
+  const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod,
+    ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null }, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
+  // brewedOn is the local day, the one the log shows and from/to filter on.
+  const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
+    grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, rating: b.rating, tasteTags: b.tasteTags,
+    processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}) });
+  const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
+    doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, favorite: r.favorite, ...(r.owner ? { owner: r.owner, editable: false } : {}) });
+
+  /** Always in the prompt: enough to know what exists and to link drafts by id. */
+  function snapshot() {
+    // Limited in SQL: a long history isn't loaded to send a few rows. Counts are counted, not loaded.
+    const stash = visibleRows(db, uid, "stash", { where: "finishedDate IS NULL", order: STASH_ORDER, limit: 60 }).map((r: any) => inventoryRow(db, r, uid));
+    const bagCounts = visibleRows(db, uid, "stash", { cols: "SUM(finishedDate IS NULL) open, SUM(finishedDate IS NOT NULL) done" })[0] ?? {};
+    return {
+      gear: gearRows.slice(0, 100).map(gearBrief),
+      stash: stash.map(bagBrief),
+      recipes: visibleRecipes(db, uid, 100).map((r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, method: r.method })),
+      latestBrews: brewLog(db, uid, "", [], 5).map(brewBrief),
+      settings: { defaultRatio: settings.defaultRatio, doseNudge: settings.doseNudge.enabled ? settings.doseNudge : { enabled: false },
+        roastNudge: settings.roastNudge.enabled ? { enabled: true, baseline: settings.roastNudge.baseline } : { enabled: false }, timeNudge: settings.timeNudge },
+      counts: { bagsInStash: bagCounts.open ?? 0, finishedBags: bagCounts.done ?? 0, recipes: recipeCount(db, uid), brews: brewCount(db, uid), gear: gearRows.length },
+    };
+  }
+
+  const limit = (d: number) => z.number().int().min(1).max(50).default(d);
+  const offset = z.number().int().min(0).default(0);
+  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+
+  const tools: AssistantTool[] = [
+    {
+      name: "search_bags",
+      description: "Search the coffee bags (Stash and finished ones in the Archive). Every word of query must match the name, roaster, origin, process, roast level or tasting notes. Returns short records; use get_bag for one bag's full details and brews.",
+      input: z.object({ query: z.string().max(200).optional(), status: z.enum(["stash", "open", "unopened", "finished", "all"]).default("all").describe("stash = open and unopened"),
+        sort: z.enum(["stash", "added", "roastDate", "rating"]).default("stash").describe("stash = open, unopened, finished; newest first"), limit: limit(20), offset }),
+      preload: { status: "finished", sort: "added", limit: 10 },
+      preloadWhen: /\b(bags?|coffees?|beans?|roast(s|ed|er|ers)?|stash|archive|finished|bought|origins?|process(es|ed)?|tasting notes?)\b/i,
+      run: (a) => {
+        let list = bags().filter((b: any) => (a.status === "all" ? true : a.status === "stash" ? b.status !== "finished" : b.status === a.status))
+          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, b.roastLevel, b.tastingNotes));
+        const by = (k: string) => (x: any, y: any) => String(y[k] ?? "").localeCompare(String(x[k] ?? ""));
+        if (a.sort === "added") list = [...list].sort(by("createdAt"));
+        if (a.sort === "roastDate") list = [...list].sort(by("roastDate"));
+        if (a.sort === "rating") list = [...list].sort((x: any, y: any) => (y.rating ?? -1) - (x.rating ?? -1));
+        const p = page(list, a.offset, a.limit);
+        return { label: a.query ? `bags matching "${a.query}"` : "your bags", result: { ...p, items: p.items.map(bagBrief) } };
+      },
+    },
+    {
+      name: "get_bag",
+      description: "One bag's full record: dates, size and what's left, price, link, your notes and rating, the household's ratings and notes, freshness, recipes for it and its brews.",
+      input: z.object({ id: z.number().int() }),
+      run: (a) => {
+        const row = visibleRow(db, uid, "stash", a.id);
+        if (!row) return { label: "a bag", result: { error: "No bag with that id is visible to this person." } };
+        const b = inventoryRow(db, row, uid);
+        const brews = brewLog(db, uid, " AND b.inventoryId=?", [a.id]);
+        // What the bag's details show (GET /inventory/:id, "The household on this bag"): the others' ratings and notes.
+        const household = db.prepare("SELECT u.name, n.rating, n.notes FROM bag_notes n JOIN users u ON u.id=n.userId WHERE n.bagId=? AND n.userId<>? ORDER BY u.name").all(a.id, uid);
+        return { label: `bag: ${b.name}`, result: {
+          ...bagBrief(b), purchaseDate: b.purchaseDate, finishedDate: b.finishedDate, addedOn: localDayOf(b.createdAt), usedG: b.usedG, usedWithoutBrewG: b.unloggedG,
+          price: b.price, url: httpUrl(b.url), notes: clip(b.notes, 2000), frozenPeriods: b.frozenPeriods, restWindow: b.restWindow, household,
+          recipes: allRecipes().filter((r: any) => r.inventoryId === a.id).map((r: any) => ({ id: r.id, name: r.name })),
+          brewCount: brews.length, brews: brews.slice(0, 30).map(brewBrief),
+        } };
+      },
+    },
+    {
+      name: "search_brews",
+      description: "Search the person's brew log (newest first by default). Filter by bag, recipe, gear, method, dates (YYYY-MM-DD, inclusive), rating, or words in the coffee, recipe, gear, notes and taste tags. Returns short records with totals; use get_brew for steps and timing.",
+      input: z.object({ query: z.string().max(200).optional(), bagId: z.number().int().optional(), recipeId: z.number().int().optional(), brewerId: z.string().max(100).optional(),
+        grinderId: z.string().max(100).optional(), method: z.enum(METHODS).optional(), from: day.optional(), to: day.optional(), minRating: z.number().min(0).max(5).optional(),
+        maxRating: z.number().min(0).max(5).optional(), sort: z.enum(["newest", "oldest", "rating"]).default("newest"), limit: limit(20), offset }),
+      preload: { limit: 15 },
+      preloadWhen: /\b(brew(s|ed|ing)?|log(s|ged)?|cups?|rat(ing|ed|e)|tast(e|ed|es|y)|sour|bitter|weak|strong|thin|harsh|sweet|last|yesterday|today|week|month|best|worst|usual(ly)?|often|lately)\b/i,
+      run: (a) => {
+        let list = allBrews().filter((b: any) => (a.bagId == null || b.inventoryId === a.bagId) && (a.recipeId == null || b.recipeId === a.recipeId)
+          && (a.brewerId == null || b.brewerId === a.brewerId) && (a.grinderId == null || b.grinderId === a.grinderId) && (a.method == null || b.method === a.method)
+          && (a.from == null || localDayOf(b.brewedAt) >= a.from) && (a.to == null || localDayOf(b.brewedAt) <= a.to)
+          && (a.minRating == null || (b.rating != null && b.rating >= a.minRating)) && (a.maxRating == null || (b.rating != null && b.rating <= a.maxRating))
+          && matches(a.query, b.coffee, b.recipeName, b.brewerName, b.grinderName, b.method, b.notes, b.tasteTags, b.processTags));
+        if (a.sort === "oldest") list = [...list].reverse();
+        if (a.sort === "rating") list = [...list].sort((x: any, y: any) => (y.rating ?? -1) - (x.rating ?? -1));
+        const rated = list.filter((b: any) => b.rating != null);
+        const p = page(list, a.offset, a.limit);
+        return { label: "your brews", result: { ...p, items: p.items.map(brewBrief), avgRating: rated.length ? Math.round((rated.reduce((s: number, b: any) => s + b.rating, 0) / rated.length) * 10) / 10 : null } };
+      },
+    },
+    {
+      name: "get_brew",
+      description: "One brew's full record: steps, planned vs actual timing, water, everyone's ratings and notes.",
+      input: z.object({ id: z.number().int() }),
+      run: (a) => {
+        const b = brewLog(db, uid, " AND b.id=?", [a.id])[0];
+        if (!b) return { label: "a brew", result: { error: "No brew with that id in this person's log." } };
+        return { label: `brew of ${localDayOf(b.brewedAt)}`, result: { ...brewBrief(b), notes: clip(b.notes, 2000), brewerId: b.brewerId, grinderId: b.grinderId,
+          grindSecondary: b.grindSecondary, waterName: b.waterName ?? null, steps: b.steps, timeline: b.timeline, drinkers: b.drinkers, editable: Boolean(b.mine) } };
+      },
+    },
+    {
+      name: "search_recipes",
+      description: "Search the recipes this person can see (their own and any the household shares). Every word of query must match the name, coffee, brewer, grinder, method or notes.",
+      input: z.object({ query: z.string().max(200).optional(), method: z.enum(METHODS).optional(), brewerId: z.string().max(100).optional(), bagId: z.number().int().optional(), limit: limit(20), offset }),
+      preload: { limit: 20 },
+      preloadWhen: /\b(recipes?|ratio|grind|dose|method|pours?|steps?|bloom|temp(erature)?)\b/i,
+      run: (a) => {
+        const list = allRecipes().filter((r: any) => (a.method == null || r.method === a.method) && (a.brewerId == null || r.brewerId === a.brewerId)
+          && (a.bagId == null || r.inventoryId === a.bagId) && matches(a.query, r.name, r.coffee, r.brewerName, r.grinderName, r.method, r.notes));
+        const p = page(list, a.offset, a.limit);
+        return { label: "recipes", result: { ...p, items: p.items.map(recipeBrief) } };
+      },
+    },
+    {
+      name: "get_recipe",
+      description: "One recipe in full: steps (start seconds and cumulative water), notes, gear, water and linked bag.",
+      input: z.object({ id: z.number().int() }),
+      run: (a) => {
+        const r = visibleRecipe(db, uid, a.id);
+        if (!r) return { label: "a recipe", result: { error: "No recipe with that id is visible to this person." } };
+        return { label: `recipe: ${r.name}`, result: { ...recipeBrief(r), brewerId: r.brewerId, grinderId: r.grinderId, grindSecondary: r.grindSecondary, roastLevel: r.roastLevel ?? null,
+          waterName: r.waterName ?? null, notes: clip(r.notes, 3000), steps: r.steps } };
+      },
+    },
+    {
+      name: "get_gear",
+      description: "One piece of gear in full: details, burrs, grind ranges per method with where they came from, per-method notes, dial limits.",
+      input: z.object({ id: z.string().max(100) }),
+      run: (a) => {
+        const g: any = gearRows.find((x: any) => x.id === a.id);
+        if (!g) return { label: "gear", result: { error: "No gear with that id is visible to this person." } };
+        const { ownerId, createdAt, updatedAt, builtin, catalogVersion, espressoCapable, ...rest } = g;
+        return { label: `gear: ${g.name}`, result: rest };
+      },
+    },
+    {
+      name: "convert_grind",
+      description: "Convert a grind setting from one of the person's grinders to another for a method, using Brewlab's own conversion (position inside each grinder's range for that method). Always use this instead of converting yourself.",
+      input: z.object({ fromGrinderId: z.string().max(100), toGrinderId: z.string().max(100), method: z.enum(METHODS), setting: z.number() }),
+      run: (a) => {
+        const from = grinder(a.fromGrinderId), to = grinder(a.toGrinderId);
+        if (!from || !to) return { label: "grind conversion", result: { error: "Both ids must be grinders in this person's gear." } };
+        const c = convertSetting(a.setting, from, to, a.method as Method);
+        return { label: "grind conversion", result: { method: METHOD_LABELS[a.method as Method], from: `${from.name} ${fmtGrind(a.setting, from)}`, ...(c.ok ? { to: c.display, setting: c.value, clamped: c.clamped, ...(c.warning ? { warning: c.warning } : {}) } : { error: c.message }) } };
+      },
+    },
+    {
+      name: "brew_stats",
+      description: "Insights over a period: brews, grams, average rating and ratio, bags finished, spend, and the brews grouped by coffee, roaster, origin, process, roast level, brewer, grinder, recipe or method (count, grams, average rating), plus the best-rated groups.",
+      input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
+        groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method"]).default("coffee") }),
+      run: (a) => {
+        const brews = allBrews(), all = bags(), byId = new Map(all.map((b: any) => [b.id, b]));
+        const first = brews.length ? new Date(brews[brews.length - 1].brewedAt) : null;
+        // from (+ to, else through today); to alone: the period ending that day; neither: the period ending today.
+        const r = a.from ? { from: new Date(`${a.from}T00:00:00`), to: a.to ? nextLocalMidnight(a.to) : periodRange("7d", new Date()).to }
+          : periodRange(a.period, a.to ? new Date(`${a.to}T12:00:00`) : new Date(), first);
+        const inR = inRange(brews, r);
+        const key = (b: any): string | null => {
+          if (a.groupBy === "coffee") return b.coffee;
+          if (a.groupBy === "brewer") return b.brewerName;
+          if (a.groupBy === "grinder") return b.grinderName;
+          if (a.groupBy === "recipe") return b.recipeName;
+          if (a.groupBy === "method") return b.method;
+          return (brewBag(b, byId as any) as any)?.[a.groupBy] ?? null;
+        };
+        const day = (d: Date) => localDayOf(d.toISOString());
+        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: kpis(brews, all as any, r),
+          groupedBy: a.groupBy, groups: rankBy(inR, key, (b: any) => b.rating, 15, gramsOf).rows.map(({ share, ...x }) => ({ ...x, grams: x.value, value: undefined })),
+          bestRated: bestRated(inR, key, (b: any) => b.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };
+      },
+    },
+    {
+      name: "discover",
+      description: "Discover: this week's board of suggested coffees (with why each fits and its status), the person's taste summary from their ratings, and coffees they've marked tried.",
+      input: z.object({}),
+      run: () => {
+        const e = db.prepare("SELECT * FROM board_editions WHERE userId=? ORDER BY createdAt DESC, id DESC LIMIT 1").get(uid) as any;
+        const picks = e ? (db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id) as any[]).map((p) => ({ kind: p.kind, name: p.name, roaster: p.roaster, origin: p.origin,
+          processMethod: p.processMethod, roastLevel: p.roastLevel, tastingNotes: p.tastingNotes, price: p.priceAmount ?? p.priceText, url: httpUrl(p.url), whyFit: clip(p.whyFit, 600), brewTip: clip(p.brewTip, 300), status: p.status })) : [];
+        const t = tasteSummary(db, uid);
+        const tried = db.prepare("SELECT name, roaster, origin, processMethod, verdict, notes FROM tastings WHERE userId=? ORDER BY createdAt DESC LIMIT 30").all(uid);
+        return { label: "Discover", result: { board: e ? { week: e.weekLabel, seasonNote: e.seasonNote, picks } : null, taste: { stage: t.stage, rated: t.rated, likes: t.likes.map(describe), dislikes: t.dislikes.map(describe) }, tried } };
+      },
+    },
+    {
+      name: "water_recipes",
+      description: "The person's water recipes: base, additives, computed GH/KH (ppm as CaCO3; null = unknown) and how often each was used and rated. With library: true, also the base waters and additives Brewlab knows (ids for a water draft, each additive's units).",
+      input: z.object({ library: z.boolean().default(false) }),
+      run: (a) => {
+        const conc = concentrateMap(db), cat = loadWaterCatalog();
+        const library = a.library ? { bases: cat.bases.map((b) => ({ id: b.id, name: b.name, gh: b.gh ?? null, kh: b.kh ?? null })),
+          additives: cat.additives.map((x) => ({ id: x.id, name: x.name, kind: x.kind, units: unitsFor(x) })) } : undefined;
+        return { label: "water recipes", result: { library, items: visibleRows(db, uid, "water", { order: "concentrate, name COLLATE NOCASE" }).map((x) => waterRow(db, x, uid, conc))
+          .map((w: any) => ({ id: w.id, name: w.name, concentrate: w.concentrate, base: w.baseName, volume: `${w.volume} ${w.volumeUnit}`, additives: w.additives, hardness: w.hardness, usage: w.usage, notes: clip(w.notes, 500) })) } };
+      },
+    },
+    {
+      name: "brew_troubleshoot",
+      description: "What to change next time, from Brewlab's rules of thumb (the same ones as \"For next time\"): for one of the person's brews (its tags, rating, grind and gear) and/or taste and process words (e.g. sour, bitter, fast drawdown). Also returns any stored suggestion for that brew and the taste and process words Brewlab knows.",
+      input: z.object({ brewId: z.number().int().optional(), tasteTags: z.array(z.string().max(60)).max(20).default([]), processTags: z.array(z.string().max(60)).max(20).default([]) }),
+      run: (a) => {
+        const vocab = loadBrewVocab().vocab;
+        const mine = a.brewId == null ? null : brewLog(db, uid, " AND b.id=?", [a.brewId])[0];
+        if (a.brewId != null && !mine) return { label: "brew troubleshooting", result: { error: "No brew with that id in this person's log." } };
+        const raw = mine ? db.prepare("SELECT * FROM brews WHERE id=?").get(mine.id) as any : null;
+        const base = raw ? adviceInput(db, raw) : { ratings: [], tasteTags: [], processTags: [], doseG: null, waterG: null, tempC: null, grindSetting: null, method: null, grinder: null };
+        const input = { ...base, tasteTags: [...base.tasteTags, ...a.tasteTags], processTags: [...base.processTags, ...a.processTags] };
+        const word = (list: typeof vocab.taste, t: string) => { const w = findWord(list, t); return w ? { tag: t, word: w.label, leans: w.leans ?? [], ...(w.tip ? { tip: w.tip } : {}) } : { tag: t, word: null }; };
+        const stored = mine ? suggestionFor(db, mine.id, uid) : null;
+        return { label: "brew troubleshooting", result: {
+          rulesOfThumb: adviseFromRules(input as any, vocab, settings.brewAdvice.belowRating), matched: [...input.tasteTags.map((t) => word(vocab.taste, t)), ...input.processTags.map((t) => word(vocab.process, t))],
+          storedSuggestion: stored ? { advice: stored.advice, status: stored.status } : null,
+          leans: Object.fromEntries(Object.entries(vocab.leans).map(([k, v]) => [k, { label: v.label, why: v.why }])),
+          words: { taste: vocab.taste.map((w) => w.label), process: vocab.process.map((w) => w.label) },
+        } };
+      },
+    },
+    {
+      name: "brew_setup",
+      description: "What Brew setup would show for a recipe with another dose, water, bag or grinder, using the person's own settings (ratio held, steps scaled to the water, grind converted between grinders and moved for dose and roast, step times stretched for the dose when that setting is on). Use its numbers for drafts based on a recipe.",
+      input: z.object({ recipeId: z.number().int(), doseG: z.number().min(0.1).max(500).optional(), waterG: z.number().min(1).max(5000).optional(), bagId: z.number().int().optional(), grinderId: z.string().max(100).optional() }),
+      run: (a) => {
+        const r = visibleRecipe(db, uid, a.recipeId);
+        if (!r) return { label: "Brew setup", result: { error: "No recipe with that id is visible to this person." } };
+        const levels = loadVocab().vocab.roastLevels;
+        const target = a.grinderId != null ? grinder(a.grinderId) : grinder(r.grinderId);
+        if (a.grinderId != null && !target) return { label: "Brew setup", result: { error: "That grinder isn't in this person's gear." } };
+        const brewer: any = gearRows.find((g: any) => g.id === r.brewerId);
+        const method = (r.method ?? brewer?.defaultMethod ?? null) as Method | null;
+        const why: string[] = [];
+        let setting: number | null = r.grindSetting;
+        const source = grinder(r.grinderId);
+        // No grinder of this person's to read it on (a shared recipe's grinder they can't see): a bare dial number
+        // would be someone else's grinder's, so there's no grind.
+        if (!target && setting != null) { setting = null; why.push(r.grinderId ? "The recipe's grinder isn't one of yours, so its grind setting doesn't carry over: name a grinder." : "The recipe has no grinder, so its grind setting isn't given."); }
+        // Another grinder: the recipe's dial number means nothing on it unless it converts.
+        if (target && target.id !== source?.id && setting != null) {
+          if (!source) { setting = null; why.push(r.grinderId ? "The recipe's grinder isn't one of yours, so its setting can't be converted." : "The recipe has no grinder to convert from."); }
+          else if (!method) { setting = null; why.push("The recipe has no method, so its grind can't be converted."); }
+          else {
+            const c = convertSetting(setting, source, target, method);
+            setting = c.ok ? c.value : null;
+            why.push(c.ok ? `Converted from ${source.name} ${fmtGrind(r.grindSetting, source)}.` : c.message);
+          }
+        }
+        const { doseG: dose, waterG: water } = heldAmounts(r.doseG, r.waterG, a.doseG, a.waterG);
+        if (a.waterG != null && a.doseG == null && dose !== r.doseG) why.push(`Coffee ${dose} g to hold the recipe's ratio.`);
+        const bagRow = a.bagId != null ? visibleRow(db, uid, "stash", a.bagId) : r.inventoryId != null ? visibleRow(db, uid, "stash", r.inventoryId) : null;
+        if (a.bagId != null && !bagRow) return { label: "Brew setup", result: { error: "No bag with that id is visible to this person." } };
+        if (target && method && setting != null) {
+          const roast = roastPercent(method, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge);
+          const dosePct = dosePercent(method, r.doseG, dose, settings.doseNudge);
+          const moved = shiftGrind(target, method, setting, dosePct + (roast?.percent ?? 0));
+          if (moved) { why.push(`Grind moved ${moved.delta > 0 ? "coarser" : "finer"} for ${[dosePct ? "the dose" : null, roast?.percent ? "the roast" : null].filter(Boolean).join(" and ")} (your Brew setup settings).`); setting = moved.dial; }
+        }
+        const factor = timeFactor(r.doseG, dose, settings.timeNudge.enabled ? settings.timeNudge.percent : null);
+        if (factor !== 1) why.push(`Step times × ${factor.toFixed(2)} for the dose (your timing setting).`);
+        const steps = scaleStepTimes(water !== r.waterG ? scaleSteps(r.steps as Step[], r.waterG, water) : r.steps, factor);
+        return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: r.tempC,
+          grinder: target ? { id: target.id, name: target.name } : null, grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
+          hasRange: Boolean(target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, why, steps } };
+      },
+    },
+    {
+      name: "gear_library",
+      description: "Search Brewlab's gear library (brewers and grinders it knows, with cited grind ranges). Use it to identify gear the person mentions; whether they own it is included.",
+      input: z.object({ query: z.string().min(1).max(200), type: z.enum(["grinder", "brewer"]).optional() }),
+      run: (a) => {
+        const owned = new Set(gearRows.map((g: any) => g.catalogId).filter(Boolean));
+        const items = loadCatalog().gear.filter((g) => (!a.type || g.type === a.type) && matches(a.query, g.name, g.brand, g.category)).slice(0, 15)
+          .map((g) => ({ libraryId: g.id, name: g.name, brand: g.brand, type: g.type, category: g.category, units: g.units ?? null, defaultMethod: g.defaultMethod ?? null,
+            ...(g.grindRanges ? { dial: { min: g.grindRanges.min ?? null, max: g.grindRanges.max ?? null }, methodRanges: g.grindRanges.methods, cannotGrind: g.grindRanges.unsupported ?? [] } : {}),
+            rangeSource: g.rangeInfo?.source ?? null, owned: owned.has(g.id) }));
+        return { label: "gear library", result: { items } };
+      },
+    },
+  ];
+  const runTool = (name: string, args: unknown) => { const t = tools.find((x) => x.name === name)!; const p = t.input.safeParse(args); return p.success ? t.run(p.data).result as any : null; };
+  /** What the person opened the assistant from, in full (null when they can't see it). */
+  function focusDetails(f: Focus): unknown {
+    // An id that doesn't parse or isn't visible gives null: the prompt then says nothing about an item.
+    if (f.kind === "bag") { const r = runTool("get_bag", { id: Number(f.id) }); return !r || r.error ? null : { bag: r }; }
+    if (f.kind === "recipe") { const r = runTool("get_recipe", { id: Number(f.id) }); return !r || r.error ? null : { recipe: r }; }
+    if (f.kind === "brew") { const r = runTool("get_brew", { id: Number(f.id) }); return !r || r.error ? null : { brew: r }; }
+    if (f.kind === "setup" && f.setup) {
+      const s = f.setup;
+      const setup = s.recipeId != null ? runTool("brew_setup", { recipeId: s.recipeId, ...(s.doseG != null ? { doseG: s.doseG } : {}), ...(s.waterG != null ? { waterG: s.waterG } : {}), ...(s.bagId != null ? { bagId: s.bagId } : {}), ...(s.grinderId != null ? { grinderId: s.grinderId } : {}) }) : null;
+      const bag = s.bagId != null ? runTool("get_bag", { id: s.bagId }) : null;
+      return { brewSetup: { onScreen: { doseG: s.doseG ?? null, waterG: s.waterG ?? null, tempC: s.tempC ?? null, grindSetting: s.grindSetting ?? null, grinderId: s.grinderId != null && grinder(s.grinderId) ? s.grinderId : null },
+        recipeAsSetUp: setup?.error ? null : setup, bag: bag?.error ? null : bag } };
+    }
+    return null;
+  }
+  return { snapshot, tools, gearRows, focusDetails, today: todayLocal() };
+}

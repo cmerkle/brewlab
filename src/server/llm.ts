@@ -13,6 +13,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { METHODS } from "../shared/grind.js";
+import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readSecrets, readSection, writeSection, type AiSecrets } from "./secrets.js";
 
@@ -275,6 +276,164 @@ export const BrewRecipeOut = z.object({
 });
 export type BrewRecipeOutT = z.infer<typeof BrewRecipeOut>;
 
+/**
+ * The assistant's reply: an answer plus reviewable drafts (new items, or changes to an existing one by
+ * `editId`, where null/empty fields mean "leave as it is") and one-tap actions. Nothing saves itself.
+ */
+const editId = (what: string) => z.number().int().nullable().describe(`id of an existing ${what} to change (only the fields to change are filled; null/empty = unchanged), or null for a new one`);
+const BrewDraftOut = z.object({
+  editId: editId("brew"),
+  coffee: z.string().max(200).nullable(), inventoryId: z.number().int().nullable(), recipeId: z.number().int().nullable(),
+  /** YYYY-MM-DD when the person names another day; null = today (or unchanged). */
+  brewedOn: z.string().max(10).nullable(),
+  brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(),
+  doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(),
+  tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(),
+  rating: z.number().min(0.5).max(5).multipleOf(0.5).nullable(),
+  tasteTags: z.array(z.string().max(60)).max(30), processTags: z.array(z.string().max(60)).max(30), notes: z.string().max(5000).nullable(),
+  totalTimeSec: z.number().min(0).max(36000).nullable(),
+});
+const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max(200).nullable(), brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(), inventoryId: z.number().int().nullable(),
+  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) });
+const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(), defaultMethod: z.enum(METHODS).nullable() });
+const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
+const WaterDraftOut = z.object({ editId: editId("water recipe"), name: z.string().max(200).nullable(), baseId: z.string().max(100).nullable().describe("a base id from water_recipes' library"), volume: z.number().min(0.01).max(1000).nullable(), volumeUnit: z.enum(VOLUME_UNITS).nullable(),
+  additives: z.array(z.object({ additiveId: z.string().max(100).nullable().describe("an additive id from water_recipes' library"), concentrateId: z.number().int().nullable().describe("for a line of one of the person's concentrates: that water's id (a water marked concentrate); else null"), name: z.string().max(200), amount: z.number().min(0).max(100000), unit: z.enum(AMOUNT_UNITS) })).max(20), notes: z.string().max(5000).nullable() });
+const ActionOut = z.object({ type: z.enum(["use_coffee", "finish_bag"]).describe("use_coffee: take grams from a bag without logging a brew; finish_bag: mark a bag finished"), bagId: z.number().int(), grams: z.number().min(0.1).max(10000).nullable() });
+export const AssistantOut = z.object({
+  answer: z.string().max(5000),
+  /** Pages a web search used for the answer (empty without search). */
+  sources: z.array(z.object({ title: z.string().max(300), url: z.string().max(2000) })).max(10),
+  brews: z.array(BrewDraftOut).max(5), recipes: z.array(RecipeDraftOut).max(3), gear: z.array(GearDraftOut).max(3),
+  bags: z.array(BagDraftOut).max(5), waters: z.array(WaterDraftOut).max(3),
+  /** One-tap changes the person confirms by tapping. */
+  actions: z.array(ActionOut).max(5),
+});
+export type AssistantOutT = z.infer<typeof AssistantOut>;
+
+/* ------------------------------ assistant lookups ------------------------------ */
+
+/** A read-only lookup the assistant may call (assistant-tools.ts). `run` gets validated arguments. */
+export interface AssistantTool {
+  name: string;
+  description: string;
+  input: z.ZodObject<any>;
+  run(args: any): { result: unknown; label: string };
+  /** Arguments to run it with up front when the provider can't call tools. */
+  preload?: Record<string, unknown>;
+  /** Only preloaded when the question is about this (the snapshot already covers the basics). */
+  preloadWhen?: RegExp;
+}
+/**
+ * What the provider's web search actually returned: `urls` (normalised, see `normUrl`) that a model-written source must
+ * match, or, where the provider gives its own grounding links (Gemini), `sources` to show instead of the model's.
+ */
+/** Models asked for JSON in the prompt (no response schema: Gemini with lookups, OpenAI-compatible) often leave out
+ * empty lists; a missing list means none, not a broken reply. */
+function withLists(x: unknown): unknown {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return x;
+  const o: Record<string, unknown> = { ...(x as Record<string, unknown>) };
+  for (const k of ["brews", "recipes", "gear", "bags", "waters", "actions", "sources"]) if (o[k] == null) o[k] = [];
+  return o;
+}
+/** A reply cut off at the output limit: said as such, so the person can ask for less at once. */
+export class AssistantTooLong extends Error {
+  constructor() { super("The answer was too long and got cut off. Ask for fewer things at once."); }
+}
+export interface SearchEvidence { urls: string[]; sources: { title: string; url: string }[] | null }
+/** `found`: the search's results for this reply (none when no search ran). */
+export interface AssistantRun { out: AssistantOutT; lookups: string[]; found: SearchEvidence }
+export const NO_SEARCH: SearchEvidence = { urls: [], sources: null };
+
+/** A URL for comparing: lower-case host without "www.", no fragment, no utm_* parameters, no trailing slash. */
+export function normUrl(url: unknown): string | null {
+  if (typeof url !== "string") return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    u.hash = "";
+    for (const k of [...u.searchParams.keys()]) if (/^utm_/i.test(k)) u.searchParams.delete(k);
+    const host = u.hostname.replace(/^www\./, "").toLowerCase();
+    return `${host}${u.pathname.replace(/\/+$/, "")}${u.search}`;
+  } catch { return null; }
+}
+/** Collects what a search returned, across the rounds of one reply. */
+class Found {
+  private urls = new Set<string>();
+  private grounded = new Map<string, { title: string; url: string }>();
+  url(u: unknown) { const n = normUrl(u); if (n) this.urls.add(n); }
+  /** Anthropic: web_search_tool_result blocks and text citations. */
+  anthropic(content: any[]) {
+    for (const b of content ?? []) {
+      if (b?.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) this.url(r?.url);
+      if (b?.type === "text") for (const c of b.citations ?? []) this.url(c?.url);
+    }
+  }
+  /** OpenAI Responses: a web_search_call's sources and url_citation annotations. */
+  openai(output: any[]) {
+    for (const o of output ?? []) {
+      if (o?.type === "web_search_call") for (const x of o.action?.sources ?? []) this.url(x?.url);
+      if (o?.type === "message") for (const c of o.content ?? []) for (const a of c?.annotations ?? []) if (a?.type === "url_citation") this.url(a.url);
+    }
+  }
+  /** Gemini grounding: its chunks (a link and the site's name) are the sources; the model's own URLs can't be checked against them. */
+  gemini(res: any) {
+    for (const ch of res?.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []) {
+      const url = ch?.web?.uri;
+      if (typeof url === "string" && normUrl(url) && !this.grounded.has(url)) this.grounded.set(url, { title: String(ch.web.title ?? "").trim() || url, url });
+    }
+  }
+  evidence(): SearchEvidence { return { urls: [...this.urls], sources: this.grounded.size ? [...this.grounded.values()] : null }; }
+}
+/** Lookup rounds before the model must answer, calls per reply, and the largest result passed back. */
+export const TOOL_LIMITS = { rounds: 6, calls: 12, resultChars: 40_000 };
+
+const toolSchema = (t: AssistantTool) => {
+  const { $schema, ...schema } = z.toJSONSchema(t.input, { io: "input" }) as Record<string, unknown>;
+  return schema;
+};
+
+/** Runs the model's tool calls: validates arguments, caps calls and result size, notes what was looked at. */
+export class ToolRunner {
+  calls = 0;
+  lookups: string[] = [];
+  constructor(private tools: AssistantTool[]) {}
+  run(name: string, raw: unknown): string {
+    const t = this.tools.find((x) => x.name === name);
+    if (!t) return JSON.stringify({ error: `There is no tool named ${name}.` });
+    if (++this.calls > TOOL_LIMITS.calls) return JSON.stringify({ error: "Lookup limit reached for this reply: answer with what you have and say what you couldn't check." });
+    let args = raw;
+    if (typeof raw === "string") {
+      try { args = raw.trim() ? JSON.parse(raw) : {}; } catch { return JSON.stringify({ error: "The arguments weren't valid JSON." }); }
+    }
+    const p = t.input.safeParse(args ?? {});
+    if (!p.success) { const i = p.error.issues[0]; return JSON.stringify({ error: `Invalid arguments: ${i?.path.join(".") || "input"}: ${i?.message ?? "invalid"}` }); }
+    try {
+      const { result, label } = t.run(p.data);
+      if (!this.lookups.includes(label)) this.lookups.push(label);
+      const s = JSON.stringify(result ?? null);
+      return s.length > TOOL_LIMITS.resultChars ? JSON.stringify({ error: "That result is too large: narrow the search or ask for fewer items." }) : s;
+    } catch (e: any) {
+      return JSON.stringify({ error: `The lookup failed: ${String(e?.message ?? e).slice(0, 200)}` });
+    }
+  }
+  /** Results of the tools that have `preload`, for a provider without tool calls. */
+  preloaded(): string {
+    return JSON.stringify(Object.fromEntries(this.tools.filter((t) => t.preload).map((t) => [t.name, JSON.parse(this.run(t.name, t.preload))])));
+  }
+}
+/** An OpenAI-compatible server saying it can't take `tools` (a 4xx naming tools/functions), not any other failure. */
+export function toolsRefused(e: unknown): boolean {
+  if (!(e instanceof OpenAI.APIError)) return false;
+  if (![400, 404, 405, 422, 501].includes(e.status as number)) return false;
+  // It has to name tools AND say they aren't supported: "invalid schema for tool x" is a bug to report, not a reason to resend.
+  const text = `${e.message} ${JSON.stringify((e as any).error ?? "")}`;
+  return /\b(tools?|tool_choice|tool[_ ]calls?|functions?|function[_ ]calling)\b/i.test(text)
+    && /(does ?n[o']t support|do not support|not supported|unsupported|not (enabled|available|implemented|allowed)|unrecognized|unknown (parameter|field|argument|key)|unexpected (parameter|field|argument|key)|extra (fields|inputs) (are )?not permitted)/i.test(text);
+}
+
+const NO_TOOLS_NOTE = "\n\nLookups are not available with this AI provider, so the results of some of them were run for you below. They may be incomplete: say so when evidence is missing.\n";
+
 /* ------------------------------ adapters ------------------------------ */
 
 interface Adapter {
@@ -285,6 +444,8 @@ interface Adapter {
   /** Structured answer without web search (brew suggestions). */
   advise(prompt: string): Promise<BrewAdviceOutT>;
   recommendRecipe(prompt: string, signal?: AbortSignal): Promise<BrewRecipeOutT>;
+  /** `search`: let the model use the provider's web search (never for openai-compatible); `tools`: read-only lookups. */
+  assistant(prompt: string, signal: AbortSignal | undefined, search: boolean, tools: AssistantTool[]): Promise<AssistantRun>;
   /** Smallest possible call, for More → Settings → AI provider → Test. */
   ping(): Promise<string>;
 }
@@ -297,7 +458,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
   // Server-side refusal fallback: on a policy decline the API re-runs the request on a fallback model.
   const FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
   /** Web search + structured output; server-tool turns can pause, so resume until the model finishes. */
-  async function search<T>(schema: z.ZodType<T>, prompt: string, effort: "medium" | "high", maxUses: number, what: string): Promise<T> {
+  async function search<T>(schema: z.ZodType<T>, prompt: string, effort: "medium" | "high", maxUses: number, what: string, signal?: AbortSignal): Promise<T> {
     const params = {
       ...FALLBACK,
       model: c.model!,
@@ -307,7 +468,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       messages: [{ role: "user" as const, content: prompt }] as Anthropic.Beta.BetaMessageParam[],
     };
     for (let i = 0; i < 5; i++) {
-      const msg = await client.beta.messages.stream(params as any).finalMessage();
+      const msg = await client.beta.messages.stream(params as any, { signal }).finalMessage();
       if (msg.stop_reason === "pause_turn") {
         params.messages = [...params.messages, { role: "assistant", content: msg.content }];
         continue;
@@ -356,6 +517,34 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
         output_config: { effort: "medium", format: betaZodOutputFormat(BrewRecipeOut) }, messages: [{ role: "user", content: prompt }] }, { signal });
       if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The model didn't return a recipe.");
       return validated(BrewRecipeOut, res.parsed_output, "Recipe");
+    },
+    async assistant(prompt, signal, web, tools) {
+      const runner = new ToolRunner(tools), found = new Found();
+      const params: any = {
+        ...FALLBACK, model: c.model!, max_tokens: 32000,
+        output_config: { effort: "medium", format: betaZodOutputFormat(AssistantOut) },
+        tools: [...tools.map((t) => ({ name: t.name, description: t.description, input_schema: toolSchema(t) })),
+          ...(web ? [{ type: "web_search_20260209", name: "web_search", max_uses: 5 }] : [])],
+        messages: [{ role: "user", content: prompt }] as Anthropic.Beta.BetaMessageParam[],
+      };
+      for (let round = 0; round < TOOL_LIMITS.rounds + 4; round++) {
+        // Past the lookup rounds the model has to answer with what it has.
+        if (round >= TOOL_LIMITS.rounds) params.tool_choice = { type: "none" };
+        const msg = await client.beta.messages.stream(params, { signal }).finalMessage();
+        found.anthropic(msg.content as any[]);
+        if (msg.stop_reason === "pause_turn") { params.messages.push({ role: "assistant", content: msg.content }); continue; }
+        if (msg.stop_reason === "tool_use") {
+          const uses = msg.content.filter((b: any) => b.type === "tool_use") as any[];
+          params.messages.push({ role: "assistant", content: msg.content },
+            { role: "user", content: uses.map((b) => ({ type: "tool_result", tool_use_id: b.id, content: runner.run(b.name, b.input) })) });
+          continue;
+        }
+        if (msg.stop_reason === "refusal") throw new Error("The assistant request was declined by the model.");
+        if (msg.stop_reason === "max_tokens") throw new AssistantTooLong();
+        const text = msg.content.map((b: any) => (b.type === "text" ? b.text : "")).join("");
+        return { out: validated(AssistantOut, withLists(parseJsonLoose(text)), "Assistant"), lookups: runner.lookups, found: web ? found.evidence() : NO_SEARCH };
+      }
+      throw new Error("The assistant did not finish its lookups.");
     },
     async ping() {
       const msg = await client.messages.create({ model: c.model!, max_tokens: 16, messages: [{ role: "user", content: PING }] });
@@ -409,6 +598,25 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       if (!res.output_parsed) throw new Error("The model didn't return a recipe.");
       return validated(BrewRecipeOut, res.output_parsed, "Recipe");
     },
+    async assistant(prompt, signal, web, tools) {
+      const runner = new ToolRunner(tools), found = new Found();
+      const base: any = {
+        model: c.model!, text: { format: zodTextFormat(AssistantOut, "brewlab_assistant") }, ...(web ? { include: ["web_search_call.action.sources"] } : {}),
+        tools: [...tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: toolSchema(t), strict: false })), ...(web ? [{ type: "web_search" }] : [])],
+      };
+      let res: any = await client.responses.parse({ ...base, input: prompt }, { signal });
+      for (let round = 1; ; round++) {
+        found.openai(res.output);
+        const calls = (res.output ?? []).filter((o: any) => o.type === "function_call");
+        if (!calls.length) break;
+        if (round > TOOL_LIMITS.rounds + 3) throw new Error("The assistant did not finish its lookups.");
+        // The conversation continues server-side from the previous response; only the results are sent.
+        res = await client.responses.parse({ ...base, ...(round >= TOOL_LIMITS.rounds ? { tool_choice: "none" } : {}), previous_response_id: res.id,
+          input: calls.map((call: any) => ({ type: "function_call_output", call_id: call.call_id, output: runner.run(call.name, call.arguments) })) }, { signal });
+      }
+      if (!res.output_parsed) throw new Error("The assistant returned no response.");
+      return { out: validated(AssistantOut, res.output_parsed, "Assistant"), lookups: runner.lookups, found: web ? found.evidence() : NO_SEARCH };
+    },
     async ping() {
       const res = await client.responses.create({ model: c.model!, input: PING, max_output_tokens: 16 });
       return (res.output_text ?? "").trim();
@@ -456,6 +664,33 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       const res = await ai.models.generateContent({ model: c.model!, contents: prompt, config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(BrewRecipeOut), abortSignal: signal } });
       return validated(BrewRecipeOut, parseJsonLoose(res.text), "Recipe");
     },
+    async assistant(prompt, signal, web, tools) {
+      // Function calling, search grounding and a response schema don't all combine on every model:
+      // JSON is asked for in the prompt, and a model that refuses search next to lookups answers without search.
+      const runner = new ToolRunner(tools), found = new Found();
+      const declarations = { functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parametersJsonSchema: toolSchema(t) })) };
+      const contents: any[] = [{ role: "user", parts: [{ text: prompt + jsonInstruction(AssistantOut) }] }];
+      let search = web;
+      for (let round = 0; round < TOOL_LIMITS.rounds + 4; round++) {
+        let res;
+        try {
+          res = await ai.models.generateContent({ model: c.model!, contents, config: {
+            tools: [...(tools.length ? [declarations] : []), ...(search ? [{ googleSearch: {} }] : [])], abortSignal: signal,
+            ...(round >= TOOL_LIMITS.rounds ? { toolConfig: { functionCallingConfig: { mode: "NONE" as any } } } : {}),
+          } });
+        } catch (e: any) {
+          // Only a refusal of search next to function calling: other errors (a bad tool schema, a long prompt) are reported.
+          if (search && round === 0 && e?.status === 400 && /search|grounding/i.test(String(e?.message)) && /function|tool/i.test(String(e?.message))) { search = false; round--; continue; }
+          throw e;
+        }
+        if (search) found.gemini(res);
+        const calls = res.functionCalls ?? [];
+        if (!calls.length) return { out: validated(AssistantOut, withLists(parseJsonLoose(res.text)), "Assistant"), lookups: runner.lookups, found: search ? found.evidence() : NO_SEARCH };
+        contents.push(res.candidates?.[0]?.content ?? { role: "model", parts: calls.map((fc) => ({ functionCall: fc })) });
+        contents.push({ role: "user", parts: calls.map((fc) => ({ functionResponse: { id: fc.id, name: fc.name, response: { output: JSON.parse(runner.run(fc.name ?? "", fc.args ?? {})) } } })) });
+      }
+      throw new Error("The assistant did not finish its lookups.");
+    },
     async ping() {
       const res = await ai.models.generateContent({ model: c.model!, contents: PING });
       return (res.text ?? "").trim();
@@ -491,6 +726,39 @@ function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter
       const res = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + jsonInstruction(BrewRecipeOut) }] }, { signal });
       return validated(BrewRecipeOut, parseJsonLoose(res.choices[0]?.message?.content), "Recipe");
     },
+    async assistant(prompt, signal, _web, tools) {
+      const runner = new ToolRunner(tools);
+      const fns = tools.map((t) => ({ type: "function" as const, function: { name: t.name, description: t.description, parameters: toolSchema(t) } }));
+      const messages: any[] = [{ role: "user", content: prompt + jsonInstruction(AssistantOut) }];
+      // Past the lookup rounds the model must answer. Servers that reject tool_choice, or ignore it and keep calling
+      // lookups, get one plain request instead: the prompt plus the lookup results so far, without tools.
+      const answerNow = async () => {
+        const results = messages.filter((m) => m.role === "tool").map((m) => m.content).join("\n").slice(0, 60_000);
+        const plain = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: `${prompt}\n\nLookup results so far (no more lookups are possible; answer from these):\n${results}${jsonInstruction(AssistantOut)}` }] }, { signal });
+        return { out: validated(AssistantOut, withLists(parseJsonLoose(plain.choices[0]?.message?.content)), "Assistant"), lookups: runner.lookups, found: NO_SEARCH };
+      };
+      for (let round = 0; round < TOOL_LIMITS.rounds + 4; round++) {
+        let res;
+        const forced = fns.length > 0 && round >= TOOL_LIMITS.rounds;
+        try {
+          res = await client.chat.completions.create({ model: c.model!, messages, ...(fns.length ? { tools: fns } : {}), ...(forced ? { tool_choice: "none" as const } : {}) }, { signal });
+        } catch (e) {
+          if (forced && e instanceof OpenAI.APIError && (e.status ?? 0) >= 400 && (e.status ?? 0) < 500 && !signal?.aborted) return answerNow();
+          // Many local models and servers can't call tools: run the main lookups up front instead. Only for a
+          // refusal of tools themselves: auth, rate-limit and server errors go back as they are, sending nothing more.
+          if (round > 0 || !fns.length || !toolsRefused(e) || signal?.aborted) throw e;
+          const plain = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + NO_TOOLS_NOTE + runner.preloaded() + jsonInstruction(AssistantOut) }] }, { signal });
+          return { out: validated(AssistantOut, withLists(parseJsonLoose(plain.choices[0]?.message?.content)), "Assistant"), lookups: runner.lookups, found: NO_SEARCH };
+        }
+        const msg = res.choices[0]?.message;
+        const calls = (msg?.tool_calls ?? []).filter((x: any) => x.type === "function") as any[];
+        if (!calls.length) return { out: validated(AssistantOut, withLists(parseJsonLoose(msg?.content)), "Assistant"), lookups: runner.lookups, found: NO_SEARCH };
+        if (forced) return answerNow();
+        messages.push(msg);
+        for (const call of calls) messages.push({ role: "tool", tool_call_id: call.id, content: runner.run(call.function.name, call.function.arguments) });
+      }
+      throw new Error("The assistant did not finish its lookups.");
+    },
     async ping() {
       const res = await client.chat.completions.create({ model: c.model!, max_tokens: 16, messages: [{ role: "user", content: PING }] });
       return (res.choices[0]?.message?.content ?? "").trim();
@@ -525,3 +793,4 @@ export const adviseBrew = async (prompt: string) => adapter().advise(prompt);
 export const llmModel = () => llmConfig().model ?? null;
 
 export const recommendRecipe = async (prompt: string, signal?: AbortSignal) => adapter().recommendRecipe(prompt, signal);
+export const askAssistant = async (prompt: string, signal?: AbortSignal, search = false, tools: AssistantTool[] = []) => adapter().assistant(prompt, signal, search && researchSupported(), tools);

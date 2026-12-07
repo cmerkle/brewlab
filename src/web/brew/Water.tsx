@@ -4,6 +4,7 @@ import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
 import { useData, Field, FullScreen, ErrorBox, NumInput, useAction } from "../ui";
+import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
   type AmountUnit, type ConcentrateMap, type Hardness, type VolumeUnit, type WaterLine,
@@ -146,27 +147,31 @@ const CUSTOM = "__custom";
 type Line = WaterLine & { key: number };
 let nextKey = 1;
 
-function WaterEditor({ water, onClose }: { water: WaterRecipe | null; onClose: () => void }) {
+/** A water recipe the assistant drafted (new, or the changes for an existing one). */
+export type AssistantWaterDraft = { name: string | null; baseId: string | null; volume: number | null; volumeUnit: VolumeUnit | null; additives: { additiveId: string | null; concentrateId?: number | null; name: string; amount: number; unit: AmountUnit }[]; notes: string | null };
+export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { water: WaterRecipe | null; onClose: () => void; draft?: AssistantWaterDraft; onSaved?: () => void } & DraftProps) {
   const { reload, toast, act, water: waters } = useData();
   const cat = useWaterCatalog();
   const [f, setF] = useState(() => ({
-    name: water?.name ?? "",
-    baseId: water?.baseId ?? null,
+    name: water?.name ?? draft?.name ?? "",
+    baseId: water?.baseId ?? draft?.baseId ?? null,
     baseName: water?.baseName ?? "",
     baseGh: water?.baseGh ?? null as number | null,
     baseKh: water?.baseKh ?? null as number | null,
-    volume: water?.volume ?? (1 as number | null),
-    volumeUnit: water?.volumeUnit ?? ("L" as VolumeUnit),
-    notes: water?.notes ?? "",
+    volume: water?.volume ?? draft?.volume ?? (1 as number | null),
+    volumeUnit: water?.volumeUnit ?? draft?.volumeUnit ?? ("L" as VolumeUnit),
+    notes: water?.notes ?? draft?.notes ?? "",
     source: water?.source ?? "",
     concentrate: water?.concentrate ?? false,
+    ...((resume?.f ?? {}) as {}),
   }));
-  const [lines, setLines] = useState<Line[]>(() => (water?.additives ?? []).map((l) => ({ ...l, key: nextKey++ })));
+  const [lines, setLines] = useState<Line[]>(() => ((resume?.lines as WaterLine[] | undefined) ?? water?.additives ?? draft?.additives.map((l) => ({ ...l, concentrateId: l.concentrateId ?? null })) ?? []).map((l) => ({ ...l, key: nextKey++ })));
+  useReportEdits(onEdit, { f, lines: lines.map(({ key: _k, ...l }) => l) });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // A new water starts from the library's first base (distilled) once the library has loaded.
-  const baseTouched = useRef(Boolean(water));
+  const baseTouched = useRef(Boolean(water || draft?.baseId || resume?.f?.baseId));
   useEffect(() => {
     if (!baseTouched.current && cat?.bases[0]) setF((x) => ({ ...x, baseId: cat.bases[0].id }));
   }, [cat]);
@@ -217,6 +222,7 @@ function WaterEditor({ water, onClose }: { water: WaterRecipe | null; onClose: (
       else await api.post("/api/water", body);
       await reload(["water", "recipes", "brews"]);
       toast("Water saved");
+      onSaved?.();
       onClose();
     } catch (e: any) {
       setError(e.message);
@@ -237,6 +243,7 @@ function WaterEditor({ water, onClose }: { water: WaterRecipe | null; onClose: (
     <FullScreen title={water ? "Edit water" : "New water"} onClose={onClose}
       footer={<div className="row">{water && <button className="danger" onClick={remove}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save water"}</button></div>}>
       <div className="stack form" data-testid="water-form">
+        {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the amounts before saving; strengths come from Brewlab's library."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
         <Field label="Name" htmlFor="wr-name"><input id="wr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Soft & bright" /></Field>
         <label className="check">
           <input type="checkbox" id="wr-concentrate" checked={f.concentrate} onChange={(e) => set("concentrate", e.target.checked)} />
