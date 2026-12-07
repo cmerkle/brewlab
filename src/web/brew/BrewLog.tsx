@@ -6,7 +6,8 @@ import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type 
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { ScaleDialog, StepList, planFromBrew, type BrewPlan } from "./ScaleDialog";
-import { fmtRatio, ratioOf, scaleSteps } from "../../shared/brew";
+import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES } from "../../shared/brew";
+import { useHeldRatio } from "./RatioCalculator";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS } from "../../shared/grind";
 import { WaterSelect } from "./Water";
@@ -330,10 +331,13 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     tasteTags: brew?.tasteTags ?? [] as string[],
     processTags: brew?.processTags ?? [] as string[],
   });
+  const held = useHeldRatio(f.doseG, f.waterG, settings.defaultRatio);
+  const waterLabel = gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "yield" : "water";
+  const form = { ...f, doseG: held.dose, waterG: held.water };
   const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
-  const [savedForm, setSavedForm] = useState(() => JSON.stringify(f));
+  const [savedForm, setSavedForm] = useState(() => JSON.stringify(form));
   const [saving, setSaving] = useState(false);
-  const changed = JSON.stringify(f) !== savedForm;
+  const changed = JSON.stringify(form) !== savedForm;
   const close = () => { if (!saving && confirmDiscard(changed)) onClose(); };
   // This is the brewer's full editor; someone else's brew opens Details & rating instead.
   const [error, setError] = useState<string | null>(null);
@@ -342,12 +346,12 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
     setError(null);
     if (saving) return;
     setSaving(true);
-    const body = { ...f, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null };
+    const body = { ...form, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null };
     try {
       const saved = brew ? await api.put<Brew>(`/api/brews/${brew.id}`, body) : await api.post<Brew>("/api/brews", body);
       await reload(["brews", "bags", "water"]);
       toast("Brew saved");
-      if (brew) { setSavedBrew(saved); setSavedForm(JSON.stringify(f)); }
+      if (brew) { setSavedBrew(saved); setSavedForm(JSON.stringify(form)); }
       else onClose();
     } catch (e: any) {
       setError(e.message);
@@ -370,7 +374,8 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
           <Field label="Recipe" htmlFor="bl-recipe">
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
               const r = recipes.find((x) => x.id === Number(e.target.value));
-              setF((x) => r ? { ...x, recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, doseG: x.doseG ?? r.doseG, waterG: x.waterG ?? r.waterG, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, grindSecondary: x.grindSecondary || ((!x.grinderId || x.grinderId === r.grinderId) ? r.grindSecondary ?? "" : ""), waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
+              if (r) held.setBoth(held.dose ?? r.doseG, held.water ?? r.waterG);
+              setF((x) => r ? { ...x, recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, grindSecondary: x.grindSecondary || ((!x.grinderId || x.grinderId === r.grinderId) ? r.grindSecondary ?? "" : ""), waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
             }}>
               <option value="">{f.recipeName && !f.recipeId ? f.recipeName : "— none —"}</option>
               {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -397,10 +402,15 @@ function BrewForm({ brew, onClose }: { brew: Brew | null; onClose: () => void })
           <Field label="Coffee" htmlFor="bl-coffee"><input id="bl-coffee" value={f.coffee} onChange={(e) => set("coffee", e.target.value)} /></Field>
         </div>
         <div className="grid3">
-          <Field label="Coffee (g)" htmlFor="bl-dose"><NumInput id="bl-dose" value={f.doseG} onChange={(n) => set("doseG", n)} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
-          <WaterInput id="bl-water" label={gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "Yield" : "Water"} grams={f.waterG} onChange={(n) => set("waterG", n)} />
-          <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
+          <Field label="Coffee (g)" htmlFor="bl-dose"><NumInput id="bl-dose" value={held.dose} onChange={held.setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
+          <WaterInput id="bl-water" label={waterLabel === "yield" ? "Yield" : "Water"} grams={held.water} onChange={held.setWaterTyped} />
+          <Field label="Ratio 1:" htmlFor="bl-ratio"><NumInput id="bl-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
         </div>
+        <div className="toggles" role="group" aria-label="Ratio quick toggles">
+          {RATIO_TOGGLES.map((r) => <button key={r} type="button" className={held.ratio != null && Math.abs(held.ratio - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>)}
+        </div>
+        <div className="hint">The ratio stays put: change the coffee and the {waterLabel} follows, and the other way round. A new ratio keeps {held.last === "water" ? `the ${waterLabel}` : "the coffee dose"} fixed (whichever you edited last).</div>
+        <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
         <div className="grid2">
           <Field label="Grinder" htmlFor="bl-grinder">
             <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; setF((x) => ({ ...x, grinderId: id, grindSecondary: "" })); }}>

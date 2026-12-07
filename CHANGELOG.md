@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Manual brew logging and editing now include a held ratio and quick ratio choices, matching Brew setup.
+
 ## 0.10.1
 
 - **Timing for a different dose**: Brew setup can stretch or shorten the step times when you brew more or less coffee than the recipe (by a percent per doubling, 20% to start). It's off by default: turn it on in Settings → Brewing, or type a percent in Brew setup for one brew.
