@@ -1,4 +1,6 @@
-import { AiDraftNote, useReportEdits, type DraftProps } from "./AiDraft";
+import { CoffeeField } from "./CoffeeField";
+import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
+import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
@@ -117,6 +119,7 @@ function NoRecipes({ onNew }: { onNew: () => void }) {
 
 /** Compact row that expands on tap; Brew is always one tap away. */
 export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false }: { r: Recipe; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void; startOpen?: boolean }) {
+  const canAsk = useAssistantAvailable();
   const { reload, toast, bags, gear, act, settings } = useData();
   const { me } = useMe();
   const temp = useTemp();
@@ -199,6 +202,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
             {canShare && <button onClick={share} aria-pressed={Boolean(r.shared)} data-testid="recipe-share">{r.shared ? "Stop sharing" : "Share with household"}</button>}
             {onEdit && <button onClick={onEdit}>Edit</button>}
             {onEdit && <button className="danger" onClick={del}>Delete</button>}
+            {canAsk && <button onClick={() => askAssistant({ kind: "recipe", id: r.id, label: r.name })}>Ask the assistant</button>}
           </div>
         </div>
       )}
@@ -208,7 +212,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, resume, onEdit, warnings }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: () => void } & DraftProps) {
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void } & DraftProps) {
   const source = draft ?? recipe ?? initial;
   const { gear, bags, limits, reload, toast, settings } = useData();
   const vocab = useVocab();
@@ -237,12 +241,9 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     roastLevel: source?.roastLevel ?? null as string | null,
     ...((resume?.f ?? {}) as {}),
   }));
-  useReportEdits(onEdit, { f });
-  const [customCoffee, setCustomCoffee] = useState(() => f.inventoryId == null ? f.coffee : "");
-  const [customCoffeeSelected, setCustomCoffeeSelected] = useState(() => f.inventoryId == null && Boolean(f.coffee));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [savedId, setSavedId] = useState<number | null>(recipe?.id ?? null);
+  const [savedId, setSavedId] = useState<number | null>(recipe?.id ?? savedAs ?? null);
   const [timePct, setTimePct] = useState<number | null>(draft && settings.timeNudge.enabled ? settings.timeNudge.percent : null);
   const [quantityWarning, setQuantityWarning] = useState(false);
   const [grindMessage, setGrindMessage] = useState<string | null>(null);
@@ -256,14 +257,19 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const unsavedDraft = draft != null && savedId == null;
   const close = () => {
     if (saving) return;
-    if (unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(JSON.stringify(f) !== initialForm.current || (draft != null && timePct !== savedTiming.current))) onClose();
+    if (onEdit != null || (unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(JSON.stringify(f) !== initialForm.current || (draft != null && timePct !== savedTiming.current)))) onClose();
   };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // Coffee, water and ratio work as in Brew setup (the ratio holds), and the steps' water targets follow the water.
   const held = useHeldRatio(f.doseG, f.waterG, settings.defaultRatio);
   // Steps are always scaled from `base` (the steps as last edited by hand and the water they were written for), never
   // from the previous keystroke's result: typing 3 → 33 → 330 must not round the targets away on the way.
-  const base = useRef({ steps: f.steps, water: f.waterG });
+  // An assistant change to an existing recipe opens with the new water already in the form: unless it also brings its
+  // own steps, the recipe's steps are still written for the recipe's water, so that's the base they scale from. Reopened,
+  // the base comes back with the rest of the edits.
+  const base = useRef<{ steps: Step[]; water: number | null }>(resume?.base ?? (aiEdit && recipe && JSON.stringify(f.steps) === JSON.stringify(recipe.steps)
+    ? { steps: recipe.steps, water: recipe.waterG } : { steps: f.steps, water: f.waterG }));
+  useReportEdits(onEdit, { f, base: base.current });
   const lastWater = useRef(f.waterG);
   useEffect(() => {
     const to = held.water;
@@ -294,7 +300,11 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
 
   const save = async () => {
     setError(null);
-    if (draft || initial) { const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
+    // A plan the AI wrote is checked like a recommendation: new drafts, and an AI change to an existing recipe whose steps
+    // differ from the saved ones (an unrelated change to an older recipe with loose steps still saves).
+    const stepsOf = (steps: Step[] | undefined) => JSON.stringify((steps ?? []).map((x) => ({ ...x, detail: x.detail || null })));
+    const aiSteps = aiEdit && recipe != null && stepsOf(f.steps) !== stepsOf(recipe.steps);
+    if (draft || initial || aiSteps) { const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
     setSaving(true);
     try {
       const body = { ...f, coffee: f.coffee || null, notes: f.notes || null,
@@ -303,7 +313,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
       setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
       await reload(["recipes", "water"]);
       toast("Recipe saved");
-      onSaved?.();
+      onSaved?.(saved.id);
       // A recommendation stays open after saving, so Brew now is still one tap away.
       if (!draft && !(initial && onBrew)) onClose();
     } catch (e: any) {
@@ -326,7 +336,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
       footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button><button className="primary grow" disabled={saving} onClick={brewNow}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
       <div className="stack form" data-testid={draft ? "recommended-recipe-editor" : undefined}>
-        {(draft || initial) && <AiDraftNote text={`AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
+        {aiEdit && <AiDraftNote onDiscard={onDiscard} text={AI_EDIT_NOTE} warnings={warnings} changes={changes} />}
+        {(draft || initial) && <AiDraftNote onDiscard={onDiscard} text={`AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
         <div className="grid2">
           <Field label="Brewer" htmlFor="re-brewer">
@@ -342,24 +353,11 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             </select>
           </Field>
         </div>
-        <Field label="Coffee" htmlFor="re-bag">
-            <select id="re-bag" value={f.inventoryId != null ? String(f.inventoryId) : customCoffeeSelected ? "custom" : ""} onChange={(e) => {
-              const value = e.target.value;
-              if (value === "custom") { setCustomCoffeeSelected(true); setF((x) => ({ ...x, inventoryId: null, coffee: customCoffee })); requestAnimationFrame(() => document.getElementById("re-coffee")?.focus()); return; }
-              setCustomCoffeeSelected(false);
-              const id = value ? Number(value) : null;
-              const bag = bags.find((b) => b.id === id);
-              // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).
-              const roast = roastLevelOf(bag?.roastLevel, vocab.roastLevels)?.label ?? null;
-              setF((x) => ({ ...x, inventoryId: id, coffee: bag?.name ?? "", roastLevel: x.roastLevel ?? roast }));
-            }}>
-              <option value="">— none —</option>
-              {f.inventoryId != null && !pickedBag && <option value={f.inventoryId}>{f.coffee || "Coffee"} (unavailable)</option>}
-              {bags.filter((b) => b.status !== "finished" || b.id === f.inventoryId).map((b) => <option key={b.id} value={b.id}>{b.name}{b.roaster ? ` — ${b.roaster}` : ""}</option>)}
-              <option value="custom">Custom…</option>
-            </select>
-        </Field>
-        {customCoffeeSelected && f.inventoryId == null && <Field label="Custom coffee" htmlFor="re-coffee"><input id="re-coffee" value={f.coffee} onChange={(e) => { setCustomCoffee(e.target.value); set("coffee", e.target.value); }} /></Field>}
+        <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
+          // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).
+          const roast = roastLevelOf(bag?.roastLevel, vocab.roastLevels)?.label ?? null;
+          setF((x) => ({ ...x, ...v, roastLevel: bag ? x.roastLevel ?? roast : x.roastLevel }));
+        }} />
         <Field label="Written for a roast" htmlFor="re-roast" hint={`Brew setup moves the grind for a bag of another roast (Settings → Grind for the roast). Not set: ${baselineLabel.toLowerCase()}.`}>
           <select id="re-roast" value={f.roastLevel ?? ""} onChange={(e) => set("roastLevel", e.target.value || null)}>
             <option value="">Not set</option>

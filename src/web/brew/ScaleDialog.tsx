@@ -1,4 +1,5 @@
 import { WhoDrank } from "../Auth";
+import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
@@ -199,6 +200,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const vocab = useVocab();
   const temp = useTemp();
   const grinders = useGrinders();
+  const canAsk = useAssistantAvailable();
   const method = methodOf(plan, gear);
   const espresso = method === "espresso";
   const waterLabel = espresso ? "Yield" : "Water";
@@ -554,6 +556,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
           <h3>Pours</h3>
           <StepList steps={steps} />
           <div className="muted">Final pour lands on {water != null ? `${fmtG(water)}g` : "—"} · {fmtRatio(ratio)}</div>
+          {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: choice.grinderId ?? null, doseG: dose, waterG: water, tempC, grindSetting: grind } })}>Ask the assistant about this brew</button>}
         </div>
       )}
 

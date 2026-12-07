@@ -754,11 +754,18 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .assistant-message.user .assistant-bubble { background: var(--accent-soft); }
 .assistant-review { display: block; margin-top: 12px; }
 .assistant-thinking { color: var(--muted); }
+.assistant-lookups { margin: 8px 0 0; }
+.assistant-about { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.assistant-about strong { overflow-wrap: anywhere; min-width: 0; }
+.assistant-about button { margin-left: auto; }
+.assistant-draft { display: flex; flex-direction: column; align-items: flex-start; }
 .assistant-sources { margin-top: 10px; }
 .assistant-sources ul { margin: 4px 0 0; padding-left: 18px; }
 .assistant-sources a { overflow-wrap: anywhere; }
 .assistant-tools { justify-content: space-between; align-items: baseline; gap: 12px; }
 .assistant-warnings { margin: 10px 0 0; padding-left: 18px; }
+.assistant-changes { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.assistant-draft .assistant-warnings { margin-top: 4px; }
 .assistant-saved { margin: 12px 0 0; color: var(--muted); font-weight: 600; }
 .assistant-welcome .assistant-privacy { margin-top: 16px; }
 .assistant-compose { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 760px; margin: 0 auto; }

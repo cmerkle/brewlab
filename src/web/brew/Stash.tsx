@@ -1,7 +1,8 @@
-import { AiDraftNote, useReportEdits, type DraftProps } from "./AiDraft";
+import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
+import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, type Bag, type Brew, type Recipe } from "../api";
+import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
 import { useData, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, fmtRating, confirmDiscard } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
@@ -125,6 +126,7 @@ export function stock(b: Bag, brews: Brew[]): { text: string; tone: "warn" } | n
 }
 
 function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommend: boolean; onEdit: () => void; onDuplicate: () => void }) {
+  const canAsk = useAssistantAvailable();
   const signin = useMe().me.signin;
   const [recommending, setRecommending] = useState(false);
   const [recommendedDraft, setRecommendedDraft] = useState<BrewPlan | null>(null);
@@ -139,6 +141,9 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
   // "Use coffee": grams taken without logging a brew.
   const [using, setUsing] = useState(false);
   const [usedG, setUsedG] = useState<number | null>(null);
+  const [usingBusy, setUsingBusy] = useState(false);
+  // One id per amount entered: a retry after a lost answer is applied once; a different amount is a new use.
+  const useOp = useRef<{ grams: number; id: string } | null>(null);
   const [storage, setStorage] = useState<"freeze" | "thaw" | "history" | null>(null);
   const roast = daysSince(b.roastDate);
   const opened = daysSince(b.openedDate);
@@ -180,16 +185,20 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
     }, "Bag size saved");
 
   const canUse = b.status !== "finished" && b.amountG != null;
-  const startUsing = () => { setUsedG(null); setUsing(true); requestAnimationFrame(() => document.getElementById(`bag-use-${b.id}`)?.focus()); };
+  const startUsing = () => { setUsedG(null); useOp.current = null; setUsing(true); requestAnimationFrame(() => document.getElementById(`bag-use-${b.id}`)?.focus()); };
   const useCoffee = () => {
-    if (!usedG || usedG <= 0) return;
+    if (!usedG || usedG <= 0 || usingBusy) return;
+    if (useOp.current?.grams !== usedG) useOp.current = { grams: usedG, id: opId() };
+    const op = useOp.current.id;
+    setUsingBusy(true);
     return act(async () => {
-      const after = await api.post<Bag>(`/api/inventory/${b.id}/use`, { grams: usedG });
-      await reload(["bags"]);
+      const after = await api.post<Bag>(`/api/inventory/${b.id}/use`, { grams: usedG, opId: op });
       setUsing(false);
+      useOp.current = null;
+      await reload(["bags"]).catch(() => {});
       const left = after.remainingG ?? 0;
       toast(`Used ${usedG} g of ${b.name} · ${left > 0 ? `${left} g left` : "none left — mark it finished when it's empty"}`);
-    });
+    }).finally(() => setUsingBusy(false));
   };
 
   return (
@@ -198,7 +207,7 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
         {b.photo && <img className="bag-thumb" src={b.photo} alt="" loading="lazy" />}
         <h3>{b.name}</h3>
         {!age.frozen && <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>}
-        <Menu label={`More actions for ${b.name}`} items={[...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []), { label: "Edit", onClick: onEdit }, { label: "Duplicate", onClick: onDuplicate }, { label: "Storage history", onClick: () => setStorage("history") }, { label: "Delete", onClick: del, danger: true }]} />
+        <Menu label={`More actions for ${b.name}`} items={[...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []), { label: "Edit", onClick: onEdit }, { label: "Duplicate", onClick: onDuplicate }, { label: "Storage history", onClick: () => setStorage("history") }, ...(canAsk ? [{ label: "Ask the assistant…", onClick: () => askAssistant({ kind: "bag", id: b.id, label: b.name }) }] : []), { label: "Delete", onClick: del, danger: true }]} />
       </header>
       {age.frozen && <div className="bag-badges"><span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span><span className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</span></div>}
       <div className="muted">{[b.roaster, b.origin, b.processMethod, b.roastLevel].filter(Boolean).join(" · ")}</div>
@@ -238,7 +247,7 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
           <NumInput id={`bag-use-${b.id}`} aria-label="Grams used" placeholder="Grams used" value={usedG} onChange={setUsedG} min={0.1} max={limits?.amountG.max} decimals={1} />
           <span className="muted">g</span>
           <button type="button" onClick={() => setUsing(false)}>Cancel</button>
-          <button type="submit" className="primary" disabled={!usedG || usedG <= 0}>Use</button>
+          <button type="submit" className="primary" disabled={!usedG || usedG <= 0 || usingBusy}>{usingBusy ? "Using…" : "Use"}</button>
         </form>
       )}
       {sizing && (
@@ -548,7 +557,7 @@ function ImagePicker({ id, label, onImage, disabled }: { id: string; label: stri
  * everything about the coffee is copied; opened/finished dates and the rating start empty.
  */
 export type AssistantBagDraft = { name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null };
-export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, warnings }: { bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: () => void } & DraftProps) {
+export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: () => void } & DraftProps) {
   const signin = useMe().me.signin;
   const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: null } : null);
   const { limits, reload, toast } = useData();
@@ -671,7 +680,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
   };
   // Coffee left: follows the bag size until you type your own (coffee used without logging a brew).
   const [leftTyped, setLeftTyped] = useState<number | null | undefined>(undefined);
-  const close = () => { if (confirmDiscard(JSON.stringify(f) !== initialForm.current || leftTyped !== undefined || Boolean(link || productText))) onClose(); };
+  const close = () => { if (onEdit != null || confirmDiscard(JSON.stringify(f) !== initialForm.current || leftTyped !== undefined || Boolean(link || productText))) onClose(); };
   const leftAuto = bag && f.amountG != null ? Math.round((f.amountG - bag.usedG - (bag.unloggedG ?? 0)) * 10) / 10 : null;
   const left = leftTyped !== undefined ? leftTyped : leftAuto == null ? null : Math.max(0, leftAuto);
   const save = async () => {
@@ -704,7 +713,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
     <FullScreen title={bag ? "Edit bag" : copyOf ? "Add another bag" : "Add a bag"} onClose={close}
       footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={save}>Save bag</button></div>}>
       <div className="stack form" data-testid="bag-form">
-        {draft && <AiDraftNote text="AI-generated draft. Check the details before saving." warnings={warnings} />}
+        {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
         {copyOf && (
           <p className="note small" data-testid="bag-copy-note">
             A copy of <strong>{copyOf.name}</strong>{copyOf.roaster ? ` (${copyOf.roaster})` : ""} as a new, unopened bag — opened and finished dates and the rating start empty. Change anything that's different, like the roast date, then save.

@@ -58,7 +58,39 @@ async function req<T>(method: string, url: string, body?: unknown, signal?: Abor
   return data as T;
 }
 
+/**
+ * POST that reads a streamed reply (application/x-ndjson: one JSON event per line, ending with
+ * { type: "done", … } or { type: "error", error, status }); `onEvent` gets the events before that.
+ * A server that answers with plain JSON works too.
+ */
+async function stream<T>(url: string, body: unknown, onEvent: (e: any) => void, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/x-ndjson, application/json" }, body: JSON.stringify(body), signal });
+  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("ndjson") || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && data?.signin) window.dispatchEvent(new Event("brewlab:signed-out"));
+    if (!res.ok) throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data);
+    return data as T;
+  }
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    buf += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+    let nl: number;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const text = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+      if (!text) continue;
+      const e = JSON.parse(text);
+      if (e.type === "done") { const { type: _t, ...rest } = e; return rest as T; }
+      if (e.type === "error") throw new ApiError(e.error || "Request failed", e.status ?? 500, e);
+      onEvent(e);
+    }
+    if (done) throw new ApiError("The reply ended early. Try again.", 502, null);
+  }
+}
+
 export const api = {
+  stream,
   get: <T>(u: string) => req<T>("GET", u),
   post: <T>(u: string, b?: unknown, signal?: AbortSignal) => req<T>("POST", u, b ?? {}, signal),
   put: <T>(u: string, b: unknown) => req<T>("PUT", u, b),
@@ -240,3 +272,12 @@ export interface Pick {
 export interface Edition { id: number; weekLabel: string; seasonNote: string | null; createdAt: string; picks: Pick[] }
 export interface Tasting { id: number; name: string; roaster: string | null; origin: string | null; processMethod: string | null; verdict: string; notes: string | null; createdAt: string }
 export interface Avoid { id: number; name: string; roaster: string | null; origin: string | null; processMethod: string | null; reason: string | null; url: string | null }
+
+/** A random id for a write the server should apply once, even if it is sent again (crypto.randomUUID needs https). */
+export function opId(): string {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (c?.getRandomValues) c.getRandomValues(bytes); else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}

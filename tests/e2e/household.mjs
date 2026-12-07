@@ -146,9 +146,11 @@ try {
   const menu = p.locator('[data-testid="account-menu"]');
   check(await menu.getByText("Alex").first().isVisible() && await menu.getByRole("button", { name: "Household" }).isVisible(), "the account menu says who's signed in");
   await shot("account-menu");
+  await p.evaluate(() => localStorage.setItem("brewlab.assistant.1", JSON.stringify({ v: 1, savedAt: Date.now(), messages: [{ role: "user", text: "private" }], edits: {}, focus: null, text: "" })));
   await Promise.all([p.waitForEvent("load"), menu.getByRole("button", { name: "Sign out" }).click()]);
   await p.locator('[data-testid="signin"]').waitFor();
   check(true, "signing out shows the sign-in screen");
+  check(await p.evaluate(() => localStorage.getItem("brewlab.assistant.1")) === null, "signing out clears the kept assistant conversation");
   await p.getByLabel("Username").fill("sam");
   await p.getByLabel("Password").fill("wrong-password");
   await p.getByRole("button", { name: "Sign in" }).click();

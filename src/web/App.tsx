@@ -17,6 +17,7 @@ import { More, Settings, SettingsTabs } from "./More";
 import { NAV_ICONS as I, Icon } from "./icons";
 import { ResumeScaleDialog, getActiveBrew, type ActiveBrew } from "./brew/ScaleDialog";
 import { Assistant } from "./brew/Assistant";
+import { ASK_EVENT, setAssistantAvailable, type AskFocus } from "./brew/askAssistant";
 import { api } from "./api";
 
 const DISCOVER_TABS = [
@@ -290,6 +291,7 @@ function AssistantButton() {
   const [open, setOpen] = useState(false);
   const [ai, setAi] = useState(false);
   const [canSearch, setCanSearch] = useState(false);
+  const [about, setAbout] = useState<AskFocus | null>(null);
   const wanted = !demo && settings.assistantEnabled;
   useEffect(() => {
     if (!wanted) return;
@@ -299,8 +301,16 @@ function AssistantButton() {
     window.addEventListener("hashchange", check); window.addEventListener("focus", check);
     return () => { live = false; window.removeEventListener("hashchange", check); window.removeEventListener("focus", check); };
   }, [wanted]);
+  // "Ask the assistant" on a bag, recipe, brew or Brew setup shows only while the assistant can answer, and opens it about that item.
+  const usable = wanted && ai;
+  useEffect(() => { setAssistantAvailable(usable); return () => setAssistantAvailable(false); }, [usable]);
+  useEffect(() => {
+    const ask = (e: Event) => { setAbout((e as CustomEvent<AskFocus>).detail); setOpen(true); };
+    window.addEventListener(ASK_EVENT, ask);
+    return () => window.removeEventListener(ASK_EVENT, ask);
+  }, []);
   if (!wanted || (!ai && !open)) return null;
-  return <><button type="button" className="assistant-button" aria-label="Brewlab assistant" title="Brewlab assistant" onClick={() => setOpen(true)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3c.7 4.4 2.6 6.3 7 7-4.4.7-6.3 2.6-7 7-.7-4.4-2.6-6.3-7-7 4.4-.7 6.3-2.6 7-7Z"/><path d="M19 15c.3 1.9 1.1 2.7 3 3-1.9.3-2.7 1.1-3 3-.3-1.9-1.1-2.7-3-3 1.9-.3 2.7-1.1 3-3Z"/></svg></button>{open && <Assistant search={canSearch && settings.assistantWebSearch} onClose={() => setOpen(false)} />}</>;
+  return <><button type="button" className="assistant-button" aria-label="Brewlab assistant" title="Brewlab assistant" onClick={() => { setAbout(null); setOpen(true); }}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3c.7 4.4 2.6 6.3 7 7-4.4.7-6.3 2.6-7 7-.7-4.4-2.6-6.3-7-7 4.4-.7 6.3-2.6 7-7Z"/><path d="M19 15c.3 1.9 1.1 2.7 3 3-1.9.3-2.7 1.1-3 3-.3-1.9-1.1-2.7-3-3 1.9-.3 2.7-1.1 3-3Z"/></svg></button>{open && <Assistant search={canSearch && settings.assistantWebSearch} about={about} onClose={() => { setOpen(false); setAbout(null); }} />}</>;
 }
 
 type NavItem = { id: string; href: string; label: string; short?: string; icon: string; on: boolean };

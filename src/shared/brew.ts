@@ -123,6 +123,18 @@ export function fmtRatio(r: number | null): string {
 export type LastEdited = "dose" | "water" | null;
 
 /**
+ * Brew setup's coffee and water for a recipe at another dose or water, ratio held: a new dose moves the
+ * water, a new water moves the coffee (both given: as given). One rule for Brew setup and the assistant.
+ */
+export function heldAmounts(recipeDoseG: number, recipeWaterG: number, doseG?: number | null, waterG?: number | null): { doseG: number; waterG: number } {
+  const ratio = ratioOf(recipeDoseG, recipeWaterG);
+  if (doseG != null && waterG != null) return { doseG, waterG };
+  if (doseG != null) return { doseG, waterG: ratio ? round1(doseG * ratio) : recipeWaterG };
+  if (waterG != null) return { doseG: ratio ? round1(waterG / ratio) : recipeDoseG, waterG };
+  return { doseG: recipeDoseG, waterG: recipeWaterG };
+}
+
+/**
  * Apply a ratio (quick-toggle or typed). Holds whichever of coffee / water the
  * user edited last; if neither has been edited, holds the coffee dose.
  */

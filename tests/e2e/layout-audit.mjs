@@ -92,6 +92,12 @@ const PAGES = [
   { name: "dialog: Recipe editor", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click(); await p.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click(); } },
   { name: "dialog: Recommend a brew", hash: "brew/stash", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: "Recommend a brew" }).first().click(); await p.getByTestId("recommend-brew-form").waitFor(); } },
   { name: "dialog: Brewlab assistant", hash: "more", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /Brewlab assistant/ }).click(); await p.getByTestId("assistant").waitFor(); } },
+  { name: "dialog: Brewlab assistant (reply)", hash: "more", dialog: true, beforeLoad: async (p) => { await p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: true } })); await p.route("**/api/assistant", (r) => r.fulfill({ json: { answer: "Your three best-rated brews of this coffee were all around 1:16 at 93 °C, a little finer than your usual setting.\n- Try 15 g to 240 g\n- Grind one step finer", sources: [{ title: "A very long roaster product page title that needs to wrap on a narrow phone screen", url: "https://roaster.example/products/a-very-long-product-handle-that-keeps-going-and-going" }], warnings: ["The grinder it named isn't in your gear, so pick one and a grind setting in the editor."], lookups: ["your brews", "bag: A coffee with a fairly long name from a roaster", "brew stats", "grind conversion"], recipes: [], gear: [], waters: [],
+      brews: [1, 2].map((n) => ({ editId: null, coffee: `A coffee with a fairly long name from a roaster ${n}`, inventoryId: null, recipeId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: 15, waterG: 250, tempC: null, grindSetting: null, rating: null, tasteTags: [], processTags: [], notes: null, totalTimeSec: null })),
+      // A change (its summary shows under the button) with a note of its own, and a long new roaster name.
+      bags: [{ editId: 1, name: null, roaster: "A roaster with a rather long name that needs to wrap", origin: null, processMethod: null, roastLevel: null, roastDate: null, purchaseDate: null, tastingNotes: [], amountG: null, price: 21, url: null, notes: null,
+        warnings: ["The roast date wasn't a valid past day, so it was left empty."] }],
+      actions: [{ type: "use_coffee", bagId: 1, grams: 15 }, { type: "finish_bag", bagId: 1, grams: null }] } })); }, act: async (p) => { await p.getByRole("button", { name: /Brewlab assistant/ }).click(); await p.getByTestId("assistant").waitFor(); await p.locator("#assistant-message").fill("How have my brews of this coffee gone?"); await p.getByRole("button", { name: "Send", exact: true }).click(); await p.getByTestId("assistant-lookups").waitFor(); } },
   { name: "dialog: Add a bag", hash: "brew/stash", dialog: true, act: async (p) => p.getByRole("button", { name: "Add a bag" }).click() },
   { name: "dialog: Edit bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Edit" }).click(); await p.locator("#bf-left").waitFor(); } },
   { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.locator('[data-testid="bag-copy-note"]').waitFor(); } },
@@ -398,10 +404,11 @@ for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {
   );
   const errs = [];
   for (const pg of PAGES.filter((pg) => !PAGE_ONLY || PAGE_ONLY.test(pg.name))) {
-    // Mocked responses need a fresh cache; WebKit may reuse a prior tab's real AI response.
-    const isolated = pg.beforeLoad ? await browser.newContext(
-      v.touch ? { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: IOS_UA } : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR },
-    ) : null;
+    // Mocked responses need a fresh cache; WebKit may reuse a prior tab's real AI response. Service workers are
+    // blocked there: a request a worker forwards isn't seen by page.route, so the mock could miss and the real
+    // server answer. The other pages keep the worker (the installed-app path).
+    const isolated = pg.beforeLoad ? await browser.newContext({ serviceWorkers: "block",
+      ...(v.touch ? { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR, isMobile: true, hasTouch: true, userAgent: IOS_UA } : { viewport: { width: v.w, height: v.h }, deviceScaleFactor: DPR }) }) : null;
     try { await runPage(isolated ?? ctx, pg, v, errs); } finally { if (isolated) await isolated.close(); }
   }
   // Signed in (sign-in on, a second person, a shared brew): the household's own screens.

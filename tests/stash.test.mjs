@@ -251,5 +251,21 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     const unsized = (await call("POST", "/api/inventory", { name: "No size" })).body;
     assert.match((await call("POST", `/api/inventory/${unsized.id}/use`, { grams: 10 })).body.error, /bag size/);
     assert.equal((await call("POST", "/api/inventory/999999/use", { grams: 10 })).status, 404);
+
+    // A retry with the same operation id (a lost answer, a second tap) takes the grams once.
+    const op = "use-test-0001";
+    const first = await call("POST", `/api/inventory/${bag.id}/use`, { grams: 10, opId: op });
+    const again = await call("POST", `/api/inventory/${bag.id}/use`, { grams: 10, opId: op });
+    assert.equal(first.body.remainingG, 279.5);
+    assert.equal(again.status, 200); assert.equal(again.body.remainingG, 279.5, "the retry takes nothing more");
+    assert.equal((await call("POST", `/api/inventory/${bag.id}/use`, { grams: 10, opId: "x" })).status, 400, "a malformed id");
+    const otherBag = (await call("POST", "/api/inventory", { name: "Other use test", amountG: 250 })).body;
+    const reused = await call("POST", `/api/inventory/${otherBag.id}/use`, { grams: 10, opId: op });
+    assert.equal(reused.status, 409, "an id already used for another bag is refused, not a server error");
+    // Someone finished the bag meanwhile: nothing is taken from it.
+    await call("POST", `/api/inventory/${bag.id}/finish`, {});
+    const late = await call("POST", `/api/inventory/${bag.id}/use`, { grams: 10, opId: "use-test-0002" });
+    assert.equal(late.status, 409); assert.match(late.body.error, /already finished/);
+    assert.equal((await call("GET", `/api/inventory/${bag.id}`)).body.unloggedG, 42.5, "20 + 12.5 + 10, the retry and the late use not counted");
   } finally { server.close(); }
 });

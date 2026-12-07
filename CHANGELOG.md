@@ -4,16 +4,33 @@
 
 - **Brewlab assistant:** a chat in the title bar for questions about your coffee, which can prepare a brew log, recipe, gear or Stash bag for you to review and save in the usual editor. It never saves anything by itself.
   - Shown only while an AI provider is connected (your own, or the household's when shared), with a per-person on/off in Settings → Discover & AI. Conversations last only while open; closing one asks first.
-  - Knows your Stash first (with roast date, rest and what's left), your gear and its grind ranges, your recipes and 30 recent brews, and answers in your temperature and water units.
+  - Looks things up instead of getting a fixed list: it starts with your gear, your Stash, your recipe names and latest brews, and can search all your bags and brews, open a bag, brew, recipe or piece of gear, get Insights for any period, check Discover and your water recipes, search the gear library and convert grind settings with Brewlab's own converter. Lookups are read-only, see only what you can, and each reply says what it looked at. Answers use your temperature and water units.
+  - Can change what's already there, not just add: "make my V60 recipe 16 g", "fix yesterday's rating", "this bag cost $21" open that item's own editor with the change filled in. Quick bag actions (Use 20 g, Mark finished) are a button you tap. It can't change brews in someone else's log or recipes that aren't yours.
+  - Several drafts in one reply (log two brews at once), and water recipe drafts using Brewlab's own minerals.
+  - **Ask the assistant** about a bag (⋯ menu), a recipe, a brew (its details) or Brew setup: it opens about that item, sees what's on screen and knows which page you're on.
+  - Troubleshooting uses the same rules of thumb as "For next time", and numbers for a recipe at another dose, bag or grinder are Brew setup's own (your ratio, dose and roast grind nudges, timing setting).
+  - Shows what it's looking at while it works ("Looking at your brews…").
   - Drafts: a recipe can go straight to the timer with Brew now; gear the library knows is offered from the library with its cited ranges; a brew can be logged for an earlier day. Ids it can't use and grinds outside the dial are left empty with a note instead of failing the reply. Saved drafts are marked ✓.
-  - Web search (on by default, Settings → Discover & AI; providers with search, not OpenAI-compatible): it can look up what your records don't cover, like a coffee on its roaster's site, and lists the pages it used. When preparing a draft it fills every field it can.
+  - Web search (on by default, Settings → Discover & AI; providers with search, not OpenAI-compatible): it can look up what your records don't cover, like a coffee on its roaster's site, and lists the pages it used — only pages its search actually returned (with Gemini, its own search links), so a link it remembers isn't shown as a source. When preparing a draft it fills every field it can; a found page goes on a new bag only when it's clearly that bag's.
+  - A change to something you have shows what it changes ("Price: $18.00 → $21.50"), in the chat and in the editor; each draft shows only its own notes.
+  - Back from a draft's editor returns to the chat and keeps what you typed; "Start over from the suggestion" drops it (a recipe you already saved from it is still the one Save updates).
+  - Gear the library knows opens in the editor with the library's specs and cited ranges filled in, and is added from the library when you Save (with your edits, also ones made before going Back; a retry after an error doesn't add a second copy).
+  - A water draft's additive in a unit it can't be measured in is switched to its own unit, with a note to check the amount.
+  - With a provider that rejects or ignores "answer now" after many lookups, the assistant answers from the lookups so far instead of failing.
+  - A bag draft keeps its link only when the search found that page (or you wrote it); a reply cut off for length says so.
+  - "Ask the assistant" isn't offered inside the assistant's own editors and Brew setup, or on brews in someone else's log.
+  - **Continues your last conversation**: opening the assistant picks up where you left off (with what you typed into its drafts), and New conversation starts over. Kept only on that device, for 7 days by default (Settings → Discover & AI → Keep the conversation: Don't keep, 1, 7 or 30 days), and cleared when you sign out. Use coffee and Mark finished buttons from more than a day ago are removed.
+  - An AI change to a recipe's water scales its pours; a water change keeps its concentrate lines; a bag's link found in an earlier turn is kept; replies that leave out empty lists no longer fail.
+  - Recipe drafts can name a coffee that isn't in your Stash.
+  - Changing the grinder of a recipe or brew converts its grind setting to the new grinder (or leaves it for you to fill in), as the recipe editor does.
+  - An AI change to a recipe's steps is checked like a new recommendation before saving (order, times, water targets). It answers two questions at a time per person; an OpenAI-compatible server that can't use lookups gets a few recent records instead, but an error such as a wrong key or a rate limit is just reported.
   - Drafts use Brewlab's own roast levels, processes and origins; brewer drafts include their grind category, bag drafts their roast and purchase dates, brew drafts their total time.
   - New conversation clears the thread; replies are announced to screen readers. Reopening a draft keeps what you typed into it, the reply's notes about a draft also show in its editor, and the assistant is told what you actually saved.
   - Stop cancels a slow reply and keeps the conversation. On phones Enter adds a line; Send sends.
-- Recipe editor: one Coffee selector for Stash bags or a custom name; step start times explain what's missing or out of order and focus that step.
-- Log a brew and Edit brew have a Brewed on date (today for a new log; an edit keeps its time unless you change the day).
+- Recipe editor and Log a brew: one Coffee selector for Stash bags or a custom name (unlinking a brew's bag keeps its coffee name); step start times explain what's missing or out of order and focus that step.
+- Log a brew and Edit brew have a Brewed on date (today for a new log; an edit keeps its time unless you change the day). A future day is refused with a message rather than saved as today.
 - Stash and Archive can sort by Date added (newest first by default).
-- **Use coffee:** take grams from a bag without logging a brew, from the bag's ⋯ menu (Use coffee…) or the Use some link next to Remaining; type the grams and press Enter. Like a brew, it opens an unopened bag.
+- **Use coffee:** take grams from a bag without logging a brew, from the bag's ⋯ menu (Use coffee…) or the Use some link next to Remaining; type the grams and press Enter. Like a brew, it opens an unopened bag. A second tap or a retry after a lost answer takes the grams once, and a bag someone has finished meanwhile is left alone.
 - Manual brew logging and editing now include a held ratio and quick ratio choices, matching Brew setup.
 
 ## 0.10.1

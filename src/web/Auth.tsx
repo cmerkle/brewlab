@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api, ApiError } from "./api";
 import { Wordmark } from "./Logo";
 import { httpUrl } from "../shared/url";
+import { clearAssistantConversations } from "./brew/assistantStore";
 
 export interface Person { id: number; name: string; username: string | null; role: "admin" | "member"; avatar?: string | null }
 export interface Me {
@@ -42,6 +43,7 @@ function useIdleSignOut(minutes: number | null | undefined) {
       }
       if (now - last < minutes * 60_000) return;
       await api.post("/api/auth/logout").catch(() => {}); // the server has likely ended it already
+      clearAssistantConversations();
       try { sessionStorage.setItem(IDLE_NOTE, String(minutes)); } catch { /* private mode */ }
       location.hash = "";
       location.reload();
@@ -102,6 +104,7 @@ export async function signOut() {
     return;
   }
   for (const k of PERSONAL_PREFS) try { localStorage.removeItem(k); } catch { /* private mode */ }
+  clearAssistantConversations();
   // Signed in with single sign-on: sign out at the provider too (it sends you back here).
   if (out?.logoutUrl && /^https?:\/\//.test(out.logoutUrl)) { location.href = out.logoutUrl; return; }
   location.hash = "";
@@ -147,7 +150,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // An emailed link (reset or invite) opens its own page, signed in or not.
   const reset = /^#\/reset\/([A-Za-z0-9_-]{20,100})$/.exec(location.hash)?.[1];
   if (reset) return <ResetPassword token={reset} />;
-  if (me.signin && !me.user) return <SignIn onDone={reload} sso={me.sso} ssoError={ssoError} />;
+  // Signed out (also when a session ended elsewhere): nobody's assistant conversation stays on this device.
+  if (me.signin && !me.user) { clearAssistantConversations(); return <SignIn onDone={reload} sso={me.sso} ssoError={ssoError} />; }
   return <SignedIn me={me} reload={reload} ssoError={ssoError} setSsoError={setSsoError} signOutFailed={signOutFailed} setSignOutFailed={setSignOutFailed}>{children}</SignedIn>;
 }
 
