@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - **Brewlab assistant:** a chat in the title bar for questions about your coffee, which can prepare a brew log, recipe, gear or Stash bag for you to review and save in the usual editor. It never saves anything by itself.
-  - Shown only while an AI provider is connected (your own, or the household's when shared), with a per-person on/off in Settings → Discover & AI. Conversations last only while open; closing one asks first.
+  - Shown only while an AI provider is connected (your own, or the household's when shared), with a per-person on/off in Settings → Discover & AI. Opening it continues your last conversation (below).
   - Looks things up instead of getting a fixed list: it starts with your gear, your Stash, your recipe names and latest brews, and can search all your bags and brews, open a bag, brew, recipe or piece of gear, get Insights for any period, check Discover and your water recipes, search the gear library and convert grind settings with Brewlab's own converter. Lookups are read-only, see only what you can, and each reply says what it looked at. Answers use your temperature and water units.
   - Can change what's already there, not just add: "make my V60 recipe 16 g", "fix yesterday's rating", "this bag cost $21" open that item's own editor with the change filled in. Quick bag actions (Use 20 g, Mark finished) are a button you tap. It can't change brews in someone else's log or recipes that aren't yours.
   - Several drafts in one reply (log two brews at once), and water recipe drafts using Brewlab's own minerals.
