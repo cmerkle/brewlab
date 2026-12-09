@@ -271,6 +271,35 @@ test("drafts can change existing items, several at once, and actions are checked
   Object.assign(final, { brews: [], bags: [], waters: [], actions: [] });
 });
 
+test("bag actions are offered only for a bag they can change", async () => {
+  use("openai-compatible");
+  next = () => null;
+  const mk = async (o) => (await call("POST", "/api/inventory", { name: "Action lot", ...o })).body;
+  const fresh = await mk({ name: "Fresh lot" }), opened = await mk({ name: "Opened lot", openedDate: "2024-01-02" });
+  const done = await mk({ name: "Done lot", openedDate: "2024-01-02", finishedDate: "2024-01-20" });
+  const frozen = await mk({ name: "Frozen lot", frozenPeriods: [{ from: "2024-01-03T10:00:00.000Z", to: null }] });
+  const act = (type, bag) => ({ type, bagId: bag.id, grams: null });
+  Object.assign(final, { actions: [act("open_bag", fresh), act("open_bag", opened), act("unopen_bag", opened), act("unopen_bag", fresh), act("unfinish_bag", done)] });
+  let r = (await ask()).body;
+  assert.deepEqual(r.actions, [act("open_bag", fresh), act("unopen_bag", opened), act("unfinish_bag", done)]);
+  assert.match(r.warnings.join(" "), /Opened lot is already open/); assert.match(r.warnings.join(" "), /Fresh lot isn't open/);
+  Object.assign(final, { actions: [act("unfinish_bag", opened), act("freeze_bag", fresh), act("freeze_bag", frozen), act("thaw_bag", frozen), act("thaw_bag", fresh)] });
+  r = (await ask()).body;
+  assert.deepEqual(r.actions, [act("freeze_bag", fresh), act("thaw_bag", frozen)]);
+  assert.match(r.warnings.join(" "), /Opened lot is already in your Stash/); assert.match(r.warnings.join(" "), /Frozen lot is already frozen/); assert.match(r.warnings.join(" "), /Fresh lot isn't frozen/);
+  Object.assign(final, { actions: [act("freeze_bag", done)] });
+  r = (await ask()).body;
+  assert.deepEqual(r.actions, [], "a finished bag only goes back to the Stash");
+  const sized = await mk({ name: "Sized lot", amountG: 200 });
+  const left = (bag, grams) => ({ type: "set_remaining", bagId: bag.id, grams });
+  Object.assign(final, { actions: [left(sized, 200), left(sized, 0), left(sized, 250), left(fresh, 100), left(sized, null)] });
+  r = (await ask()).body;
+  assert.deepEqual(r.actions, [left(sized, 200), left(sized, 0)], "what's left: 0 to the bag size, for a bag with a size");
+  assert.match(r.warnings.join(" "), /between 0 and the bag size \(200 g\)/); assert.match(r.warnings.join(" "), /Fresh lot has no bag size, so what's left can't be set/);
+  assert.equal((await call("GET", `/api/inventory/${fresh.id}`)).body.status, "unopened", "an action never runs by itself");
+  Object.assign(final, { actions: [] });
+});
+
 test("the assistant knows what it was opened from and the page it's on", async () => {
   use("openai-compatible"); requests = []; next = () => null;
   await call("POST", "/api/assistant", { messages: [{ role: "user", text: "Is this one resting?" }], page: "#/brew/stash", focus: { kind: "bag", id: old.id } });

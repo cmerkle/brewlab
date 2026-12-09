@@ -14,7 +14,7 @@ try {
       await route.fulfill({ json: { name: "Layout recipe", brewerId: brewer.id, brewerName: brewer.name, grinderId: grinder.id, grinderName: grinder.name, method: "pourover", coffee: "Coffee", doseG: 18, waterG: 300, tempC: 94, grindSetting: 5, steps: [{ label: "Pour", detail: "Pour gently", atSec: 0, targetWaterG: 300 }], inventoryId: id, notes: "" } });
     });
     await page.goto(`${base}/#/brew/stash`);
-    await page.getByRole("button", { name: "Recommend a brew" }).first().click();
+    await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();
     await page.getByRole("button", { name: "Brew now" }).waitFor();
     const bounds = await page.evaluate(() => Object.fromEntries(["re-brewer", "re-method", "re-dose", "re-water", "re-ratio", "re-grinder", "re-grind"].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [id, { x: r.x, y: r.y, w: r.width }]; })));

@@ -24,7 +24,7 @@ try {
     steps: [{ label: "Bloom", detail: "Pour gently", atSec: 0, targetWaterG: missingTargets ? null : 50 }, { label: "Finish", detail: "", atSec: 120, targetWaterG: missingTargets ? null : 300 }].map((s, i) => i === 0 && !missingTargets ? { ...s, detail: "Pour 50 g gently" } : s),
   } }));
   await page.goto(`${base}/#/brew/stash`);
-  await page.getByRole("button", { name: "Recommend a brew" }).first().click();
+  await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();
   await page.locator("#re-dose").fill("30");
   await page.waitForFunction(() => document.getElementById("re-st0")?.value === "100");
@@ -66,7 +66,7 @@ try {
   missingTargets = true;
   await page.goto(`${base}/#/brew/stash`);
   await page.reload();
-  await page.getByRole("button", { name: "Recommend a brew" }).first().click();
+  await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();
   await page.getByText(/No water targets were provided/).waitFor();
   await page.locator("#re-st1").fill("300");

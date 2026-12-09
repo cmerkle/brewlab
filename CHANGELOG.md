@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Stash: an open bag can go back to unopened (⋯ → Mark unopened), and each date in Edit bag has a × to clear it, so a date set by mistake can be removed (on iPhone the date picker can't empty a date).
+- Assistant: a change to something you already have (recipe, bag, brew, water, gear) can be applied with one tap: **Apply** saves exactly the before → after lines shown, or open the editor to review and adjust first. Nothing changes until you tap.
+- Assistant: more bag actions, each a button you tap: set what's left ("set this bag back to full"), mark opened or unopened, freeze, thaw, and put a finished bag back in the Stash.
+- Stash: a bag card has fewer buttons. Freeze… and Recommend a brew… moved to its ⋯ menu; Thaw… stays on a frozen bag.
+
 ## 0.11.0
 
 - **Brewlab assistant:** a chat in the title bar for questions about your coffee, which can prepare a brew log, recipe, gear or Stash bag for you to review and save in the usual editor. It never saves anything by itself.

@@ -164,6 +164,15 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
       await api.post(`/api/inventory/${b.id}/open`);
       await reload(["bags"]);
     }, "Marked opened");
+  // Opened by mistake (or by a brew logged from the wrong bag): back to unopened. Its brews stay logged; logging
+  // another from it, or using coffee, opens it again.
+  const markUnopened = () => {
+    if (!confirm(`Mark ${b.name} unopened? Its opened date${b.openedDate ? ` (${fmtDate(b.openedDate)})` : ""} is cleared.`)) return;
+    return act(async () => {
+      await api.put(`/api/inventory/${b.id}`, { openedDate: null });
+      await reload(["bags"]);
+    }, `${b.name} is marked unopened`);
+  };
   const del = async () => {
     if (!confirm(`Delete ${b.name}? Linked recipes and brews keep the coffee name.`)) return;
     await act(async () => {
@@ -207,7 +216,7 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
         {b.photo && <img className="bag-thumb" src={b.photo} alt="" loading="lazy" />}
         <h3>{b.name}</h3>
         {!age.frozen && <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>}
-        <Menu label={`More actions for ${b.name}`} items={[...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []), { label: "Edit", onClick: onEdit }, { label: "Duplicate", onClick: onDuplicate }, { label: "Storage history", onClick: () => setStorage("history") }, ...(canAsk ? [{ label: "Ask the assistant…", onClick: () => askAssistant({ kind: "bag", id: b.id, label: b.name }) }] : []), { label: "Delete", onClick: del, danger: true }]} />
+        <Menu label={`More actions for ${b.name}`} items={[...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []), { label: "Edit", onClick: onEdit }, ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []), { label: "Duplicate", onClick: onDuplicate }, ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []), { label: "Storage history", onClick: () => setStorage("history") }, ...(b.status !== "finished" && canRecommend ? [{ label: "Recommend a brew…", onClick: () => setRecommending(true) }] : []), ...(canAsk ? [{ label: "Ask the assistant…", onClick: () => askAssistant({ kind: "bag", id: b.id, label: b.name }) }] : []), { label: "Delete", onClick: del, danger: true }]} />
       </header>
       {age.frozen && <div className="bag-badges"><span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span><span className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</span></div>}
       <div className="muted">{[b.roaster, b.origin, b.processMethod, b.roastLevel].filter(Boolean).join(" · ")}</div>
@@ -272,8 +281,7 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
       )}
       {httpUrl(b.url) && <a href={httpUrl(b.url)!} target="_blank" rel="noreferrer noopener" className="small">Roaster page ↗</a>}
       <div className="row wrap">
-        {b.status !== "finished" && canRecommend && <button onClick={() => setRecommending(true)}>Recommend a brew</button>}
-        {b.status !== "finished" && <button onClick={() => setStorage(age.frozen ? "thaw" : "freeze")}>{age.frozen ? "Thaw…" : "Freeze…"}</button>}
+        {b.status !== "finished" && age.frozen && <button onClick={() => setStorage("thaw")}>Thaw…</button>}
         {b.status === "unopened" && <button className="primary" onClick={markOpened}>Mark opened</button>}
         {b.status === "open" && <button className="primary" onClick={() => setFinishing(true)}>Mark finished</button>}
         <button onClick={toggle} aria-expanded={open}>{open ? "Hide" : "Recipes & brews"}</button>
@@ -706,7 +714,10 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
     <Field label={label} htmlFor={`bf-${k}`}><input id={`bf-${k}`} value={f[k]} onChange={(e) => set(k, e.target.value)} /></Field>
   );
   const dateF = (k: "roastDate" | "purchaseDate" | "openedDate" | "finishedDate", label: string) => (
-    <Field label={label} htmlFor={`bf-${k}`}><input id={`bf-${k}`} type="date" value={f[k] ?? ""} onChange={(e) => set(k, e.target.value)} /></Field>
+    // × clears (always shown, disabled while empty): phones' date pickers often can't empty a date once it's set. Focus goes back to the field only with a
+    // mouse/keyboard: on a touch screen, focusing a date field opens its picker.
+    <Field label={label} htmlFor={`bf-${k}`}><div className="date-clear"><input id={`bf-${k}`} type="date" value={f[k] ?? ""} onChange={(e) => set(k, e.target.value)} />
+      <button type="button" className="date-x" data-testid={`bf-${k}-clear`} aria-label={`Clear ${label.toLowerCase()}`} title="Clear" disabled={!f[k]} onClick={() => { set(k, ""); if (matchMedia("(pointer: fine)").matches) document.getElementById(`bf-${k}`)?.focus(); }}>×</button></div></Field>
   );
 
   return (

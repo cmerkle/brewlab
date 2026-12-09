@@ -16,7 +16,7 @@ try {
   await page.getByTestId("converter-results").waitFor();
   assert.ok(await page.getByTestId("converter-results").locator("li").count());
   await page.goto(`${base}/#/brew/stash`);
-  await page.getByRole("button", { name: "Freeze…" }).first().click();
+  await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Freeze…" }).click();
   await page.getByTestId("storage-dialog").waitFor();
   assert.equal(await page.getByTestId("storage-dialog").locator('input[type="datetime-local"]').count(), 1);
   const widths = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, viewport: innerWidth }));
