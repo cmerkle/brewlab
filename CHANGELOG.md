@@ -1,11 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
-- Stash: an open bag can go back to unopened (⋯ → Mark unopened), and each date in Edit bag has a × to clear it, so a date set by mistake can be removed (on iPhone the date picker can't empty a date).
-- Assistant: a change to something you already have (recipe, bag, brew, water, gear) can be applied with one tap: **Apply** saves exactly the before → after lines shown, or open the editor to review and adjust first. Nothing changes until you tap.
-- Assistant: more bag actions, each a button you tap: set what's left ("set this bag back to full"), mark opened or unopened, freeze, thaw, and put a finished bag back in the Stash.
-- Stash: a bag card has fewer buttons. Freeze… and Recommend a brew… moved to its ⋯ menu; Thaw… stays on a frozen bag.
+- **Assistant can change things for you, with one tap to confirm:** a change to something you already have (a recipe, Stash bag, brew, water recipe or gear) is listed as before → after lines with an **Apply** button that saves exactly those changes, or open the editor to review and adjust first. A change the editor needs to show you (new steps, a grinder changing type, recipe steps that mention amounts in words) offers Review only. Nothing changes until you tap.
+- **More bag actions in the assistant,** each a button you tap: set what's left ("set this bag back to full"), mark opened or unopened, freeze, thaw, and put a finished bag back in the Stash. Each is offered only when it can change the bag, and a button kept from an earlier conversation checks the bag again when tapped instead of re-dating or undoing anything.
+- **Stash:** an open bag can go back to unopened (⋯ → Mark unopened), and each date in Edit bag has a × to clear it, so a date set by mistake can be removed (on iPhone the date picker can't empty a date).
+- **Stash:** a bag card has fewer buttons. Freeze… and Recommend a brew… moved to its ⋯ menu; Thaw… stays on a frozen bag.
 
 ## 0.11.0
 
