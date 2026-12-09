@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { api, opId, type Gear, type Recipe } from "../api";
-import { ErrorBox, FullScreen, confirmDiscard, useData, useTemp } from "../ui";
+import { api, opId, type Bag, type Gear, type Recipe } from "../api";
+import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp } from "../ui";
 import { localDay } from "../../shared/filters";
 import type { Method } from "../../shared/grind";
-import type { Step } from "../../shared/brew";
+import { hasUnscaledQuantities, scaleSteps, validateBrewPlan, type Step } from "../../shared/brew";
 import type { LibGear } from "../GearLibrary";
 import { BrewForm, type AssistantBrewDraft } from "./BrewLog";
 import { RecipeEditor } from "./Recipes";
@@ -30,7 +30,7 @@ type Drafts = {
 type Kind = keyof Drafts;
 const KINDS: Kind[] = ["brews", "recipes", "gear", "bags", "waters"];
 /** `opId` is given when the reply arrives: one per proposed action, reused only for a retry of that action. */
-type Action = { type: "use_coffee" | "finish_bag"; bagId: number; grams: number | null; opId?: string };
+type Action = { type: "use_coffee" | "set_remaining" | "finish_bag" | "open_bag" | "unopen_bag" | "unfinish_bag" | "freeze_bag" | "thaw_bag"; bagId: number; grams: number | null; opId?: string };
 const forModel = ({ opId: _, ...a }: Action) => a;
 type Done = { label: string; value: unknown };
 type Source = { title: string; url: string };
@@ -41,6 +41,9 @@ type Reply = Partial<Drafts> & { answer: string; warnings?: string[]; sources?: 
 type Editing = { kind: Kind; index: number; item: number; template?: Gear };
 const NOUN: Record<Kind, string> = { brews: "brew", recipes: "recipe", gear: "gear", bags: "coffee", waters: "water" };
 const SAVED: Record<Kind, string> = { brews: "Brew saved", recipes: "Recipe saved", gear: "Gear saved", bags: "Coffee saved", waters: "Water saved" };
+const APPLIED: Record<Kind, string> = { brews: "Brew changed", recipes: "Recipe changed", gear: "Gear changed", bags: "Coffee changed", waters: "Water changed" };
+/** What a change to each kind reloads. */
+const RELOADS: Record<Kind, Parameters<ReturnType<typeof useData>["reload"]>[0]> = { brews: ["brews", "bags", "water"], recipes: ["recipes", "water"], gear: ["gear", "recipes"], bags: ["bags", "recipes"], waters: ["water", "recipes", "brews"] };
 const EXAMPLES = ["Log a brew", "Create a recipe", "Add coffee to my Stash", "Why was my last brew sour?"];
 /** Enter sends only with a hardware keyboard; on a touch keyboard Enter is a new line and Send is the button. */
 const enterSends = () => typeof matchMedia === "function" && matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -194,8 +197,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     setRunning((r) => ({ ...r, [key]: true }));
     const op = a.opId ?? opId();
     return act(async () => {
-      if (a.type === "use_coffee") await api.post(`/api/inventory/${a.bagId}/use`, { grams: a.grams, opId: op });
-      else await api.post(`/api/inventory/${a.bagId}/finish`, {});
+      await runBagAction(a, op);
       // Done once the server has it: a failed reload must not leave the button there to take the grams again.
       markDone(index, keyOf("action", item), { label, value: forModel(a) });
       await reload(["bags"]).catch(() => {});
@@ -222,9 +224,47 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     const name = kind === "brews" ? d.coffee ?? bagName(d.inventoryId) : d.name;
     return `Review ${NOUN[kind]}${many && name ? `: ${name}` : ""}`;
   };
+  /** What an action does, through the same API as the Stash's own buttons. */
+  const runBagAction = async (a: Action, op: string) => {
+    const id = a.bagId;
+    if (a.type === "use_coffee") return api.post(`/api/inventory/${id}/use`, { grams: a.grams, opId: op });
+    // The rest from the bag as it is now, not as it was when the reply came (a kept conversation keeps its buttons for a
+    // day): a button that no longer fits says so instead of re-dating or undoing something.
+    const bag = await api.get<Bag>(`/api/inventory/${id}`);
+    const finished = bag.finishedDate != null;
+    if (a.type === "unfinish_bag") {
+      if (!finished) throw new Error(`${bag.name} is already in your Stash.`);
+      return api.put(`/api/inventory/${id}`, { finishedDate: null });
+    }
+    if (finished) throw new Error(`${bag.name} is finished now.`);
+    if (a.type === "set_remaining") return api.post(`/api/inventory/${id}/remaining`, { remainingG: a.grams });
+    if (a.type === "finish_bag") return api.post(`/api/inventory/${id}/finish`, {});
+    if (a.type === "open_bag") {
+      if (bag.openedDate) throw new Error(`${bag.name} is already open (since ${fmtDate(bag.openedDate)}).`);
+      return api.post(`/api/inventory/${id}/open`, {});
+    }
+    if (a.type === "unopen_bag") {
+      if (!bag.openedDate) throw new Error(`${bag.name} isn't open.`);
+      return api.put(`/api/inventory/${id}`, { openedDate: null });
+    }
+    const periods = bag.frozenPeriods ?? [], open = periods.findIndex((p) => !p.to), now = new Date().toISOString();
+    if (a.type === "freeze_bag") {
+      if (open >= 0) throw new Error(`${bag.name} is already frozen.`);
+      return api.put(`/api/inventory/${id}`, { frozenPeriods: [...periods, { from: now, to: null }] });
+    }
+    if (open < 0) throw new Error(`${bag.name} isn't frozen.`);
+    return api.put(`/api/inventory/${id}`, { frozenPeriods: periods.map((p, i) => i === open ? { ...p, to: now } : p) });
+  };
   const actionLabel = (a: Action) => {
     const name = bagName(a.bagId) ?? "the bag";
-    return a.type === "use_coffee" ? `Use ${a.grams} g of ${name}` : `Mark ${name} finished`;
+    const size = bags.find((b) => b.id === a.bagId)?.amountG;
+    return { use_coffee: `Use ${a.grams} g of ${name}`, set_remaining: a.grams === size ? `Set ${name} back to full (${a.grams} g left)` : `Set ${name} to ${a.grams} g left`, finish_bag: `Mark ${name} finished`, open_bag: `Mark ${name} opened`, unopen_bag: `Mark ${name} unopened`,
+      unfinish_bag: `Put ${name} back in your Stash`, freeze_bag: `Freeze ${name}`, thaw_bag: `Thaw ${name}` }[a.type];
+  };
+  const actionDone = (a: Action) => {
+    const name = bagName(a.bagId) ?? "The bag";
+    return { use_coffee: `Used ${a.grams} g of ${bagName(a.bagId) ?? "the bag"}`, set_remaining: `${name} has ${a.grams} g left`, finish_bag: `${name} marked finished`, open_bag: `${name} marked opened`, unopen_bag: `${name} marked unopened`,
+      unfinish_bag: `${name} is back in your Stash`, freeze_bag: `${name} frozen`, thaw_bag: `${name} thawed` }[a.type];
   };
   /**
    * Another grinder in a change: the item's old dial number means nothing on it. Like the recipe editor's own grinder
@@ -283,9 +323,53 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     const lines = FIELDS[kind].filter(([k]) => k in f && !same(f[k], was[k])).map(([k, label, unit]) => unit === "text" ? `${label} changed` : `${label}: ${show(was[k], unit)} → ${show(f[k], unit)}`);
     if (kind === "brews" && start.brewedOn && start.brewedOn !== localDay(was.brewedAt)) lines.push(`Brewed on: ${localDay(was.brewedAt)} → ${start.brewedOn}`);
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
+    else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");
     if (kind === "waters" && start.lines) lines.push(`Minerals: ${was.lines?.length ?? was.additives?.length ?? 0} replaced with ${start.lines.length}`);
     if (kind === "waters" && f.baseId && f.baseId !== was.baseId) lines.push("Base water changed");
     return lines;
+  };
+
+  /** A recipe change with new water but not new steps: the steps' targets follow it, as in the recipe editor. */
+  const stepsFollowWater = (f: Record<string, any>, was: any) => !f.steps && f.waterG != null && was.waterG && f.waterG !== was.waterG && (was.steps ?? []).some((s: Step) => s.targetWaterG != null);
+  /**
+   * Why a change has to be reviewed in its editor instead of applied with one tap (null: Apply is offered). Apply saves
+   * exactly the before → after lines shown, so anything the editor would ask the person to look at goes to the editor.
+   */
+  const needsReview = (kind: Kind, d: any, was: any): string | null => {
+    if (!was || !summary(kind, d, was).length) return "nothing to apply";
+    const f = changes(kind, d, was).f as Record<string, any>;
+    if (kind === "gear" && f.type && f.type !== was.type) return "another kind of gear";
+    if (kind === "recipes" && f.steps) return validateBrewPlan(f.name ?? was.name, f.doseG ?? was.doseG, f.waterG ?? was.waterG, f.steps);
+    if (kind === "recipes" && stepsFollowWater(f, was) && hasUnscaledQuantities(was.steps ?? [])) return "steps with written quantities";
+    return null;
+  };
+  /** One tap: the change saved through the same API its editor uses, with nothing but what the summary lists. */
+  const applyChange = (index: number, item: number, kind: Kind, d: any, was: any) => {
+    const key = `apply:${index}:${item}:${kind}`;
+    if (running[key]) return;
+    setRunning((r) => ({ ...r, [key]: true }));
+    const start = changes(kind, d, was), f: Record<string, any> = { ...start.f };
+    for (const k of ["coffee", "notes", "recipeName", "url"]) if (k in f) f[k] = f[k] || null;
+    return act(async () => {
+      if (kind === "bags") await api.put(`/api/inventory/${was.id}`, f);
+      else if (kind === "brews") {
+        // As in the brew editor: another day is noon local time on it (today: now), the same day keeps the time.
+        const day = start.brewedOn && start.brewedOn !== localDay(was.brewedAt) ? start.brewedOn : null;
+        const [y, m, dd] = (day ?? "").split("-").map(Number);
+        await api.put(`/api/brews/${was.id}`, { ...f, ...(day ? { brewedAt: (day === localDay(new Date().toISOString()) ? new Date() : new Date(y, m - 1, dd, 12)).toISOString() } : {}) });
+      } else if (kind === "recipes") {
+        const steps: Step[] = f.steps ?? (stepsFollowWater(f, was) ? scaleSteps(was.steps, was.waterG, f.waterG) : was.steps ?? []);
+        await api.put(`/api/recipes/${was.id}`, { ...was, ...f, coffee: (f.coffee ?? was.coffee) || null, notes: (f.notes ?? was.notes) || null, steps: steps.map((s) => ({ ...s, detail: s.detail || null })) });
+      } else if (kind === "gear") await api.put(`/api/gear/${was.id}`, { ...was, ...f });
+      else {
+        // As in the water editor: a library base brings its own hardness, so a custom base's name and numbers go.
+        const body = { ...was, ...f, ...(start.lines ? { additives: start.lines } : {}) };
+        if (body.baseId) Object.assign(body, { baseName: null, baseGh: null, baseKh: null });
+        await api.put(`/api/water/${was.id}`, body);
+      }
+      markDone(index, keyOf(kind, item), { label: APPLIED[kind], value: f });
+      await reload(RELOADS[kind]).catch(() => {});
+    }, APPLIED[kind]).finally(() => setRunning((r) => { const { [key]: _, ...rest } = r; return rest; }));
   };
 
   const cur = editing ? messages[editing.index]?.drafts?.[editing.kind][editing.item] as any : null;
@@ -302,7 +386,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   } : null;
   const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, notes: cur.notes, steps: cur.steps } : undefined;
 
-  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, and actions only happen when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → Discover & AI), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
+  const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → Discover & AI), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
   return <InsideAssistant.Provider value={true}>
     <FullScreen title="Brewlab assistant" onClose={close} footer={<div className="assistant-compose"><label className="sr-only" htmlFor="assistant-message">Message</label><textarea ref={input} id="assistant-message" rows={2} maxLength={4000} disabled={busy} enterKeyHint={enterSends() ? "send" : "enter"} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) { e.preventDefault(); void send(); } }} placeholder={focus ? `Ask about ${focus.label}…` : "Ask anything about your coffee…"} />{busy ? <button type="button" onClick={stop}>Stop</button> : <button type="button" className="primary" disabled={!text.trim()} onClick={send}>Send</button>}</div>}>
       <div className="assistant-chat" data-testid="assistant" role="log" aria-live="polite" aria-label="Conversation">
@@ -327,12 +411,19 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
                 <button className="assistant-review" onClick={() => setEditing({ kind: k, index: i, item: j })}>{match ? "Review as custom gear" : label} →</button>
                 {(() => { const lines = summary(k, d, target(k, d)); return lines.length ? <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul> : null; })()}
                 {!!d.warnings?.length && <ul className="assistant-warnings muted small">{d.warnings.map((w: string, n: number) => <li key={n}>{w}</li>)}</ul>}
+                {(() => {
+                  // Edited in its editor already: those edits are saved there, not replaced by the suggestion.
+                  const was = target(k, d), key = { kind: k, index: i, item: j };
+                  if (!was || edits.current[editKey(key)] || needsReview(k, d, was)) return null;
+                  const many = summary(k, d, was).length > 1, name = k === "brews" ? null : (was as { name?: string }).name;
+                  return <button className="assistant-review primary" data-testid="assistant-apply" disabled={!!running[`apply:${i}:${j}:${k}`]} onClick={() => applyChange(i, j, k, d, was)}>{many ? "Apply these changes" : "Apply this change"}{count > 1 && name ? ` to ${name}` : ""}</button>;
+                })()}
               </div>;
             }))}
             {m.actions?.map((a, j) => {
               const done = m.done?.[keyOf("action", j)], label = actionLabel(a);
               return done ? <p key={`a${j}`} className="assistant-saved small" role="status">✓ {done.label}</p>
-                : <button key={`a${j}`} className="assistant-review primary" data-testid="assistant-action" disabled={!!running[a.opId ?? `${i}:${j}`]} onClick={() => runAction(i, j, a, a.type === "use_coffee" ? `Used ${a.grams} g of ${bagName(a.bagId) ?? "the bag"}` : `${bagName(a.bagId) ?? "Bag"} marked finished`)}>{label}</button>;
+                : <button key={`a${j}`} className="assistant-review primary" data-testid="assistant-action" disabled={!!running[a.opId ?? `${i}:${j}`]} onClick={() => runAction(i, j, a, actionDone(a))}>{label}</button>;
             })}
           </div></div>;
         })}

@@ -15,7 +15,7 @@ try {
     await route.fulfill({ json: { name: "Another recommendation", brewerId: brewer.id, brewerName: brewer.name, grinderId: grinder.id, grinderName: grinder.name, method: "pourover", coffee: "Coffee", doseG: 18, waterG: 300, tempC: 94, grindSetting: 5, grindSecondary: null, notes: "Adjust to taste", steps: [{ label: "Prepare", detail: "Rinse first", atSec: 0, targetWaterG: 0 }, { label: "Bloom", detail: "Pour 50 g gently", atSec: 0, targetWaterG: 50 }], inventoryId: bagId, roastLevel: "Light" } });
   });
   await page.goto(`${base}/#/brew/stash`);
-  await page.getByRole("button", { name: "Recommend a brew" }).first().click();
+  await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
   const form = page.getByTestId("recommend-brew-form");
   const choices = form.locator('button[aria-pressed]');
   assert.ok(await choices.count() >= 3);

@@ -14,7 +14,7 @@ try {
     await route.fulfill({ json: { name: "One-off brew", brewerId: brewer.id, brewerName: brewer.name, grinderId: grinder.id, grinderName: grinder.name, method: "pourover", coffee: "Coffee", doseG: 18, waterG: 300, tempC: 94, grindSetting: 5, steps: [{ label: "Bloom", detail: "Pour gently", atSec: 0, targetWaterG: 50 }], inventoryId: bagId, notes: "" } });
   });
   await page.goto(`${base}/#/brew/stash`);
-  await page.getByRole("button", { name: "Recommend a brew" }).first().click();
+  await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();
   await page.getByTestId("recommended-recipe-editor").waitFor();
   let asked = "";
