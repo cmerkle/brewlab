@@ -21,7 +21,7 @@ try {
   ids.push(bag.id, unknown.id);
   await page.goto(`${BASE}/#/brew/stash`);
   const card = page.getByTestId(`bag-${bag.id}`);
-  await card.getByRole("button", { name: "Freeze…" }).click();
+  await card.getByRole("button", { name: /^More actions for/ }).click(); await page.getByRole("menuitem", { name: "Freeze…" }).click();
   let dialog = page.getByRole("dialog");
   assert.equal(await dialog.locator('input[type="datetime-local"]').count(), 1);
   for (const theme of ["light", "dark"]) {
@@ -72,7 +72,7 @@ try {
   assert.equal(saved.frozenPeriods.length, 1);
   assert.match(saved.frozenPeriods[0].to, /^2025-03-13T12:00/);
   const missing = page.getByTestId(`bag-${unknown.id}`);
-  await missing.getByRole("button", { name: "Freeze…" }).click();
+  await missing.getByRole("button", { name: /^More actions for/ }).click(); await page.getByRole("menuitem", { name: "Freeze…" }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByText(/roast date is unknown/i).waitFor();
   await dialog.getByRole("button", { name: "Freeze", exact: true }).click();

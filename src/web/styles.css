@@ -772,3 +772,9 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .assistant-compose textarea { flex: 1 1 auto; min-width: 0; resize: vertical; max-height: 35vh; }
 .assistant-compose button { flex: none; }
 @media (orientation: landscape) and (max-height: 540px) { html.tabbar .assistant-button { width: 34px; height: 34px; min-height: 34px; } }
+
+/* A date field with its × (Edit bag): the input takes the room, × sits beside it, dimmed while there's nothing to clear. */
+.date-clear { display: flex; align-items: center; gap: 4px; }
+.date-clear input { flex: 1; min-width: 0; }
+.date-clear .date-x { flex: none; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 1.5rem; line-height: 1; }
+.date-clear .date-x:disabled { opacity: 0.35; }

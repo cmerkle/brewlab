@@ -8,14 +8,16 @@ let release;
 try {
   await Promise.all([page.waitForResponse((r) => r.url().endsWith("/api/ai")), page.goto(`${base}/#/brew/stash`)]);
   await page.locator('[data-testid^="bag-"]').first().waitFor();
-  assert.equal(await page.getByRole("button", { name: "Recommend a brew" }).count(), 0, "no AI provider: the button is hidden");
+  await page.getByRole("button", { name: /^More actions for/ }).first().click();
+  assert.equal(await page.getByRole("menuitem", { name: "Recommend a brew…" }).count(), 0, "no AI provider: the menu item is hidden");
+  await page.keyboard.press("Escape");
   await page.route("**/api/ai", (route) => route.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })); // the button needs an AI provider
   await page.route("**/api/inventory/*/recommend-brew", async (route) => {
     await new Promise((resolve) => { release = resolve; });
     await route.fulfill({ json: { name: "Late response" } }).catch(() => {});
   });
   await page.reload();
-  await page.getByRole("button", { name: "Recommend a brew" }).first().click();
+  await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Recommend a brew" }).click();
   await page.getByRole("button", { name: "Creating recommendation…" }).waitFor();
   await page.getByRole("button", { name: "Back", exact: true }).click();
