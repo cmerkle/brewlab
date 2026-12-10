@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- With water in oz, the coffee, water and ratio boxes line up again (Brew setup, Save to Brew Log, the recipe editor and the ratio calculator); "= 340 g on the scale" sits under the water box.
+- On iPhone, tapping a button while typing now finishes typing first, as in native apps. The keyboard's ↑ ↓ ✓ bar could stay on screen after tapping Ready to brew with the keyboard open. The assistant's Send keeps the keyboard open.
+
 ## 0.13.0
 
 - **A new look, closer to an iOS app:** neutral greys, inset grouped forms (Brew setup, Log a brew, Edit bag, the recipe, gear and water editors), large page titles, a cleaner tab bar, and ⓘ buttons for help text instead of paragraphs. Nothing was removed: every setting and action is still there.

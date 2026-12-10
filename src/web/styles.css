@@ -1064,3 +1064,9 @@ button, a.button, .row-main, .brew-open { transition: opacity .12s ease, backgro
 
 /* A link standing alone in a card's info line (Roaster page ↗) isn't underlined; links inside sentences are. */
 .meta-line a { text-decoration: none; }
+
+/* "= 340 g on the scale" under an oz water box doesn't lift that box above its neighbours in a row of numbers
+   (they line up at the bottom): it hangs below the box on one line, and the row keeps room for it. */
+div.group > .cols > .field:has(> .water-grams) { position: relative; }
+div.group > .cols > .field > .water-grams { position: absolute; left: 0; top: calc(100% + 4px); white-space: nowrap; margin: 0; }
+div.group > .cols:has(> .field > .water-grams) { padding-bottom: 32px; }
