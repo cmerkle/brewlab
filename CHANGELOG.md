@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.3
+
+- Stash freshness pills (Resting, Peak window, Past peak) could disappear until the app was restarted, if the list of roast levels failed to load once (for example after a moment offline). That list, the brew taste words and the water library now retry by themselves, and at once when you come back to the app.
+
 ## 0.13.2
 
 - Page titles no longer clip the bottom of letters like g and y (seen on Windows, whose font draws them lower).
