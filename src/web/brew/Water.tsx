@@ -3,7 +3,7 @@ import { httpUrl } from "../../shared/url";
 // Recipes name a default water and brews record theirs, so the Brew Log can compare waters.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useShared } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -12,16 +12,8 @@ import {
 
 /* ---------- the library (bases, additives, recipes), fetched once ---------- */
 
-let catalogPromise: Promise<WaterCatalog> | null = null;
 export function useWaterCatalog(refresh = 0) {
-  const [cat, setCat] = useState<WaterCatalog | null>(null);
-  useEffect(() => {
-    if (refresh || !catalogPromise) catalogPromise = api.get<WaterCatalog>("/api/water/catalog");
-    let live = true;
-    catalogPromise.then((c) => live && setCat(c), () => { catalogPromise = null; });
-    return () => { live = false; };
-  }, [refresh]);
-  return cat;
+  return useShared<WaterCatalog>("/api/water/catalog", refresh); // retried by itself if loading fails
 }
 
 /** "GH 90 · KH 43 ppm" — unknown values show as —. */
