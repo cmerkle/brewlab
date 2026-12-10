@@ -596,6 +596,7 @@ export function brewRouter(db: DB) {
       person: me,
       recipes: (db.prepare("SELECT * FROM recipes WHERE userId=? ORDER BY name").all(uid) as any[]).map(recipeRow),
       brews: brewLog(db, uid),
+      coffeeUses: db.prepare("SELECT inventoryId, coffee, grams, usedAt FROM coffee_uses WHERE userId=? ORDER BY usedAt DESC").all(uid),
       bagRatings: db.prepare(`SELECT i.name, i.roaster, i.origin, i.purchaseDate, n.rating, n.notes FROM bag_notes n JOIN inventory_items i ON i.id=n.bagId
         WHERE n.userId=? AND (n.rating IS NOT NULL OR COALESCE(n.notes,'')<>'') ORDER BY i.purchaseDate DESC, i.name`).all(uid),
       tastings: db.prepare("SELECT * FROM tastings WHERE userId=? ORDER BY createdAt DESC").all(uid),
@@ -613,6 +614,19 @@ export function brewRouter(db: DB) {
       return res.json(brewLog(db, Number(who)).map((b) => ({ ...b, mine: false })));
     }
     res.json(brewLog(db, uid));
+  });
+  /** Your "Use coffee" taps (dated grams; Insights adds them to coffee used). ?who= as for /brews. */
+  r.get("/coffee-uses", (req, res) => {
+    const uid = uidOf(req);
+    const who = String(req.query.who ?? "");
+    const q = "SELECT id, userId, inventoryId, coffee, grams, usedAt FROM coffee_uses";
+    if (who && who !== String(uid)) {
+      if (!sharingOf(db).insights) return bad(res, "The household doesn't share brew logs. The admin can turn that on in Settings → Household.", 403);
+      if (who === "household") return res.json(db.prepare(`${q} ORDER BY usedAt DESC`).all());
+      if (!/^\d+$/.test(who)) return bad(res, "who is household or a person's id");
+      return res.json(db.prepare(`${q} WHERE userId=? ORDER BY usedAt DESC`).all(Number(who)));
+    }
+    res.json(db.prepare(`${q} WHERE userId=? ORDER BY usedAt DESC`).all(uid));
   });
   const brewValues = (d: z.infer<typeof BrewSchema>, userId: number) => {
     const names = gearNames();
@@ -1150,6 +1164,7 @@ export function brewRouter(db: DB) {
   /**
    * "Use coffee": grams taken from the bag without logging a brew (a gift, a test grind, a spill).
    * Added to unloggedG, the same place "edit what's left" records it; like a brew, it opens an unopened bag.
+   * Each use is also kept, dated and as the person's, in coffee_uses (Insights counts it as coffee used).
    */
   r.post("/inventory/:id/use", (req, res) => {
     const id = Number(req.params.id);
@@ -1173,6 +1188,7 @@ export function brewRouter(db: DB) {
         db.prepare("INSERT INTO use_ops (opId, bagId, createdAt) VALUES (?,?,?)").run(opId, id, now);
       }
       db.prepare("UPDATE inventory_items SET unloggedG=ROUND(COALESCE(unloggedG,0)+?, 1), updatedAt=? WHERE id=?").run(grams, now, id);
+      db.prepare("INSERT INTO coffee_uses (userId, inventoryId, coffee, grams, usedAt) VALUES (?,?,?,?,?)").run(uidOf(req), id, ex.name, Math.round(grams * 10) / 10, now);
       openOnBrew(db, id, now);
     })();
     res.json(row());
@@ -1184,7 +1200,7 @@ export function brewRouter(db: DB) {
     if (!bag) return bad(res, "Bag not found", 404);
     db.transaction(() => {
       // Linked recipes/brews keep their coffee name and lose the link.
-      for (const t of ["recipes", "brews"]) db.prepare(`UPDATE ${t} SET coffee=COALESCE(coffee, ?), inventoryId=NULL WHERE inventoryId=?`).run(bag.name, id);
+      for (const t of ["recipes", "brews", "coffee_uses"]) db.prepare(`UPDATE ${t} SET coffee=COALESCE(coffee, ?), inventoryId=NULL WHERE inventoryId=?`).run(bag.name, id);
       db.prepare("DELETE FROM inventory_items WHERE id=?").run(id);
       if (bag.photo) removeUpload(db, bag.photo);
       // Picks for this coffee are no longer "in inventory" unless another bag still matches.
