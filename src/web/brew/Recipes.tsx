@@ -81,7 +81,8 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
       )}
       {groups.map(([key, rs]) => (
         <section key={key}>
-          <h2 className="group">{rs[0].brewerName ?? "Other"}</h2>
+          {/* Rows under a brewer don't repeat it, so a brewer removed from gear says so here. */}
+          <h2 className="group">{rs[0].brewerName ?? "Other"}{!rs[0].brewerId && rs[0].brewerName ? " (removed from gear)" : ""}</h2>
           <div className="rows recipe-rows">{rs.map((r) => card(r, true))}</div>
         </section>
       ))}

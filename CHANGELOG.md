@@ -12,7 +12,7 @@
 - **On a computer,** Recipes and the Brew Log use two columns.
 - **Moved:** the Brew Log's Best-rated coffees and Waters compared are now in Insights ("What you rate highest", with a recipe picker); Recipes filters by brewer and method with the filter button instead of a dropdown; the ratio calculator is in More and Brew setup instead of the Recipes title bar; Stash sorting is the two icons beside the Stash/Archive tabs; a Discover pick's Save, Pass and Clear are in its ⋯ menu (Tried it stays).
 - Buttons dim when pressed on iPhone and dialogs rise in briefly (not with Reduce Motion on).
-- Fixes: segmented buttons in Settings no longer squeeze to one letter per line on narrow screens; long step names in the brew timer are left-aligned; favourite recipes show their brewer, dose and ratio without cutting off.
+- Fixes: segmented buttons in Settings no longer squeeze to one letter per line on narrow screens; long step names in the brew timer are left-aligned; favourite recipes show their brewer, dose and ratio without cutting off; a brewer removed from your gear is marked on its recipes' heading.
 
 ## 0.12.0
 
