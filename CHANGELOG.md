@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 - Stash and Archive: new sort, *Last brewed* (your most recent brew of each bag; bags never brewed go last).
 - Insights: coffee taken with *Use coffee* now counts as coffee used (the headline, its running total and the Your coffee charts by grams), on the day you used it. It never counts as a brew. Uses from before this version weren't dated, so they aren't included.
