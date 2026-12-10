@@ -8,7 +8,7 @@ import { AiProvider, AiSettings } from "./AiProvider";
 import { Wordmark } from "./Logo";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear } from "./GearLibrary";
 import { PrefsEditor, ResetPrefs } from "./discover/Taste";
-import { useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings } from "./ui";
+import { useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead } from "./ui";
 
 interface Template {
   id: string; name: string; method: string; credit: string | null; brewerName: string | null; grinderName: string | null;
@@ -183,7 +183,7 @@ function GearStep({ kind }: { kind: "brewer" | "grinder" }) {
                   <span className="muted small">{g.hasRanges ? `Converts for ${g.methods.length} method${g.methods.length === 1 ? "" : "s"}` : "No grind ranges yet"}</span>
                 )}
               </div>
-              <button className={on ? "small-btn on" : "primary small-btn"} aria-pressed={on} onClick={() => toggle(g)} aria-label={on ? `Remove ${g.name}` : `Add ${g.name}`}>
+              <button className={on ? "small-btn on" : "small-btn"} aria-pressed={on} onClick={() => toggle(g)} aria-label={on ? `Remove ${g.name}` : `Add ${g.name}`}>
                 {on ? "✓ Added" : "Add"}
               </button>
             </>
@@ -277,7 +277,7 @@ function CustomGrinder({ onDone }: { onDone: () => void }) {
           </select>
         </Field>
       </div>
-      <Field label="What setting do you use for a V60 / pour-over?" htmlFor="cg-v60" hint="Optional — skip it and the grinder still works; you just type settings yourself.">
+      <Field label="What setting do you use for a V60 / pour-over?" htmlFor="cg-v60" info="Optional — skip it and the grinder still works; you just type settings yourself.">
         <NumInput id="cg-v60" value={v60} onChange={propose} decimals={2} />
       </Field>
       {(low != null || high != null) && (
@@ -431,14 +431,12 @@ function DiscoverStep({ member = false }: { member?: boolean }) {
       {on && (
         <>
           <section className="card" data-testid="setup-taste">
-            <h2>Your taste (optional)</h2>
-            <p className="muted small">With no ratings yet, the first boards are popular, approachable coffees. Tap a few tags to point them your way; rating what you drink does the rest. More in Discover → Your taste.</p>
+            <CardHead title="Your taste (optional)" info={<>With no ratings yet, the first boards are popular, approachable coffees. Tap a few tags to point them your way; rating what you drink does the rest. More in Discover → Your taste.</>} />
             <ResetPrefs />
           </section>
           <PrefsEditor sections={["notes", "processes", "roasts"]} />
           <section className="card">
-            <h2>AI provider (optional)</h2>
-            <p className="muted small">Lets Brewlab research the weekly board and read bag photos. Without one, you add board candidates yourself and Brewlab filters and ranks them.</p>
+            <CardHead title="AI provider (optional)" info={<>Lets Brewlab research the weekly board and read bag photos. Without one, you add board candidates yourself and Brewlab filters and ranks them.</>} />
             {member ? <AiSettings admin={false} signin /> : <AiProvider />}
           </section>
         </>

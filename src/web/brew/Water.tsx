@@ -3,7 +3,7 @@ import { httpUrl } from "../../shared/url";
 // Recipes name a default water and brews record theirs, so the Brew Log can compare waters.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -61,10 +61,7 @@ export function Water() {
 
   return (
     <div className="stack">
-      <p className="muted small">
-        Water recipes: a base water, how much, and what you add. Pick one on a recipe or when you brew, and the Brew Log
-        compares how each water rated. Hardness (GH) and alkalinity (KH) are in ppm as CaCO₃.
-      </p>
+      <div className="inline-info"><span>Pick one on a recipe or when you brew.</span><Info about="water recipes">Water recipes: a base water, how much, and what you add. Insights → What you rate highest compares how each water rated. Hardness (GH) and alkalinity (KH) are in ppm as CaCO₃.</Info></div>
       {loaded && water.length === 0 && (
         <section className="card">
           <p>No water recipes yet.</p>
@@ -74,13 +71,14 @@ export function Water() {
           </div>
         </section>
       )}
+      <div className="cards">
       {water.map((w) => (
         <section key={w.id} className="card water-card" data-testid={`water-${w.id}`}>
           <header>
             <h3>{w.name}</h3>
             {w.concentrate ? <span className="tag">concentrate</span> : w.catalogId && <span className="tag">library</span>}
           </header>
-          <div className="small">{fmtVolume(w.volume, w.volumeUnit)} {w.baseName ?? "water"} + {linesText(w.additives)}</div>
+          <div className="muted">{fmtVolume(w.volume, w.volumeUnit)} {w.baseName ?? "water"} + {linesText(w.additives)}</div>
           {w.concentrate && <div className="small muted">The stock itself (add it by the gram to other waters):</div>}
           <HardnessLine h={w.hardness} />
           {!w.concentrate && <div className="small muted" data-testid="water-usage">
@@ -88,12 +86,13 @@ export function Water() {
             {w.usage.brews} brew{w.usage.brews === 1 ? "" : "s"}
             {w.usage.avgRating != null ? ` · avg ${w.usage.avgRating.toFixed(1)}★` : ""}
           </div>}
-          <div className="row wrap">
+          <div className="row wrap card-actions">
             <button onClick={() => setEditing(w)}>Edit</button>
             {httpUrl(w.source) && <a className="small" href={httpUrl(w.source)!} target="_blank" rel="noreferrer">Source</a>}
           </div>
         </section>
       ))}
+      </div>
       {loaded && water.length > 0 && (
         <div className="row wrap">
           <button onClick={() => setAdding(true)}>Add from the library</button>
@@ -118,24 +117,25 @@ function AddWater({ onClose, onCustom }: { onClose: () => void; onCustom: () => 
     }, `${t.name} added — edit your copy any time`);
   return (
     <FullScreen title="Add water" onClose={onClose} footer={<button className="block" onClick={onCustom}>Make your own</button>}>
-      <div className="stack">
-        <p className="muted small">Each library recipe cites where it comes from. Adding one gives you your own copy to change.</p>
+      <div className="stack grouped">
         {!cat && <p className="muted">Loading…</p>}
+        <div className="cards">
         {cat?.recipes.map((t) => (
           <section key={t.id} className="card" data-testid={`water-lib-${t.id}`}>
             <header>
               <h3>{t.name}</h3>
               {t.owned && <span className="tag">added</span>}
             </header>
-            <div className="small">{fmtVolume(t.volume, t.volumeUnit)} {t.baseName} + {linesText(t.lines)}</div>
+            <div className="muted">{fmtVolume(t.volume, t.volumeUnit)} {t.baseName} + {linesText(t.lines)}</div>
             <HardnessLine h={t.hardness} />
             {t.notes && <div className="small muted">{t.notes}</div>}
-            <div className="row wrap">
+            <div className="row wrap card-actions">
               <button className={t.owned ? "" : "primary"} onClick={() => add(t)} aria-label={`Add ${t.name}`}>{t.owned ? "Add another copy" : "Add"}</button>
               {httpUrl(t.source) && <a className="small" href={httpUrl(t.source)!} target="_blank" rel="noreferrer">Source</a>}
             </div>
           </section>
         ))}
+        </div>
       </div>
     </FullScreen>
   );
@@ -242,46 +242,48 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
   return (
     <FullScreen title={water ? "Edit water" : "New water"} onClose={onClose}
       footer={<div className="row">{water && <button className="danger" onClick={remove}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save water"}</button></div>}>
-      <div className="stack form" data-testid="water-form">
+      <div className="stack form grouped" data-testid="water-form">
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the amounts before saving; strengths come from Brewlab's library."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
+        <div className="group">
         <Field label="Name" htmlFor="wr-name"><input id="wr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Soft & bright" /></Field>
         <label className="check">
           <input type="checkbox" id="wr-concentrate" checked={f.concentrate} onChange={(e) => set("concentrate", e.target.checked)} />
           <span>This is a concentrate: a stock solution you add by the gram to other waters</span>
         </label>
-        <div className="grid2">
+        </div>
+        <div className="group">
           <Field label="Base water" htmlFor="wr-base">
             <select id="wr-base" value={f.baseId ?? ""} onChange={(e) => { baseTouched.current = true; set("baseId", e.target.value || null); }}>
               {cat?.bases.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               <option value="">Other…</option>
             </select>
           </Field>
-          <div className="grid2 tight">
-            <Field label="Volume" htmlFor="wr-volume" hint="All of it, additives included"><NumInput id="wr-volume" value={f.volume} onChange={(n) => set("volume", n)} min={0} max={100000} decimals={3} /></Field>
+          <div className="cols cols-2">
+            <Field label="Volume" htmlFor="wr-volume" info="All of it, additives included."><NumInput id="wr-volume" value={f.volume} onChange={(n) => set("volume", n)} min={0} max={100000} decimals={3} /></Field>
             <Field label="Unit" htmlFor="wr-volunit">
               <select id="wr-volunit" value={f.volumeUnit} onChange={(e) => set("volumeUnit", e.target.value as VolumeUnit)}>
                 {VOLUME_UNITS.map((u) => <option key={u} value={u}>{VOLUME_LABELS[u]}</option>)}
               </select>
             </Field>
           </div>
-        </div>
         {!f.baseId && <Field label="Base water name" htmlFor="wr-basename"><input id="wr-basename" value={f.baseName} onChange={(e) => set("baseName", e.target.value)} placeholder="e.g. Brita-filtered tap" /></Field>}
         {base?.note && <div className="hint">{base.note}</div>}
         {baseUnknown && (
-          <div className="grid2">
+          <div className="cols cols-2">
             <Field label="Base hardness (GH, ppm)" htmlFor="wr-basegh"><NumInput id="wr-basegh" value={f.baseGh} onChange={(n) => set("baseGh", n)} min={0} max={5000} decimals={1} /></Field>
             <Field label="Base alkalinity (KH, ppm)" htmlFor="wr-basekh"><NumInput id="wr-basekh" value={f.baseKh} onChange={(n) => set("baseKh", n)} min={0} max={5000} decimals={1} /></Field>
           </div>
         )}
+        </div>
 
-        <h3>Additives</h3>
+        <h3 className="group-title">Additives</h3>
         {lines.length === 0 && <p className="muted small">Nothing added yet.</p>}
         {lines.map((l, i) => {
           const a = l.additiveId ? cat?.additives.find((x) => x.id === l.additiveId) : undefined;
           const conc = l.concentrateId != null;
           const units = a ? unitsFor(a) : conc ? CONCENTRATE_UNITS : AMOUNT_UNITS;
           return (
-            <div key={l.key} className="step-edit" data-testid={`water-line-${i}`}>
+            <div key={l.key} className="group step-edit" data-testid={`water-line-${i}`}>
               <Field label={`Additive ${i + 1}`} htmlFor={`wr-add-${i}`}>
                 <select id={`wr-add-${i}`} value={l.additiveId ?? (conc ? `c:${l.concentrateId}` : CUSTOM)} onChange={(e) => pickAdditive(l, e.target.value)}>
                   {groups.map(([label, list]) => list.length > 0 && (
@@ -297,7 +299,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
                 </select>
               </Field>
               {!l.additiveId && !conc && <Field label="Name" htmlFor={`wr-lname-${i}`}><input id={`wr-lname-${i}`} value={l.name} onChange={(e) => setLine(l.key, { name: e.target.value })} placeholder="e.g. Apax Lab Jamaica" /></Field>}
-              <div className="grid2">
+              <div className="cols cols-2">
                 <Field label="Amount" htmlFor={`wr-amt-${i}`}><NumInput id={`wr-amt-${i}`} value={l.amount || null} onChange={(n) => setLine(l.key, { amount: n ?? 0 })} min={0} max={100000} decimals={3} /></Field>
                 <Field label="Unit" htmlFor={`wr-unit-${i}`}>
                   <select id={`wr-unit-${i}`} value={l.unit} onChange={(e) => setLine(l.key, { unit: e.target.value as AmountUnit })}>
@@ -306,7 +308,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
                 </Field>
               </div>
               {!l.additiveId && !conc && (
-                <div className="grid2">
+                <div className="cols cols-2">
                   <Field label="Adds GH (ppm), if known" htmlFor={`wr-lgh-${i}`}><NumInput id={`wr-lgh-${i}`} value={l.gh ?? null} onChange={(n) => setLine(l.key, { gh: n })} min={0} max={5000} decimals={1} /></Field>
                   <Field label="Adds KH (ppm), if known" htmlFor={`wr-lkh-${i}`}><NumInput id={`wr-lkh-${i}`} value={l.kh ?? null} onChange={(n) => setLine(l.key, { kh: n })} min={0} max={5000} decimals={1} /></Field>
                 </div>
@@ -324,8 +326,10 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
             {result.unknown.length > 0 && <ul className="plain small muted">{result.unknown.map((u) => <li key={u}>{u}</li>)}</ul>}
           </div>
         )}
+        <div className="group">
         <Field label="Notes" htmlFor="wr-notes"><textarea id="wr-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         <Field label="Source (link)" htmlFor="wr-source"><input id="wr-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
+        </div>
         <ErrorBox error={error} />
       </div>
     </FullScreen>

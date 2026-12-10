@@ -123,7 +123,8 @@ try {
   const first = p.locator('[data-testid^="recipe-"]').filter({ has: p.locator('[data-testid="recipe-toggle"]') }).first();
   const sharedName = (await first.locator(".row-title").textContent())?.trim();
   await first.locator('[data-testid="recipe-toggle"]').click();
-  await first.locator('[data-testid="recipe-share"]').click();
+  await first.getByRole("button", { name: /^More actions for / }).click(); // Share is in the recipe's ⋯ menu
+  await p.getByTestId("recipe-share").click();
   await first.getByText("shared", { exact: false }).first().waitFor();
   check(true, `the admin shares "${sharedName}"`);
 
@@ -202,7 +203,7 @@ try {
   const forSam = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "Alex made it for you" }) }).first();
   await forSam.waitFor();
   check(true, "Sam's log has the brew Alex made for them");
-  await forSam.getByRole("button", { name: "Details & rating" }).click();
+  await forSam.getByTestId("brew-details-open").click();
   const sf = p.locator('[data-testid="brew-details"]');
   check(await sf.getByText("Alex made this brew for you").isVisible(), "Sam's Details & rating page says who made it");
   const facts = await sf.getByTestId("brew-facts").innerText();

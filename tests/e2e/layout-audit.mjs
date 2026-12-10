@@ -231,7 +231,7 @@ async function navChecks(p, v) {
     const issues = [];
     const tabbar = document.documentElement.classList.contains("tabbar");
     if (tabbar !== touch) issues.push(`wrong layout: ${tabbar ? "tab bar" : "top nav"} on a ${touch ? "touch" : "desktop"} screen`);
-    const want = { "#/brew/recipes": ["Ratio calculator", "New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear": ["Add gear"] }[location.hash] ?? [];
+    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear": ["Add gear"] }[location.hash] ?? [];
     for (const label of want)
       if (!document.querySelector(`.head-actions button[aria-label="${label}"]`)) issues.push(`title-bar button "${label}" missing`);
     const nav = document.querySelector(".nav");

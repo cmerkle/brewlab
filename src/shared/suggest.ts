@@ -42,7 +42,7 @@ export interface Advice {
   note?: string | null;
 }
 
-/** Brew improvement suggestions (per person; Settings → Discover & AI). */
+/** Brew improvement suggestions (per person; Settings → AI & Discover). */
 export interface BrewAdviceSettings {
   enabled: boolean;
   /** "off": only when the brew was rated below `belowRating` or a tag points to a problem. */

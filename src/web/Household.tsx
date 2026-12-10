@@ -1,7 +1,7 @@
 // Settings → Household: sign-in, the people in the household, your devices and API tokens.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { useData, useDemo, fmtDate, Field, type Sharing } from "./ui";
+import { useData, useDemo, fmtDate, Field, type Sharing, CardHead } from "./ui";
 import { useMe, signOut, Avatar, SESSION_CHOICES, fmtSessionLength, type Person } from "./Auth";
 import { AvatarCrop } from "./AvatarCrop";
 
@@ -19,8 +19,7 @@ export function HouseholdSettings() {
   if (demo) {
     return (
       <section className="card" data-testid="household-card">
-        <h2>Household and sign-in</h2>
-        <p className="muted small">On your own install, turn on sign-in to add the people you live with: everyone gets their own recipes, brew log, Discover and settings, and shares the gear, stash and water. It's not available in the online demo.</p>
+        <CardHead title="Household and sign-in" info={<>On your own install, turn on sign-in to add the people you live with: everyone gets their own recipes, brew log, Discover and settings, and shares the gear, stash and water. It's not available in the online demo.</>} />
       </section>
     );
   }
@@ -96,9 +95,8 @@ function TurnOnSignin() {
   };
   return (
     <section className="card stack" data-testid="household-card">
-      <h2>Household and sign-in</h2>
+      <CardHead title="Household and sign-in" info={<>Turn it on to add the people you live with. Everyone gets their own recipes, brew log, ratings, Discover board and settings. Gear, the stash and water are shared by the household. You become its admin.</>} />
       <p className="small">Sign-in is off: anyone who can open Brewlab uses it as you.</p>
-      <p className="muted small">Turn it on to add the people you live with. Everyone gets their own recipes, brew log, ratings, Discover board and settings. Gear, the stash and water are shared by the household. You become its admin.</p>
       {!open ? (
         <button className="block" onClick={() => setOpen(true)} data-testid="signin-start">Turn on sign-in…</button>
       ) : (
@@ -114,7 +112,7 @@ function TurnOnSignin() {
             <input id="hh-pass2" type="password" value={again} onChange={(e) => setAgain(e.target.value)} autoComplete="new-password" required minLength={8} />
           </Field>
           {error && <div className="note" role="alert">{error}</div>}
-          <p className="hint">Scripts that call Brewlab (a backup from cron, Prometheus) will need an API token once sign-in is on. You can make one here afterwards.</p>
+          <p className="hint">Scripts that call Brewlab (cron backups, Prometheus) will need an API token; make one here afterwards.</p>
           <div className="row wrap">
             <button className="primary" type="submit">Turn on sign-in</button>
             <button type="button" onClick={() => setOpen(false)}>Cancel</button>
@@ -278,7 +276,7 @@ function AddPerson({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
         </label>
       )}
       {!invite && (
-        <Field label="Password" htmlFor="ap-pass" hint="At least 8 characters. Give it to them; they can change it in Settings.">
+        <Field label="Password" htmlFor="ap-pass" hint="At least 8 characters." info="Give it to them; they can change it in Settings.">
           <input id="ap-pass" type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" required minLength={8} />
         </Field>
       )}
@@ -322,7 +320,7 @@ function EditPerson({ person, self, onDone, onRemove }: { person: Member; self: 
       )}
       {!self && (<>
         {person.sessions > 0 && <button type="button" onClick={() => { if (confirm(`Sign ${person.name} out on all devices?`)) act(async () => { await api.del(`/api/users/${person.id}/sessions`); onDone(); }, "Devices signed out"); }}>Sign out their devices…</button>}
-        <Field label="New password" htmlFor={`ep-pass-${person.id}`} hint="Leave empty to keep theirs. A new one signs them out everywhere.">
+        <Field label="New password" htmlFor={`ep-pass-${person.id}`} info="Leave empty to keep theirs. A new one signs them out everywhere.">
           <input id={`ep-pass-${person.id}`} type="password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" minLength={8} />
         </Field>
         {f.password && person.apiTokens > 0 && <RevokeTokens count={person.apiTokens} whose={`${person.name}'s`} checked={f.revokeTokens} onChange={(v) => setF({ ...f, revokeTokens: v })} id={`ep-revoke-${person.id}`} />}
@@ -365,7 +363,7 @@ function TurnOffSignin() {
   if (others > 0)
     return (
       <div className="stack sub-card" data-testid="turn-off-blocked">
-        <p className="small">Sign-in can only be turned off once you're the only one here: without it, anyone who opens Brewlab uses it as you and sees your data. Remove the {others === 1 ? "other person" : `other ${others} people`} first (their recipes, brew log and ratings are deleted; gear, the stash and water stay).</p>
+        <p className="small">Sign-in can only be turned off when you're the only one here. Remove the {others === 1 ? "other person" : `other ${others} people`} first: their recipes, brew log and ratings are deleted; gear, the stash and water stay.</p>
         <div className="row wrap"><button type="button" onClick={() => setOpen(false)}>OK</button></div>
       </div>
     );
@@ -420,8 +418,7 @@ function TokensCard() {
   const origin = location.origin;
   return (
     <section className="card stack" data-testid="tokens-card">
-      <h2>API tokens</h2>
-      <p className="muted small">For scripts that call Brewlab: a nightly backup from cron, Prometheus, a shortcut. A token acts as you{me.user?.role === "admin" ? " (with admin rights)" : ""}, so keep it secret.</p>
+      <CardHead title="API tokens" info={<>For scripts that call Brewlab: a nightly backup from cron, Prometheus, a shortcut. A token acts as you{me.user?.role === "admin" ? " (with admin rights)" : ""}, so keep it secret.</>} />
       {made && (
         <div className="ok-note small stack" data-testid="new-token">
           <span><strong>{made.name}</strong>: copy it now. It won't be shown again. {made.expiresAt ? `It stops working on ${fmtDate(made.expiresAt)}.` : "It never expires."}</span>
@@ -504,43 +501,36 @@ function SharingCard() {
   );
   return (
     <section className="card stack" data-testid="sharing-card">
-      <h2>Sharing</h2>
-      <p className="muted small">Items stay with whoever added them, so you can switch an area back and forth without losing anything.</p>
+      <CardHead title="Sharing" info={<>Items stay with whoever added them, so you can switch an area back and forth without losing anything.</>} />
       {onOff("gear", "Gear", "gear")}
       {onOff("stash", "Stash", "the stash")}
       {onOff("water", "Water", "water recipes")}
       <div className="stack tight">
-        <div className="pref-row">
-          <h3>Recipes</h3>
+        <CardHead title="Recipes" level={3} info={<>{sh.recipes === "off" ? "Everyone's recipes are their own." : sh.recipes === "all" ? "Everyone sees everyone's recipes." : "Each person chooses which of their recipes to share (Share with household on the recipe)."} Others can brew from or copy a shared recipe; only its owner edits it.</>}>
           <div className="seg" role="group" aria-label="Share recipes">
             {([["off", "Private"], ["per-recipe", "Recipe by recipe"], ["all", "All"]] as const).map(([v, l]) => (
               <button key={v} className={sh.recipes === v ? "on" : ""} aria-pressed={sh.recipes === v} onClick={() => set({ recipes: v })}>{l}</button>
             ))}
           </div>
-        </div>
-        <p className="hint">{sh.recipes === "off" ? "Everyone's recipes are their own." : sh.recipes === "all" ? "Everyone sees everyone's recipes." : "Each person chooses which of their recipes to share (Share with household on the recipe)."} Others can brew from or copy a shared recipe; only its owner edits it.</p>
+        </CardHead>
       </div>
       <div className="stack tight">
-        <div className="pref-row">
-          <h3>Insights and brew logs</h3>
+        <CardHead title="Insights and brew logs" level={3} info={<>Shared: Insights can show the household's brews added up, or one person's. Ratings, Discover and settings always stay each person's own.</>}>
           <div className="seg" role="group" aria-label="Share Insights">
             {[true, false].map((v) => (
               <button key={String(v)} className={sh.insights === v ? "on" : ""} aria-pressed={sh.insights === v} onClick={() => set({ insights: v })}>{v ? "Shared" : "Private"}</button>
             ))}
           </div>
-        </div>
-        <p className="hint">Shared: Insights can show the household's brews added up, or one person's. Ratings, Discover and settings always stay each person's own.</p>
+        </CardHead>
       </div>
       <div className="stack tight">
-        <div className="pref-row">
-          <h3>Your AI key</h3>
+        <CardHead title="Your AI key" level={3} info={<>Shared: people without their own key use the household's (Settings → AI &amp; Discover) for bag photos and their weekly Discover research, on your account's bill.</>}>
           <div className="seg" role="group" aria-label="Share the AI key">
             {[true, false].map((v) => (
               <button key={String(v)} className={sh.ai === v ? "on" : ""} aria-pressed={sh.ai === v} onClick={() => set({ ai: v })}>{v ? "Shared" : "Admins only"}</button>
             ))}
           </div>
-        </div>
-        <p className="hint">Shared: people without their own key use the household's (Settings → Discover &amp; AI) for bag photos and their weekly Discover research, on your account's bill.</p>
+        </CardHead>
       </div>
     </section>
   );
@@ -595,8 +585,7 @@ export function SsoCard() {
   if (!v) return null;
   return (
     <section className="card stack" data-testid="sso-card">
-      <h2>Single sign-on</h2>
-      <p className="muted small">Let the household sign in with authentik (or another OpenID Connect or LDAP directory). Brewlab passwords keep working, so you can't be locked out. The first sign-in adds the person to the household.</p>
+      <CardHead title="Single sign-on" info={<>Let the household sign in with authentik (or another OpenID Connect or LDAP directory). Brewlab passwords keep working, so you can't be locked out. The first sign-in adds the person to the household.</>} />
       <OidcForm v={v} onSaved={setV} />
       <LdapForm v={v} onSaved={setV} />
     </section>
@@ -657,7 +646,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
               {copy("Sign-out return URI", `${base}/`, "oidc-post-logout")}
             </>
           )}
-          <p className="hint">Tip: pick a <strong>Signing Key</strong> in the authentik provider. Without one, authentik signs with the client secret, which Brewlab also accepts.</p>
+          <p className="hint">Tip: pick a <strong>Signing Key</strong> in the authentik provider (the client secret also works).</p>
           {field("issuer", "Issuer URL", "authentik: the provider's OpenID Configuration Issuer, like https://auth.example/application/o/brewlab/")}
           {field("clientId", "Client ID")}
           {field("clientSecret", "Client secret", o?.hasSecret ? "Saved. Leave empty to keep it." : undefined, "password")}
@@ -722,7 +711,7 @@ function LdapForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
           {field("adminGroup", "Admin group", `${groupHint} A name or a full DN.`)}
           {field("allowedGroup", "Allowed group", allowHint)}
           {field("recoveryUrl", "Password recovery link", "Optional. Shown on the sign-in screen for people who use this directory.", "url")}
-          <Field label="Sign-in timeout (seconds)" htmlFor="ldap-bind-timeout" hint="Time to approve a directory MFA request. Default 120 seconds; 10–300."><input id="ldap-bind-timeout" type="number" min={10} max={300} step={1} required value={bindTimeout} onChange={(e) => setBindTimeout(e.target.value)} /></Field>
+          <Field label="Sign-in timeout (seconds)" htmlFor="ldap-bind-timeout" info="Time to approve a directory MFA request. Default 120 seconds; 10–300."><input id="ldap-bind-timeout" type="number" min={10} max={300} step={1} required value={bindTimeout} onChange={(e) => setBindTimeout(e.target.value)} /></Field>
           <label className="toggle-row"><input type="checkbox" checked={linkExisting} onChange={(e) => setLinkExisting(e.target.checked)} /><span>Link existing accounts with the same directory username</span></label>
           <p className="hint">Only enable this if you trust the directory to control usernames. Matching accounts keep their Brewlab role and data.</p>
           <label className="toggle-row"><input type="checkbox" checked={f.tlsInsecure} onChange={(e) => setF({ ...f, tlsInsecure: e.target.checked })} /><span>Accept a self-signed certificate (LDAPS or StartTLS)</span></label>
@@ -801,11 +790,9 @@ function EmailCard() {
   );
   return (
     <section className="card stack" data-testid="email-card">
-      <div className="pref-row">
-        <h2>Email</h2>
+      <CardHead title="Email" info={<>Optional. With your own mail server (SMTP), Brewlab can email password-reset links and invites. Nothing else is ever sent.</>}>
         <span className="small muted">{v.fromEnv ? "set by the server" : s ? "on" : "off"}</span>
-      </div>
-      <p className="muted small">Optional. With your own mail server (SMTP), Brewlab can email password-reset links and invites. Nothing else is ever sent.</p>
+      </CardHead>
       {v.fromEnv ? <p className="hint">Set with SMTP_* environment variables on the server.</p> : !open ? (
         <div className="row wrap">
           <button onClick={() => setOpen(true)}>{s ? "Edit…" : "Set up…"}</button>

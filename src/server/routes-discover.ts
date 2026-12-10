@@ -1,4 +1,5 @@
 import { httpUrl } from "../shared/url.js";
+import { statedText } from "../shared/stash.js";
 import { publicResearchUrl } from "./imports.js";
 import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
@@ -228,8 +229,8 @@ export function discoverRouter(db: DB) {
     db.prepare("UPDATE picks SET inventoryState='adding' WHERE id=?").run(pick.id);
     try {
       const result = addToInventory(db, uidOf(req), {
-        name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: pick.processMethod, tastingNotes: pick.tastingNotes,
-        roastLevel: pick.roastLevel, priceAmount: pick.priceAmount, priceText: pick.priceText, url: httpUrl(pick.url),
+        name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: statedText(pick.processMethod), tastingNotes: pick.tastingNotes,
+        roastLevel: statedText(pick.roastLevel), priceAmount: pick.priceAmount, priceText: pick.priceText, url: httpUrl(pick.url),
       });
       db.prepare("UPDATE picks SET inventoryState='added' WHERE id=?").run(pick.id);
       res.json({ ...result, pick: db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) });

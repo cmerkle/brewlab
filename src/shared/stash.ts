@@ -143,15 +143,24 @@ export function restWindowFor(text: string | null | undefined, levels: RoastLeve
   return { level, rest: o?.rest ?? level.rest, peakEnd: o?.peakEnd ?? level.peakEnd };
 }
 
-export function freshnessNote(daysOffRoast: number | null, roastLevel: string | null | undefined, levels: RoastLevelDef[], overrides: RestOverrides = {}, bagWindow?: RestWindow | null): { text: string; tone: "info" | "ok" | "warn" } | null {
+/** `text` is the full sentence; `short` is the pill (the day count is beside it on the card). */
+export function freshnessNote(daysOffRoast: number | null, roastLevel: string | null | undefined, levels: RoastLevelDef[], overrides: RestOverrides = {}, bagWindow?: RestWindow | null): { text: string; short: string; tone: "info" | "ok" | "warn" } | null {
   const d = daysOffRoast;
   const w = restWindowFor(roastLevel, levels, overrides);
   if (d == null || d < 0 || !w) return null;
   const window = bagWindow ?? w;
   const which = roastLevel?.trim() ? ` for a ${w.level.label.toLowerCase()} roast` : "";
-  if (d < window.rest) return { text: `Day ${d} off roast — resting; usually best from about day ${window.rest}${which}`, tone: "info" };
-  if (d <= window.peakEnd) return { text: `Day ${d} off roast — in its peak window${which}`, tone: "ok" };
-  return { text: `Day ${d} off roast — past the usual peak window${which} (day ${window.peakEnd})`, tone: "warn" };
+  if (d < window.rest) return { text: `Day ${d} off roast — resting; usually best from about day ${window.rest}${which}`, short: `Resting · best from day ${window.rest}`, tone: "info" };
+  if (d <= window.peakEnd) return { text: `Day ${d} off roast — in its peak window${which}`, short: "Peak window", tone: "ok" };
+  return { text: `Day ${d} off roast — past the usual peak window${which} (day ${window.peakEnd})`, short: `Past peak · day ${window.peakEnd}`, tone: "warn" };
+}
+
+/** Research sometimes fills a field with "Not stated on the product page", "Unknown", "N/A" …: that's no value.
+ *  Returns the trimmed text, or null for those (used by Discover's pick card and Add to inventory). */
+const UNSTATED = /^\s*(not\b|unknown|unspecified|n\/?a\b|none\b|—|-|\?)/i;
+export function statedText(v: string | null | undefined): string | null {
+  const t = v?.trim();
+  return t && !UNSTATED.test(t) ? t : null;
 }
 
 /** Split "strawberry, citrus · milk chocolate and honey" into tags. */
