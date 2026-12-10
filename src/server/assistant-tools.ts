@@ -230,7 +230,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "brew_stats",
-      description: "Insights over a period: brews, grams, average rating and ratio, bags finished, spend, and the brews grouped by coffee, roaster, origin, process, roast level, brewer, grinder, recipe or method (count, grams, average rating), plus the best-rated groups.",
+      description: "Insights over a period: brews, grams (totals.grams = coffee used, brews plus Use coffee taps; brewGrams = brews only), average rating and ratio, bags finished, spend, and the brews grouped by coffee, roaster, origin, process, roast level, brewer, grinder, recipe or method (count, grams, average rating), plus the best-rated groups.",
       input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
         groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method"]).default("coffee") }),
       run: (a) => {
@@ -249,7 +249,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           return (brewBag(b, byId as any) as any)?.[a.groupBy] ?? null;
         };
         const day = (d: Date) => localDayOf(d.toISOString());
-        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: kpis(brews, all as any, r),
+        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: kpis(brews, all as any, r, db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as any[]),
           groupedBy: a.groupBy, groups: rankBy(inR, key, (b: any) => b.rating, 15, gramsOf).rows.map(({ share, ...x }) => ({ ...x, grams: x.value, value: undefined })),
           bestRated: bestRated(inR, key, (b: any) => b.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };
       },

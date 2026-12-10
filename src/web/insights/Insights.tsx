@@ -8,7 +8,7 @@ import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
   ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
-  type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
+  usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
 import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart } from "./charts";
 
@@ -16,7 +16,7 @@ type Scope = "brewed" | "grams" | "stash" | "all";
 /** What the "Your coffee" charts count. Only those four charts; brews and grams follow the period, bags don't. */
 const SCOPES: Record<Scope, { label: string; hint: string }> = {
   brewed: { label: "Brews in this period", hint: "Each brew in the period, by the Stash bag it was brewed from." },
-  grams: { label: "Coffee used in this period", hint: "Grams of coffee brewed in the period, by the Stash bag it came from." },
+  grams: { label: "Coffee used in this period", hint: "Grams of coffee brewed or taken with Use coffee in the period, by the Stash bag it came from." },
   stash: { label: "Bags in your stash now", hint: "Open and unopened bags today (the period doesn't apply)." },
   all: { label: "Every bag you've had", hint: "All bags, finished ones included (the period doesn't apply)." },
 };
@@ -51,6 +51,14 @@ export function Insights() {
     return () => { live = false; };
   }, [who, myBrews]); // eslint-disable-line react-hooks/exhaustive-deps
   const brews = who === "me" ? myBrews : theirs?.who === who ? theirs.brews : [];
+  // "Use coffee" taps (grams without a brew), for the same person or people; reloaded when bags change (a tap changes one).
+  const [usesFor, setUsesFor] = useState<{ who: string; uses: InsightUse[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.get<InsightUse[]>(`/api/coffee-uses${who === "me" ? "" : `?who=${who}`}`).then((u) => live && setUsesFor({ who, uses: u }), () => live && setUsesFor({ who, uses: [] }));
+    return () => { live = false; };
+  }, [who, bags]);
+  const uses = usesFor?.who === who ? usesFor.uses : [];
   const [period, setPeriod] = usePref<Period>("insights.period", "30d");
   const [scope, setScope] = usePref<Scope>("insights.scope", "brewed");
   const [unitPick, setUnitPick] = useState<Unit | null>(null);
@@ -63,25 +71,29 @@ export function Insights() {
 
   const fromBrews = scope === "brewed" || scope === "grams";
   const d = useMemo(() => {
-    const first = brews.length ? brews.map((b) => brewDate(b.brewedAt)).reduce((a, b) => (a < b ? a : b)) : null;
+    const dates = [...brews.map((b) => brewDate(b.brewedAt)), ...uses.map((u) => new Date(u.usedAt))]; // "all time" starts at the first brew or use
+    const first = dates.length ? dates.reduce((a, b) => (a < b ? a : b)) : null;
     const range = periodRange(p, now, first);
     const prev = previousRange(p, range);
     const inP = inRange(brews, range);
     const bagMap = new Map<number, InsightBag>(bags.map((b) => [b.id, b as InsightBag]));
-    const k = kpis(brews, bags as InsightBag[], range);
-    const kPrev = prev ? kpis(brews, bags as InsightBag[], prev) : null;
-    // Coffee charts: brews (each from its Stash bag) or bags, by the scope.
-    const coffeeItems: { bag: InsightBag | null; rating: number | null; doseG: number }[] =
-      fromBrews ? inP.map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, doseG: gramsOf(b) }))
+    const k = kpis(brews, bags as InsightBag[], range, uses);
+    const kPrev = prev ? kpis(brews, bags as InsightBag[], prev, uses) : null;
+    // Coffee charts: brews (each from its Stash bag) or bags, by the scope. By grams, Use coffee taps count too (not as brews).
+    const coffeeItems: { bag: InsightBag | null; rating: number | null; doseG: number; use?: true }[] =
+      fromBrews ? [
+        ...inP.map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, doseG: gramsOf(b) })),
+        ...(scope === "grams" ? usesInRange(uses, range).map((u) => ({ bag: u.inventoryId != null ? bagMap.get(u.inventoryId) ?? null : null, rating: null, doseG: u.grams, use: true as const })) : []),
+      ]
         : (bags as InsightBag[]).filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: (b as any).rating ?? null, doseG: 0 }));
     const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null }));
     return { range, prev, inP, k, kPrev, coffeeItems, ratedWithBag, bagMap };
-  }, [brews, bags, p, scope]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [brews, bags, p, scope, uses]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unit = unitPick ?? autoUnit(d.range);
   const tl = useMemo(() => timeline(d.inP, d.range, unit), [d, unit]);
   // Running totals across the period: grams from brews, money from bags bought (by purchase date).
-  const cumGrams = useMemo(() => cumulative(gramsEvents(d.inP), d.range), [d]);
+  const cumGrams = useMemo(() => cumulative(gramsEvents(d.inP, uses), d.range), [d, uses]);
   const spend = useMemo(() => spendEvents(bags as InsightBag[]), [bags]);
   const cumSpend = useMemo(() => cumulative(spend.events, d.range), [spend, d]);
   const nBrews = d.inP.length;
@@ -154,7 +166,7 @@ export function Insights() {
       </section>
 
       <div className="insights-grid">
-        <ChartCard testId="chart-timeline" title={`Brews per ${unit}`} sub={`${nBrews} brew${nBrews === 1 ? "" : "s"} · ${grams(d.k.grams)}`}
+        <ChartCard testId="chart-timeline" title={`Brews per ${unit}`} sub={`${nBrews} brew${nBrews === 1 ? "" : "s"} · ${grams(d.k.brewGrams)}`}
           action={
             <div className="seg" role="group" aria-label="Group by">
               {(["day", "week", "month"] as Unit[]).map((u) => <button key={u} className={unit === u ? "on" : ""} aria-pressed={unit === u} onClick={() => setUnitPick(u)}>{u[0].toUpperCase() + u.slice(1)}</button>)}
@@ -172,6 +184,7 @@ export function Insights() {
         <ChartCard testId="chart-cum-grams" title="Coffee used" sub={`Running total · ${grams(Math.round(cumGrams.at(-1)?.total ?? 0))} in ${PERIODS[p].label.toLowerCase()}`}
           table={{ head: ["Day", "That day (g)", "Total (g)"], rows: cumGrams.filter((x) => x.day).map((x) => [x.label, x.day, x.total]) }}>
           <LineChart data={cumGrams.map((x) => ({ label: x.label, value: x.total, day: x.day }))} format={(g) => grams(Math.round(g))} ariaLabel="Coffee used, running total" />
+          {(() => { const g = Math.round(usesInRange(uses, d.range).reduce((t, u) => t + u.grams, 0)); return g > 0 ? <p className="muted small insight-foot" data-testid="cum-grams-uses">Includes {grams(g)} taken with Use coffee (no brew logged).</p> : null; })()}
         </ChartCard>
 
         <ChartCard testId="chart-cum-spend" title={me.signin ? "The household's spend on beans" : "Spent on beans"} sub={`Running total by purchase date · ${money(cumSpend.at(-1)?.total ?? 0)}`}
@@ -229,8 +242,8 @@ export function Insights() {
       <div className="insights-grid">
         {COFFEE_FIELDS.map((f) => {
           const byGrams = scope === "grams";
-          const r = rankBy(d.coffeeItems, (x) => (x.bag ? (x.bag as any)[f.field] : null), (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined);
-          const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag).length : 0;
+          const r = rankBy(d.coffeeItems, (x) => (x.bag ? (x.bag as any)[f.field] : null), (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1));
+          const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag && !x.use).length : 0;
           const what = f.label.replace(/s$/, "");
           return (
             <ChartCard key={f.field} testId={`chart-coffee-${f.field}`} title={f.label}
