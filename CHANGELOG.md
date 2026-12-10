@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.2
+
+- Page titles no longer clip the bottom of letters like g and y (seen on Windows, whose font draws them lower).
+
 ## 0.13.1
 
 - With water in oz, the coffee, water and ratio boxes line up again (Brew setup, Save to Brew Log, the recipe editor and the ratio calculator); "= 340 g on the scale" sits under the water box.

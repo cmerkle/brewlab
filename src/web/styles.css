@@ -594,6 +594,9 @@ details.card summary { cursor: pointer; font-weight: 600; }
 .back-btn:active { background: var(--fill); }
 .pagebar .back-btn { margin-left: -8px; }
 .pagebar h1 { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The ellipsis needs overflow: hidden, which clipped descenders (g, y) at line-height 1.1 with fonts that reach low (Segoe UI
+   on Windows). The padding holds them; the negative margin keeps the spacing unchanged. */
+.pagebar h1 { padding-bottom: .15em; margin-bottom: -.15em; }
 .pagebar .back-btn + h1 { font-size: 1.5rem; }
 
 /* ---------- gear library picker ---------- */
