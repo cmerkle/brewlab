@@ -194,6 +194,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   ownership, backups, restoring an export into an empty instance, and rolling back to the snapshot) and, for UI changes,
   `tests/e2e/screenshots.mjs`; then push tag `vX.Y.Z`. On GitHub, `release.yml` makes the Release
   from that CHANGELOG section (tag must match package.json) and `docker.yml` publishes the image.
+  Then, every release, update the online demo on Fly once `docker.yml` has succeeded:
+  `fly deploy -c deploy/fly/fly.toml --ha=false --image ghcr.io/cmerkle/brewlab:<version>` (one machine only, never
+  `--ha`), and check `https://<app>.fly.dev/api/health` reports the new version and `"demo":true` (docs/DEMO.md).
 
 ## Commands
 
