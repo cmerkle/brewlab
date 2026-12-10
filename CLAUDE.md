@@ -98,7 +98,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (phones' date pickers often can't empty a date; `""` saves as null). Remaining =
   `amountG` − logged brew doses − `unloggedG` (set by "edit what's left",
   `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). *Use coffee* (`POST /api/inventory/:id/use` `{ grams, opId? }`: an `opId` already applied (`use_ops`, pruned after a day) answers without taking more (one used for another bag is a 409); a finished bag is a 409; both buttons disable while it runs; bag ⋯ menu and "Use some" by Remaining) adds grams to `unloggedG` and opens an unopened bag like `openOnBrew`. Sorting and
-  search are client-side (`src/shared/stash.ts`: `BAG_SORTS`, `sortBags` with missing values last,
+  search are client-side (`src/shared/stash.ts`: `BAG_SORTS`, `sortBags` with missing values last; *Last brewed*
+  reads `lastBrewed`, which the Stash fills from the viewer's brews,
   `bagMatches` = every word must match); each tab's sort is a per-device pref.
 - **Coffee words are data** (`catalog/coffee-vocab.json`, `GET /api/vocab`): roast levels (id, label,
   aliases, rest, peakEnd), processes, origins, tasting-note suggestions. Roast level is a list

@@ -71,6 +71,9 @@ test("stash sort: every field, both directions; missing values always last; acce
   assert.equal(ids(sortBags(bags, "roastDate", "desc")), "1,2,3");
   assert.equal(ids(sortBags(bags, "roastDate", "asc")), "2,1,3");
   assert.equal(ids(sortBags(bags, "rating", "desc")), "2,1,3");
+  const brewed = bags.map((b) => ({ ...b, lastBrewed: { 1: "2026-11-02T08:00:00.000Z", 2: "2026-11-05T07:30:00.000Z" }[b.id] ?? null }));
+  assert.equal(ids(sortBags(brewed, "lastBrewed", "desc")), "2,1,3"); // most recent first; never brewed → last
+  assert.equal(ids(sortBags(brewed, "lastBrewed", "asc")), "1,2,3");
   assert.equal(ids(sortBags(bags, "price", "asc")), "2,1,3");
   assert.equal(ids(sortBags(bags, "price", "desc")), "3,1,2");
   assert.equal(ids(sortBags(bags, "openedDate", "desc")), "3,1,2");
