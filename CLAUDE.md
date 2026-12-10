@@ -92,8 +92,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - Stash status is derived from dates: unopened → open → finished. Logging a brew from an unopened bag opens it
   (`openOnBrew`: `openedDate` = the brew's local day, not before `roastDate`; open or finished bags are left alone). Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`; an open bag's ⋯ *Mark unopened* (asks first)
-  clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A bag card's buttons are Mark opened/finished,
-  Recipes & brews, and Thaw… while frozen; Freeze… and Recommend a brew… are in its ⋯ menu. Edit bag's dates each have a × (*Clear*, disabled while empty)
+  clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A bag card's buttons are Mark opened/finished
+  and Thaw… while frozen; its ⋯ menu has Recipes and Brews (the Recipes / Brew Log tab filtered to that bag, `#/brew/recipes/bag-<id>`,
+  with a ‹ Stash back button), Freeze… and Recommend a brew…. Edit bag's dates each have a × (*Clear*, disabled while empty)
   (phones' date pickers often can't empty a date; `""` saves as null). Remaining =
   `amountG` − logged brew doses − `unloggedG` (set by "edit what's left",
   `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). *Use coffee* (`POST /api/inventory/:id/use` `{ grams, opId? }`: an `opId` already applied (`use_ops`, pruned after a day) answers without taking more (one used for another bag is a 409); a finished bag is a 409; both buttons disable while it runs; bag ⋯ menu and "Use some" by Remaining) adds grams to `unloggedG` and opens an unopened bag like `openOnBrew`. Sorting and
@@ -119,7 +120,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   check notes first. `migrateTastePrefs` moved the old ruleDefs/avoidRules/tasteQuiz/tastePrefs
   once (old keys left in the table); an old rule id (also in seed taste.json) switches on every short
   tag that now covers it (`OLD_RULES`). Built-in labels are one or two words. Suggestions offer to
-  switch an exclude tag on, never silently. *Reset preferences* (`POST /api/discover/prefs/reset`, asks
+  switch an exclude tag on, never silently. Switching a tag on (or adding it) switches the same word off in the
+  section's other lists (with a toast); older clashes are flagged on the section. The avoid list (particular coffees)
+  is a section of Taste; `#/discover/avoid` opens Taste there. *Reset preferences* (`POST /api/discover/prefs/reset`, asks
   first; Your taste and setup's Discover step) restores the defaults; running setup again doesn't.
 - Discover refresh drops tried, avoided and already-stashed coffees, plus whatever switched-on
   "Do not include" tags match.
@@ -166,7 +169,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   carries `suggestionFrom` → `followUp` (rated higher → offer Save to recipe / as new). Never changes a recipe
   by itself. Tag facets (`tasted`, `went`) are left out of metrics (free text).
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
-  (`settings.metrics`, Settings → Your data); 404 while off. Computed per scrape from the DB; per-dimension
+  (`settings.metrics`, Settings → Data); 404 while off. Computed per scrape from the DB; per-dimension
   families reuse `BREW_FACETS`; per-bag gauges only for bags not finished (bounded labels). Missing label
   values are `none`. History metrics put time in a label (month, day, weekday/hour) so a dashboard is full from
   the first scrape. Never add anything that identifies the user beyond their own data. The Grafana dashboard
@@ -231,13 +234,17 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. The tab bar ignores
   side safe-area insets and caps the bottom inset at 34px.
 - **More** (`#/more`, `More` in More.tsx) lists the pages that aren't in the main bar plus the ratio calculator and Settings
-  (`#/more/settings/<tab>`, `Settings`), which holds every preference card in tabs (Brewing, Discover & AI, Account,
-  Household, Your data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs
+  (`#/more/settings/<tab>`, `Settings`), which holds every preference card in tabs (Brewing, AI & Discover, Account,
+  Household, Data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs
   (Guide, Gear, Water, Insights); on desktop `MainNav` measures a hidden copy of every tab and moves
   `OVERFLOW` tabs into More, Insights first, only when the top bar has no room. A tab in More gets ‹ More. Sub-pages show `<BackButton label="More" />`.
 - **Title-bar actions** are rendered by App.tsx from the route (`headerActions()`), never
   registered by pages. "+" buttons `fireAction("new-recipe" | "add-bag" | "log-brew" | "add-gear")`;
   pages handle them with `useAction(...)`. Tests find buttons by aria-label.
+- **Grouped forms** (iOS inset grouped lists): Brew setup, Save to Brew Log, Log a brew / Edit brew, Edit bag, the recipe, gear and water editors are a
+  `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
+  stack), except numbers edited together (coffee/water/ratio, dose/water/time, a step's water/time, bag size/price), which
+  share a row as `.cols` columns with the label above, all done in styles.css, so a field keeps its id and label. Put a new field of those forms in the right group.
 - **Brew timer steps move, the clock doesn't:** step start times are `stepTimes(steps, shifts)` (`src/shared/brew.ts`). *Next
   step now* (`nextStepNow`) adds a shift from the next step on, so later steps keep their durations; *Wait* (`waitFor`)
   holds that step past its time (`timerState` → `holding`) until Next step now. The clock is always wall time; shifts
@@ -254,7 +261,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `DEMO_IDLE_MIN` idle, capped (`DEMO_MAX_SANDBOXES`, `DEMO_NEW_PER_IP`). `blocked()` 403s whatever writes outside the copy or calls
   out (import, AI key, backups, restore, update check, metrics, uploads); a new such endpoint must be added there. The UI reads
   `setup.demo` (`useDemo`) for the banner and to leave those features out. Never writes to `/data`. One machine only.
-- **Theme:** dark by default, light per device (More → Settings → App → Appearance, pref `brewlab.theme`). Colours are
+- **Theme:** dark by default, light per device (More → Settings → App → Appearance, pref `brewlab.theme`). Colours are per person
+  (`settings.appearance`: a preset from `THEME_PRESETS` + an optional accent, `src/shared/theme.ts`); `palette()` darkens/lightens a
+  custom accent until button text (4.5:1), marks and the chart colour (3:1 on cards) are readable (`tests/theme.test.mjs`); the app writes
+  both modes' variables to `brewlab.themeVars` so index.html paints them before the first render. Colours are
   tokens on `:root` (light) overridden by `:root[data-theme="dark"]`; an inline script in index.html sets `data-theme`
   and `theme-color` before the first paint (`applyTheme` after a change). Don't use `prefers-color-scheme` in app CSS.
   README screenshots are all dark (`tests/e2e/screenshots.mjs`).
@@ -322,7 +332,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   mcr.microsoft.com/playwright:v1.55.1-jammy node …`. Linux WebKit can't synthesize Touch events
   and emulated-viewport resizes go stale — harness limits, not app bugs.
 - UI test hooks: recipe rows are collapsed (`recipe-toggle`), row Brew button is
-  `data-testid="recipe-brew"`; the g/oz unit and per-recipe grinder are localStorage prefs.
+  `data-testid="recipe-brew"`; an opened recipe shows Brew and Edit, the rest (Copy, Share = `recipe-share`, Ask the
+  assistant, Delete) is in its ⋯ menu; a Brew Log card's top is one button (`brew-details-open`) that opens Details; the g/oz unit and per-recipe grinder are localStorage prefs.
 - **LLM** is provider-agnostic (`src/server/llm.ts`): anthropic | openai | gemini |
   openai-compatible, one provider for both features. No guessed default model ids for
   non-Anthropic providers. openai-compatible has no web search → research stays manual.

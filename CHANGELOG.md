@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.0
+
+- **A new look, closer to an iOS app:** neutral greys, inset grouped forms (Brew setup, Log a brew, Edit bag, the recipe, gear and water editors), large page titles, a cleaner tab bar, and ⓘ buttons for help text instead of paragraphs. Nothing was removed: every setting and action is still there.
+- **Colours you choose,** per person (Settings → App → Appearance): ten colour themes, including Classic (Brewlab's colours before this release), and an accent colour from a set of swatches or any colour you pick. A colour that would be hard to read is adjusted until buttons, links and charts are readable, and the app says so.
+- **The accent marks what matters:** each card's main action (Brew, Re-brew, Add to inventory, Mark opened, Thaw…), chips that are switched on, and links. Other buttons stay neutral.
+- **Fewer buttons:** an opened recipe shows Brew and Edit, with Copy, Share, Ask the assistant and Delete in its ⋯ menu; a Brew Log card opens its details when tapped and shows one line of the essentials; entries on the avoid list have a ⋯ menu.
+- **Stash:** a bag's ⋯ menu has Recipes and Brews, which open the Recipes or Brew Log tab showing only that coffee (Back returns to the Stash). This replaces the Recipes & brews button. Household members' ratings and notes on a shared bag show together.
+- **Discover:** the avoid list is now a section of Taste ("Coffees to leave out"), so Discover has one tab less. Taste tags are added with a small "+ Add" chip, and switching a tag on switches the same word off in that section's other lists, so a coffee can't be both preferred and avoided; older clashes are pointed out.
+- **Checkboxes and switches** are drawn by Brewlab, so they look the same everywhere (on iPhone a checkbox could show as a dark square); yes/no settings in forms are iOS switches.
+- **On a computer,** Recipes and the Brew Log use two columns.
+- **Moved:** the Brew Log's Best-rated coffees and Waters compared are now in Insights ("What you rate highest", with a recipe picker); Recipes filters by brewer and method with the filter button instead of a dropdown; the ratio calculator is in More and Brew setup instead of the Recipes title bar; Stash sorting is the two icons beside the Stash/Archive tabs; a Discover pick's Save, Pass and Clear are in its ⋯ menu (Tried it stays).
+- Buttons dim when pressed on iPhone and dialogs rise in briefly (not with Reduce Motion on).
+- Fixes: segmented buttons in Settings no longer squeeze to one letter per line on narrow screens; long step names in the brew timer are left-aligned; favourite recipes show their brewer, dose and ratio without cutting off; a brewer removed from your gear is marked on its recipes' heading.
+
 ## 0.12.0
 
 - **Assistant can change things for you, with one tap to confirm:** a change to something you already have (a recipe, Stash bag, brew, water recipe or gear) is listed as before → after lines with an **Apply** button that saves exactly those changes, or open the editor to review and adjust first. A change the editor needs to show you (new steps, a grinder changing type, recipe steps that mention amounts in words) offers Review only. Nothing changes until you tap.

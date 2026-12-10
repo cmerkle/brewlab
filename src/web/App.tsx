@@ -3,7 +3,6 @@ import { Wordmark } from "./Logo";
 import { AuthGate, AccountMenu, useMe } from "./Auth";
 import { DataProvider, BackButton, IconButton, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo } from "./ui";
 import { Setup } from "./Setup";
-import { RatioCalculator } from "./brew/RatioCalculator";
 import type { ReactNode } from "react";
 import { Recipes } from "./brew/Recipes";
 import { Guide } from "./brew/Guide";
@@ -22,11 +21,10 @@ import { api } from "./api";
 
 const DISCOVER_TABS = [
   { id: "board", label: "Board" },
-  { id: "archive", label: "Past editions" },
-  { id: "tastings", label: "Tasting log" },
-  { id: "avoid", label: "Avoid list" },
+  { id: "archive", label: "Past" },
+  { id: "tastings", label: "Tastings" },
+  { id: "taste", label: "Taste" },
   { id: "refresh", label: "Refresh" },
-  { id: "taste", label: "Your taste" },
 ];
 const BREW_TABS = ["recipes", "guide", "stash", "log", "gear", "water", "insights"];
 /** Tabs that move into More when the bar has no room, first to go first. Touch tab bars always keep them in More. */
@@ -35,6 +33,8 @@ const OVERFLOW = ["insights", "water", "gear", "guide"];
 function parseHash() {
   const [, section = "brew", tab = "", arg = ""] = (location.hash || "#/brew/recipes").split("/");
   if (section === "more") return { section: "more", tab: tab === "settings" ? "settings" : "", arg: tab === "settings" ? decodeURIComponent(arg) : "" };
+  // The avoid list moved onto Taste: an old #/discover/avoid opens Taste at that section.
+  if (section === "discover" && tab === "avoid") return { section, tab: "taste", arg: "avoid" };
   if (section === "discover") return { section, tab: DISCOVER_TABS.some((t) => t.id === tab) ? tab : "board", arg: decodeURIComponent(arg) };
   return { section: "brew", tab: BREW_TABS.includes(tab) ? tab : "recipes", arg: decodeURIComponent(arg) };
 }
@@ -133,7 +133,6 @@ function reloadForUpdate() {
 
 export function App() {
   const tabbar = useTabbar();
-  const [calc, setCalc] = useState(false);
   useRelayoutOnResize();
   const [route, setRoute] = useState(parseHash);
   const inAppNavs = useRef(0); // hash navigations this session — is there an in-app page to go back to?
@@ -147,6 +146,19 @@ export function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
+  // iOS large title: once the page scrolls, the title shrinks into a translucent bar (styles.css .top.scrolled).
+  const topBar = useRef<HTMLElement>(null), scroller = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const main = scroller.current, top = topBar.current;
+    if (!main || !top) return;
+    const on = () => top.classList.toggle("scrolled", main.scrollTop > 8);
+    on();
+    main.addEventListener("scroll", on, { passive: true });
+    return () => main.removeEventListener("scroll", on);
+  }, [tabbar, route.section, route.tab]);
+  // On a narrow screen the Discover tab row scrolls: keep the open tab in view (Settings' row does the same).
+  const discoverTabs = useRef<HTMLElement>(null);
+  useEffect(() => { discoverTabs.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [route.section, route.tab]);
   const go = (section: string, tab: string, arg = "") => (location.hash = `#/${section}/${tab}${arg ? "/" + encodeURIComponent(arg) : ""}`);
   const editGrinder = (id: string) => go("brew", "gear", id);
 
@@ -187,10 +199,12 @@ export function App() {
   const title = route.section === "discover" ? "Discover" : route.section === "more" ? (route.tab === "settings" ? "Settings" : "More") : TITLES[route.tab] ?? "Brewlab";
   // Sub-pages reached from More get a back button (and the left-edge swipe) on touch screens.
   // Settings is always reached from More, so it has one on desktop too.
-  const subPage = (route.section === "brew" && inMore.includes(route.tab)) || (route.section === "more" && route.tab === "settings");
+  // A bag's recipes or brews, opened from its ⋯ menu in the Stash (#/brew/recipes/bag-12): Back returns to the Stash.
+  const bagFilter = route.section === "brew" && (route.tab === "recipes" || route.tab === "log") && /^bag-\d+$/.test(route.arg) ? Number(route.arg.slice(4)) : null;
+  const subPage = bagFilter != null || (route.section === "brew" && inMore.includes(route.tab)) || (route.section === "more" && route.tab === "settings");
   const goBack = () => {
     if (inAppNavs.current > 0) history.back();
-    else location.replace("#/more"); // opened directly (e.g. relaunch) — don't leave the app
+    else location.replace(bagFilter != null ? "#/brew/stash" : "#/more"); // opened directly (e.g. relaunch) — don't leave the app
   };
   useEdgeSwipeBack(() => {
     if (!anyDialogOpen()) goBack();
@@ -200,12 +214,7 @@ export function App() {
     if (route.section !== "brew") return null;
     switch (route.tab) {
       case "recipes":
-        return (
-          <>
-            <IconButton label="Ratio calculator" icon="calc" onClick={() => setCalc(true)} />
-            <IconButton label="New recipe" icon="plus" primary onClick={() => fireAction("new-recipe")} />
-          </>
-        );
+        return <IconButton label="New recipe" icon="plus" primary onClick={() => fireAction("new-recipe")} />;
       case "stash":
         return <IconButton label="Add a bag" icon="plus" primary onClick={() => fireAction("add-bag")} />;
       case "log":
@@ -220,7 +229,7 @@ export function App() {
   };
   const pagebar = (
     <div className="pagebar">
-      {subPage && <BackButton onClick={goBack} label="More" />}
+      {subPage && <BackButton onClick={goBack} label={bagFilter != null ? "Stash" : "More"} />}
       <h1>{title}</h1>
       <div className="head-actions">{headerActions()}<AssistantButton /><AccountMenu /></div>
     </div>
@@ -232,7 +241,7 @@ export function App() {
       <Gate>
       <div className="shell">
       {tabbar ? (
-        <header className="top">{pagebar}</header>
+        <header className="top" ref={topBar}>{pagebar}</header>
       ) : (
         <>
           <header className="top">
@@ -252,27 +261,26 @@ export function App() {
       <DemoBar />
       {route.section === "more" && route.tab === "settings" && <SettingsTabs active={route.arg} />}
       {route.section === "discover" && (
-        <nav className="tabs" aria-label="Discover tabs">
+        <nav className="tabs" aria-label="Discover tabs" ref={discoverTabs}>
           {DISCOVER_TABS.map((t) => (
             <a key={t.id} href={`#/discover/${t.id}`} className={route.tab === t.id ? "on" : ""} aria-current={route.tab === t.id ? "page" : undefined}>{t.label}</a>
           ))}
         </nav>
       )}
-      <main>
-        {route.section === "brew" && route.tab === "recipes" && <Recipes onEditGrinder={editGrinder} />}
+      <main ref={scroller}>
+        {route.section === "brew" && route.tab === "recipes" && <Recipes onEditGrinder={editGrinder} bagId={bagFilter} />}
         {route.section === "brew" && route.tab === "guide" && <Guide onEditGrinder={editGrinder} />}
         {route.section === "brew" && route.tab === "stash" && <Stash view={route.arg} />}
-        {route.section === "brew" && route.tab === "log" && <BrewLog />}
+        {route.section === "brew" && route.tab === "log" && <BrewLog bagId={bagFilter} />}
         {route.section === "brew" && route.tab === "gear" && <Gear editId={route.arg || null} onEditDone={() => route.arg && go("brew", "gear")} />}
         {route.section === "brew" && route.tab === "water" && <Water />}
         {route.section === "brew" && route.tab === "insights" && <Insights />}
-        {route.section === "discover" && <Discover tab={route.tab} />}
+        {route.section === "discover" && <Discover tab={route.tab} at={route.arg} />}
         {route.section === "more" && route.tab === "" && <More inMore={inMore} />}
         {route.section === "more" && route.tab === "settings" && <Settings tab={route.arg} />}
       </main>
       {tabbar && nav}
       </div>
-      {calc && <RatioCalculator onClose={() => setCalc(false)} />}
       {resume && <ResumeScaleDialog resume={resume} onClose={() => setResume(null)} />}
       </Gate>
     </DataProvider>

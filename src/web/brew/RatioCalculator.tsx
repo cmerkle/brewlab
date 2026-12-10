@@ -48,15 +48,16 @@ export function RatioCalculator({ onClose, initial }: { onClose: () => void; ini
     useHeldRatio(initial ? initial.doseG : 20, initial ? initial.waterG : 320, settings.defaultRatio);
   return (
     <FullScreen title="Ratio calculator" onClose={onClose}>
-      <div className="stack">
-        <div className="grid3">
+      <div className="stack grouped">
+        <div className="group">
+        <div className="cols cols-3">
           <Field label="Coffee (g)" htmlFor="rc-dose">
             <NumInput id="rc-dose" value={dose} decimals={1} min={limits?.doseG.min} max={limits?.doseG.max}
               onChange={setDoseTyped} />
           </Field>
           <WaterInput id="rc-water" grams={water}
             onChange={setWaterTyped} />
-          <Field label="Ratio 1:" htmlFor="rc-ratio">
+          <Field label="Ratio 1:" info={<>The ratio stays put: change the coffee and the water follows, and the other way round. A new ratio keeps {last === "water" ? "the water" : "the coffee dose"} fixed (whichever you edited last).</>} htmlFor="rc-ratio">
             <NumInput id="rc-ratio" value={ratioIn} decimals={1} min={1} max={30} onChange={set} />
           </Field>
         </div>
@@ -65,8 +66,8 @@ export function RatioCalculator({ onClose, initial }: { onClose: () => void; ini
             <button key={r} type="button" onClick={() => set(r)} className={dose && water && Math.abs(water / dose - r) < 0.05 ? "on" : ""}>1:{r}</button>
           ))}
         </div>
-        <div className="hint">The ratio stays put: change the coffee and the water follows, and the other way round. A new ratio keeps {last === "water" ? "the water" : "the coffee dose"} fixed (whichever you edited last).</div>
-        <p className="big">{dose ?? "—"} g coffee : {water != null ? Math.round(water * 10) / 10 : "—"} g water · {fmtRatio(dose && water ? water / dose : null)}</p>
+        </div>
+        <p className="big calc-result">{dose ?? "—"} g coffee : {water != null ? Math.round(water * 10) / 10 : "—"} g water · {fmtRatio(dose && water ? water / dose : null)}</p>
       </div>
     </FullScreen>
   );

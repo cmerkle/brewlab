@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useData, NumInput, usePref } from "../ui";
+import { useData, NumInput, usePref, CardHead } from "../ui";
 import { useGrinders } from "../grindui";
 import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, fmtDialReference, fmtGrindNumber, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
 
@@ -9,15 +9,13 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
   return (
     <div className="stack">
       <Converter onEditGrinder={onEditGrinder} />
-      <h2>Grind guide</h2>
-      <p className="hint">{DRAFT_NOTE} — means the grinder can't do that method.</p>
+      <CardHead title="Grind guide" info={<>{DRAFT_NOTE} — means the grinder can't do that method.</>} />
       <div><div className="seg big" role="group" aria-label="Grind guide view">
         <button type="button" className={view !== "compare" ? "on" : ""} aria-pressed={view !== "compare"} onClick={() => setView("grinders")}>By grinder</button>
         <button type="button" className={view === "compare" ? "on" : ""} aria-pressed={view === "compare"} onClick={() => setView("compare")}>Compare grinders</button>
       </div></div>
       {view === "compare" ? (grinders.length ? <section className="card" data-testid="guide-comparison">
-        <h3>Compare grind ranges</h3>
-        <p className="hint">Starting ranges in each grinder’s own units; estimated ranges are marked “est.” Scroll sideways to see more grinders. — means the grinder can’t do that method; “No range” means no data yet.</p>
+        <CardHead title="Compare grind ranges" level={3} info={<>Starting ranges in each grinder’s own units; estimated ranges are marked “est.” Scroll sideways to see more grinders. — means the grinder can’t do that method; “No range” means no data yet.</>} />
         <div className="guide-comparison-wrap" role="region" aria-label="Grind range comparison, scroll horizontally" tabIndex={0}>
           <table className="guide-comparison">
             <thead><tr><th scope="col">Method</th>{grinders.map((g) => <th scope="col" key={g.id}>{g.name}<br /><span className="muted">{g.units || "settings"}</span></th>)}</tr></thead>
@@ -98,8 +96,7 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const sourceError = from && value != null ? conversionSourceError(value, from, method) : null;
   return (
     <section className="card converter" aria-label="Grind-size converter">
-      <h2>Grind-size converter</h2>
-      <p className="hint">Estimated from each grinder’s recommended range for the selected method. Use as a starting point and dial in to taste.</p>
+      <CardHead title="Grind-size converter" info={<>Estimated from each grinder’s recommended range for the selected method. Use as a starting point and dial in to taste.</>} />
       <div className="tabs small" role="tablist" aria-label="Grind category">
         {METHODS.map((m) => (
           <button key={m} role="tab" aria-selected={method === m} className={method === m ? "on" : ""} onClick={() => setMethod(m)}>{METHOD_LABELS[m].split(" (")[0]}</button>

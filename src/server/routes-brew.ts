@@ -122,7 +122,7 @@ export function inventoryRow(db: DB, r: any, uid?: number) {
     rating: uid == null ? (avg == null ? null : Math.round(avg * 2) / 2) : mine?.rating ?? null,
     notes: uid == null ? null : mine?.notes ?? null,
     // Everyone else's ratings on it (names and stars; their notes are in the bag's details).
-    others: uid == null ? [] : (db.prepare("SELECT u.name, n.rating FROM bag_notes n JOIN users u ON u.id=n.userId WHERE n.bagId=? AND n.userId<>? AND n.rating IS NOT NULL ORDER BY u.name").all(r.id, uid) as { name: string; rating: number }[]),
+    others: uid == null ? [] : (db.prepare("SELECT u.name, n.rating, n.notes FROM bag_notes n JOIN users u ON u.id=n.userId WHERE n.bagId=? AND n.userId<>? AND (n.rating IS NOT NULL OR n.notes IS NOT NULL) ORDER BY u.name").all(r.id, uid) as { name: string; rating: number | null; notes: string | null }[]),
     tastingNotes: parseTags(r.tastingNotes),
     frozenPeriods: parseJ(r.frozenPeriods) ?? [],
     restWindow: parseJ(r.restWindow),
@@ -795,7 +795,7 @@ export function brewRouter(db: DB) {
     if (!input.success) return bad(res, firstError(input.error));
     const uid = uidOf(req), row = visibleRow(db, uid, "stash", req.params.id);
     if (!row) return bad(res, "Bag not found", 404);
-    if (!llmEnabled()) return bad(res, "Connect an AI provider in Settings → Discover & AI to recommend a brew.", 503);
+    if (!llmEnabled()) return bad(res, "Connect an AI provider in Settings → AI & Discover to recommend a brew.", 503);
     const gear = visibleRows(db, uid, "gear").map(gearRow);
     const brewers = gear.filter((g: any) => g.type === "brewer" && input.data.brewers.includes(g.id));
     const grinders = gear.filter((g: any) => g.type === "grinder" && input.data.grinders.includes(g.id));
@@ -859,7 +859,7 @@ export function brewRouter(db: DB) {
   r.post("/assistant", async (req, res) => {
     const input = AssistantInput.safeParse(req.body);
     if (!input.success || input.data.messages.at(-1)?.role !== "user") return bad(res, "Enter a message to the assistant.");
-    if (!llmEnabled()) return bad(res, "Connect an AI provider in Settings → Discover & AI first.", 503);
+    if (!llmEnabled()) return bad(res, "Connect an AI provider in Settings → AI & Discover first.", 503);
     const uid = uidOf(req);
     const settings = getSettings(db, uid);
     if (!settings.assistantEnabled) return bad(res, "The assistant is turned off in Settings.", 403);

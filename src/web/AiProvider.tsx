@@ -118,7 +118,7 @@ export function AiProvider({ scope = "household", onChange }: { scope?: "househo
 }
 
 /**
- * Settings → Discover & AI. The admin edits the household's key and chooses whether members may
+ * Settings → AI & Discover. The admin edits the household's key and chooses whether members may
  * use it; everyone else sees what their AI runs on and can add their own key.
  */
 export function AiSettings({ admin, signin }: { admin: boolean; signin: boolean }) {

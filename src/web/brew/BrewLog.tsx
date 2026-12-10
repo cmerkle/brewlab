@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
 import { api, type Brew } from "../api";
 import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
-import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
+import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 import { ScaleDialog, StepList, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES } from "../../shared/brew";
 import { useHeldRatio } from "./RatioCalculator";
@@ -18,7 +18,7 @@ import { CoffeeField } from "./CoffeeField";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { AdviceCard, BrewTagFields } from "./Advice";
 
-export function BrewLog() {
+export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   const { brews: myBrews, recipes, bags, gear, loaded, settings } = useData();
   const { me } = useMe();
   // With Insights sharing on, you can look at someone else's log (read-only; Re-brew makes it yours).
@@ -44,44 +44,16 @@ export function BrewLog() {
   useAction("log-brew", () => setEditing("new"));
 
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as FilterBag])), [bags]);
-  const bagOf = useCallback((b: Brew) => (b.inventoryId != null ? bagMap.get(b.inventoryId) ?? null : null), [bagMap]);
-  const items = useMemo(() => withBags(brews, bagMap), [brews, bagMap]);
+  // Opened for one bag (its ⋯ menu in the Stash): only that bag's brews.
+  const items = useMemo(() => withBags(bagId == null ? brews : brews.filter((b) => b.inventoryId === bagId), bagMap), [brews, bagMap, bagId]);
   const shown = useMemo(() => filterBrews(items, filters, q), [items, filters, q]);
   const nOn = Object.values(filters.picked).some((v) => v?.length) || Object.values(filters.dates).some((r) => r?.from || r?.to);
-  // The comparisons below narrow to a single picked recipe / coffee, when exactly one is picked.
-  const only = (id: string) => (filters.picked[id]?.length === 1 ? filters.picked[id]![0] : "");
-  const recipe = only("recipe");
-  const coffee = only("coffee");
   const stats = useMemo(() => {
     const rated = shown.filter((b) => b.rating != null);
     const avg = rated.length ? rated.reduce((a, b) => a + (b.rating ?? 0), 0) / rated.length : null;
     const grams = shown.reduce((a, b) => a + (b.doseG || 0) * (b.share ?? 1), 0); // a shared brew: your share
     return { n: shown.length, avg, grams };
   }, [shown]);
-  // Average rating per coffee (for the filtered recipe, if any) — which beans worked best.
-  const byCoffee = useMemo(() => {
-    const m = new Map<string, { n: number; sum: number }>();
-    for (const b of brews) {
-      if (!b.coffee || b.rating == null || (recipe && b.recipeName !== recipe)) continue;
-      const e = m.get(b.coffee) ?? { n: 0, sum: 0 };
-      e.n++;
-      e.sum += b.rating;
-      m.set(b.coffee, e);
-    }
-    return [...m.entries()].map(([c, e]) => ({ coffee: c, n: e.n, avg: e.sum / e.n })).sort((a, b) => b.avg - a.avg).slice(0, 5);
-  }, [brews, recipe]);
-  // The same for waters (for the filtered recipe and coffee, if any) — which water suits them best.
-  const byWater = useMemo(() => {
-    const m = new Map<string, { n: number; sum: number }>();
-    for (const b of brews) {
-      if (!b.waterName || b.rating == null || (recipe && b.recipeName !== recipe) || (coffee && (bagOf(b)?.name ?? b.coffee) !== coffee)) continue;
-      const e = m.get(b.waterName) ?? { n: 0, sum: 0 };
-      e.n++;
-      e.sum += b.rating;
-      m.set(b.waterName, e);
-    }
-    return [...m.entries()].map(([w, e]) => ({ water: w, n: e.n, avg: e.sum / e.n })).sort((a, b) => b.avg - a.avg);
-  }, [brews, recipe, coffee, bagOf]);
 
   const rebrew = (b: Brew) => {
     // Start that exact brew again: the logged dose / water / grinder / grind setting / steps.
@@ -106,10 +78,12 @@ export function BrewLog() {
           </select>
         )}
       </div>
+      {bagId != null && <BagFilterChip name={bags.find((b) => b.id === bagId)?.name ?? "This coffee"} onClear={() => location.replace("#/brew/log")} />}
       <ActiveFilters facets={BREW_FACETS} dates={BREW_DATES} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
       {loaded && brews.length === 0 && <p className="muted">No brews logged yet.</p>}
-      {brews.length > 0 && shown.length === 0 && <p className="muted" data-testid="no-matches">No brews match{nOn ? " these filters" : ""}{q.trim() ? ` and “${q.trim()}”` : ""}.</p>}
+      {brews.length > 0 && bagId != null && items.length === 0 && <p className="muted" data-testid="no-matches">No brews logged with this coffee yet.</p>}
+      {brews.length > 0 && items.length > 0 && shown.length === 0 && <p className="muted" data-testid="no-matches">No brews match{nOn ? " these filters" : ""}{q.trim() ? ` and “${q.trim()}”` : ""}.</p>}
       {brews.length > 0 && (
         <div className="stats" data-testid="brew-stats">
           <span><strong>{stats.n}</strong> brew{stats.n === 1 ? "" : "s"}</span>
@@ -117,52 +91,41 @@ export function BrewLog() {
           <span><strong>{Math.round(stats.grams)}</strong> g coffee</span>
         </div>
       )}
-      {byCoffee.length > 1 && !filters.picked.coffee?.length && (
-        <details className="card small">
-          <summary>Best-rated coffees{recipe ? ` for ${recipe}` : ""}</summary>
-          <ol className="small">{byCoffee.map((c) => <li key={c.coffee}>{c.coffee} — {c.avg.toFixed(1)}★ ({c.n})</li>)}</ol>
-        </details>
-      )}
-      {byWater.length > 1 && !filters.picked.water?.length && (
-        <details className="card small" data-testid="water-compare">
-          <summary>Waters compared{[recipe, coffee].filter(Boolean).length ? ` for ${[recipe, coffee].filter(Boolean).join(" · ")}` : ""}</summary>
-          <ol className="small">{byWater.map((w) => <li key={w.water}>{w.water} — {w.avg.toFixed(1)}★ ({w.n})</li>)}</ol>
-        </details>
-      )}
       <ul className="log">
         {shown.map((b) => {
           const bag = bags.find((x) => x.id === b.inventoryId);
           return (
             <li key={b.id} className="card" data-testid={`brew-${b.id}`}>
-              <header>
-                <h3>{b.recipeName ?? "Brew"}</h3>
-                <span className="muted small">{fmtDate(b.brewedAt)}</span>
-              </header>
-              <div className="small">
-                {/* What's recorded, without placeholders for what isn't. */}
-                {[b.brewerName, `${b.doseG} g / ${b.waterG} g (${fmtRatio(ratioOf(b.doseG, b.waterG))})`, b.tempC != null ? temp.fmt(b.tempC) : null].filter(Boolean).join(" · ")}
-                {grindLabel(b, gear) !== "—" && <> · <span data-testid="brew-grind">{grindLabel(b, gear)}</span></>}
-                {b.totalTimeSec != null ? ` · ${fmtTime(b.totalTimeSec)}` : ""}
-              </div>
+              {/* The card's top opens Details (and your rating); one line of the essentials, the rest is in Details. */}
+              <button type="button" className="brew-open" onClick={() => setViewing(b)} data-testid="brew-details-open" aria-label={`Details: ${b.recipeName ?? "Brew"}, ${fmtDate(b.brewedAt)}`}>
+                <span className="brew-open-head"><span className="brew-title">{b.recipeName ?? "Brew"}</span><span className="muted small nobr">{fmtDate(b.brewedAt)}</span></span>
+                {b.coffee && <span className="brew-coffee" data-testid="brew-coffee">{b.coffee}</span>}
+                <span className="small muted brew-line">
+                  {/* Lines break between the pieces, never inside one ("Fellow Ode Gen 2 4.2" stays together). */}
+                  {([`${b.doseG} g → ${b.waterG} g`, fmtRatio(ratioOf(b.doseG, b.waterG)), b.tempC != null ? temp.fmt(b.tempC) : null, grindLabel(b, gear) !== "—" ? grindLabel(b, gear) : null].filter(Boolean) as string[])
+                    .flatMap((x, i) => [...(i ? [" · "] : []), <span key={i} className="nobr">{x}</span>])}
+                </span>
+              </button>
               {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && (
                 <div className="small brew-people" data-testid="brew-people">
                   {peopleLine(b, me.user?.id)}
                 </div>
               )}
-              {b.coffee && <div className="small" data-testid="brew-coffee">Coffee: {b.coffee}{bag ? " (from Stash)" : ""}</div>}
-              {b.waterName && <div className="small" data-testid="brew-water">Water: {b.waterName}</div>}
-              {b.rating != null && <Stars value={b.rating} />}
-              {(b.tasteTags?.length || b.processTags?.length) ? (
-                <div className="small muted" data-testid="brew-tags">
-                  {[b.tasteTags?.length ? `Tasted: ${b.tasteTags.join(", ")}` : null, b.processTags?.length ? `Went: ${b.processTags.join(", ")}` : null].filter(Boolean).join(" · ")}
+              {(b.rating != null || b.tasteTags?.length || b.processTags?.length) ? (
+                <div className="brew-rated">
+                  {b.rating != null && <Stars value={b.rating} />}
+                  {(b.tasteTags?.length || b.processTags?.length) ? (
+                    <span className="small muted" data-testid="brew-tags">
+                      {[b.tasteTags?.length ? b.tasteTags.join(", ") : null, b.processTags?.length ? `went ${b.processTags.join(", ")}` : null].filter(Boolean).join(" · ")}
+                    </span>
+                  ) : null}
                 </div>
               ) : null}
               {b.notes && <p className="small">{b.notes}</p>}
-              <div className="row wrap">
+              <div className="row wrap card-actions">
                 <button className="primary" onClick={() => rebrew(b)}>Re-brew</button>
-                {/* Someone else's brew for you: its details and your rating on one screen. Yours: Details, then Edit. */}
-                {/* The same Details & rating page for everyone who drank it; the brewer can also edit the brew itself. */}
-                <button onClick={() => setViewing(b)} data-testid="brew-details-open">{viewingOther ? "Details" : "Details & rating"}</button>
+                {/* Details open from the card itself; an unrated brew in your log gets a nudge to rate it. */}
+                {!viewingOther && b.rating == null && <button onClick={() => setViewing(b)}>Rate</button>}
                 {!viewingOther && b.mine !== false && <button onClick={() => setEditing(b)}>Edit</button>}
               </div>
             </li>
@@ -269,16 +232,16 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
           {onEdit ? <button onClick={() => { if (confirmDiscard(changed)) onEdit(); }} data-testid="edit-brew">Edit brew</button> : <button onClick={() => { if (confirmDiscard(changed)) onRebrew(); }}>Re-brew</button>}
           <button className="primary grow" onClick={save} disabled={!changed} data-testid="save-rating">Save my rating</button>
         </div>}>
-      <div className="stack" data-testid="brew-details">
+      <div className="stack grouped" data-testid="brew-details">
         <p className="muted small">
           {fmtDate(b.brewedAt)}
           {b.brewedBy ? ` · ${b.brewedBy} made this brew${(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => (d.id === me.user?.id ? "you" : d.name)).join(", ")}` : " for you"}` : (b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}
         </p>
-        <BrewFacts brew={b} />
+        <div className="panel"><BrewFacts brew={b} /></div>
         {/* Only brews in your own log (yours, or made for you): the assistant can't see another person's log. */}
         {canAsk && !readOnly && <button type="button" className="link small" style={{ alignSelf: "flex-start" }} data-testid="ask-brew" onClick={() => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` })}>Ask the assistant about this brew</button>}
         {readOnly ? (
-          <section className="stack tight">
+          <section className="panel stack tight">
             <h3 className="small">{whose}'s rating</h3>
             {b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
             {b.tasteTags?.length > 0 && <p className="small">Tasted: {b.tasteTags.join(", ")}</p>}
@@ -286,17 +249,17 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
             {b.notes && <p className="small">{b.notes}</p>}
           </section>
         ) : (
-          <>
+          <div className="group">
             <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>
             <BrewTagFields idPrefix="bd" taste={taste} onTaste={setTaste} process={process} onProcess={own ? setProcess : undefined}
               bagNotes={bags.find((x) => x.id === b.inventoryId)?.tastingNotes ?? []} />
             {theirs && b.processTags?.length > 0 && <p className="small" data-testid="their-process">How it went ({b.brewedBy}): {b.processTags.join(", ")}</p>}
             <Field label="Your notes" htmlFor="bd-notes"><textarea id="bd-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
             {theirs && <p className="hint">{b.brewedBy} made this brew, so only your rating, tags and notes are yours to change.</p>}
-          </>
+          </div>
         )}
         {others.length > 0 && (
-          <section className="stack tight drank-it" data-testid="brew-household">
+          <section className="panel stack tight drank-it" data-testid="brew-household">
             <h3 className="small">Also drank it</h3>
             <ul className="plain small">
               {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}{d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</li>)}
@@ -394,11 +357,11 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   return (
     <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={close}
       footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={close}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save brew"}</button></div>}>
-      <div className="stack form" data-testid="brew-form">
+      <div className="stack form grouped" data-testid="brew-form">
         <>
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
+        <div className="group">
         <Field label="Brewed on" htmlFor="bl-date"><input id="bl-date" type="date" value={brewedOn} max={today} onChange={(e) => setBrewedOn(e.target.value || savedDay || today)} /></Field>
-        <div className="grid2">
           <Field label="Recipe" htmlFor="bl-recipe">
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
               const r = recipes.find((x) => x.id === Number(e.target.value));
@@ -415,21 +378,23 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
-        </div>
-        <div className="grid2">
           <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({ ...x, ...v }))} />
         </div>
-        <div className="grid3">
+        <div className="group">
+          <div className="cols cols-3">
           <Field label="Coffee (g)" htmlFor="bl-dose"><NumInput id="bl-dose" value={held.dose} onChange={held.setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
           <WaterInput id="bl-water" label={waterLabel === "yield" ? "Yield" : "Water"} grams={held.water} onChange={held.setWaterTyped} />
-          <Field label="Ratio 1:" htmlFor="bl-ratio"><NumInput id="bl-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
-        </div>
+          <Field label="Ratio 1:" info={<>The ratio stays put: change the coffee and the {waterLabel} follows, and the other way round. A new ratio keeps {held.last === "water" ? `the ${waterLabel}` : "the coffee dose"} fixed (whichever you edited last).</>} htmlFor="bl-ratio"><NumInput id="bl-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
+          </div>
         <div className="toggles" role="group" aria-label="Ratio quick toggles">
           {RATIO_TOGGLES.map((r) => <button key={r} type="button" className={held.ratio != null && Math.abs(held.ratio - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>)}
         </div>
-        <div className="hint">The ratio stays put: change the coffee and the {waterLabel} follows, and the other way round. A new ratio keeps {held.last === "water" ? `the ${waterLabel}` : "the coffee dose"} fixed (whichever you edited last).</div>
+        <div className="cols cols-2">
         <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
-        <div className="grid2">
+        <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
+        </div>
+        </div>
+        <div className="group">
           <Field label="Grinder" htmlFor="bl-grinder">
             <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; setF((x) => ({ ...x, grinderId: id, grindSecondary: "" })); }}>
               <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "— none —"}</option>
@@ -439,16 +404,17 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="bl-grind">
             <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
           </Field>
-        </div>
         {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
-        <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
+        </div>
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />
         </>
+        <div className="group">
         <Field label={f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
         <BrewTagFields idPrefix="bl" taste={f.tasteTags} onTaste={(t) => set("tasteTags", t)} process={f.processTags} onProcess={(t) => set("processTags", t)}
           bagNotes={bags.find((x) => x.id === f.inventoryId)?.tastingNotes ?? []} />
         <Field label={f.drinkers.length ? "Your notes" : "Notes"} htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+        </div>
         {savedBrew && <AdviceCard brew={savedBrew} offerAsk={settings.brewAdvice.enabled} unsaved={changed || saving} />}
         <ErrorBox error={error} />
       </div>

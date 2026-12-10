@@ -1,5 +1,6 @@
 // Per-instance preferences and first-run ("onboarding") state.
 import fs from "node:fs";
+import { PRESET_IDS, HEX, DEFAULT_APPEARANCE } from "../shared/theme.js";
 import path from "node:path";
 import { z } from "zod";
 import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
@@ -32,6 +33,8 @@ export const SettingsSchema = z.object({
   assistantWebSearch: z.boolean(),
   /** Days the assistant's last conversation is kept on the device and continued (0 = only while open). */
   assistantKeepDays: z.number().int().min(0).max(30),
+  /** Settings → App → Appearance colours (per person): a surface preset and an optional accent (#rrggbb). Light/dark is per device. */
+  appearance: z.object({ preset: z.enum(PRESET_IDS), accent: z.string().regex(HEX).nullable() }),
   /**
    * Discover → Your taste: tags per section (roasters, processes, roasts, origins, notes) in three
    * lists — prefer / avoid (soft) and exclude ("Do not include", hard). Starts as
@@ -116,6 +119,7 @@ export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Setti
 export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
   tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
+  appearance: { ...DEFAULT_APPEARANCE },
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null,
   restWindows: {},
   sharing: { ...DEFAULT_SHARING },

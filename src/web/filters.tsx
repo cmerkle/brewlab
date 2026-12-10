@@ -94,3 +94,18 @@ export function FilterSheet<T>({ title, items, facets, dates, filters, onChange,
     </FullScreen>
   );
 }
+
+/**
+ * The bag a Recipes or Brew Log tab was opened for (a bag's ⋯ menu in the Stash): shown like the other filter chips;
+ * × shows everything again.
+ */
+export function BagFilterChip({ name, onClear }: { name: string; onClear: () => void }) {
+  return (
+    <div className="active-filters" data-testid="bag-filter">
+      <span className="ptag">
+        <span className="ptag-toggle"><span className="muted">Coffee: </span>{name}</span>
+        <button type="button" className="ptag-x" aria-label={`Show all, not just ${name}`} onClick={onClear}>×</button>
+      </span>
+    </div>
+  );
+}

@@ -2,7 +2,7 @@ import { WhoDrank } from "../Auth";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
-import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
+import { FullScreen, NumInput, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
 import { scaleSteps, scaleStepTimes, timeFactor, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
@@ -473,16 +473,17 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
       }
     >
       {phase === "setup" && (
-        <div className="stack">
+        <div className="stack grouped">
           <div className="muted">{plan.name}{plan.brewerName ? ` · ${plan.brewerName}` : ""}</div>
           {!resume && <NextTimeBanner recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={choice.grinderId} onApply={applySuggestion} />}
-          <div className="grid3">
+          <div className="group">
+            <div className="cols cols-3">
             <Field label="Coffee (g)" htmlFor="sd-dose">
               <NumInput id="sd-dose" value={dose} onChange={setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} />
             </Field>
             <WaterInput id="sd-water" label={waterLabel} grams={water} onChange={setWaterTyped} />
-            <Field label="Ratio 1:" htmlFor="sd-ratio"><NumInput id="sd-ratio" value={ratioIn} onChange={applyR} decimals={1} min={1} max={30} /></Field>
-          </div>
+            <Field label="Ratio 1:" htmlFor="sd-ratio" info={<>The ratio stays put: change the coffee and the {waterLabel.toLowerCase()} follows, and the other way round. A new ratio keeps {last === "water" ? `the ${waterLabel.toLowerCase()}` : "the coffee dose"} fixed (whichever you edited last).</>}><NumInput id="sd-ratio" value={ratioIn} onChange={applyR} decimals={1} min={1} max={30} /></Field>
+            </div>
           <div className="toggles" role="group" aria-label="Ratio quick toggles">
             {RATIO_TOGGLES.map((r) => (
               <button key={r} type="button" className={ratio != null && Math.abs(ratio - r) < 0.05 ? "on" : ""} onClick={() => applyR(r)}>
@@ -491,11 +492,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
             ))}
             <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
           </div>
-          <div className="hint">The ratio stays put: change the coffee and the {waterLabel.toLowerCase()} follows, and the other way round. A new ratio keeps {last === "water" ? `the ${waterLabel.toLowerCase()}` : "the coffee dose"} fixed (whichever you edited last).</div>
+          </div>
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
           {timedSteps && dose !== plan.doseG && (
-            <>
-              <Field label="Timing per 2× dose (%)" htmlFor="sd-timing" hint="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
+            <div className="group">
+              <Field label="Timing per 2× dose (%)" htmlFor="sd-timing" info="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
                 <NumInput id="sd-timing" className="short" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} />
               </Field>
               {timeScale !== 1 && (
@@ -505,34 +506,35 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
                   {hasTimeText(plan.steps) && <p data-testid="time-nudge-text">Times written in the step instructions (like "by 2:30" or "30 seconds") aren't changed; go by the timer.</p>}
                 </div>
               )}
-            </>
+            </div>
           )}
+          <div className="group">
           <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp"><TempInput id="sd-temp" value={tempC} onChange={setTempC} /></Field>
           {bagPicker("sd-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
+          </div>
           {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
 
+          <div className="group">
           <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" onEditGrinder={onEditGrinder} />
-          {grindField("sd-grind", typedGrind ? undefined : "Converted automatically; type your own number if you like.")}
-          {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="sd-grind-secondary" hint="This separate adjustment is recorded but not included in conversions."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
+          {grindField("sd-grind")}
+          {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="sd-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
           {nudge && !typedGrind && choice.setting != null && (
             <div className="hint" role="status" data-testid="grind-nudge">
-              <p><strong>Suggested grind: {fmtGrind(nudge.dial, grinder)}</strong>{grinder ? ` · ${grinder.name}` : ""}</p>
-              <p>Recipe baseline: {fmtGrind(choice.setting, grinder)}
-                {dosePct !== 0 && grinder && ` · Dose (${plan.doseG} g → ${dose} g): ${dosePct > 0 ? "+" : ""}${Math.round(dosePct * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${dosePct > 0 ? "coarser" : "finer"}`}
-                {roastAdj && grinder && ` · Roast (${roastAdj.from.label} → ${bagRoast?.label}): ${roastAdj.percent > 0 ? "+" : ""}${Math.round(roastAdj.percent * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${roastAdj.percent > 0 ? "coarser" : "finer"}`}
-                {` · Net: ${nudge.delta > 0 ? "+" : ""}${nudge.delta}`}</p>
               {[
                 roastAdj && bagRoast && `${bagRoast.label} roast ${roastAdj.assumed ? `(recipes count as ${roastAdj.from.label.toLowerCase()} unless set)` : `for a ${roastAdj.from.label.toLowerCase()} recipe`}, so ${roastAdj.percent > 0 ? "coarser" : "finer"}`,
                 dosePct && `${dose! > plan.doseG ? "bigger" : "smaller"} dose than the recipe's ${fmtG(plan.doseG)} g, so ${dosePct > 0 ? "coarser" : "finer"}`,
               ].filter(Boolean).join("; ").replace(/^./, (c) => c.toUpperCase())}
               : {fmtGrind(nudge.dial, grinder)} instead of {fmtGrind(choice.setting, grinder)}.{" "}
-              <button type="button" className="link" onClick={() => setTypedGrind({ value: choice.setting })}>Use {fmtGrind(choice.setting, grinder)}</button>
+              <button type="button" className="link" onClick={() => setTypedGrind({ value: choice.setting })}>Use {fmtGrind(choice.setting, grinder)}</button><Info about="the suggested grind"><p>Recipe baseline: {fmtGrind(choice.setting, grinder)}
+                {dosePct !== 0 && grinder && ` · Dose (${plan.doseG} g → ${dose} g): ${dosePct > 0 ? "+" : ""}${Math.round(dosePct * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${dosePct > 0 ? "coarser" : "finer"}`}
+                {roastAdj && grinder && ` · Roast (${roastAdj.from.label} → ${bagRoast?.label}): ${roastAdj.percent > 0 ? "+" : ""}${Math.round(roastAdj.percent * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${roastAdj.percent > 0 ? "coarser" : "finer"}`}
+                {` · Net: ${nudge.delta > 0 ? "+" : ""}${nudge.delta}`}</p><p>Estimated starting point; refine it for taste, extraction and drawdown.</p></Info>
               {grinder && rangeFor(grinder, method) && (dialToValue(grinder, nudge.dial) < rangeFor(grinder, method)!.low || dialToValue(grinder, nudge.dial) > rangeFor(grinder, method)!.high) && <p>Outside the suggested brewing range; adjust to taste.</p>}
-              <p>Estimated starting point; refine it for taste, extraction and drawdown.</p>
             </div>
           )}
-          {typedGrind && <div className="hint">Your manual grind is kept when settings change; check its units if you switch grinders. {suggested != null && <button type="button" className="link" onClick={() => setTypedGrind(null)}>Restore automatic recommendation ({fmtGrind(suggested, grinder)})</button>}</div>}
+          {typedGrind && suggested != null && <div className="hint">{suggested != null && <button type="button" className="link" onClick={() => setTypedGrind(null)}>Restore automatic recommendation ({fmtGrind(suggested, grinder)})</button>}</div>}
+          </div>
 
           {history.length > 0 && (
             <section className="dialin" aria-label="Dial-in history" data-testid="dialin">
@@ -617,14 +619,15 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         </div>
       )}
       {phase === "log" && (
-        <div className="stack">
+        <div className="stack grouped">
           {resume && (
             <div className="ok-note small" role="status" data-testid="unsaved-brew">
               You didn't save this brew from {new Date(resume.endAt ?? resume.startAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{new Date(resume.endAt ?? resume.startAt).toDateString() !== new Date().toDateString() ? `, ${fmtDate(new Date(resume.endAt ?? resume.startAt).toISOString())}` : ""}. Save it to your log, or Discard.
             </div>
           )}
           <div className="muted">{plan.name} · {fmtTime(logTime ?? 0)} · grind {fmtGrind(grind, grinder) || "—"} on {choice.grinderName ?? "—"}</div>
-          <div className="grid3">
+          <div className="group">
+            <div className="cols cols-3">
             <Field label="Coffee (g)" htmlFor="lg-dose">
               <NumInput id="lg-dose" value={logDose} onChange={setLogDose} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} />
             </Field>
@@ -632,20 +635,25 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
             <Field label="Total time (s)" htmlFor="lg-time">
               <NumInput id="lg-time" value={logTime} onChange={setLogTime} min={0} max={limits?.totalTimeSec.max} decimals={0} />
             </Field>
+            </div>
           </div>
-          <div className="grid2">
+          <div className="group">
+            <div className="cols cols-2">
             {grindField("lg-grind")}
             {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
             <Field label={`Water temperature (${temp.label})`} htmlFor="lg-temp">
               <TempInput id="lg-temp" value={logTemp} onChange={setLogTemp} />
             </Field>
-          </div>
+            </div>
           {bagPicker("lg-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
+          </div>
           <WhoDrank value={drinkers} onChange={setDrinkers} />
+          <div className="group">
           <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>
           <BrewTagFields idPrefix="lg" taste={tasteTags} onTaste={setTasteTags} process={processTags} onProcess={setProcessTags} bagNotes={bag?.tastingNotes ?? []} />
           <Field label="Notes" htmlFor="lg-notes"><textarea id="lg-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+          </div>
           <ErrorBox error={error} />
         </div>
       )}

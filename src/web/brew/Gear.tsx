@@ -2,7 +2,7 @@ import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./Ai
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -253,19 +253,18 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
   return (
     <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : "Add gear"} onClose={onClose}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
-      <div className="stack form">
+      <div className="stack form grouped">
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
             the library's, not the model's. */}
         {(draft || aiEdit || (template && onEdit)) && <AiDraftNote onDiscard={onDiscard} warnings={warnings} changes={aiEdit ? changes : undefined}
           text={aiEdit ? AI_EDIT_NOTE : draft ? "AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." : "Suggested by the assistant and filled in from the Brewlab library, with its cited ranges. Check the details before saving."} />}
-        <div className="grid2">
+        <div className="group">
           <Field label="Name" htmlFor="ge-name"><input id="ge-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Type" htmlFor="ge-type">
             <select id="ge-type" value={f.type} onChange={(e) => set("type", e.target.value as GearT["type"])}>
               <option value="grinder">Grinder</option><option value="brewer">Brewer</option>{f.type === "other" && <option value="other">Other</option>}
             </select>
           </Field>
-        </div>
         <Field label="Kind" htmlFor="ge-cat" hint="Lets Brewlab suggest recipes that fit it.">
           <select id="ge-cat" value={f.category} onChange={(e) => {
             const c = e.target.value;
@@ -279,11 +278,13 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
           </select>
         </Field>
         <Field label="Brand" htmlFor="ge-brand"><input id="ge-brand" value={f.brand} onChange={(e) => set("brand", e.target.value)} /></Field>
-        <Field label="Details" htmlFor="ge-details" hint={f.type === "grinder" ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
+        <Field label="Details" htmlFor="ge-details" info={f.type === "grinder" ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
           <textarea id="ge-details" rows={2} value={f.details} onChange={(e) => set("details", e.target.value)} />
         </Field>
+        </div>
         {f.type === "grinder" && (
           <>
+            <div className="group">
             <Field label="Adjustment units" htmlFor="ge-units">
               <select id="ge-units" value={f.units} onChange={(e) => set("units", e.target.value)}>
                 <option value="clicks">clicks</option><option value="rotations">rotations</option><option value="">numbered settings</option>
@@ -291,14 +292,16 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
             </Field>
             <Field label="Burrs" htmlFor="ge-burrs"><input id="ge-burrs" value={f.burrs} onChange={(e) => set("burrs", e.target.value)} /></Field>
             <label className="check"><input type="checkbox" checked={f.secondaryEnabled} onChange={(e) => set("secondaryEnabled", e.target.checked)} /> This grinder has a separate secondary adjustment</label>
-            {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" hint="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
-            <h3>Grind ranges</h3>
+            {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" info="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
+            </div>
+            <h3 className="group-title">Grind ranges</h3>
+            <div className="panel stack-sm">
             {item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer && <p className="hint" data-testid="library-same">Same as the gear library's entry.</p>}
             {item?.library?.hasRanges && (item.library.rangesDiffer || item.library.unitsDiffer) && (
               <div className="note small" data-testid="library-ranges">
                 {item.library.unitsDiffer ? <div className="stack">
                   <p>The library uses clicks. Your existing units and settings were kept because Brewlab couldn't safely determine their scale.</p>
-                  <Field label={`Clicks per existing ${item.units || "numbered setting"}`} htmlFor="ge-unit-factor" hint="Check how your saved values were measured. A dial number and a complete rotation can contain different numbers of clicks; the label alone may not tell you which was recorded. Check the grinder's manual and take a backup first.">
+                  <Field label={`Clicks per existing ${item.units || "numbered setting"}`} htmlFor="ge-unit-factor" info="Check how your saved values were measured. A dial number and a complete rotation can contain different numbers of clicks; the label alone may not tell you which was recorded. Check the grinder's manual and take a backup first.">
                     <NumInput id="ge-unit-factor" value={unitFactor} onChange={setUnitFactor} min={0} max={1000} decimals={3} />
                   </Field>
                   <button type="button" disabled={!unitFactor || unitFactor <= 0} onClick={() => {
@@ -317,7 +320,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
                 )}
               </div>
             )}
-            <p className="hint">Tick the brew methods this grinder can do, with a starting low/high in its own units (leave both empty if you don't know yet). The converter maps settings by position inside these ranges.</p>
+            <div className="inline-info"><span>What it can grind for, low to high.</span><Info about="grind ranges">Tick the brew methods this grinder can do, with a starting low/high in its own units (leave both empty if you don't know yet). The converter maps settings by position inside these ranges.</Info></div>
             <div className="ranges" data-testid="range-table">
               {METHODS.map((m) => (
                 <div key={m} className="range-row" data-method={m}>
@@ -354,6 +357,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
               </p>
               {estimateMsg && <p className="note small" role="status" data-testid="estimate-result">{estimateMsg}</p>}
             </div>
+            </div>
+            <div className="group">
             <Field label="Where these ranges come from" htmlFor="ge-confidence">
               <select id="ge-confidence" value={info.confidence ?? ""} onChange={(e) => setInfo((i) => ({ ...i, confidence: (e.target.value || null) as RangeInfo["confidence"] }))}>
                 <option value="">My own (measured or dialled in)</option>
@@ -367,6 +372,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
             <Field label="Notes about these ranges" htmlFor="ge-source-note">
               <textarea id="ge-source-note" rows={2} value={info.note ?? ""} onChange={(e) => setInfo((i) => ({ ...i, note: e.target.value }))} />
             </Field>
+            </div>
+            <div className="panel stack-sm">
             <fieldset className="checks" data-testid="estimated-rows">
               <legend>Estimated rows <span className="muted small">(worked out from the others, not from the source — shown as “est.”)</span></legend>
               {METHODS.filter((m) => !cannot.includes(m) && ranges[m]?.low != null && ranges[m]?.high != null).map((m) => (
@@ -382,11 +389,12 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
                 <textarea id="ge-estimate-note" rows={2} value={info.estimateNote ?? ""} onChange={(e) => setInfo((i) => ({ ...i, estimateNote: e.target.value }))} />
               </Field>
             )}
-            <div className="grid3">
-              <Field label="Step (rounding)" htmlFor="ge-step" hint="Automatic recommendations round to this increment. For a stepless grinder, choose a useful dial-reading precision; it does not imply physical clicks."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
+            </div>
+            <div className="group"><div className="cols cols-3">
+              <Field label="Step (rounding)" htmlFor="ge-step" info="Automatic recommendations round to this increment. For a stepless grinder, choose a useful dial-reading precision; it does not imply physical clicks."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
-            </div>
+            </div></div>
             <details><summary>Advanced grind adjustments</summary>
               <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
               <div className="grid2"><Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field><Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field></div>
@@ -394,9 +402,9 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
               <Field label="Adjustment direction" htmlFor="ge-direction"><select id="ge-direction" value={f.direction} onChange={(e) => set("direction", e.target.value as "coarser-up" | "finer-up")}><option value="coarser-up">Higher numbers are coarser</option><option value="finer-up">Higher numbers are finer</option></select></Field>
               {METHODS.map((m) => <Field key={m} label={`${METHOD_LABELS[m]} reference span`} htmlFor={`ge-span-${m}`}><NumInput id={`ge-span-${m}`} value={spans[m] ?? null} min={0.001} decimals={3} onChange={(n) => setSpans((s) => { const next = { ...s }; if (n == null) delete next[m]; else if (n > 0) next[m] = n; return next; })} /></Field>)}
             </details>
+            <div className="group">
             <Field label="Scale description" htmlFor="ge-scale"><input id="ge-scale" value={f.scale} onChange={(e) => set("scale", e.target.value)} /></Field>
-            <div className="grid2">
-              <Field label="Dial notation" htmlFor="ge-notation" hint="Thirds: the digit after the point counts thirds, like the Fellow Ode (5.1 = 5⅓, 5.2 = 5⅔).">
+              <Field label="Dial notation" htmlFor="ge-notation" info="Thirds: the digit after the point counts thirds, like the Fellow Ode (5.1 = 5⅓, 5.2 = 5⅔).">
                 <select id="ge-notation" value={f.notation} onChange={(e) => set("notation", e.target.value as "decimal" | "thirds")}>
                   <option value="decimal">Decimal (5.5 = halfway)</option><option value="thirds">Thirds (5.1 = 5⅓)</option>
                 </select>
@@ -408,15 +416,15 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
           </>
         )}
         {f.type === "brewer" && (
-          <>
+          <div className="group">
             <Field label="Basket sizes / variants (comma-separated)" htmlFor="ge-var"><input id="ge-var" value={f.variants} onChange={(e) => set("variants", e.target.value)} /></Field>
-            <Field label="Grind category" htmlFor="ge-dm" hint="Which grind range on your grinders this brewer uses. Recipes can still pick another (e.g. a Switch as pour-over).">
+            <Field label="Grind category" htmlFor="ge-dm" info="Which grind range on your grinders this brewer uses. Recipes can still pick another (e.g. a Switch as pour-over).">
               <select id="ge-dm" value={f.defaultMethod ?? ""} onChange={(e) => set("defaultMethod", (e.target.value || null) as Method | null)}>
                 <option value="" disabled>Choose…</option>
                 {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
               </select>
             </Field>
-          </>
+          </div>
         )}
         <ErrorBox error={error} />
         {item && (
@@ -548,7 +556,6 @@ function LibraryPicker({ onClose, onCustom }: { onClose: () => void; onCustom: (
     <FullScreen title="Add gear" onClose={onClose}
       footer={<button className="block" onClick={onCustom}>Add custom gear</button>}>
       <div className="stack" data-testid="gear-library">
-        <p className="hint">Pick from the library — you get your own copy, editable like any gear. Not listed? Add custom gear below.</p>
         <GearLibraryBrowser items={items} tab={tab} onTab={setTab} emptyHint="Nothing in the library matches — add it as custom gear."
           row={(g) => (
             <>
@@ -563,7 +570,7 @@ function LibraryPicker({ onClose, onCustom }: { onClose: () => void; onCustom: (
               {g.owned ? (
                 <button className="small-btn" onClick={() => add(g)} aria-label={`Add another ${g.name}`}>✓ Added · add another</button>
               ) : (
-                <button className="primary small-btn" onClick={() => add(g)} aria-label={`Add ${g.name}`}>Add</button>
+                <button className="small-btn" onClick={() => add(g)} aria-label={`Add ${g.name}`}>Add</button>
               )}
             </>
           )} />

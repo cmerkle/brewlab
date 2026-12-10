@@ -2,6 +2,8 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
 
+// iOS Safari only applies :active (the pressed look) when a touch listener exists.
+document.addEventListener("touchstart", () => {}, { passive: true });
 createRoot(document.getElementById("root")!).render(<App />);
 
 // Service worker: browsers only allow it in a secure context (HTTPS or localhost).

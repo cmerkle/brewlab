@@ -4,7 +4,7 @@ import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
-import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtTime } from "../ui";
+import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtTime, Menu } from "../ui";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf } from "../grindui";
 import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
@@ -13,29 +13,33 @@ import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { roastLevelOf } from "../../shared/stash";
 import { RecipesStep } from "../Setup";
+import { matchesFilters, NO_FILTERS, type FacetDef, type Filters } from "../../shared/filters";
+import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 
-export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
-  const { recipes, loaded } = useData();
-  const [filter, setFilter] = useState<string>("all");
+/** The Recipes filter sheet's facets (a facet with one value isn't shown). */
+const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
+  { id: "brewer", label: "Brewer", get: (r) => r.brewerName ?? "Other" },
+  { id: "method", label: "Grind category", get: (r) => (r.method ? METHOD_LABELS[r.method] : null) },
+  { id: "grinder", label: "Grinder", get: (r) => r.grinderName },
+  { id: "coffee", label: "Coffee", get: (r) => r.coffee },
+  { id: "owner", label: "From", get: (r) => (r.mine === false ? r.owner ?? "Someone" : "You") },
+];
+
+export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: string) => void; bagId?: number | null }) {
+  const { recipes, loaded, bags } = useData();
+  const bag = bagId != null ? bags.find((b) => b.id === bagId) : undefined;
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [sheet, setSheet] = useState(false);
   const [q, setQ] = useState("");
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [editing, setEditing] = useState<Recipe | "new" | null>(null);
   useAction("new-recipe", () => setEditing("new"));
 
-  const brewers = useMemo(() => {
-    const ids = new Map<string, string>();
-    for (const r of recipes) ids.set(r.brewerId ?? `name:${r.brewerName ?? "Other"}`, r.brewerName ?? "Other");
-    return [...ids.entries()].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [recipes]);
-  const visible = useMemo(() => {
+  const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
-    return recipes.filter((r) => {
-      const key = r.brewerId ?? `name:${r.brewerName ?? "Other"}`;
-      if (filter !== "all" && key !== filter) return false;
-      if (!needle) return true;
-      return [r.name, r.coffee, r.brewerName, r.grinderName].some((x) => x?.toLowerCase().includes(needle));
-    });
-  }, [recipes, filter, q]);
+    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName].some((x) => x?.toLowerCase().includes(needle));
+  };
+  const visible = recipes.filter((r) => (bagId == null || r.inventoryId === bagId) && matchesFilters(r, RECIPE_FACETS, [], filters) && matchesQuery(r));
   const theirs = (r: Recipe) => r.mine === false;
   const favorites = visible.filter((r) => r.favorite && !theirs(r));
   // Recipes the household shares with you, by person, after your own.
@@ -57,38 +61,40 @@ export function Recipes({ onEditGrinder }: { onEditGrinder: (id: string) => void
     return [...g.entries()].sort((a, b) => (a[1][0].brewerName ?? "").localeCompare(b[1][0].brewerName ?? ""));
   }, [visible]);
 
-  const card = (r: Recipe) => <RecipeCard key={r.id} r={r} onBrew={(p) => setBrewing(p)} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
+  const card = (r: Recipe, underBrewer = false) => <RecipeCard key={r.id} r={r} underBrewer={underBrewer} onBrew={(p) => setBrewing(p)} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
   return (
     <div className="stack">
       <div className="toolbar">
-        <SearchInput placeholder="Search recipes, coffee, brewer" label="Search recipes" value={q} onChange={setQ} />
-        <select className="pill-select" aria-label="Filter by brewer" value={filter} onChange={(e) => setFilter(e.target.value)}>
-          <option value="all">All brewers</option>
-          {brewers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
+        <SearchInput placeholder="Search recipes, coffee, brewer" label="Search recipes" value={q} onChange={setQ}
+          action={<FilterButton filters={filters} onClick={() => setSheet(true)} />} />
       </div>
+      {bagId != null && <BagFilterChip name={bag?.name ?? "This coffee"} onClear={() => location.replace("#/brew/recipes")} />}
+      <ActiveFilters facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
-      {loaded && visible.length === 0 && (recipes.length ? <p className="muted">No recipes match.</p> : <NoRecipes onNew={() => setEditing("new")} />)}
+      {loaded && visible.length === 0 && bagId != null && !q.trim() && !Object.values(filters.picked).some((v) => v?.length) && <p className="muted" data-testid="no-matches">No recipes use this coffee yet.</p>}
+      {loaded && visible.length === 0 && !(bagId != null && !q.trim() && !Object.values(filters.picked).some((v) => v?.length)) && (recipes.length ? <p className="muted" data-testid="no-matches">No recipes match.</p> : <NoRecipes onNew={() => setEditing("new")} />)}
       {favorites.length > 0 && (
         <section>
           <h2 className="group">★ Favorites</h2>
-          <div className="rows">{favorites.map(card)}</div>
+          <div className="rows recipe-rows">{favorites.map((r) => card(r))}</div>
         </section>
       )}
       {groups.map(([key, rs]) => (
         <section key={key}>
-          <h2 className="group">{rs[0].brewerName ?? "Other"}</h2>
-          <div className="rows">{rs.map(card)}</div>
+          {/* Rows under a brewer don't repeat it, so a brewer removed from gear says so here. */}
+          <h2 className="group">{rs[0].brewerName ?? "Other"}{!rs[0].brewerId && rs[0].brewerName ? " (removed from gear)" : ""}</h2>
+          <div className="rows recipe-rows">{rs.map((r) => card(r, true))}</div>
         </section>
       ))}
       {shared.map(([owner, rs]) => (
         <section key={`from:${owner}`} data-testid="shared-recipes">
           <h2 className="group">From {owner}</h2>
-          <div className="rows">{rs.map(card)}</div>
+          <div className="rows recipe-rows">{rs.map((r) => card(r))}</div>
         </section>
       ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
       {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {sheet && <FilterSheet title="Filter recipes" items={recipes} facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} onClose={() => setSheet(false)} query={matchesQuery} noun={["recipe", "recipes"]} />}
     </div>
   );
 }
@@ -118,7 +124,7 @@ function NoRecipes({ onNew }: { onNew: () => void }) {
 }
 
 /** Compact row that expands on tap; Brew is always one tap away. */
-export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false }: { r: Recipe; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void; startOpen?: boolean }) {
+export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false, underBrewer = false }: { r: Recipe; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void; startOpen?: boolean; underBrewer?: boolean }) {
   const canAsk = useAssistantAvailable();
   const { reload, toast, bags, gear, act, settings } = useData();
   const { me } = useMe();
@@ -172,7 +178,8 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
         <button className="row-main" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="recipe-toggle">
           <span className="row-title">{r.name}</span>
           <span className="row-sub">
-            {r.brewerName ?? "—"}{!r.brewerId && r.brewerName ? " (removed)" : ""} · {r.doseG} g / {r.waterG} g · {fmtRatio(ratioOf(r.doseG, r.waterG))}
+            {/* Under its brewer's heading the brewer isn't repeated, so the numbers fit; elsewhere the brewer, dose and ratio. */}
+            {underBrewer ? null : <>{r.brewerName ?? "—"}{!r.brewerId && r.brewerName ? " (removed)" : ""} · </>}{underBrewer ? `${r.doseG} g / ${r.waterG} g` : `${r.doseG} g`} · {fmtRatio(ratioOf(r.doseG, r.waterG))}{underBrewer && r.coffee ? ` · ${r.coffee}` : ""}
             {theirs && r.owner ? ` · ${r.owner}'s` : ""}{!theirs && r.shared && settings.sharing.recipes === "per-recipe" ? " · shared" : ""}
           </span>
         </button>
@@ -196,13 +203,20 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
           <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />
           <StepList steps={r.steps} />
           {r.notes && <p className="muted small">{r.notes}</p>}
-          <div className="row wrap">
+          {/* Brew and Edit (or, for someone else's recipe, Copy to my recipes) as buttons; the rest in ⋯. */}
+          <div className="row wrap card-actions">
             <button className="primary" onClick={() => onBrew({ ...planFromRecipe(r), selectedGrinderId: grinderId })}>Brew</button>
-            <button onClick={copy}>{theirs ? "Copy to my recipes" : "Copy Recipe"}</button>
-            {canShare && <button onClick={share} aria-pressed={Boolean(r.shared)} data-testid="recipe-share">{r.shared ? "Stop sharing" : "Share with household"}</button>}
             {onEdit && <button onClick={onEdit}>Edit</button>}
-            {onEdit && <button className="danger" onClick={del}>Delete</button>}
-            {canAsk && <button onClick={() => askAssistant({ kind: "recipe", id: r.id, label: r.name })}>Ask the assistant</button>}
+            {theirs && <button onClick={copy}>Copy to my recipes</button>}
+            {(() => {
+              const more = [
+                ...(!theirs ? [{ label: "Copy recipe", onClick: copy }] : []),
+                ...(canShare ? [{ label: r.shared ? "Stop sharing" : "Share with household", onClick: share, testId: "recipe-share" }] : []),
+                ...(canAsk ? [{ label: "Ask the assistant", onClick: () => askAssistant({ kind: "recipe", id: r.id, label: r.name }) }] : []),
+                ...(onEdit ? [{ label: "Delete", onClick: del, danger: true }] : []),
+              ];
+              return more.length > 0 && <Menu label={`More actions for ${r.name}`} items={more} />;
+            })()}
           </div>
         </div>
       )}
@@ -335,30 +349,31 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   return (
     <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
       footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button><button className="primary grow" disabled={saving} onClick={brewNow}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
-      <div className="stack form" data-testid={draft ? "recommended-recipe-editor" : undefined}>
+      <div className="stack form grouped" data-testid={draft ? "recommended-recipe-editor" : undefined}>
         {aiEdit && <AiDraftNote onDiscard={onDiscard} text={AI_EDIT_NOTE} warnings={warnings} changes={changes} />}
         {(draft || initial) && <AiDraftNote onDiscard={onDiscard} text={`AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
+        <div className="group">
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
-        <div className="grid2">
           <Field label="Brewer" htmlFor="re-brewer">
             <select id="re-brewer" value={f.brewerId ?? ""} onChange={(e) => set("brewerId", e.target.value || null)}>
               {(!f.brewerId || brewerMissing) && <option value="">{f.brewerName ?? "— none —"}{brewerMissing ? " (removed)" : ""}</option>}
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
-          <Field label="Grind category" hint="Selects the reference range for grinder conversions and adjustments. Choose the range closest to this recipe." htmlFor="re-method">
+          <Field label="Grind category" info="Selects the reference range for grinder conversions and adjustments. Choose the range closest to this recipe." htmlFor="re-method">
             <select id="re-method" value={f.method ?? ""} onChange={(e) => set("method", (e.target.value || null) as Method | null)}>
               <option value="">Brewer default ({METHOD_LABELS[effMethod]})</option>
               {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
             </select>
           </Field>
         </div>
+        <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
           // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).
           const roast = roastLevelOf(bag?.roastLevel, vocab.roastLevels)?.label ?? null;
           setF((x) => ({ ...x, ...v, roastLevel: bag ? x.roastLevel ?? roast : x.roastLevel }));
         }} />
-        <Field label="Written for a roast" htmlFor="re-roast" hint={`Brew setup moves the grind for a bag of another roast (Settings → Grind for the roast). Not set: ${baselineLabel.toLowerCase()}.`}>
+        <Field label="Written for a roast" htmlFor="re-roast" info={`Brew setup moves the grind for a bag of another roast (Settings → Grind for the roast). Not set: ${baselineLabel.toLowerCase()}.`}>
           <select id="re-roast" value={f.roastLevel ?? ""} onChange={(e) => set("roastLevel", e.target.value || null)}>
             <option value="">Not set</option>
             {vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}
@@ -371,24 +386,26 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           </button>
         )}
         <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} label="Water recipe (default)" />
-        <div className="grid3">
+        </div>
+        <div className="group">
+          <div className="cols cols-3">
           <Field label="Coffee (g)" htmlFor="re-dose"><NumInput id="re-dose" value={held.dose} onChange={held.setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
           <WaterInput id="re-water" label={effMethod === "espresso" ? "Yield" : "Water"} grams={held.water} onChange={held.setWaterTyped} />
-          <Field label="Ratio 1:" htmlFor="re-ratio"><NumInput id="re-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
-        </div>
+          <Field label="Ratio 1:" info={<>The ratio stays put: change the coffee and the {effMethod === "espresso" ? "yield" : "water"} follows, and the other way round; the steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}. A new ratio keeps {held.last === "water" ? `the ${effMethod === "espresso" ? "yield" : "water"}` : "the coffee dose"} fixed (whichever you edited last).</>} htmlFor="re-ratio"><NumInput id="re-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
+          </div>
         <div className="toggles" role="group" aria-label="Ratio quick toggles">
           {RATIO_TOGGLES.map((r) => (
             <button key={r} type="button" className={held.ratio != null && Math.abs(held.ratio - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>
           ))}
         </div>
-        <div className="hint">The ratio stays put: change the coffee and the {effMethod === "espresso" ? "yield" : "water"} follows, and the other way round; the steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}. A new ratio keeps {held.last === "water" ? `the ${effMethod === "espresso" ? "yield" : "water"}` : "the coffee dose"} fixed (whichever you edited last).</div>
         {draft && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
-          <Field label="Timing per 2× dose (%)" htmlFor="re-timing" hint="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
+          <Field label="Timing per 2× dose (%)" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before saving or brewing.</div>}
         </>}
         <Field label={`Water temperature (${temp.label})`} htmlFor="re-temp"><TempInput id="re-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
-        <div className="grid2">
+        </div>
+        <div className="group">
           <Field label="Grinder" htmlFor="re-grinder">
             <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; if (id === f.grinderId) return;
               if (f.grinderId) secondaryByGrinder.current.set(f.grinderId, f.grindSecondary);
@@ -405,31 +422,30 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="re-grind" hint="Just the number you set on the grinder, e.g. 5.0, 72 or 5.1">
             <NumInput id="re-grind" value={f.grindSetting} onChange={(n) => { set("grindSetting", n); setGrindMessage(null); grindOrigin.current = { grinderId: f.grinderId, grindSetting: n }; }} min={0} max={10000} decimals={2} />
           </Field>
-        </div>
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
-        {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" hint="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
-        <h3>Steps</h3>
+        {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
+        </div>
+        <h3 className="group-title">Steps</h3>
         {draft && !f.steps.some((s) => s.targetWaterG != null && s.targetWaterG > 0) && <div className="note" role="status">No water targets were provided. Review the instructions and add targets if this brew needs timed pours.</div>}
         {quantityWarning && <div className="note" role="status">Water targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setQuantityWarning(false)}>Dismiss</button></div>}
         {draft && noWaterTargets(f.steps) && <div className="note" role="status" data-testid="no-water-targets">This recommendation has no water targets. Add them to the steps so the timer can show each pour and scaling can adjust them.</div>}
         {incompleteWaterTarget(f.steps, f.waterG) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
         {f.steps.map((s, i) => (
-          <div key={i} className="step-edit">
-            <strong className="small">Step {i + 1}</strong>
+          <div key={i} className="group step-edit">
+            <div className="step-head"><strong>Step {i + 1}</strong><button type="button" className="link danger" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>Remove step</button></div>
             <input id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Label" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
             <input aria-label={`Step ${i + 1} detail`} placeholder="Detail" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
-            <div className="grid2">
+              <div className="cols cols-2">
               <Field label="Target water (g, cumulative)" htmlFor={`re-st${i}`}><NumInput id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
-              <Field label="Start time (seconds)" htmlFor={`re-sa${i}`} hint="Seconds from the start of the timer; use 0 for the first step."><NumInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} decimals={0} />
-                {timingFactor !== 1 && s.atSec != null && finalSteps[i]?.atSec != null && <span className="muted small" data-testid={`re-scaled-at${i}`}>Starts at {fmtTime(finalSteps[i].atSec!)} with the timing adjustment</span>}</Field>
-            </div>
+              <Field label="Start time (seconds)" htmlFor={`re-sa${i}`} info="Seconds from the start of the timer; use 0 for the first step."><NumInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} decimals={0} />
+                {timingFactor !== 1 && s.atSec != null && finalSteps[i]?.atSec != null && <span className="muted small hint" data-testid={`re-scaled-at${i}`}>Starts at {fmtTime(finalSteps[i].atSec!)} with the timing adjustment</span>}</Field>
+              </div>
             {(initial || draft) && s.atSec == null && <p className="hint" data-testid={`missing-step-time-${i}`}>Add a start time for this step before saving. The time is measured from when you start the timer.</p>}
             {error && new RegExp(`(?:Step|step) ${i + 1}(?:\\D|$)`).test(error) && <div className="error small" role="alert">{error}</div>}
-            <button type="button" className="link danger" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>Remove step</button>
           </div>
         ))}
         <button type="button" onClick={() => setSteps([...f.steps, { label: "", targetWaterG: f.waterG, atSec: (f.steps.at(-1)?.atSec ?? 0) + 30, detail: "" }])}>Add step</button>
-        <Field label="Notes" htmlFor="re-notes"><textarea id="re-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+        <div className="group"><Field label="Notes" htmlFor="re-notes"><textarea id="re-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field></div>
         {/* A step's problem is shown under that step, not here as well. */}
         <ErrorBox error={error && /(?:Step|step) \d+/.test(error) && f.steps.length ? null : error} />
       </div>

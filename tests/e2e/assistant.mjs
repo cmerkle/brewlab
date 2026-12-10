@@ -303,7 +303,8 @@ try {
   const card = page.locator('[data-testid^="recipe-"]').filter({ has: page.getByTestId("recipe-toggle") }).first();
   const recipeName = await card.locator(".row-title").innerText();
   await card.getByTestId("recipe-toggle").click();
-  await card.getByRole("button", { name: "Ask the assistant" }).click();
+  await card.getByRole("button", { name: /^More actions for / }).click(); // in the recipe's ⋯ menu
+  await page.getByRole("menuitem", { name: "Ask the assistant" }).click();
   assert.match(await page.getByTestId("assistant-about").innerText(), new RegExp(recipeName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   await closeAssistant();
   await card.getByTestId("recipe-brew").click();

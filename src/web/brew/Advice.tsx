@@ -3,7 +3,7 @@
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
 import { useEffect, useMemo, useState } from "react";
 import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
-import { TagInput, useData, useTemp, useVocab, fmtRating } from "../ui";
+import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead } from "../ui";
 import { fmtGrind } from "../../shared/grind";
 import { scaleSteps } from "../../shared/brew";
 import type { AdviceChange, BrewVocab } from "../../shared/suggest";
@@ -229,7 +229,7 @@ export function FollowUpCard({ f, onDone }: { f: FollowUp; onDone: () => void })
   );
 }
 
-/** Settings → Discover & AI: Brew improvement suggestions (per person, off by default). */
+/** Settings → AI & Discover: Brew improvement suggestions (per person, off by default). */
 export function BrewAdviceSettings({ demo }: { demo: boolean }) {
   const { settings, saveSettings, act } = useData();
   const cfg = settings.brewAdvice;
@@ -243,11 +243,9 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
   );
   return (
     <section className="card stack" data-testid="brew-advice-settings">
-      <div className="pref-row">
-        <h2>Brew improvement suggestions</h2>
+      <CardHead title="Brew improvement suggestions" info={<>After you log a brew, Brewlab suggests what to change next time (grind, temperature, dose or technique) from how it tasted and how it went, and Brew setup offers it the next time you brew that recipe. Nothing changes in your recipes unless you choose to.</>}>
         {seg("Brew improvement suggestions", cfg.enabled, [[true, "On"], [false, "Off"]], (v) => save({ enabled: v }))}
-      </div>
-      <p className="muted small">After you log a brew, Brewlab suggests what to change next time (grind, temperature, dose or technique) from how it tasted and how it went, and Brew setup offers it the next time you brew that recipe. Nothing changes in your recipes unless you choose to.</p>
+      </CardHead>
       {cfg.enabled && <>
         <div className="pref-row">
           <span>When</span>
