@@ -3,23 +3,14 @@
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
 import { useEffect, useMemo, useState } from "react";
 import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
-import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead } from "../ui";
+import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared } from "../ui";
 import { fmtGrind } from "../../shared/grind";
 import { scaleSteps } from "../../shared/brew";
 import type { AdviceChange, BrewVocab } from "../../shared/suggest";
 
-let vocabCache: BrewVocab | null = null;
-let vocabPromise: Promise<BrewVocab> | null = null;
+/** The brew taste/process words (catalog/brew-vocab.json); retried by itself if loading fails (`useShared`). */
 export function useBrewVocab(): BrewVocab | null {
-  const [v, setV] = useState<BrewVocab | null>(vocabCache);
-  useEffect(() => {
-    if (vocabCache) return;
-    vocabPromise ??= api.get<BrewVocab>("/api/brew-vocab").then((x) => (vocabCache = x));
-    let live = true;
-    vocabPromise.then((x) => live && setV(x), () => { vocabPromise = null; });
-    return () => { live = false; };
-  }, []);
-  return v;
+  return useShared<BrewVocab>("/api/brew-vocab");
 }
 
 /**

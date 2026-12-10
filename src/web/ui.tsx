@@ -126,19 +126,51 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface CoffeeVocab { roastLevels: RoastLevelDef[]; processes: string[]; origins: string[]; tastingNotes: string[] }
 const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], processes: [], origins: [], tastingNotes: [] };
-let vocabPromise: Promise<CoffeeVocab> | null = null;
-let vocabCache: CoffeeVocab | null = null;
-/** Roast levels, processes, origins and tasting-note suggestions — fetched once. */
-export function useVocab(): CoffeeVocab {
-  const [v, setV] = useState<CoffeeVocab>(vocabCache ?? EMPTY_VOCAB);
+/**
+ * Data that's the same for the whole session (coffee and brew words, the water library), loaded once and shared.
+ * A failed load (signed out for a moment, the network gone while the app was in the background) is retried by
+ * itself — after a pause that grows, and at once when the app comes back to the foreground or online — so one
+ * hiccup can't leave, say, every Stash card without its freshness pill until the app is restarted.
+ */
+type Shared = { value: unknown; loading: boolean; failures: number; timer: ReturnType<typeof setTimeout> | null; subs: Set<(v: unknown) => void> };
+const shared = new Map<string, Shared>();
+function loadShared(path: string) {
+  const s = shared.get(path)!;
+  if (s.value !== undefined || s.loading) return;
+  if (s.timer) { clearTimeout(s.timer); s.timer = null; }
+  s.loading = true;
+  api.get<unknown>(path).then((v) => {
+    s.value = v; s.loading = false; s.failures = 0;
+    for (const f of s.subs) f(v);
+  }, () => {
+    s.loading = false; s.failures++;
+    if (s.subs.size) s.timer = setTimeout(() => loadShared(path), Math.min(60_000, 2_000 * 2 ** (s.failures - 1)));
+  });
+}
+const retryShared = () => { if (document.visibilityState !== "hidden") for (const [path, s] of shared) if (s.value === undefined && s.subs.size) loadShared(path); };
+if (typeof window !== "undefined") {
+  window.addEventListener("online", retryShared);
+  window.addEventListener("focus", retryShared);
+  document.addEventListener("visibilitychange", retryShared);
+}
+/** `path`'s JSON (null until it arrives); `reload` drops what's kept and loads it again. */
+export function useShared<T>(path: string, reload = 0): T | null {
+  if (!shared.has(path)) shared.set(path, { value: undefined, loading: false, failures: 0, timer: null, subs: new Set() });
+  const s = shared.get(path)!;
+  const [v, setV] = useState<T | null>((s.value as T | undefined) ?? null);
   useEffect(() => {
-    if (vocabCache) return;
-    vocabPromise ??= api.get<CoffeeVocab>("/api/vocab").then((x) => (vocabCache = x));
-    let live = true;
-    vocabPromise.then((x) => live && setV(x), () => { vocabPromise = null; });
-    return () => { live = false; };
-  }, []);
+    if (reload && s.value !== undefined && !s.loading) { s.value = undefined; s.failures = 0; }
+    const sub = (x: unknown) => setV(x as T);
+    s.subs.add(sub);
+    if (s.value !== undefined) setV(s.value as T); else loadShared(path);
+    return () => { s.subs.delete(sub); };
+  }, [path, reload]); // eslint-disable-line react-hooks/exhaustive-deps
   return v;
+}
+
+/** Roast levels, processes, origins and tasting-note suggestions. */
+export function useVocab(): CoffeeVocab {
+  return useShared<CoffeeVocab>("/api/vocab") ?? EMPTY_VOCAB;
 }
 
 /**
