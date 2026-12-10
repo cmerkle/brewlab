@@ -97,8 +97,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   with a ‹ Stash back button), Freeze… and Recommend a brew…. Edit bag's dates each have a × (*Clear*, disabled while empty)
   (phones' date pickers often can't empty a date; `""` saves as null). Remaining =
   `amountG` − logged brew doses − `unloggedG` (set by "edit what's left",
-  `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). *Use coffee* (`POST /api/inventory/:id/use` `{ grams, opId? }`: an `opId` already applied (`use_ops`, pruned after a day) answers without taking more (one used for another bag is a 409); a finished bag is a 409; both buttons disable while it runs; bag ⋯ menu and "Use some" by Remaining) adds grams to `unloggedG` and opens an unopened bag like `openOnBrew`. Sorting and
-  search are client-side (`src/shared/stash.ts`: `BAG_SORTS`, `sortBags` with missing values last,
+  `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). *Use coffee* (`POST /api/inventory/:id/use` `{ grams, opId? }`: an `opId` already applied (`use_ops`, pruned after a day) answers without taking more (one used for another bag is a 409); a finished bag is a 409; both buttons disable while it runs; bag ⋯ menu and "Use some" by Remaining) adds grams to `unloggedG` and opens an unopened bag like `openOnBrew`; each use is also kept dated in `coffee_uses`
+  (personal: `userId`, bag + name, grams, `usedAt`; a deleted bag keeps them with the name; `GET /api/coffee-uses`, `?who=` like `/brews`)
+  so Insights can count it. "Edit what's left" is a correction and isn't recorded there. Sorting and
+  search are client-side (`src/shared/stash.ts`: `BAG_SORTS`, `sortBags` with missing values last; *Last brewed*
+  reads `lastBrewed`, which the Stash fills from the viewer's brews,
   `bagMatches` = every word must match); each tab's sort is a per-device pref.
 - **Coffee words are data** (`catalog/coffee-vocab.json`, `GET /api/vocab`): roast levels (id, label,
   aliases, rest, peakEnd), processes, origins, tasting-note suggestions. Roast level is a list
@@ -139,7 +142,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   can't contain one), not brewed with directly, can't be deleted or un-flagged while a water uses it.
   Library concentrates (Barista Hustle's) are additives of kind `concentrate`, calculated from their salts.
 - **Insights** (`src/shared/insights.ts` pure functions, `src/web/insights/`): computed in the browser
-  from the loaded brews and bags (no API). Charts are hand-built SVG/HTML, one hue `--chart-1`
+  from the loaded brews and bags, plus the Use coffee taps (`/api/coffee-uses`). Coffee used (the headline, its running
+  total, the Your coffee "grams" scope, and the assistant's `brew_stats` totals) = brews + taps; taps never count as brews
+  (`rankBy`'s `counts`), and the Brews per … chart stays brews only (`brewGrams`). Charts are hand-built SVG/HTML, one hue `--chart-1`
   (validated with the dataviz validator on both card surfaces: light #a85a22, dark #cf7f3e — the UI
   accent is too low-chroma for marks), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
   `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (the top section pairs Brews per day with When you brew); an odd gear card out is `wide`. Running totals

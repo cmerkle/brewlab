@@ -21,7 +21,7 @@ const VERDICTS = [
 
 /** The Stash shows bags you have (unopened, open); finished bags go to the Archive (#/brew/stash/archive). */
 export function Stash({ view }: { view?: string }) {
-  const { bags, loaded, settings } = useData();
+  const { bags, loaded, settings, brews } = useData();
   const vocab = useVocab();
   const demo = useDemo();
   // Recommend a brew needs an AI provider for this person; ask once per visit, not per bag.
@@ -45,9 +45,15 @@ export function Stash({ view }: { view?: string }) {
   const [filters, setFilters] = archive ? [archiveFilters, setArchiveFilters] : [stashFilters, setStashFilters];
   const [sheet, setSheet] = useState(false);
   const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
+  // Latest brew per bag (brewedAt is ISO, so string order is time order), for the "Last brewed" sort.
+  const lastBrewed = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const x of brews) if (x.inventoryId != null && x.brewedAt > (m.get(x.inventoryId) ?? "")) m.set(x.inventoryId, x.brewedAt);
+    return m;
+  }, [brews]);
   const pool: (Bag & FilterableBag)[] = useMemo(() => (archive ? finished : current).map((b) => ({
-    ...b, rest: b.status === "finished" ? null : restState(b.roastDate, b.roastLevel, today, vocab.roastLevels, settings.restWindows, b.frozenPeriods, b.restWindow),
-  })), [bags, archive, vocab, settings.restWindows, today]); // eslint-disable-line react-hooks/exhaustive-deps
+    ...b, lastBrewed: lastBrewed.get(b.id) ?? null, rest: b.status === "finished" ? null : restState(b.roastDate, b.roastLevel, today, vocab.roastLevels, settings.restWindows, b.frozenPeriods, b.restWindow),
+  })), [bags, archive, vocab, settings.restWindows, today, lastBrewed]); // eslint-disable-line react-hooks/exhaustive-deps
   const matchQ = (b: FilterableBag) => bagMatches(b, q, fmtDate);
   const shown = sortBags(pool.filter((b) => matchesFilters(b, BAG_FACETS, BAG_DATES, filters) && matchQ(b)), by, sort.dir);
   const filtersOn = Object.values(filters.picked).some((v) => v?.length) || Object.values(filters.dates).some((r) => r?.from || r?.to);

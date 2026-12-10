@@ -71,6 +71,11 @@ export function previousRange(period: Period, r: { from: Date; to: Date }): { fr
 export const inRange = <T extends { brewedAt: string }>(brews: T[], r: { from: Date; to: Date }) =>
   brews.filter((b) => { const d = brewDate(b.brewedAt); return d >= r.from && d < r.to; });
 
+/** A "Use coffee" tap: grams taken from a bag without a brew. Counts as coffee used (grams), never as a brew. */
+export interface InsightUse { usedAt: string; grams: number; inventoryId: number | null; coffee?: string | null }
+export const usesInRange = <T extends InsightUse>(uses: T[], r: { from: Date; to: Date }) =>
+  uses.filter((u) => { const d = new Date(u.usedAt); return d >= r.from && d < r.to; });
+
 /** Day for up to a month, week up to ~4 months, else month. */
 export function autoUnit(r: { from: Date; to: Date }): Unit {
   const days = Math.round((r.to.getTime() - r.from.getTime()) / DAY);
@@ -118,7 +123,7 @@ export interface Ranked {
  * Missing keys are left out (and counted in `missing`). Past `limit` rows the tail folds into one
  * "Other" row (with how many groups it holds).
  */
-export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number): { rows: Ranked[]; missing: number; total: number } {
+export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1): { rows: Ranked[]; missing: number; total: number } {
   type Acc = { label: string; count: number; value: number; sum: number; rated: number };
   const m = new Map<string, Acc>();
   let missing = 0;
@@ -127,7 +132,7 @@ export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, 
     if (!raw) { missing++; continue; }
     const k = raw.toLowerCase();
     const e = m.get(k) ?? { label: raw, count: 0, value: 0, sum: 0, rated: 0 };
-    e.count++;
+    e.count += counts(x); // a Use coffee tap adds grams (weight) but isn't a brew
     e.value += weight ? weight(x) || 0 : 1;
     const rt = rating(x);
     if (rt != null) { e.sum += rt; e.rated++; }
@@ -202,16 +207,19 @@ export function streak(brews: InsightBrew[], now: Date): number {
   return n;
 }
 
-export interface Kpis { brews: number; grams: number; avgRating: number | null; avgRatio: number | null; bagsFinished: number; spent: number | null; coffees: number }
+/** `grams` = coffee used: brews plus Use coffee taps; `brewGrams` = brews only. */
+export interface Kpis { brews: number; grams: number; brewGrams: number; avgRating: number | null; avgRatio: number | null; bagsFinished: number; spent: number | null; coffees: number }
 const inDay = (iso: string | null, r: { from: Date; to: Date }) => { if (!iso) return false; const d = brewDate(iso); return d >= r.from && d < r.to; };
-export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; to: Date }): Kpis {
+export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; to: Date }, uses: InsightUse[] = []): Kpis {
   const bs = inRange(brews, r);
+  const brewGrams = bs.reduce((a, b) => a + gramsOf(b), 0);
   const rated = bs.filter((b) => b.rating != null);
   const ratios = bs.filter((b) => b.doseG && b.waterG && b.waterG / b.doseG >= 4); // filter-style ratios only
   const bought = bags.filter((b) => b.price != null && inDay(b.purchaseDate, r));
   return {
     brews: bs.length,
-    grams: Math.round(bs.reduce((a, b) => a + gramsOf(b), 0)),
+    grams: Math.round(brewGrams + usesInRange(uses, r).reduce((a, u) => a + u.grams, 0)),
+    brewGrams: Math.round(brewGrams),
     avgRating: rated.length ? Math.round((rated.reduce((a, b) => a + b.rating!, 0) / rated.length) * 10) / 10 : null,
     avgRatio: ratios.length ? Math.round((ratios.reduce((a, b) => a + b.waterG! / b.doseG!, 0) / ratios.length) * 10) / 10 : null,
     bagsFinished: bags.filter((b) => inDay(b.finishedDate, r)).length,
@@ -256,8 +264,11 @@ export function cumulative(events: { date: Date; value: number }[], r: { from: D
   }
   return out;
 }
-/** Grams of coffee per brew, on the brew's day. */
-export const gramsEvents = (brews: InsightBrew[]) => brews.filter((b) => b.doseG).map((b) => ({ date: brewDate(b.brewedAt), value: gramsOf(b) }));
+/** Grams of coffee per brew on the brew's day, and per Use coffee tap on its day. */
+export const gramsEvents = (brews: InsightBrew[], uses: InsightUse[] = []) => [
+  ...brews.filter((b) => b.doseG).map((b) => ({ date: brewDate(b.brewedAt), value: gramsOf(b) })),
+  ...uses.filter((u) => u.grams > 0).map((u) => ({ date: new Date(u.usedAt), value: u.grams })),
+];
 /** Bag prices on their purchase day (bags without both are left out, and counted). */
 export function spendEvents(bags: InsightBag[]): { events: { date: Date; value: number }[]; skipped: number } {
   const ok = bags.filter((b) => b.price != null && b.purchaseDate);

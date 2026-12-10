@@ -76,7 +76,7 @@ test("headline numbers for a period", () => {
     { id: 3, name: "C", price: 99, purchaseDate: "2026-01-01", finishedDate: null, status: "open" },
   ];
   const k = I.kpis(brews, bags, r);
-  assert.deepEqual(k, { brews: 3, grams: 48, avgRating: 4.5, avgRatio: 16.7, bagsFinished: 1, spent: 35.5, coffees: 2 });
+  assert.deepEqual(k, { brews: 3, grams: 48, brewGrams: 48, avgRating: 4.5, avgRatio: 16.7, bagsFinished: 1, spent: 35.5, coffees: 2 });
 });
 
 test("axis ticks are round", () => {
@@ -120,4 +120,22 @@ test("a brew for several people counts each person's share of the coffee", () =>
   assert.equal(I.gramsOf(brews[0]), 10);
   assert.equal(I.kpis(brews, [], r).grams, 25);
   assert.equal(I.gramsEvents(brews)[0].value, 10);
+});
+
+test("Use coffee taps count as coffee used (dated), never as brews", () => {
+  const r = { from: new Date(2026, 0, 1), to: new Date(2026, 0, 31) };
+  const brews = [{ brewedAt: "2026-01-10T08:00:00", doseG: 20, waterG: 320, rating: 4, inventoryId: 1 }];
+  const uses = [
+    { usedAt: new Date(2026, 0, 12, 9).toISOString(), grams: 15, inventoryId: 1 },
+    { usedAt: new Date(2026, 1, 3, 9).toISOString(), grams: 99, inventoryId: 1 }, // after the period
+  ];
+  const k = I.kpis(brews, [], r, uses);
+  assert.deepEqual([k.brews, k.grams, k.brewGrams, k.avgRating], [1, 35, 20, 4]);
+  assert.equal(I.kpis(brews, [], r).grams, 20, "without uses, as before");
+  assert.equal(I.usesInRange(uses, r).length, 1);
+  assert.equal(I.cumulative(I.gramsEvents(brews, uses), r).at(-1).total, 35, "the running total agrees with the headline");
+  // By grams a tap adds to its bag's coffee, but the brew count stays the brews.
+  const items = [{ bag: "A", g: 20, use: false }, { bag: "A", g: 15, use: true }, { bag: "B", g: 10, use: true }];
+  const ranked = I.rankBy(items, (x) => x.bag, () => null, 8, (x) => x.g, (x) => (x.use ? 0 : 1));
+  assert.deepEqual(ranked.rows.map((x) => [x.label, x.value, x.count]), [["A", 35, 1], ["B", 10, 0]]);
 });

@@ -71,6 +71,9 @@ test("stash sort: every field, both directions; missing values always last; acce
   assert.equal(ids(sortBags(bags, "roastDate", "desc")), "1,2,3");
   assert.equal(ids(sortBags(bags, "roastDate", "asc")), "2,1,3");
   assert.equal(ids(sortBags(bags, "rating", "desc")), "2,1,3");
+  const brewed = bags.map((b) => ({ ...b, lastBrewed: { 1: "2026-11-02T08:00:00.000Z", 2: "2026-11-05T07:30:00.000Z" }[b.id] ?? null }));
+  assert.equal(ids(sortBags(brewed, "lastBrewed", "desc")), "2,1,3"); // most recent first; never brewed → last
+  assert.equal(ids(sortBags(brewed, "lastBrewed", "asc")), "1,2,3");
   assert.equal(ids(sortBags(bags, "price", "asc")), "2,1,3");
   assert.equal(ids(sortBags(bags, "price", "desc")), "3,1,2");
   assert.equal(ids(sortBags(bags, "openedDate", "desc")), "3,1,2");
@@ -293,5 +296,18 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     const late = await call("POST", `/api/inventory/${bag.id}/use`, { grams: 10, opId: "use-test-0002" });
     assert.equal(late.status, 409); assert.match(late.body.error, /already finished/);
     assert.equal((await call("GET", `/api/inventory/${bag.id}`)).body.unloggedG, 42.5, "20 + 12.5 + 10, the retry and the late use not counted");
+    // Each use is kept, dated, for Insights: the retry and the refused ones aren't.
+    let uses = (await call("GET", "/api/coffee-uses")).body.filter((u) => u.inventoryId === bag.id);
+    assert.deepEqual(uses.map((u) => u.grams).sort((a, b) => a - b), [10, 12.5, 20]);
+    assert.ok(uses.every((u) => u.userId === 1 && u.coffee === "Use Test" && !Number.isNaN(Date.parse(u.usedAt))));
+    // "Edit what's left" is a correction, not a use: nothing new is recorded.
+    await call("POST", `/api/inventory/${bag.id}/unfinish`, {});
+    await call("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: 100 });
+    assert.equal((await call("GET", "/api/coffee-uses")).body.filter((u) => u.inventoryId === bag.id).length, 3);
+    // Deleting the bag keeps its uses (with the name), like its brews.
+    await call("DELETE", `/api/inventory/${bag.id}`);
+    uses = (await call("GET", "/api/coffee-uses")).body.filter((u) => u.coffee === "Use Test");
+    assert.deepEqual([uses.length, uses.every((u) => u.inventoryId === null)], [3, true]);
+    assert.equal((await call("GET", "/api/coffee-uses?who=household")).status, 403, "others' only with Insights sharing on");
   } finally { server.close(); }
 });

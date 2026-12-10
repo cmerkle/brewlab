@@ -20,6 +20,8 @@ export interface SortableBag {
   remainingG: number | null;
   status: string;
   tastingNotes?: string[];
+  /** When the bag was last brewed (the latest `brewedAt` in the viewer's log); filled in by the Stash, not stored. */
+  lastBrewed?: string | null;
 }
 
 export const BAG_SORTS = {
@@ -33,6 +35,7 @@ export const BAG_SORTS = {
   createdAt: { label: "Date added", kind: "date", dir: "desc" },
   openedDate: { label: "Opened date", kind: "date", dir: "desc" },
   finishedDate: { label: "Finished date", kind: "date", dir: "desc" },
+  lastBrewed: { label: "Last brewed", kind: "date", dir: "desc" },
   rating: { label: "Rating", kind: "number", dir: "desc" },
   price: { label: "Price", kind: "number", dir: "asc" },
   remainingG: { label: "Coffee left", kind: "number", dir: "desc" },
