@@ -213,7 +213,13 @@ html.tabbar .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); background: var(--bg); scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 /* Phones: the row scrolls sideways; fade the right edge so a cut-off tab reads as "more this way". */
-html.tabbar .tabs:not(.small) { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); padding-right: 32px; }
+/* The fade ends where the side safe area starts, and the padding keeps it: on the iPhone Duo's outer screen in portrait
+   a wide status strip sits on the right, and without the inset the last tab couldn't scroll out from under it. */
+html.tabbar .tabs:not(.small) {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px - env(safe-area-inset-right)), transparent calc(100% - env(safe-area-inset-right)));
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px - env(safe-area-inset-right)), transparent calc(100% - env(safe-area-inset-right)));
+  padding-right: calc(32px + env(safe-area-inset-right));
+}
 .tabs a, .tabs button { flex: 0 0 auto; text-decoration: none; color: var(--muted); padding: 6px 12px; border-radius: 999px; font-weight: 600; font-size: .9rem; white-space: nowrap; }
 .tabs a.on, .tabs button.on { background: var(--fill-2); color: var(--text); }
 .tabs.small { padding: 0; background: none; border: 0; flex-wrap: wrap; }

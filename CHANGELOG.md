@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+
+- Phones: the last tab in a scrolling tab row (such as Settings → App) can be scrolled into view on screens with a status strip at the side, like the iPhone Duo's outer screen in portrait.
+
 ## 0.14.0
 
 - Stash and Archive: new sort, *Last brewed* (your most recent brew of each bag; bags never brewed go last).
