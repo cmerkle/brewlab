@@ -33,6 +33,9 @@ function delta(now: number | null, prev: number | null, period: Period, f: (n: n
   return d === 0 ? `Same as ${when}` : `${d > 0 ? "▲ +" : "▼ −"}${f(Math.abs(d))} vs ${when}`;
 }
 
+type BestBy = CoffeeField | "coffee" | "water";
+const BEST_BY: { field: BestBy; label: string }[] = [{ field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, { field: "water", label: "Waters" }];
+
 export function Insights() {
   const { brews: myBrews, bags, loaded, settings } = useData();
   const { me } = useMe();
@@ -51,7 +54,8 @@ export function Insights() {
   const [period, setPeriod] = usePref<Period>("insights.period", "30d");
   const [scope, setScope] = usePref<Scope>("insights.scope", "brewed");
   const [unitPick, setUnitPick] = useState<Unit | null>(null);
-  const [bestBy, setBestBy] = useState<CoffeeField>("origin");
+  const [bestBy, setBestBy] = useState<BestBy>("origin");
+  const [bestRecipe, setBestRecipe] = useState(""); // "" = every recipe
   /** Gear and recipes ranked by number of brews, or by grams of coffee. */
   const [measure, setMeasure] = usePref<"brews" | "grams">("insights.measure", "brews");
   const p: Period = period in PERIODS ? period : "30d";
@@ -70,7 +74,7 @@ export function Insights() {
     const coffeeItems: { bag: InsightBag | null; rating: number | null; doseG: number }[] =
       fromBrews ? inP.map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, doseG: gramsOf(b) }))
         : (bags as InsightBag[]).filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: (b as any).rating ?? null, doseG: 0 }));
-    const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating }));
+    const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null }));
     return { range, prev, inP, k, kPrev, coffeeItems, ratedWithBag, bagMap };
   }, [brews, bags, p, scope]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -107,7 +111,13 @@ export function Insights() {
   const gearShown = gearCards
     .map((g) => ({ g, r: rankBy(d.inP, g.key, (b) => b.rating, 8, measure === "grams" ? gramsOf : undefined) }))
     .filter(({ g, r }) => g.title !== "Waters" || r.rows.length > 0);
-  const best = bestRated(d.ratedWithBag, (x) => (x.bag ? (x.bag as any)[bestBy] : null), (x) => x.rating);
+  // What you rate highest: a bag field, or the coffee itself (the bag's name, else what was typed), or the water;
+  // optionally for one recipe (which coffee / water suits it best).
+  const bestRecipes = [...new Set(d.ratedWithBag.map((x) => x.recipe).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b));
+  const recipePick = bestRecipes.includes(bestRecipe) ? bestRecipe : "";
+  const best = bestRated(d.ratedWithBag.filter((x) => !recipePick || x.recipe === recipePick),
+    (x) => (bestBy === "coffee" ? x.bag?.name ?? x.coffee : bestBy === "water" ? x.water : x.bag ? (x.bag as any)[bestBy] : null), (x) => x.rating);
+  const bestLabel = BEST_BY.find((f) => f.field === bestBy)!.label;
 
   return (
     <div className="stack insights" data-testid="insights">
@@ -232,15 +242,23 @@ export function Insights() {
           );
         })}
 
-        <ChartCard wide testId="chart-best" title="What you rate highest" sub="Average brew rating, where you've rated at least 2 brews"
+        <ChartCard wide testId="chart-best" title="What you rate highest" sub={`Average brew rating, where you've rated at least 2 brews${recipePick ? ` of ${recipePick}` : ""}`}
           action={
-            <select className="pill-select small-select" aria-label="Rate by" value={bestBy} onChange={(e) => setBestBy(e.target.value as CoffeeField)}>
-              {COFFEE_FIELDS.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}
-            </select>
+            <div className="row wrap chart-picks">
+              <select className="pill-select small-select" aria-label="Rate by" value={bestBy} onChange={(e) => setBestBy(e.target.value as BestBy)}>
+                {BEST_BY.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}
+              </select>
+              {bestRecipes.length > 1 && (
+                <select className="pill-select small-select" aria-label="For recipe" value={recipePick} onChange={(e) => setBestRecipe(e.target.value)} data-testid="best-recipe">
+                  <option value="">All recipes</option>
+                  {bestRecipes.map((r) => <option key={r} value={r}>{r}</option>)}
+                </select>
+              )}
+            </div>
           }
-          table={{ head: [COFFEE_FIELDS.find((f) => f.field === bestBy)!.label.replace(/s$/, ""), "Avg rating", "Rated brews"], rows: best.map((b) => [b.label, `${b.avgRating}★`, b.rated]) }}>
+          table={{ head: [bestLabel.replace(/s$/, ""), "Avg rating", "Rated brews"], rows: best.map((b) => [b.label, `${b.avgRating}★`, b.rated]) }}>
           <BarList rows={best.map((b) => ({ label: b.label, value: b.avgRating!, figure: `${b.avgRating}★`, sub: `${b.rated} rated` }))} max={5}
-            empty="Rate a few brews from Stash bags and this fills in." />
+            empty={bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."} />
         </ChartCard>
       </div>
     </div>

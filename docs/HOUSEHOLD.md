@@ -15,9 +15,9 @@ Once sign-in is on, your picture (or your initial) sits at the top right. Tap it
 and picture**, **Household**, **Settings** and **Sign out**. Sign out is also at the top of
 More.
 
-Settings is in tabs: **Brewing**, **Discover & AI**, **Account**, **Household**, **Your data** and
+Settings is in tabs: **Brewing**, **AI & Discover**, **Account**, **Household**, **Data** and
 **App**. For someone who isn't an admin, Household shows who's in it and what's shared, read-only,
-and Your data has **Download my data**: their recipes, brew log (with their ratings of brews made
+and Data has **Download my data**: their recipes, brew log (with their ratings of brews made
 for them), bag ratings and notes, tastings, avoid list and settings as one JSON file. The full
 export, backups and restore are the admin's.
 
@@ -103,7 +103,7 @@ where they add their own rating and notes (only the brewer edits the dose, grind
 
 ## AI keys
 
-The admin's AI provider key (Settings → Discover & AI) is the household's. Admins always use it.
+The admin's AI provider key (Settings → AI & Discover) is the household's. Admins always use it.
 Everyone else can add **their own key** in the same place; Brewlab uses it for their bag photos and
 their weekly Discover research. With **Let the household use this key** (also in Sharing as *Your AI
 key: Shared*), people without their own use the admin's, on the admin's bill. Keys are kept in

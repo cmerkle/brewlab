@@ -48,7 +48,8 @@ try {
   await avoid.waitFor();
   assert.match(await avoid.innerText(), /Not for me/);
   assert.match(await avoid.innerText(), /Custom Region.*Washed/);
-  await avoid.getByRole("button", { name: "Edit" }).click();
+  await avoid.getByRole("button", { name: /^More actions for / }).click(); // Edit and Remove are in ⋯
+  await page.getByRole("menuitem", { name: "Edit" }).click();
   assert.equal(await page.locator("#a-origin-custom").inputValue(), "Custom Region");
   await page.locator("#a-reason").fill("Updated reason");
   await page.locator("#a-url").fill("https://example.com/coffee");
@@ -58,7 +59,8 @@ try {
   const exported = await (await fetch(`${base}/api/export`)).json();
   const saved = exported.avoids.find((a) => a.name === "Test Evening");
   assert.equal(saved.origin, "Custom Region"); assert.equal(saved.processMethod, "Washed"); assert.equal(saved.url, "https://example.com/coffee");
-  await avoid.getByRole("button", { name: "Remove" }).click();
+  await avoid.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
   await avoid.waitFor({ state: "detached" });
   console.log("Both Discover lists add, edit and remove entries through their new dialogs and cards.");
 } finally { await browser.close(); }

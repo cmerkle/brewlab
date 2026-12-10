@@ -227,6 +227,32 @@ test("Discover: Preferred / Rather-avoid tags steer the prompt and the ranking; 
   db.close();
 });
 
+test("Discover → Add to inventory leaves the roast and process empty when the research says they aren't stated", async () => {
+  const { statedText } = await import("../dist/shared/stash.js");
+  for (const v of ["Not stated on the product page", "not listed", "Unknown", "unspecified", "N/A", "n/a", "None listed", "—", "-", "?", "  ", null])
+    assert.equal(statedText(v), null, String(v));
+  for (const v of ["Light", "Medium-light", "Natural", "Nordic light", "Notable roast"]) assert.equal(statedText(` ${v} `), v);
+  const db = openDb(path.join(tmp, "brewlab.db"));
+  const { app } = createApp(db);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const ed = db.prepare("INSERT INTO board_editions (weekLabel, createdAt) VALUES ('Test week', ?)").run(new Date().toISOString()).lastInsertRowid;
+    const pick = (name, roastLevel, processMethod) => db.prepare("INSERT INTO picks (editionId, rank, name, roaster, roastLevel, processMethod, userId) VALUES (?, 1, ?, 'Fictional Roasters', ?, ?, 1)").run(ed, name, roastLevel, processMethod).lastInsertRowid;
+    const add = async (id) => (await fetch(`${base}/api/discover/picks/${id}/add-to-inventory`, { method: "POST", headers: { "sec-fetch-site": "same-origin" } })).status;
+    assert.equal(await add(pick("Unstated Lot", "Not stated on the product page", "Not listed")), 200);
+    assert.equal(await add(pick("Ridge Honey", "light", "Honey")), 200);
+    const bags = await (await fetch(`${base}/api/inventory`)).json();
+    assert.equal(bags.find((b) => b.name === "Unstated Lot").roastLevel, null);
+    assert.equal(bags.find((b) => b.name === "Unstated Lot").processMethod, null);
+    assert.equal(bags.find((b) => b.name === "Ridge Honey").processMethod, "Honey");
+    assert.equal(bags.find((b) => b.name === "Ridge Honey").roastLevel, "Light");
+  } finally {
+    server.close();
+    db.close();
+  }
+});
+
 test("use coffee: grams taken without a brew count down what's left and open an unopened bag", async () => {
   const db = openDb(path.join(tmp, "brewlab-use.db"));
   const { app } = createApp(db);

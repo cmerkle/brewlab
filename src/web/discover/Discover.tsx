@@ -1,7 +1,8 @@
 import { httpUrl } from "../../shared/url";
+import { statedText } from "../../shared/stash";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, useVocab, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard } from "../ui";
+import { useData, useDemo, useVocab, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -19,7 +20,7 @@ const VERDICTS = [
   { id: "disliked", label: "Disliked" },
 ];
 
-export function Discover({ tab }: { tab: string }) {
+export function Discover({ tab, at }: { tab: string; at?: string }) {
   const [board, setBoard] = useState<Board | null>(null);
   const load = useCallback(async () => setBoard(await api.get<Board>("/api/discover/board")), []);
   useEffect(() => {
@@ -27,8 +28,8 @@ export function Discover({ tab }: { tab: string }) {
   }, [load]);
   if (!board) return <p className="muted">Loading…</p>;
   if (tab === "tastings") return <Tastings />;
-  if (tab === "taste") return <Taste />;
-  if (tab === "avoid") return <Avoids />;
+  // The avoid list lives on Taste ("Coffees to leave out"); old #/discover/avoid links land there too.
+  if (tab === "taste" || tab === "avoid") return <Taste avoids={<Avoids scrollTo={at === "avoid"} />} />;
   if (tab === "refresh") return <Refresh board={board} reload={load} />;
   if (tab === "archive")
     return (
@@ -54,7 +55,7 @@ function NoBoard() {
       {settings.discoverEnabled ? (
         <p className="muted small">A new board arrives every Monday morning. It starts with popular picks and follows your taste once you've rated a few coffees in your stash and brew log.</p>
       ) : (
-        <p className="muted small">The weekly board is off for you. Turn it on in Settings → Discover &amp; AI to get a new board every Monday morning.</p>
+        <p className="muted small">The weekly board is off for you. Turn it on in Settings → AI &amp; Discover to get a new board every Monday morning.</p>
       )}
       <div className="row wrap">
         <a className="button primary" href="#/discover/refresh">Refresh now</a>
@@ -64,13 +65,27 @@ function NoBoard() {
   );
 }
 
+/** AI-written text: Markdown links become real links (http(s) only), a "([site](url))" citation becomes "(site)". */
+export function LinkedText({ text }: { text: string }) {
+  const out: (string | JSX.Element)[] = [];
+  const re = /\[([^\]]+)\]\((\S+?)\)/g;
+  let last = 0, m: RegExpExecArray | null, k = 0;
+  while ((m = re.exec(text))) {
+    out.push(text.slice(last, m.index));
+    const href = httpUrl(m[2]);
+    out.push(href ? <a key={k++} href={href} target="_blank" rel="noopener noreferrer">{m[1]}</a> : m[1]);
+    last = m.index + m[0].length;
+  }
+  out.push(text.slice(last));
+  return <>{out}</>;
+}
+
 function RefreshStatus({ r }: { r: Board["refresh"] }) {
   if (!r.lastRunAt) return null;
   return (
-    <div className="refresh-status small" data-testid="refresh-status">
-      Last refresh: {r.lastRunAt ? new Date(r.lastRunAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "never"} ·{" "}
-      <strong>{r.lastStatus ?? "—"}</strong>
-      {r.lastNote ? <> — {r.lastNote}</> : null}
+    <div className="refresh-status small inline-info" data-testid="refresh-status">
+      <span>Refreshed {new Date(r.lastRunAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}{r.lastStatus && r.lastStatus !== "published" ? ` · ${r.lastStatus}` : ""}</span>
+      {r.lastNote ? <Info about="the last refresh">{r.lastNote}</Info> : null}
     </div>
   );
 }
@@ -79,13 +94,18 @@ function EditionView({ e, reload, past }: { e: Edition; reload: () => void; past
   return (
     <section className="edition" data-testid={`edition-${e.id}`}>
       <h2>{e.weekLabel}</h2>
-      {e.seasonNote && <p className="season">{e.seasonNote}</p>}
+      {e.seasonNote && <p className="season"><LinkedText text={e.seasonNote} /></p>}
       <div className="cards">
         {e.picks.map((p) => <PickCard key={p.id} p={p} reload={reload} compact={past} />)}
       </div>
     </section>
   );
 }
+
+/** On the one-line summary a "Not stated…" value reads as nonsense without its label, so it's left out,
+ *  and a roast says it's a roast. */
+const stated = statedText;
+const roastText = (v: string | null | undefined) => { const r = stated(v); return r && !/roast/i.test(r) ? `${r} roast` : r; };
 
 function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact?: boolean }) {
   const { reload: reloadData, toast } = useData();
@@ -132,16 +152,11 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
         {p.kind === "wildcard" && <span className="tag wild">wildcard</span>}
         {p.status !== "new" && <span className={`tag st-${p.status}`}>{p.status}</span>}
       </header>
-      <div className="muted">{p.roaster}{p.origin ? ` · ${p.origin}` : ""}</div>
-      <dl className="facts">
-        <div><dt>Process</dt><dd>{p.processMethod || "—"}</dd></div>
-        <div><dt>Roast</dt><dd>{p.roastLevel || "—"}</dd></div>
-        <div><dt>Price (USD)</dt><dd>{p.priceAmount != null ? `$${p.priceAmount}` : "—"}</dd></div>
-      </dl>
-      {p.tastingNotes && <p><strong>Notes:</strong> {p.tastingNotes}</p>}
-      {!compact && p.whyFit && <p className="small"><strong>Why it fits:</strong> {p.whyFit}</p>}
+      <div className="muted">{[p.roaster, p.origin, stated(p.processMethod), roastText(p.roastLevel), p.priceAmount != null ? `$${p.priceAmount}` : null].filter(Boolean).join(" · ")}</div>
+      {p.tastingNotes && <p className="pick-notes">{p.tastingNotes}</p>}
+      {!compact && p.whyFit && <p className="small muted"><LinkedText text={p.whyFit} /></p>}
       {httpUrl(p.url) && <a className="small" href={httpUrl(p.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
-      <div className="row wrap">
+      <div className="row wrap card-actions">
         {inv === "added" ? (
           <span className="tag in-inv" data-testid="in-inventory">In inventory</span>
         ) : (
@@ -151,10 +166,12 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
         )}
         {!compact && (
           <>
-            {p.status !== "saved" && <button onClick={() => status("saved")}>Save</button>}
-            {p.status !== "passed" && <button onClick={() => status("passed")}>Pass</button>}
             {p.status !== "tried" && <button onClick={() => setTrying(true)}>Tried it</button>}
-            {p.status !== "new" && <button onClick={() => status("new")}>Clear</button>}
+            <Menu label={`More actions for ${p.name}`} items={[
+              ...(p.status !== "saved" ? [{ label: "Save for later", onClick: () => status("saved") }] : []),
+              ...(p.status !== "passed" ? [{ label: "Pass", onClick: () => status("passed") }] : []),
+              ...(p.status !== "new" ? [{ label: "Clear", onClick: () => status("new") }] : []),
+            ]} />
           </>
         )}
       </div>
@@ -245,7 +262,7 @@ function Tastings() {
   );
 }
 
-function Avoids() {
+function Avoids({ scrollTo }: { scrollTo?: boolean } = {}) {
   const vocab = useVocab();
   const [list, setList] = useState<Avoid[]>([]);
   const [f, setF] = useState({ name: "", roaster: "", origin: "", processMethod: "", reason: "", url: "" });
@@ -263,6 +280,9 @@ function Avoids() {
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    if (scrollTo) document.getElementById("avoid-heading")?.scrollIntoView({ block: "start" });
+  }, [scrollTo]);
   const add = async () => {
     if (saving) return;
     setErr(null);
@@ -280,20 +300,26 @@ function Avoids() {
   };
   const close = () => { if (saving || !confirmDiscard(JSON.stringify(f) !== initial.current)) return; setAdding(false); setEditing(null); setErr(null); setF({ name: "", roaster: "", origin: "", processMethod: "", reason: "", url: "" }); };
   return (
-    <div className="stack">
+    <section className="stack avoid-section" aria-labelledby="avoid-heading" data-testid="avoid-section">
+      <h2 id="avoid-heading">Coffees to leave out</h2>
+      <p className="muted small">Particular coffees the board never suggests again. To leave out a whole kind of coffee, use Do not include above.</p>
       {list.length === 0 && <p className="muted small">Your avoid list is empty.</p>}
       <ul className="cards card-list" data-testid="avoid-list">
         {list.map((a) => (
           <li key={a.id} className="card">
-            <header><h3>{a.name}</h3><span className="muted">{a.roaster}</span></header>
-            {(a.origin || a.processMethod) && <div className="muted small">{[a.origin, a.processMethod].filter(Boolean).join(" · ")}</div>}
+            {/* Edit and Remove in ⋯, like recipes and bags. */}
+            <header><h3>{a.name}</h3>
+              <Menu label={`More actions for ${a.name}`} items={[
+                { label: "Edit", onClick: () => openEdit(a) },
+                { label: "Remove", danger: true, onClick: async () => { if (confirm(`Remove ${a.name} from the avoid list?`)) { await api.del(`/api/discover/avoids/${a.id}`); load(); } } },
+              ]} /></header>
+            {(a.roaster || a.origin || a.processMethod) && <div className="muted small">{[a.roaster, a.origin, a.processMethod].filter(Boolean).join(" · ")}</div>}
             {a.reason && <p className="small">{a.reason}</p>}
             {httpUrl(a.url) && <a className="small" href={httpUrl(a.url)!} target="_blank" rel="noreferrer noopener">Link ↗</a>}
-            <div className="row wrap"><button onClick={() => openEdit(a)}>Edit</button><button className="danger" onClick={async () => { if (confirm(`Remove ${a.name} from the avoid list?`)) { await api.del(`/api/discover/avoids/${a.id}`); load(); } }}>Remove</button></div>
           </li>
         ))}
       </ul>
-      <button className="primary" onClick={() => { initial.current = JSON.stringify(f); setAdding(true); }}>Add to avoid list</button>
+      <div className="row"><button onClick={() => { initial.current = JSON.stringify(f); setAdding(true); }}>Add to avoid list</button></div>
       {adding && <FullScreen title={editing ? "Edit avoid entry" : "Add to avoid list"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to avoid list"}</button></div>}>
         <div className="stack form" data-testid="avoid-form">
         <div className="grid2">
@@ -307,7 +333,7 @@ function Avoids() {
         <ErrorBox error={err} />
         </div>
       </FullScreen>}
-    </div>
+    </section>
   );
 }
 
@@ -337,13 +363,11 @@ function Refresh({ board, reload }: { board: Board; reload: () => void }) {
     <div className="stack">
       <RefreshStatus r={board.refresh} />
       <section className="card">
-        <h3>Weekly refresh</h3>
-        <p className="small">
-          Runs automatically on Mondays around 8 a.m.{" "}
-          {board.llm.researchSupported
+        <CardHead title="Weekly refresh" level={3} sub="Runs automatically on Mondays around 8 a.m." info={<>{board.llm.researchSupported
             ? `Research runs on ${board.llm.provider} (${board.llm.model}): it checks roasters' own pages, considers your suggested coffees alongside its own discoveries, then applies the matching rules and publishes.`
             : `${board.llm.problem ? `LLM setup problem: ${board.llm.problem} ` : board.llm.enabled ? `The ${board.llm.provider} provider has no web search, so research is manual. ` : "No AI provider is connected (More → Settings → AI provider), so research is manual. "}Enter candidates below; the refresh drops anything tried, on the avoid list, already in the stash, or matching a switched-on "Do not include" tag (Your taste), ranks the rest by your ratings and publishes them.`}
-        </p>
+        </>} />
+        {board.llm.problem && <p className="note">LLM setup problem: {board.llm.problem}</p>}
         <button className="primary" onClick={run} disabled={running}>{running ? "Refreshing…" : "Run refresh now"}</button>
         {result && (
           <div className={result.status === "published" ? "ok-box" : result.status === "error" ? "error" : "note"} role="status" data-testid="refresh-result">
@@ -380,7 +404,7 @@ function CandidateCard({ candidate: c, reload, onEdit }: { candidate: Record<str
     <div className="muted">{c.roaster}{c.origin ? ` · ${c.origin}` : ""}</div>
     <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div><div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price (USD)</dt><dd>{c.priceAmount != null ? `$${c.priceAmount}` : "—"}</dd></div></dl>
     {c.tastingNotes && <p><strong>Notes:</strong> {c.tastingNotes}</p>}
-    {c.whyFit && <p className="small"><strong>Why it fits:</strong> {c.whyFit}</p>}
+    {c.whyFit && <p className="small"><strong>Why it fits:</strong> <LinkedText text={c.whyFit} /></p>}
     {httpUrl(c.url) && <a className="small" href={httpUrl(c.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
     <div className="row wrap"><button onClick={onEdit}>Edit</button><button className="danger" onClick={() => act(async () => { await api.del(`/api/discover/candidates/${c.id}`); reload(); }, "Candidate removed")}>Remove</button></div>
   </article>;
@@ -449,7 +473,6 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
       <div className="stack form" data-testid="candidate-form">
         {!demo && <div className="field">
           <label htmlFor="c-link">Fill from a roaster product link</label>
-          <p className="hint">If AI web search is available, Fetch can use it to find missing details. Check the results before saving.</p>
           <div className="row import-link-row">
             <input id="c-link" type="url" placeholder="https://roaster.example/products/coffee" value={link} onChange={(e) => setLink(e.target.value)} />
             <button onClick={() => fromLink()} disabled={!link || fetching}>{fetching ? "Fetching…" : "Fetch"}</button>
@@ -466,9 +489,8 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
           <Field label="Price (USD number)" htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={2} /></Field>
         </div>
         {t("url", "Roaster product page")}{t("whyFit", "Why it fits", true)}
-        <Field label="Kind" htmlFor="c-kind">
+        <Field label="Kind" htmlFor="c-kind" info="Ranked picks appear first; at most one wildcard appears last. AI research considers your choice but may choose differently.">
           <select id="c-kind" value={f.kind} onChange={(e) => set("kind", e.target.value)}><option value="pick">Ranked pick</option><option value="wildcard">Wildcard</option></select>
-          <p className="hint">Ranked picks appear first; at most one wildcard appears last. AI research considers your choice but may choose differently.</p>
         </Field>
         <ErrorBox error={err} />
       </div>

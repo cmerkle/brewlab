@@ -1,5 +1,5 @@
 import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
@@ -7,6 +7,7 @@ import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest"
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { tagMatches } from "../shared/filters";
+import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
 
 /* ------------------------------ App data ------------------------------ */
 
@@ -32,7 +33,24 @@ export function setPref(key: string, value: unknown) {
 export type Theme = "dark" | "light";
 export function applyTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "light" ? "#f5f0ea" : "#12100e");
+  paintTheme();
+}
+
+/**
+ * Colours (per person, `settings.appearance`): both modes' CSS variables are kept on this device too
+ * (`brewlab.themeVars`), so index.html paints them before the app loads; the light/dark choice picks one set.
+ */
+export function applyAppearance(a: Appearance | null | undefined) {
+  const vars = { light: themeVars(palette(a ?? DEFAULT_APPEARANCE, "light")), dark: themeVars(palette(a ?? DEFAULT_APPEARANCE, "dark")) };
+  setPref("themeVars", vars);
+  paintTheme();
+}
+function paintTheme() {
+  const mode = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  const vars = getPref<Record<string, Record<string, string>> | null>("themeVars", null)?.[mode] ?? themeVars(palette(DEFAULT_APPEARANCE, mode));
+  const style = document.documentElement.style;
+  for (const [k, v] of Object.entries(vars)) style.setProperty(k, v);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", vars["--bg"]);
 }
 
 export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
@@ -43,6 +61,8 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 
 export interface Settings {
   tempUnit: "C" | "F"; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
+  /** Settings → App → Appearance colours (per person; light/dark is per device). */
+  appearance: Appearance;
   /** Discover → Your taste: tag-based preferences (see src/shared/prefs.ts). */
   prefs: Prefs;
   palateNotes: string;
@@ -88,6 +108,7 @@ interface Data {
 const Ctx = createContext<Data | null>(null);
 export const DEFAULT_SETTINGS: Settings = {
   tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
+  appearance: DEFAULT_APPEARANCE,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
   doseNudge: DEFAULT_DOSE_NUDGE,
   roastNudge: DEFAULT_ROAST_NUDGE,
@@ -211,6 +232,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string }[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetup] = useState<SetupState | null>(null);
+  // This person's colours, once their settings are loaded (and whenever they change).
+  const appearanceKey = setup ? JSON.stringify(setup.settings.appearance ?? null) : null;
+  useEffect(() => { if (setup) applyAppearance(setup.settings.appearance); }, [appearanceKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const reloadSetup = useCallback(async () => {
     const s = await api.get<SetupState>("/api/setup");
     setSetup(s);
@@ -423,10 +447,48 @@ export function ChoiceField({ id, label, value, options, onChange }: { id: strin
   </Field>;
 }
 
-export function Field({ label, htmlFor, children, hint }: { label: string; htmlFor?: string; children: React.ReactNode; hint?: React.ReactNode }) {
+/**
+ * "Tap for more": a small ⓘ next to a title or label that shows a longer explanation underneath.
+ * Screens keep at most one short line visible; the why and how live behind this.
+ */
+export function useInfo(about: string, body: React.ReactNode) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  if (!body) return { button: null, panel: null };
+  const button = (
+    <button type="button" className="info-btn" aria-label="More info" title={`More about ${about.toLowerCase()}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>
+    </button>
+  );
+  const panel = <div id={id} className="info-panel" hidden={!open}>{body}</div>;
+  return { button, panel };
+}
+
+/** A card title with an optional ⓘ explanation and an optional one-line subtitle. */
+export function CardHead({ title, info, sub, level = 2, children }: { title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; children?: React.ReactNode }) {
+  const { button, panel } = useInfo(typeof title === "string" ? title : "this", info);
+  const H = level === 2 ? "h2" : "h3";
+  return (
+    <>
+      <div className="card-head"><span className="card-title"><H>{title}</H>{button}</span>{children}</div>
+      {sub && <p className="sub">{sub}</p>}
+      {panel}
+    </>
+  );
+}
+
+/** Just the ⓘ and its panel, for places without a title (after a line of text, beside a control). */
+export function Info({ about, children }: { about: string; children: React.ReactNode }) {
+  const { button, panel } = useInfo(about, children);
+  return <>{button}{panel}</>;
+}
+
+export function Field({ label, htmlFor, children, hint, info }: { label: string; htmlFor?: string; children: React.ReactNode; hint?: React.ReactNode; info?: React.ReactNode }) {
+  const { button, panel } = useInfo(label, info);
   return (
     <div className="field">
-      <label htmlFor={htmlFor}>{label}</label>
+      {button ? <div className="label-info"><label htmlFor={htmlFor}>{label}</label>{button}</div> : <label htmlFor={htmlFor}>{label}</label>}
+      {panel}
       {children}
       {hint && <div className="hint">{hint}</div>}
     </div>
@@ -666,7 +728,7 @@ export const fmtTime = (sec: number) => {
  * focus to the first item, ↑/↓ (and Home/End) move between items, Escape closes it and returns to
  * the button, Tab closes it.
  */
-export function Menu({ items, label = "More actions" }: { items: { label: string; onClick: () => void; danger?: boolean }[]; label?: string }) {
+export function Menu({ items, label = "More actions" }: { items: { label: string; onClick: () => void; danger?: boolean; testId?: string }[]; label?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -696,7 +758,7 @@ export function Menu({ items, label = "More actions" }: { items: { label: string
       {open && (
         <div className="menu-pop" role="menu" aria-label={label}>
           {items.map((it) => (
-            <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
+            <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} data-testid={it.testId} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
           ))}
         </div>
       )}

@@ -10,7 +10,14 @@
         var t = "dark";
         try { if (JSON.parse(localStorage.getItem("brewlab.theme")) === "light") t = "light"; } catch (e) {}
         document.documentElement.dataset.theme = t;
-        document.querySelector('meta[name="theme-color"]').content = t === "light" ? "#f5f0ea" : "#12100e";
+        // This person's colours (Settings → App → Appearance), kept on the device by the app for this first paint.
+        var bg = t === "light" ? "#f2f2f7" : "#000000";
+        try {
+          var v = JSON.parse(localStorage.getItem("brewlab.themeVars") || "null");
+          v = v && v[t];
+          if (v) { for (var k in v) document.documentElement.style.setProperty(k, v[k]); bg = v["--bg"] || bg; }
+        } catch (e) {}
+        document.querySelector('meta[name="theme-color"]').content = bg;
       })();
     </script>
     <meta name="description" content="Brew recipes, grind guide, coffee stash and weekly picks." />

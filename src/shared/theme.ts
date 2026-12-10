@@ -1,0 +1,185 @@
+/**
+ * Colour themes (Settings → App → Appearance): a preset for the surfaces plus an optional accent of your own.
+ * Saved per person (`settings.appearance`); light or dark stays a per-device choice. Everything here is pure, so the
+ * browser can apply it and the tests can check contrast: text and muted text stay readable on every preset, and a
+ * custom accent is darkened (light) or lightened (dark) until its button text, its marks on a card and the chart
+ * colour derived from it are readable.
+ */
+
+export type Mode = "light" | "dark";
+export interface Surfaces {
+  bg: string; surface: string; surface2: string; line: string; text: string; muted: string;
+  /** The translucent title/tab bar. */
+  bar: string;
+  chartTrack: string;
+}
+export interface Preset { id: string; label: string; light: Surfaces; dark: Surfaces }
+
+export const THEME_PRESETS = [
+  {
+    id: "neutral", label: "Neutral",
+    light: { bg: "#f2f2f7", surface: "#ffffff", surface2: "#f2f2f7", line: "#d8d8dc", text: "#111113", muted: "#636366", bar: "rgba(249, 249, 249, .94)", chartTrack: "#e9e9ee" },
+    dark: { bg: "#000000", surface: "#1c1c1e", surface2: "#2c2c2e", line: "#38383a", text: "#f5f5f7", muted: "#a5a5ac", bar: "rgba(22, 22, 24, .94)", chartTrack: "#2c2c2e" },
+  },
+  {
+    // Brewlab's colours before the 0.13 refresh, exactly.
+    id: "classic", label: "Classic",
+    light: { bg: "#f5f0ea", surface: "#ffffff", surface2: "#fbf8f4", line: "#e8dfd5", text: "#241a13", muted: "#6b5e53", bar: "rgba(245, 240, 234, .94)", chartTrack: "#efe7de" },
+    dark: { bg: "#12100e", surface: "#1d1916", surface2: "#252019", line: "#2f2822", text: "#f3ece5", muted: "#a99a8c", bar: "rgba(18, 16, 14, .94)", chartTrack: "#2a241e" },
+  },
+  {
+    id: "warm", label: "Warm",
+    light: { bg: "#f4efe9", surface: "#fffcf8", surface2: "#efe8e0", line: "#ddd3c7", text: "#1c1713", muted: "#665a50", bar: "rgba(250, 246, 241, .94)", chartTrack: "#ece4da" },
+    dark: { bg: "#100d0b", surface: "#1f1a17", surface2: "#2d2622", line: "#40362f", text: "#f7f1ea", muted: "#b3a79c", bar: "rgba(26, 22, 19, .94)", chartTrack: "#2d2622" },
+  },
+  {
+    id: "slate", label: "Slate",
+    light: { bg: "#eef1f5", surface: "#ffffff", surface2: "#e7ebf0", line: "#d0d7de", text: "#0f1720", muted: "#56606c", bar: "rgba(246, 248, 250, .94)", chartTrack: "#e3e8ee" },
+    dark: { bg: "#0b0f14", surface: "#161b22", surface2: "#212830", line: "#30363d", text: "#eef2f6", muted: "#9aa5b1", bar: "rgba(17, 22, 28, .94)", chartTrack: "#212830" },
+  },
+  {
+    id: "graphite", label: "Graphite",
+    light: { bg: "#e5e5ea", surface: "#f7f7f9", surface2: "#e5e5ea", line: "#c7c7cc", text: "#111113", muted: "#5b5b60", bar: "rgba(240, 240, 243, .94)", chartTrack: "#dcdce1" },
+    dark: { bg: "#1c1c1e", surface: "#2c2c2e", surface2: "#3a3a3c", line: "#48484a", text: "#f5f5f7", muted: "#aeaeb5", bar: "rgba(36, 36, 38, .94)", chartTrack: "#3a3a3c" },
+  },
+  {
+    id: "espresso", label: "Espresso",
+    light: { bg: "#ede4da", surface: "#faf5ef", surface2: "#e6dbcf", line: "#d3c4b4", text: "#20150e", muted: "#5f4e40", bar: "rgba(240, 232, 223, .94)", chartTrack: "#e2d6c8" },
+    dark: { bg: "#1a120d", surface: "#2a1e17", surface2: "#36281f", line: "#4a382c", text: "#f8efe6", muted: "#c0ab98", bar: "rgba(34, 24, 18, .94)", chartTrack: "#36281f" },
+  },
+  {
+    id: "sage", label: "Sage",
+    light: { bg: "#eef2ec", surface: "#fbfdfa", surface2: "#e5ebe2", line: "#cfd9cb", text: "#121a12", muted: "#55625a", bar: "rgba(244, 247, 242, .94)", chartTrack: "#e1e8dd" },
+    dark: { bg: "#0d120f", surface: "#18201b", surface2: "#222c25", line: "#334036", text: "#eef4ef", muted: "#9fb0a4", bar: "rgba(20, 27, 22, .94)", chartTrack: "#222c25" },
+  },
+  {
+    id: "ocean", label: "Ocean",
+    light: { bg: "#ebf1f7", surface: "#fafcff", surface2: "#e1e9f2", line: "#c9d6e3", text: "#0d1826", muted: "#506176", bar: "rgba(242, 246, 251, .94)", chartTrack: "#dde6f0" },
+    dark: { bg: "#08111c", surface: "#121e2c", surface2: "#1b2a3b", line: "#2a3c51", text: "#eaf2fb", muted: "#97a9be", bar: "rgba(14, 24, 36, .94)", chartTrack: "#1b2a3b" },
+  },
+  {
+    id: "rose", label: "Rosé",
+    light: { bg: "#f6eeee", surface: "#fffafa", surface2: "#f0e4e4", line: "#e0cfcf", text: "#1f1314", muted: "#68545a", bar: "rgba(250, 244, 244, .94)", chartTrack: "#eddfdf" },
+    dark: { bg: "#150d0f", surface: "#22181b", surface2: "#2e2226", line: "#423238", text: "#f8eef0", muted: "#b9a3aa", bar: "rgba(29, 20, 23, .94)", chartTrack: "#2e2226" },
+  },
+  {
+    id: "midnight", label: "Midnight",
+    light: { bg: "#ecebf5", surface: "#fbfbff", surface2: "#e3e2f0", line: "#cdcbe0", text: "#13121f", muted: "#575670", bar: "rgba(243, 242, 250, .94)", chartTrack: "#e0dfee" },
+    dark: { bg: "#0b0a16", surface: "#16152a", surface2: "#201f38", line: "#302e4d", text: "#efeefb", muted: "#a3a1c2", bar: "rgba(17, 16, 34, .94)", chartTrack: "#201f38" },
+  },
+] as const satisfies readonly Preset[];
+export type PresetId = (typeof THEME_PRESETS)[number]["id"];
+export const PRESET_IDS = THEME_PRESETS.map((p) => p.id) as [PresetId, ...PresetId[]];
+
+/** Ready-made accents offered next to the colour picker (null = Brewlab's copper). */
+export const ACCENT_SWATCHES: { label: string; hex: string | null }[] = [
+  { label: "Copper", hex: null },
+  { label: "Blue", hex: "#0a84ff" },
+  { label: "Teal", hex: "#30b0c7" },
+  { label: "Green", hex: "#34c759" },
+  { label: "Orange", hex: "#ff9f0a" },
+  { label: "Red", hex: "#ff453a" },
+  { label: "Pink", hex: "#ff375f" },
+  { label: "Purple", hex: "#bf5af2" },
+  { label: "Indigo", hex: "#5e5ce6" },
+  { label: "Mint", hex: "#63e6be" },
+  { label: "Yellow", hex: "#ffd60a" },
+  { label: "Brown", hex: "#a2845e" },
+];
+
+export interface Appearance { preset: PresetId; accent: string | null }
+export const DEFAULT_APPEARANCE: Appearance = { preset: "neutral", accent: null };
+
+/** Brewlab's own copper, tuned by hand per mode (and its chart colour, validated for Insights). */
+const COPPER = {
+  light: { accent: "#8a5530", ink: "#ffffff", chart: "#a85a22" },
+  dark: { accent: "#dba476", ink: "#1a120c", chart: "#cf7f3e" },
+} as const;
+
+/* ------------------------------ colour math ------------------------------ */
+
+type RGB = [number, number, number];
+export const HEX = /^#[0-9a-f]{6}$/i;
+export function hexToRgb(hex: string): RGB {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+export function rgbToHex([r, g, b]: RGB): string {
+  return "#" + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+}
+/** WCAG relative luminance. */
+export function luminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** WCAG contrast ratio (1–21). */
+export function contrast(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+/** `a` moved `t` (0–1) of the way towards `b`. */
+export function mix(a: string, b: string, t: number): string {
+  const [p, q] = [hexToRgb(a), hexToRgb(b)];
+  return rgbToHex([0, 1, 2].map((i) => p[i] + (q[i] - p[i]) * t) as RGB);
+}
+/** A translucent fill (`r, g, b, alpha` as in the CSS tokens) laid over a solid colour. */
+export function over(fill: [number, number, number, number], base: string): string {
+  const b = hexToRgb(base);
+  return rgbToHex([0, 1, 2].map((i) => fill[i] * fill[3] + b[i] * (1 - fill[3])) as RGB);
+}
+/** Move `hex` towards black (or white) in small steps until `ok` holds — the hue stays, only the lightness moves. */
+function adjust(hex: string, towards: "#000000" | "#ffffff", ok: (c: string) => boolean): string {
+  for (let t = 0; t <= 1.0001; t += 0.02) {
+    const c = mix(hex, towards, t);
+    if (ok(c)) return c;
+  }
+  return towards;
+}
+
+/* ------------------------------ the theme ------------------------------ */
+
+export const presetOf = (id: string | null | undefined): Preset => THEME_PRESETS.find((p) => p.id === id) ?? THEME_PRESETS[0];
+
+/**
+ * `accentText`: the accent as text — links, tinted buttons (accent text on `accentSoft`) and chips that are on — moved
+ * until it's readable (4.5:1) on the card and on its own wash.
+ */
+export interface Palette extends Surfaces { accent: string; accentInk: string; accentSoft: string; accentText: string; chart: string; adjusted: boolean }
+const textOn = (accent: string, soft: string, s: Surfaces, mode: Mode) =>
+  adjust(accent, mode === "light" ? "#000000" : "#ffffff", (c) => contrast(c, soft) >= 4.5 && contrast(c, s.surface) >= 4.5 && contrast(c, s.bg) >= 4.5);
+
+/**
+ * The colours for one mode. A custom accent must carry its button text (≥ 4.5:1 against white in light mode, against
+ * near-black in dark) and read as a mark on a card (≥ 3:1); the chart colour must reach 3:1 on the card. `adjusted`
+ * says the accent had to move to get there.
+ */
+export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
+  const s = presetOf(a?.preset)[mode];
+  const pick = a?.accent && HEX.test(a.accent) ? a.accent.toLowerCase() : null;
+  if (!pick) {
+    const c = COPPER[mode];
+    const soft = mix(s.surface, c.accent, mode === "light" ? 0.12 : 0.2);
+    return { ...s, accent: c.accent, accentInk: c.ink, accentSoft: soft, accentText: textOn(c.accent, soft, s, mode), chart: c.chart, adjusted: false };
+  }
+  const accent = mode === "light"
+    ? adjust(pick, "#000000", (c) => contrast(c, "#ffffff") >= 4.5 && contrast(c, s.surface) >= 3)
+    : adjust(pick, "#ffffff", (c) => contrast(c, "#111111") >= 4.5 && contrast(c, s.surface) >= 3);
+  const accentInk = mode === "light" ? "#ffffff" : "#111111";
+  const chart = mode === "light"
+    ? adjust(pick, "#000000", (c) => contrast(c, s.surface) >= 3)
+    : adjust(pick, "#ffffff", (c) => contrast(c, s.surface) >= 3);
+  const soft = mix(s.surface, accent, mode === "light" ? 0.12 : 0.2);
+  return { ...s, accent, accentInk, accentSoft: soft, accentText: textOn(accent, soft, s, mode), chart, adjusted: accent !== pick };
+}
+
+/** The CSS custom properties for a palette (set on <html>; the stylesheet's own values are Neutral + copper). */
+export function themeVars(p: Palette): Record<string, string> {
+  return {
+    "--bg": p.bg, "--surface": p.surface, "--surface-2": p.surface2, "--line": p.line, "--text": p.text, "--muted": p.muted,
+    "--bar": p.bar, "--chart-track": p.chartTrack, "--accent": p.accent, "--accent-ink": p.accentInk, "--accent-soft": p.accentSoft, "--accent-text": p.accentText,
+    "--chart-1": p.chart,
+  };
+}

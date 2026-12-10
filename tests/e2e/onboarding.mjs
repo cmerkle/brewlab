@@ -243,9 +243,9 @@ try {
   const logged = (await (await fetch(`${BASE}/api/brews`)).json())[0];
   check(logged.grindSetting === 25.5 && Math.round(logged.tempC * 10) / 10 === 95, `brew logged with grind ${logged.grindSetting} and ${logged.tempC} °C (203 °F)`);
 
+  // The calculator is in More (and Brew setup), not the Recipes title bar.
   await p.goto(`${BASE}/#/brew/recipes`);
-  await p.getByRole("button", { name: "Ratio calculator" }).first().click();
-  await calcHolds("from the title bar");
+  check(!(await p.locator('.head-actions button[aria-label="Ratio calculator"]').count()), "no calculator in the Recipes title bar");
   await p.goto(`${BASE}/#/more`);
   await p.getByTestId("more-pages").getByText("Ratio calculator").click();
   await calcHolds("from More");
@@ -304,8 +304,8 @@ try {
     const t2 = await theme();
     await p.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" }).click();
     const t3 = await theme();
-    check(t0[0] === "dark" && t0[2] === "#12100e" && t1[0] === "light" && t1[1] !== t0[1]
-      && t2[0] === "light" && t2[2] === "#f5f0ea" && t3[0] === "dark",
+    check(t0[0] === "dark" && t0[2] === "#000000" && t1[0] === "light" && t1[1] !== t0[1]
+      && t2[0] === "light" && t2[2] === "#f2f2f7" && t3[0] === "dark",
       `theme: dark by default (${t0.join(" ")}), Light → ${t1.join(" ")}, kept after reload (${t2[0]}), Dark again (${t3[0]})`);
   }
   await p.getByRole("button", { name: "Back to More" }).click();
@@ -493,7 +493,7 @@ try {
   }
 
   // More → Settings → Grind for a different dose: on/off, how much, which methods.
-  await p.goto(`${BASE}/#/more/settings`);
+  await p.goto(`${BASE}/#/more/settings/brewing`);
   const dnCard = p.locator('[data-testid="dose-nudge-settings"]');
   await dnCard.waitFor();
   const dnTable = await dnCard.locator('[data-testid="dose-nudge-table"]').innerText();
@@ -809,7 +809,7 @@ try {
   check(/resting; usually best from about day 14 for a light roast/.test(await tcard.innerText()) && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
     "the card shows the tags and a light roast's rest (day 14); search finds a tag");
   // Your own rest window for light roasts
-  await p.goto(`${BASE}/#/more/settings`);
+  await p.goto(`${BASE}/#/more/settings/brewing`);
   const rest = p.locator('[data-testid="rest-settings"]');
   await rest.getByLabel("Light: best from day", { exact: true }).fill("4");
   await rest.getByRole("button", { name: "Save" }).click();
@@ -817,7 +817,7 @@ try {
   await p.goto(`${BASE}/#/brew/stash`);
   await p.getByLabel("Search your stash").fill("strawberry");
   check(/in its peak window for a light roast/.test(await tcard.innerText()), "with light roasts resting 4 days, the 5-day-old bag is in its peak window");
-  await p.goto(`${BASE}/#/more/settings`);
+  await p.goto(`${BASE}/#/more/settings/brewing`);
   await rest.getByRole("button", { name: "Back to the starting values" }).click();
   await rest.getByRole("button", { name: "Back to the starting values" }).waitFor({ state: "detached" });
   // Discover → Your taste: five tag sections × Preferred / Rather avoid / Do not include.

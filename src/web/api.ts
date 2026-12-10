@@ -245,7 +245,8 @@ export interface Bag {
   unloggedG: number;
   remainingG: number | null;
   /** Households: the others' ratings of this bag (yours is `rating`). */
-  others?: { name: string; rating: number }[];
+  /** The rest of the household's rating and notes on this bag. */
+  others?: { name: string; rating: number | null; notes: string | null }[];
 }
 
 export interface Pick {

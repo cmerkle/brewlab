@@ -1,8 +1,9 @@
 import { httpUrl } from "../shared/url";
+import { THEME_PRESETS, ACCENT_SWATCHES, DEFAULT_APPEARANCE, palette, type Appearance } from "../shared/theme";
 import { BrewAdviceSettings } from "./brew/Advice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme } from "./ui";
+import { useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { RatioCalculator } from "./brew/RatioCalculator";
@@ -69,10 +70,10 @@ export function settingsTabs(me: Me, demo: boolean) {
   const admin = me.user?.role === "admin";
   return [
     { id: "brewing", label: "Brewing" },
-    { id: "discover", label: "Discover & AI" },
+    { id: "discover", label: "AI & Discover" },
     ...(me.signin && !demo ? [{ id: "you", label: "Account" }] : []),
     { id: "household", label: "Household" },
-    { id: "data", label: "Your data" },
+    { id: "data", label: "Data" },
     { id: "app", label: "App" },
   ];
 }
@@ -95,14 +96,14 @@ export function SettingsTabs({ active }: { active: string }) {
 }
 
 /** More → Settings: everything that isn't a tool, in tabs. */
-/** Settings → Discover & AI: the assistant on/off and its web search (per person). */
+/** Settings → AI & Discover: the assistant on/off and its web search (per person). */
 /** How long the assistant's last conversation is kept on the device (days; 0 = only while it's open). */
 const KEEP_CHOICES: [number, string][] = [[0, "Don't keep"], [1, "1 day"], [7, "7 days"], [30, "30 days"]];
 function AssistantSettings() {
   const { act, settings, saveSettings } = useData();
   const [canSearch, setCanSearch] = useState<boolean | null>(null);
   useEffect(() => { api.get<{ researchSupported?: boolean }>("/api/ai").then((a) => setCanSearch(Boolean(a.researchSupported)), () => setCanSearch(null)); }, []);
-  return <section className="card" data-testid="assistant-settings"><div className="pref-row"><h2>Brewlab assistant</h2><div className="seg big" role="group" aria-label="Brewlab assistant">{[true, false].map((v) => <button key={String(v)} className={settings.assistantEnabled === v ? "on" : ""} aria-pressed={settings.assistantEnabled === v} onClick={() => act(() => saveSettings({ assistantEnabled: v }))}>{v ? "On" : "Off"}</button>)}</div></div><p className="muted small">A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</p>{settings.assistantEnabled && <><div className="pref-row"><h3>Web search</h3><div className="seg" role="group" aria-label="Assistant web search">{[true, false].map((v) => <button key={String(v)} className={settings.assistantWebSearch === v ? "on" : ""} aria-pressed={settings.assistantWebSearch === v} onClick={() => act(() => saveSettings({ assistantWebSearch: v }))}>{v ? "On" : "Off"}</button>)}</div></div><p className="muted small">Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</p><div className="pref-row"><h3>Keep the conversation</h3><div className="seg" role="group" aria-label="Keep the assistant conversation">{KEEP_CHOICES.map(([v, label]) => <button key={v} className={settings.assistantKeepDays === v ? "on" : ""} aria-pressed={settings.assistantKeepDays === v} onClick={() => act(() => saveSettings({ assistantKeepDays: v }))}>{label}</button>)}</div></div><p className="muted small">Opening the assistant continues your last conversation; New conversation starts over. It's kept only on this device and cleared when you sign out.</p></>}</section>;
+  return <section className="card" data-testid="assistant-settings"><CardHead title="Brewlab assistant" info={<>A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</>}><div className="seg big" role="group" aria-label="Brewlab assistant">{[true, false].map((v) => <button key={String(v)} className={settings.assistantEnabled === v ? "on" : ""} aria-pressed={settings.assistantEnabled === v} onClick={() => act(() => saveSettings({ assistantEnabled: v }))}>{v ? "On" : "Off"}</button>)}</div></CardHead>{settings.assistantEnabled && <><CardHead title="Web search" level={3} info={<>Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</>}><div className="seg" role="group" aria-label="Assistant web search">{[true, false].map((v) => <button key={String(v)} className={settings.assistantWebSearch === v ? "on" : ""} aria-pressed={settings.assistantWebSearch === v} onClick={() => act(() => saveSettings({ assistantWebSearch: v }))}>{v ? "On" : "Off"}</button>)}</div></CardHead><CardHead title="Keep the conversation" level={3} info={<>Opening the assistant continues your last conversation; New conversation starts over. It's kept only on this device and cleared when you sign out.</>}><div className="seg wide" role="group" aria-label="Keep the assistant conversation">{KEEP_CHOICES.map(([v, label]) => <button key={v} className={settings.assistantKeepDays === v ? "on" : ""} aria-pressed={settings.assistantKeepDays === v} onClick={() => act(() => saveSettings({ assistantKeepDays: v }))}>{label}</button>)}</div></CardHead></>}</section>;
 }
 
 export function Settings({ tab = "" }: { tab?: string }) {
@@ -134,22 +135,19 @@ export function Settings({ tab = "" }: { tab?: string }) {
 
       {t === "discover" && <>
       <section className="card" data-testid="settings-discover">
-        <div className="pref-row">
-          <h2>Discover</h2>
+        <CardHead title="Discover" info={<>The weekly board of coffees to try. Off hides the Discover tab; nothing is deleted.</>}>
           <div className="seg big" role="group" aria-label="Show Discover">
             {[true, false].map((v) => (
               <button key={String(v)} className={settings.discoverEnabled === v ? "on" : ""} aria-pressed={settings.discoverEnabled === v}
                 onClick={() => act(() => saveSettings({ discoverEnabled: v }))}>{v ? "On" : "Off"}</button>
             ))}
           </div>
-        </div>
-        <p className="muted small">The weekly board of coffees to try. Off hides the Discover tab; nothing is deleted.</p>
+        </CardHead>
       </section>
       <BrewAdviceSettings demo={Boolean(demo)} />
       {!demo && <AssistantSettings />}
       <section className="card" data-testid="ai-card">
-        <h2>AI provider</h2>
-        <p className="muted small">Optional. Reads bag photos, researches the weekly Discover board and, if you turn them on, makes brew improvement suggestions. Without it, Brewlab uses OCR, you add board candidates yourself, and suggestions use rules of thumb.</p>
+        <CardHead title="AI provider" info={<>Optional. Reads bag photos, researches the weekly Discover board and, if you turn them on, makes brew improvement suggestions. Without it, Brewlab uses OCR, you add board candidates yourself, and suggestions use rules of thumb.</>} />
         {demo ? <p className="note small">Not available in the online demo — on your own install you add your provider's key here.</p>
           : <AiSettings admin={admin} signin={me.signin} />}
       </section>
@@ -161,8 +159,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       {t === "data" && <>
       {demo ? (
         <section className="card" data-testid="demo-data-card">
-          <h2>Backups</h2>
-          <p className="muted small">Your own install backs up nightly and keeps snapshots you can download. In the demo you can still export this copy's data:</p>
+          <CardHead title="Backups" info={<>Your own install backs up nightly and keeps snapshots you can download. In the demo you can still export this copy's data:</>} />
           <a className="button block" href="/api/export" download>Export all data</a>
         </section>
       ) : admin ? (
@@ -173,13 +170,11 @@ export function Settings({ tab = "" }: { tab?: string }) {
       ) : (
         <>
           <section className="card stack" data-testid="my-export">
-            <h2>Your data</h2>
-            <p className="muted small">Download your recipes, brew log (with your ratings of brews made for you), bag ratings and notes, tastings, avoid list and settings as one JSON file.</p>
+            <CardHead title="Your data" info={<>Download your recipes, brew log (with your ratings of brews made for you), bag ratings and notes, tastings, avoid list and settings as one JSON file.</>} />
             <a className="button block" href="/api/export/mine" download data-testid="export-mine">Download my data</a>
           </section>
           <section className="card" data-testid="backups-admin-only">
-            <h2>Backups</h2>
-            <p className="muted small">Brewlab backs up the whole household every night. Your household's admin looks after backups, the full export and metrics.</p>
+            <CardHead title="Backups" info={<>Brewlab backs up the whole household every night. Your household's admin looks after backups, the full export and metrics.</>} />
           </section>
         </>
       )}
@@ -240,20 +235,16 @@ function MetricsCard() {
   const job = `scrape_configs:\n  - job_name: brewlab\n    scrape_interval: 60s${location.protocol === "https:" ? "\n    scheme: https" : ""}${me.signin ? "\n    authorization:\n      credentials_file: /etc/prometheus/brewlab.token   # or credentials: blt_…" : ""}\n    static_configs:\n      - targets: ["${location.host}"]`;
   return (
     <section className="card stack" data-testid="metrics-settings">
-      <div className="pref-row">
-        <h2>Prometheus metrics</h2>
+      <CardHead title="Prometheus metrics" info={<>For Grafana or any Prometheus scraper: brews and coffee used (in total, by recent days, and by brewer, grinder, recipe, method, water, coffee, roaster,
+        origin, roast level and process), ratings, your stash bag by bag (coffee left, days off roast, rest window), spending, gear, Discover and backups.
+        {me.signin ? " Only admins can read them." : " Sign-in is off, so anyone who can open Brewlab can read them."}</>}>
         <div className="seg big" role="group" aria-label="Prometheus metrics">
           {[true, false].map((v) => (
             <button key={String(v)} className={settings.metrics === v ? "on" : ""} aria-pressed={settings.metrics === v}
               onClick={() => act(() => saveSettings({ metrics: v }), v ? "Metrics on" : "Metrics off")}>{v ? "On" : "Off"}</button>
           ))}
         </div>
-      </div>
-      <p className="muted small">
-        For Grafana or any Prometheus scraper: brews and coffee used (in total, by recent days, and by brewer, grinder, recipe, method, water, coffee, roaster,
-        origin, roast level and process), ratings, your stash bag by bag (coffee left, days off roast, rest window), spending, gear, Discover and backups.
-        {me.signin ? " Only admins can read them." : " Sign-in is off, so anyone who can open Brewlab can read them."}
-      </p>
+      </CardHead>
       {settings.metrics && (
         <>
           <p className="small">Address: <a href={url} target="_blank" rel="noreferrer" data-testid="metrics-url">{url}</a></p>
@@ -333,7 +324,7 @@ function About() {
           }} />
         <span>Check for updates once a day</span>
       </label>
-      <p className="hint">Asks GitHub for the latest release ({info.repo.replace("https://", "")}). Nothing about you or your coffee is sent, but GitHub sees your server's address. Off by default.</p>
+      <Info about="update checks">Asks GitHub for the latest release ({info.repo.replace("https://", "")}). Nothing about you or your coffee is sent, but GitHub sees your server's address. Off by default.</Info>
       <div className="row wrap">
         <button disabled={checking} onClick={checkNow} data-testid="check-now">{checking ? "Checking…" : "Check now"}</button>
         <span className="small muted" data-testid="update-status" aria-live="polite">
@@ -350,7 +341,7 @@ function About() {
         <li><a href={info.links.gear} target="_blank" rel="noopener noreferrer" data-testid="request-gear">Ask for gear to be added <span className="muted">›</span></a></li>
         <li><a href={info.repo} target="_blank" rel="noopener noreferrer">Source code on GitHub <span className="muted">›</span></a></li>
       </ul>
-      <p className="hint">These open GitHub in your browser; a bug report starts with your Brewlab version and device, and nothing is sent until you submit it there. Have gear of your own with a cited grind chart? Use <strong>Suggest to the library</strong> in its gear editor.</p>
+      <Info about="these links">These open GitHub in your browser; a bug report starts with your Brewlab version and device, and nothing is sent until you submit it there. Have gear of your own with a cited grind chart? Use <strong>Suggest to the library</strong> in its gear editor.</Info>
     </section>
   );
 }
@@ -426,9 +417,15 @@ export function ScreenInfo() {
 
 /** Brew setup's "grind for a different dose" adjustment: on/off, how much, which methods. */
 /** How long each roast level rests, and when its peak window ends (days off roast). */
-/** Dark or light, for this device. */
+/** Dark or light (this device), and colours (yours: a preset for the surfaces, and an accent). */
 function AppearanceSettings() {
   const [theme, setTheme] = usePref<Theme>("theme", "dark");
+  const { settings, saveSettings, act } = useData();
+  const a = settings.appearance ?? DEFAULT_APPEARANCE;
+  const set = (patch: Partial<Appearance>) => act(() => saveSettings({ appearance: { ...a, ...patch } }));
+  const mode = theme === "light" ? "light" : "dark";
+  const shown = palette(a, mode);
+  const custom = a.accent != null && !ACCENT_SWATCHES.some((s) => s.hex === a.accent);
   return (
     <section className="card" data-testid="settings-appearance">
       <div className="pref-row">
@@ -440,7 +437,39 @@ function AppearanceSettings() {
           ))}
         </div>
       </div>
-      <p className="muted small">For this device. Dark is the default.</p>
+      <p className="muted small">Dark or light is for this device; the colours below are yours on every device.</p>
+      <h3>Colours</h3>
+      <div className="theme-presets" role="group" aria-label="Colours">
+        {THEME_PRESETS.map((p) => {
+          const pal = palette({ ...a, preset: p.id }, mode);
+          return (
+            <button key={p.id} type="button" className={`theme-preset${a.preset === p.id ? " on" : ""}`} aria-pressed={a.preset === p.id} onClick={() => set({ preset: p.id })}>
+              <span className="theme-swatch" aria-hidden="true" style={{ background: pal.bg }}>
+                <span style={{ background: pal.surface }}><i style={{ background: pal.accent }} /></span>
+              </span>
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+      <h3>Accent</h3>
+      <div className="accent-swatches" role="group" aria-label="Accent colour">
+        {ACCENT_SWATCHES.map((s) => {
+          const on = a.accent === s.hex;
+          return (
+            <button key={s.label} type="button" className={`accent-swatch${on ? " on" : ""}`} aria-pressed={on} aria-label={s.label} title={s.label}
+              style={{ background: palette({ ...a, accent: s.hex }, mode).accent }} onClick={() => set({ accent: s.hex })} />
+          );
+        })}
+        <label className={`accent-swatch custom${custom ? " on" : ""}`} title="Your own colour" style={custom ? { background: shown.accent } : undefined}>
+          <span className="sr-only">Your own accent colour</span>
+          <input type="color" value={a.accent ?? "#8a5530"} onChange={(e) => set({ accent: e.target.value })} />
+        </label>
+      </div>
+      {shown.adjusted && <p className="muted small" data-testid="accent-adjusted">Made a little {mode === "light" ? "darker" : "lighter"} here so text and marks stay readable.</p>}
+      {(a.preset !== DEFAULT_APPEARANCE.preset || a.accent !== DEFAULT_APPEARANCE.accent) && (
+        <button type="button" className="link" onClick={() => set({ ...DEFAULT_APPEARANCE })}>Back to Brewlab's colours</button>
+      )}
     </section>
   );
 }
@@ -467,8 +496,7 @@ function RestSettings() {
   const custom = Object.keys(settings.restWindows).length > 0;
   return (
     <section className="card stack" data-testid="rest-settings">
-      <h2>Rest and peak window</h2>
-      <p className="muted small">Days off roast, by roast level: beans rest until the first day, then stay at their best until the second. The Stash's freshness notes use these. The starting values are common rules of thumb; lighter roasts usually want longer.</p>
+      <CardHead title="Rest and peak window" info={<>Days off roast, by roast level: beans rest until the first day, then stay at their best until the second. The Stash's freshness notes use these. The starting values are common rules of thumb; lighter roasts usually want longer.</>} />
       <table className="rest-table">
         <thead><tr><th>Roast</th><th>Best from day</th><th>Best until day</th></tr></thead>
         <tbody>
@@ -518,8 +546,7 @@ function BackupsCard() {
   const changed = b != null && keep != null && keep !== b.keep;
   return (
     <section className="card" data-testid="backups">
-      <h2>Backups</h2>
-      <p className="small muted">A snapshot of the database is saved every night at 3 a.m. Photos aren't included — back up the whole data volume for those.</p>
+      <CardHead title="Backups" info={<>A snapshot of the database is saved every night at 3 a.m. Photos aren't included — back up the whole data volume for those.</>} />
       <div className="row wrap">
         <button className="primary" disabled={busy} onClick={backupNow}>{busy ? "Backing up…" : "Back up now"}</button>
         <a className="button" href="/api/export" download>Export all data (JSON)</a>
@@ -534,9 +561,8 @@ function BackupsCard() {
           </div>
         </div>
       )}
-      {b && (
+      {b?.custom && (
         <p className="small muted">
-          Older ones are deleted when a new backup is made, nightly or by hand.
           {b.custom ? <> Default is {b.keepDefault}. <button className="link" onClick={() => saveKeep(null)}>Use the default</button></> : null}
         </p>
       )}
@@ -612,9 +638,7 @@ function RoastNudgeSettings() {
     || [...cfg.methods].sort().join() !== [...DEFAULT_ROAST_NUDGE.methods].sort().join();
   return (
     <section className="card stack" data-testid="roast-nudge-settings">
-      <h2>Grind for the roast</h2>
-      <p className="muted small">When the bag you pick in Brew setup is a different roast from the one the recipe was written for, the grind moves: finer for lighter roasts, coarser for darker ones. Lighter roasts often benefit from more extraction effort; darker roasts tend to extract more readily. You can always type your own number.</p>
-      <p className="muted small">These offsets are estimates, not universal measurements. Processing, density, fines and brewer geometry also affect the best grind; adjust them for your coffee and grinder.</p>
+      <CardHead title="Grind for the roast" info={<><p>When the bag you pick in Brew setup is a different roast from the one the recipe was written for, the grind moves: finer for lighter roasts, coarser for darker ones. Lighter roasts often benefit from more extraction effort; darker roasts tend to extract more readily. You can always type your own number.</p><p>These offsets are estimates, not universal measurements. Processing, density, fines and brewer geometry also affect the best grind; adjust them for your coffee and grinder.</p><p>Set a recipe's own roast in its editor ("Written for a roast"). Bags whose roast isn't one of these levels aren't adjusted.</p></>} sub="A rule of thumb, not a measurement." />
       <div className="pref-row">
         <span>Adjust the grind</span>
         <div className="seg big" role="group" aria-label="Adjust the grind for the roast">
@@ -625,7 +649,7 @@ function RoastNudgeSettings() {
       </div>
       {cfg.enabled && (
         <>
-          <p className="small">Each roast level has a setting below, as a share of your grinder's low–high range for the grind category (set in Gear): <strong>−</strong> is finer, <strong>+</strong> coarser. The grind moves by the <strong>difference</strong> between the bag's roast and the recipe's.</p>
+          <div className="inline-info"><span>Shift per roast level, as a share of the grind range.</span><Info about="the roast shifts">Each roast level has a setting below, as a share of your grinder's low–high range for the grind category (set in Gear): <strong>−</strong> is finer, <strong>+</strong> coarser. The grind moves by the <strong>difference</strong> between the bag's roast and the recipe's.</Info></div>
           <table className="rest-table roast-table" data-testid="roast-nudge-table">
             {ex && base && <caption className="muted small">Example: {ex.g.name}, {METHOD_LABELS[ex.m]}, recipe for {base.label.toLowerCase()}</caption>}
             <thead><tr><th>Roast</th><th>Grind</th>{ex && base && <th>Example</th>}</tr></thead>
@@ -655,7 +679,6 @@ function RoastNudgeSettings() {
               {vocab.roastLevels.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
             </select>
           </div>
-          <p className="muted small">Set a recipe's own roast in its editor ("Written for a roast"). Bags whose roast isn't one of these levels aren't adjusted.</p>
           <fieldset className="checks">
             <legend>Applies to</legend>
             {METHODS.map((m) => (
@@ -707,8 +730,7 @@ function TimeNudgeSettings() {
   const FACTORS: [number, string][] = [[0.5, "½×"], [1.5, "1½×"], [2, "2×"], [3, "3×"]];
   return (
     <section className="card stack" data-testid="time-nudge-settings">
-      <h2>Timing for a different dose</h2>
-      <p className="muted small">A bigger dose takes longer to pour and drain. When you brew more or less coffee than the recipe, Brew setup can stretch or shorten the step times. Brew setup also has the field, so you can change it for one brew.</p>
+      <CardHead title="Timing for a different dose" info={<>A bigger dose takes longer to pour and drain. When you brew more or less coffee than the recipe, Brew setup can stretch or shorten the step times. Brew setup also has the field, so you can change it for one brew.</>} />
       <div className="pref-row">
         <span>Adjust the timing</span>
         <div className="seg big" role="group" aria-label="Adjust the timing for the dose">
@@ -787,8 +809,7 @@ function DoseNudgeSettings() {
   const sign = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "±");
   return (
     <section className="card stack" data-testid="dose-nudge-settings">
-      <h2>Grind for a different dose</h2>
-      <p className="muted small">When you brew more or less coffee than the recipe, Brew setup moves the grind: coarser for a bigger dose (a deeper bed drains slower), finer for a smaller one. You can always type your own number.</p>
+      <CardHead title="Grind for a different dose" info={<>When you brew more or less coffee than the recipe, Brew setup moves the grind: coarser for a bigger dose (a deeper bed drains slower), finer for a smaller one. You can always type your own number.</>} />
       <div className="pref-row">
         <span>Adjust the grind</span>
         <div className="seg big" role="group" aria-label="Adjust the grind for the dose">
