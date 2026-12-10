@@ -423,7 +423,7 @@ export function WaterInput({
         />
         <span className="suffix">{unit}</span>
       </div>
-      {unit === "oz" && grams != null && <div className="hint">= {Math.round(grams)} g on the scale</div>}
+      {unit === "oz" && grams != null && <div className="hint water-grams">= {Math.round(grams)} g on the scale</div>}
     </div>
   );
 }
