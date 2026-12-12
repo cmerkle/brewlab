@@ -99,11 +99,16 @@ const normalizeJson = (s: string | null) => {
 const grindNum = (x: unknown) => toGrindNumber(x);
 
 export function recipeRow(r: any) {
-  return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared) };
+  return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared), aidenProfile: parseJ(r.aidenProfile) ?? null };
 }
 
 export { recipeScope } from "./sharing.js";
-const withOwner = (uid: number) => (r: any) => ({ ...recipeRow(r), mine: r.userId === uid, owner: r.userId === uid ? null : r.ownerName ?? null });
+const withOwner = (uid: number) => (r: any) => {
+  const row = recipeRow(r);
+  // Someone else's recipe: its brew.link is shareable, which Aiden it's saved on isn't yours to know.
+  if (r.userId !== uid && row.aidenProfile) row.aidenProfile = { profile: row.aidenProfile.profile, link: row.aidenProfile.link ?? null };
+  return { ...row, mine: r.userId === uid, owner: r.userId === uid ? null : r.ownerName ?? null };
+};
 
 export function brewRow(r: any) {
   return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), timeline: parseJ(r.timeline) ?? null };
@@ -316,6 +321,7 @@ export function brewRouter(db: DB) {
       espressoCapable: null, variants: j(g.variants ?? null),
       grindRanges: j(ranges),
       defaultMethod: g.type === "brewer" ? g.defaultMethod ?? (g.category ? CATEGORY_METHOD[g.category] : null) ?? null : null,
+      profiles: g.type === "brewer" ? g.profiles ?? null : null,
 
       category: g.category ?? null, updatedAt: t,
       rangeInfo: g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
@@ -334,9 +340,9 @@ export function brewRouter(db: DB) {
       }
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
-         variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, category=COALESCE(@category, category), updatedAt=@updatedAt,
+         variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, category=COALESCE(@category, category), updatedAt=@updatedAt,
          rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
-      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, id });
+      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, id });
       // Keep recorded names in sync while the link exists.
       db.prepare("UPDATE recipes SET brewerName=? WHERE brewerId=?").run(g.name, id);
       db.prepare("UPDATE recipes SET grinderName=? WHERE grinderId=?").run(g.name, id);
@@ -346,8 +352,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=?").get(newId)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, category, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @category, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, profiles, category, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @profiles, @category, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
@@ -390,8 +396,8 @@ export function brewRouter(db: DB) {
     const same = visibleRows(db, uidOf(req), "gear", { where: "catalogId=?", args: [row.catalogId], cols: "id" }).length;
     const t = nowIso();
     db.prepare(
-      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
-       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
+      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, profiles, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
+       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @profiles, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
     ).run({ ...row, id, name: same ? `${row.name} (${same + 1})` : row.name, ownerId: uidOf(req), t });
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
   });

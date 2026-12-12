@@ -420,6 +420,26 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
  * espresso-capable (and with no espresso range) gets espresso in grindRanges.unsupported. Runs at
  * startup after syncGearWithLibrary; clears the old column so it runs once per row.
  */
+/**
+ * Brewers installed from the library before it said which take brew profiles (gear.profiles) get the library's
+ * value — once (meta.gearProfilesFilled), so choosing "none" in the gear editor afterwards sticks. A restore
+ * (`restored`) brings in gear from an older export, so it fills again.
+ */
+export function fillGearProfiles(db: DB, restored = false): string[] {
+  if (!restored && db.prepare("SELECT 1 FROM meta WHERE key='gearProfilesFilled'").get()) return [];
+  const out: string[] = [];
+  db.transaction(() => {
+    for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE type='brewer' AND catalogId IS NOT NULL AND profiles IS NULL").all() as { id: string; catalogId: string }[]) {
+      const p = catalogGear(g.catalogId)?.profiles;
+      if (!p) continue;
+      db.prepare("UPDATE gear_items SET profiles=? WHERE id=?").run(p, g.id);
+      out.push(g.id);
+    }
+    db.prepare("INSERT INTO meta (key, value) VALUES ('gearProfilesFilled', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(nowIso());
+  })();
+  return out;
+}
+
 export function migrateEspressoCapable(db: DB): string[] {
   const rows = db.prepare("SELECT id, espressoCapable, grindRanges FROM gear_items WHERE espressoCapable IS NOT NULL").all() as { id: string; espressoCapable: number; grindRanges: string | null }[];
   const changed: string[] = [];

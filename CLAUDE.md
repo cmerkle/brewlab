@@ -173,6 +173,23 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `GET /api/recipes/:id/suggestion` (the latest brew of that recipe); Apply fills fields only and the saved brew
   carries `suggestionFrom` → `followUp` (rated higher → offer Save to recipe / as new). Never changes a recipe
   by itself. Tag facets (`tasted`, `went`) are left out of metrics (free text).
+- **Fellow Aiden profiles** (`src/shared/aiden.ts`, `src/server/fellow.ts`, `src/server/routes-aiden.ts`,
+  `src/web/brew/AidenProfile.tsx`, docs/AIDEN.md): shown only while a visible brewer has `profiles` = `AIDEN_PROFILES`
+  (gear column + catalog field, `PROFILE_FORMATS`; brewers only; a gear-editor select; `fillGearProfiles` fills
+  library-linked brewers once). A recipe keeps `aidenProfile` (`RecipeAiden`: Fellow's fields only via `cleanAidenProfile`,
+  `link`, `deviceId`/`deviceProfileId` (stripped from others' recipes), `fromRecipe` = `recipeFingerprint` when filled,
+  `stale` once a linked profile changes). `profileFromRecipe` maps a recipe (bloom = first step named bloom or ≤ half the
+  water; pulses = later steps, average gap; snapped to `AIDEN_LIMITS`); `recipeFromProfile` goes back for imports.
+  Never changes a profile or recipe by itself (*Refill from the recipe* is a button). Entry points: the recipe ⋯ menu and
+  Edit recipe's *Aiden profile* row (status + open, filled from the editor's on-screen values; its × (remove) is applied by Save
+  recipe, `PUT … {profile: null}`, and never touches the device). Sending (`POST
+  /api/aiden/recipes/:id/send`, own recipes, one per person at a time) PATCHes the same device profile (404 → create),
+  then shares; the brew.link must be https `brew.link`. Fellow has no public API: the client talks to the app's private
+  service (`FELLOW_API_URL`), with an honest User-Agent, sign-in again on 401/403, 15 s timeout; never copy GPL code
+  from the fellow-aiden library. The account (per person) lives in secrets.json `fellowUsers`, tried before it's saved,
+  write-only (`GET /api/aiden/account` → email only), removed with the person; never in exports, backups or logs.
+  `/api/aiden/*` is in the demo's `blocked()`. Tests: `tests/aiden.test.mjs` and e2e `aiden.mjs` against
+  `tests/fixtures/fellow-stub.mjs` (start the server with `FELLOW_API_URL=http://127.0.0.1:3196/v1`); never the real service.
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
   (`settings.metrics`, Settings → Data); 404 while off. Computed per scrape from the DB; per-dimension
   families reuse `BREW_FACETS`; per-bag gauges only for bags not finished (bounded labels). Missing label
@@ -212,7 +229,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`. The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, and `aiden.mjs` (server started with `FELLOW_API_URL=http://127.0.0.1:3196/v1`; it runs the Fellow stand-in there). The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
@@ -328,6 +345,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Tests: `tests/household.test.mjs`, `tests/sso.test.mjs`, `tests/email.test.mjs`, e2e `tests/e2e/household.mjs` (with
   `smtp-sink.mjs`)
   (on demo data, sign-in off; it turns it off again).
+- **Copying** goes through `copyText` (ui.tsx): the clipboard API exists only on https/localhost, and Brewlab is often
+  reached over plain http on the LAN, so it falls back to a selected hidden textarea + `execCommand("copy")` (inside the
+  open dialog, since the rest is inert). Never copy with `navigator.clipboard.writeText` directly. `Menu` measures itself when it opens
+  (shifts back inside the screen, opens upward without room below).
 - **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
   inside a scroller. Opening one moves focus inside (the title, unless a field has autoFocus), Tab wraps
   inside it, everything else under `<body>` is `inert` (`applyInert`; toasts are portalled and marked

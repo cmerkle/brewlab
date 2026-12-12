@@ -1,3 +1,4 @@
+import type { RecipeAiden } from "../shared/aiden";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
 import type { Hardness, VolumeUnit, WaterAdditive, WaterBase, WaterLine } from "../shared/water";
@@ -114,6 +115,8 @@ export interface Gear {
   id: string;
   name: string;
   type: "grinder" | "brewer" | "other";
+  /** Brewers that take brew profiles in a known format ("aiden" = Fellow Aiden). */
+  profiles?: string | null;
   brand: string | null;
   details: string | null;
   units: string | null;
@@ -168,6 +171,8 @@ export interface Recipe {
   owner?: string | null;
   /** Shared with the household (when the admin allows sharing recipe by recipe). */
   shared?: boolean;
+  /** Its Fellow Aiden profile and brew.link, when it has one (src/shared/aiden.ts). */
+  aidenProfile?: RecipeAiden | null;
 }
 
 export interface Brew {

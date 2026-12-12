@@ -3,6 +3,7 @@ import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
+import { PROFILE_FORMATS } from "../shared/aiden.js";
 
 /** Numeric limits — the single source for server validation AND form inputs (served at /api/schema). */
 export const LIMITS = {
@@ -208,6 +209,8 @@ export const GearSchema = z.object({
   variants: z.array(z.string().max(200)).max(20).nullable().optional(),
   grindRanges: GrindRangesSchema,
   defaultMethod: method,
+  /** Brew-profile format a brewer takes ("aiden" = Fellow Aiden), or null. */
+  profiles: z.enum(Object.keys(PROFILE_FORMATS) as [string, ...string[]]).nullable().optional(),
   /** Where the grind ranges come from (shown and editable in the gear editor). Omit to keep it. */
   rangeInfo: z
     .object({

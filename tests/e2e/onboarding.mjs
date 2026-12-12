@@ -444,12 +444,12 @@ try {
   // and every field matches.
   const LABEL = { turkish: "Turkish", espresso: "Espresso", moka: "Moka pot", aeropress: "AeroPress", pourover: "Pour-over (V60)",
     batch: "Drip coffee maker", immersion: "French press / immersion", coldbrew: "Cold brew", rapid: "Rapid Brewer" };
-  const FIELDS = ["brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "grindRanges", "rangeInfo"];
+  const FIELDS = ["brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "profiles", "grindRanges", "rangeInfo"];
   const norm = (v) => Array.isArray(v) ? (v.length ? v.map(norm) : undefined)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])]).filter(([, x]) => x !== undefined))
     : v === null || v === "" ? undefined : typeof v === "number" ? Math.round(v * 1e9) / 1e9 : v;
   const numText = (n) => { for (const d of [1, 3, 6, 7, 9, 12]) { const k = Math.round(n * d); if (Math.abs(k / d - n) < 1e-9) return d === 1 ? String(k) : Math.abs(Math.round(n * 1000) / 1000 - n) < 1e-9 ? String(n) : `${k}/${d}`; } return String(n); };
-  for (const libId of ["k-ultra", "ode-gen2", "df64-gen2", "hario-v60-02"]) {
+  for (const libId of ["k-ultra", "ode-gen2", "df64-gen2", "hario-v60-02", "fellow-aiden"]) {
     const lib = await (await fetch(`${BASE}/api/gear/from-catalog`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: libId }) })).json();
     const name = `${lib.name} (by hand)`;
     await p.goto(`${BASE}/#/brew/gear`);
@@ -484,6 +484,7 @@ try {
     } else {
       await p.fill("#ge-var", (lib.variants ?? []).join(", "));
       await p.selectOption("#ge-dm", lib.defaultMethod);
+      await p.selectOption("#ge-profiles", lib.profiles ?? "");
     }
     await p.getByRole("button", { name: "Save", exact: true }).click();
     await p.locator(".card h3", { hasText: name }).waitFor({ timeout: 5000 }).catch(() => {});

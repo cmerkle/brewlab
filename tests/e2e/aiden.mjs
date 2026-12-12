@@ -1,0 +1,161 @@
+// Fellow Aiden profiles, on a disposable install with demo data whose server was started with
+// FELLOW_API_URL=http://127.0.0.1:3196/v1 (this script runs a stand-in for Fellow's service there; never the real one).
+// Nothing Aiden-related shows until an Aiden is in the gear; then a recipe's ⋯ → Aiden profile… fills a profile from
+// the recipe, connects the Fellow account, makes a brew.link, updates it, and a brew.link imports back as a recipe.
+import assert from "node:assert/strict";
+import { chromium, devices } from "playwright";
+import { startFellowStub } from "../fixtures/fellow-stub.mjs";
+
+const base = process.env.BASE ?? "http://127.0.0.1:3175";
+const stub = await startFellowStub({ port: Number(process.env.FELLOW_STUB_PORT ?? 3196) });
+const request = async (method, path, body) => {
+  const r = await fetch(`${base}/api/${path}`, { method, headers: { "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  assert.ok(r.ok, `${method} ${path}: ${r.status}`);
+  return r.json();
+};
+const browser = await chromium.launch();
+const page = await (await browser.newContext({ ...devices["iPhone 13"] })).newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+let passed = 0;
+const ok = (cond, what) => { assert.ok(cond, what); passed++; console.log(`✓ ${what}`); };
+const openRecipe = async (id) => {
+  await page.goto(`${base}/#/brew/recipes`);
+  await page.reload(); // data added through the API since the page loaded
+  const card = page.getByTestId(`recipe-${id}`);
+  await card.getByTestId("recipe-toggle").click();
+  return card;
+};
+try {
+  // Before there's an Aiden: nothing.
+  const before = (await request("GET", "recipes"))[0];
+  let card = await openRecipe(before.id);
+  await card.getByRole("button", { name: /^More actions for/ }).click();
+  ok(await page.getByRole("menuitem", { name: "Aiden profile…" }).count() === 0, "no Aiden profile item without an Aiden in the gear");
+  await page.keyboard.press("Escape");
+  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.getByTestId("settings-units").waitFor();
+  ok(await page.getByTestId("fellow-account").count() === 0, "no Fellow card in Settings without an Aiden");
+
+  // Add the Aiden from the library and a recipe for it.
+  const aiden = await request("POST", "gear/from-catalog", { catalogId: "fellow-aiden" });
+  const recipe = await request("POST", "recipes", {
+    name: "Holiday Batch", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 320, tempC: 94,
+    steps: [{ atSec: 0, label: "Bloom to 60g", targetWaterG: 60 }, { atSec: 45, label: "Pulse to 190g", targetWaterG: 190 }, { atSec: 90, label: "Pulse to 320g", targetWaterG: 320 }],
+  });
+  card = await openRecipe(recipe.id);
+  // The recipe editor has a row for it, under the brewer.
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  ok((await page.getByTestId("re-aiden").innerText()) === "Set up…", "the recipe editor offers the Aiden profile");
+  await page.getByTestId("re-aiden").click();
+  await page.getByTestId("aiden-sheet").waitFor();
+  ok((await page.inputValue("#ap-title")) === "Holiday Batch", "it opens the profile sheet from the editor");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.getByTestId("aiden-sheet").waitFor({ state: "detached" });
+  // The ⋯ menu of an opened recipe (its button is near the left) stays on screen.
+  await card.getByRole("button", { name: `More actions for ${recipe.name}` }).click();
+  const box = await page.getByRole("menu").boundingBox();
+  const vw = page.viewportSize().width;
+  ok(box && box.x >= 0 && box.x + box.width <= vw, `the ⋯ menu stays on screen (${Math.round(box?.x)}–${Math.round(box?.x + box?.width)} of ${vw})`);
+  await page.getByTestId("recipe-aiden").click();
+  const sheet = page.getByTestId("aiden-sheet");
+  await sheet.waitFor();
+  ok((await page.inputValue("#ap-title")) === "Holiday Batch" && (await page.inputValue("#ap-ratio")) === "16" && (await page.inputValue("#ap-bratio")) === "3" && (await page.inputValue("#ap-bdur")) === "45",
+    "the profile is filled in from the recipe (title, 1:16, bloom 3× for 45 s)");
+  ok((await page.inputValue("#ap-ss-n")) === "2" && (await page.inputValue("#ap-ss-int")) === "45", "the steps after the bloom become two pulses 45 s apart");
+
+  // Connect from the sheet: a wrong password says so; the right one connects.
+  await page.getByRole("button", { name: "Connect Fellow for a brew.link" }).click();
+  await page.fill("#ap-email", "pat@example.com");
+  await page.fill("#ap-password", "nope");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByText("Fellow didn't accept that email and password.").waitFor();
+  ok(true, "a wrong Fellow password is refused, in words");
+  await page.fill("#ap-password", "correct horse");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByTestId("aiden-send").waitFor();
+  ok(await page.getByTestId("fellow-connect").count() === 0, "connected: the form goes and Create brew.link appears");
+
+  // Create the link.
+  await page.getByTestId("aiden-send").click();
+  const panel = page.getByTestId("aiden-link");
+  await panel.waitFor();
+  ok(/brew\.link\/p\/s1x/.test(await panel.innerText()) && /Also saved on your Aiden as "Holiday Batch"/.test(await panel.innerText()), "the brew.link shows, and says it's on the Aiden too");
+  ok(stub.state.profiles.get("p0")?.ratio === 16, "the profile went to the Aiden");
+  // Copy works over plain http on the local network too, where browsers have no clipboard API (the fallback).
+  await page.evaluate(() => {
+    Object.defineProperty(window, "isSecureContext", { value: false, configurable: true });
+    window.__copied = null;
+    document.addEventListener("copy", (e) => { window.__copied = e.target?.value ?? null; }, { once: true });
+  });
+  await panel.getByRole("button", { name: "Copy", exact: true }).click();
+  await page.getByText("brew.link copied").waitFor();
+  ok((await page.evaluate(() => window.__copied)) === "https://brew.link/p/s1x", "Copy works without the clipboard API (plain http)");
+  ok(await page.getByTestId("aiden-send").isDisabled(), "nothing to send again until something changes");
+
+  // Change it: the link is marked out of date until Update sends it.
+  await page.fill("#ap-bdur", "40");
+  await page.locator("#ap-title").click(); // leave the number field so it commits
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Profile saved").waitFor();
+  ok(/You've changed the profile since this link was made/.test(await panel.innerText()), "a saved change marks the link out of date");
+  await page.getByRole("button", { name: "Update brew.link" }).click();
+  await page.waitForFunction(() => /s2x/.test(document.querySelector("[data-testid=aiden-link]")?.textContent ?? ""));
+  ok(stub.state.profiles.size === 1 && stub.state.profiles.get("p0").bloomDuration === 40, "Update changes the same profile on the Aiden");
+  await page.getByRole("button", { name: "Back" }).first().click();
+  await page.getByTestId("recipe-aiden-link").waitFor();
+  ok(/brew\.link\/p\/s2x/.test(await page.getByTestId("recipe-aiden-link").innerText()), "the recipe card shows its brew.link");
+
+  // Settings: the account, and import.
+  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.reload();
+  const fa = page.getByTestId("fellow-account");
+  await fa.getByText("Connected as").waitFor();
+  ok(/Connected as pat@example.com/.test(await fa.innerText()), "Settings shows the connected account (never the password)");
+  await fa.getByRole("button", { name: "Check connection" }).click();
+  await fa.getByText("Kitchen Aiden").waitFor();
+  ok(true, "Check connection lists the Aiden");
+  await fa.getByRole("button", { name: "Import a brew.link…" }).click();
+  await page.fill("#ai-link", "https://brew.link/p/s2x");
+  await page.getByRole("button", { name: "Look it up" }).click();
+  await page.getByTestId("aiden-import-found").waitFor();
+  ok(/Holiday Batch/.test(await page.getByTestId("aiden-import-found").innerText()), "a brew.link shows its profile");
+  await page.getByRole("button", { name: "Make a recipe" }).click();
+  await page.locator("#re-name").waitFor();
+  ok((await page.inputValue("#re-name")) === "Holiday Batch" && (await page.inputValue("#re-brewer")) === aiden.id, "it opens as a new recipe on the Aiden");
+  await page.fill("#re-name", "Holiday Batch (imported)");
+  await page.getByRole("button", { name: "Save recipe" }).or(page.getByRole("button", { name: "Save", exact: true })).first().click();
+  await page.getByText("Recipe saved with its Aiden profile").waitFor();
+  const imported = (await request("GET", "recipes")).find((r) => r.name === "Holiday Batch (imported)");
+  ok(imported?.aidenProfile?.link === "https://brew.link/p/s2x" && imported.aidenProfile.profile.bloomDuration === 40 && imported.waterG === 320, "the imported recipe keeps the profile and its link");
+
+  // Remove it in the recipe editor: Cancel keeps it; Save recipe clears it (the profile stays on the Aiden).
+  card = await openRecipe(recipe.id);
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  ok(/brew\.link ready/.test(await page.getByTestId("re-aiden").innerText()), "the editor shows the profile's brew.link is ready");
+  await page.getByTestId("re-aiden-remove").click();
+  await page.getByTestId("re-aiden-undo").waitFor();
+  ok(/stays on your Aiden/.test(await page.locator(".field", { has: page.getByTestId("re-aiden-undo") }).innerText()), "Remove says the Aiden keeps it, and can be undone");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.locator("#re-name").waitFor({ state: "detached" });
+  ok((await request("GET", "recipes")).find((x) => x.id === recipe.id)?.aidenProfile?.link, "Cancel keeps the profile");
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByTestId("re-aiden-remove").click();
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await page.locator("#re-name").waitFor({ state: "detached" });
+  const cleared = (await request("GET", "recipes")).find((x) => x.id === recipe.id);
+  ok(cleared && cleared.aidenProfile == null && cleared.name === recipe.name && stub.state.profiles.size === 1, "Save recipe clears the profile; the recipe and the Aiden's copy are untouched");
+  await card.getByRole("button", { name: "Edit", exact: true }).click();
+  ok((await page.getByTestId("re-aiden").innerText()) === "Set up…", "the editor offers a new profile again");
+  await page.getByRole("button", { name: "Back" }).first().click();
+
+  // The gear editor shows (and keeps) the field.
+  await page.goto(`${base}/#/brew/gear`);
+  ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join("; ")}` : ""}`);
+  console.log(`${passed} passed, 0 failed`);
+} finally {
+  await browser.close();
+  await stub.close();
+}

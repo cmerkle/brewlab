@@ -138,6 +138,12 @@ You can return to a logged brew after tasting it, add your rating, tags and note
 
 Nothing changes in a recipe on its own. **Brew setup** shows *Last time's suggestion* the next time you brew that recipe, with **Apply** (fills in the fields for this brew only). If the brew that followed it rates higher, Brewlab asks whether to **Save to recipe**, **Save as a new recipe** or leave it.
 
+## Fellow Aiden profiles and brew.links
+
+With a **Fellow Aiden** in your gear, a recipe for it gets **Aiden profile…** in its ⋯ menu: a brew profile filled in from the recipe (ratio, bloom, pulses, temperatures) that you can adjust and keep with the recipe. **Create brew.link** saves it to your Aiden and gives you its brew.link, to share or open in Fellow's app; change the profile and *Update brew.link* changes the same profile on your Aiden. Going the other way, **Import a brew.link** (on the Aiden's recipes, or Settings → Brewing → Fellow Aiden) turns someone's link into a recipe.
+
+Fellow only makes brew.links for profiles saved on an Aiden, so this asks for your Fellow account once (Settings → Brewing → Fellow Aiden). It uses Fellow's own app service, which isn't public or documented and can change at any time; *Copy settings as text* always works. Details: [docs/AIDEN.md](docs/AIDEN.md).
+
 ## Prometheus metrics (Grafana)
 
 Turn on **More → Settings → Data → Prometheus metrics** and Brewlab serves `GET /metrics` in the Prometheus text format (it's a 404 while off, the default). Scrape it like any target:
@@ -206,7 +212,7 @@ Set a provider in the app under **More → Settings → AI provider**: choose on
 
 ## Data and backups
 
-Everything lives in the `brewlab-data` volume at `/data`: the database (`brewlab.db`), bag photos (`uploads/`), nightly snapshots (`backups/`, newest 14 kept unless you change it) and `secrets.json` if you saved an AI key.
+Everything lives in the `brewlab-data` volume at `/data`: the database (`brewlab.db`), bag photos (`uploads/`), nightly snapshots (`backups/`, newest 14 kept unless you change it) and `secrets.json` if you saved an AI key, email or sign-in settings, or a Fellow account (it is never part of an export or snapshot).
 
 On **More → Settings** you can *Back up now*, download or delete a snapshot, set how many to keep, or *Export all data (JSON)*. An export can be restored from the first-run setup of a fresh install. For off-machine copies:
 
@@ -235,6 +241,7 @@ All optional, set as environment variables. Compose reads a `.env` file next to 
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | *(unset)* | AI provider via environment instead of the in-app form. `LLM_MODEL` is required except for Anthropic. |
 | `BACKUP_KEEP` | `14` | Snapshots to keep, unless set in More → Settings → Backups. |
 | `DISABLE_CRON` | *(unset)* | `1` turns off the weekly refresh and nightly backup. |
+| `FELLOW_API_URL` | Fellow's service | Where Fellow Aiden profiles are sent (tests point it at a stand-in). |
 | `IMPORT_ALLOW_HOSTS` | *(unset)* | Hosts the link importer may fetch even though they're private addresses (normally refused). |
 | `LIBRARY_REPO` | `cmerkle/brewlab` | The GitHub repo (`owner/name`) used for "Suggest to the library", More → Settings → About's links and the optional update check. Set it if you run a fork. |
 | `SEED_DIR` | `/app/seed-data` | Optional starting data for a new install (see [`seed-data/README.md`](seed-data/README.md)). |

@@ -1,5 +1,5 @@
 import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
-import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
@@ -772,6 +772,23 @@ export function Menu({ items, label = "More actions" }: { items: { label: string
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
+  // Keep the open menu on screen: it hangs from the button's right edge, so a ⋯ near the left (an opened recipe's
+  // Brew · Edit · ⋯) would run off that side; and it opens upward when the visible area below is too short.
+  useLayoutEffect(() => {
+    const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
+    if (!open || !pop) return;
+    pop.style.transform = ""; pop.classList.remove("up");
+    const r = pop.getBoundingClientRect();
+    const margin = 8, vw = document.documentElement.clientWidth;
+    let dx = 0;
+    if (r.left < margin) dx = margin - r.left;
+    if (r.right + dx > vw - margin) dx -= r.right + dx - (vw - margin);
+    if (dx) pop.style.transform = `translateX(${Math.round(dx)}px)`;
+    const area = (ref.current!.closest("main, .fs-body") as HTMLElement | null)?.getBoundingClientRect();
+    const bottom = Math.min(area?.bottom ?? innerHeight, innerHeight), top = Math.max(area?.top ?? 0, 0);
+    const btnBox = btn.current!.getBoundingClientRect();
+    if (r.bottom > bottom - margin && btnBox.top - top > bottom - btnBox.bottom) pop.classList.add("up");
+  }, [open]);
   const onKey = (e: React.KeyboardEvent) => {
     if (!open) return;
     const list = itemEls();
@@ -878,4 +895,29 @@ export function TempInput({ id, value, onChange }: { id: string; value: number |
       decimals={0}
     />
   );
+}
+
+/** Copy text from a tap. The clipboard API only exists on https (or localhost); over plain http on the local network
+    (how many people reach Brewlab) fall back to selecting a hidden text box and the older copy command, which
+    browsers, iOS Safari included, still allow during a tap. False when neither worked. */
+export async function copyText(text: string): Promise<boolean> {
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return true; } catch { /* fall through */ }
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.setAttribute("data-dialog-exempt", "");
+  ta.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;"; // 16px: iOS doesn't zoom
+  const active = document.activeElement as HTMLElement | null;
+  // Inside a dialog everything else under <body> is inert, so the box goes in the open dialog when there is one.
+  (document.querySelector(".fullscreen:last-of-type") ?? document.body).appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  ta.remove();
+  active?.focus?.({ preventScroll: true });
+  return ok;
 }

@@ -1,8 +1,9 @@
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
+import { PROFILE_FORMATS } from "../../shared/aiden";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info } from "../ui";
+import { copyText, useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -92,6 +93,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
     burrs: src?.burrs ?? draft?.burrs ?? "",
     variants: (src?.variants ?? []).join(", "),
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
+    profiles: (src?.profiles ?? null) as string | null,
     category: (src?.category ?? "") as string,
     step: base?.step ?? null as number | null,
     min: base?.min ?? null as number | null,
@@ -212,7 +214,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
       name: f.name, type: f.type, brand: f.brand || null, details: f.details || null,
       units: f.type === "grinder" ? f.units || null : null, burrs: f.type === "grinder" ? f.burrs || null : null,
       variants: f.type === "brewer" ? f.variants.split(",").map((s) => s.trim()).filter(Boolean) : null,
-      defaultMethod: f.type === "brewer" ? f.defaultMethod : null, grindRanges,
+      defaultMethod: f.type === "brewer" ? f.defaultMethod : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
       ...(f.type === "grinder"
         ? { rangeInfo: {
@@ -424,6 +426,12 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
                 {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
               </select>
             </Field>
+            <Field label="Brew profiles" htmlFor="ge-profiles" info="A programmable brewer that takes brew profiles. For a Fellow Aiden, recipes using it get Aiden profile… in their ⋯ menu, and Settings → Brewing gets a place to connect your Fellow account.">
+              <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => set("profiles", e.target.value || null)}>
+                <option value="">None</option>
+                {Object.entries(PROFILE_FORMATS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </Field>
           </div>
         )}
         <ErrorBox error={error} />
@@ -459,12 +467,8 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
     return () => clearTimeout(t);
   }, [item.id, confidence, source, note]);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(entry!.json);
-      toast("Copied");
-    } catch {
-      toast("Couldn't copy — select the text instead", "err");
-    }
+    if (await copyText(entry!.json)) toast("Copied");
+    else toast("Couldn't copy — select the text instead", "err");
   };
   const download = () => {
     const a = document.createElement("a");

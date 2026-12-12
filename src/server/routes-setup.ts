@@ -5,7 +5,7 @@ import { type DB, nowIso } from "./db.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { getSettings, setSettings, isOnboarded, setOnboarded } from "./settings.js";
 import { compatibleTemplates, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
-import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable } from "./seed.js";
+import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable, fillGearProfiles } from "./seed.js";
 import { recipeRow } from "./routes-brew.js";
 import { llmConfig, pingLlm, PROVIDERS, ownKey, setOwnKey, aiUse } from "./llm.js";
 import { readSecrets, writeSecrets } from "./secrets.js";
@@ -231,6 +231,7 @@ export function setupRouter(db: DB) {
       tidyBags(db); // … and from before roast-level lists and tasting-note tags
       moveBagNotes(db); // … and from before each person had their own bag rating and notes
       migrateEspressoCapable(db); // … and from before per-method "can do"
+      fillGearProfiles(db, true); // … and from before brewers said which take brew profiles
       setOnboarded(db, true);
       res.json({ ok: true, counts });
     } catch (e: any) {

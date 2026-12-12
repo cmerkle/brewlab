@@ -10,5 +10,6 @@
     "Single-serve basket",
     "Batch basket"
   ],
-  "defaultMethod": "batch"
+  "defaultMethod": "batch",
+  "profiles": "aiden"
 }

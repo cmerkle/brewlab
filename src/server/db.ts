@@ -342,6 +342,9 @@ function migrate(db: DB) {
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
+  // Brewers that take brew profiles (gear.profiles: "aiden" = Fellow Aiden), and a recipe's Aiden profile + brew.link (JSON).
+  if (!has("gear_items", "profiles")) db.exec("ALTER TABLE gear_items ADD COLUMN profiles TEXT");
+  if (!has("recipes", "aidenProfile")) db.exec("ALTER TABLE recipes ADD COLUMN aidenProfile TEXT");
   // Households: personal rows carry their owner; older rows are user 1's (the admin).
   for (const t of PERSONAL_TABLES) if (!has(t, "userId")) db.exec(`ALTER TABLE ${t} ADD COLUMN userId INTEGER NOT NULL DEFAULT 1`);
   // Shared areas (gear, stash, water) remember who added each item, for when sharing is off.

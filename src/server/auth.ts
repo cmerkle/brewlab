@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES, UPLOAD_DIR } from "./db.js";
 import { setOwnKey } from "./llm.js";
+import { setFellowAccount } from "./fellow.js";
 import { householdSettings } from "./settings.js";
 import { smtpOn, smtpView, saveSmtp, sendMail, appLink, isEmail, emailTemplate } from "./mail.js";
 import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, forgetOidcFlows, oidcLogoutUrl, oidcBackchannel, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
@@ -260,6 +261,7 @@ export function deleteUser(db: DB, id: number, heir = 1) {
     for (const t of PERSONAL_TABLES) db.prepare(`DELETE FROM ${t} WHERE userId=?`).run(id);
     removeAvatar(db.prepare("SELECT avatar FROM users WHERE id=?").get(id) as any);
     setOwnKey(id, null); // their own AI key, if any
+    setFellowAccount(id, null); // and their Fellow account
     forgetOidcFlows({ uid: id }); // and any account link they had in progress
     db.prepare("DELETE FROM users WHERE id=?").run(id); // sessions, tokens, settings, Discover status cascade
   })();

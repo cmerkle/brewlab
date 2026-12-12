@@ -1,9 +1,10 @@
 import { httpUrl } from "../shared/url";
 import { THEME_PRESETS, ACCENT_SWATCHES, DEFAULT_APPEARANCE, palette, type Appearance } from "../shared/theme";
 import { BrewAdviceSettings } from "./brew/Advice";
+import { FellowAccountCard } from "./brew/AidenProfile";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info } from "./ui";
+import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { RatioCalculator } from "./brew/RatioCalculator";
@@ -131,6 +132,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       <TimeNudgeSettings />
       <RoastNudgeSettings />
       <RestSettings />
+      <FellowAccountCard />
       </>}
 
       {t === "discover" && <>
@@ -407,7 +409,7 @@ export function ScreenInfo() {
       <div className="row wrap">
         <button onClick={() => setInfo(measureScreen())}>Refresh</button>
         <button onClick={async () => {
-          try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* clipboard blocked */ }
+          if (await copyText(text)) { setCopied(true); setTimeout(() => setCopied(false), 1500); }
         }}>{copied ? "Copied" : "Copy"}</button>
       </div>
       <p className="hint">If the tab bar ever floats above the bottom, tap Refresh, then Copy and send these numbers.</p>

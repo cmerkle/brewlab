@@ -1,4 +1,6 @@
 import { CoffeeField } from "./CoffeeField";
+import { httpUrl } from "../../shared/url";
+import { AidenProfileSheet, ImportBrewLink, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
@@ -61,6 +63,8 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
     return [...g.entries()].sort((a, b) => (a[1][0].brewerName ?? "").localeCompare(b[1][0].brewerName ?? ""));
   }, [visible]);
 
+  const aidenBrewers = useAidenBrewers();
+  const [importing, setImporting] = useState(false);
   const card = (r: Recipe, underBrewer = false) => <RecipeCard key={r.id} r={r} underBrewer={underBrewer} onBrew={(p) => setBrewing(p)} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
   return (
     <div className="stack">
@@ -82,7 +86,10 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
       {groups.map(([key, rs]) => (
         <section key={key}>
           {/* Rows under a brewer don't repeat it, so a brewer removed from gear says so here. */}
-          <h2 className="group">{rs[0].brewerName ?? "Other"}{!rs[0].brewerId && rs[0].brewerName ? " (removed from gear)" : ""}</h2>
+          <div className="group-head">
+            <h2 className="group">{rs[0].brewerName ?? "Other"}{!rs[0].brewerId && rs[0].brewerName ? " (removed from gear)" : ""}</h2>
+            {takesAidenProfile(rs[0], aidenBrewers) && <button type="button" className="link small" data-testid="aiden-import-open" onClick={() => setImporting(true)}>Import a brew.link</button>}
+          </div>
           <div className="rows recipe-rows">{rs.map((r) => card(r, true))}</div>
         </section>
       ))}
@@ -94,6 +101,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
       ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
       {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {importing && <ImportBrewLink onClose={() => setImporting(false)} />}
       {sheet && <FilterSheet title="Filter recipes" items={recipes} facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} onClose={() => setSheet(false)} query={matchesQuery} noun={["recipe", "recipes"]} />}
     </div>
   );
@@ -148,6 +156,10 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
     setPref(prefKey, id);
   };
   const [open, setOpen] = useState(startOpen);
+  const [aiden, setAiden] = useState(false);
+  const aidenBrewers = useAidenBrewers();
+  const canAiden = !theirs && takesAidenProfile(r, aidenBrewers);
+  const aidenLink = httpUrl(r.aidenProfile?.link);
   const bag = bags.find((b) => b.id === r.inventoryId);
   const espresso = methodOf(r, gear) === "espresso";
 
@@ -203,6 +215,9 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
           <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />
           <StepList steps={r.steps} />
           {r.notes && <p className="muted small">{r.notes}</p>}
+          {aidenLink && (
+            <div className="muted small" data-testid="recipe-aiden-link">Aiden profile: <a href={aidenLink} target="_blank" rel="noreferrer">{aidenLink.replace(/^https:\/\//, "")}</a>{r.aidenProfile?.stale ? " (changed since; update it)" : ""}</div>
+          )}
           {/* Brew and Edit (or, for someone else's recipe, Copy to my recipes) as buttons; the rest in ⋯. */}
           <div className="row wrap card-actions">
             <button className="primary" onClick={() => onBrew({ ...planFromRecipe(r), selectedGrinderId: grinderId })}>Brew</button>
@@ -211,6 +226,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
             {(() => {
               const more = [
                 ...(!theirs ? [{ label: "Copy recipe", onClick: copy }] : []),
+                ...(canAiden ? [{ label: "Aiden profile…", onClick: () => setAiden(true), testId: "recipe-aiden" }] : []),
                 ...(canShare ? [{ label: r.shared ? "Stop sharing" : "Share with household", onClick: share, testId: "recipe-share" }] : []),
                 ...(canAsk ? [{ label: "Ask the assistant", onClick: () => askAssistant({ kind: "recipe", id: r.id, label: r.name }) }] : []),
                 ...(onEdit ? [{ label: "Delete", onClick: del, danger: true }] : []),
@@ -220,16 +236,21 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
           </div>
         </div>
       )}
+      {aiden && <AidenProfileSheet recipe={r} onClose={() => setAiden(false)} />}
     </article>
   );
 }
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void } & DraftProps) {
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, initialNote, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; initialNote?: string } & DraftProps) {
   const source = draft ?? recipe ?? initial;
-  const { gear, bags, limits, reload, toast, settings } = useData();
+  const { gear, bags, limits, reload, toast, settings, recipes: allRecipes } = useData();
   const vocab = useVocab();
+  const aidenBrewers = useAidenBrewers();
+  const [aidenOpen, setAidenOpen] = useState(false);
+  // Remove (in the Aiden profile row) is applied by Save recipe, like the editor's other changes; Cancel keeps it.
+  const [removeAiden, setRemoveAiden] = useState(false);
   const baselineLabel = vocab.roastLevels.find((l) => l.id === settings.roastNudge.baseline)?.label ?? "Medium-light";
   const temp = useTemp();
   const brewers = gear.filter((g) => g.type === "brewer");
@@ -271,7 +292,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const unsavedDraft = draft != null && savedId == null;
   const close = () => {
     if (saving) return;
-    if (onEdit != null || (unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(JSON.stringify(f) !== initialForm.current || (draft != null && timePct !== savedTiming.current)))) onClose();
+    if (onEdit != null || (unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(removeAiden || JSON.stringify(f) !== initialForm.current || (draft != null && timePct !== savedTiming.current)))) onClose();
   };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // Coffee, water and ratio work as in Brew setup (the ratio holds), and the steps' water targets follow the water.
@@ -325,6 +346,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })) };
       const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, body) : await api.post<Recipe>("/api/recipes", body);
       setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
+      if (removeAiden) { await api.put(`/api/recipes/${saved.id}/aiden`, { profile: null }); setRemoveAiden(false); }
       await reload(["recipes", "water"]);
       toast("Recipe saved");
       onSaved?.(saved.id);
@@ -351,7 +373,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
       footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button><button className="primary grow" disabled={saving} onClick={brewNow}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
       <div className="stack form grouped" data-testid={draft ? "recommended-recipe-editor" : undefined}>
         {aiEdit && <AiDraftNote onDiscard={onDiscard} text={AI_EDIT_NOTE} warnings={warnings} changes={changes} />}
-        {(draft || initial) && <AiDraftNote onDiscard={onDiscard} text={`AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
+        {initialNote && <p className="hint">{initialNote}</p>}
+        {(draft || initial) && !initialNote && <AiDraftNote onDiscard={onDiscard} text={`AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
         <div className="group">
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Brewer" htmlFor="re-brewer">
@@ -360,6 +383,27 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
+          {takesAidenProfile(f, aidenBrewers) && !draft && (() => {
+            // The latest copy (the sheet saves the profile on its own), with what's on screen for filling it in.
+            const saved = recipe ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : null;
+            const a = saved?.aidenProfile;
+            return (
+              <Field label="Aiden profile" htmlFor="re-aiden"
+                hint={!saved ? "Save the recipe first, then make its Aiden profile here or from its ⋯ menu."
+                  : removeAiden ? `Removed when you save the recipe${a?.deviceProfileId ? ". It stays on your Aiden, and its brew.link keeps working" : ""}.` : undefined}>
+                {removeAiden ? (
+                  <span className="row-actions"><button type="button" id="re-aiden" className="link" data-testid="re-aiden-undo" onClick={() => setRemoveAiden(false)}>Undo remove</button></span>
+                ) : (
+                  <span className="row-actions">
+                    <button type="button" id="re-aiden" className="link" data-testid="re-aiden" disabled={!saved} onClick={() => setAidenOpen(true)}>
+                      {!a ? "Set up…" : a.link && !a.stale ? "brew.link ready ›" : a.link ? "Changed: update ›" : "Saved ›"}
+                    </button>
+                    {a && <button type="button" className="date-x" data-testid="re-aiden-remove" aria-label="Remove the Aiden profile" title="Remove" onClick={() => setRemoveAiden(true)}>×</button>}
+                  </span>
+                )}
+              </Field>
+            );
+          })()}
           <Field label="Grind category" info="Selects the reference range for grinder conversions and adjustments. Choose the range closest to this recipe." htmlFor="re-method">
             <select id="re-method" value={f.method ?? ""} onChange={(e) => set("method", (e.target.value || null) as Method | null)}>
               <option value="">Brewer default ({METHOD_LABELS[effMethod]})</option>
@@ -367,6 +411,10 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             </select>
           </Field>
         </div>
+        {aidenOpen && recipe && (
+          <AidenProfileSheet onClose={() => setAidenOpen(false)}
+            recipe={{ ...(allRecipes.find((x) => x.id === recipe.id) ?? recipe), name: f.name, brewerId: f.brewerId, doseG: held.dose ?? recipe.doseG, waterG: held.water ?? recipe.waterG, tempC: f.tempC, steps: f.steps }} />
+        )}
         <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
           // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).
