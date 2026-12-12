@@ -17,8 +17,9 @@ import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { plainText } from "../../shared/assistant";
 import { grindFor } from "../grindui";
+import { recipeFingerprint, type AidenProfile } from "../../shared/aiden";
 
-type RecipeDraft = { name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; notes: string | null; steps: Step[] };
+type RecipeDraft = { name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; notes: string | null; steps: Step[]; aidenProfile?: AidenProfile | null };
 /** Every draft can be new (editId null) or the changes for an existing item (null/empty = unchanged). */
 type Drafts = {
   brews: (AssistantBrewDraft & { editId: number | null })[];
@@ -297,7 +298,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (d.brewerId != null) f.brewerName = gearName(d.brewerId) ?? null;
       if (d.grinderId != null) f.grinderName = gearName(d.grinderId) ?? null;
       if (d.steps?.length) f.steps = d.steps.map((s: any) => ({ ...s, detail: s.detail ?? "" }));
-      return { f };
+      // A suggested Aiden profile rides alongside the form (the recipe editor shows it and saves it with the recipe).
+      return { f, ...(d.aidenProfile ? { aiden: d.aidenProfile } : {}) };
     }
     if (kind === "gear") return { f: only(d, ["name", "type", "brand", "details", "units", "burrs", "defaultMethod"]) };
     if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "roastLevel", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
@@ -324,6 +326,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (kind === "brews" && start.brewedOn && start.brewedOn !== localDay(was.brewedAt)) lines.push(`Brewed on: ${localDay(was.brewedAt)} → ${start.brewedOn}`);
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
     else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");
+    if (kind === "recipes" && start.aiden) lines.push(was.aidenProfile ? `Aiden profile: replaced${was.aidenProfile.link ? " (then Update brew.link)" : ""}` : "Aiden profile: added");
     if (kind === "waters" && start.lines) lines.push(`Minerals: ${was.lines?.length ?? was.additives?.length ?? 0} replaced with ${start.lines.length}`);
     if (kind === "waters" && f.baseId && f.baseId !== was.baseId) lines.push("Base water changed");
     return lines;
@@ -359,7 +362,10 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
         await api.put(`/api/brews/${was.id}`, { ...f, ...(day ? { brewedAt: (day === localDay(new Date().toISOString()) ? new Date() : new Date(y, m - 1, dd, 12)).toISOString() } : {}) });
       } else if (kind === "recipes") {
         const steps: Step[] = f.steps ?? (stepsFollowWater(f, was) ? scaleSteps(was.steps, was.waterG, f.waterG) : was.steps ?? []);
-        await api.put(`/api/recipes/${was.id}`, { ...was, ...f, coffee: (f.coffee ?? was.coffee) || null, notes: (f.notes ?? was.notes) || null, steps: steps.map((s) => ({ ...s, detail: s.detail || null })) });
+        const body = { ...was, ...f, coffee: (f.coffee ?? was.coffee) || null, notes: (f.notes ?? was.notes) || null, steps: steps.map((s) => ({ ...s, detail: s.detail || null })) };
+        // Only a profile: the recipe itself isn't saved again.
+        if (Object.keys(start.f).length) await api.put(`/api/recipes/${was.id}`, body);
+        if (start.aiden) await api.put(`/api/recipes/${was.id}/aiden`, { profile: start.aiden, fromRecipe: recipeFingerprint(body) });
       } else if (kind === "gear") await api.put(`/api/gear/${was.id}`, { ...was, ...f });
       else {
         // As in the water editor: a library base brings its own hardness, so a custom base's name and numbers go.
@@ -367,7 +373,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
         if (body.baseId) Object.assign(body, { baseName: null, baseGh: null, baseKh: null });
         await api.put(`/api/water/${was.id}`, body);
       }
-      markDone(index, keyOf(kind, item), { label: APPLIED[kind], value: f });
+      markDone(index, keyOf(kind, item), { label: APPLIED[kind], value: start.aiden ? { ...f, aidenProfile: start.aiden } : f });
       await reload(RELOADS[kind]).catch(() => {});
     }, APPLIED[kind]).finally(() => setRunning((r) => { const { [key]: _, ...rest } = r; return rest; }));
   };
@@ -409,6 +415,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
               return <div key={`${k}${j}`} className="assistant-draft">
                 {match && <button className="assistant-review primary" onClick={() => fromLibrary(i, j, match)}>Review {match.name} from the library →</button>}
                 <button className="assistant-review" onClick={() => setEditing({ kind: k, index: i, item: j })}>{match ? "Review as custom gear" : label} →</button>
+                {k === "recipes" && d.editId == null && d.aidenProfile && <p className="assistant-changes small" data-testid="assistant-aiden">With a Fellow Aiden profile ({d.aidenProfile.title})</p>}
                 {(() => { const lines = summary(k, d, target(k, d)); return lines.length ? <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul> : null; })()}
                 {!!d.warnings?.length && <ul className="assistant-warnings muted small">{d.warnings.map((w: string, n: number) => <li key={n}>{w}</li>)}</ul>}
                 {(() => {
@@ -434,7 +441,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     </FullScreen>
     {editing && cur && draftProps && <Fragment key={`${editKey(editing)}#${restarts}`}>
       {editing.kind === "brews" && <BrewForm brew={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
-      {editing.kind === "recipes" && (was ? <RecipeEditor recipe={was} {...draftProps} /> : initial && <RecipeEditor recipe={null} initial={initial} onBrew={(plan) => { setEditing(null); setBrewing(plan); }} {...draftProps} />)}
+      {editing.kind === "recipes" && (was ? <RecipeEditor recipe={was} {...draftProps} /> : initial && <RecipeEditor recipe={null} initial={initial} aidenDraft={cur.aidenProfile ?? null} onBrew={(plan) => { setEditing(null); setBrewing(plan); }} {...draftProps} />)}
       {editing.kind === "gear" && <GearEditor item={was ?? null} template={was ? undefined : editing.template} draft={was || editing.template ? undefined : cur} {...draftProps} />}
       {editing.kind === "bags" && <BagForm bag={was ?? null} draft={was ? undefined : cur} {...draftProps} />}
       {editing.kind === "waters" && <WaterEditor water={was ?? null} draft={was ? undefined : cur} {...draftProps} />}

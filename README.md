@@ -140,7 +140,7 @@ Nothing changes in a recipe on its own. **Brew setup** shows *Last time's sugges
 
 ## Fellow Aiden profiles and brew.links
 
-With a **Fellow Aiden** in your gear, a recipe for it gets **Aiden profile…** in its ⋯ menu: a brew profile filled in from the recipe (ratio, bloom, pulses, temperatures) that you can adjust and keep with the recipe. **Create brew.link** saves it to your Aiden and gives you its brew.link, to share or open in Fellow's app; change the profile and *Update brew.link* changes the same profile on your Aiden. Going the other way, **Import a brew.link** (on the Aiden's recipes, or Settings → Brewing → Fellow Aiden) turns someone's link into a recipe.
+With a **Fellow Aiden** in your gear, a recipe for it gets **Aiden profile…** in its ⋯ menu: a brew profile filled in from the recipe (ratio, bloom, pulses, temperatures) that you can adjust and keep with the recipe. **Create brew.link** saves it to your Aiden and gives you its brew.link, to share or open in Fellow's app; change the profile and *Update brew.link* changes the same profile on your Aiden. Going the other way, **Import a brew.link** (on the Aiden's recipes, or Settings → Brewing → Fellow Aiden) turns someone's link into a recipe. With an AI provider, the Brewlab assistant can write a recipe for your Aiden with its profile, or a profile for one of your recipes, for you to review.
 
 Fellow only makes brew.links for profiles saved on an Aiden, so this asks for your Fellow account once (Settings → Brewing → Fellow Aiden). It uses Fellow's own app service, which isn't public or documented and can change at any time; *Copy settings as text* always works. Details: [docs/AIDEN.md](docs/AIDEN.md).
 

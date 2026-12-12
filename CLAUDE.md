@@ -182,9 +182,17 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   water; pulses = later steps, average gap; snapped to `AIDEN_LIMITS`); `recipeFromProfile` goes back for imports.
   Never changes a profile or recipe by itself (*Refill from the recipe* is a button). Entry points: the recipe ⋯ menu and
   Edit recipe's *Aiden profile* row (status + open, filled from the editor's on-screen values; its × (remove) is applied by Save
-  recipe, `PUT … {profile: null}`, and never touches the device). Sending (`POST
+  recipe, `PUT … {profile: null}`, and never touches the device). The assistant: recipe drafts carry `aidenProfile`
+  (`AidenDraftOut`, loose; `checkAssistantDrafts` keeps it only for a brewer with `profiles` = aiden and only if
+  `checkAidenProfile` passes: Fellow's fields, title made acceptable, temperature lists fitted to the pulse count, nothing
+  else moved; else cleared with a warning). The prompt gets `aidenLimitsText()` only when the person has such a brewer; the
+  snapshot marks `takesAidenProfiles` gear and recipes with a profile, and `get_recipe` returns the profile with
+  `hasBrewLink`/`brewLinkOutOfDate` (never device ids). In the app it rides beside the form (`changes()` → `aiden`, the
+  editor's `aidenDraft` prop / `resume.aiden`), shown in the editor's row and saved after the recipe; a change draft's
+  summary says "Aiden profile: added/replaced" and Apply PUTs only the profile when nothing else changed. The assistant
+  never sends or makes brew.links. Sending (`POST
   /api/aiden/recipes/:id/send`, own recipes, one per person at a time) PATCHes the same device profile (404 → create),
-  then shares; the brew.link must be https `brew.link`. Fellow has no public API: the client talks to the app's private
+  then shares; only a `brew.link` address is kept from the answer (rewritten as `https://brew.link/p/<id>`, else refused). Copy recipe carries the profile's settings (and `fromRecipe`), never its link or device ids. Fellow has no public API: the client talks to the app's private
   service (`FELLOW_API_URL`), with an honest User-Agent, sign-in again on 401/403, 15 s timeout; never copy GPL code
   from the fellow-aiden library. The account (per person) lives in secrets.json `fellowUsers`, tried before it's saved,
   write-only (`GET /api/aiden/account` → email only), removed with the person; never in exports, backups or logs.
@@ -348,7 +356,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Copying** goes through `copyText` (ui.tsx): the clipboard API exists only on https/localhost, and Brewlab is often
   reached over plain http on the LAN, so it falls back to a selected hidden textarea + `execCommand("copy")` (inside the
   open dialog, since the rest is inert). Never copy with `navigator.clipboard.writeText` directly. `Menu` measures itself when it opens
-  (shifts back inside the screen, opens upward without room below).
+  (shifts back inside the screen; below if it fits, else above if it fits, else the roomier side scrolling inside itself, or below with the page scrolling when both are under 180px).
 - **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
   inside a scroller. Opening one moves focus inside (the title, unless a field has autoFocus), Tab wraps
   inside it, everything else under `<body>` is `inert` (`applyInert`; toasts are portalled and marked

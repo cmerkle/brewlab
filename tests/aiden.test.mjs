@@ -135,6 +135,25 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     r = await call("POST", `/api/aiden/recipes/${recipe.id}/send`);
     assert.equal(r.body.recipe.aidenProfile.deviceProfileId, "p1");
 
+    // Only a brew.link address is kept from Fellow's answer: anything else is refused, and the old link stays.
+    for (const odd of ["https://evil.example/p/ab12", "https://brew.link.evil.example/p/ab12", "javascript:alert(1)"]) {
+      stub.state.shareLink = odd;
+      r = await call("POST", `/api/aiden/recipes/${recipe.id}/send`);
+      assert.equal(r.status, 502, odd);
+      assert.match(r.body.error, /making a brew\.link/);
+    }
+    stub.state.shareLink = "https://www.brew.link/p/ab12";
+    r = await call("POST", `/api/aiden/recipes/${recipe.id}/send`);
+    assert.equal(r.body.recipe.aidenProfile.link, "https://brew.link/p/ab12", "written the one way");
+    stub.state.shareLink = null;
+
+    // Copy recipe: the profile's settings come too; the link and the Aiden it was saved on don't.
+    r = await call("POST", `/api/recipes/${recipe.id}/copy`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual(r.body.aidenProfile, { profile: (await call("GET", "/api/recipes")).body.find((x) => x.id === recipe.id).aidenProfile.profile, fromRecipe: r.body.aidenProfile.fromRecipe });
+    assert.equal(r.body.aidenProfile.link, undefined);
+    assert.equal(r.body.aidenProfile.deviceProfileId, undefined);
+
     // Import: a brew.link reads back as a profile (Fellow's own fields only).
     r = await call("GET", `/api/aiden/shared?link=${encodeURIComponent("https://brew.link/p/s2x")}`);
     assert.equal(r.status, 200);

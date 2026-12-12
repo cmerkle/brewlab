@@ -1,4 +1,5 @@
 import { CoffeeField } from "./CoffeeField";
+import { aidenProfileText, recipeFingerprint, type AidenProfile } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
 import { AidenProfileSheet, ImportBrewLink, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
@@ -243,7 +244,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, initialNote, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; initialNote?: string } & DraftProps) {
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, initialNote, aidenDraft, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; initialNote?: string; aidenDraft?: AidenProfile | null } & DraftProps) {
   const source = draft ?? recipe ?? initial;
   const { gear, bags, limits, reload, toast, settings, recipes: allRecipes } = useData();
   const vocab = useVocab();
@@ -251,6 +252,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const [aidenOpen, setAidenOpen] = useState(false);
   // Remove (in the Aiden profile row) is applied by Save recipe, like the editor's other changes; Cancel keeps it.
   const [removeAiden, setRemoveAiden] = useState(false);
+  // A profile the assistant suggested: shown in the row and saved with the recipe (kept with the draft's other edits).
+  const [pendingAiden, setPendingAiden] = useState<AidenProfile | null>(() => (resume && "aiden" in resume ? resume.aiden ?? null : aidenDraft ?? null));
   const baselineLabel = vocab.roastLevels.find((l) => l.id === settings.roastNudge.baseline)?.label ?? "Medium-light";
   const temp = useTemp();
   const brewers = gear.filter((g) => g.type === "brewer");
@@ -304,7 +307,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   // the base comes back with the rest of the edits.
   const base = useRef<{ steps: Step[]; water: number | null }>(resume?.base ?? (aiEdit && recipe && JSON.stringify(f.steps) === JSON.stringify(recipe.steps)
     ? { steps: recipe.steps, water: recipe.waterG } : { steps: f.steps, water: f.waterG }));
-  useReportEdits(onEdit, { f, base: base.current });
+  useReportEdits(onEdit, { f, base: base.current, aiden: pendingAiden });
   const lastWater = useRef(f.waterG);
   useEffect(() => {
     const to = held.water;
@@ -347,6 +350,10 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
       const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, body) : await api.post<Recipe>("/api/recipes", body);
       setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
       if (removeAiden) { await api.put(`/api/recipes/${saved.id}/aiden`, { profile: null }); setRemoveAiden(false); }
+      if (pendingAiden && takesAidenProfile(f, aidenBrewers)) {
+        await api.put(`/api/recipes/${saved.id}/aiden`, { profile: pendingAiden, fromRecipe: recipeFingerprint(saved) });
+        setPendingAiden(null);
+      }
       await reload(["recipes", "water"]);
       toast("Recipe saved");
       onSaved?.(saved.id);
@@ -387,6 +394,15 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             // The latest copy (the sheet saves the profile on its own), with what's on screen for filling it in.
             const saved = recipe ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : null;
             const a = saved?.aidenProfile;
+            if (pendingAiden) return (
+              <Field label="Aiden profile" htmlFor="re-aiden-pending"
+                hint={<span data-testid="re-aiden-suggested" className="pre-line">{aidenProfileText(pendingAiden).replace(/(\d+(?:\.\d)?)°C/g, (_m, c) => temp.fmt(Number(c)))}{"\n"}Saved with the recipe{a ? `, replacing its current profile${a.link ? " (then Update brew.link)" : ""}` : ""}.</span>}>
+                <span className="row-actions">
+                  <span id="re-aiden-pending" className="muted">From the assistant</span>
+                  <button type="button" className="date-x" data-testid="re-aiden-drop" aria-label="Leave out the suggested Aiden profile" title="Leave out" onClick={() => setPendingAiden(null)}>×</button>
+                </span>
+              </Field>
+            );
             return (
               <Field label="Aiden profile" htmlFor="re-aiden"
                 hint={!saved ? "Save the recipe first, then make its Aiden profile here or from its ⋯ menu."

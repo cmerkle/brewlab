@@ -293,8 +293,16 @@ const BrewDraftOut = z.object({
   tasteTags: z.array(z.string().max(60)).max(30), processTags: z.array(z.string().max(60)).max(30), notes: z.string().max(5000).nullable(),
   totalTimeSec: z.number().min(0).max(36000).nullable(),
 });
+const NUM = z.number().min(-1000).max(1000);
+/** A Fellow Aiden profile on a recipe draft; loose here, checked against the Aiden's limits by checkAidenProfile. */
+const AidenDraftOut = z.object({
+  title: z.string().max(200), ratio: NUM, bloomEnabled: z.boolean(), bloomRatio: NUM, bloomDuration: NUM, bloomTemperature: NUM,
+  ssPulsesEnabled: z.boolean(), ssPulsesNumber: NUM, ssPulsesInterval: NUM, ssPulseTemperatures: z.array(NUM).max(20),
+  batchPulsesEnabled: z.boolean(), batchPulsesNumber: NUM, batchPulsesInterval: NUM, batchPulseTemperatures: z.array(NUM).max(20),
+});
 const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max(200).nullable(), brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(), inventoryId: z.number().int().nullable(),
-  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) });
+  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50),
+  aidenProfile: AidenDraftOut.nullable().describe("only for a recipe whose brewer takesAidenProfiles, when the person asks for an Aiden profile; else null") });
 const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(), defaultMethod: z.enum(METHODS).nullable() });
 const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
 const WaterDraftOut = z.object({ editId: editId("water recipe"), name: z.string().max(200).nullable(), baseId: z.string().max(100).nullable().describe("a base id from water_recipes' library"), volume: z.number().min(0.01).max(1000).nullable(), volumeUnit: z.enum(VOLUME_UNITS).nullable(),
@@ -335,6 +343,8 @@ function withLists(x: unknown): unknown {
   if (!x || typeof x !== "object" || Array.isArray(x)) return x;
   const o: Record<string, unknown> = { ...(x as Record<string, unknown>) };
   for (const k of ["brews", "recipes", "gear", "bags", "waters", "actions", "sources"]) if (o[k] == null) o[k] = [];
+  // A newer optional draft field a model may leave out.
+  if (Array.isArray(o.recipes)) o.recipes = o.recipes.map((r) => (r && typeof r === "object" && !("aidenProfile" in r) ? { ...r, aidenProfile: null } : r));
   return o;
 }
 /** A reply cut off at the output limit: said as such, so the person can ask for less at once. */

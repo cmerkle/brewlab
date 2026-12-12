@@ -128,3 +128,49 @@ test("assistant respects household visibility and only proposes reviewed drafts"
   await admin("PUT", "/api/settings", { sharing: { ...sharing, ai: false, stash: false, gear: false } });
   assert.equal((await member("POST", "/api/assistant", message)).status, 503, "members cannot use an unshared household provider");
 });
+
+test("assistant: Fellow Aiden profiles on recipe drafts (only for an Aiden, only within its limits)", async () => {
+  const msg = { messages: [{ role: "user", text: "Make me an Aiden recipe" }] };
+  const recipeKeys = { editId: null, brewerId: null, grinderId: null, inventoryId: null, method: null, roastLevel: null, doseG: null, waterG: null, tempC: null, grindSetting: null, notes: null, steps: [] };
+  const profile = { title: "Café Ñandú – batch", ratio: 16, bloomEnabled: true, bloomRatio: 2, bloomDuration: 45, bloomTemperature: 94,
+    ssPulsesEnabled: true, ssPulsesNumber: 3, ssPulsesInterval: 30, ssPulseTemperatures: [94],
+    batchPulsesEnabled: true, batchPulsesNumber: 2, batchPulsesInterval: 40, batchPulseTemperatures: [93, 92] };
+  // Without an Aiden the prompt says to leave it out.
+  reply = { answer: "Hi.", sources: [], draft: null, gearDraft: null, bagDraft: null, recipeDraft: null };
+  await admin("POST", "/api/assistant", msg);
+  assert.match(prompt, /Leave aidenProfile null/);
+  const aiden = (await admin("POST", "/api/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
+  const v60 = (await admin("POST", "/api/gear", { name: "Plain dripper", type: "brewer", defaultMethod: "pourover" })).body;
+  await admin("POST", "/api/assistant", msg);
+  assert.match(prompt, /takesAidenProfiles/); assert.match(prompt, /ratio 1:14–20 in steps of 0\.5/); assert.match(prompt, /You cannot make or send brew\.links/);
+  assert.match(prompt, /"takesAidenProfiles":true/, "the snapshot marks the Aiden");
+
+  // Kept, tidied: the title made acceptable, the single-serve temperatures fitted to its 3 pulses.
+  reply.recipeDraft = { ...recipeKeys, name: "Aiden test", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 320, tempC: 94, aidenProfile: profile };
+  let r = (await admin("POST", "/api/assistant", msg)).body;
+  const kept = r.recipes[0].aidenProfile;
+  assert.equal(kept.title, "Cafe Nandu - batch"); assert.deepEqual(kept.ssPulseTemperatures, [94, 94, 94]); assert.deepEqual(kept.batchPulseTemperatures, [93, 92]);
+  assert.equal(kept.profileType, 0);
+
+  // Outside the limits: left out with the reason; the recipe draft stays.
+  reply.recipeDraft = { ...reply.recipeDraft, aidenProfile: { ...profile, ratio: 25 } };
+  r = (await admin("POST", "/api/assistant", msg)).body;
+  assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /Aiden profile was left out: Ratio must be 1:14/);
+  // On another brewer: left out.
+  reply.recipeDraft = { ...reply.recipeDraft, brewerId: v60.id, method: "pourover", aidenProfile: profile };
+  r = (await admin("POST", "/api/assistant", msg)).body;
+  assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /only goes with a recipe for a Fellow Aiden/);
+
+  // A profile for an existing recipe on the Aiden (editId only): kept; get_recipe shows the current profile without device ids.
+  const recipe = (await admin("POST", "/api/recipes", { name: "Aiden existing", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 320, tempC: 94, steps: [] })).body;
+  reply.recipeDraft = { ...recipeKeys, editId: recipe.id, name: null, aidenProfile: profile };
+  r = (await admin("POST", "/api/assistant", msg)).body;
+  assert.equal(r.recipes[0].aidenProfile.title, "Cafe Nandu - batch", "the recipe's own brewer counts");
+  await admin("PUT", `/api/recipes/${recipe.id}/aiden`, { profile: kept });
+  db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile: kept, link: "https://brew.link/p/abc", deviceId: "dev-secret", deviceProfileId: "prof-secret" }), recipe.id);
+  const adminId = (await admin("GET", "/api/auth/me")).body.user.id;
+  const got = new ToolRunner(assistantContext(db, adminId, getSettings(db, adminId)).tools).run("get_recipe", { id: recipe.id });
+  assert.match(got, /"hasBrewLink":true/); assert.match(got, /"brewLinkOutOfDate":false/); assert.doesNotMatch(got, /dev-secret|prof-secret/);
+  await admin("POST", "/api/assistant", msg);
+  assert.match(prompt, /"name":"Aiden existing"[^}]*"aidenProfile":true/, "the snapshot says which recipes have one");
+});

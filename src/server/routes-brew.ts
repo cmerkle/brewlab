@@ -28,6 +28,7 @@ import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
 import type { AdviceChange } from "../shared/suggest.js";
 import { makeSuggestion, suggestionFor, pendingFor } from "./advice.js";
+import { AIDEN_PROFILES, PROFILE_FORMATS, aidenLimitsText, checkAidenProfile } from "../shared/aiden.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -578,7 +579,12 @@ export function brewRouter(db: DB) {
     // A differently-edited copy already holds the name: number this one.
     let n = 2;
     while (db.prepare("SELECT 1 FROM recipes WHERE lower(name)=lower(?) AND userId=?").get(vals.name, vals.userId)) vals.name = `${src.name} (Copy ${n++})`;
-    res.json(insertRecipe(vals));
+    const copy = insertRecipe(vals);
+    // Its Aiden profile comes too, as settings only: the brew.link and the Aiden it was saved on stay with the original.
+    const a = recipeRow(src).aidenProfile;
+    if (!a?.profile) return res.json(copy);
+    db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile: a.profile, fromRecipe: a.fromRecipe ?? null }), copy.id);
+    res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(copy.id)));
   });
 
   /* ---------- brews ---------- */
@@ -904,6 +910,9 @@ export function brewRouter(db: DB) {
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
         "For a newly devised recipe, provide a plausible elapsed start time in seconds for every step, in nondecreasing order, with 0 for the first step; steps at the same time may share a start time. Explain that suggested times are starting points. When transcribing an existing recipe whose timing is unknown, do not invent the missing time: use null and tell the person which step needs a time. Put pre-timer preparation in the notes rather than as a timed step.",
         "Drafts are reviewed by the person before saving. A brew log is dated today unless the person names another day: then set brewedOn to that date (YYYY-MM-DD, not in the future). Draft numbers are always grams and Celsius, whatever units the answer text uses. Bag prices are USD only, otherwise leave null. Messages may mention drafts as context; one marked saved is already in Brewlab, so do not propose it again.",
+        gearRows.some((g) => g.type === "brewer" && g.profiles === AIDEN_PROFILES)
+          ? `Brewers with takesAidenProfiles are Fellow Aidens. A recipe draft for one may carry aidenProfile, the brew profile the Aiden runs: ${aidenLimitsText()}. The Aiden pours a bloom and then evenly spaced pulses and splits the water itself, so make the recipe's steps match the profile: a bloom step, then one step per pulse of the basket the recipe is for (single-serve unless it's a batch recipe), at the pulse interval. Fill both baskets. Fill aidenProfile only when the person asks for an Aiden profile or a recipe for their Aiden (else null); keep it within those limits. To give an existing recipe a profile, set editId and aidenProfile and leave the other fields null. get_recipe shows a recipe's current profile and whether it has a brew.link. You cannot make or send brew.links: the person taps Create brew.link in the recipe's Aiden profile, which saves it to their Aiden; a changed profile needs Update brew.link.`
+          : "Leave aidenProfile null on recipe drafts (none of their brewers takes Aiden profiles).",
         ...(page || focus ? [[page ? `The person opened the assistant on ${page}.` : "", focus ? `They opened it from this ${input.data.focus!.kind === "setup" ? "Brew setup screen" : input.data.focus!.kind}, so "this" or "it" means it unless they say otherwise: ${JSON.stringify(focus)}` : ""].filter(Boolean).join(" ")] : []),
         JSON.stringify({ snapshot: ctx.snapshot(), messages: input.data.messages }),
       ].join("\n\n");
@@ -1003,6 +1012,17 @@ export function brewRouter(db: DB) {
       const was = d.editId == null ? null : visibleRecipe(db, uid, d.editId);
       if (d.editId != null && (!was || was.owner)) { warn(was ? `${was.name} is someone else's recipe, so the change to it was left out.` : "A change to a recipe you can't see was left out."); return false; }
       links(d, was);
+      // An Aiden profile only for a recipe on a brewer that takes them, and only one the Aiden accepts (nothing is moved to fit).
+      if (d.aidenProfile != null) {
+        const brewer = gearRows.find((g) => g.id === (d.brewerId ?? was?.brewerId) && g.type === "brewer");
+        const label = PROFILE_FORMATS[AIDEN_PROFILES];
+        if (brewer?.profiles !== AIDEN_PROFILES) { d.aidenProfile = null; warn(`A ${label} profile only goes with a recipe for a ${label}, so it was left out.`); }
+        else {
+          const c = checkAidenProfile(d.aidenProfile, d.name ?? was?.name ?? "");
+          if (c.problem) { d.aidenProfile = null; warn(`The ${label} profile was left out: ${c.problem}`); }
+          else d.aidenProfile = c.profile as any;
+        }
+      }
       return true;
     });
     out.gear = each(out.gear, (d) => {

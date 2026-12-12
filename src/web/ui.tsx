@@ -777,7 +777,7 @@ export function Menu({ items, label = "More actions" }: { items: { label: string
   useLayoutEffect(() => {
     const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
     if (!open || !pop) return;
-    pop.style.transform = ""; pop.classList.remove("up");
+    pop.style.transform = ""; pop.style.maxHeight = ""; pop.style.overflowY = ""; pop.classList.remove("up");
     const r = pop.getBoundingClientRect();
     const margin = 8, vw = document.documentElement.clientWidth;
     let dx = 0;
@@ -787,7 +787,15 @@ export function Menu({ items, label = "More actions" }: { items: { label: string
     const area = (ref.current!.closest("main, .fs-body") as HTMLElement | null)?.getBoundingClientRect();
     const bottom = Math.min(area?.bottom ?? innerHeight, innerHeight), top = Math.max(area?.top ?? 0, 0);
     const btnBox = btn.current!.getBoundingClientRect();
-    if (r.bottom > bottom - margin && btnBox.top - top > bottom - btnBox.bottom) pop.classList.add("up");
+    // Below if it fits, else above if it fits there, else the roomier side scrolling inside itself. On a very short
+    // screen (little room either way) it opens below and the page scrolls to it, as a long menu always did.
+    const below = bottom - margin - btnBox.bottom, above = btnBox.top - top - margin;
+    if (r.height <= below) return;
+    if (r.height <= above) { pop.classList.add("up"); return; }
+    const room = Math.max(above, below);
+    if (room < 180) return;
+    if (above > below) pop.classList.add("up");
+    pop.style.maxHeight = `${Math.floor(room)}px`; pop.style.overflowY = "auto";
   }, [open]);
   const onKey = (e: React.KeyboardEvent) => {
     if (!open) return;

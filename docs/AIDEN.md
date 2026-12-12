@@ -37,6 +37,8 @@ from the recipe**; it never changes by itself.
 **Removing a profile:** in Edit recipe, the **×** next to the profile in the Aiden profile row, then *Save recipe* (Cancel keeps it).
 Only the recipe forgets it: a profile already on your Aiden stays there, and its brew.link keeps working.
 
+**Copy recipe** (in the recipe's ⋯ menu) copies the profile's settings with it; the copy gets its own brew.link when you make one.
+
 **Copy settings as text** copies every setting, for typing into Fellow's app by hand. It works without a Fellow account.
 
 ## The brew.link
@@ -56,6 +58,20 @@ marked out of date until **Update brew.link**, which changes the same profile on
 the ratio, so a recipe needs a dose to show grams; about 20 g fills the single-serve basket). **Make a recipe** opens
 the recipe editor with a bloom step and one step per pulse; save it and the profile and its link are kept with it.
 Importing works without a Fellow account.
+
+## With the assistant
+
+With an AI provider connected, the Brewlab assistant can write Aiden profiles too: ask it for a recipe for your Aiden,
+or a profile for one of your recipes ("an Aiden profile for my Kenya recipe, a little hotter at the end").
+
+- A new recipe comes as a draft with its profile. *Review recipe* shows the profile's settings in the Aiden profile row
+  ("From the assistant", with a × to leave it out), and *Save recipe* saves both.
+- A profile for an existing recipe shows as a change ("Aiden profile: added", or "replaced") that you can **Apply** with
+  one tap, or review in the recipe's editor.
+- Only for recipes on a brewer that takes Aiden profiles, and only profiles within the Aiden's limits: anything else
+  is left out, and the reply says why. Nothing is moved to fit.
+- The assistant never makes or sends a brew.link. Tap *Create brew.link* in the recipe's Aiden profile; after a
+  suggested profile replaces one that had a link, *Update brew.link*.
 
 ## Your Fellow account
 

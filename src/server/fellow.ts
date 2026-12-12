@@ -5,8 +5,7 @@
 // Each person's Fellow email and password live in secrets.json ("fellowUsers", by user id; 0600, outside the
 // database, so never in exports or backups) and are never sent back to the browser. Sign-in tokens stay in memory.
 import { readSection, writeSection } from "./secrets.js";
-import { cleanAidenProfile, brewLinkUrl, type AidenProfile } from "../shared/aiden.js";
-import { httpUrl } from "../shared/url.js";
+import { cleanAidenProfile, brewLinkId, brewLinkUrl, type AidenProfile } from "../shared/aiden.js";
 
 const BASE = (process.env.FELLOW_API_URL || "https://l8qtmnc692.execute-api.us-west-2.amazonaws.com/v1").replace(/\/$/, "");
 const UA = process.env.FELLOW_USER_AGENT || "Brewlab (self-hosted coffee app)";
@@ -107,8 +106,10 @@ export async function sendProfile(uid: number, profile: AidenProfile, before?: {
     pid = r.json.id as string;
   }
   const s = await asPerson(uid, "POST", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(pid)}/share`);
-  const link = typeof s.json?.link === "string" ? httpUrl(s.json.link) : null;
-  if (s.status >= 400 || !link || !link.startsWith("https://")) throw failed("making a brew.link", s);
+  // Only a brew.link address is kept (as https://brew.link/p/<id>), whatever else the service answers.
+  const id = typeof s.json?.link === "string" && /^https?:\/\/(www\.)?brew\.link\//i.test(s.json.link.trim()) ? brewLinkId(s.json.link) : null;
+  if (s.status >= 400 || !id) throw failed("making a brew.link", s);
+  const link = brewLinkUrl(id);
   return { link, deviceId: device.id, deviceName: device.name, deviceProfileId: pid };
 }
 

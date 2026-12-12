@@ -191,3 +191,29 @@ export function aidenProfileText(p: AidenProfile): string {
     set("ss", "Single-serve"), set("batch", "Batch"),
   ].join("\n");
 }
+
+/** The Aiden's limits in words, for the assistant's prompt (from AIDEN_LIMITS, so they can't drift apart). */
+export function aidenLimitsText(): string {
+  const L = AIDEN_LIMITS;
+  const r = (x: Range, unit = "") => `${x.min}–${x.max}${unit}${x.step !== 1 ? ` in steps of ${x.step}` : ""}`;
+  return `title up to ${L.titleMax} characters (letters, numbers, spaces and ! @ # $ % & * - + ? / . , : ( ) only); ratio 1:${r(L.ratio)}; ` +
+    `bloomEnabled; bloomRatio ${r(L.bloomRatio, "×")} the coffee; bloomDuration ${r(L.bloomDuration, " s")}; temperatures ${r(L.temperature, " °C")}; ` +
+    `for the single-serve basket (ss…) and the batch basket (batch…) separately: pulses on/off, ${r(L.pulses)} pulses, ${r(L.interval, " s")} apart, and one temperature per pulse`;
+}
+
+/**
+ * A profile someone (the assistant) suggested, made into one the Aiden takes, or the first reason it can't be: only
+ * Fellow's fields; the title made acceptable (from `fallbackTitle` when empty); each basket's temperature list fitted
+ * to its pulse count. Values outside the limits are not moved: they are reported.
+ */
+export function checkAidenProfile(x: unknown, fallbackTitle: string): { profile: AidenProfile; problem: null } | { profile: null; problem: string } {
+  if (!x || typeof x !== "object") return { profile: null, problem: "It wasn't a profile." };
+  const p = cleanAidenProfile(x);
+  p.title = aidenTitle(p.title.trim() || fallbackTitle);
+  for (const k of ["ss", "batch"] as const) {
+    const n = p[`${k}PulsesNumber`];
+    if (Number.isInteger(n) && n >= AIDEN_LIMITS.pulses.min && n <= AIDEN_LIMITS.pulses.max) p[`${k}PulseTemperatures`] = resizeTemps(p[`${k}PulseTemperatures`], n, p.bloomTemperature);
+  }
+  const problems = aidenProblems(p);
+  return problems.length ? { profile: null, problem: problems[0] } : { profile: p, problem: null };
+}

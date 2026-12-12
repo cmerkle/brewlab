@@ -23,6 +23,7 @@ import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
 import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, gramsOf, type Period } from "../shared/insights.js";
 import { httpUrl } from "../shared/url.js";
+import { AIDEN_PROFILES } from "../shared/aiden.js";
 
 /** Stash order: open, then unopened, then finished; newest first. */
 export const STASH_ORDER = `CASE WHEN finishedDate IS NOT NULL THEN 2 WHEN openedDate IS NOT NULL THEN 0 ELSE 1 END, COALESCE(openedDate, purchaseDate, createdAt) DESC`;
@@ -84,6 +85,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   const gearRows = visibleRows(db, uid, "gear", { order: "type, name" }).map(gearRow);
   const grinder = (id: string) => gearRows.find((g: any) => g.id === id && g.type === "grinder");
   const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod,
+    ...(g.type === "brewer" && g.profiles === AIDEN_PROFILES ? { takesAidenProfiles: true } : {}),
     ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null }, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
   // brewedOn is the local day, the one the log shows and from/to filter on.
   const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
@@ -100,7 +102,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     return {
       gear: gearRows.slice(0, 100).map(gearBrief),
       stash: stash.map(bagBrief),
-      recipes: visibleRecipes(db, uid, 100).map((r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, method: r.method })),
+      recipes: visibleRecipes(db, uid, 100).map((r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, method: r.method, ...(r.aidenProfile ? { aidenProfile: true } : {}) })),
       latestBrews: brewLog(db, uid, "", [], 5).map(brewBrief),
       settings: { defaultRatio: settings.defaultRatio, doseNudge: settings.doseNudge.enabled ? settings.doseNudge : { enabled: false },
         roastNudge: settings.roastNudge.enabled ? { enabled: true, baseline: settings.roastNudge.baseline } : { enabled: false }, timeNudge: settings.timeNudge },
@@ -197,13 +199,15 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "get_recipe",
-      description: "One recipe in full: steps (start seconds and cumulative water), notes, gear, water and linked bag.",
+      description: "One recipe in full: steps (start seconds and cumulative water), notes, gear, water, linked bag and its Fellow Aiden profile (if any).",
       input: z.object({ id: z.number().int() }),
       run: (a) => {
         const r = visibleRecipe(db, uid, a.id);
         if (!r) return { label: "a recipe", result: { error: "No recipe with that id is visible to this person." } };
         return { label: `recipe: ${r.name}`, result: { ...recipeBrief(r), brewerId: r.brewerId, grinderId: r.grinderId, grindSecondary: r.grindSecondary, roastLevel: r.roastLevel ?? null,
-          waterName: r.waterName ?? null, notes: clip(r.notes, 3000), steps: r.steps } };
+          waterName: r.waterName ?? null, notes: clip(r.notes, 3000), steps: r.steps,
+          // Its Aiden profile without the device ids: the settings, and whether its brew.link exists and is up to date.
+          aidenProfile: r.aidenProfile ? { profile: r.aidenProfile.profile, hasBrewLink: !!r.aidenProfile.link, brewLinkOutOfDate: !!r.aidenProfile.stale } : null } };
       },
     },
     {

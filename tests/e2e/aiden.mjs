@@ -151,6 +151,50 @@ try {
   ok((await page.getByTestId("re-aiden").innerText()) === "Set up…", "the editor offers a new profile again");
   await page.getByRole("button", { name: "Back" }).first().click();
 
+  // The assistant (its AI faked here; the server's checks are unit-tested): a new recipe with a profile, saved with it;
+  // and a profile for an existing recipe, applied with one tap.
+  const P = { profileType: 0, title: "Assistant Batch", ratio: 16.5, bloomEnabled: true, bloomRatio: 2.5, bloomDuration: 40, bloomTemperature: 95,
+    ssPulsesEnabled: true, ssPulsesNumber: 2, ssPulsesInterval: 35, ssPulseTemperatures: [95, 93],
+    batchPulsesEnabled: true, batchPulsesNumber: 3, batchPulsesInterval: 45, batchPulseTemperatures: [95, 94, 93] };
+  const none = { brews: [], recipes: [], gear: [], bags: [], waters: [], actions: [], sources: [] };
+  const noRecipe = { editId: null, name: null, brewerId: null, grinderId: null, inventoryId: null, coffee: null, method: null, roastLevel: null, doseG: null, waterG: null, tempC: null, grindSetting: null, notes: null, steps: [], aidenProfile: null };
+  const answers = {
+    "New Aiden recipe": { ...none, recipes: [{ ...noRecipe, name: "Assistant Batch", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 330, tempC: 95, aidenProfile: P,
+      steps: [{ label: "Bloom", detail: null, atSec: 0, targetWaterG: 50 }, { label: "Pulse 1", detail: null, atSec: 40, targetWaterG: 190 }, { label: "Pulse 2", detail: null, atSec: 75, targetWaterG: 330 }] }] },
+    "Profile for Holiday Batch": { ...none, recipes: [{ ...noRecipe, editId: recipe.id, aidenProfile: { ...P, title: "Holiday Batch" } }] },
+  };
+  await page.route("**/api/assistant", (route) => route.fulfill({ json: { answer: "Here you go.", warnings: [], lookups: [], ...answers[route.request().postDataJSON().messages.at(-1).text] } }));
+  await page.route("**/api/ai", (route) => route.request().method() === "GET" ? route.fulfill({ json: { enabled: true, using: "household" } }) : route.continue());
+  await page.goto(`${base}/#/brew/recipes`);
+  await page.reload();
+  await page.getByRole("button", { name: "Brewlab assistant", exact: true }).click();
+  const ask = async (text) => {
+    const replies = await page.getByText("Here you go.").count();
+    await page.locator("#assistant-message").fill(text);
+    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByText("Here you go.").nth(replies).waitFor();
+  };
+  await ask("New Aiden recipe");
+  ok(/With a Fellow Aiden profile \(Assistant Batch\)/.test(await page.getByTestId("assistant-aiden").innerText()), "a recipe draft says it comes with an Aiden profile");
+  await page.getByRole("button", { name: /Review recipe/ }).click();
+  const suggested = page.getByTestId("re-aiden-suggested");
+  await suggested.waitFor();
+  ok(/Ratio 1:16\.5/.test(await suggested.innerText()) && /Saved with the recipe/.test(await suggested.innerText()), "the editor shows the suggested profile in its row");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await page.getByText("Recipe saved", { exact: true }).last().waitFor();
+  let made;
+  for (let i = 0; i < 50 && !made?.aidenProfile; i++) { made = (await request("GET", "recipes")).find((x) => x.name === "Assistant Batch"); if (!made?.aidenProfile) await page.waitForTimeout(100); }
+  ok(made?.aidenProfile?.profile.ratio === 16.5 && made.aidenProfile.profile.batchPulsesNumber === 3 && !made.aidenProfile.link, "Save recipe saves the profile with it (no brew.link until asked)");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.locator("#re-name").waitFor({ state: "detached" });
+  await ask("Profile for Holiday Batch");
+  ok(/Aiden profile: added/.test(await page.getByTestId("assistant-changes").last().innerText()), "a profile for an existing recipe shows as a change");
+  await page.getByTestId("assistant-apply").last().click();
+  await page.getByRole("status").filter({ hasText: /✓/ }).last().waitFor();
+  const applied = (await request("GET", "recipes")).find((x) => x.id === recipe.id);
+  ok(applied.aidenProfile?.profile.title === "Holiday Batch" && applied.name === recipe.name && applied.waterG === recipe.waterG, "Apply saves just the profile; the recipe is unchanged");
+  await page.getByRole("button", { name: "Back" }).first().click();
+
   // The gear editor shows (and keeps) the field.
   await page.goto(`${base}/#/brew/gear`);
   ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join("; ")}` : ""}`);

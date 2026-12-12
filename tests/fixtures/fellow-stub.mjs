@@ -3,7 +3,7 @@
 import http from "node:http";
 
 export async function startFellowStub({ email = "pat@example.com", password = "correct horse", device = "Kitchen Aiden", port = 0 } = {}) {
-  const state = { tokens: new Set(), profiles: new Map(), shares: new Map(), requests: [], nextProfile: 0, nextShare: 1, expireTokens: false };
+  const state = { tokens: new Set(), profiles: new Map(), shares: new Map(), requests: [], nextProfile: 0, nextShare: 1, expireTokens: false, shareLink: null };
   const send = (res, status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); };
   const server = http.createServer(async (req, res) => {
     let raw = "";
@@ -40,7 +40,7 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
     if (req.method === "POST" && share) {
       const sid = `s${state.nextShare++}x`;
       state.shares.set(sid, { ...state.profiles.get(pid) });
-      return send(res, 200, { link: `https://brew.link/p/${sid}` });
+      return send(res, 200, { link: state.shareLink ?? `https://brew.link/p/${sid}` });
     }
     send(res, 405, { message: "Method not allowed" });
   });
