@@ -11,6 +11,7 @@ import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { RecipeEditor } from "./Recipes";
 import { RecommendBrew } from "./RecommendBrew";
 import { ScaleDialog, type BrewPlan } from "./ScaleDialog";
+import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 
 const VERDICTS = [
   { id: "loved", label: "Loved" },
@@ -28,6 +29,8 @@ export function Stash({ view }: { view?: string }) {
   const [aiReady, setAiReady] = useState(false);
   useEffect(() => { if (!demo) api.get<{ enabled: boolean }>("/api/ai").then((a) => setAiReady(Boolean(a.enabled)), () => setAiReady(false)); }, [demo]);
   const [editing, setEditing] = useState<Bag | "new" | null>(null);
+  // CoffeeJSON: open what someone sent (its coffees go to the Stash through the bag editor).
+  const [importing, setImporting] = useState(false);
   const [copying, setCopying] = useState<Bag | null>(null);
   useAction("add-bag", () => setEditing("new"));
   const archive = view === "archive";
@@ -111,7 +114,8 @@ export function Stash({ view }: { view?: string }) {
       </div>
       {sheet && <FilterSheet title={archive ? "Filter the archive" : "Filter your stash"} items={pool} facets={BAG_FACETS} dates={BAG_DATES} filters={filters}
         onChange={setFilters} onClose={() => setSheet(false)} query={matchQ} noun={["bag", "bags"]} />}
-      {editing && <BagForm bag={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <BagForm bag={editing === "new" ? null : editing} onClose={() => setEditing(null)} onImport={editing === "new" ? () => { setEditing(null); setImporting(true); } : undefined} />}
+      {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} />}
       {copying && <BagForm bag={null} copyOf={copying} onClose={() => setCopying(null)} />}
     </div>
   );
@@ -143,6 +147,7 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
   const canAsk = useAssistantAvailable();
   const signin = useMe().me.signin;
   const [recommending, setRecommending] = useState(false);
+  const [sharingCj, setSharingCj] = useState(false);
   const [recommendedDraft, setRecommendedDraft] = useState<BrewPlan | null>(null);
   const [recommendedBrew, setRecommendedBrew] = useState(false);
   const { reload, act, toast, brews, limits, gear, settings } = useData();
@@ -224,7 +229,7 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
         {b.photo && <img className="bag-thumb" src={b.photo} alt="" loading="lazy" />}
         <h3>{b.name}</h3>
         {!age.frozen && <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>}
-        <Menu label={`More actions for ${b.name}`} items={[...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []), { label: "Recipes", onClick: () => showOn("recipes") }, { label: "Brews", onClick: () => showOn("log") }, { label: "Edit", onClick: onEdit }, ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []), { label: "Duplicate", onClick: onDuplicate }, ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []), { label: "Storage history", onClick: () => setStorage("history") }, ...(b.status !== "finished" && canRecommend ? [{ label: "Recommend a brew…", onClick: () => setRecommending(true) }] : []), ...(canAsk ? [{ label: "Ask the assistant…", onClick: () => askAssistant({ kind: "bag", id: b.id, label: b.name }) }] : []), { label: "Delete", onClick: del, danger: true }]} />
+        <Menu label={`More actions for ${b.name}`} items={[...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []), { label: "Recipes", onClick: () => showOn("recipes") }, { label: "Brews", onClick: () => showOn("log") }, { label: "Edit", onClick: onEdit }, ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []), { label: "Duplicate", onClick: onDuplicate }, { label: "Share as CoffeeJSON…", onClick: () => setSharingCj(true), testId: "bag-coffeejson" }, ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []), { label: "Storage history", onClick: () => setStorage("history") }, ...(b.status !== "finished" && canRecommend ? [{ label: "Recommend a brew…", onClick: () => setRecommending(true) }] : []), ...(canAsk ? [{ label: "Ask the assistant…", onClick: () => askAssistant({ kind: "bag", id: b.id, label: b.name }) }] : []), { label: "Delete", onClick: del, danger: true }]} />
       </header>
       {age.frozen && <div className="bag-badges"><span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span><span className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</span></div>}
       <div className="muted">{[b.roaster, b.origin, b.processMethod, b.roastLevel].filter(Boolean).join(" · ")}</div>
@@ -306,6 +311,7 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
       {brewing && <ScaleDialog plan={{ ...brewing, inventoryId: brewing.inventoryId ?? b.id }} startAtTimer={recommendedBrew} onClose={() => { setRecommendedBrew(false); setBrewing(null); }} />}
       {finishing && <FinishDialog bag={b} onClose={() => setFinishing(false)} />}
       {storage && <StorageDialog bag={b} mode={storage} onClose={() => setStorage(null)} />}
+      {sharingCj && <ShareCoffeeJson bag={b} onClose={() => setSharingCj(false)} />}
     </article>
   );
 }
@@ -556,10 +562,15 @@ function ImagePicker({ id, label, onImage, disabled }: { id: string; label: stri
  * Add / edit a bag. `copyOf` starts a NEW bag from an existing one (bought more than one bag):
  * everything about the coffee is copied; opened/finished dates and the rating start empty.
  */
-export type AssistantBagDraft = { name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null };
-export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: () => void } & DraftProps) {
+export type AssistantBagDraft = { name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
+export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carried, onImport, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
+  bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: (id?: number) => void;
+  /** Where an unsaved `draft` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
+  /** The CoffeeJSON element an opened coffee came from: saved with the bag, so sharing it sends what came in. */ carried?: unknown;
+  /** A blank new bag offers to open a CoffeeJSON coffee instead. */ onImport?: () => void;
+} & DraftProps) {
   const signin = useMe().me.signin;
-  const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: null } : null);
+  const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: draft.restWindow ?? null } : null);
   const { limits, reload, toast } = useData();
   const [f, setF] = useState({
     name: src?.name ?? "", roaster: src?.roaster ?? "", origin: src?.origin ?? "", processMethod: src?.processMethod ?? "",
@@ -693,10 +704,10 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
         await api.put(`/api/inventory/${bag.id}`, body);
         if (leftTyped !== undefined) await api.post(`/api/inventory/${bag.id}/remaining`, { remainingG: leftTyped });
       }
-      else await api.post("/api/inventory", { ...body, source: "manual" });
+      const saved = bag ? undefined : await api.post<Bag>("/api/inventory", { ...body, source: "manual", ...(carried ? { coffeejson: carried } : {}) });
       await reload(["bags", "recipes"]);
       toast(bag ? "Bag updated" : copyOf ? "Another bag added to the Stash" : "Bag added to the Stash");
-      onSaved?.();
+      onSaved?.(saved?.id ?? bag?.id);
       onClose();
     } catch (e: any) {
       setError(e.message);
@@ -716,16 +727,19 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
     <FullScreen title={bag ? "Edit bag" : copyOf ? "Add another bag" : "Add a bag"} onClose={close}
       footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={save}>Save bag</button></div>}>
       <div className="stack form grouped" data-testid="bag-form">
-        {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
+        {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : sourceNote ?? "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
+        {onImport && !bag && !copyOf && !draft && (
+          <p className="muted small" data-testid="cj-import-open-bag">Someone sent you a coffee? <button type="button" className="link" onClick={() => { if (confirmDiscard(JSON.stringify(f) !== initialForm.current)) onImport(); }}>Open a CoffeeJSON file…</button></p>
+        )}
         {copyOf && (
           <p className="note small" data-testid="bag-copy-note">
             A copy of <strong>{copyOf.name}</strong>{copyOf.roaster ? ` (${copyOf.roaster})` : ""} as a new, unopened bag — opened and finished dates and the rating start empty. Change anything that's different, like the roast date, then save.
           </p>
         )}
-        {!bag && !copyOf && demo && (
+        {!bag && !copyOf && demo && !carried && (
           <p className="note small" data-testid="demo-no-import">On your own install you can fill this form from a photo of the bag or the roaster's product link. The online demo leaves those out — type the details instead.</p>
         )}
-        {!bag && !copyOf && !demo && (
+        {!bag && !copyOf && !demo && !carried && (
           <section className="import">
             <CardHead title="Import the details" level={3} info={<>Both only pre-fill the form — check and edit before saving. With AI web search, Fetch can also look up missing details.</>} />
             <ImagePicker id="bf-photo" label="Photo of the bag" disabled={!!busy} onImage={(file) => fromPhoto(file)} />

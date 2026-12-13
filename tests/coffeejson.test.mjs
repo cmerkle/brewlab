@@ -1,0 +1,511 @@
+// CoffeeJSON (https://coffeejson.org): opening a recipe someone sent (file or share link) as a draft, and sharing one.
+// Fictional recipes only. Grinder conversions use tests/fixtures/spec-grinders.json, not library values.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import zlib from "node:zlib";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-cj-"));
+process.env.DATA_DIR = tmp;
+process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"));
+
+const { createApp } = await import("../dist/server/app.js");
+const { openDb } = await import("../dist/server/db.js");
+const { loadCatalog } = await import("../dist/server/catalog.js");
+const { decodeCoffeeJsonInput, coffeeJsonLink } = await import("../dist/server/routes-coffeejson.js");
+const { waterDensity, COFFEEJSON_ID, readCoffeeJson, pickLocale, toCoffeeJson, beanElement, bagToCoffeeJson, recipeElement, CoffeeJsonError } = await import("../dist/shared/coffeejson.js");
+const { registryLookup, cjVocab } = await import("../dist/server/routes-coffeejson.js");
+const { convertSetting } = await import("../dist/shared/grind.js");
+const spec = JSON.parse(fs.readFileSync(new URL("./fixtures/spec-grinders.json", import.meta.url)));
+
+const doc = (recipe, extra = {}) => ({ coffeejson: "1.3", recipes: [recipe], ...extra });
+const link = (obj, compress = true, host = "https://example.org/r") => {
+  const json = Buffer.from(JSON.stringify(obj));
+  return `${host}?d=${(compress ? zlib.deflateSync(json) : json).toString("base64url")}`;
+};
+const V60 = {
+  title: "Morning Cone", method: "pour_over", brewer: { id: "hario-v60", label: "Hario V60" },
+  coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" }, water_temp: { value: 94, unit: "celsius" },
+  grind: { grinder: { id: "1zpresso-zp6", label: "1Zpresso ZP6" }, setting: "5.0 rotations", size: "medium_fine" },
+  steps: [
+    { kind: "prep", instruction: "rinse the filter" },
+    { kind: "bloom", at_s: 0, to_water: { value: 40, unit: "gram" }, instruction: "swirl" },
+    { at_s: 45, to_water: { value: 150, unit: "gram" } },
+    { at_s: 80, to_water: { value: 250, unit: "gram" }, action_duration_s: 20 },
+    { kind: "stir" },
+  ],
+  finish_s: 200,
+  author: { name: "A. Example", url: "https://example.org/a" },
+};
+
+test("the gear library's CoffeeJSON ids are registry ids, and no two grinders share one (a shared id would mean the same dial)", () => {
+  const cat = loadCatalog(undefined, true);
+  const seen = new Map();
+  for (const g of cat.gear) {
+    if (g.coffeejsonId === undefined) continue;
+    assert.match(g.coffeejsonId, COFFEEJSON_ID, g.id);
+    if (g.type !== "grinder") continue;
+    assert.ok(!seen.has(g.coffeejsonId), `${g.id} and ${seen.get(g.coffeejsonId)} both say ${g.coffeejsonId}`);
+    seen.set(g.coffeejsonId, g.id);
+  }
+  assert.ok(seen.size >= 40);
+});
+
+test("share links: any http(s) host, plain or zlib, size-capped, and nothing else", () => {
+  const d = doc({ title: "Tiny", coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" } });
+  assert.deepEqual(decodeCoffeeJsonInput(link(d)), d);
+  assert.deepEqual(decodeCoffeeJsonInput(link(d, false, "http://other.example/x/y")), d);
+  assert.deepEqual(decodeCoffeeJsonInput("﻿" + JSON.stringify(d)), d, "a file's text, BOM dropped");
+  // A smaller zlib window starts with another byte: the low nibble is what counts.
+  const small = zlib.deflateSync(Buffer.from(JSON.stringify(d)), { windowBits: 9 });
+  assert.notEqual(small[0], 0x78);
+  assert.deepEqual(decodeCoffeeJsonInput(`https://x.example/r?d=${small.toString("base64url")}`), d);
+  const fails = (input, kind) => assert.throws(() => decodeCoffeeJsonInput(input), (e) => e instanceof CoffeeJsonError && e.kind === kind, input.slice(0, 60));
+  fails("javascript:alert(1)//?d=eyJ9", "not_http");
+  fails("not a link", "not_a_url");
+  fails("https://coffeejson.org/r", "no_payload");
+  fails("https://coffeejson.org/r?d=ab$cd", "malformed_base64");
+  fails(`https://coffeejson.org/r?d=${Buffer.from("[1,2]").toString("base64url")}`, "unrecognized_encoding");
+  // A compressed bomb stops at the cap instead of inflating.
+  const big = zlib.deflateSync(Buffer.from(JSON.stringify({ coffeejson: "1.3", recipes: [{ title: "x".repeat(20000) }] })));
+  assert.ok(big.length < 1000);
+  fails(`https://coffeejson.org/r?d=${big.toString("base64url")}`, "too_large");
+  // A link Brewlab makes reads back; one too long for a link gives none (the file still works).
+  assert.deepEqual(decodeCoffeeJsonInput(coffeeJsonLink(d)), d);
+  assert.match(coffeeJsonLink(d), /^https:\/\/coffeejson\.org\/r\?d=[A-Za-z0-9_-]+$/);
+  assert.equal(coffeeJsonLink({ notes: "x".repeat(9000) }), null);
+});
+
+test("water weighs less hot: about 216.9 g in 225 mL at 92 °C (the format's example says ≈ 216.8)", () => {
+  // Reference densities (g/mL): 0.99820 at 20 °C, 0.96531 at 90 °C, 0.96189 at 95 °C.
+  for (const [t, d] of [[20, 0.9982], [90, 0.96531], [95, 0.96189]]) assert.ok(Math.abs(waterDensity(t) - d) < 0.00005, `${t} °C`);
+  assert.ok(Math.abs(225 * waterDensity(92) - 216.8) < 0.15);
+});
+
+test("API: a recipe opens as a draft with your gear; your grinder's setting is read, another one's converted; then shared back", async () => {
+  const db = openDb(path.join(tmp, "brewlab.db"));
+  const { app } = createApp(db);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  const read = async (input) => call("POST", "/api/coffeejson/read", { text: typeof input === "string" ? input : JSON.stringify(input) });
+  try {
+    // Gear: the id is checked, "" means none, and library gear brings the library's.
+    assert.equal((await call("POST", "/api/gear", { name: "Bad", type: "brewer", coffeejsonId: "Hario V60!" })).status, 400);
+    const zp6 = (await call("POST", "/api/gear", { ...spec.zp6, name: "Test ZP6", type: "grinder", coffeejsonId: " 1zpresso-zp6 " })).body;
+    assert.equal(zp6.coffeejsonId, "1zpresso-zp6");
+    const k6 = (await call("POST", "/api/gear", { ...spec.k6, name: "Test K6", type: "grinder", coffeejsonId: "" })).body;
+    assert.equal(k6.coffeejsonId, "");
+    const cone = (await call("POST", "/api/gear/from-catalog", { catalogId: "hario-v60-02" })).body;
+    assert.equal(cone.coffeejsonId, "hario-v60");
+    // Saving without the field keeps it.
+    const { coffeejsonId: _cj, ...withoutId } = cone;
+    assert.equal((await call("PUT", `/api/gear/${cone.id}`, withoutId)).body.coffeejsonId, "hario-v60");
+
+    // The sender used a ZP6 at 5.0 rotations: yours reads it, your K6 gets it converted (the worked example: 90 clicks).
+    let r = await read(doc(V60));
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    let x = r.body.recipes[0];
+    assert.equal(x.draft.name, "Morning Cone");
+    assert.deepEqual([x.draft.method, x.draft.brewerId, x.draft.doseG, x.draft.waterG, x.draft.tempC], ["pourover", cone.id, 15, 250, 94]);
+    assert.deepEqual([x.draft.grinderId, x.draft.grindSetting], [zp6.id, 5]);
+    assert.deepEqual(x.grind.map((o) => [o.name, o.setting, o.how]), [["Test K6", 90, "converted"], ["Test ZP6", 5, "same"]]);
+    assert.equal(x.statedGrind, "1Zpresso ZP6, 5.0 rotations", "a registry id shows the registry's name");
+    // Steps in order; prep before the timer goes to the notes; an untimed step stays untimed (and is flagged); finish_s ends it.
+    assert.deepEqual(x.draft.steps.map((s) => [s.label, s.atSec, s.targetWaterG]), [["Bloom to 40g", 0, 40], ["Pour 1 to 150g", 45, 150], ["Pour 2 to 250g", 80, 250], ["Stir", null, null], ["Finish", 200, null]]);
+    assert.equal(x.draft.steps[2].detail, "over 20 s");
+    assert.match(x.draft.notes, /^Before you start:\n- Prep: rinse the filter/);
+    assert.match(x.draft.notes, /Grind in the recipe: 1Zpresso ZP6, 5\.0 rotations\./);
+    assert.match(x.draft.notes, /Grind size in the recipe: medium-fine\./);
+    assert.match(x.draft.notes, /Recipe by A\. Example \(https:\/\/example\.org\/a\)\./);
+    assert.ok(x.warnings.some((w) => /One step has no start time/.test(w)));
+
+    // Without a ZP6 of your own, Brewlab converts from the library's ZP6 (same numbers convertSetting gives).
+    db.prepare("UPDATE gear_items SET coffeejsonId='' WHERE id=?").run(zp6.id);
+    x = (await read(doc(V60))).body.recipes[0];
+    const libZp6 = (await call("GET", "/api/catalog/gear/zp6")).body;
+    const want = convertSetting(5, libZp6, (await call("GET", "/api/gear")).body.find((g) => g.id === k6.id), "pourover");
+    assert.equal(want.ok, true);
+    assert.deepEqual(x.grind.find((o) => o.grinderId === k6.id), { grinderId: k6.id, name: "Test K6", setting: want.value, how: "converted", note: want.warning ?? (want.clamped ? "Limited to Test K6's dial." : null) });
+    db.prepare("UPDATE gear_items SET coffeejsonId='1zpresso-zp6' WHERE id=?").run(zp6.id);
+
+    // Units: ounces, Fahrenheit windows, millilitres (weighed at the recipe's temperature) — each derived value is said.
+    x = (await read(link(doc({ title: "US Style", coffee: { value: 1, unit: "ounce" }, water: { value: 450, unit: "milliliter" },
+      water_temp: { min: 195, max: 205, unit: "fahrenheit" }, steps: [{ at_s: 0, to_water: { value: 450, unit: "milliliter" } }] })))).body.recipes[0];
+    assert.equal(x.draft.doseG, 28.3);
+    assert.equal(x.draft.tempC, 93.3);
+    assert.equal(x.draft.waterG, Math.round(450 * waterDensity(93.3) * 10) / 10);
+    assert.equal(x.draft.steps[0].label, "Pour to " + x.draft.waterG + "g");
+    assert.ok(x.warnings.some((w) => /Temperature: 93\.3 °C is the middle of 195–205 °F/.test(w)), x.warnings.join(" | "));
+    assert.ok(x.warnings.some((w) => /Water in millilitres was weighed at 93\.3 °C.*450 mL → .* g\. These grams are Brewlab's estimate\./.test(w)), x.warnings.join(" | "));
+    // Ratio instead of water; an unknown unit is absent, never guessed; an unknown method is "other".
+    x = (await read(doc({ title: "Ratio", coffee: { value: 20, unit: "gram" }, ratio: 16, method: "levitation", water_temp: { value: 90, unit: "kelvin" } }))).body.recipes[0];
+    assert.deepEqual([x.draft.waterG, x.draft.tempC, x.draft.method], [320, null, null]);
+    assert.ok(x.warnings.some((w) => /Water: 320 g worked out from the recipe's 1:16 ratio/.test(w)));
+    assert.ok(x.warnings.some((w) => /temperature was left out/.test(w)));
+    // Espresso: dose in, yield out (Brewlab keeps the yield as the water).
+    x = (await read(doc({ title: "Shot", method: "espresso", basis: "yield", coffee: { value: 18, unit: "gram" }, yield: { value: 36, unit: "gram" } }))).body.recipes[0];
+    assert.deepEqual([x.draft.method, x.draft.doseG, x.draft.waterG], ["espresso", 18, 36]);
+
+    // Refused plainly, with the format's failure kind.
+    r = await read({ coffeejson: "2.0", recipes: [{ title: "Future" }] });
+    assert.deepEqual([r.status, r.body.kind], [400, "unsupported_version"]);
+    assert.match(r.body.error, /newer version/);
+    assert.equal((await read({ hello: 1 })).body.kind, "not_a_document");
+    assert.equal((await read({ coffeejson: "1.3", tastings: [{ rating: 4 }] })).body.kind, "empty_document");
+    assert.equal((await read({ coffeejson: "1.3", recipes: [null] })).body.kind, "malformed_collection");
+    assert.equal((await read("{oops")).body.kind, "not_json");
+
+    // Share: your recipe as CoffeeJSON (gear by id, default step names left out), and it opens again the same.
+    const saved = (await call("POST", "/api/recipes", { ...x.draft, ...(await read(doc(V60))).body.recipes[0].draft, steps: (await read(doc(V60))).body.recipes[0].draft.steps.map((s) => ({ ...s, atSec: s.atSec ?? 100 })) })).body;
+    r = await call("GET", `/api/recipes/${saved.id}/coffeejson`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const out = r.body.document;
+    assert.equal(out.coffeejson, "1.3");
+    assert.equal(out.generator.name, "Brewlab");
+    const rec = out.recipes[0];
+    // A registry id goes with the registry's name (never the person's own name for it), and no brand/model.
+    assert.deepEqual(rec.brewer, { id: "hario-v60", label: "Hario V60", variant: "02" });
+    assert.deepEqual(rec.grind, { grinder: { id: "1zpresso-zp6", label: "1Zpresso ZP6" }, setting: "5.0 rotations" });
+    assert.deepEqual(rec.steps.slice(0, 3), [{ kind: "bloom", at_s: 0, to_water: { value: 40, unit: "gram" }, instruction: "swirl" }, { at_s: 45, to_water: { value: 150, unit: "gram" } }, { at_s: 80, to_water: { value: 250, unit: "gram" }, instruction: "over 20 s" }]);
+    assert.equal(rec.finish_s, 200);
+    assert.equal(r.body.filename, "morning-cone.json");
+    const back = (await read(r.body.link)).body.recipes[0];
+    assert.deepEqual([back.draft.doseG, back.draft.waterG, back.draft.tempC, back.draft.grindSetting, back.draft.brewerId], [15, 250, 94, 5, cone.id]);
+    assert.deepEqual(back.draft.steps.map((s) => [s.atSec, s.targetWaterG]), saved.steps.map((s) => [s.atSec, s.targetWaterG ?? null]));
+    // Custom gear goes as custom, by name; nothing about the person goes in.
+    const k6Recipe = (await call("POST", "/api/recipes", { name: "K6 Cup", doseG: 15, waterG: 250, grinderId: k6.id, grindSetting: 90, method: "pourover", steps: [] })).body;
+    const k6Out = (await call("GET", `/api/recipes/${k6Recipe.id}/coffeejson`)).body.document.recipes[0];
+    assert.deepEqual(k6Out.grind, { grinder: { id: "custom", label: "Test K6" }, setting: "90 clicks" });
+    assert.equal(k6Out.author, undefined);
+    assert.equal((await call("GET", "/api/recipes/999999/coffeejson")).status, 404);
+  } finally { server.close(); db.close(); }
+});
+
+/* ---------------- the format's own conformance corpus (tests/fixtures/coffeejson, CC0 from coffeejson.org) ---------------- */
+
+const CJ = new URL("./fixtures/coffeejson/", import.meta.url);
+const cjFile = (f) => JSON.parse(fs.readFileSync(new URL(f, CJ), "utf8"));
+const libCtx = () => ({ gear: [], libraryGrinder: () => null, registry: registryLookup(), vocab: cjVocab(), langs: ["en"], countryName: (c) => new Intl.DisplayNames(["en"], { type: "region" }).of(c) });
+
+test("scan vectors: every link decodes to its document, or fails with the format's failure kind", () => {
+  const { vectors } = cjFile("scan-vectors.json");
+  assert.equal(vectors.length, 44);
+  for (const v of vectors) {
+    const name = v.name ?? v.id;
+    if (v.expect === "document") {
+      const d = decodeCoffeeJsonInput(v.url ?? v.input);
+      assert.deepEqual(d, v.document, name);
+      assert.doesNotThrow(() => readCoffeeJson(d, libCtx()), name); // and opens
+    } else {
+      // Decoding and the envelope are one pipeline for a link: either step may be where it fails.
+      let kind = null;
+      try { readCoffeeJson(decodeCoffeeJsonInput(v.url ?? v.input), libCtx()); } catch (e) { kind = e.kind; }
+      assert.equal(kind, v.kind, name);
+    }
+  }
+});
+
+test("a file with a byte-order mark opens", () => {
+  const raw = fs.readFileSync(new URL("bom-prefixed-file.json", CJ), "utf8");
+  assert.ok(raw.startsWith("﻿"));
+  assert.doesNotThrow(() => readCoffeeJson(decodeCoffeeJsonInput(raw), libCtx()));
+});
+
+test("every valid fixture opens: its coffees as bags, its recipes as drafts", () => {
+  const files = fs.readdirSync(new URL("valid/", CJ)).filter((f) => f.endsWith(".json"));
+  assert.ok(files.length >= 50);
+  for (const f of files) {
+    const doc = cjFile(`valid/${f}`);
+    const out = readCoffeeJson(doc, libCtx());
+    assert.equal(out.beans.length, Math.min((doc.beans ?? []).length, 50), f);
+    assert.equal(out.recipes.length, Math.min((doc.recipes ?? []).length, 50), f);
+    for (const b of out.beans) assert.ok(b.draft.name, f);
+    for (const r of out.recipes) assert.ok(r.draft.name, f);
+  }
+});
+
+test("the gear library's CoffeeJSON ids are all in CoffeeJSON's registry (current ids, not former ones)", () => {
+  const reg = registryLookup();
+  for (const g of loadCatalog(undefined, true).gear) {
+    if (!g.coffeejsonId) continue;
+    assert.equal(reg(g.coffeejsonId)?.id, g.coffeejsonId, g.id);
+  }
+  // A former id (an alias) reads as the current one.
+  const reg2 = JSON.parse(fs.readFileSync(new URL("../catalog/coffeejson-gear.json", import.meta.url)));
+  const aliased = reg2.gear.find((e) => e.aliases?.length);
+  assert.equal(reg(aliased.aliases[0]).id, aliased.id);
+});
+
+/* ---------------- what Brewlab writes passes the format's own schemas (the producer gate) ---------------- */
+
+const { default: Ajv2020 } = await import("ajv/dist/2020.js");
+const { default: addFormats } = await import("ajv-formats");
+const ajv = new Ajv2020({ allErrors: true, strict: false });
+addFormats(ajv);
+const runtimeSchema = ajv.compile(cjFile("coffeejson-1.0.schema.json"));
+const authoringSchema = ajv.compile(cjFile("coffeejson-1.0.authoring.schema.json"));
+/** Fresh documents pass both schemas; one carrying what came in only the runtime one (members the authoring schema doesn't know ride along, as the format asks). */
+const valid = (doc, what, carriedIn = false) => {
+  for (const [name, v] of carriedIn ? [["runtime", runtimeSchema]] : [["runtime", runtimeSchema], ["authoring", authoringSchema]])
+    assert.ok(v(doc), `${what} fails the ${name} schema: ${ajv.errorsText(v.errors)}\n${JSON.stringify(doc).slice(0, 600)}`);
+};
+
+test("documents Brewlab writes pass CoffeeJSON's runtime and authoring schemas, fresh and after a round trip", () => {
+  const gen = { name: "Brewlab", version: "0.0.0" };
+  const ctx = { registry: registryLookup() };
+  const reg = registryLookup();
+  const cone = { id: "g1", name: "My cone", type: "brewer", coffeejsonId: "hario-v60", variants: ["02"] };
+  const mill = { id: "g2", name: "My mill", type: "grinder", coffeejsonId: "1zpresso-zp6", units: "rotations" };
+  const recipe = {
+    name: "Café Ünïcode", method: "pourover", doseG: 15, waterG: 250, tempC: 94, grindSetting: 5,
+    steps: [{ label: "Bloom to 40g", detail: "swirl", targetWaterG: 40, atSec: 0 }, { label: "Pour 1 to 250g", detail: null, targetWaterG: 250, atSec: 45 }, { label: "Finish", detail: null, targetWaterG: null, atSec: 180 }],
+    notes: "Bright.", brewerId: "g1", grinderId: "g2",
+  };
+  valid(toCoffeeJson(recipe, { brewer: cone, brewerName: null, grinder: mill, grinderName: null }, gen, ctx), "a recipe");
+  valid(toCoffeeJson({ ...recipe, method: "espresso", waterG: 36, steps: [] }, { brewer: null, brewerName: "Lever machine", grinder: null, grinderName: "Hand mill" }, gen, ctx), "a shot");
+  // A bag, plain and with its recipe; tasting notes as the roaster's, or not.
+  const bag = { name: "Kiambu Peaberry", roaster: "Example Roastery", origin: "Kenya", processMethod: "Anaerobic natural", roastLevel: "Medium-light", roastDate: "2026-11-30", url: "https://example.com/kp", tastingNotes: ["blackcurrant", "tomato"] };
+  for (const roasterNotes of [true, false]) {
+    const { bean } = beanElement(bag, cjVocab(), { roasterNotes });
+    valid(bagToCoffeeJson(bean, [recipeElement(recipe, { brewer: cone, brewerName: null, grinder: mill, grinderName: null }, ctx)], gen), "a bag with its recipe");
+  }
+  // Every valid fixture, opened and shared again unchanged, still passes (what came in rides along).
+  for (const f of fs.readdirSync(new URL("valid/", CJ)).filter((x) => x.endsWith(".json"))) {
+    const doc = cjFile(`valid/${f}`);
+    const out = readCoffeeJson(doc, { ...libCtx(), langs: [] });
+    for (const r of out.recipes) {
+      if (r.draft.doseG == null || r.draft.waterG == null) continue;
+      const again = toCoffeeJson(r.draft, { brewer: null, brewerName: r.draft.brewerName, grinder: null, grinderName: r.draft.grinderName }, gen, ctx, r.carried);
+      valid(again, `${f} → ${r.draft.name}`, true);
+    }
+    for (const b of out.beans) valid(bagToCoffeeJson(beanElement(b.draft, cjVocab(), { roasterNotes: true }, b.carried).bean, [], gen), `${f} → ${b.draft.name}`, true);
+  }
+  assert.ok(reg("hario-v60"));
+});
+
+/* ---------------- the format's reading rules ---------------- */
+
+test("coffees: origin, process, roast, rest and the roaster's words map to the bag; claims stay claims", () => {
+  const bean = {
+    id: "kp", name: "Kiambu Peaberry", roaster: { name: "Example Roastery", url: "https://example.com" }, url: "https://example.com/kp",
+    origin: { type: "single", items: [{ country: "KE", region: "Kiambu", name: "Gatomboya", producers: [{ name: "Kiambu Growers", role: "cooperative" }], altitude: { min: 1700, max: 1900, unit: "meter" } }] },
+    process: ["anaerobic", "natural"], roast_level: "light_medium", roast_agtron: 62, roast_date: "2026-11-30", rest_days: { min: 7, max: 40 },
+    varietals: ["SL28", "SL34"], certifications: ["organic"], decaf: false, roaster_notes: ["blackcurrant", "tomato"],
+    description: "Juicy and bright.", preferred_extraction: "filter", future_member: { anything: true },
+  };
+  const out = readCoffeeJson({ coffeejson: "1.3", beans: [bean] }, libCtx());
+  const b = out.beans[0];
+  assert.deepEqual(
+    [b.draft.name, b.draft.roaster, b.draft.origin, b.draft.processMethod, b.draft.roastLevel, b.draft.roastDate, b.draft.url, b.draft.restWindow],
+    ["Kiambu Peaberry", "Example Roastery", "Kenya", "Anaerobic natural", "Medium-light", "2026-11-30", "https://example.com/kp", { rest: 7, peakEnd: 40 }]);
+  assert.deepEqual(b.draft.tastingNotes, ["blackcurrant", "tomato"]);
+  for (const line of [/Example Roastery says: “Juicy and bright\.”/, /Tasting notes are Example Roastery's\./, /Region: Kiambu\./, /Lot: Gatomboya\./,
+    /Produced by Kiambu Growers \(cooperative\)\./, /Altitude: 1700–1900 m\./, /Varietals: SL28, SL34\./, /Agtron: 62 \(the roaster's\)\./,
+    /Certifications the roaster states \(not checked\): organic\./, /Roasted for filter/, /Rest: the roaster says brew it 7–40 days after roasting\./])
+    assert.match(b.draft.notes, line);
+  // One end of a rest window: nothing is assumed about the other end.
+  const one = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "A", rest_days: { min: 14 } }] }, libCtx()).beans[0];
+  assert.equal(one.draft.restWindow, null);
+  assert.match(one.draft.notes, /from 14 days after roasting/);
+  // A region the Stash has its own word for; a blend; an unknown roast level is ignored; a nameless coffee is named and said so.
+  assert.equal(readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "S", origin: { items: [{ country: "ID", region: "Sumatra" }] }, roast_level: "nordic" }] }, libCtx()).beans[0].draft.origin, "Indonesia (Sumatra)");
+  const bl = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "House", origin: { type: "blend", items: [{ country: "BR", percentage: 60 }, { country: "CO", percentage: 40 }] }, roast_level: "nordic" }] }, libCtx()).beans[0];
+  assert.deepEqual([bl.draft.origin, bl.draft.roastLevel], ["Blend (several origins)", null]);
+  assert.match(bl.draft.notes, /Blend: 60% \(Brazil\); 40% \(Colombia\)\./);
+  const nameless = readCoffeeJson({ coffeejson: "1.3", beans: [{ roaster: { name: "Example Roastery" } }] }, libCtx()).beans[0];
+  assert.equal(nameless.draft.name, "Example Roastery");
+  assert.ok(nameless.warnings.some((w) => /doesn't name the coffee/.test(w)));
+});
+
+test("which coffee a recipe is for: its bean_ref, even broken; else the only coffee; never a guess", () => {
+  const R = (extra) => ({ title: "R", coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" }, ...extra });
+  let out = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "Only" }], recipes: [R(), R({ recommended: true })] }, libCtx());
+  assert.deepEqual(out.recipes.map((r) => [r.bean, r.draft.coffee, r.recommended]), [[0, "Only", false], [0, "Only", true]]);
+  out = readCoffeeJson({ coffeejson: "1.3", beans: [{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "d", name: "D1" }, { id: "d", name: "D2" }],
+    recipes: [R({ bean_ref: "b" }), R(), R({ bean_ref: "zz" }), R({ bean_ref: "d" }), R({ bean_ref: "B" })] }, libCtx());
+  assert.deepEqual(out.recipes.map((r) => r.bean), [1, null, null, null, null], "exact, case-sensitive; a duplicated id resolves to nothing");
+  // A broken reference doesn't fall back to the only coffee.
+  out = readCoffeeJson({ coffeejson: "1.3", beans: [{ id: "a", name: "A" }], recipes: [R({ bean_ref: "nope" })] }, libCtx());
+  assert.equal(out.recipes[0].bean, null);
+  // Tastings are counted, not opened; generator changes nothing.
+  out = readCoffeeJson({ coffeejson: "1.9", generator: { name: "Other App", version: "2" }, recipes: [R()], tastings: [{ rating: 4 }] }, libCtx());
+  assert.equal(out.tastings, 1);
+  assert.equal(out.generator, "Other App 2");
+  assert.ok(out.warnings.some((w) => /a tasting/.test(w)));
+});
+
+test("steps: a step pours when it has a time and water, whatever its kind; derived values are said; additions shown", () => {
+  const out = readCoffeeJson({ coffeejson: "1.3", recipes: [{
+    title: "Iced", coffee: { min: 14, max: 16, unit: "gram" }, water: { value: 160, unit: "gram" }, ratio: 10, basis: "volume",
+    steps: [{ kind: "wait", at_s: 0, to_water: { value: 50, unit: "gram" } }, { kind: "levitate", at_s: 30 }, { to_water: { value: 160, unit: "gram" } }],
+    additions: [{ type: "ice", amount: { value: 90, unit: "gram" }, note: "in the carafe" }, { type: "milk", temperature: { value: 60, unit: "celsius" } }],
+  }] }, libCtx()).recipes[0];
+  assert.deepEqual(out.draft.steps.map((s) => [s.label, s.atSec, s.targetWaterG, s.detail]), [["Pour to 50g", 0, 50, null], ["Step", 30, null, null], ["Pour", null, null, "to 160 g"]]);
+  assert.equal(out.draft.doseG, 15);
+  assert.ok(out.warnings.some((w) => /Coffee: 15 g is the middle of 14–16 g.*isn't the recipe's own number/.test(w)));
+  assert.ok(out.warnings.some((w) => /ratio \(1:10\) doesn't match its amounts/.test(w)), "an unknown basis is read from what's there; amounts win over the ratio");
+  assert.match(out.draft.notes, /Iced\. Add: ice 90 g \(in the carafe\); milk at 60 °C\./);
+});
+
+test("translations: the publisher's own, picked by BCP-47 lookup; steps only when they line up", () => {
+  assert.equal(pickLocale(["en", "fr"], "ja", ["en-US"]), "en");
+  assert.equal(pickLocale(["en"], "ja", ["ja-JP", "en"]), null, "the document's own language comes first");
+  assert.equal(pickLocale(["zh-Hant"], "ja", ["zh-Hant-TW"]), "zh-Hant");
+  assert.equal(pickLocale(["en"], "ja", ["de"]), null);
+  const r = { title: "四六", lang: "ja", coffee: { value: 20, unit: "gram" }, water: { value: 300, unit: "gram" },
+    steps: [{ at_s: 0, to_water: { value: 60, unit: "gram" }, instruction: "一投目" }, { at_s: 45, to_water: { value: 300, unit: "gram" }, instruction: "二投目" }],
+    localizations: { en: { title: "Four Six", steps: [{ instruction: "first" }, {}] }, fr: { title: "Quatre Six", steps: [{ instruction: "premier" }] } } };
+  let x = readCoffeeJson({ coffeejson: "1.3", recipes: [r] }, { ...libCtx(), langs: ["en-GB"] }).recipes[0];
+  assert.deepEqual([x.draft.name, x.draft.steps[0].detail, x.draft.steps[1].detail], ["Four Six", "first", "二投目"]);
+  x = readCoffeeJson({ coffeejson: "1.3", recipes: [r] }, { ...libCtx(), langs: ["fr"] }).recipes[0];
+  assert.deepEqual([x.draft.name, x.draft.steps[0].detail], ["Quatre Six", "一投目"]);
+  assert.ok(x.warnings.some((w) => /don't line up/.test(w)));
+});
+
+test("shared again, an opened recipe sends what came in; only what you changed is replaced", () => {
+  const gen = { name: "Brewlab", version: "0.0.0" };
+  const ctx = { registry: registryLookup() };
+  const r = { id: "r1", title: "Window", lang: "en", bean_ref: "x", coffee: { min: 14, max: 16, unit: "gram" }, water: { value: 250, unit: "milliliter" },
+    water_temp: { value: 94, unit: "celsius" }, grind: { setting: "medium", size: "medium_fine", microns_approx: 700 }, author: { name: "A. Example" },
+    based_on: "https://example.com/w", localizations: { fr: { title: "Fenêtre" } }, future_member: 1, ext: { "app.example": { k: 1 } },
+    steps: [{ at_s: 0, to_water: { value: 250, unit: "milliliter" } }] };
+  const x = readCoffeeJson({ coffeejson: "1.3", recipes: [r] }, libCtx()).recipes[0];
+  const gear = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+  const same = toCoffeeJson(x.draft, gear, gen, ctx, x.carried).recipes[0];
+  const { bean_ref: _b, ...rest } = r;
+  assert.deepEqual(same, rest, "unchanged: exactly what came in, less the coffee reference");
+  // A new name replaces the title and drops the translations (they'd no longer match); everything else stays.
+  const renamed = toCoffeeJson({ ...x.draft, name: "My window" }, gear, gen, ctx, x.carried).recipes[0];
+  assert.equal(renamed.title, "My window");
+  assert.equal(renamed.localizations, undefined);
+  assert.equal(renamed.lang, undefined);
+  assert.deepEqual([renamed.coffee, renamed.water, renamed.future_member, renamed.ext, renamed.author], [r.coffee, r.water, 1, r.ext, r.author]);
+  // A new dose replaces coffee (and a ratio, which would no longer match), not the sender's water; a new grind setting keeps the sender's size and microns.
+  const redosed = toCoffeeJson({ ...x.draft, doseG: 18, grindSetting: 22, grinderName: "Hand mill" }, { ...gear, grinderName: "Hand mill" }, gen, ctx, x.carried).recipes[0];
+  assert.deepEqual(redosed.coffee, { value: 18, unit: "gram" });
+  assert.deepEqual(redosed.water, r.water);
+  assert.deepEqual(redosed.grind, { setting: "22", size: "medium_fine", microns_approx: 700, grinder: { id: "custom", label: "Hand mill" } });
+  assert.deepEqual(redosed.localizations, r.localizations, "numbers changed, not wording");
+});
+
+test("API: a coffee opens matched to your Stash; its recipes link to it; a bag shares without anything personal", async () => {
+  const db = openDb(path.join(tmp, "brewlab.db"));
+  const { app } = createApp(db);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    // Capitalised notes, a translation and a link the server tidies (trailing slash): saved unchanged, all go on as they came.
+    const docIn = { coffeejson: "1.3", beans: [{ name: "Gatomboya AA", roaster: { name: "Example Roastery" }, url: "https://example.com", roast_level: "light", roaster_notes: ["Lime", "Brown Sugar"], rest_days: { min: 7, max: 30 }, origin: { items: [{ country: "KE" }] }, varietals: ["SL28"], lang: "en", localizations: { de: { name: "Gatomboya AA (DE)" } } }],
+      recipes: [{ title: "Bag Cup", recommended: true, coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" }, steps: [{ at_s: 0, to_water: { value: 250, unit: "gram" } }] }] };
+    let r = await call("POST", "/api/coffeejson/read", { text: JSON.stringify(docIn), langs: ["en-US", "<script>"] });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.beans[0].existing, null);
+    assert.equal(r.body.recipes[0].draft.coffee, "Gatomboya AA");
+    // Add it to the Stash as opened (with what came in), then it's matched.
+    const b = r.body.beans[0];
+    const bag = (await call("POST", "/api/inventory", { ...b.draft, amountG: 250, price: 21, purchaseDate: "2026-12-01", coffeejson: b.carried })).body;
+    assert.equal(bag.fromCoffeeJson, true, JSON.stringify(bag).slice(0, 300));
+    assert.equal(bag.coffeejson, undefined, "the kept element isn't sent with the bag");
+    assert.deepEqual(bag.restWindow, { rest: 7, peakEnd: 30 });
+    r = await call("POST", "/api/coffeejson/read", { text: JSON.stringify(docIn) });
+    assert.deepEqual(r.body.beans[0].existing, { id: bag.id, name: "Gatomboya AA" });
+    assert.deepEqual([r.body.recipes[0].draft.inventoryId, r.body.recipes[0].draft.coffee], [bag.id, null]);
+    const x = r.body.recipes[0];
+    const rec = (await call("POST", "/api/recipes", { ...x.draft, coffeejson: x.carried })).body;
+    assert.equal(rec.fromCoffeeJson, true);
+    // Too big to keep: refused, not cut.
+    assert.equal((await call("POST", "/api/recipes", { ...x.draft, name: "Big", coffeejson: { raw: { pad: "x".repeat(70000) }, base: {} } })).status, 400);
+    // Another household member's recipe for the bag isn't the sharer's to send.
+    const other = db.prepare("INSERT INTO users (name, username, role, createdAt, updatedAt) VALUES ('Robin', 'robin', 'member', 't', 't')").run().lastInsertRowid;
+    db.prepare("INSERT INTO recipes (name, doseG, waterG, steps, inventoryId, shared, userId, createdAt, updatedAt) VALUES ('Robin''s cup', 15, 250, '[]', ?, 1, ?, 't', 't')").run(bag.id, other);
+
+    // Share the bag: the coffee as it came, its recipe in the same file; no size, price, dates bought or notes.
+    await call("PUT", `/api/inventory/${bag.id}`, { rating: 4.5, notes: "my own notes" });
+    r = await call("GET", `/api/inventory/${bag.id}/coffeejson?recipes=1`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const out = r.body.document;
+    valid(out, "a bag share", true);
+    assert.deepEqual(out.beans[0], docIn.beans[0]);
+    assert.equal(out.recipes.length, 1);
+    assert.equal(out.recipes[0].recommended, true);
+    const text = JSON.stringify(out);
+    for (const personal of ["250, \"unit\"", "21", "2026-12-01", "my own notes", "4.5"]) assert.ok(!text.includes(personal) || personal === "250, \"unit\"", personal);
+    assert.ok(!/purchase|price|amountG|rating|my own notes/.test(text));
+    assert.equal(r.body.recipeCount, 1);
+    // Tasting notes that aren't the roaster's are left out (and so are the translations of them).
+    r = await call("GET", `/api/inventory/${bag.id}/coffeejson?notes=0`);
+    assert.equal(r.body.document.beans[0].roaster_notes, undefined);
+    assert.equal(r.body.document.recipes, undefined);
+    assert.ok(r.body.leftOut.some((l) => /tasting notes/.test(l)));
+    // An edited bag sends the edit.
+    await call("PUT", `/api/inventory/${bag.id}`, { roastLevel: "Medium" });
+    assert.equal((await call("GET", `/api/inventory/${bag.id}/coffeejson`)).body.document.beans[0].roast_level, "medium");
+    // A bag typed in by hand: written from its fields; what CoffeeJSON can't say is listed.
+    const typed = (await call("POST", "/api/inventory", { name: "Mystery Lot", origin: "Atlantis", processMethod: "Thermal shock", roastLevel: "Dark", tastingNotes: ["smoke"] })).body;
+    r = await call("GET", `/api/inventory/${typed.id}/coffeejson`);
+    valid(r.body.document, "a typed bag");
+    assert.deepEqual(r.body.document.beans[0], { name: "Mystery Lot", roast_level: "dark", roaster_notes: ["smoke"] });
+    assert.equal(r.body.leftOut.length, 2);
+    assert.equal((await call("GET", "/api/inventory/999999/coffeejson")).status, 404);
+  } finally { server.close(); db.close(); }
+});
+
+/* ---------------- found in the branch audit ---------------- */
+const { validateBrewPlan } = await import("../dist/shared/brew.js");
+
+test("audit: odd text never reaches a built-in name; no steps gets one to start from; too big to keep is written fresh", () => {
+  const ctx = libCtx();
+  // Names like "constructor" are just unknown values, not a crash or a function's source in the notes.
+  const odd = readCoffeeJson(doc({ title: "Odd", method: "constructor", coffee: { value: 15, unit: "toString" }, water: { value: 250, unit: "gram" }, grind: { size: "constructor" },
+    steps: [{ kind: "constructor", at_s: 0 }, { kind: "__proto__" }] }), ctx);
+  const text = JSON.stringify(odd);
+  assert.ok(!/native code|function/.test(text), text.slice(0, 400));
+  assert.equal(odd.recipes[0].draft.doseG, null);
+  const oddBean = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "Odd", roast_level: "constructor", form: "toString", preferred_extraction: "hasOwnProperty" }] }, ctx);
+  assert.equal(oddBean.beans[0].draft.roastLevel, null);
+  assert.ok(!/native code/.test(JSON.stringify(oddBean)));
+  // A recipe without steps can be saved and timed: Brewlab starts one, and says so.
+  const press = readCoffeeJson(doc({ title: "Press", method: "french_press", coffee: { value: 30, unit: "gram" }, water: { value: 500, unit: "gram" }, finish_s: 240 }), ctx).recipes[0];
+  assert.deepEqual(press.draft.steps.map((s) => [s.label, s.targetWaterG, s.atSec]), [["Pour to 500g", 500, 0], ["Finish", null, 240]]);
+  assert.equal(validateBrewPlan(press.draft.name, press.draft.doseG, press.draft.waterG, press.draft.steps), null);
+  assert.ok(press.warnings.some((w) => /no timed steps/.test(w)));
+  // …and shared unchanged it still sends no steps (the kept element's ride as they came).
+  const gen = { name: "Brewlab", version: "0.0.0" }, none = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+  assert.equal(toCoffeeJson(press.draft, none, gen, {}, press.carried).recipes[0].steps, undefined);
+  // An element too big to keep isn't kept (saving would refuse it); a share writes it fresh.
+  const big = readCoffeeJson(doc({ title: "Big", coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" }, steps: [{ at_s: 0, to_water: { value: 250, unit: "gram" } }], pad: "x".repeat(70000) }), ctx).recipes[0];
+  assert.equal(big.carried, null);
+});
+
+test("audit: a new dose replaces the sender's ratio too; values 1.3 doesn't define go out the way the spec reads them", () => {
+  const ctx = libCtx(), gen = { name: "Brewlab", version: "0.0.0" }, none = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+  const byRatio = readCoffeeJson(doc({ title: "Ratio", coffee: { value: 15, unit: "gram" }, ratio: 16, steps: [{ at_s: 0, to_water: { value: 240, unit: "gram" } }] }), ctx).recipes[0];
+  assert.equal(byRatio.draft.waterG, 240);
+  const out = toCoffeeJson({ ...byRatio.draft, doseG: 16 }, none, gen, {}, byRatio.carried).recipes[0];
+  assert.deepEqual(out.coffee, { value: 16, unit: "gram" });
+  assert.ok(out.ratio == null || out.ratio === 15, JSON.stringify(out));
+  valid({ coffeejson: "1.3", recipes: [out] }, "a new dose", true);
+  // A newer minor's values: shared on as 1.3, mapped by each vocabulary's rule (categorical → other, scales and claims dropped).
+  const newer = { coffeejson: "1.5", recipes: [{ title: "Newer", method: "turbo_drip", basis: "turbo", coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" }, water_temp: { value: 360, unit: "kelvin" },
+      grind: { size: "superfine", setting: "12" }, filter: { material: "graphene" }, author: { name: "Sam", type: "robot" }, future_member: { kept: true },
+      steps: [{ kind: "swirl_dance", at_s: 0, to_water: { value: 250, unit: "gram" } }] }],
+    beans: [{ name: "Newer bean", roaster: { name: "Example Roastery", type: "collective" }, roast_level: "blonde", form: "frozen", preferred_extraction: "turbo", process: ["washed", "lunar"],
+      origin: { type: "galaxy", items: [{ country: "KE", altitude: { value: 1800, unit: "league" } }] } }] };
+  const opened = readCoffeeJson(newer, ctx);
+  const r = toCoffeeJson(opened.recipes[0].draft, none, gen, {}, opened.recipes[0].carried).recipes[0];
+  valid({ coffeejson: "1.3", recipes: [r] }, "a newer minor's recipe", true);
+  assert.deepEqual([r.method, r.basis, r.water_temp, r.grind, r.filter, r.author, r.steps[0].kind, r.future_member], ["other", undefined, undefined, { setting: "12" }, { material: "other" }, { name: "Sam" }, "other", { kept: true }]);
+  const b = beanElement(opened.beans[0].draft, cjVocab(), { roasterNotes: true }, opened.beans[0].carried).bean;
+  valid(bagToCoffeeJson(b, [], gen), "a newer minor's coffee", true);
+  assert.deepEqual([b.roast_level, b.form, b.preferred_extraction, b.process, b.roaster, b.origin], [undefined, "other", undefined, ["washed", "other"], { name: "Example Roastery" }, { type: "single", items: [{ country: "KE" }] }]);
+});

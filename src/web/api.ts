@@ -121,6 +121,8 @@ export interface Gear {
   variants: string[] | null;
   grindRanges: GrindRanges | null;
   defaultMethod: Method | null;
+  /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
+  coffeejsonId?: string | null;
   builtin: boolean;
   category: string | null;
   catalogId: string | null;
@@ -139,6 +141,8 @@ export interface Gear {
 
 export interface Recipe {
   id: number;
+  /** Opened from CoffeeJSON (the element it came from is kept for sharing it on). */
+  fromCoffeeJson?: boolean;
   name: string;
   brewerId: string | null;
   brewerName: string | null;
@@ -217,6 +221,8 @@ export interface FollowUp { fromBrewId: number; before: number | null; after: nu
 
 export interface Bag {
   id: number;
+  /** Opened from CoffeeJSON (the element it came from is kept for sharing it on). */
+  fromCoffeeJson?: boolean;
   name: string;
   roaster: string | null;
   origin: string | null;

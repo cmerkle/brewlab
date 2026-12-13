@@ -129,6 +129,21 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   first; Your taste and setup's Discover step) restores the defaults; running setup again doesn't.
 - Discover refresh drops tried, avoided and already-stashed coffees, plus whatever switched-on
   "Do not include" tags match.
+- **CoffeeJSON** (docs/COFFEEJSON.md; `src/shared/coffeejson.ts` read/write, `src/server/routes-coffeejson.ts`, `src/web/brew/CoffeeJson.tsx`):
+  follow the format's spec (1.x read, 1.3 written) and ask before departing from it; the one deliberate departure is grind conversion
+  (owner's decision: the format defines none; Brewlab converts, always showing the sender's setting as written and labelling the result as
+  Brewlab's conversion; microns never applied to a dial). `POST /api/coffeejson/read {text, langs}` (links decoded per the format's
+  transport rules, never fetched; the format's failure `kind`s plus `malformed_collection`; MAJOR.MINOR gate, major 1) → `{ beans, recipes,
+  tastings, generator, warnings }`; `CoffeeJsonFlow` lists coffees (bag editor drafts; `existing` = same name+roaster, not finished) and
+  recipes (unsaved `RecipeEditor` drafts linked by `bean_ref`, else the only bean, never a guess). Coffee words map via `coffeejson` in
+  catalog/coffee-vocab.json (data, validated); registry ids/aliases/labels from catalog/coffeejson-gear.json (CC0 copy, replace to update;
+  library `coffeejsonId`s must be current ids). Saved recipes/bags keep the element they came from (`coffeejson` column `{raw, base}`, never
+  sent to the client: `fromCoffeeJson`); shares overlay only fields changed since opening (present wins, absent strips), else ride raw.
+  `GET /api/recipes/:id/coffeejson`, `GET /api/inventory/:id/coffeejson?recipes&notes` (coffee only: never size, price, purchase/opened
+  dates, ratings, notes). All read-only, allowed in the demo. Output must pass the format's schemas (`tests/fixtures/coffeejson`, ajv in
+  tests; carried round trips the runtime schema). mL water → g by density at the recipe's temperature, said; unknown units = missing.
+  Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
+  `variant`); NULL = follow the library (`fillGearCoffeeJson`, startup/restore), `""` = none, kept.
 - **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, More → Water): base + volume
   + additives (amount + unit). GH/KH (ppm as CaCO₃) come from additive strengths that are **data**
   (`catalog/water-additives.json`: `ref` = what `amount` `unit` adds to `volume`; salts `calculated`
@@ -212,7 +227,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`. The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, and `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared). The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:

@@ -29,9 +29,25 @@ const VIEWPORTS = [
   { name: `${name} landscape`, w: name === "Duo inner Split View" ? 445 : h, h: name === "Duo inner Split View" ? 626 : w, touch: true },
 ]).concat([{ name: "Desktop (mouse)", w: 1280, h: 800, touch: false }]);
 
+// A roaster's bag as a CoffeeJSON link (fictional): one coffee with a long name, two recipes, one the roaster's pick.
+const CJ_BAG = { coffeejson: "1.3", beans: [{ name: "Kiambu Peaberry Extended Fermentation Micro-lot Number Seven", roaster: { name: "Example Roastery" }, origin: { items: [{ country: "KE", region: "Kiambu" }] }, process: ["anaerobic", "natural"], roast_level: "light_medium", roaster_notes: ["blackcurrant", "tomato", "brown sugar"] }],
+  recipes: [{ title: "The roaster's cone recipe for this coffee", recommended: true, coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" } }, { title: "French press", method: "french_press", coffee: { value: 30, unit: "gram" }, water: { value: 500, unit: "gram" } }] };
+const CJ_BAG_LINK = `https://coffeejson.org/r?d=${Buffer.from(JSON.stringify(CJ_BAG)).toString("base64url")}`;
+async function openCjBag(p) {
+  await p.getByRole("button", { name: "Add a bag" }).click();
+  await p.locator('[data-testid="cj-import-open-bag"] button').click();
+  await p.locator("#cj-link").fill(CJ_BAG_LINK);
+  await p.locator('[data-testid="cj-open-link"]').click();
+  await p.locator('[data-testid="cj-beans"]').waitFor();
+}
 const PAGES = [
   { name: "Recipes", hash: "brew/recipes" },
   { name: "Recipes (row expanded)", hash: "brew/recipes", act: async (p) => p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click() },
+  { name: "Recipe share as CoffeeJSON", hash: "brew/recipes", act: async (p) => { const row = p.locator('[data-testid="recipe-1001"]'); await row.locator('[data-testid="recipe-toggle"]').click(); await row.locator(".menu .icon-btn").click(); await p.getByRole("menuitem", { name: "Share as CoffeeJSON…" }).click(); await p.locator('[data-testid="cj-copy-link"], [data-testid="cj-no-link"]').first().waitFor(); } },
+  { name: "Open a CoffeeJSON recipe", hash: "brew/recipes", act: async (p) => { await p.getByRole("button", { name: "New recipe" }).click(); await p.locator('[data-testid="cj-import-open"] button').click(); await p.locator('[data-testid="cj-import"]').waitFor(); } },
+  { name: "Open CoffeeJSON bag", hash: "brew/stash", act: async (p) => { await openCjBag(p); } },
+  { name: "Bag from CoffeeJSON", hash: "brew/stash", act: async (p) => { await openCjBag(p); await p.locator('[data-testid="cj-bean-add"]').click(); await p.locator('[data-testid="bag-form"]').waitFor(); } },
+  { name: "Bag share as CoffeeJSON", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Share as CoffeeJSON…" }).click(); await p.locator('[data-testid="cj-copy-link"], [data-testid="cj-no-link"]').first().waitFor(); } },
   { name: "Guide", hash: "brew/guide" },
   { name: "Guide comparison", hash: "brew/guide", act: async (p) => p.getByRole("button", { name: "Compare grinders" }).click() },
   { name: "Stash", hash: "brew/stash" },
@@ -250,7 +266,11 @@ async function navChecks(p, v) {
     main.scrollTop = main.scrollHeight;
     await new Promise((res) => setTimeout(res, 80));
     const all = [...main.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().height > 0);
-    const lowest = Math.max(...all.map((e) => e.getBoundingClientRect().bottom));
+    // What shows: an element inside a box that scrolls or clips by itself (a long ⋯ menu) counts only down to that box's bottom.
+    const shown = (e) => { let b = e.getBoundingClientRect().bottom;
+      for (let a = e.parentElement; a && a !== main; a = a.parentElement) if (getComputedStyle(a).overflowY !== "visible") b = Math.min(b, a.getBoundingClientRect().bottom);
+      return b; };
+    const lowest = Math.max(...all.map(shown));
     if (lowest > r.top + 1) issues.push(`last content (${Math.round(lowest)}) can't scroll clear of the tab bar (${Math.round(r.top)})`);
     main.scrollTop = 0;
     return issues;

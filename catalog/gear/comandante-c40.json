@@ -4,6 +4,7 @@
   "name": "Comandante C40",
   "brand": "Comandante",
   "type": "grinder",
+  "coffeejsonId": "comandante-c40",
   "category": "hand-grinder",
   "details": "Hand grinder; settings counted in clicks from zero (burrs closed).",
   "units": "clicks",

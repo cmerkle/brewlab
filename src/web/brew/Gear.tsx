@@ -2,7 +2,7 @@ import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./Ai
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info } from "../ui";
+import { copyText, useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -93,6 +93,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
     variants: (src?.variants ?? []).join(", "),
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     category: (src?.category ?? "") as string,
+    coffeejsonId: src?.coffeejsonId ?? "",
     step: base?.step ?? null as number | null,
     min: base?.min ?? null as number | null,
     max: base?.max ?? null as number | null,
@@ -214,6 +215,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
       variants: f.type === "brewer" ? f.variants.split(",").map((s) => s.trim()).filter(Boolean) : null,
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, grindRanges,
       category: f.category || null,
+      // Unchanged: left as it is (library gear keeps following the library's id until you set one).
+      ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
       ...(f.type === "grinder"
         ? { rangeInfo: {
             confidence: info.confidence ?? null,
@@ -280,6 +283,11 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
         <Field label="Brand" htmlFor="ge-brand"><input id="ge-brand" value={f.brand} onChange={(e) => set("brand", e.target.value)} /></Field>
         <Field label="Details" htmlFor="ge-details" info={f.type === "grinder" ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
           <textarea id="ge-details" rows={2} value={f.details} onChange={(e) => set("details", e.target.value)} />
+        </Field>
+        <Field label="CoffeeJSON id" htmlFor="ge-coffeejson"
+          info={<>This model's id in CoffeeJSON's gear list (coffeejson.org), like hario-v60, so CoffeeJSON recipes that name it link to it, and recipes you share name it.
+            {f.type === "grinder" ? " For a grinder, only the same grinder with the same dial: a recipe's setting on it is used as it is." : " For a brewer, its family is fine (the size goes as CoffeeJSON's variant)."} Leave empty for none.</>}>
+          <input id="ge-coffeejson" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="none" value={f.coffeejsonId} onChange={(e) => set("coffeejsonId", e.target.value)} />
         </Field>
         </div>
         {f.type === "grinder" && (
@@ -459,12 +467,8 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
     return () => clearTimeout(t);
   }, [item.id, confidence, source, note]);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(entry!.json);
-      toast("Copied");
-    } catch {
-      toast("Couldn't copy — select the text instead", "err");
-    }
+    if (await copyText(entry!.json)) toast("Copied");
+    else toast("Couldn't copy — select the text instead", "err");
   };
   const download = () => {
     const a = document.createElement("a");

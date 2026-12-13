@@ -1,0 +1,14 @@
+{
+  "coffeejson": "1.1",
+  "recipes": [
+    {
+      "title": "4:6メソッド",
+      "lang": "ja",
+      "coffee": { "value": 20, "unit": "gram" },
+      "water": { "value": 300, "unit": "gram" },
+      "localizations": {
+        "en": { "title": "\t " }
+      }
+    }
+  ]
+}

@@ -4,6 +4,7 @@
   "name": "French press",
   "brand": null,
   "type": "brewer",
+  "coffeejsonId": "french-press",
   "category": "french-press",
   "details": "Full immersion.",
   "variants": null,

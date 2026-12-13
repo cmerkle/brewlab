@@ -234,5 +234,234 @@
     "syrupy",
     "sweet",
     "clean"
-  ]
+  ],
+  "coffeejson": {
+    "about": "How these words map to CoffeeJSON's vocabularies (https://coffeejson.org, docs/COFFEEJSON.md). roastTo: roast level id -> CoffeeJSON roast_level; roastFrom: the reverse. processes: a process -> CoffeeJSON process values ([] = says nothing CoffeeJSON can state; a process not listed is left out rather than sent as 'other'); decaf marks it decaf. origins: an origin -> ISO 3166-1 country and region (blend = a blend of origins).",
+    "roastTo": {
+      "ultra-light": "light",
+      "light": "light",
+      "medium-light": "light_medium",
+      "medium": "medium",
+      "medium-dark": "medium_dark",
+      "dark": "dark"
+    },
+    "roastFrom": {
+      "light": "light",
+      "light_medium": "medium-light",
+      "medium": "medium",
+      "medium_dark": "medium-dark",
+      "dark": "dark",
+      "extra_dark": "dark"
+    },
+    "processes": {
+      "Washed": [
+        "washed"
+      ],
+      "Natural": [
+        "natural"
+      ],
+      "Honey": [
+        "honey"
+      ],
+      "White honey": [
+        "honey"
+      ],
+      "Yellow honey": [
+        "honey"
+      ],
+      "Red honey": [
+        "honey"
+      ],
+      "Black honey": [
+        "honey"
+      ],
+      "Pulped natural": [
+        "pulped_natural"
+      ],
+      "Wet-hulled": [
+        "wet_hulled"
+      ],
+      "Anaerobic natural": [
+        "anaerobic",
+        "natural"
+      ],
+      "Anaerobic washed": [
+        "anaerobic",
+        "washed"
+      ],
+      "Anaerobic honey": [
+        "anaerobic",
+        "honey"
+      ],
+      "Carbonic maceration": [
+        "carbonic_maceration"
+      ],
+      "Decaf (Swiss Water)": [],
+      "Decaf (Mountain Water)": [],
+      "Decaf (sugarcane / EA)": [],
+      "Decaf (CO₂)": []
+    },
+    "decaf": [
+      "Decaf (Swiss Water)",
+      "Decaf (Mountain Water)",
+      "Decaf (sugarcane / EA)",
+      "Decaf (CO₂)"
+    ],
+    "origins": {
+      "Blend (several origins)": {
+        "blend": true
+      },
+      "Bolivia": {
+        "country": "BO"
+      },
+      "Brazil": {
+        "country": "BR"
+      },
+      "Burundi": {
+        "country": "BI"
+      },
+      "Cameroon": {
+        "country": "CM"
+      },
+      "China (Yunnan)": {
+        "country": "CN",
+        "region": "Yunnan"
+      },
+      "Colombia": {
+        "country": "CO"
+      },
+      "Costa Rica": {
+        "country": "CR"
+      },
+      "Cuba": {
+        "country": "CU"
+      },
+      "DR Congo": {
+        "country": "CD"
+      },
+      "Dominican Republic": {
+        "country": "DO"
+      },
+      "Ecuador": {
+        "country": "EC"
+      },
+      "El Salvador": {
+        "country": "SV"
+      },
+      "Ethiopia": {
+        "country": "ET"
+      },
+      "Guatemala": {
+        "country": "GT"
+      },
+      "Haiti": {
+        "country": "HT"
+      },
+      "Hawaii (Kona)": {
+        "country": "US",
+        "region": "Kona, Hawaii"
+      },
+      "Honduras": {
+        "country": "HN"
+      },
+      "India": {
+        "country": "IN"
+      },
+      "Indonesia": {
+        "country": "ID"
+      },
+      "Indonesia (Bali)": {
+        "country": "ID",
+        "region": "Bali"
+      },
+      "Indonesia (Flores)": {
+        "country": "ID",
+        "region": "Flores"
+      },
+      "Indonesia (Java)": {
+        "country": "ID",
+        "region": "Java"
+      },
+      "Indonesia (Sulawesi)": {
+        "country": "ID",
+        "region": "Sulawesi"
+      },
+      "Indonesia (Sumatra)": {
+        "country": "ID",
+        "region": "Sumatra"
+      },
+      "Jamaica": {
+        "country": "JM"
+      },
+      "Kenya": {
+        "country": "KE"
+      },
+      "Laos": {
+        "country": "LA"
+      },
+      "Malawi": {
+        "country": "MW"
+      },
+      "Mexico": {
+        "country": "MX"
+      },
+      "Myanmar": {
+        "country": "MM"
+      },
+      "Nepal": {
+        "country": "NP"
+      },
+      "Nicaragua": {
+        "country": "NI"
+      },
+      "Panama": {
+        "country": "PA"
+      },
+      "Papua New Guinea": {
+        "country": "PG"
+      },
+      "Peru": {
+        "country": "PE"
+      },
+      "Philippines": {
+        "country": "PH"
+      },
+      "Puerto Rico": {
+        "country": "PR"
+      },
+      "Rwanda": {
+        "country": "RW"
+      },
+      "Taiwan": {
+        "country": "TW"
+      },
+      "Tanzania": {
+        "country": "TZ"
+      },
+      "Thailand": {
+        "country": "TH"
+      },
+      "Timor-Leste": {
+        "country": "TL"
+      },
+      "Uganda": {
+        "country": "UG"
+      },
+      "Venezuela": {
+        "country": "VE"
+      },
+      "Vietnam": {
+        "country": "VN"
+      },
+      "Yemen": {
+        "country": "YE"
+      },
+      "Zambia": {
+        "country": "ZM"
+      },
+      "Zimbabwe": {
+        "country": "ZW"
+      }
+    }
+  }
 }

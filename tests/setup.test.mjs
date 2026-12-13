@@ -290,7 +290,7 @@ test("every library entry can be rebuilt as custom gear with the same fields (no
   const { server, call } = await start("replicate.db");
   try {
     const { loadCatalog } = await import("../dist/server/catalog.js");
-    const FIELDS = ["name", "brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "grindRanges", "rangeInfo"];
+    const FIELDS = ["name", "brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "coffeejsonId", "grindRanges", "rangeInfo"];
     const norm = (v) => Array.isArray(v) ? (v.length ? v.map(norm) : undefined)
       : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])]).filter(([, x]) => x !== undefined))
       : v === null || v === "" ? undefined : v;

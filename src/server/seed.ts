@@ -367,6 +367,23 @@ export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; f
  *  - Same version, no source recorded yet (installs from before sources were stored) and the
  *    ranges equal the library's → record the library's source.
  */
+/**
+ * Library gear gets the library's CoffeeJSON id (catalog `coffeejsonId`) while it has none (NULL), so ids added to
+ * the library later reach installed gear too. Clearing the field in the gear editor saves "" (none), which stays.
+ */
+export function fillGearCoffeeJson(db: DB): string[] {
+  const out: string[] = [];
+  db.transaction(() => {
+    for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE catalogId IS NOT NULL AND coffeejsonId IS NULL").all() as { id: string; catalogId: string }[]) {
+      const cj = catalogGear(g.catalogId)?.coffeejsonId;
+      if (!cj) continue;
+      db.prepare("UPDATE gear_items SET coffeejsonId=? WHERE id=?").run(cj, g.id);
+      out.push(g.id);
+    }
+  })();
+  return out;
+}
+
 export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string[] } {
   const rows = db.prepare("SELECT id, units, grindRanges, rangeInfo, catalogId, catalogVersion FROM gear_items WHERE type='grinder' AND catalogId IS NOT NULL").all() as any[];
   const out = { updated: [] as string[], merged: [] as string[] };

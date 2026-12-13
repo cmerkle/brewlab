@@ -4,6 +4,7 @@
   "name": "Breville Bambino",
   "brand": "Breville",
   "type": "brewer",
+  "coffeejsonId": "breville-bambino",
   "category": "espresso-machine",
   "details": "Compact espresso machine.",
   "defaultMethod": "espresso"

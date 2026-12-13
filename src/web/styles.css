@@ -1084,3 +1084,10 @@ div.group > .cols:has(> .field > .water-grams) { padding-bottom: 32px; }
 
 /* useRelayoutOnResize (App.tsx): one frame with its own layer makes WebKit repaint the scroller after a fold or rotate. */
 html.repaint .shell > main { will-change: transform; }
+.menu-pop.up { top: auto; bottom: 100%; }
+
+/* CoffeeJSON: the coffees and recipes in what was opened (CoffeeJson.tsx). */
+.cj-item { display: flex; align-items: center; gap: 12px; padding-top: 10px; padding-bottom: 10px; min-height: 52px; }
+.cj-item-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cj-item-text .tag { align-self: flex-start; }
+.cj-item > button { flex: 0 0 auto; }

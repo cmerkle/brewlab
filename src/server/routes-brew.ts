@@ -98,7 +98,15 @@ const normalizeJson = (s: string | null) => {
 /** Stored in a TEXT column (older databases), returned as a number. */
 const grindNum = (x: unknown) => toGrindNumber(x);
 
-export function recipeRow(r: any) {
+/** The kept CoffeeJSON element isn't sent with every recipe and bag: only whether there is one. */
+const dropCarried = ({ coffeejson, ...r }: any) => ({ ...r, fromCoffeeJson: coffeejson != null });
+/** A recipe's or bag's kept CoffeeJSON element (null when it has none or it's unreadable). */
+export function carriedOf(row: { coffeejson?: string | null }): { raw: Record<string, unknown>; base: any } | null {
+  try { const c = JSON.parse(row.coffeejson ?? "null"); return c && typeof c.raw === "object" && typeof c.base === "object" ? c : null; } catch { return null; }
+}
+
+export function recipeRow(r0: any) {
+  const r = dropCarried(r0);
   return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared) };
 }
 
@@ -113,7 +121,8 @@ export function brewRow(r: any) {
  * A bag for one person: the bag (shared or not) with their own rating and notes. Without `uid`
  * (metrics), the rating is the household's average and there are no notes.
  */
-export function inventoryRow(db: DB, r: any, uid?: number) {
+export function inventoryRow(db: DB, r0: any, uid?: number) {
+  const r = dropCarried(r0);
   const used = (db.prepare("SELECT COALESCE(SUM(doseG),0) s FROM brews WHERE inventoryId=?").get(r.id) as { s: number }).s;
   const mine = uid == null ? null : (db.prepare("SELECT rating, notes FROM bag_notes WHERE bagId=? AND userId=?").get(r.id, uid) as any);
   const avg = uid == null ? (db.prepare("SELECT AVG(rating) a FROM bag_notes WHERE bagId=? AND rating IS NOT NULL").get(r.id) as { a: number | null }).a : null;
@@ -316,6 +325,7 @@ export function brewRouter(db: DB) {
       espressoCapable: null, variants: j(g.variants ?? null),
       grindRanges: j(ranges),
       defaultMethod: g.type === "brewer" ? g.defaultMethod ?? (g.category ? CATEGORY_METHOD[g.category] : null) ?? null : null,
+      coffeejsonId: g.coffeejsonId ?? null,
 
       category: g.category ?? null, updatedAt: t,
       rangeInfo: g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
@@ -334,9 +344,9 @@ export function brewRouter(db: DB) {
       }
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
-         variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, category=COALESCE(@category, category), updatedAt=@updatedAt,
+         variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, category=COALESCE(@category, category), updatedAt=@updatedAt,
          rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
-      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, id });
+      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, id });
       // Keep recorded names in sync while the link exists.
       db.prepare("UPDATE recipes SET brewerName=? WHERE brewerId=?").run(g.name, id);
       db.prepare("UPDATE recipes SET grinderName=? WHERE grinderId=?").run(g.name, id);
@@ -346,8 +356,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=?").get(newId)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, category, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @category, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, coffeejsonId, category, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @coffeejsonId, @category, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
@@ -365,7 +375,7 @@ export function brewRouter(db: DB) {
     res.json({
       gear: c.gear.map((g) => ({
         id: g.id, name: g.name, brand: g.brand, type: g.type, category: g.category, units: g.units ?? null,
-        variants: g.variants ?? null, defaultMethod: g.defaultMethod ?? null,
+        variants: g.variants ?? null, defaultMethod: g.defaultMethod ?? null, coffeejsonId: g.coffeejsonId ?? null,
         hasRanges: Boolean(g.grindRanges && (Object.keys(g.grindRanges.methods).length || g.grindRanges.unsupported?.length)), methods: g.grindRanges ? Object.keys(g.grindRanges.methods) : [],
         confidence: g.rangeInfo?.confidence ?? null, owned: owned.has(g.id),
       })),
@@ -390,8 +400,8 @@ export function brewRouter(db: DB) {
     const same = visibleRows(db, uidOf(req), "gear", { where: "catalogId=?", args: [row.catalogId], cols: "id" }).length;
     const t = nowIso();
     db.prepare(
-      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
-       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
+      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, coffeejsonId, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
+       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @coffeejsonId, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
     ).run({ ...row, id, name: same ? `${row.name} (${same + 1})` : row.name, ownerId: uidOf(req), t });
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
   });
@@ -513,7 +523,10 @@ export function brewRouter(db: DB) {
       const vals = recipeValues(p.data, uidOf(req));
       const dup = identicalExists(vals);
       if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.`, existing: recipeRow(dup) });
-      res.json(insertRecipe(vals));
+      const saved = insertRecipe(vals);
+      if (!p.data.coffeejson) return res.json(saved);
+      db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(JSON.stringify(p.data.coffeejson), saved.id);
+      res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(saved.id)));
     } catch (e: any) {
       bad(res, e.message);
     }
@@ -533,6 +546,7 @@ export function brewRouter(db: DB) {
          tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, notes=@notes,
          favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, roastLevel=@roastLevel, updatedAt=@t WHERE id=@id`,
       ).run({ ...vals, id, t: nowIso() });
+      if (p.data.coffeejson !== undefined) db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id)));
     } catch (e: any) {
       bad(res, e.message);
@@ -1085,6 +1099,7 @@ export function brewRouter(db: DB) {
            VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
         )
         .run({ ...v, ownerId: uidOf(req), t });
+      if (p.data.coffeejson) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(JSON.stringify(p.data.coffeejson), info.lastInsertRowid);
       // The rating and notes are the person adding it's own.
       setBagNotes(db, Number(info.lastInsertRowid), uidOf(req), { rating: v.rating, notes: v.notes });
       res.json(inventoryRow(db, db.prepare("SELECT * FROM inventory_items WHERE id=?").get(info.lastInsertRowid), uidOf(req)));
@@ -1096,7 +1111,7 @@ export function brewRouter(db: DB) {
     const id = Number(req.params.id);
     const ex = visibleRow(db, uidOf(req), "stash", id);
     if (!ex) return bad(res, "Bag not found", 404);
-    const p = InventorySchema.safeParse({ ...ex, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), ...req.body });
+    const p = InventorySchema.safeParse({ ...ex, coffeejson: undefined, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), ...req.body });
     if (!p.success) return bad(res, firstError(p.error));
     // A new photo must be one this person may open (keeping the bag's own is always fine).
     if (p.data.photo && p.data.photo !== ex.photo && !mayUsePhoto(db, uidOf(req), p.data.photo)) return bad(res, photoRefused, 403);
@@ -1107,6 +1122,7 @@ export function brewRouter(db: DB) {
          purchaseDate=@purchaseDate, openedDate=@openedDate, finishedDate=@finishedDate, amountG=@amountG, price=@price, url=@url, rating=NULL,
          notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, frozenPeriods=@frozenPeriods, restWindow=@restWindow, updatedAt=@t WHERE id=@id`,
       ).run({ ...v, id, t: nowIso() });
+      if (p.data.coffeejson !== undefined) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       const b = req.body ?? {};
       setBagNotes(db, id, uidOf(req), { rating: "rating" in b ? v.rating : undefined, notes: "notes" in b ? v.notes : undefined });
       if (ex.photo && ex.photo !== v.photo) removeUpload(db, ex.photo);

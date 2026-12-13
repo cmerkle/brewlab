@@ -1,0 +1,38 @@
+{
+  "coffeejson": "1.0",
+  "beans": [
+    {
+      "id": "nano-challa",
+      "name": "Nano Challa",
+      "roaster": { "name": "Onyx Coffee Lab" },
+      "origin": { "type": "single", "items": [ { "country": "ET", "region": "Jimma" } ] },
+      "process": ["washed"]
+    },
+    {
+      "id": "las-brisas",
+      "name": "Las Brisas",
+      "roaster": { "name": "Onyx Coffee Lab" },
+      "origin": { "type": "single", "items": [ { "country": "CO", "region": "Huila" } ] },
+      "process": ["natural"]
+    }
+  ],
+  "recipes": [
+    {
+      "id": "roasters-v60",
+      "title": "Roaster's V60",
+      "method": "pour_over",
+      "bean_ref": "nano-challa",
+      "brewer": { "id": "hario-v60" },
+      "coffee": { "value": 15, "unit": "gram" },
+      "water": { "value": 250, "unit": "gram" }
+    }
+  ],
+  "tastings": [
+    {
+      "recipe_ref": "roasters-v60",
+      "bean_ref": "las-brisas",
+      "rating": 4,
+      "note": "their method, my bag"
+    }
+  ]
+}

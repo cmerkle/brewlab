@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **CoffeeJSON** (an open format for coffees and recipes that roasters and other coffee apps use): open a link or a `.json`/`.coffeejson` file from *New recipe* → *Open a CoffeeJSON recipe…* or *Add a bag* → *Open a CoffeeJSON file…*.
+  - **Recipes** open in the recipe editor, unsaved, with your brewer and your grinder's setting when Brewlab can tell: the same grinder, or Brewlab's conversion from the recipe's grinder, labelled as such. A grind given only as a size is left for you to set, and anything Brewlab worked out or couldn't carry over is listed.
+  - **Coffees** go to the Stash through the bag editor (origin, process, roast, rest window, the roaster's tasting notes and description), and the roaster's recipes open linked to that bag, their pick marked.
+  - A document's own translations are shown in your language.
+- *Share as CoffeeJSON…* in a recipe's or a bag's ⋯ menu, as a link (it rides inside it) or a file. A bag shares the coffee only, never your bag size, price, dates, ratings or notes, and can include its recipes. Something you opened from CoffeeJSON goes on as it came, with only your changes replaced.
+- Gear: a *CoffeeJSON id* field links a model to CoffeeJSON's gear list; library gear comes with it filled in where the list has the same model.
+
 ## 0.14.2
 
 - iPhone Duo and other foldables: after unfolding or rotating, the page is fully redrawn. Part of a list could stay on screen in the old layout, shifted to the side.

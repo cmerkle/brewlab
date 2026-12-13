@@ -4,6 +4,7 @@
   "name": "Baratza Encore ESP",
   "brand": "Baratza",
   "type": "grinder",
+  "coffeejsonId": "baratza-encore-esp",
   "category": "electric-grinder",
   "details": "Electric conical burr grinder with a finer espresso range.",
   "units": "",

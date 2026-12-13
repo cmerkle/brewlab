@@ -4,6 +4,7 @@
   "name": "Kinu M47",
   "brand": "Kinu",
   "type": "grinder",
+  "coffeejsonId": "kinu-m47",
   "category": "hand-grinder",
   "details": "Hand grinder with 47 mm conical burrs; settings in rotations from zero. The Classic, Simplicity and Phoenix share one chart.",
   "units": "rotations",

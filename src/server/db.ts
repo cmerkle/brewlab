@@ -333,6 +333,11 @@ function migrate(db: DB) {
   if (!has("gear_items", "grindUnitMigrationFactor")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigrationFactor REAL");
   if (!has("gear_items", "grindUnitMigratedAt")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigratedAt TEXT");
   if (!has("gear_items", "grindUnitMigrationVersion")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigrationVersion INTEGER");
+  // The same model's id in CoffeeJSON's gear registry, for opening and sharing CoffeeJSON recipes.
+  if (!has("gear_items", "coffeejsonId")) db.exec("ALTER TABLE gear_items ADD COLUMN coffeejsonId TEXT");
+  // The CoffeeJSON element a recipe or bag was opened from ({ raw, base }), sent on again when it's shared.
+  if (!has("recipes", "coffeejson")) db.exec("ALTER TABLE recipes ADD COLUMN coffeejson TEXT");
+  if (!has("inventory_items", "coffeejson")) db.exec("ALTER TABLE inventory_items ADD COLUMN coffeejson TEXT");
   // Water recipes: a recipe's default water and the water a brew used (name kept if the water is deleted).
   // Coffee used without a logged brew (set via "edit what's left"); remaining = size − brews − this.
   if (!has("inventory_items", "tastingNotes")) db.exec("ALTER TABLE inventory_items ADD COLUMN tastingNotes TEXT NOT NULL DEFAULT '[]'"); // JSON tags

@@ -10,6 +10,7 @@ import { evalExpr, type EstimateRules } from "../shared/estimate.js";
 import { PREF_SECTIONS, PREF_LISTS, emptyPrefs, slug, type PrefSection, type Prefs } from "../shared/prefs.js";
 import { AMOUNT_UNITS, VOLUME_UNITS, convertAmount, type WaterAdditive, type WaterBase, type WaterLine } from "../shared/water.js";
 import { LEANS, type BrewVocab } from "../shared/suggest.js";
+import { COFFEEJSON_ID, CJ_ROAST_LEVELS, CJ_PROCESSES } from "../shared/coffeejson.js";
 
 export const CATALOG_DIR = process.env.CATALOG_DIR || path.resolve("catalog");
 
@@ -50,6 +51,9 @@ export const CatalogGear = z.object({
   burrs: z.string().nullable().optional(),
   variants: z.array(z.string()).nullable().optional(),
   defaultMethod: z.enum(METHODS).nullable().optional(),
+  /** The same model's id in CoffeeJSON's gear registry (coffeejson.org), for opening and sharing CoffeeJSON recipes. A grinder
+      only when it's the same grinder with the same dial; a brewer may be its family (the size is CoffeeJSON's variant). */
+  coffeejsonId: z.string().regex(COFFEEJSON_ID, "coffeejsonId must be a lowercase registry id like hario-v60").optional(),
   grindRanges: GrindRangesSchema.optional(),
   rangeInfo: z.object({
     // Checked below (not as an enum here) so every rule runs and reports at once.
@@ -268,7 +272,7 @@ export const slugify = (s: string) =>
 export interface GearRowForEntry {
   id: string; name: string; type: string; brand: string | null; category: string | null; details: string | null;
   units: string | null; burrs: string | null; variants: string[] | null;
-  defaultMethod: string | null; grindRanges: GrindRanges | null; catalogId: string | null;
+  defaultMethod: string | null; grindRanges: GrindRanges | null; catalogId: string | null; coffeejsonId?: string | null;
   rangeInfo?: GearRangeInfo | null;
 }
 
@@ -311,19 +315,19 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
   if (base) {
     kind = "update";
     const { grindRanges: _r, rangeInfo: _i, ...rest } = base;
-    entry = clean({ ...rest, version: base.version + 1, grindRanges: ranges ?? undefined, rangeInfo });
+    entry = clean({ ...rest, version: base.version + 1, coffeejsonId: g.coffeejsonId || base.coffeejsonId, grindRanges: ranges ?? undefined, rangeInfo });
   } else {
     kind = "new";
     const id = slugify(g.brand && !g.name.toLowerCase().startsWith(g.brand.toLowerCase()) ? `${g.brand} ${g.name}` : g.name) || "gear";
     entry = clean({
-      id, version: 1, name: g.name, brand: g.brand ?? null, type: g.type, category: g.category ?? undefined,
+      id, version: 1, name: g.name, brand: g.brand ?? null, type: g.type, coffeejsonId: g.coffeejsonId || undefined, category: g.category ?? undefined,
       details: g.details, units: g.type === "grinder" ? g.units : undefined, burrs: g.type === "grinder" ? g.burrs : undefined,
       variants: g.variants,
       defaultMethod: g.type === "brewer" ? g.defaultMethod : undefined, grindRanges: ranges ?? undefined, rangeInfo,
     });
     if (!("brand" in entry)) entry = { ...entry, brand: null };
     // Keep the library's key order (id, version, name, brand, …).
-    entry = Object.fromEntries(["id", "version", "name", "brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "grindRanges", "rangeInfo"].filter((k) => k in entry).map((k) => [k, entry[k]]));
+    entry = Object.fromEntries(["id", "version", "name", "brand", "type", "coffeejsonId", "category", "details", "units", "burrs", "variants", "defaultMethod", "grindRanges", "rangeInfo"].filter((k) => k in entry).map((k) => [k, entry[k]]));
   }
   const id = String(entry.id);
   const issues: string[] = [];
@@ -370,6 +374,7 @@ export function gearFromCatalog(c: CatalogGearT) {
     grindRanges: c.grindRanges ? JSON.stringify(c.grindRanges) : null,
     rangeInfo: rangeInfoFromCatalog(c) ? JSON.stringify(rangeInfoFromCatalog(c)) : null,
     defaultMethod: c.defaultMethod ?? null,
+    coffeejsonId: c.coffeejsonId ?? null,
     catalogId: c.id,
     catalogVersion: c.version,
     category: c.category,
@@ -489,8 +494,53 @@ const VocabSchema = z.object({
   processes: z.array(z.string().min(1)),
   origins: z.array(z.string().min(1)),
   tastingNotes: z.array(z.string().min(1)),
+  /** How these words map to CoffeeJSON's vocabularies (docs/COFFEEJSON.md). */
+  coffeejson: z.object({
+    about: z.string().optional(),
+    roastTo: z.record(z.string(), z.enum(CJ_ROAST_LEVELS)),
+    roastFrom: z.record(z.enum(CJ_ROAST_LEVELS), z.string()),
+    processes: z.record(z.string(), z.array(z.enum(CJ_PROCESSES))),
+    decaf: z.array(z.string()),
+    origins: z.record(z.string(), z.union([
+      z.object({ blend: z.literal(true) }),
+      z.object({ country: z.string().regex(/^[A-Z]{2}$/), region: z.string().min(1).optional() }),
+    ])),
+  }).optional(),
+}).superRefine((v, ctx) => {
+  const cj = v.coffeejson;
+  if (!cj) return;
+  const ids = new Set(v.roastLevels.map((l) => l.id));
+  for (const id of Object.keys(cj.roastTo)) if (!ids.has(id)) ctx.addIssue({ code: "custom", path: ["coffeejson", "roastTo", id], message: "not a roast level id" });
+  for (const [k, id] of Object.entries(cj.roastFrom)) if (!ids.has(id)) ctx.addIssue({ code: "custom", path: ["coffeejson", "roastFrom", k], message: "not a roast level id" });
+  for (const p of [...Object.keys(cj.processes), ...cj.decaf]) if (!v.processes.includes(p)) ctx.addIssue({ code: "custom", path: ["coffeejson", "processes", p], message: "not one of the processes" });
+  for (const o of Object.keys(cj.origins)) if (!v.origins.includes(o)) ctx.addIssue({ code: "custom", path: ["coffeejson", "origins", o], message: "not one of the origins" });
 });
 export type CoffeeVocab = z.infer<typeof VocabSchema>;
+
+/* ---------- CoffeeJSON's gear registry (catalog/coffeejson-gear.json, CC0, from coffeejson.org; update by replacing the file) ---------- */
+
+const CjGearSchema = z.object({
+  version: z.string(),
+  gear: z.array(z.object({
+    id: z.string().regex(COFFEEJSON_ID), label: z.string().min(1), roles: z.array(z.string()).min(1),
+    aliases: z.array(z.string()).optional(), category: z.string().optional(), brand: z.string().optional(), model: z.string().optional(),
+  }).passthrough()),
+}).passthrough();
+export type CoffeeJsonGearEntry = z.infer<typeof CjGearSchema>["gear"][number];
+let cjGearCache: { version: string; byId: Map<string, CoffeeJsonGearEntry>; alias: Map<string, string> } | null = null;
+/** The registry: entries by id, and each alias's canonical id. An unreadable file means an empty registry (ids then match exactly). */
+export function loadCoffeeJsonGear(dir = CATALOG_DIR) {
+  if (cjGearCache && dir === CATALOG_DIR) return cjGearCache;
+  let out = { version: "", byId: new Map<string, CoffeeJsonGearEntry>(), alias: new Map<string, string>() };
+  try {
+    const g = CjGearSchema.parse(JSON.parse(fs.readFileSync(path.join(dir, "coffeejson-gear.json"), "utf8")));
+    out = { version: g.version, byId: new Map(g.gear.map((e) => [e.id, e])), alias: new Map(g.gear.flatMap((e) => (e.aliases ?? []).map((a) => [a, e.id] as [string, string]))) };
+  } catch (e: any) {
+    console.warn(`[catalog] coffeejson-gear.json: ${e.message}`);
+  }
+  if (dir === CATALOG_DIR) cjGearCache = out;
+  return out;
+}
 let vocabCache: { vocab: CoffeeVocab; error: string | null } | null = null;
 const EMPTY_VOCAB: CoffeeVocab = { version: 1, roastLevels: [], processes: [], origins: [], tastingNotes: [] };
 export function loadVocab(dir = CATALOG_DIR, fresh = false): { vocab: CoffeeVocab; error: string | null } {

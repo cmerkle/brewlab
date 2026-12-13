@@ -3,6 +3,12 @@ import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
+import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
+
+/** The CoffeeJSON element a recipe or bag was opened from and what it opened as (src/shared/coffeejson.ts `Carried`). */
+const carried = z.object({ raw: z.record(z.string(), z.unknown()), base: z.record(z.string(), z.unknown()) })
+  .refine((c) => JSON.stringify(c).length <= CARRIED_MAX_BYTES, "That CoffeeJSON entry is too big to keep with it.").nullable().optional();
+
 
 /** Numeric limits — the single source for server validation AND form inputs (served at /api/schema). */
 export const LIMITS = {
@@ -70,6 +76,8 @@ export const RecipeSchema = z.object({
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
   roastLevel: str(100),
+  /** Opened from CoffeeJSON: kept so sharing it sends what came in (null clears it; absent keeps it). */
+  coffeejson: carried,
 });
 
 const tagList = z.array(z.string().max(60, "A tag can be at most 60 characters")).max(30, "At most 30 tags");
@@ -140,6 +148,8 @@ export const WaterSchema = z.object({
 
 export const InventorySchema = z.object({
   name: z.string().trim().min(1, "Coffee name is required").max(200),
+  /** Opened from CoffeeJSON: kept so sharing it sends what came in (null clears it; absent keeps it). */
+  coffeejson: carried,
   roaster: str(200),
   origin: str(200),
   processMethod: str(200),
@@ -208,6 +218,9 @@ export const GearSchema = z.object({
   variants: z.array(z.string().max(200)).max(20).nullable().optional(),
   grindRanges: GrindRangesSchema,
   defaultMethod: method,
+  /** The same model's id in CoffeeJSON's gear registry ("hario-v60"), or null. Omit to keep it. */
+  coffeejsonId: z.preprocess((x) => (typeof x === "string" ? x.trim().toLowerCase() : x),
+    z.union([z.literal(""), z.string().max(100).regex(COFFEEJSON_ID, "The CoffeeJSON id is lowercase words joined by dashes, like hario-v60")]).nullable()).optional(),
   /** Where the grind ranges come from (shown and editable in the gear editor). Omit to keep it. */
   rangeInfo: z
     .object({

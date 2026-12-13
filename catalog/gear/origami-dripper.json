@@ -4,6 +4,7 @@
   "name": "Origami Dripper",
   "brand": "Origami",
   "type": "brewer",
+  "coffeejsonId": "origami",
   "category": "cone-dripper",
   "details": "Ceramic dripper; takes cone or wave filters.",
   "defaultMethod": "pourover",

@@ -4,6 +4,7 @@
   "name": "Kono Meimon",
   "brand": "Kono",
   "type": "brewer",
+  "coffeejsonId": "kono-meimon",
   "category": "cone-dripper",
   "details": "Cone dripper with short ribs near the outlet.",
   "defaultMethod": "pourover"

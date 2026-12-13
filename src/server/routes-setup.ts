@@ -5,7 +5,7 @@ import { type DB, nowIso } from "./db.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { getSettings, setSettings, isOnboarded, setOnboarded } from "./settings.js";
 import { compatibleTemplates, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
-import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable } from "./seed.js";
+import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable, fillGearCoffeeJson } from "./seed.js";
 import { recipeRow } from "./routes-brew.js";
 import { llmConfig, pingLlm, PROVIDERS, ownKey, setOwnKey, aiUse } from "./llm.js";
 import { readSecrets, writeSecrets } from "./secrets.js";
@@ -225,6 +225,7 @@ export function setupRouter(db: DB) {
           counts[table] = rows.length;
         }
         linkGearToCatalog(db); // exports from before the gear library
+        fillGearCoffeeJson(db); // … and from before gear had CoffeeJSON ids
         normalizeGrindSettings(db); // exports from before numeric grind settings
         migrateGrindUnits(db); // old library grinder settings and linked records move together
       })();

@@ -1,7 +1,7 @@
 // Settings → Household: sign-in, the people in the household, your devices and API tokens.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { useData, useDemo, fmtDate, Field, type Sharing, CardHead } from "./ui";
+import { copyText, useData, useDemo, fmtDate, Field, type Sharing, CardHead } from "./ui";
 import { useMe, signOut, Avatar, SESSION_CHOICES, fmtSessionLength, type Person } from "./Auth";
 import { AvatarCrop } from "./AvatarCrop";
 
@@ -425,7 +425,7 @@ function TokensCard() {
           <code className="cmd" style={{ userSelect: "all" }}>{made.token}</code>
           <span>For example:</span>
           <code className="cmd">curl -XPOST -H "Authorization: Bearer {made.token}" {origin}/api/backups</code>
-          <button className="small-btn" onClick={() => { navigator.clipboard?.writeText(made.token).catch(() => {}); }}>Copy token</button>
+          <button className="small-btn" onClick={() => { copyText(made.token); }}>Copy token</button>
         </div>
       )}
       {tokens && tokens.length > 0 && (
@@ -610,7 +610,7 @@ function OidcForm({ v, onSaved }: { v: SsoView; onSaved: (v: SsoView) => void })
   const copy = (label: string, value: string, testid: string) => (
     <>
       <code className="cmd" style={{ userSelect: "all" }} data-testid={testid}>{value}</code>
-      <div className="row"><button type="button" className="small-btn" onClick={() => { navigator.clipboard?.writeText(value).then(() => toast(`${label} copied`), () => {}); }}>Copy {label.toLowerCase()}</button></div>
+      <div className="row"><button type="button" className="small-btn" onClick={async () => { if (await copyText(value)) toast(`${label} copied`); else toast("Couldn't copy. Select the text instead.", "err"); }}>Copy {label.toLowerCase()}</button></div>
     </>
   );
   const field = (k: keyof typeof f, label: string, hint?: string, type = "text") => (

@@ -4,6 +4,7 @@
   "name": "Chemex 3-cup",
   "brand": "Chemex",
   "type": "brewer",
+  "coffeejsonId": "chemex",
   "category": "other",
   "details": "Small glass pour-over brewer with thick bonded filters.",
   "defaultMethod": "pourover"

@@ -1,0 +1,28 @@
+{
+  "coffeejson": "1.0",
+  "beans": [
+    { "id": "sermon", "name": "Sermon", "roaster": { "name": "Example Roastery" }, "roast_level": "medium" }
+  ],
+  "recipes": [
+    {
+      "id": "dwell",
+      "title": "Sermon on the Dwell Dripper",
+      "bean_ref": "sermon",
+      "recommended": true,
+      "method": "pour_over",
+      "brewer": { "id": "hario-v60" },
+      "coffee": { "value": 20, "unit": "gram" },
+      "water": { "value": 300, "unit": "gram" },
+      "water_temp": { "value": 93, "unit": "celsius" }
+    },
+    {
+      "id": "french-press",
+      "title": "Sermon in a French press",
+      "bean_ref": "sermon",
+      "method": "french_press",
+      "brewer": { "id": "french-press" },
+      "coffee": { "value": 35, "unit": "gram" },
+      "water": { "value": 500, "unit": "gram" }
+    }
+  ]
+}

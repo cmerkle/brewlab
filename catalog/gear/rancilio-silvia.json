@@ -4,6 +4,7 @@
   "name": "Rancilio Silvia",
   "brand": "Rancilio",
   "type": "brewer",
+  "coffeejsonId": "rancilio-silvia",
   "category": "espresso-machine",
   "details": "Single-boiler espresso machine.",
   "defaultMethod": "espresso"
