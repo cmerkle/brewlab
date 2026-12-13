@@ -17,8 +17,16 @@ the recipe's own number, and microns are never applied to a dial.
 ## Opening
 
 *Recipes → New recipe → Open a CoffeeJSON recipe…* (also on an empty Recipes page) and *Stash → Add a bag →
-Open a CoffeeJSON file…* open the same sheet. It takes a link or a `.json` / `.coffeejson` file, and the server
-decodes it (`POST /api/coffeejson/read {text, langs}`). A document with one recipe and no coffee opens straight
+Open a CoffeeJSON file…* open the same sheet. It takes a link, a QR code or a `.json` / `.coffeejson` file, and the
+server decodes it (`POST /api/coffeejson/read {text, langs}`).
+
+**QR codes** (`src/web/brew/QrScanner.tsx`): *Scan…* opens the camera live (the back camera on phones; it needs https)
+and reads a code as soon as it's in view. *Choose a photo of the code…* reads one from a photo instead, and is the way in
+without a camera. Decoding happens in the browser with jsQR, loaded only when the scanner opens, and the camera turns off
+when the scanner closes. A code is a share link, decoded like a pasted one. The spec also allows a *hosted* code: a link
+to a page that serves the document (no `?d=`, for example `coffeejson.org/r/?s=…`). Reading one would mean fetching that
+page, and Brewlab never fetches CoffeeJSON links, so it says how to get the file from the page instead. A code that
+isn't a link, or isn't CoffeeJSON, says so. A document with one recipe and no coffee opens straight
 in the recipe editor. Anything else lists its **coffees** (*Add to Stash…*) and **recipes** (*Open*; a
 recipe marked `recommended` shows "Roaster's pick"). Nothing is stored until you save in the bag or recipe
 editor, and closing an unsaved recipe asks first.
@@ -175,6 +183,8 @@ current registry id.
   - the carried round trip;
   - the API, including Stash matching and bag shares without personal fields.
 - The fixtures and schemas are copied from the format's repository into `tests/fixtures/coffeejson/` (CC0).
+- `tests/e2e/coffeejson-scan.mjs` scans a code live (Chromium's fake camera plays a QR the test makes) and from a photo,
+  and checks that hosted and non-CoffeeJSON codes are refused.
 - `tests/e2e/coffeejson.mjs` covers:
   - opening a link and a file, conversion, save;
   - sharing as it came;

@@ -92,7 +92,7 @@ Missing gear, or have a source for a grind range? Add it to your own Brewlab, th
 
 ## CoffeeJSON coffees and recipes
 
-[CoffeeJSON](https://coffeejson.org) is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens a link or a `.json`/`.coffeejson` file from *New recipe* → *Open a CoffeeJSON recipe…* or *Add a bag* → *Open a CoffeeJSON file…*.
+[CoffeeJSON](https://coffeejson.org) is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens a link, a QR code (scanned live with the camera, or from a photo) or a `.json`/`.coffeejson` file from *New recipe* → *Open a CoffeeJSON recipe…* or *Add a bag* → *Open a CoffeeJSON file…*.
 
 - **Recipes** open unsaved in the recipe editor, matched to your gear. You get the recipe's own setting when you have the same grinder, Brewlab's conversion when it knows the recipe's grinder (labelled as Brewlab's), and an empty setting (with the size the recipe gives, like "medium-fine") when it can't tell.
 - **Coffees** (a roaster's bag) go to your Stash through the bag editor, and their recipes open linked to the bag.

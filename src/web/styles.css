@@ -1091,3 +1091,9 @@ html.repaint .shell > main { will-change: transform; }
 .cj-item-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .cj-item-text .tag { align-self: flex-start; }
 .cj-item > button { flex: 0 0 auto; }
+
+div.group > .field > button.link { margin-left: auto; min-height: 44px; }
+/* QR scanner (QrScanner.tsx): a square camera view, as big as fits, with a frame to aim at. */
+.qr-view { position: relative; width: min(100%, 480px, 60vh); width: min(100%, 480px, 60dvh); aspect-ratio: 1; margin: 0 auto; overflow: hidden; border-radius: 16px; background: #000; }
+.qr-view > video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.qr-frame { position: absolute; inset: 14%; border: 3px solid rgb(255 255 255 / .9); border-radius: 18px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .35); pointer-events: none; }

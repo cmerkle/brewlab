@@ -10,6 +10,7 @@ import { FILE_MAX_BYTES } from "../../shared/coffeejson";
 import { RecipeEditor } from "./Recipes";
 import { BagForm } from "./Stash";
 import { ScaleDialog, type BrewPlan } from "./ScaleDialog";
+import { QrScanner } from "./QrScanner";
 
 /** The recipe editor's starting values and notes for an opened recipe (linked to a bag when its coffee has one). */
 export function importedDraft(x: ImportedRecipe, bag?: { id: number; name: string } | null): { initial: Partial<Recipe>; warnings: string[] } {
@@ -79,6 +80,7 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = useState(false);
 
   const read = async (text: string) => {
     setBusy(true); setError(null);
@@ -93,6 +95,22 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
       await read(await fileText(f));
     } catch (e: any) { setError(e.message); }
     if (file.current) file.current.value = "";
+  };
+
+  // A scanned code: a CoffeeJSON code is a link that carries the document (?d=), never a page Brewlab would have to fetch.
+  const fromScan = (text: string) => {
+    setScanning(false);
+    const t = text.trim();
+    if (t.startsWith("{")) { void read(t); return; }
+    let u: URL | null = null;
+    try { u = new URL(t); } catch { /* not a link */ }
+    if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) { setError("That QR code isn't a CoffeeJSON code."); return; }
+    setLink(t);
+    if (!u.searchParams.has("d")) {
+      setError(`That code points to a page on ${u.host} instead of carrying the coffee or recipe itself, and Brewlab doesn't open links. Open it in your browser; if the page offers a CoffeeJSON file, save it and open the file here.`);
+      return;
+    }
+    void read(t);
   };
 
   const beanName = (i: number | null) => (i != null && doc ? doc.beans[i]?.draft.name : null);
@@ -152,6 +170,11 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
             <div className="row"><button className="primary" disabled={busy || !link.trim()} onClick={() => read(link)} data-testid="cj-open-link">{busy ? "Opening…" : "Open link"}</button></div>
           </div>
           <div className="group">
+            <Field label="QR code" hint="A CoffeeJSON code, on a bag or a screen. Brewlab reads it with your camera, or from a photo.">
+              <button type="button" className="link" disabled={busy} onClick={() => { setError(null); setScanning(true); }} data-testid="cj-scan">Scan…</button>
+            </Field>
+          </div>
+          <div className="group">
             <Field label="File" htmlFor="cj-file" hint="A .json or .coffeejson file someone sent you.">
               <input ref={file} id="cj-file" type="file" accept=".json,.coffeejson,application/json,application/vnd.coffeejson+json" disabled={busy} onChange={(e) => fromFile(e.target.files?.[0])} />
             </Field>
@@ -159,6 +182,7 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
         </>)}
         <ErrorBox error={error} />
       </div>
+      {scanning && <QrScanner title="Scan a CoffeeJSON code" hint="Nothing is opened or fetched: the coffee or recipe is in the code." onCode={fromScan} onClose={() => setScanning(false)} />}
     </FullScreen>
   );
 }
