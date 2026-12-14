@@ -866,6 +866,8 @@ div.group > .field > .date-clear .date-x { width: 36px; min-height: 36px; }
 div.group > .field > :is(.hint, .info-panel, .note, input + input, select + input, .seg + input), div.group > .switcher > :not(label, select) { flex: 1 0 100%; max-width: none; }
 div.group > .field > select + input, div.group > .field > input + input { text-align: left; margin: 0 0 8px; }
 div.group > .field > .hint, div.group > .switcher > .grind-out { padding-bottom: 8px; }
+/* An open ⓘ panel takes its own line (rows wrap with no gap): keep it off the field under it. */
+div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 2px 0 10px; }
 div.group > .field > .stars { margin-left: auto; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* Long inputs stack: label above, the box below. */
@@ -1079,3 +1081,6 @@ button, a.button, .row-main, .brew-open { transition: opacity .12s ease, backgro
 div.group > .cols > .field:has(> .water-grams) { position: relative; }
 div.group > .cols > .field > .water-grams { position: absolute; left: 0; top: calc(100% + 4px); white-space: nowrap; margin: 0; }
 div.group > .cols:has(> .field > .water-grams) { padding-bottom: 32px; }
+
+/* useRelayoutOnResize (App.tsx): one frame with its own layer makes WebKit repaint the scroller after a fold or rotate. */
+html.repaint .shell > main { will-change: transform; }

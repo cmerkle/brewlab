@@ -240,7 +240,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   bottom (never `position: fixed` — iOS PWAs mis-place fixed bars after fold/rotate). Desktop keeps
   the top nav. iOS 26 standalone bug (WebKit 301108): in `(display-mode: standalone)` the shell uses
   `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. The tab bar ignores
-  side safe-area insets and caps the bottom inset at 34px.
+  side safe-area insets and caps the bottom inset at 34px. After a resize (fold, rotate) `useRelayoutOnResize` forces a layout and gives `<main>` its own layer for
+  one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen.
 - **More** (`#/more`, `More` in More.tsx) lists the pages that aren't in the main bar plus the ratio calculator and Settings
   (`#/more/settings/<tab>`, `Settings`), which holds every preference card in tabs (Brewing, AI & Discover, Account,
   Household, Data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs

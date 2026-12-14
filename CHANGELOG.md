@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.2
+
+- iPhone Duo and other foldables: after unfolding or rotating, the page is fully redrawn. Part of a list could stay on screen in the old layout, shifted to the side.
+- Forms: an opened ⓘ help text no longer touches the field below it.
+
 ## 0.14.1
 
 - Phones: the last tab in a scrolling tab row (such as Settings → App) can be scrolled into view on screens with a status strip at the side, like the iPhone Duo's outer screen in portrait.
