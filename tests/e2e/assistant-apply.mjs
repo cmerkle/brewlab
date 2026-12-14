@@ -28,7 +28,7 @@ try {
   const loose = await call("POST", "recipes", { name: "Apply loose recipe", brewerId: brewer.id, method: "pourover", doseG: 15, waterG: 250, tempC: 93,
     steps: [{ label: "Bloom", atSec: 0, targetWaterG: 50, detail: "Pour 50 g and wait" }] });
   made.recipes.push(recipe.id, loose.id);
-  const brew = await call("POST", "brews", { coffee: "Apply test coffee", brewerId: brewer.id, grinderId: grinder.id, grindSetting: range.low, doseG: 15, waterG: 250, tempC: 93, rating: 3.5, notes: "Bright", tasteTags: ["sour"] });
+  const brew = await call("POST", "brews", { coffee: "Apply test coffee", brewerId: brewer.id, grinderId: grinder.id, grindSetting: range.low, doseG: 15, waterG: 250, tempC: 93, rating: 3.5, notes: "Bright", tasteTags: ["sour"], sliders: { strength: 3 } });
   made.brews.push(brew.id);
   const water = await call("POST", "water", { name: "Apply test water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [{ additiveId: "epsom-salt", name: "Epsom salt", amount: 0.1, unit: "g" }], notes: "For light roasts" });
   const tapWater = await call("POST", "water", { name: "Apply tap water", baseId: null, baseName: "Tap", baseGh: 120, baseKh: 80, volume: 1, volumeUnit: "L", additives: [] });
@@ -52,6 +52,7 @@ try {
     "More water": { ...empty, recipes: [{ ...noRecipe, editId: recipe.id, waterG: 300 }] },
     "More water, loose": { ...empty, recipes: [{ ...noRecipe, editId: loose.id, waterG: 300 }] },
     "Rate the brew": { ...empty, brews: [{ ...noBrew, editId: brew.id, rating: 4.5 }] },
+    "It was a bit sour": { ...empty, brews: [{ ...noBrew, editId: brew.id, scales: [{ id: "extraction", stop: 2 }, { id: "strength", stop: 4 }] }] },
     "More epsom": { ...empty, waters: [{ editId: water.id, name: null, baseId: null, volume: null, volumeUnit: null, notes: null, additives: [{ concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 0.2, unit: "g" }] }] },
     "Use distilled": { ...empty, waters: [{ editId: tapWater.id, name: null, baseId: "distilled", volume: null, volumeUnit: null, notes: null, additives: [] }] },
     "Describe the grinder": { ...empty, gear: [{ ...noGear, editId: myGrinder.id, details: "Cleaned monthly" }] },
@@ -132,6 +133,9 @@ try {
     assert.deepEqual(a.steps.map((s) => s.targetWaterG), [60, 300], "the steps follow the water, as in the editor");
   }, ["Water: 250 g → 300 g", "Steps: water targets scaled to the new water"]);
   await applyEach("Rate the brew", "Brew changed", "brews", brew.id, ["rating", "drinkers"], (a) => assert.equal(a.rating, 4.5));
+  // Scales: the brew's other answers stay; each moved scale is a line in its words.
+  await applyEach("It was a bit sour", "Brew changed", "brews", brew.id, ["sliders", "drinkers"], (a) => assert.deepEqual(a.sliders, { strength: 4, extraction: 2 }),
+    ["Sour or bitter: — → a bit sour", "Strength: just right → a bit strong"]);
   await applyEach("More epsom", "Water changed", "water", water.id, ["additives", "hardness"], (a) => assert.equal(a.additives[0].amount, 0.2));
   await applyEach("Use distilled", "Water changed", "water", tapWater.id, ["baseId", "baseName", "baseGh", "baseKh", "hardness"], (a) => {
     assert.equal(a.baseId, "distilled"); assert.equal(a.baseGh, null, "the custom base's hardness goes with it");

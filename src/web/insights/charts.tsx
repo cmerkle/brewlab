@@ -2,11 +2,11 @@
 // one hue (--chart-1, validated on both surfaces), bars ≤ 24px with a 4px rounded data end and a
 // square baseline, hairline solid gridlines on round ticks, a hover/focus tooltip on every mark,
 // and a table view for every chart (the card's "Table" toggle) so no value is hover-only.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { niceTicks } from "../../shared/insights";
 
 /** Width of an element, kept current (the charts draw in real pixels so text never scales). */
-function useWidth<T extends HTMLElement>() {
+export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -244,5 +244,65 @@ export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "th
         </div>
       )}
     </div>
+  );
+}
+
+
+
+
+/**
+ * What moves your ratings, one group at a time: each value's average rating, with a bar from a line at your
+ * average (right = above, left = below; one hue, the side carries the meaning). Bars scale to the group's widest
+ * difference (at least half a star) so small ones stay visible. Under `few` rated cups a row is paler. Every row is
+ * focusable with its full reading; the card's table has the signed differences.
+ */
+export function DriverList({ rows, overall, few = 3, averageLabel = "your average" }: { rows: { label: string; avg: number; diff: number; n: number }[]; overall: number; few?: number; averageLabel?: string }) {
+  const span = Math.max(0.5, ...rows.map((r) => Math.abs(r.diff)));
+  const pct = (d: number) => `${(Math.abs(d) / span) * 50}%`;
+  const word = (d: number) => Math.abs(d) < 0.05 ? "the same as your average" : `${Math.abs(d).toFixed(1)}★ ${d > 0 ? "above" : "below"} ${averageLabel === "your average" ? "your average" : `the average for ${averageLabel}`}`;
+  return (
+    <div className="drivers-wrap">
+      <div className="drivers-axis muted small" aria-hidden="true"><span>← lower</span><span className="drivers-you">{averageLabel} {overall.toFixed(1)}★</span><span>higher →</span></div>
+      <ol className="drivers">
+        {rows.map((r) => (
+          <li key={r.label} tabIndex={0} className={r.n < few ? "few" : undefined}
+            aria-label={`${r.label}: ${r.avg.toFixed(1)}★, ${word(r.diff)}, ${r.n} rated cup${r.n === 1 ? "" : "s"}`}>
+            <span className="driver-name">{r.label}<span className="muted small">{r.n} cup{r.n === 1 ? "" : "s"}</span></span>
+            <span className="driver-track" aria-hidden="true">
+              {Math.abs(r.diff) >= 0.05 && <span className={`driver-bar ${r.diff > 0 ? "up" : "down"}`} style={{ width: pct(r.diff) }} />}
+            </span>
+            <span className="driver-fig" aria-hidden="true">{r.avg.toFixed(1)}★</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+
+/**
+ * Average positions on the scales (1–5 between two words): one track per scale with the average as a dot, the target
+ * stop marked for dial-in scales. Each row is focusable with its reading.
+ */
+export function ScaleAverages({ rows }: { rows: { id: string; label: string; low: string; high: string; avg: number; n: number; kind?: string; target?: string }[] }) {
+  return (
+    <ul className="scale-avgs">
+      {rows.map((r) => {
+        const pct = ((r.avg - 1) / 4) * 100, target = r.kind === "dialIn" ? (r.target === "high" ? 100 : 50) : null;
+        return (
+          <li key={r.id} tabIndex={0} aria-label={`${r.label}: ${r.avg.toFixed(1)} of 5, from ${r.low} to ${r.high}, ${r.n} cups`}>
+            <div className="scale-avg-head"><span>{r.label}</span><span className="muted small">{r.n} cup{r.n === 1 ? "" : "s"}</span></div>
+            <div className="scale-avg-line" aria-hidden="true">
+              <span className="muted small">{r.low}</span>
+              <span className="scale-avg-track">
+                {target != null && <i className="scale-avg-target" style={{ left: `${target}%` }} />}
+                <b style={{ left: `${pct}%` }} />
+              </span>
+              <span className="muted small">{r.high}</span>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

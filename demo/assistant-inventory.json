@@ -23,7 +23,10 @@
         "blueberry",
         "jasmine",
         "honey"
-      ]
+      ],
+      "variety": "Heirloom",
+      "producer": "Example Hill washing station",
+      "elevation": "1,950 m"
     },
     {
       "id": 2,

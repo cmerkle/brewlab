@@ -5,7 +5,7 @@ import type { DB } from "./db.js";
 import { nowIso } from "./db.js";
 import { getSettings } from "./settings.js";
 import { loadBrewVocab } from "./catalog.js";
-import { parseTags } from "./bags.js";
+import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
 import { adviseFromRules, somethingOff, LEANS, type Advice, type AdviceChange, type AdviceInput } from "../shared/suggest.js";
 import { dialToValue, safeRecommendedDial, effectiveRanges, rangeFor, fmtGrind, METHODS, type GrinderLike, type Method } from "../shared/grind.js";
@@ -30,13 +30,14 @@ function methodOf(db: DB, b: any): Method | null {
 
 /** Everything a suggestion is made from: the brew, the brewer's process tags, everyone's taste tags and ratings. */
 export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
-  const others = db.prepare("SELECT rating, tasteTags FROM brew_drinkers WHERE brewId=?").all(brew.id) as { rating: number | null; tasteTags: string }[];
+  const others = db.prepare("SELECT rating, tasteTags, sliders FROM brew_drinkers WHERE brewId=?").all(brew.id) as { rating: number | null; tasteTags: string; sliders: string }[];
   const n = (x: unknown) => (x == null || x === "" ? null : Number(x));
   return {
     brew,
     ratings: [brew.rating, ...others.map((o) => o.rating)].filter((r): r is number => r != null),
     tasteTags: [...parseTags(brew.tasteTags), ...others.flatMap((o) => parseTags(o.tasteTags))],
     processTags: parseTags(brew.processTags),
+    sliders: [parseSliders(brew.sliders), ...others.map((o) => parseSliders(o.sliders))],
     doseG: n(brew.doseG), waterG: n(brew.waterG), tempC: n(brew.tempC), grindSetting: n(brew.grindSetting),
     method: methodOf(db, brew), grinder: grinderOf(db, brew.grinderId),
   };

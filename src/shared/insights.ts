@@ -26,6 +26,7 @@ export interface InsightBag {
   name: string;
   roaster: string | null;
   origin: string | null;
+  variety?: string | null;
   processMethod: string | null;
   roastLevel: string | null;
   purchaseDate: string | null;
@@ -273,4 +274,44 @@ export const gramsEvents = (brews: InsightBrew[], uses: InsightUse[] = []) => [
 export function spendEvents(bags: InsightBag[]): { events: { date: Date; value: number }[]; skipped: number } {
   const ok = bags.filter((b) => b.price != null && b.purchaseDate);
   return { events: ok.map((b) => ({ date: brewDate(b.purchaseDate!), value: b.price! })), skipped: bags.length - ok.length };
+}
+
+/** One group in "What moves your ratings": its average, how far that is from yours, and how many rated cups. */
+export interface Driver { label: string; avg: number; diff: number; n: number }
+
+/**
+ * What moves your ratings: for each dimension (process, origin, roaster …), the values you've brewed most, each with
+ * its average rating against your overall average. A brew with several values (varieties) counts for each.
+ * `limit` values per dimension (most-rated first), then best first, or, for a dimension with `order` (a number such as
+ * the grind or temperature), in that order so a trend shows. Unrated brews are left out.
+ */
+export function ratingDrivers<T>(items: T[], rating: (x: T) => number | null, dims: { id: string; label: string; get: (x: T) => string | string[] | null | undefined; order?: (x: T) => (string | number)[] }[], limit = 8): { overall: number | null; rated: number; dims: { id: string; label: string; rows: Driver[] }[] } {
+  const rated = items.filter((x) => rating(x) != null);
+  if (!rated.length) return { overall: null, rated: 0, dims: [] };
+  const overall = rated.reduce((a, x) => a + rating(x)!, 0) / rated.length;
+  const out = dims.map((d) => {
+    const g = new Map<string, number[]>();
+    const keys = new Map<string, (string | number)[]>();
+    for (const x of rated) {
+      const got = d.get(x);
+      if (d.order && typeof got === "string" && got.trim() && !keys.has(got.trim())) keys.set(got.trim(), d.order(x));
+      for (const v of new Set((Array.isArray(got) ? got : [got]).map((s) => s?.trim()).filter(Boolean) as string[])) g.set(v, [...(g.get(v) ?? []), rating(x)!]);
+    }
+    const rows = [...g].map(([label, r]) => { const avg = r.reduce((a, c) => a + c, 0) / r.length; return { label, avg, diff: avg - overall, n: r.length }; })
+      .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, limit)
+      .sort(d.order ? (a, b) => cmpKeys(keys.get(a.label) ?? [], keys.get(b.label) ?? []) : (a, b) => b.avg - a.avg || b.n - a.n);
+    return { id: d.id, label: d.label, rows };
+  }).filter((d) => d.rows.length >= 2);
+  return { overall, rated: rated.length, dims: out };
+}
+
+function cmpKeys(a: (string | number)[], b: (string | number)[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i], y = b[i];
+    if (x === y) continue;
+    if (x == null) return -1;
+    if (y == null) return 1;
+    return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+  }
+  return 0;
 }

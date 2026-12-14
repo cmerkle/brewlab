@@ -25,8 +25,11 @@ export interface BagDraft {
   /** Currency of price, only when explicitly stated by the source. */
   priceCurrency?: string;
   tastingNotes?: string;
-  /** Stated details with no dedicated field (region, producer, variety, altitude) → notes. */
+  /** Stated details with no dedicated field (region) → notes. */
   details?: string;
+  variety?: string;
+  producer?: string;
+  elevation?: string;
   url?: string;
 }
 
@@ -120,13 +123,12 @@ function fieldsFromText(text: string, desc = "", productContext = true) {
 }
 
 /** Stated details without a dedicated bag field go into the notes (never invented). */
-function detailsLine(f: { region?: string; farm?: string; variety?: string; altitude?: string }) {
-  return [
-    f.region && `Region: ${f.region}`,
-    f.farm && `Producer: ${f.farm}`,
-    f.variety && `Variety: ${f.variety}`,
-    f.altitude && `Altitude: ${f.altitude}`,
-  ].filter(Boolean).join(" · ");
+function detailsLine(f: { region?: string }) {
+  return f.region ? `Region: ${f.region}` : "";
+}
+/** Variety, producer and elevation have their own bag fields. */
+function originFields(f: { farm?: string; variety?: string; altitude?: string }) {
+  return { variety: f.variety, producer: f.farm, elevation: f.altitude };
 }
 
 /** HTML → text with block elements on their own lines. */
@@ -233,6 +235,7 @@ export function extractFromHtml(html: string, url: string): ImportResult {
       roastLevel,
       tastingNotes: tasting,
       details: detailsLine(f),
+      ...originFields(f),
       amountG,
       price: evidence ? price : undefined, priceCurrency: evidence && price && /^[A-Z]{3}$/.test(currency) ? currency : undefined,
       url,
@@ -398,6 +401,7 @@ export function extractFromShopify(prod: any, url: string): BagDraft & { evidenc
     roastLevel: f.roast || tagRoast,
     tastingNotes: f.tasting,
     details: detailsLine(f),
+    ...originFields(f),
     amountG,
     price: Number.isFinite(price) && (price as number) > 0 ? price : undefined,
     priceCurrency: Number.isFinite(price) && (price as number) > 0 && /^[A-Z]{3}$/.test(clean(prod.currency).toUpperCase()) ? clean(prod.currency).toUpperCase() : undefined,
@@ -529,7 +533,7 @@ export function importFromProductText(text: string): ImportResult {
   const f = fieldsFromText(t, t);
   return finalize({ name: labelled(t, ["coffee", "name", "lot"]), roaster: labelled(t, ["roaster", "roasted by"]),
     origin: f.origin || findOrigins(t), processMethod: f.process, roastLevel: f.roast,
-    tastingNotes: f.tasting, amountG: findBagSize(f.sizeText), details: detailsLine(f) }, "text");
+    tastingNotes: f.tasting, amountG: findBagSize(f.sizeText), details: detailsLine(f), ...originFields(f) }, "text");
 }
 
 /* ------------------------------ Bag photo ------------------------------ */

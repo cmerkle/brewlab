@@ -1,6 +1,7 @@
 // Brew Log search and filters, on the shared facet engine (filters.ts). A brew is filtered together
 // with its Stash bag (`bag`), so roaster, origin, roast level and process come from the bag.
 import { METHOD_LABELS, type Method } from "./grind.js";
+import { varietiesOf } from "./stash.js";
 import { fold, localDay, matchesFilters, ratingValue, type DateDef, type FacetDef, type Filters } from "./filters.js";
 
 export interface FilterBrew {
@@ -28,6 +29,7 @@ export interface FilterBag {
   origin: string | null;
   processMethod: string | null;
   roastLevel: string | null;
+  variety?: string | null;
   tastingNotes?: string[];
 }
 export type BrewItem<T extends FilterBrew = FilterBrew> = T & { bag: FilterBag | null };
@@ -46,6 +48,7 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   { id: "origin", label: "Origin", get: (b) => b.bag?.origin },
   { id: "roastLevel", label: "Roast level", get: (b) => b.bag?.roastLevel },
   { id: "process", label: "Process", get: (b) => b.bag?.processMethod },
+  { id: "variety", label: "Variety", get: (b) => varietiesOf(b.bag?.variety) },
   { id: "recipe", label: "Recipe", get: (b) => b.recipeName },
   { id: "method", label: "Grind category", get: (b) => methodLabel(b.method) },
   { id: "brewer", label: "Brewer", get: (b) => b.brewerName },

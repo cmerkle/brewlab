@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.15.0
+
+- **A page for each coffee.** Tap a bag in the Stash or Archive to open it. The page has:
+  - its details, with a verdict from your ratings;
+  - a **freshness bar** from roast through its rest and peak window, with today marked;
+  - how long the bag has been open (frozen time left out), against a rule of thumb for finishing an open bag;
+  - your best cup;
+  - stats, a ratings-by-age chart and ratings by recipe;
+  - its brews and recipes;
+  - a timeline of everything that happened to it (roasted, bought, opened, frozen, thawed, brews, coffee used, finished).
+
+  Log brew there starts with that bag picked.
+- **Dialing in** on a coffee's page, in four tabs (the last one used is remembered on the device):
+  - **Best:** the best cup so far (the latest of the best, and how many cups were made that way), with its grind, water temperature, ratio, dose, days off roast and recipe, a *Brew it this way* button, and the last few changes;
+  - **Settings:** each number setting (grind per grinder, temperature, ratio, dose, days off roast with the peak window) as a strip of cups, brighter where they were rated higher, with the best value outlined; recipe, water, brewer and grinder against the coffee's average;
+  - **Compass:** the last 8 cups placed by *Sour or bitter* and *Strength*, numbered in order (older cups faint, or number them all), with *Clarity* as filled or hollow, and a *Next cup* tip from For next time's rules;
+  - **Progress:** the rating cup by cup, numbered like the list of what changed before each cup and how much the rating moved.
+
+  Before your first rating it says what it will show. A value needs 2 or more cups to be called best; until a setting repeats, the Best tab says "Your top cup". When you rated the latest cup well, Next cup says to brew it the same way and gives the scales' nudge only as an option.
+  It replaces the coffee page's Ratings by age and By recipe charts, and its Brews and Average tiles (the rating line above says the same).
+- **Freshness from your ratings** (Settings → Brewing → Open bags and your ratings, on by default): a bag's peak window widens to include the days of brews you rated well, and its page says so. It never narrows, and a window you set on the bag itself is left alone. The same card sets the open-bag rule of thumb (30 days by default; empty for none).
+- **The tab bar's Guide moves after Water** (Recipes, Stash, Log, Gear, Water, Guide, Insights, Discover; on touch screens it stays in More, now after Water).
+- **Fixes from the pre-release review:**
+  - The + and ⋯ menus are solid: on some browsers the page showed through them.
+  - Rating & notes is titled with the coffee, like the brew page and the journal.
+  - Dialing in's Settings strips are only as tall as their dots need, and "too few cups to tell" is said once when no setting has a best yet.
+  - "Usual recipe" shows only when one recipe has 2 or more cups and more than any other.
+  - A Stash card with none left says "Empty — mark it finished?" once; the coffee page offers it next to Remaining.
+  - The online demo's history uses grind settings inside each grinder's range for the method (the K-Ultra was at 7 clicks), whole clicks, and the Ode's real thirds.
+- **The assistant knows the new data:** it reads each brew's scales ("a bit sour, just right"), and a brew it drafts or changes can fill them in (Apply shows each change in words). It sees freshness the way the coffee page does (your rated window and the open-bag rule of thumb) and your freshness settings, can take scale answers when troubleshooting, and has a new Dialing in lookup for a coffee: best cup, how each setting rated, what changed cup to cup and where recent cups landed.
+- **The coffee page's stats are cards across the page:** coffee used (with cups), about how many cups are left at your usual dose, pace, cost per cup, when you last brewed it and your usual recipe, each shown when the bag has what it needs.
+- **A coffee with none left** offers *None left: mark finished?* where it said *Use some*.
+- **Stash cards show freshness as a thin bar** (resting · peak · past, today marked) with the day in words, instead of a chip.
+- **The Brew Log is a journal.** Brews are grouped by month with a cup count. Each entry shows the date and time, the coffee with its roaster and photo, stars, the recipe and water, one line of numbers, and your notes in full.
+- **Brewlab JSON import and export.** A recipe's, coffee's, gear's or water recipe's ⋯ menu has *Export Brewlab JSON…* (the item and what it uses, so its links still work), the title bar's + on those pages offers *New …* or *Import from Brewlab JSON…*, and Settings → Data → Move items between Brewlabs exports any or all of them. Export the recipes, coffees, gear and water recipes you pick as one file, with everything Brewlab knows about them, and import that file into another Brewlab or this one. Nothing changes until you confirm. Items you already have are skipped, and a recipe's links to the gear, water and coffee in the same file point at the new copies. Personal bag details (dates, freezing, price, your rating and notes) are only exported when you tick them, and photos stay behind.
+- **A page for each brew.** Tap a Brew Log entry to open it. The page has the date and time, the coffee (linked to its page), stars, recipe and water, who drank it, your notes, sliders and tags, everything recorded about the brew with its steps, planned against actual step times from the timer, and the coffee's age that day against its window. Rate, Re-brew and Edit are on the page, and Delete is in its ⋯ menu. Going back returns to where you were in the log.
+- **How it brewed** on brews: where a cup landed between two words, five stops each, all optional (tap a stop again to clear it). *Sour or bitter* (balanced in the middle), *Strength* (weak to strong, just right in the middle) and *Clarity* (muddy to clean) feed the compass and For next time, like the tags do; *Flavour* (flat to bright, light to heavy, not sweet to sweet) describes the coffee. They're in Log a brew, Save to Brew Log and Details, and each person who drank a brew has their own. The scales are data (`catalog/brew-vocab.json`). In forms they come right after the stars, with the target stop dashed; the tag field is now **Tasting notes** (it still feeds For next time). In lists (the Brew Log, a coffee's brews) the answers are one line of words.
+- **Insights → What you rate highest** also rates varieties, recipes, brewers and grinders, shows each value against your average (above or below it), and keeps values with one or two cups, drawn paler, instead of hiding them.
+- **Insights → Where your well-rated cups landed:** the average spot on each scale for cups at or above your "rated well" rating.
+- Bags have **variety, producer and elevation**. Imports from a link or pasted product text fill them instead of the notes. You can search and filter by variety, and the assistant can read and draft them.
+- Brew setup has **Log brew** next to *Ready to brew*: it goes straight to Save to Brew Log with setup's numbers, no timer (handy for a batch brewer). A recommended recipe has it too, next to *Brew now*, and logs without saving the recipe. Back returns to Brew setup.
+- Forms: numbers side by side (a step's water and start time, coffee / water / ratio) line up even when one label wraps or a note sits under one of them.
+
 ## 0.14.2
 
 - iPhone Duo and other foldables: after unfolding or rotating, the page is fully redrawn. Part of a list could stay on screen in the old layout, shifted to the side.

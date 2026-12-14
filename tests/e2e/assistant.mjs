@@ -24,7 +24,7 @@ try {
   const switched = (await get("recipes")).find((r) => r.grinderId && r.method && r.grindSetting != null && grinders.some((g) => g.id !== r.grinderId));
   const other = grinders.find((g) => g.id !== switched.grinderId);
   const answers = {
-    "Log a brew": { ...empty, brews: [{ editId: null, coffee: bags[0].name, inventoryId: bags[0].id, recipeId: null, brewedOn: "2024-03-02", brewerId: null, grinderId: grinder.id, doseG: 18, waterG: 300, tempC: 94, grindSetting: 40, rating: 4, tasteTags: ["sweet"], processTags: [], notes: "Enjoyed it", totalTimeSec: null, warnings: ["The brewer it named isn't in your gear, so pick one in the editor."] }] },
+    "Log a brew": { ...empty, brews: [{ editId: null, coffee: bags[0].name, inventoryId: bags[0].id, recipeId: null, brewedOn: "2024-03-02", brewerId: null, grinderId: grinder.id, doseG: 18, waterG: 300, tempC: 94, grindSetting: 40, rating: 4, tasteTags: ["sweet"], processTags: [], notes: "Enjoyed it", totalTimeSec: null, scales: [{ id: "extraction", stop: 4 }], warnings: ["The brewer it named isn't in your gear, so pick one in the editor."] }] },
     "Create a recipe": { ...empty, recipes: [{ editId: null, name: "Assistant test recipe", brewerId: brewer.id, grinderId: grinder.id, inventoryId: bags[0].id, method: "pourover", roastLevel: "Light", doseG: 19, waterG: 300, tempC: 93, grindSetting: 40, notes: "A test", steps: [{ label: "Bloom", detail: "Pour gently", atSec: 0, targetWaterG: 50 }, { label: "Pour", detail: "Pour more", atSec: 45, targetWaterG: 150 }, { label: "Finish", detail: "Pour the rest", atSec: 90, targetWaterG: 300 }, { label: "Draw down", detail: "Let it drain", atSec: null, targetWaterG: null }] }] },
     "Add a library grinder": { ...empty, gear: [{ editId: null, name: libGrinder.name, type: "grinder", brand: libGrinder.brand, details: null, units: null, burrs: null, defaultMethod: null }] },
     "Add a grinder": { ...empty, gear: [{ editId: null, name: "Assistant test grinder", type: "grinder", brand: "Test", details: null, units: "clicks", burrs: null, defaultMethod: null }] },
@@ -69,6 +69,7 @@ try {
   assert.equal(await page.locator(".assistant-message.assistant .assistant-bubble").first().innerText().then((t) => t.includes("**")), false, "Markdown marks aren't shown");
   await page.getByRole("button", { name: "Review brew" }).click();
   assert.equal(await page.locator("#bl-dose").inputValue(), "18");
+  assert.equal(await page.getByTestId("scale-extraction").getByRole("button", { name: "a bit bitter" }).getAttribute("aria-pressed"), "true", "the draft's scale answers fill the form");
   assert.match(await page.getByTestId("ai-draft-note").innerText(), /brewer it named isn't in your gear/, "the draft's notes show in its editor");
   // Back returns to the chat keeping the edits (no prompt: nothing is lost); reopening shows them.
   await page.locator("#bl-dose").fill("17");
@@ -298,7 +299,7 @@ try {
   await page.getByTestId("ask-brew").click();
   assert.match(await page.getByTestId("assistant-about").innerText(), /your brew of/);
   await closeAssistant();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back to Log" }).click(); // the brew's page
   await page.goto(`${base}/#/brew/recipes`);
   const card = page.locator('[data-testid^="recipe-"]').filter({ has: page.getByTestId("recipe-toggle") }).first();
   const recipeName = await card.locator(".row-title").innerText();

@@ -1,0 +1,151 @@
+// A coffee's page: tapping a Stash card opens it; details, freshness bar, brews, recipes and timeline; Log brew with
+// the bag picked and the scales; Edit and the ⋯ menu; Back returns to the Stash. The journal Brew Log shows the
+// scales, and Insights has "What moves your ratings". Run on a disposable instance with demo data.
+import assert from "node:assert/strict";
+import { chromium, devices } from "playwright";
+const base = process.env.BASE ?? "http://127.0.0.1:3178";
+const get = async (p) => (await fetch(`${base}${p}`)).json();
+const send = async (method, p, body) => (await fetch(`${base}${p}`, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).json();
+
+const bag = (await get("/api/inventory")).find((b) => b.status !== "finished");
+assert.ok(bag, "demo data has a bag");
+const daysAgo = (n) => new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA");
+const put = await send("PUT", `/api/inventory/${bag.id}`, { variety: "Example Variety", producer: "Example Producer", elevation: "1,850 m", roastDate: daysAgo(20), openedDate: daysAgo(15), roastLevel: "Light", frozenPeriods: [] });
+assert.equal(put.variety, "Example Variety", JSON.stringify(put));
+const recipe = (await get("/api/recipes"))[0];
+assert.equal((await send("PUT", `/api/recipes/${recipe.id}`, { ...recipe, inventoryId: bag.id })).inventoryId, bag.id);
+const browser = await chromium.launch();
+const page = await (await browser.newContext({ ...devices["iPhone 13"] })).newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+let passed = 0;
+const step = async (name, fn) => { await fn(); passed++; console.log("  ✓", name); };
+try {
+  await step("tapping a Stash card opens its page; Back returns", async () => {
+    await page.goto(`${base}/#/brew/stash`);
+    // A tap on the card's text (not its name): the name's link covers the card.
+    const box = await page.getByTestId(`bag-${bag.id}`).locator(".muted").first().boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.getByTestId(`coffee-${bag.id}`).waitFor();
+    assert.equal(await page.evaluate(() => location.hash), `#/brew/stash/bag-${bag.id}`);
+    await page.getByRole("button", { name: "Back to Stash" }).click();
+    await page.getByTestId(`bag-${bag.id}`).waitFor();
+    // The card's buttons still do their own thing (not the link under them).
+    await page.getByTestId(`bag-${bag.id}`).getByRole("button", { name: /^More actions for/ }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).waitFor();
+    assert.equal(await page.evaluate(() => location.hash), "#/brew/stash");
+    await page.keyboard.press("Escape");
+  });
+
+  await step("details, freshness bar, recipes and timeline", async () => {
+    await page.goto(`${base}/#/brew/stash/bag-${bag.id}`);
+    const c = page.getByTestId(`coffee-${bag.id}`);
+    await c.waitFor();
+    assert.equal(await page.getByTestId("coffee-name").textContent(), bag.name);
+    for (const t of ["Example Variety", "Example Producer", "1,850 m"]) await c.getByText(t).first().waitFor();
+    assert.match(await page.getByTestId("fresh-bar").getAttribute("aria-label"), /day 20 off roast\. Resting until day \d+, at its best until day \d+/);
+    await page.getByTestId("coffee-recipes").getByText(recipe.name).waitFor();
+    await page.getByTestId("coffee-timeline").getByText("Roasted").waitFor();
+  });
+
+  await step("Log brew picks this bag; the scales are saved and shown on the page and in the journal", async () => {
+    const before = (await get("/api/brews")).length;
+    await page.getByTestId("coffee-log").click();
+    await page.locator("#bl-dose").fill("16");
+    await page.locator("#bl-water").fill("256");
+    const scale = (id, word) => page.getByTestId(`scale-${id}`).getByRole("button", { name: word, exact: true });
+    await scale("extraction", "a bit sour").click();
+    await scale("clarity", "clean").click();
+    await scale("clarity", "clean").click(); // tapping again clears it
+    await scale("body", "leaning light").click();
+    await page.getByRole("button", { name: /^Save/ }).last().click();
+    await page.getByTestId("coffee-brews").getByTestId("brew-sliders").first().waitFor();
+    const brews = await get("/api/brews");
+    assert.equal(brews.length, before + 1);
+    assert.equal(brews[0].inventoryId, bag.id, "logged against this bag");
+    assert.deepEqual(brews[0].sliders, { extraction: 2, body: 2 });
+    await page.goto(`${base}/#/brew/log`);
+    await page.locator(".log-month-head").first().waitFor();
+    assert.equal(await page.getByTestId(`brew-${brews[0].id}`).getByTestId("brew-sliders").textContent(), "A bit sour · Leaning light", "one line of words in the journal");
+  });
+
+  await step("a brew's page; Rate edits the scales; Edit and the ⋯ menu work from the coffee's page", async () => {
+    const id = (await get("/api/brews"))[0].id;
+    await page.goto(`${base}/#/brew/stash/bag-${bag.id}`);
+    await page.getByTestId(`brew-${id}`).getByTestId("brew-details-open").click();
+    await page.getByTestId(`brew-page-${id}`).waitFor();
+    assert.match(await page.getByTestId("brew-page-title").textContent(), new RegExp(bag.name));
+    await page.getByTestId("brew-page-coffee").getByText(/Day \d+ off roast/).waitFor();
+    await page.getByTestId("brew-rate").click();
+    await page.getByTestId("bd-sliders").getByTestId("scale-sweetness").getByRole("button", { name: "sweet", exact: true }).click();
+    await page.getByTestId("save-rating").click();
+    await page.waitForFunction(async ([b, i]) => (await (await fetch(`${b}/api/brews`)).json()).find((x) => x.id === i).sliders.sweetness === 5, [base, id]);
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId("brew-page-cup").getByRole("img", { name: /Sweetness/ }).waitFor();
+    await page.getByRole("button", { name: "Back to Coffee" }).click(); // the page's back: to the coffee's page
+    await page.getByTestId("coffee-edit").click();
+    assert.equal(await page.locator("#bf-variety").inputValue(), "Example Variety");
+    await page.locator("#bf-elevation").fill("1,900 m");
+    await page.getByRole("button", { name: "Save" }).last().click();
+    await page.getByTestId(`coffee-${bag.id}`).getByText("1,900 m").waitFor();
+    await page.locator(".coffee-hero .menu .icon-btn").click();
+    await page.getByRole("menuitem", { name: "Storage history" }).waitFor();
+    await page.keyboard.press("Escape");
+  });
+
+  await step("Dialing in: Best, Settings, Compass and Progress tabs", async () => {
+    const brews = await get("/api/brews");
+    const top = (await get("/api/inventory")).map((b) => [b, brews.filter((x) => x.inventoryId === b.id && x.rating != null)]).sort((a, c) => c[1].length - a[1].length)[0];
+    await page.goto(`${base}/#/brew/stash/bag-${top[0].id}`);
+    const card = page.getByTestId("coffee-dial-in");
+    await card.waitFor();
+    await card.getByTestId("dial-tab-best").click();
+    await card.getByTestId("dial-best").waitFor();
+    const bestRating = Math.max(...top[1].map((x) => x.rating));
+    assert.match(await card.getByTestId("dial-best").textContent(), new RegExp(`(Best so far|Your top cup)${String(bestRating).replace(".", "\\.")}★`));
+    await card.getByTestId("dial-tab-settings").click();
+    await card.getByTestId("dial-settings").waitFor();
+    await card.getByTestId("dial-tab-compass").click();
+    const compass = card.getByTestId("dial-compass");
+    await compass.waitFor();
+    if (top[1].some((x) => x.sliders?.extraction != null && x.sliders?.strength != null)) {
+      assert.ok((await compass.locator(".compass-dot").count()) >= 1);
+      await card.getByTestId("dial-next").waitFor();
+      const n = await compass.locator(".compass-n").last().textContent();
+      assert.match(await card.getByTestId("dial-compass-rows").locator("li").first().textContent(), new RegExp(`^${n}`), "the rows are numbered like the dots");
+    }
+    await card.getByTestId("dial-tab-progress").click();
+    await card.getByTestId("dial-progress").waitFor();
+    if (top[1].length > 10) {
+      assert.equal(await card.locator("ol.dial-steps > li").count(), 10, "the latest 10 first");
+      await card.getByTestId("dial-progress-all").click();
+    }
+    assert.equal(await card.locator("ol.dial-steps > li").count(), top[1].length, "one numbered row per rated cup");
+    assert.match(await card.locator("ol.dial-steps > li").last().textContent(), /^1First cup/);
+    await page.reload();
+    await card.getByTestId("dial-progress").waitFor(); // the tab is remembered
+  });
+
+  await step("Insights: the scales card", async () => {
+    await page.goto(`${base}/#/brew/insights`);
+    await page.evaluate(() => localStorage.setItem("brewlab.insights.period", JSON.stringify("all")));
+    await page.reload();
+    const best = page.getByTestId("chart-best");
+    await best.waitFor();
+    const groups = await best.getByLabel("Rate by").locator("option").allTextContents();
+    for (const g of ["Varieties", "Recipes", "Brewers", "Grinders"]) assert.ok(groups.includes(g), `What you rate highest offers ${g}`);
+    await best.getByLabel("Rate by").selectOption({ label: "Recipes" });
+    await best.locator("ol.drivers li").first().waitFor();
+    assert.match(await best.textContent(), /your average [\d.]+★/, "values against your average");
+    assert.equal(await best.getByTestId("best-recipe").count(), 0, "no recipe filter while rating recipes");
+    assert.equal(await page.getByTestId("chart-drivers").count(), 0, "What moves your ratings is gone (What you rate highest covers it)");
+    if (await page.getByTestId("chart-sliders").count()) assert.match(await page.getByTestId("chart-sliders").textContent(), /landed/);
+  });
+
+  await step("a deleted coffee's page says so", async () => {
+    await page.goto(`${base}/#/brew/stash/bag-99999`);
+    await page.getByTestId("coffee-missing").waitFor();
+  });
+  assert.deepEqual(errors, []);
+  console.log(` ${passed} passed, 0 failed`);
+} finally { await browser.close(); }

@@ -203,6 +203,8 @@ export interface Brew {
   drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[] }[];
   /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
   share?: number;
+  /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */
+  sliders?: Record<string, number>;
   /** How it tasted (yours) and how it went (the brewer's). */
   tasteTags: string[];
   processTags: string[];
@@ -221,6 +223,10 @@ export interface Bag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  /** Free text: variety or cultivar, the farm or person who grew it, and elevation. */
+  variety: string | null;
+  producer: string | null;
+  elevation: string | null;
   roastLevel: string | null;
   roastDate: string | null;
   frozenPeriods: { from: string; to: string | null }[];

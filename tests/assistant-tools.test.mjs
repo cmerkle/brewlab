@@ -360,3 +360,49 @@ test("a reply that leaves out empty lists, and a long page hash, still work", as
   assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.answer, "Fine."); assert.deepEqual(r.body.bags, []);
   next = () => null;
 });
+
+test("scales, freshness and dialing in reach the assistant; drafts carry only real scales", async () => {
+  use("openai-compatible"); requests = [];
+  const day = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const bag = (await call("POST", "/api/inventory", { name: "Dial lot", roaster: "Example Roasters", roastLevel: "Light", roastDate: day(45), openedDate: day(40), amountG: 250 })).body;
+  const cups = [[14, 93, 3, { extraction: 1, strength: 3 }], [16, 93, 4.5, { extraction: 3, strength: 3, sweetness: 4 }], [16, 94, 4.5, { extraction: 3, strength: 4 }], [18, 94, 3, { extraction: 5, strength: 3 }]];
+  for (const [i, [grind, tempC, rating, sliders]] of cups.entries())
+    assert.equal((await call("POST", "/api/brews", { coffee: bag.name, inventoryId: bag.id, doseG: 15, waterG: 250, tempC, rating, sliders, grinderId: small.id, grinderName: small.name, grindSetting: grind, brewedAt: `${day(30 - i)}T08:00:00.000Z` })).status, 200);
+  const ctx = assistantContext(db, 1, getSettings(db, 1)), runner = new ToolRunner(ctx.tools), run = (n, a) => JSON.parse(runner.run(n, a));
+
+  // Scale answers in words, searchable.
+  const brews = run("search_brews", { bagId: bag.id, sort: "oldest" }).items;
+  assert.match(Object.values(brews[0].scales).join(" "), /sour/i, "extraction 1 reads as sour");
+  assert.equal(run("search_brews", { query: "sour", bagId: bag.id }).total, 1);
+  assert.ok(!("scales" in run("search_brews", { bagId: old.id }).items[0]), "a brew without answers has no scales field");
+
+  // Freshness as the coffee page shows it, plus the open-bag rule and the settings behind it.
+  const snap = ctx.snapshot(), mine = snap.stash.find((b) => b.name === "Dial lot");
+  assert.equal(mine.restDays, 45); assert.ok(mine.window.peakUntilDay >= 45 || mine.window.widenedFromRatings, JSON.stringify(mine.window));
+  assert.equal(mine.openDays, 40); assert.match(mine.openRule, /past the 30-day rule of thumb/);
+  assert.deepEqual(snap.settings.freshness, { openBagDays: 30, ratedWellFrom: getSettings(db, 1).freshness.goodRating, widenWindowFromRatings: getSettings(db, 1).freshness.fromRatings });
+  assert.equal(run("get_bag", { id: bag.id }).openDays, 40);
+
+  // Dialing in: best cup, settings with the 2-cup rule, what changed, the recent scales.
+  const dial = run("dial_in", { bagId: bag.id });
+  assert.equal(dial.ratedCups, 4); assert.equal(dial.bestCup.rating, 4.5); assert.equal(dial.bestCup.sameSettingsCups, 1);
+  const grind = dial.settings.find((s) => s.setting === "grind on Small grinder");
+  assert.equal(grind.best, "16 clicks", "the only grind with 2+ cups"); assert.equal(grind.values.length, 3);
+  assert.equal(dial.recentCups[0].changedBefore, "first cup"); assert.match(dial.recentCups[1].changedBefore.join(" "), /14.*16/);
+  assert.match(Object.values(dial.scalesOfRecentCups[3].scales).join(" "), /bitter/i);
+  assert.match(run("dial_in", { bagId: open.id }).note, /No rated cups/);
+  assert.match(run("dial_in", { bagId: 999999 }).error, /No bag/);
+
+  // brew_troubleshoot takes scale answers the person describes.
+  assert.equal(run("brew_troubleshoot", { scales: [{ id: "extraction", stop: 1 }] }).rulesOfThumb.diagnosis, "under");
+
+  // Drafts: unknown and retired scales are dropped with a warning; the prompt names the scales.
+  const none = { editId: null, coffee: "Dial lot", inventoryId: bag.id, recipeId: null, brewedOn: null, brewerId: null, grinderId: null, doseG: 15, waterG: 250, tempC: null, grindSetting: null, rating: 4, tasteTags: [], processTags: [], notes: null, totalTimeSec: null };
+  Object.assign(final, { brews: [{ ...none, scales: [{ id: "extraction", stop: 2 }, { id: "made-up", stop: 3 }, { id: "bitterness", stop: 2 }, { id: "extraction", stop: 4 }] }] });
+  next = () => null;
+  const r = (await ask()).body;
+  assert.deepEqual(r.brews[0].scales, [{ id: "extraction", stop: 2 }]);
+  assert.match(r.brews[0].warnings.join(" "), /scale Brewlab doesn't ask about/);
+  assert.match(JSON.stringify(requests[0].body), /extraction = /, "the prompt lists the scales");
+  Object.assign(final, { brews: [] });
+});

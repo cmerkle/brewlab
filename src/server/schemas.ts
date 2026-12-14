@@ -107,6 +107,8 @@ export const BrewSchema = z.object({
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */
   tasteTags: tagList.optional(),
   processTags: tagList.optional(),
+  /** Taste sliders, 1–5 by slider id (your own, like tasteTags). */
+  sliders: z.record(z.string().regex(/^[a-z0-9-]{1,30}$/), z.number().int().min(1).max(5)).refine((o) => Object.keys(o).length <= 10, "Too many sliders").optional(),
   timeline: TimelineSchema.nullable().optional(),
   /** This brew followed the suggestion made for that earlier brew (its id). */
   suggestionFrom: z.number().int().nullable().optional(),
@@ -143,6 +145,10 @@ export const InventorySchema = z.object({
   roaster: str(200),
   origin: str(200),
   processMethod: str(200),
+  /** Variety or cultivar ("Caturra, Castillo"), producer (farm or person) and elevation ("1,900 m"): free text. */
+  variety: str(200),
+  producer: str(200),
+  elevation: str(100),
   roastLevel: str(100),
   roastDate: date,
   frozenPeriods: z.array(z.object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }).nullable() })).max(500).optional(),
