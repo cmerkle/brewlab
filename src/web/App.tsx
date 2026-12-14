@@ -72,6 +72,12 @@ function useRelayoutOnResize() {
       b.style.transform = "translateZ(0)";
       void b.offsetHeight; // force layout
       b.style.transform = "";
+      // A layout alone can leave stale tiles on screen (WebKit only repaints what it thinks changed; after an unfold the
+      // scrolling <main> showed part of the old frame). Giving it its own layer for one frame, then taking it away,
+      // makes WebKit repaint all of it.
+      const h = document.documentElement;
+      h.classList.add("repaint");
+      requestAnimationFrame(() => requestAnimationFrame(() => h.classList.remove("repaint")));
     };
     const schedule = () => {
       timers.splice(0).forEach(clearTimeout);
