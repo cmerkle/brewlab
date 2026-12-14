@@ -11,6 +11,7 @@ try {
   const form = page.getByTestId("brew-form");
   await form.getByRole("group", { name: "Ratio quick toggles" }).getByRole("button", { name: "1:15", exact: true }).click();
   await form.locator("#bl-dose").fill("20");
+  await page.waitForFunction(() => document.getElementById("bl-water")?.value === "300");
   assert.equal(await form.locator("#bl-water").inputValue(), "300");
   await form.getByRole("group", { name: "Water units" }).getByRole("button", { name: "oz" }).click();
   await page.waitForFunction(() => document.getElementById("bl-water")?.value === "10.6");
