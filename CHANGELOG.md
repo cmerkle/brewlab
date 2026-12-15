@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Setup's pinned Next / Skip (and the recipe library's Add) sit right on the bottom edge on phones; a strip of the list showed below them.
+
 ## 0.16.2
 
 - **Recipes from the library, any time.** Recipes' + has *From the recipe library…*: the library's recipes for your brewers, with the grind already in your grinder's units; tick the ones you want.
