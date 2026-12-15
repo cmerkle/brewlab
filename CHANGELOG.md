@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.2
 
 - **Recipes from the library, any time.** Recipes' + has *From the recipe library…*: the library's recipes for your brewers, with the grind already in your grinder's units; tick the ones you want.
 - **Adding a brewer offers its recipes.** After you add a brewer (from the gear library or your own), Brewlab lists the library's recipes for it, ticked; add them or say Not now. A second brewer of the same kind gets its own.
