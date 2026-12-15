@@ -83,8 +83,12 @@ export const RecipeSchema = z.object({
 const tagList = z.array(z.string().max(60, "A tag can be at most 60 characters")).max(30, "At most 30 tags");
 /** When each step actually started (seconds from Start timer) next to its plan, and when it finished. */
 export const TimelineSchema = z.object({
-  steps: z.array(z.object({ plannedSec: z.number().min(0).max(36000), startSec: z.number().min(0).max(36000) })).max(50),
+  // plannedG/pouredG: the step's target and, when − / + changed it on the timer, what was actually poured (grams).
+  steps: z.array(z.object({ plannedSec: z.number().min(0).max(36000), startSec: z.number().min(0).max(36000),
+    plannedG: z.number().min(0).max(5000).nullable().optional(), pouredG: z.number().min(0).max(5000).nullable().optional() })).max(50),
   finishSec: z.number().min(0).max(36000).nullable(),
+  /** Typed in after brewing (a brew logged without the timer), not measured. */
+  entered: z.boolean().optional(),
 });
 /** A web link: http(s) only (empty → null). People, imports and AI answers all go through this. */
 const linkUrl = z.string().max(2000).nullable().optional()
@@ -115,6 +119,8 @@ export const BrewSchema = z.object({
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */
   tasteTags: tagList.optional(),
   processTags: tagList.optional(),
+  /** Taste sliders, 1–5 by slider id (your own, like tasteTags). */
+  sliders: z.record(z.string().regex(/^[a-z0-9-]{1,30}$/), z.number().int().min(1).max(5)).refine((o) => Object.keys(o).length <= 10, "Too many sliders").optional(),
   timeline: TimelineSchema.nullable().optional(),
   /** This brew followed the suggestion made for that earlier brew (its id). */
   suggestionFrom: z.number().int().nullable().optional(),
@@ -153,6 +159,10 @@ export const InventorySchema = z.object({
   roaster: str(200),
   origin: str(200),
   processMethod: str(200),
+  /** Variety or cultivar ("Caturra, Castillo"), producer (farm or person) and elevation ("1,900 m"): free text. */
+  variety: str(200),
+  producer: str(200),
+  elevation: str(100),
   roastLevel: str(100),
   roastDate: date,
   frozenPeriods: z.array(z.object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }).nullable() })).max(500).optional(),

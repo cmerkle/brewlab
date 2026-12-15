@@ -1,5 +1,6 @@
 import { CoffeeField } from "./CoffeeField";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
+import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
@@ -9,11 +10,11 @@ import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, se
 import { GrinderSwitcher, grindFor, grindLabel, methodOf } from "../grindui";
 import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
-import { useHeldRatio } from "./RatioCalculator";
+import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { roastLevelOf } from "../../shared/stash";
-import { RecipesStep } from "../Setup";
+import { RecipesStep, LibraryRecipes } from "../Setup";
 import { matchesFilters, NO_FILTERS, type FacetDef, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 
@@ -37,6 +38,9 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   useAction("new-recipe", () => setEditing("new"));
   // CoffeeJSON: open what someone sent (its recipes open as unsaved drafts in the editor; its coffees can go to the Stash).
   const [importing, setImporting] = useState(false);
+  useAction("open-coffeejson", () => setImporting(true));
+  const [library, setLibrary] = useState(false);
+  useAction("add-library-recipes", () => setLibrary(true));
 
   const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
@@ -96,8 +100,9 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
         </section>
       ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
-      {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} onImport={editing === "new" ? () => { setEditing(null); setImporting(true); } : undefined} />}
+      {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} onEditGrinder={(id) => { setImporting(false); onEditGrinder(id); }} />}
+      {library && <LibraryRecipes onClose={() => setLibrary(false)} />}
       {sheet && <FilterSheet title="Filter recipes" items={recipes} facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} onClose={() => setSheet(false)} query={matchesQuery} noun={["recipe", "recipes"]} />}
     </div>
   );
@@ -117,7 +122,7 @@ function NoRecipes({ onNew, onImport }: { onNew: () => void; onImport: () => voi
       <div className="row wrap">
         <button className="primary" onClick={() => setStarters(true)} data-testid="add-starters">Add starter recipes…</button>
         <button onClick={onNew}>New recipe</button>
-        <button onClick={onImport} data-testid="cj-import-open-empty">Open a CoffeeJSON recipe…</button>
+        <button onClick={onImport} data-testid="cj-import-open-empty">Import from CoffeeJSON…</button>
       </div>
       {starters && (
         <FullScreen title="Starter recipes" onClose={() => setStarters(false)}>
@@ -220,6 +225,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
                 ...(canShare ? [{ label: r.shared ? "Stop sharing" : "Share with household", onClick: share, testId: "recipe-share" }] : []),
                 { label: "Share as CoffeeJSON…", onClick: () => setSharingCj(true), testId: "recipe-coffeejson" },
                 ...(canAsk ? [{ label: "Ask the assistant", onClick: () => askAssistant({ kind: "recipe", id: r.id, label: r.name }) }] : []),
+                { label: "Export Brewlab JSON…", onClick: () => exportItem("recipes", r.id), testId: "export-json" },
                 ...(onEdit ? [{ label: "Delete", onClick: del, danger: true }] : []),
               ];
               return more.length > 0 && <Menu label={`More actions for ${r.name}`} items={more} />;
@@ -234,7 +240,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, sourceNote, onImport, carried, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; /** Where an unsaved `initial` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string; /** A blank new recipe offers to open a CoffeeJSON recipe instead. */ onImport?: () => void;
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, sourceNote, carried, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; /** Where an unsaved `initial` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string; 
   /** The CoffeeJSON element an opened recipe came from: saved with it, so sharing it sends what came in. */ carried?: unknown } & DraftProps) {
   const source = draft ?? recipe ?? initial;
   const { gear, bags, limits, reload, toast, settings } = useData();
@@ -346,21 +352,20 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     }
   };
 
-  const brewNow = () => {
+  const brewNow = (mode: "timer" | "log" = "timer") => {
     const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps);
     if (problem) { showPlanError(problem); return; }
     const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
     onBrew?.({ ...f, recipeId: savedId, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: grinder?.name ?? f.grinderName,
-      doseG: f.doseG!, waterG: f.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null });
+      doseG: f.doseG!, waterG: f.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null }, mode);
   };
 
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
   return (
     <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
-      footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button><button className="primary grow" disabled={saving} onClick={brewNow}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
+      footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save} aria-label={saving ? undefined : "Save recipe"}>{saving ? "Saving…" : <>Save<span className="wide-word"> recipe</span></>}</button><button disabled={saving} onClick={() => brewNow("log")} data-testid="recipe-log-brew" aria-label="Log brew">Log<span className="wide-word"> brew</span></button><button className="primary grow" disabled={saving} onClick={() => brewNow()}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
       <div className="stack form grouped" data-testid={draft ? "recommended-recipe-editor" : undefined}>
         {aiEdit && <AiDraftNote onDiscard={onDiscard} text={AI_EDIT_NOTE} warnings={warnings} changes={changes} />}
-        {onImport && !recipe && !draft && !initial && <p className="muted small" data-testid="cj-import-open">Someone sent you a recipe? <button type="button" className="link" onClick={() => { if (JSON.stringify(f) === initialForm.current || confirmDiscard(true)) onImport(); }}>Open a CoffeeJSON recipe…</button></p>}
         {(draft || initial) && <AiDraftNote onDiscard={onDiscard} text={sourceNote ?? `AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
         <div className="group">
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
@@ -398,16 +403,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} label="Water recipe (default)" />
         </div>
         <div className="group">
-          <div className="cols cols-3">
-          <Field label="Coffee (g)" htmlFor="re-dose"><NumInput id="re-dose" value={held.dose} onChange={held.setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
-          <WaterInput id="re-water" label={effMethod === "espresso" ? "Yield" : "Water"} grams={held.water} onChange={held.setWaterTyped} />
-          <Field label="Ratio 1:" info={<>The ratio stays put: change the coffee and the {effMethod === "espresso" ? "yield" : "water"} follows, and the other way round; the steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}. A new ratio keeps {held.last === "water" ? `the ${effMethod === "espresso" ? "yield" : "water"}` : "the coffee dose"} fixed (whichever you edited last).</>} htmlFor="re-ratio"><NumInput id="re-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
-          </div>
-        <div className="toggles" role="group" aria-label="Ratio quick toggles">
-          {RATIO_TOGGLES.map((r) => (
-            <button key={r} type="button" className={held.ratio != null && Math.abs(held.ratio - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>
-          ))}
-        </div>
+          <RatioFields held={held} idPrefix="re" waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />
         {draft && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
           <Field label="Timing per 2× dose (%)" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}

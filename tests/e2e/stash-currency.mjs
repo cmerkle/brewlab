@@ -8,7 +8,7 @@ let currency = "CAD";
 try {
   await page.route("**/api/import/link", route => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ found: true, message: "Imported", fields: ["name", "price"], draft: { name: "Morning Lot", price: 25, ...(currency ? { priceCurrency: currency } : {}) } }) }));
   await page.goto(`${base}/#/brew/stash`);
-  await page.getByRole("button", { name: "Add a bag" }).click();
+  await page.getByRole("button", { name: "Add a bag" }).click().then(() => page.getByTestId("add-new").click());
   await page.locator("#bf-link").fill("https://roaster.example/products/morning");
   const fetchButton = page.getByRole("button", { name: "Fetch", exact: true });
   await fetchButton.click();

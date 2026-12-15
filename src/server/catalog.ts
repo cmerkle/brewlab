@@ -225,9 +225,9 @@ export interface OwnedGear {
   grindRanges?: GrindRanges | null;
 }
 
-/** Render a template onto the user's gear → recipe values (no DB ids). */
-export function renderTemplate(t: RecipeTemplateT, owned: OwnedGear[]) {
-  const brewers = owned.filter((g) => g.type === "brewer");
+/** Render a template onto the user's gear → recipe values (no DB ids). With `brewerId`, onto that brewer only. */
+export function renderTemplate(t: RecipeTemplateT, owned: OwnedGear[], brewerId?: string) {
+  const brewers = owned.filter((g) => g.type === "brewer" && (brewerId == null || g.id === brewerId));
   // Owned copies of a library model keep its id as catalogId (a second ZP6 is "zp6-2").
   const isModel = (b: OwnedGear, id: string) => b.id === id || b.catalogId === id;
   const byId = t.brewer.ids.map((id) => brewers.find((b) => isModel(b, id))).find(Boolean) ?? null;
@@ -347,16 +347,22 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
 
 /** Templates the user's gear can brew, rendered — one per (family, brewer): an exact model match
     beats a category match, so a single V60 gets one "Show Horse", not three. */
-export function compatibleTemplates(owned: OwnedGear[]) {
+export function compatibleTemplates(owned: OwnedGear[], brewerId?: string) {
   const out = new Map<string, { template: RecipeTemplateT; rendered: ReturnType<typeof renderTemplate> }>();
   for (const t of loadCatalog().recipes) {
-    const r = renderTemplate(t, owned);
+    const r = renderTemplate(t, owned, brewerId);
     if (!r.compatible) continue;
     const key = `${t.family ?? t.id}::${r.brewerId}`;
     const prev = out.get(key);
     if (!prev || (prev.rendered.matchedBy === "category" && r.matchedBy === "id")) out.set(key, { template: t, rendered: r });
   }
   return [...out.values()];
+}
+
+/** compatibleTemplates for each brewer on its own (two V60s both get their recipes), or for one brewer. */
+export function templatesByBrewer(owned: OwnedGear[], brewerId?: string) {
+  const brewers = owned.filter((g) => g.type === "brewer" && (brewerId == null || g.id === brewerId));
+  return brewers.flatMap((b) => compatibleTemplates(owned, b.id));
 }
 
 /** Gear row values for a library entry (installed as a user-owned, editable copy). */
@@ -576,6 +582,12 @@ const BrewVocabSchema = z.object({
   taste: z.array(BrewWordSchema),
   process: z.array(BrewWordSchema),
   limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5) }),
+  sliders: z.array(z.object({
+    id: z.string().regex(/^[a-z0-9-]{1,30}$/), label: z.string().min(1).max(30), low: z.string().min(1).max(30), high: z.string().min(1).max(30),
+    kind: z.enum(["dialIn", "flavour"]).optional(), middle: z.string().min(1).max(30).optional(), target: z.enum(["middle", "high"]).optional(),
+    lowLeans: z.array(z.enum(LEANS)).max(3).optional(), highLeans: z.array(z.enum(LEANS)).max(3).optional(), retired: z.boolean().optional(),
+  }).refine((d) => d.kind !== "dialIn" || d.target != null, "a dialIn scale needs a target")).max(10)
+    .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "slider ids must be unique").default([]),
 }).superRefine((v, ctx) => {
   for (const k of ["taste", "process"] as const) {
     const seen = new Set<string>();
@@ -586,7 +598,7 @@ const BrewVocabSchema = z.object({
   }
 });
 let brewVocabCache: { vocab: BrewVocab; error: string | null } | null = null;
-const EMPTY_BREW_VOCAB = { version: 1, leans: Object.fromEntries(LEANS.map((l) => [l, { label: l, why: "", changes: [] }])), taste: [], process: [], limits: { tempMinC: 80, tempMaxC: 100, maxChanges: 2 } } as unknown as BrewVocab;
+const EMPTY_BREW_VOCAB = { version: 1, leans: Object.fromEntries(LEANS.map((l) => [l, { label: l, why: "", changes: [] }])), taste: [], process: [], limits: { tempMinC: 80, tempMaxC: 100, maxChanges: 2 }, sliders: [] } as unknown as BrewVocab;
 export function loadBrewVocab(dir = CATALOG_DIR, fresh = false): { vocab: BrewVocab; error: string | null } {
   if (brewVocabCache && !fresh && dir === CATALOG_DIR) return brewVocabCache;
   let out: { vocab: BrewVocab; error: string | null };

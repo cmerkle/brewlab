@@ -5,9 +5,10 @@ import type { DB } from "./db.js";
 import { nowIso } from "./db.js";
 import { getSettings } from "./settings.js";
 import { loadBrewVocab } from "./catalog.js";
-import { parseTags } from "./bags.js";
+import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
 import { adviseFromRules, somethingOff, LEANS, type Advice, type AdviceChange, type AdviceInput } from "../shared/suggest.js";
+import { timelineLines, type Timeline } from "../shared/timeline.js";
 import { dialToValue, safeRecommendedDial, effectiveRanges, rangeFor, fmtGrind, METHODS, type GrinderLike, type Method } from "../shared/grind.js";
 
 export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
@@ -30,13 +31,14 @@ function methodOf(db: DB, b: any): Method | null {
 
 /** Everything a suggestion is made from: the brew, the brewer's process tags, everyone's taste tags and ratings. */
 export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
-  const others = db.prepare("SELECT rating, tasteTags FROM brew_drinkers WHERE brewId=?").all(brew.id) as { rating: number | null; tasteTags: string }[];
+  const others = db.prepare("SELECT rating, tasteTags, sliders FROM brew_drinkers WHERE brewId=?").all(brew.id) as { rating: number | null; tasteTags: string; sliders: string }[];
   const n = (x: unknown) => (x == null || x === "" ? null : Number(x));
   return {
     brew,
     ratings: [brew.rating, ...others.map((o) => o.rating)].filter((r): r is number => r != null),
     tasteTags: [...parseTags(brew.tasteTags), ...others.flatMap((o) => parseTags(o.tasteTags))],
     processTags: parseTags(brew.processTags),
+    sliders: [parseSliders(brew.sliders), ...others.map((o) => parseSliders(o.sliders))],
     doseG: n(brew.doseG), waterG: n(brew.waterG), tempC: n(brew.tempC), grindSetting: n(brew.grindSetting),
     method: methodOf(db, brew), grinder: grinderOf(db, brew.grinderId),
   };
@@ -51,7 +53,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>): str
   const range = g && input.method ? rangeFor(g, input.method) : null;
   const er = g ? effectiveRanges(g) : null;
   const steps = (parse(b.steps) ?? []) as { label: string; atSec?: number; targetWaterG?: number | null }[];
-  const tl = parse(b.timeline) as { steps: { plannedSec: number; startSec: number }[]; finishSec: number | null } | null;
+  const tl = parse(b.timeline) as Timeline | null;
   const bag = b.inventoryId ? (db.prepare("SELECT name, roaster, origin, processMethod, roastLevel, roastDate FROM inventory_items WHERE id=?").get(b.inventoryId) as any) : null;
   const days = bag?.roastDate ? Math.round((Date.parse(b.brewedAt) - Date.parse(bag.roastDate)) / 86_400_000) : null;
   const drinkers = db.prepare("SELECT u.name, d.rating, d.tasteTags, d.notes FROM brew_drinkers d JOIN users u ON u.id=d.userId WHERE d.brewId=?").all(b.id) as any[];
@@ -71,12 +73,9 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>): str
     bag ? `- Bag: ${bag.name}${bag.roaster ? ` from ${bag.roaster}` : ""}${bag.origin ? `, ${bag.origin}` : ""}${bag.processMethod ? `, ${bag.processMethod}` : ""}${bag.roastLevel ? `, ${bag.roastLevel} roast` : ""}${days != null ? `, ${days} days off roast` : ""}` : `- Coffee: ${b.coffee ?? "not recorded"}`,
   ];
   if (steps.length) {
-    lines.push("", "## Steps (planned start → actual start)");
-    steps.forEach((s, i) => {
-      const t = tl?.steps[i];
-      lines.push(`- ${s.label}${s.targetWaterG != null ? ` to ${s.targetWaterG} g` : ""}: ${fmtSec(s.atSec ?? 0)}${t ? ` → ${fmtSec(t.startSec)}` : ""}`);
-    });
-    if (tl?.finishSec != null) lines.push(`- Finished at ${fmtSec(tl.finishSec)}`);
+    lines.push("", "## Steps (water targets are scale readings, cumulative)");
+    if (tl) for (const l of timelineLines(tl, steps)) lines.push(`- ${l}`);
+    else steps.forEach((s) => lines.push(`- ${s.label}${s.targetWaterG != null ? ` to ${s.targetWaterG} g` : ""} at ${fmtSec(s.atSec ?? 0)}`));
   }
   lines.push("", "## How it went");
   lines.push(`- The brewer: rating ${b.rating ?? "none"}/5; tasted: ${parseTags(b.tasteTags).join(", ") || "—"}; process: ${parseTags(b.processTags).join(", ") || "—"}${b.notes ? `; notes: ${b.notes}` : ""}`);

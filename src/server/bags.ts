@@ -19,6 +19,17 @@ export const parseTags = (v: unknown): string[] => {
   }
 };
 
+/** A brew's taste sliders ({ acidity: 3 }): whole numbers 1–5 only. */
+export const parseSliders = (v: unknown): Record<string, number> => {
+  try {
+    const x = JSON.parse(String(v ?? "{}"));
+    if (!x || typeof x !== "object" || Array.isArray(x)) return {};
+    return Object.fromEntries(Object.entries(x).filter(([k, n]) => /^[a-z0-9-]{1,30}$/.test(k) && Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 5)) as Record<string, number>;
+  } catch {
+    return {};
+  }
+};
+
 /** Clean, lower-case, de-duplicated tags. */
 export const cleanTags = (tags: string[] | null | undefined) => [...new Set((tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 40);
 

@@ -1,3 +1,4 @@
+import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
 import type { Hardness, VolumeUnit, WaterAdditive, WaterBase, WaterLine } from "../shared/water";
@@ -207,13 +208,15 @@ export interface Brew {
   drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[] }[];
   /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
   share?: number;
+  /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */
+  sliders?: Record<string, number>;
   /** How it tasted (yours) and how it went (the brewer's). */
   tasteTags: string[];
   processTags: string[];
   /** When each step actually started, from the timer (null for brews logged by hand or before). */
   timeline: BrewTimeline | null;
 }
-export interface BrewTimeline { steps: { plannedSec: number; startSec: number }[]; finishSec: number | null }
+export type { BrewTimeline };
 
 /** "For next time" (src/server/advice.ts). */
 export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
@@ -227,6 +230,10 @@ export interface Bag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  /** Free text: variety or cultivar, the farm or person who grew it, and elevation. */
+  variety: string | null;
+  producer: string | null;
+  elevation: string | null;
   roastLevel: string | null;
   roastDate: string | null;
   frozenPeriods: { from: string; to: string | null }[];

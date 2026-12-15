@@ -1,5 +1,5 @@
 {
-  "about": "Words for how a brew tasted and how it went (the tag suggestions on the brew log), and the general rules of thumb Brewlab uses to suggest what to change next time when no AI is used. These are common brewing guidance, not measurements: a word 'leans' toward a likely cause, and each cause lists the changes to try. Grind changes are a percent of the grinder's range for the method (positive = coarser); temperature in °C; dose in percent of the dose (the water stays).",
+  "about": "Words for how a brew tasted and how it went (the tag suggestions on the brew log), and the general rules of thumb Brewlab uses to suggest what to change next time when no AI is used. These are common brewing guidance, not measurements: a word 'leans' toward a likely cause, and each cause lists the changes to try. Grind changes are a percent of the grinder's range for the method (positive = coarser); temperature in °C; dose in percent of the dose (the water stays). The sliders are scales a cup is placed on between two words, five steps stored 1–5 with 3 in the middle (each drinker's own). 'dialIn' scales have a target (the middle, or the high end) and point to a cause when a cup is off it (lowLeans / highLeans), like the words do; 'flavour' scales only describe the coffee. A 'retired' scale isn't asked any more but still shows on brews that have it.",
   "version": 1,
   "leans": {
     "under": {
@@ -94,5 +94,14 @@
     { "label": "flat bed", "good": true },
     { "label": "even drawdown", "good": true }
   ],
-  "limits": { "tempMinC": 80, "tempMaxC": 100, "maxChanges": 2 }
+  "limits": { "tempMinC": 80, "tempMaxC": 100, "maxChanges": 2 },
+  "sliders": [
+    { "id": "extraction", "label": "Sour or bitter", "low": "Sour", "high": "Bitter", "middle": "Balanced", "kind": "dialIn", "target": "middle", "lowLeans": ["under"], "highLeans": ["over"] },
+    { "id": "strength", "label": "Strength", "low": "Weak", "high": "Strong", "middle": "Just right", "kind": "dialIn", "target": "middle", "lowLeans": ["weak"], "highLeans": ["strong"] },
+    { "id": "clarity", "label": "Clarity", "low": "Muddy", "high": "Clean", "kind": "dialIn", "target": "high", "lowLeans": ["uneven"] },
+    { "id": "acidity", "label": "Acidity", "low": "Flat", "high": "Bright", "kind": "flavour" },
+    { "id": "body", "label": "Body", "low": "Light", "high": "Heavy", "kind": "flavour" },
+    { "id": "sweetness", "label": "Sweetness", "low": "Not sweet", "high": "Sweet", "kind": "flavour" },
+    { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "kind": "flavour", "retired": true }
+  ]
 }

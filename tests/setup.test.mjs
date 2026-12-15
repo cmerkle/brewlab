@@ -140,6 +140,27 @@ test("V60 + a custom Comandante (calibrated pour-over range) → Hoffmann in Com
   server.closeAllConnections(); server.close();
 });
 
+test("library recipes per brewer: a second V60 gets its own, and items add to the brewer named", async () => {
+  const { server, call } = await start("perbrewer.db");
+  const a = (await call("POST", "/api/gear/from-catalog", { catalogId: "hario-v60-02" })).body;
+  const b = (await call("POST", "/api/gear/from-catalog", { catalogId: "hario-v60-02" })).body;
+  assert.notEqual(a.id, b.id);
+  const all = (await call("GET", "/api/setup/templates")).body;
+  assert.ok(all.some((t) => t.id === "hoffmann-v60" && t.brewerId === a.id) && all.some((t) => t.id === "hoffmann-v60" && t.brewerId === b.id), "each V60 is offered Hoffmann");
+  const onlyB = (await call("GET", `/api/setup/templates?brewerId=${b.id}`)).body;
+  assert.ok(onlyB.length > 0 && onlyB.every((t) => t.brewerId === b.id), "?brewerId= lists that brewer's only");
+  const made = (await call("POST", "/api/recipes/from-templates", { items: [{ id: "hoffmann-v60", brewerId: b.id }] })).body;
+  assert.equal(made.created.length, 1);
+  assert.equal(made.created[0].brewerId, b.id, "added for the brewer named, not the first V60");
+  const again = (await call("GET", `/api/setup/templates?brewerId=${b.id}`)).body;
+  assert.equal(again.find((t) => t.id === "hoffmann-v60").alreadyAdded, true);
+  assert.equal((await call("GET", `/api/setup/templates?brewerId=${a.id}`)).body.find((t) => t.id === "hoffmann-v60").alreadyAdded, false, "the other V60 still can");
+  assert.equal((await call("POST", "/api/recipes/from-templates", { items: [{ id: "aeropress-default", brewerId: a.id }] })).status, 400, "a recipe that brewer can't brew");
+  assert.equal((await call("POST", "/api/recipes/from-templates", { items: [{ id: "hoffmann-v60" }] })).status, 400, "items need a brewer");
+  assert.equal((await call("GET", "/api/setup/templates?brewerId=nope")).body.length, 0);
+  server.closeAllConnections(); server.close();
+});
+
 test("demo data loads into an empty install and is fictional", async () => {
   const { server, call } = await start("demo.db");
   const r = await call("POST", "/api/setup/demo");

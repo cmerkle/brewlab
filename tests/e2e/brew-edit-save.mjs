@@ -17,13 +17,14 @@ try {
   const brew = (await api('GET', '/api/brews'))[0];
   await page.goto(`${base}/#/brew/log`);
   await page.locator(`[data-testid="brew-${brew.id}"]`).getByTestId('brew-details-open').click();
+  await page.getByTestId('brew-rate').click();
   await page.locator('#bd-notes').fill('Tasted after brewing');
   // The server normalizes tags to lowercase; the saved form must accept that normalization.
   await page.locator('#bd-taste').fill('Sour');
   await page.locator('#bd-taste').press('Enter');
   await page.locator('#bd-process').fill('Fast Drawdown');
   await page.locator('#bd-process').press('Enter');
-  const ask = page.getByTestId('advice-ask');
+  const ask = page.getByTestId('brew-details').getByTestId('advice-ask');
   await ask.waitFor();
   assert.equal(await ask.isDisabled(), true);
   await page.getByTestId('save-rating').click();
@@ -36,7 +37,7 @@ try {
   await ask.click();
   assert.equal((await suggestion).ok(), true);
   await page.getByTestId('advice-again').waitFor();
-  await page.getByTestId('edit-brew').click();
+  await page.getByTestId('edit-brew').last().click() // the dialog's (the page behind it has one too);
   await page.locator('#bl-notes').fill('Updated tasting notes');
   const again = page.getByTestId('advice-again');
   await again.waitFor();

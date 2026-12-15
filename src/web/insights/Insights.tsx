@@ -1,6 +1,7 @@
-// More → Insights: your coffee habits and preferences at a glance. Everything below the filter row
-// follows the same period (and, for the coffee charts, the same scope), so the numbers agree.
-import { useEffect, useMemo, useState } from "react";
+// More → Insights: your coffee habits and preferences at a glance, in five tabs (#/brew/insights/<tab>): Overview,
+// Coffee, Gear, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
+// across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useData, usePref } from "../ui";
 import { api, type Brew } from "../api";
 import { useMe } from "../Auth";
@@ -10,7 +11,29 @@ import {
   ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
   usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
-import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart } from "./charts";
+import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart, DriverList, rateColor } from "./charts";
+import { TasteSection } from "./Taste";
+
+export const INSIGHT_TABS = [
+  { id: "overview", label: "Overview" }, { id: "coffee", label: "Coffee" }, { id: "gear", label: "Gear" }, { id: "taste", label: "Taste" }, { id: "brewing", label: "Brewing" },
+] as const;
+export type InsightTab = (typeof INSIGHT_TABS)[number]["id"];
+export const insightTab = (arg: string): InsightTab => (INSIGHT_TABS.some((t) => t.id === arg) ? (arg as InsightTab) : "overview");
+
+/** The Insights tabs, under the title bar like Settings' (the row scrolls on a narrow screen). */
+export function InsightsTabs({ active }: { active: string }) {
+  const on = insightTab(active);
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => { nav.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [on]);
+  return (
+    <nav className="tabs" aria-label="Insights sections" data-testid="insights-tabs" ref={nav}>
+      {/* Tabs are views of one page: switching replaces the history entry, so Back (‹ More) leaves Insights rather than stepping through tabs. */}
+      {INSIGHT_TABS.map((t) => <a key={t.id} href={`#/brew/insights/${t.id}`} className={on === t.id ? "on" : ""} aria-current={on === t.id ? "page" : undefined}
+        onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); location.replace(`#/brew/insights/${t.id}`); }}>{t.label}</a>)}
+    </nav>
+  );
+}
+import { varietiesOf } from "../../shared/stash";
 
 type Scope = "brewed" | "grams" | "stash" | "all";
 /** What the "Your coffee" charts count. Only those four charts; brews and grams follow the period, bags don't. */
@@ -33,10 +56,14 @@ function delta(now: number | null, prev: number | null, period: Period, f: (n: n
   return d === 0 ? `Same as ${when}` : `${d > 0 ? "▲ +" : "▼ −"}${f(Math.abs(d))} vs ${when}`;
 }
 
-type BestBy = CoffeeField | "coffee" | "water";
-const BEST_BY: { field: BestBy; label: string }[] = [{ field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, { field: "water", label: "Waters" }];
+type BestBy = CoffeeField | "coffee" | "variety" | "recipe" | "brewer" | "grinder" | "water";
+const BEST_BY: { field: BestBy; label: string }[] = [
+  { field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, { field: "variety", label: "Varieties" },
+  { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" },
+];
 
-export function Insights() {
+export function Insights({ tab: tabArg = "" }: { tab?: string }) {
+  const tab = insightTab(tabArg);
   const { brews: myBrews, bags, loaded, settings } = useData();
   const { me } = useMe();
   // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
@@ -86,7 +113,7 @@ export function Insights() {
         ...(scope === "grams" ? usesInRange(uses, range).map((u) => ({ bag: u.inventoryId != null ? bagMap.get(u.inventoryId) ?? null : null, rating: null, doseG: u.grams, use: true as const })) : []),
       ]
         : (bags as InsightBag[]).filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: (b as any).rating ?? null, doseG: 0 }));
-    const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null }));
+    const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null, brewer: b.brewerName, grinder: b.grinderName }));
     return { range, prev, inP, k, kPrev, coffeeItems, ratedWithBag, bagMap };
   }, [brews, bags, p, scope, uses]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -110,6 +137,7 @@ export function Insights() {
   const gramTable = (r: { rows: Ranked[] }, what: string) =>
     ({ head: [what, "Coffee (g)", "Share", "Brews", "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, Math.round(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
 
+
   if (!loaded) return <p className="muted">Loading…</p>;
 
   const gearCards: { title: string; key: (b: (typeof d.inP)[number]) => string | null }[] = [
@@ -123,12 +151,18 @@ export function Insights() {
   const gearShown = gearCards
     .map((g) => ({ g, r: rankBy(d.inP, g.key, (b) => b.rating, 8, measure === "grams" ? gramsOf : undefined) }))
     .filter(({ g, r }) => g.title !== "Waters" || r.rows.length > 0);
-  // What you rate highest: a bag field, or the coffee itself (the bag's name, else what was typed), or the water;
-  // optionally for one recipe (which coffee / water suits it best).
+  // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
+  // several counts toward each), the recipe, brewer, grinder or water; optionally for one recipe (which coffee / water
+  // suits it best). Each value against the average of the same brews; values with one or two cups are drawn paler.
   const bestRecipes = [...new Set(d.ratedWithBag.map((x) => x.recipe).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b));
   const recipePick = bestRecipes.includes(bestRecipe) ? bestRecipe : "";
-  const best = bestRated(d.ratedWithBag.filter((x) => !recipePick || x.recipe === recipePick),
-    (x) => (bestBy === "coffee" ? x.bag?.name ?? x.coffee : bestBy === "water" ? x.water : x.bag ? (x.bag as any)[bestBy] : null), (x) => x.rating);
+  const bestPool = d.ratedWithBag.filter((x) => bestBy === "recipe" || !recipePick || x.recipe === recipePick);
+  const bestItems = bestBy === "variety" ? bestPool.flatMap((x) => varietiesOf(x.bag?.variety).map((v) => ({ ...x, variety: v }))) : bestPool.map((x) => ({ ...x, variety: null as string | null }));
+  const bestOverall = bestPool.length ? bestPool.reduce((a, x) => a + x.rating!, 0) / bestPool.length : null;
+  const best = bestRated(bestItems,
+    (x) => (bestBy === "coffee" ? x.bag?.name ?? x.coffee : bestBy === "variety" ? x.variety : bestBy === "water" ? x.water
+      : bestBy === "recipe" ? x.recipe : bestBy === "brewer" ? x.brewer : bestBy === "grinder" ? x.grinder : x.bag ? (x.bag as any)[bestBy] : null),
+    (x) => x.rating, 1, 12);
   const bestLabel = BEST_BY.find((f) => f.field === bestBy)!.label;
 
   return (
@@ -148,6 +182,7 @@ export function Insights() {
         </div>
       </div>
 
+      {tab === "overview" && <>
       <section className="card insight-hero" data-testid="insight-kpis">
         <div className="hero">
           <div className="stat-label">Brews · {PERIODS[p].label.toLowerCase()}</div>
@@ -158,7 +193,7 @@ export function Insights() {
           <StatTile label="Coffee used" value={grams(d.k.grams)} delta={delta(d.k.grams, d.kPrev?.grams ?? null, p, (g) => grams(g))} testId="kpi-grams" />
           <StatTile label="Average rating" value={d.k.avgRating != null ? `${d.k.avgRating}★` : "—"} delta={delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`)} />
           <StatTile label="Average ratio" value={d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—"} />
-          <StatTile label="Coffees" value={String(d.k.coffees)} />
+          <StatTile label="Coffees" value={String(d.k.coffees)} testId="kpi-coffees" />
           <StatTile label="Bags finished" value={String(d.k.bagsFinished)} />
           <StatTile label={me.signin ? "Household spent on bags" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
           <StatTile label="Brewing streak" value={`${streak(brews, now)} day${streak(brews, now) === 1 ? "" : "s"}`} />
@@ -195,7 +230,7 @@ export function Insights() {
 
         <ChartCard testId="chart-ratings" title="Brew ratings" sub={`${d.inP.filter((b) => b.rating != null).length} rated`}
           table={{ head: ["Rating", "Brews"], rows: ratingCounts(d.inP).map((c) => [c.label, c.count]) }}>
-          <ColumnChart data={ratingCounts(d.inP).map((c) => ({ label: c.label, value: c.count }))} unit={["brew", "brews"]} ariaLabel="Brews by rating" height={170} labelGap={24} />
+          <ColumnChart data={ratingCounts(d.inP).map((c) => ({ label: c.label, value: c.count, color: rateColor(c.stars) }))} unit={["brew", "brews"]} ariaLabel="Brews by rating" height={170} labelGap={24} />
         </ChartCard>
 
         <ChartCard testId="chart-ratios" title="Brew ratios" sub="Water to coffee"
@@ -203,8 +238,22 @@ export function Insights() {
           <ColumnChart data={ratioCounts(d.inP).map((c, i) => ({ label: RATIO_BINS[i], value: c }))} unit={["brew", "brews"]} height={170} ariaLabel="Brews by ratio" labelGap={34} />
         </ChartCard>
 
-      </div>
+        {tl.some((b) => b.rated) && (
+          <ChartCard wide testId="chart-rating-trend" title={`Average rating per ${unit}`} sub={`Rated brews only · 1★ red to 5★ green`}
+            table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Average rating", "Rated brews"], rows: tl.filter((b) => b.rated).map((b) => [b.label, `${(b.ratingSum / b.rated).toFixed(1)}★`, b.rated]) }}>
+            <ColumnChart top={5} height={190} ariaLabel={`Average rating per ${unit}`} unit={["★", "★"]} format={(n) => n.toFixed(1)}
+              data={tl.map((b) => {
+                const avg = b.rated ? b.ratingSum / b.rated : 0;
+                return { label: b.label, value: avg, color: b.rated ? rateColor(avg) : undefined, none: b.rated ? undefined : "No rated brews",
+                  detail: b.rated ? `${b.rated} rated brew${b.rated === 1 ? "" : "s"}` : undefined };
+              })} />
+          </ChartCard>
+        )}
 
+      </div>
+      </>}
+
+      {tab === "gear" && <>
       <div className="insight-section-head">
         <div>
           <h2 className="insight-section">Gear and recipes</h2>
@@ -229,7 +278,9 @@ export function Insights() {
           );
         })}
       </div>
+      </>}
 
+      {tab === "coffee" && <>
       <div className="insight-section-head">
         <div>
           <h2 className="insight-section">Your coffee</h2>
@@ -255,13 +306,13 @@ export function Insights() {
           );
         })}
 
-        <ChartCard wide testId="chart-best" title="What you rate highest" sub={`Average brew rating, where you've rated at least 2 brews${recipePick ? ` of ${recipePick}` : ""}`}
+        <ChartCard wide testId="chart-best" title="What you rate highest" sub={`Each one's average rating against yours${recipePick && bestBy !== "recipe" ? ` for ${recipePick}` : ""}${bestOverall != null ? `, ${bestOverall.toFixed(1)}★ across ${bestPool.length} rated brews` : ""}. Paler: fewer than 3 cups.`}
           action={
             <div className="row wrap chart-picks">
               <select className="pill-select small-select" aria-label="Rate by" value={bestBy} onChange={(e) => setBestBy(e.target.value as BestBy)}>
                 {BEST_BY.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}
               </select>
-              {bestRecipes.length > 1 && (
+              {bestRecipes.length > 1 && bestBy !== "recipe" && (
                 <select className="pill-select small-select" aria-label="For recipe" value={recipePick} onChange={(e) => setBestRecipe(e.target.value)} data-testid="best-recipe">
                   <option value="">All recipes</option>
                   {bestRecipes.map((r) => <option key={r} value={r}>{r}</option>)}
@@ -269,11 +320,15 @@ export function Insights() {
               )}
             </div>
           }
-          table={{ head: [bestLabel.replace(/s$/, ""), "Avg rating", "Rated brews"], rows: best.map((b) => [b.label, `${b.avgRating}★`, b.rated]) }}>
-          <BarList rows={best.map((b) => ({ label: b.label, value: b.avgRating!, figure: `${b.avgRating}★`, sub: `${b.rated} rated` }))} max={5}
-            empty={bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."} />
+          table={{ head: [bestLabel.replace(/ies$/, "y").replace(/s$/, ""), "Avg rating", "Against your average", "Rated brews"], rows: best.map((b) => [b.label, `${b.avgRating}★`, bestOverall != null ? `${b.avgRating! >= bestOverall ? "+" : "−"}${Math.abs(b.avgRating! - bestOverall).toFixed(1)}★` : "—", b.rated]) }}>
+          {best.length > 0 && bestOverall != null
+            ? <DriverList rows={best.map((b) => ({ label: b.label, avg: b.avgRating!, diff: b.avgRating! - bestOverall, n: b.rated }))} overall={bestOverall} few={3} />
+            : <p className="muted small">{bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" || bestBy === "recipe" || bestBy === "brewer" || bestBy === "grinder" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."}</p>}
         </ChartCard>
       </div>
+      </>}
+
+      {(tab === "taste" || tab === "brewing") && <TasteSection view={tab} brews={d.inP} viewing={who === "me" ? undefined : { whose: others.find((u) => String(u.id) === who)?.name ?? null, selfId: Number(who) || 0 }} />}
     </div>
   );
 }

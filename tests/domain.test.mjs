@@ -291,7 +291,10 @@ test("Shopify product data: separate-element labels, tags, variants, price", () 
   assert.equal(d.roastLevel, "Light");
   assert.equal(d.price, 24);
   assert.equal(d.amountG, 340);
-  assert.equal(d.details, "Region: Tarrazú · Producer: Finca Milenio · Variety: Catuaí, Caturra · Altitude: 1,700 masl");
+  assert.equal(d.details, "Region: Tarrazú");
+  assert.equal(d.producer, "Finca Milenio");
+  assert.equal(d.variety, "Catuaí, Caturra");
+  assert.equal(d.elevation, "1,700 masl");
   assert.equal(d.evidence, true);
 });
 
@@ -304,7 +307,7 @@ test("page markup: <dt>/<dd> list and table rows", () => {
   const tbl = extractFromHtml('<html><head><meta property="og:type" content="product"><meta property="og:title" content="Kenya AA coffee"></head><body><main><table><tr><td>Country</td><td>Kenya</td></tr><tr><td>Varietal</td><td>SL28</td></tr><tr><td>Roast</td><td>Light</td></tr></table></main></body></html>', "http://z");
   assert.equal(tbl.draft.origin, "Kenya");
   assert.equal(tbl.draft.roastLevel, "Light");
-  assert.match(tbl.draft.details, /Variety: SL28/);
+  assert.equal(tbl.draft.variety, "SL28");
 });
 
 test("link import end-to-end: Shopify data used even when the page itself is blocked (429)", async () => {

@@ -39,9 +39,9 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 try {
   await page.goto(`${base}/#/brew/recipes`);
-  // New recipe → "Open a CoffeeJSON recipe…" → paste a link.
+  // Recipes' + → Import from CoffeeJSON… → paste a link.
   await page.getByRole("button", { name: "New recipe" }).click();
-  await page.getByTestId("cj-import-open").getByRole("button", { name: "Open a CoffeeJSON recipe…" }).click();
+  await page.getByTestId("add-coffeejson").click();
   const sheet = page.getByTestId("cj-import");
   await sheet.getByLabel("Link").fill("not a link");
   await sheet.getByTestId("cj-open-link").click();
@@ -105,7 +105,7 @@ try {
 
   // A file with two recipes: pick one.
   await page.getByRole("button", { name: "New recipe" }).click();
-  await page.getByTestId("cj-import-open").getByRole("button", { name: "Open a CoffeeJSON recipe…" }).click();
+  await page.getByTestId("add-coffeejson").click();
   const two = path.join(path.dirname(file), "two.coffeejson");
   fs.writeFileSync(two, JSON.stringify({ coffeejson: "1.3", recipes: [recipe("File Cup One"), recipe("File Cup Two", { water: { value: 300, unit: "gram" } })] }));
   await page.getByTestId("cj-import").locator("#cj-file").setInputFiles(two);
@@ -132,7 +132,7 @@ try {
   fs.writeFileSync(bagFile, JSON.stringify({ coffeejson: "1.3", beans: [bean], recipes: [recipe("Roaster Cone", { recommended: true }), recipe("Roaster Press", { method: "french_press" })] }));
   await page.goto(`${base}/#/brew/stash`);
   await page.getByRole("button", { name: "Add a bag" }).click();
-  await page.getByTestId("cj-import-open-bag").getByRole("button", { name: "Open a CoffeeJSON file…" }).click();
+  await page.getByTestId("add-coffeejson").click();
   await page.getByTestId("cj-import").locator("#cj-file").setInputFiles(bagFile);
   const beanRow = page.getByTestId("cj-bean");
   await beanRow.getByText("Kiambu Test Lot").waitFor();

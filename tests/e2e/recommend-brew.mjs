@@ -53,10 +53,13 @@ try {
   // Coffee, water and ratio work as in Brew setup: the ratio holds and the steps follow the water.
   assert.equal(await page.locator("#re-ratio").inputValue(), "16.7");
   await page.locator("#re-dose").fill("20");
-  const water = Number(await page.locator("#re-water").inputValue());
-  assert.ok(water > 330 && water < 336, `water follows the held ratio (got ${water})`);
+  await page.waitForFunction(() => { const w = Number(document.getElementById("re-water")?.value); return w > 330 && w < 336; }, null, { timeout: 5000 })
+    .catch(async () => assert.fail(`water follows the held ratio (got ${await page.locator("#re-water").inputValue()}; coffee ${await page.locator("#re-dose").inputValue()}, ratio ${await page.locator("#re-ratio").inputValue()}, locked: ${(await page.locator('.ratio-lock[aria-pressed="true"]').evaluateAll((els) => els.map((e) => e.dataset.testid))).join(",") || "none"}, focus ${await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName)})`));
+  // The ratio is locked to start with (read-only): lock the coffee to type a ratio, which then moves the water.
+  assert.equal(await page.locator("#re-ratio").getAttribute("readonly"), "");
+  await page.getByTestId("lock-dose").click();
   await page.locator("#re-ratio").fill("15");
-  assert.equal(await page.locator("#re-water").inputValue(), "300");
+  await page.waitForFunction(() => document.getElementById("re-water")?.value === "300", null, { timeout: 5000 });
   assert.equal(await page.locator("#re-st1").inputValue(), "50", "a step's water target scales with the water");
   // Typed one key at a time (as on a phone), the steps scale from where they started, not from each keystroke.
   await page.locator("#re-water").fill("");

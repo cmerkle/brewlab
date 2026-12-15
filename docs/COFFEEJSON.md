@@ -16,8 +16,8 @@ the recipe's own number, and microns are never applied to a dial.
 
 ## Opening
 
-*Recipes → New recipe → Open a CoffeeJSON recipe…* (also on an empty Recipes page) and *Stash → Add a bag →
-Open a CoffeeJSON file…* open the same sheet. It takes a link, a QR code or a `.json` / `.coffeejson` file, and the
+*Import from CoffeeJSON…* in the + menu on Recipes and on the Stash (also on an empty Recipes page) opens the
+same sheet. It takes a link, a QR code or a `.json` / `.coffeejson` file, and the
 server decodes it (`POST /api/coffeejson/read {text, langs}`).
 
 **QR codes** (`src/web/brew/QrScanner.tsx`): *Scan…* opens the camera live (the back camera on phones; it needs https)

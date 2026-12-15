@@ -44,9 +44,10 @@ const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const openSheet = async () => {
+  await page.goto("about:blank"); // a fresh load: going to the same #hash wouldn't close the sheet left open before
   await page.goto(`${base}/#/brew/stash`);
   await page.getByRole("button", { name: "Add a bag" }).click();
-  await page.getByTestId("cj-import-open-bag").getByRole("button").click();
+  await page.getByTestId("add-coffeejson").click();
   return page.getByTestId("cj-import");
 };
 try {
