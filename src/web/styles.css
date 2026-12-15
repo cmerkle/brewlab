@@ -1168,6 +1168,8 @@ html.repaint .shell > main { will-change: transform; }
 .card.bag :is(button, a:not(.bag-open), input, select, form, .menu) { position: relative; z-index: 1; }
 /* An open ⋯ menu goes over everything on the cards (its own and the next one's raised buttons). */
 .card.bag > header .menu { z-index: 3; } /* as specific as the rule above (its :is() counts a:not()), and later */
+/* The open menu above every other card's ⋯: each lifted ⋯ is its own layer, so an open one's pop only outranks what's inside it. */
+.menu.open, .card.bag > header .menu.open, .card.bag :is(button, a:not(.bag-open), input, select, form, .menu).open { z-index: 50; }
 .card.bag .bag-open:focus-visible { outline: none; }
 .card.bag:has(.bag-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .eyebrow { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }

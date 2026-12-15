@@ -287,7 +287,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`. The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`. The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:

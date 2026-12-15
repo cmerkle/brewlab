@@ -54,7 +54,7 @@ try {
   assert.equal(await page.locator("#re-ratio").inputValue(), "16.7");
   await page.locator("#re-dose").fill("20");
   await page.waitForFunction(() => { const w = Number(document.getElementById("re-water")?.value); return w > 330 && w < 336; }, null, { timeout: 5000 })
-    .catch(async () => assert.fail(`water follows the held ratio (got ${await page.locator("#re-water").inputValue()})`));
+    .catch(async () => assert.fail(`water follows the held ratio (got ${await page.locator("#re-water").inputValue()}; coffee ${await page.locator("#re-dose").inputValue()}, ratio ${await page.locator("#re-ratio").inputValue()}, locked: ${(await page.locator('.ratio-lock[aria-pressed="true"]').evaluateAll((els) => els.map((e) => e.dataset.testid))).join(",") || "none"}, focus ${await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName)})`));
   // The ratio is locked to start with (read-only): lock the coffee to type a ratio, which then moves the water.
   assert.equal(await page.locator("#re-ratio").getAttribute("readonly"), "");
   await page.getByTestId("lock-dose").click();

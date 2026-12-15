@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1
+
+- ⋯ menus stay on screen: a menu whose button is near the left edge (an opened recipe's) no longer runs off it.
+- An open ⋯ menu is above everything else: other cards' ⋯ buttons no longer show through it (the Stash).
+
 ## 0.16.0
 
 - **Record an over- or under-pour.** While the brew timer runs, − and + either side of a step's weight change what you actually poured (1 g a tap by default, Settings → Brewing → Adjusting a pour; hold to repeat). Later steps keep their targets, the log gets the water you really used, and the brew's page shows each step's planned and poured grams.
