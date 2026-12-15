@@ -75,8 +75,12 @@ export const RecipeSchema = z.object({
 const tagList = z.array(z.string().max(60, "A tag can be at most 60 characters")).max(30, "At most 30 tags");
 /** When each step actually started (seconds from Start timer) next to its plan, and when it finished. */
 export const TimelineSchema = z.object({
-  steps: z.array(z.object({ plannedSec: z.number().min(0).max(36000), startSec: z.number().min(0).max(36000) })).max(50),
+  // plannedG/pouredG: the step's target and, when − / + changed it on the timer, what was actually poured (grams).
+  steps: z.array(z.object({ plannedSec: z.number().min(0).max(36000), startSec: z.number().min(0).max(36000),
+    plannedG: z.number().min(0).max(5000).nullable().optional(), pouredG: z.number().min(0).max(5000).nullable().optional() })).max(50),
   finishSec: z.number().min(0).max(36000).nullable(),
+  /** Typed in after brewing (a brew logged without the timer), not measured. */
+  entered: z.boolean().optional(),
 });
 /** A web link: http(s) only (empty → null). People, imports and AI answers all go through this. */
 const linkUrl = z.string().max(2000).nullable().optional()

@@ -11,10 +11,11 @@ import type { Brew, Gear } from "../api";
 import { useData, usePref, useTemp, fmtDate, fmtRating } from "../ui";
 import { useWidth, DriverList, rateColor } from "../insights/charts";
 import { ratingDrivers } from "../../shared/insights";
-import { bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePair, changesBetween, outcomesOf, outcomeOf, scatterOf, bestGroup, applyFilter, comparableTo, filterOptions, FILTER_KEYS, ANY, type DialBrew, type DialFilter, type Outcome } from "../../shared/dialin";
+import { bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePair, changesBetween, outcomesOf, outcomeOf, scatterOf, trendOf, bestGroup, applyFilter, comparableTo, filterOptions, FILTER_KEYS, ANY, type DialBrew, type DialFilter, type Outcome } from "../../shared/dialin";
 import { agesAt, type BagLife } from "../../shared/coffee";
 import { dialToValue, valueToDial, fmtGrind } from "../../shared/grind";
 import { adviseFromRules, stepWord, type SliderDef } from "../../shared/suggest";
+import { timelineDiffs } from "../../shared/timeline";
 import { useBrewVocab, SliderDots } from "./Advice";
 
 type Tab = "best" | "settings" | "compare" | "compass" | "progress";
@@ -102,6 +103,8 @@ function cmpRows(bag: BagLife, gear: Gear[], fmt: Fmt): CmpRow[] {
       return `${signed((ra / rb - 1) * 100)}% water per gram`;
     } },
     { label: "Dose", get: (x) => `${Math.round(x.doseG * 10) / 10} g`, change: (a, b) => (Math.abs(a.doseG - b.doseG) < 0.05 ? null : `${signed(a.doseG - b.doseG, 1)} g`) },
+    // Steps that went differently from the plan (`timelineDiffs`); "as planned" for a recorded brew that didn't.
+    { label: "Steps", get: (x) => (timelineDiffs(x.timeline, x.steps).join(" · ") || (x.timeline ? "as planned" : null)) },
     { label: "Brew time", get: (x) => (x.totalTimeSec != null ? mmss(x.totalTimeSec) : null), change: (a, b) => (a.totalTimeSec == null || b.totalTimeSec == null || a.totalTimeSec === b.totalTimeSec ? null : `${signed(a.totalTimeSec - b.totalTimeSec)} s`) },
     { label: "Off roast", get: (x) => { const d = day(x); return d == null ? null : `day ${d}`; }, change: (a, b) => { const da = day(a), db = day(b); return da == null || db == null || da === db ? null : `${signed(da - db)} day${Math.abs(da - db) === 1 ? "" : "s"}`; } },
     { label: "Recipe", get: (x) => x.recipeName },
@@ -322,7 +325,7 @@ function FilterBar({ f }: { f: ReturnType<typeof useDialFilter> }) {
   );
 }
 
-const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; filter: ReturnType<typeof useDialFilter>; gear: Gear[]; win: { rest: number; peakEnd: number } | null; fmt: Fmt; dialogs: { open: (b: Brew) => void } }) {
@@ -444,31 +447,37 @@ function SettingsTable({ cups, charts, outcome, say }: { cups: Brew[]; charts: {
 
 /**
  * One setting (x, its own units) against the outcome (y: 1–5 stars or a scale's stops, its words at the ends). A dot per
- * cup in the chart colour; cups at the same spot sit side by side (their values unchanged in the tooltip); a bar marks
- * the average where two or more cups share a setting. Each dot is focusable and opens its brew.
+ * cup in the chart colour; cups at the same spot sit side by side (their values unchanged in the tooltip); a muted trend line
+ * (`trendOf`) runs through the average outcome along the setting. Each dot is focusable and opens its brew.
  */
-function Scatter({ id, points, groups, show, outcome, say, band, onOpen }: {
+export function Scatter({ id, points, show, outcome, say, band, onOpen, yAxis, mono }: {
   id: string; points: { x: number; y: number; brew: Brew }[]; groups: { x: number; n: number; avg: number }[]; show: (v: number) => string;
-  outcome: Outcome; say: (v: number) => string; band?: [number, number]; onOpen: (b: Brew) => void;
+  outcome: Outcome; say: (v: number) => string; band?: [number, number]; onOpen?: (b: Brew) => void;
+  /** Another y scale (Insights: each cup against its coffee's average, around 0); default the outcome's 1–5. */
+  yAxis?: { lo: number; hi: number; ticks: number[]; label: (t: number) => string };
+  /** One hue, smaller dots (Insights, where the rating may not be the outcome and hundreds of cups share a chart). */
+  mono?: boolean;
 }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const H = 172, T = 10, B = 24, L = outcome.scale ? 70 : 34, R = 14;
   const xs = points.map((p) => p.x), lo = Math.min(...xs), hi = Math.max(...xs), pad = (hi - lo) * 0.08 || 1;
-  const yLo = Math.min(1, ...points.map((p) => Math.floor(p.y * 2) / 2));
+  const yLo = yAxis ? yAxis.lo : Math.min(1, ...points.map((p) => Math.floor(p.y * 2) / 2)), yHi = yAxis ? yAxis.hi : 5;
   const x = (v: number) => L + ((v - lo + pad) / (hi - lo + 2 * pad)) * Math.max(0, W - L - R);
-  const y = (v: number) => T + ((5 - v) / (5 - yLo)) * (H - T - B);
+  const y = (v: number) => T + ((yHi - v) / (yHi - yLo)) * (H - T - B);
   // Side by side at one spot: deterministic offsets, never a changed value.
   const spot = new Map<string, number[]>();
   points.forEach((p, i) => spot.set(`${p.x}|${p.y}`, [...(spot.get(`${p.x}|${p.y}`) ?? []), i]));
   const dx = new Map<number, number>();
   for (const idx of spot.values()) { const step = Math.min(7, 36 / Math.max(1, idx.length - 1)); idx.forEach((i, k) => dx.set(i, (k - (idx.length - 1) / 2) * step)); }
-  const yTicks = outcome.scale ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5].filter((t) => t >= yLo);
-  const yLabel = (t: number) => (outcome.scale ? (t === 1 ? outcome.low : t === 5 ? outcome.high : t === 3 && outcome.middle ? outcome.middle : "") : `${t}★`);
+  const yTicks = yAxis ? yAxis.ticks : outcome.scale ? [1, 2, 3, 4, 5] : [1, 2, 3, 4, 5].filter((t) => t >= yLo);
+  const yLabel = yAxis ? yAxis.label : (t: number) => (outcome.scale ? (t === 1 ? outcome.low : t === 5 ? outcome.high : t === 3 && outcome.middle ? outcome.middle : "") : `${t}★`);
   const distinct = [...new Set(xs)].sort((a, b) => a - b);
   const want = distinct.length <= 5 ? distinct : [lo, distinct[Math.floor(distinct.length / 2)], hi];
   const ticks = want.filter((t, i, all) => i === 0 || x(t) - x(all[i - 1]) >= 46);
   const h = hover != null ? points[hover] : null;
+  const trend = trendOf(points);
+  const range = (t: { lo: number; hi: number }) => (t.lo === t.hi ? show(t.lo) : `${show(t.lo)}–${show(t.hi)}`);
   return (
     <div className="chart dial-scatter-chart" ref={ref}>
       {W > 0 && (
@@ -476,13 +485,18 @@ function Scatter({ id, points, groups, show, outcome, say, band, onOpen }: {
           {band && band[1] >= lo - pad && band[0] <= hi + pad && <rect x={Math.max(L, x(band[0]))} y={T} width={Math.max(0, Math.min(W - R, x(band[1])) - Math.max(L, x(band[0])))} height={H - T - B} rx={4} className="band"><title>Peak window</title></rect>}
           {yTicks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} className={t === yTicks[0] ? "axis" : "grid"} />{yLabel(t) && <text x={L - 6} y={y(t)} className="tick" textAnchor="end" dominantBaseline="middle">{yLabel(t)}</text>}</g>)}
           {ticks.map((t) => <text key={t} x={Math.min(Math.max(x(t), L + 14), W - R - 14)} y={H - 6} className="tick" textAnchor="middle">{show(t)}</text>)}
-          {points.map((p, i) => <circle key={i} cx={x(p.x) + (dx.get(i) ?? 0)} cy={y(p.y)} r={hover === i ? 6.5 : 5} className={`dot scatter-dot${p.brew.rating == null ? " unrated" : ""}`} style={p.brew.rating != null ? { fill: rateColor(p.brew.rating) } : undefined} />)}
-          {groups.map((g) => <line key={`m${g.x}`} x1={x(g.x) - 13} x2={x(g.x) + 13} y1={y(g.avg)} y2={y(g.avg)} className="mean-tick"><title>{`${g.n} cups at ${show(g.x)}: ${say(g.avg)} on average`}</title></line>)}
+          {points.map((p, i) => <circle key={i} cx={x(p.x) + (dx.get(i) ?? 0)} cy={y(p.y)} r={mono ? (hover === i ? 5.5 : 4) : hover === i ? 6.5 : 5} className={mono ? "dot scatter-dot mono" : `dot scatter-dot${p.brew.rating == null ? " unrated" : ""}`} style={!mono && p.brew.rating != null ? { fill: rateColor(p.brew.rating) } : undefined} />)}
+          {trend.length > 0 && (
+            <g className="trend" aria-hidden="true">
+              <polyline points={trend.map((t) => `${x(t.x)},${y(t.avg)}`).join(" ")} />
+              {trend.map((t) => <circle key={t.x} cx={x(t.x)} cy={y(t.avg)} r={2.5}><title>{`${t.n} cup${t.n === 1 ? "" : "s"} at ${range(t)}: ${say(t.avg)} on average`}</title></circle>)}
+            </g>
+          )}
           {points.map((p, i) => (
-            <circle key={`h${i}`} cx={x(p.x) + (dx.get(i) ?? 0)} cy={y(p.y)} r={11} className="hit" tabIndex={0} role="button"
-              aria-label={`${fmtDate(p.brew.brewedAt)}: ${show(p.x)}, ${say(p.y)}. Open this brew`} data-testid={`dial-dot-${id}`}
+            <circle key={`h${i}`} cx={x(p.x) + (dx.get(i) ?? 0)} cy={y(p.y)} r={11} className="hit" tabIndex={0} role={onOpen ? "button" : "img"}
+              aria-label={`${fmtDate(p.brew.brewedAt)}: ${show(p.x)}, ${say(p.y)}${onOpen ? ". Open this brew" : ""}`} data-testid={`dial-dot-${id}`}
               onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
-              onClick={() => onOpen(p.brew)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(p.brew); } }} />
+              onClick={() => onOpen?.(p.brew)} onKeyDown={(e) => { if (onOpen && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen(p.brew); } }} />
           ))}
         </svg>
       )}

@@ -9,7 +9,7 @@ import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, se
 import { GrinderSwitcher, grindFor, grindLabel, methodOf } from "../grindui";
 import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
-import { useHeldRatio } from "./RatioCalculator";
+import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { roastLevelOf } from "../../shared/stash";
@@ -390,16 +390,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} label="Water recipe (default)" />
         </div>
         <div className="group">
-          <div className="cols cols-3">
-          <Field label="Coffee (g)" htmlFor="re-dose"><NumInput id="re-dose" value={held.dose} onChange={held.setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
-          <WaterInput id="re-water" label={effMethod === "espresso" ? "Yield" : "Water"} grams={held.water} onChange={held.setWaterTyped} />
-          <Field label="Ratio 1:" info={<>The ratio stays put: change the coffee and the {effMethod === "espresso" ? "yield" : "water"} follows, and the other way round; the steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}. A new ratio keeps {held.last === "water" ? `the ${effMethod === "espresso" ? "yield" : "water"}` : "the coffee dose"} fixed (whichever you edited last).</>} htmlFor="re-ratio"><NumInput id="re-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
-          </div>
-        <div className="toggles" role="group" aria-label="Ratio quick toggles">
-          {RATIO_TOGGLES.map((r) => (
-            <button key={r} type="button" className={held.ratio != null && Math.abs(held.ratio - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>
-          ))}
-        </div>
+          <RatioFields held={held} idPrefix="re" waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />
         {draft && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
           <Field label="Timing per 2× dose (%)" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}

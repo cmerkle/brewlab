@@ -5,7 +5,7 @@ import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
-import { G_PER_OZ, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
+import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
 import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
 import { tagMatches } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
@@ -35,6 +35,18 @@ export type Theme = "dark" | "light";
 export function applyTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
   paintTheme();
+}
+
+// Printing (Print / Save as PDF) uses the light colours: browsers leave backgrounds out by default, and dark-theme text
+// would print light on white. The device's own choice comes back after printing.
+if (typeof window !== "undefined") {
+  let before: Theme | null = null;
+  window.addEventListener("beforeprint", () => {
+    if (before) return; // already printing (some browsers fire it again)
+    before = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    if (before !== "light") applyTheme("light");
+  });
+  window.addEventListener("afterprint", () => { if (before && before !== "light") applyTheme(before); before = null; });
 }
 
 /**
@@ -72,6 +84,8 @@ export interface Settings {
   roastNudge: RoastNudge;
   /** Brew setup: stretch the step times for a different dose (src/shared/brew.ts timeFactor). */
   timeNudge: TimeNudge;
+  /** Brew timer: grams per tap of a step's − / +. */
+  pourStepG: number;
   updateCheck: boolean;
   metrics: boolean;
   backupKeep: number | null;
@@ -115,6 +129,7 @@ export const DEFAULT_SETTINGS: Settings = {
   doseNudge: DEFAULT_DOSE_NUDGE,
   roastNudge: DEFAULT_ROAST_NUDGE,
   timeNudge: DEFAULT_TIME_NUDGE,
+  pourStepG: DEFAULT_POUR_STEP_G,
   updateCheck: false,
   metrics: false,
   backupKeep: null,
@@ -360,6 +375,8 @@ export function NumInput(props: {
   className?: string;
   /** Also accept fractions like "1/3" (kept exact), and show such values that way. */
   fractions?: boolean;
+  /** Shown but not typed in (the ratio card's locked field). */
+  readOnly?: boolean;
 }) {
   const { value, onChange, decimals = 2 } = props;
   const show = (v: number | null | undefined) => (props.fractions ? fmtFraction(v, decimals) : fmtNum(v, decimals));
@@ -383,6 +400,7 @@ export function NumInput(props: {
       aria-label={props["aria-label"]}
       aria-invalid={outOfRange || undefined}
       placeholder={props.placeholder}
+      readOnly={props.readOnly}
       value={text}
       onFocus={() => (focused.current = true)}
       onBlur={() => {
@@ -423,13 +441,16 @@ export type WaterUnit = "g" | "oz";
 
 /** Water field with a g / oz toggle above it. Value is always grams. */
 export function WaterInput({
-  grams, onChange, id, label = "Water",
+  grams, onChange, id, label = "Water", readOnly, extra,
 }: {
   grams: number | null;
   onChange: (g: number | null) => void;
   id?: string;
   /** "Yield" for espresso. */
   label?: string;
+  readOnly?: boolean;
+  /** A small button inside the box, at its right (the ratio card's lock). */
+  extra?: React.ReactNode;
 }) {
   const { limits } = useData();
   // g / oz choice is remembered on this device and shared by every water field.
@@ -447,7 +468,7 @@ export function WaterInput({
           ))}
         </div>
       </div>
-      <div className="with-suffix">
+      <div className={extra ? "with-suffix has-lock" : "with-suffix"}>
         <NumInput
           id={id}
           value={grams == null ? null : unit === "oz" ? grams / G_PER_OZ : grams}
@@ -455,8 +476,10 @@ export function WaterInput({
           min={lim ? (unit === "oz" ? lim.min / G_PER_OZ : lim.min) : undefined}
           max={lim ? (unit === "oz" ? lim.max / G_PER_OZ : lim.max) : undefined}
           onChange={(n) => onChange(n == null ? null : unit === "oz" ? Math.round(n * G_PER_OZ * 10) / 10 : n)}
+          readOnly={readOnly}
         />
         <span className="suffix">{unit}</span>
+        {extra}
       </div>
       {unit === "oz" && grams != null && <div className="hint water-grams">= {Math.round(grams)} g on the scale</div>}
     </div>
@@ -619,16 +642,22 @@ export function useEdgeSwipeBack(onBack: () => void, enabled = true) {
   ref.current = onBack;
   useEffect(() => {
     if (!enabled) return;
-    let x0 = 0, y0 = 0, tracking = false, fired = false;
+    // A fold, unfold or rotation mid-touch moves a resting thumb's coordinates by the change in width, which looked like a swipe and
+    // closed Brew setup on an iPhone Duo: a gesture only counts if the screen kept its size since it began.
+    let x0 = 0, y0 = 0, w0 = 0, h0 = 0, tracking = false, fired = false;
     const start = (e: TouchEvent) => {
       const t = e.touches[0];
       tracking = e.touches.length === 1 && t.clientX <= 28;
       fired = false;
       x0 = t.clientX;
       y0 = t.clientY;
+      w0 = window.innerWidth;
+      h0 = window.innerHeight;
     };
+    const stop = () => { tracking = false; };
     const move = (e: TouchEvent) => {
       if (!tracking || fired) return;
+      if (window.innerWidth !== w0 || window.innerHeight !== h0) { tracking = false; return; }
       const t = e.touches[0];
       const dx = t.clientX - x0, dy = Math.abs(t.clientY - y0);
       if (dy > 60) tracking = false;
@@ -639,9 +668,17 @@ export function useEdgeSwipeBack(onBack: () => void, enabled = true) {
     };
     window.addEventListener("touchstart", start, { passive: true });
     window.addEventListener("touchmove", move, { passive: true });
+    window.addEventListener("touchcancel", stop, { passive: true });
+    window.addEventListener("resize", stop);
+    window.addEventListener("orientationchange", stop);
+    window.visualViewport?.addEventListener("resize", stop);
     return () => {
       window.removeEventListener("touchstart", start);
       window.removeEventListener("touchmove", move);
+      window.removeEventListener("touchcancel", stop);
+      window.removeEventListener("resize", stop);
+      window.removeEventListener("orientationchange", stop);
+      window.visualViewport?.removeEventListener("resize", stop);
     };
   }, [enabled]);
 }
@@ -849,6 +886,8 @@ const ICONS = {
   filter: "M3 5h18l-7 8v6l-4 2v-8L3 5Z",
   search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.35-4.35",
   star: "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z",
+  edit: "M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4",
+  close: "M6 6l12 12M18 6 6 18",
 } as const;
 export function Glyph({ name, filled = false, size = 20 }: { name: keyof typeof ICONS; filled?: boolean; size?: number }) {
   return (

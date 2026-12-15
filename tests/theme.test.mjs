@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { THEME_PRESETS, ACCENT_SWATCHES, palette, contrast, over, DEFAULT_APPEARANCE, themeVars, toOklab, chartBase } from "../dist/shared/theme.js";
+import { THEME_PRESETS, ACCENT_SWATCHES, palette, contrast, over, DEFAULT_APPEARANCE, themeVars, toOklab, chartBase, mixOklab, DIST_STEPS } from "../dist/shared/theme.js";
 
 const FILL = [118, 118, 128, 0.24]; // dark --fill (a control on a card)
 
@@ -71,4 +71,25 @@ test("chart marks keep their colour: a muted accent's chart colour is given chro
     assert.ok(chroma(palette({ preset: p.id, accent: s.hex }, mode).chart) >= 0.09, `${p.id} ${mode} ${s.label}`);
   assert.equal(chartBase("#808080"), "#808080");
   assert.ok(chroma(chartBase("#a2845e")) > 0.095);
+});
+
+test("correlation colours: two distinct hues, each 3:1 on the card, for every accent and preset (greys use Copper's)", () => {
+  const dist = (a, b) => { const [l1, a1, b1] = toOklab(a), [l2, a2, b2] = toOklab(b); return Math.hypot(l1 - l2, a1 - a2, b1 - b2); };
+  for (const p of THEME_PRESETS) for (const s of [...ACCENT_SWATCHES, { label: "grey", hex: "#808080" }]) for (const mode of ["light", "dark"]) {
+    const pal = palette({ preset: p.id, accent: s.hex }, mode), at = `${p.id} ${mode} ${s.label}`;
+    for (const c of [pal.corrPos, pal.corrNeg]) assert.ok(contrast(c, pal.surface) >= 3, `${at} ${c}: ${contrast(c, pal.surface).toFixed(2)}`);
+    assert.ok(dist(pal.corrPos, pal.corrNeg) >= 0.15, `${at}: ${pal.corrPos} vs ${pal.corrNeg} too alike`);
+  }
+});
+
+test("answer-spread shades: neighbouring stops stay apart on every preset and accent, the strongest is a 3:1 mark, numbers on them 4.5:1", () => {
+  const dist = (a, b) => { const p = toOklab(a), q = toOklab(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+  for (const pr of THEME_PRESETS) for (const mode of ["light", "dark"]) for (const sw of ACCENT_SWATCHES) {
+    const pal = palette({ preset: pr.id, accent: sw.hex }, mode), at = `${pr.id} ${mode} ${sw.label}`;
+    const steps = DIST_STEPS.map((t) => mixOklab(pal.surface, pal.chart, t / 100));
+    assert.ok(dist(pal.surface, steps[0]) >= 0.05, `${at}: stop 1 too close to the card`);
+    for (let i = 0; i < 4; i++) assert.ok(dist(steps[i], steps[i + 1]) >= 0.055, `${at}: stops ${i + 1} and ${i + 2} too alike`);
+    assert.ok(contrast(steps[4], pal.surface) >= 3, `${at}: stop 5 under 3:1`);
+    steps.forEach((bg, i) => assert.ok(contrast(pal.distInk[i], bg) >= 4.5, `${at}: the number on stop ${i + 1} under 4.5:1`));
+  }
 });

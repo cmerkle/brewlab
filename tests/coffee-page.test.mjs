@@ -293,3 +293,18 @@ test("dialing in: compare picks the most comparable previous cup and the best ea
   p = comparePair([cup(1, { brewerId: "kalita", brewerName: "Kalita" }), cup(2, {})], "previous");
   assert.equal(p.other.id, 1); assert.equal(p.comparable, false);
 });
+
+test("trend line: a point per value when few, else up to six groups that never split a value", async () => {
+  const { trendOf } = await import("../dist/shared/dialin.js");
+  const few = [{ x: 1, y: 3 }, { x: 1, y: 5 }, { x: 2, y: 4 }];
+  assert.deepEqual(trendOf(few).map((t) => [t.x, t.avg, t.n]), [[1, 4, 2], [2, 4, 1]]);
+  assert.deepEqual(trendOf([{ x: 1, y: 3 }]), [], "one point = no line");
+  const many = Array.from({ length: 60 }, (_, i) => ({ x: i, y: i < 30 ? 3 : 5 }));
+  const t = trendOf(many);
+  assert.equal(t.length, 6);
+  assert.deepEqual(t.map((g) => g.n), [10, 10, 10, 10, 10, 10]);
+  assert.equal(t[0].avg, 3); assert.equal(t[5].avg, 5);
+  const tied = Array.from({ length: 30 }, (_, i) => ({ x: i < 20 ? 0 : i, y: 4 }));
+  assert.ok(trendOf(tied).filter((g) => g.lo <= 0 && g.hi >= 0).length === 1, "the shared value stays in one group");
+  assert.deepEqual(trendOf(Array.from({ length: 9 }, (_, i) => ({ x: i, y: 4 }))), [], "too few cups to group");
+});

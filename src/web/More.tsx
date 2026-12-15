@@ -130,6 +130,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       </section>
       <DoseNudgeSettings />
       <TimeNudgeSettings />
+      <PourStepSettings />
       <RoastNudgeSettings />
       <RestSettings /><FreshnessSettingsCard />
       </>}
@@ -736,6 +737,26 @@ function RoastNudgeSettings() {
           )}
         </>
       )}
+    </section>
+  );
+}
+
+/** The brew timer's − / + on a step's weight (recording an over- or under-pour): grams per tap. */
+function PourStepSettings() {
+  const { settings, saveSettings, act } = useData();
+  const [v, setV] = useState<number | null>(settings.pourStepG);
+  useEffect(() => setV(settings.pourStepG), [settings.pourStepG]);
+  return (
+    <section className="card stack" data-testid="pour-step-settings">
+      <CardHead title="Adjusting a pour" info={<>While the timer runs, − and + either side of a step's weight record what you actually poured, if you went over or under. The next steps keep their targets, and the log gets the water you really used.</>} />
+      <div className="pref-row">
+        <label htmlFor="pour-step">Each tap of − / +</label>
+        <span className="row">
+          <NumInput id="pour-step" className="short" value={v} min={0.1} max={50} decimals={1}
+            onChange={(n) => { setV(n); if (n != null && n >= 0.1 && n <= 50 && n !== settings.pourStepG) void act(() => saveSettings({ pourStepG: n })); }} />
+          <span className="muted">g</span>
+        </span>
+      </div>
     </section>
   );
 }

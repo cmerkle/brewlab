@@ -1,8 +1,8 @@
-// More → Insights: your coffee habits and preferences at a glance. Everything below the filter row
-// follows the same period (and, for the coffee charts, the same scope), so the numbers agree.
-import { useEffect, useMemo, useState } from "react";
-import { useData, usePref, fmtRating } from "../ui";
-import { stepWord } from "../../shared/suggest";
+// More → Insights: your coffee habits and preferences at a glance, in five tabs (#/brew/insights/<tab>): Overview,
+// Coffee, Gear, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
+// across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useData, usePref } from "../ui";
 import { api, type Brew } from "../api";
 import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
@@ -11,8 +11,28 @@ import {
   ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
   usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
-import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart, ScaleAverages, DriverList, rateColor } from "./charts";
-import { useBrewVocab } from "../brew/Advice";
+import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart, DriverList, rateColor } from "./charts";
+import { TasteSection } from "./Taste";
+
+export const INSIGHT_TABS = [
+  { id: "overview", label: "Overview" }, { id: "coffee", label: "Coffee" }, { id: "gear", label: "Gear" }, { id: "taste", label: "Taste" }, { id: "brewing", label: "Brewing" },
+] as const;
+export type InsightTab = (typeof INSIGHT_TABS)[number]["id"];
+export const insightTab = (arg: string): InsightTab => (INSIGHT_TABS.some((t) => t.id === arg) ? (arg as InsightTab) : "overview");
+
+/** The Insights tabs, under the title bar like Settings' (the row scrolls on a narrow screen). */
+export function InsightsTabs({ active }: { active: string }) {
+  const on = insightTab(active);
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => { nav.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [on]);
+  return (
+    <nav className="tabs" aria-label="Insights sections" data-testid="insights-tabs" ref={nav}>
+      {/* Tabs are views of one page: switching replaces the history entry, so Back (‹ More) leaves Insights rather than stepping through tabs. */}
+      {INSIGHT_TABS.map((t) => <a key={t.id} href={`#/brew/insights/${t.id}`} className={on === t.id ? "on" : ""} aria-current={on === t.id ? "page" : undefined}
+        onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); location.replace(`#/brew/insights/${t.id}`); }}>{t.label}</a>)}
+    </nav>
+  );
+}
 import { varietiesOf } from "../../shared/stash";
 
 type Scope = "brewed" | "grams" | "stash" | "all";
@@ -42,7 +62,8 @@ const BEST_BY: { field: BestBy; label: string }[] = [
   { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" },
 ];
 
-export function Insights() {
+export function Insights({ tab: tabArg = "" }: { tab?: string }) {
+  const tab = insightTab(tabArg);
   const { brews: myBrews, bags, loaded, settings } = useData();
   const { me } = useMe();
   // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
@@ -116,13 +137,6 @@ export function Insights() {
   const gramTable = (r: { rows: Ranked[] }, what: string) =>
     ({ head: [what, "Coffee (g)", "Share", "Brews", "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, Math.round(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
 
-  // Where your well-rated cups landed on each scale (the "Rated well from" setting); retired scales left out.
-  const sliderDefs = (useBrewVocab()?.sliders ?? []).filter((s) => !s.retired);
-  const good = settings.freshness.goodRating;
-  const sliderAvgs = useMemo(() => sliderDefs.map((s) => {
-    const v = d.inP.filter((b: any) => b.rating != null && b.rating >= good && b.sliders?.[s.id] != null).map((b: any) => b.sliders[s.id] as number);
-    return { ...s, avg: v.length ? v.reduce((a, c) => a + c, 0) / v.length : null, n: v.length };
-  }).filter((s) => s.avg != null), [d, sliderDefs, good]);
 
   if (!loaded) return <p className="muted">Loading…</p>;
 
@@ -168,6 +182,7 @@ export function Insights() {
         </div>
       </div>
 
+      {tab === "overview" && <>
       <section className="card insight-hero" data-testid="insight-kpis">
         <div className="hero">
           <div className="stat-label">Brews · {PERIODS[p].label.toLowerCase()}</div>
@@ -178,7 +193,7 @@ export function Insights() {
           <StatTile label="Coffee used" value={grams(d.k.grams)} delta={delta(d.k.grams, d.kPrev?.grams ?? null, p, (g) => grams(g))} testId="kpi-grams" />
           <StatTile label="Average rating" value={d.k.avgRating != null ? `${d.k.avgRating}★` : "—"} delta={delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`)} />
           <StatTile label="Average ratio" value={d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—"} />
-          <StatTile label="Coffees" value={String(d.k.coffees)} />
+          <StatTile label="Coffees" value={String(d.k.coffees)} testId="kpi-coffees" />
           <StatTile label="Bags finished" value={String(d.k.bagsFinished)} />
           <StatTile label={me.signin ? "Household spent on bags" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
           <StatTile label="Brewing streak" value={`${streak(brews, now)} day${streak(brews, now) === 1 ? "" : "s"}`} />
@@ -236,7 +251,9 @@ export function Insights() {
         )}
 
       </div>
+      </>}
 
+      {tab === "gear" && <>
       <div className="insight-section-head">
         <div>
           <h2 className="insight-section">Gear and recipes</h2>
@@ -261,7 +278,9 @@ export function Insights() {
           );
         })}
       </div>
+      </>}
 
+      {tab === "coffee" && <>
       <div className="insight-section-head">
         <div>
           <h2 className="insight-section">Your coffee</h2>
@@ -306,13 +325,10 @@ export function Insights() {
             ? <DriverList rows={best.map((b) => ({ label: b.label, avg: b.avgRating!, diff: b.avgRating! - bestOverall, n: b.rated }))} overall={bestOverall} few={3} />
             : <p className="muted small">{bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" || bestBy === "recipe" || bestBy === "brewer" || bestBy === "grinder" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."}</p>}
         </ChartCard>
-        {sliderAvgs.length > 0 && (
-          <ChartCard testId="chart-sliders" wide title={`Where your ${fmtRating(good)}★ and up cups landed`} sub="The average spot on each scale, between its two words"
-            table={{ head: ["Scale", "Average (1–5)", "In words", "Cups"], rows: sliderAvgs.map((s) => [`${s.label} (${s.low} → ${s.high})`, s.avg!.toFixed(1), stepWord(s, Math.round(s.avg!)), s.n]) }}>
-            <ScaleAverages rows={sliderAvgs.map((s) => ({ ...s, avg: s.avg! }))} />
-          </ChartCard>
-        )}
       </div>
+      </>}
+
+      {(tab === "taste" || tab === "brewing") && <TasteSection view={tab} brews={d.inP} viewing={who === "me" ? undefined : { whose: others.find((u) => String(u.id) === who)?.name ?? null, selfId: Number(who) || 0 }} />}
     </div>
   );
 }

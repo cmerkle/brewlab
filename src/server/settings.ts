@@ -7,7 +7,7 @@ import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
 import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
-import { DEFAULT_TIME_NUDGE } from "../shared/brew.js";
+import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
 import { DEFAULT_FRESHNESS } from "../shared/coffee.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
 import { loadTasteDefaults } from "./catalog.js";
@@ -58,6 +58,8 @@ export const SettingsSchema = z.object({
     /** % longer per doubling of the dose (shorter by the same factor per halving). */
     percent: z.number().min(0).max(100),
   }),
+  /** Brew timer: grams per tap of a step's − / + (what you actually poured). */
+  pourStepG: z.number().min(0.1).max(50),
   /**
    * Brew setup: move the grind for the bag's roast level, relative to the roast the recipe was
    * written for (its own, else `baseline`). `shifts` = your own % per roast level id; the rest
@@ -135,6 +137,7 @@ export const DEFAULT_SETTINGS: Settings = {
   doseNudge: { ...DEFAULT_DOSE_NUDGE, methods: [...DEFAULT_DOSE_NUDGE.methods] },
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
   timeNudge: { ...DEFAULT_TIME_NUDGE },
+  pourStepG: DEFAULT_POUR_STEP_G,
   brewAdvice: { ...DEFAULT_BREW_ADVICE },
   sessions: { ...DEFAULT_SESSIONS },
 };
