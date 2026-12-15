@@ -1,7 +1,8 @@
 // More → Insights: your coffee habits and preferences at a glance. Everything below the filter row
 // follows the same period (and, for the coffee charts, the same scope), so the numbers agree.
 import { useEffect, useMemo, useState } from "react";
-import { useData, usePref } from "../ui";
+import { useData, usePref, fmtRating } from "../ui";
+import { stepWord } from "../../shared/suggest";
 import { api, type Brew } from "../api";
 import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
@@ -10,7 +11,9 @@ import {
   ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
   usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
-import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart } from "./charts";
+import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart, ScaleAverages, DriverList, rateColor } from "./charts";
+import { useBrewVocab } from "../brew/Advice";
+import { varietiesOf } from "../../shared/stash";
 
 type Scope = "brewed" | "grams" | "stash" | "all";
 /** What the "Your coffee" charts count. Only those four charts; brews and grams follow the period, bags don't. */
@@ -33,8 +36,11 @@ function delta(now: number | null, prev: number | null, period: Period, f: (n: n
   return d === 0 ? `Same as ${when}` : `${d > 0 ? "▲ +" : "▼ −"}${f(Math.abs(d))} vs ${when}`;
 }
 
-type BestBy = CoffeeField | "coffee" | "water";
-const BEST_BY: { field: BestBy; label: string }[] = [{ field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, { field: "water", label: "Waters" }];
+type BestBy = CoffeeField | "coffee" | "variety" | "recipe" | "brewer" | "grinder" | "water";
+const BEST_BY: { field: BestBy; label: string }[] = [
+  { field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, { field: "variety", label: "Varieties" },
+  { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" },
+];
 
 export function Insights() {
   const { brews: myBrews, bags, loaded, settings } = useData();
@@ -86,7 +92,7 @@ export function Insights() {
         ...(scope === "grams" ? usesInRange(uses, range).map((u) => ({ bag: u.inventoryId != null ? bagMap.get(u.inventoryId) ?? null : null, rating: null, doseG: u.grams, use: true as const })) : []),
       ]
         : (bags as InsightBag[]).filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: (b as any).rating ?? null, doseG: 0 }));
-    const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null }));
+    const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null, brewer: b.brewerName, grinder: b.grinderName }));
     return { range, prev, inP, k, kPrev, coffeeItems, ratedWithBag, bagMap };
   }, [brews, bags, p, scope, uses]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -110,6 +116,14 @@ export function Insights() {
   const gramTable = (r: { rows: Ranked[] }, what: string) =>
     ({ head: [what, "Coffee (g)", "Share", "Brews", "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, Math.round(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
 
+  // Where your well-rated cups landed on each scale (the "Rated well from" setting); retired scales left out.
+  const sliderDefs = (useBrewVocab()?.sliders ?? []).filter((s) => !s.retired);
+  const good = settings.freshness.goodRating;
+  const sliderAvgs = useMemo(() => sliderDefs.map((s) => {
+    const v = d.inP.filter((b: any) => b.rating != null && b.rating >= good && b.sliders?.[s.id] != null).map((b: any) => b.sliders[s.id] as number);
+    return { ...s, avg: v.length ? v.reduce((a, c) => a + c, 0) / v.length : null, n: v.length };
+  }).filter((s) => s.avg != null), [d, sliderDefs, good]);
+
   if (!loaded) return <p className="muted">Loading…</p>;
 
   const gearCards: { title: string; key: (b: (typeof d.inP)[number]) => string | null }[] = [
@@ -123,12 +137,18 @@ export function Insights() {
   const gearShown = gearCards
     .map((g) => ({ g, r: rankBy(d.inP, g.key, (b) => b.rating, 8, measure === "grams" ? gramsOf : undefined) }))
     .filter(({ g, r }) => g.title !== "Waters" || r.rows.length > 0);
-  // What you rate highest: a bag field, or the coffee itself (the bag's name, else what was typed), or the water;
-  // optionally for one recipe (which coffee / water suits it best).
+  // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
+  // several counts toward each), the recipe, brewer, grinder or water; optionally for one recipe (which coffee / water
+  // suits it best). Each value against the average of the same brews; values with one or two cups are drawn paler.
   const bestRecipes = [...new Set(d.ratedWithBag.map((x) => x.recipe).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b));
   const recipePick = bestRecipes.includes(bestRecipe) ? bestRecipe : "";
-  const best = bestRated(d.ratedWithBag.filter((x) => !recipePick || x.recipe === recipePick),
-    (x) => (bestBy === "coffee" ? x.bag?.name ?? x.coffee : bestBy === "water" ? x.water : x.bag ? (x.bag as any)[bestBy] : null), (x) => x.rating);
+  const bestPool = d.ratedWithBag.filter((x) => bestBy === "recipe" || !recipePick || x.recipe === recipePick);
+  const bestItems = bestBy === "variety" ? bestPool.flatMap((x) => varietiesOf(x.bag?.variety).map((v) => ({ ...x, variety: v }))) : bestPool.map((x) => ({ ...x, variety: null as string | null }));
+  const bestOverall = bestPool.length ? bestPool.reduce((a, x) => a + x.rating!, 0) / bestPool.length : null;
+  const best = bestRated(bestItems,
+    (x) => (bestBy === "coffee" ? x.bag?.name ?? x.coffee : bestBy === "variety" ? x.variety : bestBy === "water" ? x.water
+      : bestBy === "recipe" ? x.recipe : bestBy === "brewer" ? x.brewer : bestBy === "grinder" ? x.grinder : x.bag ? (x.bag as any)[bestBy] : null),
+    (x) => x.rating, 1, 12);
   const bestLabel = BEST_BY.find((f) => f.field === bestBy)!.label;
 
   return (
@@ -195,13 +215,25 @@ export function Insights() {
 
         <ChartCard testId="chart-ratings" title="Brew ratings" sub={`${d.inP.filter((b) => b.rating != null).length} rated`}
           table={{ head: ["Rating", "Brews"], rows: ratingCounts(d.inP).map((c) => [c.label, c.count]) }}>
-          <ColumnChart data={ratingCounts(d.inP).map((c) => ({ label: c.label, value: c.count }))} unit={["brew", "brews"]} ariaLabel="Brews by rating" height={170} labelGap={24} />
+          <ColumnChart data={ratingCounts(d.inP).map((c) => ({ label: c.label, value: c.count, color: rateColor(c.stars) }))} unit={["brew", "brews"]} ariaLabel="Brews by rating" height={170} labelGap={24} />
         </ChartCard>
 
         <ChartCard testId="chart-ratios" title="Brew ratios" sub="Water to coffee"
           table={{ head: ["Ratio", "Brews"], rows: ratioCounts(d.inP).map((c, i) => [RATIO_BINS[i], c]) }}>
           <ColumnChart data={ratioCounts(d.inP).map((c, i) => ({ label: RATIO_BINS[i], value: c }))} unit={["brew", "brews"]} height={170} ariaLabel="Brews by ratio" labelGap={34} />
         </ChartCard>
+
+        {tl.some((b) => b.rated) && (
+          <ChartCard wide testId="chart-rating-trend" title={`Average rating per ${unit}`} sub={`Rated brews only · 1★ red to 5★ green`}
+            table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Average rating", "Rated brews"], rows: tl.filter((b) => b.rated).map((b) => [b.label, `${(b.ratingSum / b.rated).toFixed(1)}★`, b.rated]) }}>
+            <ColumnChart top={5} height={190} ariaLabel={`Average rating per ${unit}`} unit={["★", "★"]} format={(n) => n.toFixed(1)}
+              data={tl.map((b) => {
+                const avg = b.rated ? b.ratingSum / b.rated : 0;
+                return { label: b.label, value: avg, color: b.rated ? rateColor(avg) : undefined, none: b.rated ? undefined : "No rated brews",
+                  detail: b.rated ? `${b.rated} rated brew${b.rated === 1 ? "" : "s"}` : undefined };
+              })} />
+          </ChartCard>
+        )}
 
       </div>
 
@@ -255,13 +287,13 @@ export function Insights() {
           );
         })}
 
-        <ChartCard wide testId="chart-best" title="What you rate highest" sub={`Average brew rating, where you've rated at least 2 brews${recipePick ? ` of ${recipePick}` : ""}`}
+        <ChartCard wide testId="chart-best" title="What you rate highest" sub={`Each one's average rating against yours${recipePick && bestBy !== "recipe" ? ` for ${recipePick}` : ""}${bestOverall != null ? `, ${bestOverall.toFixed(1)}★ across ${bestPool.length} rated brews` : ""}. Paler: fewer than 3 cups.`}
           action={
             <div className="row wrap chart-picks">
               <select className="pill-select small-select" aria-label="Rate by" value={bestBy} onChange={(e) => setBestBy(e.target.value as BestBy)}>
                 {BEST_BY.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}
               </select>
-              {bestRecipes.length > 1 && (
+              {bestRecipes.length > 1 && bestBy !== "recipe" && (
                 <select className="pill-select small-select" aria-label="For recipe" value={recipePick} onChange={(e) => setBestRecipe(e.target.value)} data-testid="best-recipe">
                   <option value="">All recipes</option>
                   {bestRecipes.map((r) => <option key={r} value={r}>{r}</option>)}
@@ -269,10 +301,17 @@ export function Insights() {
               )}
             </div>
           }
-          table={{ head: [bestLabel.replace(/s$/, ""), "Avg rating", "Rated brews"], rows: best.map((b) => [b.label, `${b.avgRating}★`, b.rated]) }}>
-          <BarList rows={best.map((b) => ({ label: b.label, value: b.avgRating!, figure: `${b.avgRating}★`, sub: `${b.rated} rated` }))} max={5}
-            empty={bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."} />
+          table={{ head: [bestLabel.replace(/ies$/, "y").replace(/s$/, ""), "Avg rating", "Against your average", "Rated brews"], rows: best.map((b) => [b.label, `${b.avgRating}★`, bestOverall != null ? `${b.avgRating! >= bestOverall ? "+" : "−"}${Math.abs(b.avgRating! - bestOverall).toFixed(1)}★` : "—", b.rated]) }}>
+          {best.length > 0 && bestOverall != null
+            ? <DriverList rows={best.map((b) => ({ label: b.label, avg: b.avgRating!, diff: b.avgRating! - bestOverall, n: b.rated }))} overall={bestOverall} few={3} />
+            : <p className="muted small">{bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" || bestBy === "recipe" || bestBy === "brewer" || bestBy === "grinder" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."}</p>}
         </ChartCard>
+        {sliderAvgs.length > 0 && (
+          <ChartCard testId="chart-sliders" wide title={`Where your ${fmtRating(good)}★ and up cups landed`} sub="The average spot on each scale, between its two words"
+            table={{ head: ["Scale", "Average (1–5)", "In words", "Cups"], rows: sliderAvgs.map((s) => [`${s.label} (${s.low} → ${s.high})`, s.avg!.toFixed(1), stepWord(s, Math.round(s.avg!)), s.n]) }}>
+            <ScaleAverages rows={sliderAvgs.map((s) => ({ ...s, avg: s.avg! }))} />
+          </ChartCard>
+        )}
       </div>
     </div>
   );

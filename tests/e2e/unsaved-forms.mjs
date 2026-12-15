@@ -19,7 +19,7 @@ try {
   await page.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click();
   await checkDiscard("#re-name");
   await page.goto(`${base}/#/brew/stash`);
-  await page.getByRole("button", { name: "Add a bag" }).click();
+  await page.getByRole("button", { name: "Add a bag" }).click().then(() => page.getByTestId("add-new").click());
   await checkDiscard("#bf-name");
   await page.goto(`${base}/#/brew/log`);
   await page.locator('[data-testid="brew-1"]').getByRole("button", { name: "Edit" }).click();

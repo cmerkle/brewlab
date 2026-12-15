@@ -1,11 +1,12 @@
 import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
-import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
+import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
 import { tagMatches } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
 
@@ -75,6 +76,7 @@ export interface Settings {
   metrics: boolean;
   backupKeep: number | null;
   restWindows: RestOverrides;
+  freshness: FreshnessSettings;
   /** What the household shares (the admin's choice; Settings → Household → Sharing). */
   sharing: Sharing;
   /** Brew improvement suggestions (src/shared/suggest.ts). */
@@ -117,6 +119,7 @@ export const DEFAULT_SETTINGS: Settings = {
   metrics: false,
   backupKeep: null,
   restWindows: {},
+  freshness: DEFAULT_FRESHNESS,
   sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false },
   brewAdvice: DEFAULT_BREW_ADVICE,
   sessions: { minutes: 180 * 1440 },
@@ -760,18 +763,40 @@ export const fmtTime = (sec: number) => {
  * focus to the first item, ↑/↓ (and Home/End) move between items, Escape closes it and returns to
  * the button, Tab closes it.
  */
-export function Menu({ items, label = "More actions" }: { items: { label: string; onClick: () => void; danger?: boolean; testId?: string }[]; label?: string }) {
+/** A "⋯" menu; with `icon` the button is a title-bar action (the "+" that offers new, import …). */
+export function Menu({ items, label = "More actions", icon, primary }: { items: { label: string; onClick: () => void; danger?: boolean; testId?: string }[]; label?: string; icon?: keyof typeof ICONS; primary?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const itemEls = () => Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+  // Open downward, or upward when there's more room above; never past the visible area (the scroller, else the
+  // window), scrolling inside when it's taller than that.
+  const [place, setPlace] = useState<{ up: boolean; max: number; top?: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) { setPlace(null); return; }
+    const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
+    if (!pop || !btn.current || !ref.current) return;
+    pop.scrollIntoView({ block: "nearest" }); // the page moves up when it can, so the whole menu shows
+    const b = btn.current.getBoundingClientRect(), at = ref.current.getBoundingClientRect();
+    const box = btn.current.closest("main")?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    const top = Math.max(box.top, 0) + 8, bottom = Math.min(box.bottom, window.innerHeight) - 8;
+    const below = bottom - b.bottom, above = b.top - top, need = pop.scrollHeight;
+    if (need <= below) setPlace({ up: false, max: below });
+    else if (need <= above) setPlace({ up: true, max: above });
+    else {
+      // Fits neither side: slide it up over its own button, as far as needed (scrolling inside only if taller than the view).
+      const y = Math.max(top, bottom - need);
+      setPlace({ up: false, max: bottom - y, top: y - at.top });
+    }
+  }, [open, items.length]);
+  const placed = place != null;
   useEffect(() => {
-    if (!open) return;
-    itemEls()[0]?.focus();
+    if (!open || !placed) return; // focus once it's placed (it's hidden while measured)
+    itemEls()[0]?.focus({ preventScroll: true });
     const outside = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
+  }, [open, placed]);
   const onKey = (e: React.KeyboardEvent) => {
     if (!open) return;
     const list = itemEls();
@@ -786,9 +811,11 @@ export function Menu({ items, label = "More actions" }: { items: { label: string
   };
   return (
     <div className="menu" ref={ref} onKeyDown={onKey}>
-      <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+      {icon
+        ? <button ref={btn} type="button" className={`icon-action ${primary ? "primary" : ""}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Glyph name={icon} /></button>
+        : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>}
       {open && (
-        <div className="menu-pop" role="menu" aria-label={label}>
+        <div className={`menu-pop${place?.up ? " up" : ""}`} role="menu" aria-label={label} style={place ? { maxHeight: place.max, ...(place.top != null ? { top: place.top } : {}) } : { visibility: "hidden" }}>
           {items.map((it) => (
             <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} data-testid={it.testId} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
           ))}
@@ -802,7 +829,7 @@ export function Menu({ items, label = "More actions" }: { items: { label: string
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "add-bag" | "log-brew" | "add-gear" | "add-water";
+export type PageAction = "new-recipe" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);

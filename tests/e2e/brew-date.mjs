@@ -10,6 +10,7 @@ const page = await (await browser.newContext({ ...devices["iPhone SE"] })).newPa
 const openEdit = async () => {
   await page.goto(`${base}/#/brew/log`);
   await page.locator(`[data-testid="brew-${brew.id}"]`).getByTestId("brew-details-open").click();
+  await page.getByRole("button", { name: "More actions for this brew" }).click(); // Edit is in the page's ⋯
   await page.getByTestId("edit-brew").click();
 };
 try {

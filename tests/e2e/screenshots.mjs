@@ -36,6 +36,18 @@ const shots = {
   async stash(p) {
     await p.goto(`${BASE}/#/brew/stash`);
   },
+  // The coffee with the most rated cups: its page, then Dialing in's Settings charts.
+  async coffee(p) {
+    await p.goto(`${BASE}/#/brew/stash/bag-${await busiestBag(p)}`);
+    await p.getByTestId("coffee-dial-in").waitFor();
+  },
+  async "dialing-in"(p) {
+    await p.goto(`${BASE}/#/brew/stash/bag-${await busiestBag(p)}`);
+    await p.getByTestId("dial-tab-settings").click();
+    await p.getByTestId("dial-scatter").first().waitFor();
+    // On a phone <main> scrolls, not the window: bring the card's filter row to the top so the charts fill the shot.
+    await p.getByTestId("dial-filter").evaluate((e) => e.scrollIntoView({ block: "start" }));
+  },
   async insights(p) {
     await p.goto(`${BASE}/#/brew/insights`);
     await p.getByRole("button", { name: "90 days" }).click();
@@ -52,6 +64,12 @@ const shots = {
     await p.getByTestId("filter-show").click();
   },
 };
+async function busiestBag(p) {
+  const brews = await (await p.request.get(`${BASE}/api/brews`)).json();
+  const n = new Map();
+  for (const b of brews) if (b.inventoryId != null && b.rating != null) n.set(b.inventoryId, (n.get(b.inventoryId) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0][0];
+}
 const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 };
 
 const b = await chromium.launch();

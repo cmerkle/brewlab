@@ -20,6 +20,8 @@ It's built for phones first and works just as well on tablets and computers. Ins
 <img src="docs/screenshots/guide.png" alt="Grind converter: one setting on every grinder" width="190">
 <img src="docs/screenshots/discover.png" alt="Discover: the weekly board" width="190">
 <img src="docs/screenshots/stash.png" alt="Stash: your bags of coffee" width="190">
+<img src="docs/screenshots/coffee.png" alt="A coffee's page: details, freshness, stats and Dialing in" width="190">
+<img src="docs/screenshots/dialing-in.png" alt="Dialing in: each setting against the rating, one dot per cup coloured by its stars" width="190">
 <img src="docs/screenshots/insights.png" alt="Insights: your brewing in numbers and charts" width="190">
 </p>
 
@@ -99,6 +101,18 @@ Missing gear, or have a source for a grind range? Add it to your own Brewlab, th
 - **A library** of cited recipes (`catalog/water/*.json`, additives in `catalog/water-additives.json`): the Third Wave Water profiles, two Lotus drop recipes (Light & Bright, Rao/Perger) and Barista Hustle's concentrate recipes (Melbourne, Budapest, SCA, Barista Hustle Water, Rao, Hendon, Pretty Hard, Hard dot AF, plus the original filter recipe and an espresso one), with their concentrates. Library entries hold only the numbers and a link to the source. Adding one gives you your own copy.
 - **Linked to brewing:** a recipe can have a default water, Brew setup lets you pick the water you're using, and each brew records it. The Brew Log filters by water (and anything else), and Insights → What you rate highest compares how each water rated (for one recipe too), so you can try one coffee with different waters.
 
+## A page for each coffee
+
+Tap a bag in the Stash (or its Archive) to open its page:
+- everything recorded about it (roaster, origin, process, roast, variety, producer, elevation, dates, price, what's left);
+- a **freshness bar** from roast through its rest and peak window, with today marked;
+- how long it has been open, leaving out frozen time;
+- your best cup with it;
+- its brews, recipes, ratings by age and by recipe;
+- a timeline of everything that happened to it.
+
+The rest and peak windows are rules of thumb you can change (*Settings → Brewing*). Brewlab can also widen a bag's window to include the days of brews you rated well, and says when it has. The **Brew Log** reads like a journal: brews by month, each with the coffee, stars, recipe, water, where it landed between two words (sour or bitter, weak or strong, muddy or clean, and optionally flat or bright, light or heavy, sweet or not) and your notes in full. A coffee's page has **Dialing in**: the best cup so far with a button to brew it again, every setting you tried against its ratings, a compass of your recent cups with what to change next, and your ratings cup by cup with what changed before each.
+
 ## Insights
 
 *More → Insights* turns your brew log and Stash into charts, for the last 7, 30 or 90 days, a year, or all time:
@@ -109,7 +123,8 @@ Missing gear, or have a source for a grind range? Add it to your own Brewlab, th
 - **Rating and ratio** distributions.
 - **Brewers, grinders, recipes, brew methods and waters,** by number of brews or by grams of coffee used.
 - **Your coffee by roaster, origin, roast level and process:** counted by brews or grams of coffee used in the period, by bags in your Stash now, or by every bag you've had (a switch on that section).
-- **What you rate highest:** average brew rating by origin, process, roaster or roast level (where you've rated at least two brews).
+- **What you rate highest:** each coffee, roaster, origin, roast level, process, variety, recipe, brewer, grinder or water against your average rating (values with fewer than three rated brews are drawn paler); optionally for one recipe.
+- **Where your well-rated cups landed:** the average spot on each scale for the cups you rated well.
 
 Every chart has a *Table* view, and hovering or tabbing to a bar shows its numbers.
 
@@ -127,7 +142,7 @@ With an AI provider connected, **Recommend a brew…** in a Stash bag's ⋯ menu
 
 ## For next time (brew improvement suggestions)
 
-When you log a brew, add **How it tasted** (the bag's own notes come first, plus words like sour, bitter, hollow, sweet) and **How it went** (stalled, fast drawdown, channeling…) as tags. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags; how it went is the brewer's.
+When you log a brew, mark **How it brewed** on the scales, then add **Tasting notes** (the bag's own notes come first; words like sour, bitter, hollow also count toward For next time) and **How it went** (stalled, fast drawdown, channeling…) as tags. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags; how it went is the brewer's.
 
 Turn on **Brew improvement suggestions** in Settings → AI & Discover (off by default) and, after a brew, Brewlab suggests one or two things to change next time: grind, temperature, dose or technique, with the numbers in your grinder's units. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
 
@@ -213,6 +228,8 @@ On **More → Settings** you can *Back up now*, download or delete a snapshot, s
 ```bash
 docker compose cp brewlab:/data ./brewlab-data-copy
 ```
+
+**Moving some items, not everything:** an item's ⋯ menu → *Export Brewlab JSON…* saves it (with the gear, water and coffee it uses) as a Brewlab JSON file, and the + on the Recipes, Stash, Gear and Water pages → *Import from Brewlab JSON…* adds such a file next to what's already there. *Settings → Data → Move items between Brewlabs* exports any or all of them at once. Items you already have are skipped, and links between items in the file are kept. The file keeps everything Brewlab knows about an item: grind category, grind ranges, water recipes and their concentrates. Personal bag details are only included when you tick them.
 
 To restore a snapshot: stop the app, copy it over `/data/brewlab.db` (delete any `brewlab.db-wal` / `-shm` beside it), make sure it's owned by the app user (uid 1000), and start again:
 

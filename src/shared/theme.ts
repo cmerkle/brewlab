@@ -88,7 +88,8 @@ export const ACCENT_SWATCHES: { label: string; hex: string | null }[] = [
 ];
 
 export interface Appearance { preset: PresetId; accent: string | null }
-export const DEFAULT_APPEARANCE: Appearance = { preset: "neutral", accent: null };
+/** New installs and people who never picked colours: Classic (Brewlab's warm browns) with Copper, accent null (owner's choice, 2026-12-15). */
+export const DEFAULT_APPEARANCE: Appearance = { preset: "classic", accent: null };
 
 /** Brewlab's own copper, tuned by hand per mode (and its chart colour, validated for Insights). */
 const COPPER = {
@@ -149,13 +150,35 @@ export const presetOf = (id: string | null | undefined): Preset => THEME_PRESETS
  */
 export interface Palette extends Surfaces { accent: string; accentInk: string; accentSoft: string; accentText: string; chart: string; adjusted: boolean }
 const textOn = (accent: string, soft: string, s: Surfaces, mode: Mode) =>
-  adjust(accent, mode === "light" ? "#000000" : "#ffffff", (c) => contrast(c, soft) >= 4.5 && contrast(c, s.surface) >= 4.5 && contrast(c, s.bg) >= 4.5);
+  adjust(accent, mode === "light" ? "#000000" : "#ffffff", (c) => [soft, s.surface, s.surface2, s.bg].every((b) => contrast(c, b) >= 4.5)); // links also sit on --surface-2 panels
 
 /**
  * The colours for one mode. A custom accent must carry its button text (≥ 4.5:1 against white in light mode, against
  * near-black in dark) and read as a mark on a card (≥ 3:1); the chart colour must reach 3:1 on the card. `adjusted`
  * says the accent had to move to get there.
  */
+const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const gam = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+/** OKLab of a colour: lightness and the two colour axes. */
+export function toOklab(hex: string): [number, number, number] {
+  const [r, g, b] = hexToRgb(hex).map((v) => lin(v / 255));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), q = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * q, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * q, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * q];
+}
+function fromOklab([L, A, B]: [number, number, number]): [number, number, number] | null {
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, q = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * q, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * q, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * q];
+  return rgb.every((v) => v >= -1e-4 && v <= 1 + 1e-4) ? (rgb.map((v) => Math.round(gam(Math.min(1, Math.max(0, v))) * 255)) as [number, number, number]) : null;
+}
+/** Chart marks need colour: an accent weaker than CHART_CHROMA is given that chroma (same hue and lightness, as far as sRGB allows). Greys stay grey. */
+const CHART_CHROMA = 0.1;
+export function chartBase(hex: string): string {
+  const [L, A, B] = toOklab(hex), c = Math.hypot(A, B);
+  if (c >= CHART_CHROMA || c < 0.02) return hex;
+  for (let k = CHART_CHROMA; k > c; k -= 0.005) { const rgb = fromOklab([L, (A / c) * k, (B / c) * k]); if (rgb) return rgbToHex(rgb); }
+  return hex;
+}
+
 export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
   const s = presetOf(a?.preset)[mode];
   const pick = a?.accent && HEX.test(a.accent) ? a.accent.toLowerCase() : null;
@@ -168,14 +191,15 @@ export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
     ? adjust(pick, "#000000", (c) => contrast(c, "#ffffff") >= 4.5 && contrast(c, s.surface) >= 3)
     : adjust(pick, "#ffffff", (c) => contrast(c, "#111111") >= 4.5 && contrast(c, s.surface) >= 3);
   const accentInk = mode === "light" ? "#ffffff" : "#111111";
+  const base = chartBase(pick);
   const chart = mode === "light"
-    ? adjust(pick, "#000000", (c) => contrast(c, s.surface) >= 3)
-    : adjust(pick, "#ffffff", (c) => contrast(c, s.surface) >= 3);
+    ? adjust(base, "#000000", (c) => contrast(c, s.surface) >= 3)
+    : adjust(base, "#ffffff", (c) => contrast(c, s.surface) >= 3);
   const soft = mix(s.surface, accent, mode === "light" ? 0.12 : 0.2);
   return { ...s, accent, accentInk, accentSoft: soft, accentText: textOn(accent, soft, s, mode), chart, adjusted: accent !== pick };
 }
 
-/** The CSS custom properties for a palette (set on <html>; the stylesheet's own values are Neutral + copper). */
+/** The CSS custom properties for a palette (set on <html>; the stylesheet's own values are DEFAULT_APPEARANCE's, kept equal by tests/theme.test.mjs). */
 export function themeVars(p: Palette): Record<string, string> {
   return {
     "--bg": p.bg, "--surface": p.surface, "--surface-2": p.surface2, "--line": p.line, "--text": p.text, "--muted": p.muted,

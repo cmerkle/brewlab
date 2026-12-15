@@ -117,6 +117,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     for (const i of inv?.items ?? []) {
       upsert(db, "inventory_items", {
         id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null,
+        variety: i.variety ?? null, producer: i.producer ?? null, elevation: i.elevation ?? null,
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
         tastingNotes: JSON.stringify(Array.isArray(i.tastingNotes) ? i.tastingNotes : splitTags(i.tastingNotes)),

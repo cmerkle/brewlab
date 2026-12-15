@@ -9,7 +9,7 @@ import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustm
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
-import { AdviceCard, BrewTagFields, FollowUpCard, NextTimeBanner } from "./Advice";
+import { AdviceCard, BrewTagFields, SliderFields, FollowUpCard, NextTimeBanner } from "./Advice";
 import type { FollowUp, Suggestion } from "../api";
 import type { AdviceChange } from "../../shared/suggest";
 
@@ -189,9 +189,11 @@ function useWakeLock(active: boolean) {
   }, [active]);
 }
 
-export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer = false }: {
+export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer = false, startAtLog = false }: {
   plan: BrewPlan;
   startAtTimer?: boolean;
+  /** Straight to Save to Brew Log with the plan's numbers, no timer (a recipe's "Log brew"). Back still reaches setup. */
+  startAtLog?: boolean;
   onClose: () => void;
   onEditGrinder?: (id: string) => void;
   resume?: ActiveBrew;
@@ -227,7 +229,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const [waterId, setWaterId] = useState<number | null>(resume?.waterId !== undefined ? resume.waterId : seen(plan.waterId, waters));
   const keptWater = waterId == null && seen(plan.waterId, waters) == null ? plan.waterName ?? null : null;
   const waterRec = waters.find((w) => w.id === waterId) ?? null;
-  const [phase, setPhase] = useState<"setup" | "timer" | "log" | "done">(resume?.phase ?? (startAtTimer ? "timer" : "setup"));
+  const [phase, setPhase] = useState<"setup" | "timer" | "log" | "done">(resume?.phase ?? (startAtLog ? "log" : startAtTimer ? "timer" : "setup"));
   // The earlier brew whose "For next time" suggestion this brew applied (Brew setup's Apply).
   const [suggestionFrom, setSuggestionFrom] = useState<number | null>(resume?.suggestionFrom ?? null);
   const [startAt, setStartAt] = useState<number | null>(resume?.startAt ?? null);
@@ -329,10 +331,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const [drinkers, setDrinkers] = useState<number[]>([]);
   const [tasteTags, setTasteTags] = useState<string[]>([]);
   const [processTags, setProcessTags] = useState<string[]>([]);
+  const [sliders, setSliders] = useState<Record<string, number>>({});
   // "For next time": after saving, the new suggestion (and a follow-up on the one this brew applied).
   const [saved, setSaved] = useState<{ brew: Brew; advice: Suggestion | null; thinking: boolean; followUp: FollowUp | null } | null>(null);
-  const [logDose, setLogDose] = useState<number | null>(resume ? resume.dose : null);
-  const [logWater, setLogWater] = useState<number | null>(resume ? resume.water : null);
+  const [logDose, setLogDose] = useState<number | null>(resume ? resume.dose : startAtLog ? plan.doseG : null);
+  const [logWater, setLogWater] = useState<number | null>(resume ? resume.water : startAtLog ? plan.waterG : null);
   const [logTime, setLogTime] = useState<number | null>(resume?.endAt ? Math.round((resume.endAt - resume.startAt) / 1000) : null);
   const [logTemp, setLogTemp] = useState<number | null>(resume?.tempC !== undefined ? resume.tempC : plan.tempC);
   const [error, setError] = useState<string | null>(null);
@@ -364,7 +367,19 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
     setLogTime(startAt ? Math.round((end - startAt) / 1000) : null);
     setPhase("log");
   };
+  /** Log a brew without the timer (a batch brewer, a brew made elsewhere): setup's numbers go straight to the log. */
+  const logOnly = () => {
+    setStartAt(null);
+    setEndAt(null);
+    setLogDose(dose);
+    setLogWater(water);
+    setLogTemp(tempC);
+    setLogTime(null);
+    setPhase("log");
+  };
   const close = () => {
+    // A brew logged without the timer goes back to setup (nothing is lost but the log form).
+    if (phase === "log" && !startAt && !resume) { setPhase("setup"); return; }
     if (phase === "timer" && startAt && !confirm("Stop this brew? The timer will be discarded.")) return;
     clearActiveBrew();
     onClose();
@@ -385,7 +400,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind, grindSecondary: grindSecondary.trim() || null,
         steps: logWater ? scaleStepTimes(scaleSteps(plan.steps, plan.waterG, logWater), timeScale) : steps, inventoryId, rating, notes: notes || null,
         totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers,
-        tasteTags, processTags, timeline, suggestionFrom,
+        tasteTags, processTags, sliders, timeline, suggestionFrom,
       });
       clearActiveBrew();
       await reload(["brews", "bags", "water"]);
@@ -451,7 +466,10 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
       bodyClassName={phase === "timer" ? "pinned" : undefined}
       footer={
         phase === "setup" ? (
-          <button className="primary block" disabled={!valid} onClick={ready}>Ready to brew</button>
+          <div className="row">
+            <button disabled={!valid} onClick={logOnly} data-testid="log-without-timer">Log brew</button>
+            <button className="primary grow" disabled={!valid} onClick={ready}>Ready to brew</button>
+          </div>
         ) : phase === "timer" ? (
           <div className="row">
             <button onClick={() => { setPhase("setup"); setStartAt(null); clearActiveBrew(); }}>Back</button>
@@ -625,7 +643,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
               You didn't save this brew from {new Date(resume.endAt ?? resume.startAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{new Date(resume.endAt ?? resume.startAt).toDateString() !== new Date().toDateString() ? `, ${fmtDate(new Date(resume.endAt ?? resume.startAt).toISOString())}` : ""}. Save it to your log, or Discard.
             </div>
           )}
-          <div className="muted">{plan.name} · {fmtTime(logTime ?? 0)} · grind {fmtGrind(grind, grinder) || "—"} on {choice.grinderName ?? "—"}</div>
+          <div className="muted">{plan.name}{logTime != null ? ` · ${fmtTime(logTime)}` : ""} · grind {fmtGrind(grind, grinder) || "—"} on {choice.grinderName ?? "—"}</div>
           <div className="group">
             <div className="cols cols-3">
             <Field label="Coffee (g)" htmlFor="lg-dose">
@@ -651,6 +669,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
           <WhoDrank value={drinkers} onChange={setDrinkers} />
           <div className="group">
           <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>
+          <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />
           <BrewTagFields idPrefix="lg" taste={tasteTags} onTaste={setTasteTags} process={processTags} onProcess={setProcessTags} bagNotes={bag?.tastingNotes ?? []} />
           <Field label="Notes" htmlFor="lg-notes"><textarea id="lg-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           </div>

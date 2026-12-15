@@ -32,7 +32,7 @@ function row(title) {
 const target = (expr, o = {}) => ({ datasource: DS, expr, refId: o.refId ?? "A", legendFormat: o.legend ?? "__auto", instant: o.instant ?? false, range: !(o.instant ?? false), format: o.format ?? "time_series", ...(o.interval ? { interval: o.interval } : {}) });
 const base = (type, title, w, h, targets, o = {}) => {
   const p = { type, id: ++id, title, description: o.description ?? "", datasource: DS, gridPos: place(w, h), targets: targets.map((t, i) => ({ ...t, refId: String.fromCharCode(65 + i) })),
-    fieldConfig: { defaults: { unit: o.unit ?? "none", decimals: o.decimals, color: o.color ?? { mode: "palette-classic" }, ...(o.min != null ? { min: o.min } : {}), ...(o.max != null ? { max: o.max } : {}),
+    fieldConfig: { defaults: { unit: o.unit ?? "none", decimals: o.decimals, color: o.color ?? { mode: "palette-classic" }, ...(o.min != null ? { min: o.min } : {}), ...(o.max != null ? { max: o.max } : {}), ...(o.noValue != null ? { noValue: o.noValue } : {}),
       thresholds: o.thresholds ?? { mode: "absolute", steps: [{ color: "#cf7f3e", value: null }] }, custom: o.custom ?? {}, mappings: o.mappings ?? [] }, overrides: o.overrides ?? [] },
     options: o.options ?? {}, transformations: o.transformations ?? [] };
   if (o.decimals == null) delete p.fieldConfig.defaults.decimals;
@@ -55,7 +55,7 @@ const ranked = (title, expr, label, o = {}) => base("bargauge", title, o.w ?? 8,
 const bars = (title, targets, xField, o = {}) => base("barchart", title, o.w ?? 12, o.h ?? 8, targets.map((t) => ({ ...target(t.expr, { instant: true, format: "table" }) })), {
   ...o, color: o.color ?? ACCENT,
   custom: { fillOpacity: 85, gradientMode: "none", lineWidth: 0, axisPlacement: "auto", axisSoftMin: 0 },
-  options: { xField, orientation: "vertical", barWidth: 0.8, groupWidth: 0.75, showValue: o.showValue ?? "auto", stacking: "none", xTickLabelRotation: o.rotate ?? 0, xTickLabelSpacing: o.spacing ?? 0,
+  options: { xField, orientation: "vertical", barWidth: 0.8, groupWidth: 0.75, showValue: o.showValue ?? "auto", stacking: o.stacking ?? "none", xTickLabelRotation: o.rotate ?? 0, xTickLabelSpacing: o.spacing ?? 0,
     legend: { showLegend: targets.length > 1, displayMode: "list", placement: "bottom" }, tooltip: { mode: "multi", sort: "none" } },
   transformations: [
     ...(targets.length > 1 ? [{ id: "organize", options: { excludeByName: { Time: true, __name__: true } } }, { id: "merge", options: {} }] : []),
@@ -75,7 +75,7 @@ const pie = (title, expr, label, o = {}) => base("piechart", title, o.w ?? 6, o.
 /** A table from several instant queries joined on their labels. */
 const table = (title, targets, o = {}) => base("table", title, o.w ?? 24, o.h ?? 10, targets.map((t) => target(t.expr, { instant: true, format: "table" })), {
   ...o, color: o.color ?? { mode: "thresholds" },
-  custom: { align: "auto", cellOptions: { type: "auto" }, inspect: false, filterable: true },
+  custom: { align: "auto", cellOptions: { type: "auto" }, inspect: false, filterable: true, minWidth: 90 },
   options: { showHeader: true, cellHeight: "sm", footer: { show: false }, sortBy: o.sort ? [{ displayName: o.sort, desc: o.sortDesc ?? true }] : [] },
   transformations: [
     // Instant queries can carry different timestamps; drop Time from each frame so rows join on labels alone.
@@ -88,7 +88,7 @@ const table = (title, targets, o = {}) => base("table", title, o.w ?? 24, o.h ??
 /* =====================================================================================
    Panels
    ===================================================================================== */
-const DIMS = [["roaster", "Roaster"], ["origin", "Origin"], ["roast_level", "Roast level"], ["process", "Process"]];
+const DIMS = [["roaster", "Roaster"], ["origin", "Origin"], ["roast_level", "Roast level"], ["process", "Process"], ["variety", "Variety"]];
 const GEAR = [["brewer", "Brewer"], ["grinder", "Grinder"], ["method", "Brew method"]];
 const notNone = (l) => `${l}!="none"`;
 
@@ -132,16 +132,23 @@ stat("Average rating", m("brew_rating_average"), { decimals: 2, unit: "none", de
 stat("Average ratio (1:x)", m("brew_ratio_average"), { decimals: 1 });
 stat("Last brew", `${m("last_brew_timestamp_seconds")} * 1000`, { unit: "dateTimeFromNow" });
 stat("Brews, all time", m("brews_total"));
-stat("Coffee, all time", m("coffee_used_grams_total"), { unit: "massg" });
+stat("Coffee, all time", m("coffee_used_all_grams_total"), { unit: "massg", description: "Brews plus coffee used without a brew (Use coffee), like Insights' Coffee used." });
 stat("Water, all time", m("water_used_grams_total"), { unit: "massg" });
 stat("Coffee in the stash", m("stash_remaining_grams"), { unit: "massg" });
 stat("Spent this year", m("spent_this_year"), { unit: "currencyUSD", decimals: 0 });
 stat("Cost per brew", m("brew_cost_average"), { unit: "currencyUSD", decimals: 2, description: "Dose × the bag's price per gram, for brews from priced bags." });
+stat("Coffee brewed, all time", m("coffee_used_grams_total"), { unit: "massg", description: "Logged brews only (sum of doses)." });
+stat("Used without a brew", m("coffee_used_without_brew_grams_total"), { unit: "massg", description: "Use coffee taps: coffee used without logging a brew." });
+stat("Brews with scales", m("brews_with_scales_total"), { description: "Brews with at least one How it brewed / Flavour answer." });
+stat("For next time: applied", m("brew_suggestions", 'status="applied"'), { description: "Brew suggestions applied in Brew setup." });
+stat("For next time: new", m("brew_suggestions", 'status="new"'));
+stat("People", m("household_people"), { description: "People in the household (1 while sign-in is off)." });
 
 row("Brewing over time");
 bars("Brews per day (last 400 days)", [{ expr: m("brews_by_day_total") }], "day", { w: 24, h: 8, toTime: "YYYY-MM-DD", showValue: "never", spacing: 120, rename: { Value: "Brews" }, description: "From the app's history, so it's full from the first scrape." });
 bars("Brews per month", [{ expr: m("brews_by_month_total") }], "month", { rename: { Value: "Brews" } });
-bars("Coffee used per month", [{ expr: m("coffee_used_by_month_grams_total") }], "month", { unit: "massg", rename: { Value: "Coffee" } });
+bars("Coffee used per month", [{ expr: m("coffee_used_by_month_grams_total") }, { expr: m("coffee_used_without_brew_by_month_grams_total") }], "month",
+  { unit: "massg", stacking: "normal", rename: { "Value #A": "Brewed", "Value #B": "Without a brew" }, color: { mode: "palette-classic" }, description: "Logged brews and Use coffee taps, stacked: the total is the coffee used." });
 series("Brews in rolling windows", [{ expr: m("brews_window", 'window=~"7d|30d"'), legend: "last {{window}}" }], { description: "How the 7- and 30-day counts move, from what Prometheus has scraped." });
 series("Coffee used in rolling windows", [{ expr: m("coffee_used_window_grams", 'window=~"7d|30d"'), legend: "last {{window}}" }], { unit: "massg" });
 series("Brews per day (scraped)", [{ expr: `sum(increase(${m("brews_total")}[1d]))`, legend: "brews", interval: "1d" }], { draw: "bars", fill: 80, interp: "linear", description: "Daily increase of the brew counter since Prometheus started scraping (deleting brews shows as a dip)." });
@@ -177,6 +184,27 @@ bars("Brew ratios", [{ expr: m("brews_by_ratio_total") }], "ratio", { w: 8, rena
 stat("Rated brews", m("brews_rated_total"), { w: 4, h: 8 });
 stat("Not rated", m("brews_by_rating_total", 'rating="none"'), { w: 4, h: 8 });
 
+row("How cups land (scales)");
+// One bar per scale: the average stop, 1–5 with 3 the middle. A stat per scale would hide the shape, so bars, sorted by scale.
+bars("Average answer per scale (3 = the middle)", [{ expr: m("brew_scale_average", 'retired!="1"') }], "scale_label", { w: 12, h: 9, min: 1, max: 5, decimals: 2, rename: { Value: "Average" },
+  description: "Where cups land on each How it brewed / Flavour scale, every drinker's answers. For Sour or bitter and Strength the aim is 3." });
+base("table", "Answers per stop", 12, 9, [target(m("brew_scale_answers_total", 'retired!="1"'), { instant: true, format: "table" })], {
+  description: "How many answers sit at each stop of each scale.", color: { mode: "continuous-YlRd" }, unit: "none",
+  custom: { align: "center", cellOptions: { type: "color-background", mode: "gradient" }, inspect: false },
+  options: { showHeader: true, cellHeight: "sm", footer: { show: false } },
+  transformations: [{ id: "groupingToMatrix", options: { columnField: "stop", rowField: "scale_label", valueField: "Value", emptyValue: "zero" } }],
+  overrides: [{ matcher: { id: "byName", options: "scale_label\\stop" }, properties: [{ id: "displayName", value: "Scale" }, { id: "custom.cellOptions", value: { type: "auto" } }, { id: "custom.width", value: 130 }] }],
+});
+base("table", "Average rating at each stop", 24, 9, [target(m("brew_rating_average_by_scale_stop", 'retired!="1"'), { instant: true, format: "table" })], {
+  description: "The average rating of the cups at each stop: where your best cups land. Red → green like the coffee page's dots.",
+  color: { mode: "continuous-RdYlGr" }, unit: "none", decimals: 2, min: 1, max: 5,
+  // Coloured text, not backgrounds: Grafana paints an empty cell's background as the lowest colour (a stop nobody chose would read as 1★).
+  custom: { align: "center", cellOptions: { type: "color-text" }, inspect: false },
+  options: { showHeader: true, cellHeight: "sm", footer: { show: false } },
+  transformations: [{ id: "groupingToMatrix", options: { columnField: "stop", rowField: "scale_label", valueField: "Value", emptyValue: "null" } }],
+  overrides: [{ matcher: { id: "byName", options: "scale_label\\stop" }, properties: [{ id: "displayName", value: "Scale" }, { id: "custom.cellOptions", value: { type: "auto" } }, { id: "custom.width", value: 130 }] }],
+});
+
 row("Gear");
 for (const [d, label] of GEAR) ranked(`Brews by ${label.toLowerCase()}`, m(`brews_by_${d}_total`), d);
 for (const [d, label] of GEAR) ranked(`Coffee used by ${label.toLowerCase()}`, m(`coffee_used_by_${d}_grams_total`), d, { unit: "massg" });
@@ -206,15 +234,17 @@ ranked("Brews by water", m("brews_by_water_total"), "water", { w: 6, h: 11 });
 ranked("Average rating by water", m("brew_rating_average_by_water"), "water", { w: 6, h: 11, decimals: 2, max: 5 });
 
 row("Your coffee: what you brew and how you rate it");
-for (const [d, label] of DIMS) ranked(`Brews by ${label.toLowerCase()}`, m(`brews_by_${d}_total`), d, { w: 6, top: 15 });
-for (const [d, label] of DIMS) ranked(`Coffee used by ${label.toLowerCase()}`, m(`coffee_used_by_${d}_grams_total`), d, { w: 6, top: 15, unit: "massg" });
-for (const [d, label] of DIMS) ranked(`Average brew rating by ${label.toLowerCase()}`, m(`brew_rating_average_by_${d}`), d, { w: 6, top: 15, decimals: 2, max: 5 });
+// Five dimensions: three to a row, then two wider ones, so every row is full.
+const dimW = (i) => (i < 3 ? 8 : 12);
+DIMS.forEach(([d, label], i) => ranked(`Brews by ${label.toLowerCase()}`, m(`brews_by_${d}_total`), d, { w: dimW(i), top: 15, ...(d === "variety" ? { description: "A blend counts under each of its varieties." } : {}) }));
+DIMS.forEach(([d, label], i) => ranked(`Coffee used by ${label.toLowerCase()}`, m(`coffee_used_by_${d}_grams_total`), d, { w: dimW(i), top: 15, unit: "massg" }));
+DIMS.forEach(([d, label], i) => ranked(`Average brew rating by ${label.toLowerCase()}`, m(`brew_rating_average_by_${d}`), d, { w: dimW(i), top: 15, decimals: 2, max: 5 }));
 ranked("Most-brewed coffees", m("brews_by_coffee_total"), "coffee", { w: 12, h: 12, top: 20 });
 ranked("Best-rated coffees (brews)", m("brew_rating_average_by_coffee"), "coffee", { w: 12, h: 12, top: 20, decimals: 2, max: 5 });
 
 row("Your coffee: every bag you've had");
-for (const [d, label] of DIMS) pie(`Bags by ${label.toLowerCase()}`, m(`bags_by_${d}_total`), d);
-for (const [d, label] of DIMS) ranked(`Average bag rating by ${label.toLowerCase()}`, m(`bag_rating_average_by_${d}`), d, { w: 6, top: 15, decimals: 2, max: 5 });
+DIMS.forEach(([d, label], i) => pie(`Bags by ${label.toLowerCase()}`, m(`bags_by_${d}_total`), d, { w: dimW(i) }));
+DIMS.forEach(([d, label], i) => ranked(`Average bag rating by ${label.toLowerCase()}`, m(`bag_rating_average_by_${d}`), d, { w: dimW(i), top: 15, decimals: 2, max: 5 }));
 ranked("Tasting notes on your bags", m("bags_by_tasting_note_total"), "note", { w: 24, h: 12, top: 30, description: "How many bags carried each tasting-note tag." });
 
 row("Stash");
@@ -227,17 +257,23 @@ stat("Bought → finished", m("bag_days_bought_to_finish_average"), { unit: "d",
 table("Bags in your stash", [
   { expr: m("bag_remaining_grams") }, { expr: m("bag_size_grams") }, { expr: m("bag_used_grams") }, { expr: m("bag_brews_total") },
   { expr: m("bag_days_off_roast") }, { expr: m("bag_days_open") }, { expr: m("bag_price") }, { expr: m("bag_rating") }, { expr: m("bag_freshness") },
-], { h: 11, sort: "Left (g)", hide: { id: true, "Value #I": true },
+  { expr: m("bag_cups_left") }, { expr: m("bag_cost_per_cup") }, { expr: m("bag_brew_rating_average") }, { expr: m("bag_brew_rating_latest") },
+], { h: 11, sort: "Left (g)", hide: { id: true, "Value #I": true, "Value #B": true, "Value #C": true, "Value #F": true, origin: true, process: true }, // size/used/days open, origin/process: in the panels around it; the table stays one screen wide
   rename: { name: "Coffee", roaster: "Roaster", origin: "Origin", roast_level: "Roast", process: "Process", status: "Status", state: "Rest window",
-    "Value #A": "Left (g)", "Value #B": "Size (g)", "Value #C": "Used (g)", "Value #D": "Brews", "Value #E": "Days off roast", "Value #F": "Days open", "Value #G": "Price", "Value #H": "Rating" },
+    "Value #A": "Left (g)", "Value #B": "Size (g)", "Value #C": "Used (g)", "Value #D": "Brews", "Value #E": "Days off roast", "Value #F": "Days open", "Value #G": "Price", "Value #H": "Bag rating",
+    "Value #J": "Cups left", "Value #K": "Per cup", "Value #L": "Cups' rating", "Value #M": "Latest cup" },
   order: { name: 0, roaster: 1, origin: 2, roast_level: 3, process: 4, status: 5, state: 6 },
   overrides: [
     { matcher: { id: "byName", options: "Left (g)" }, properties: [{ id: "custom.cellOptions", value: { type: "gauge", mode: "basic", valueDisplayMode: "text" } }, { id: "min", value: 0 }, { id: "max", value: 1000 }, { id: "color", value: { mode: "continuous-RdYlGr" } }] },
     { matcher: { id: "byName", options: "Price" }, properties: [{ id: "unit", value: "currencyUSD" }] },
+    { matcher: { id: "byName", options: "Per cup" }, properties: [{ id: "unit", value: "currencyUSD" }, { id: "decimals", value: 2 }] },
+    ...["Cups' rating", "Latest cup"].map((n) => ({ matcher: { id: "byName", options: n }, properties: [{ id: "decimals", value: 1 }, { id: "min", value: 1 }, { id: "max", value: 5 }, { id: "color", value: { mode: "continuous-RdYlGr" } }, { id: "custom.cellOptions", value: { type: "color-text" } }] })),
     { matcher: { id: "byName", options: "Rest window" }, properties: [{ id: "mappings", value: [{ type: "value", options: { resting: { text: "Resting", color: "blue" }, peak: { text: "Peak", color: "green" }, past: { text: "Past peak", color: "orange" } } }] }, { id: "custom.cellOptions", value: { type: "color-text" } }] },
   ] });
 ranked("Coffee left per bag", m("bag_remaining_grams"), "name", { w: 12, h: 10, unit: "massg", color: { mode: "continuous-RdYlGr" } });
 ranked("Days off roast", m("bag_days_off_roast"), "name", { w: 12, h: 10, unit: "d" });
+ranked("Cups left per bag", m("bag_cups_left"), "name", { w: 12, h: 10, color: { mode: "continuous-RdYlGr" }, description: "At each bag's usual (median) dose, like its coffee page." });
+ranked("Average cup rating per bag", m("bag_brew_rating_average"), "name", { w: 12, h: 10, decimals: 2, max: 5, color: { mode: "continuous-RdYlGr" }, description: "The bag's rated brews; red → green like the coffee page." });
 series("Coffee left over time", [{ expr: m("stash_remaining_grams"), legend: "stash" }], { unit: "massg" });
 series("Coffee left per bag over time", [{ expr: m("bag_remaining_grams"), legend: "{{name}}" }], { unit: "massg", legendMode: "table", calcs: ["lastNotNull"] });
 

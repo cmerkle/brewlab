@@ -2,21 +2,26 @@
 // one hue (--chart-1, validated on both surfaces), bars ≤ 24px with a 4px rounded data end and a
 // square baseline, hairline solid gridlines on round ticks, a hover/focus tooltip on every mark,
 // and a table view for every chart (the card's "Table" toggle) so no value is hover-only.
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { niceTicks } from "../../shared/insights";
 
 /** Width of an element, kept current (the charts draw in real pixels so text never scales). */
-function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
+/**
+ * An element's width, kept current. A callback ref, so it follows the element even when it mounts later than the
+ * component (a chart that waits for data, or a page remounted after a fold): a ref read once on mount never saw it.
+ */
+export function useWidth<T extends HTMLElement>() {
   const [w, setW] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
+  const ro = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: T | null) => {
+    ro.current?.disconnect();
+    ro.current = null;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
-    ro.observe(el);
     setW(Math.floor(el.getBoundingClientRect().width));
-    return () => ro.disconnect();
+    ro.current = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
+    ro.current.observe(el);
   }, []);
+  useEffect(() => () => ro.current?.disconnect(), []);
   return [ref, w] as const;
 }
 
@@ -52,16 +57,30 @@ export function ChartCard({ title, sub, table, children, wide, action, testId }:
 }
 
 /** Columns from one baseline, e.g. brews per day. The tallest column is labelled; the rest on hover / focus / in the table. */
-export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56 }: {
-  data: { label: string; value: number; detail?: string }[]; unit: [string, string]; height?: number; ariaLabel: string;
+/**
+ * A rating's colour, 1★ red → 5★ green (`--rate-0…4`, per theme, 3:1 on cards), mixed between stops for
+ * averages and half stars. Only for marks that encode a rating: the one exception to the one-hue chart rule.
+ */
+export function rateColor(r: number): string {
+  const t = Math.min(4, Math.max(0, r - 1)), i = Math.min(3, Math.floor(t)), f = t - i;
+  return f < 0.01 ? `var(--rate-${i})` : `color-mix(in oklab, var(--rate-${i}) ${Math.round((1 - f) * 100)}%, var(--rate-${i + 1}))`;
+}
+
+export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt }: {
+  /** `color`: this column's fill (rating charts); `none`: shown instead of the value for an empty column ("No rated brews"). */
+  data: { label: string; value: number; detail?: string; color?: string; none?: string }[]; unit: [string, string]; height?: number; ariaLabel: string;
   /** Minimum room per x label (px): dates need ~56, "5★" far less. */
   labelGap?: number;
+  /** A fixed top for the scale (5 for ratings), with a gridline per whole number. */
+  top?: number;
+  format?: (n: number) => string;
 }) {
+  const fmt = format;
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const n = data.length;
   const max = Math.max(0, ...data.map((d) => d.value));
-  const ticks = niceTicks(max, 4);
+  const ticks = fixedTop != null ? Array.from({ length: fixedTop + 1 }, (_, i) => i) : niceTicks(max, 4);
   const top = ticks[ticks.length - 1];
   const padL = 30, padR = 4, padT = 18, padB = 24;
   const plotW = Math.max(0, W - padL - padR), plotH = height - padT - padB;
@@ -77,7 +96,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
     const x = xOf(i), y = yOf(d.value), h = padT + plotH - y;
     if (h <= 0) return null;
     const r = Math.min(4, barW / 2, h);
-    return <path d={`M${x},${padT + plotH} V${y + r} Q${x},${y} ${x + r},${y} H${x + barW - r} Q${x + barW},${y} ${x + barW},${y + r} V${padT + plotH} Z`} className={`col${hover === i ? " hot" : ""}`} />;
+    return <path d={`M${x},${padT + plotH} V${y + r} Q${x},${y} ${x + r},${y} H${x + barW - r} Q${x + barW},${y} ${x + barW},${y + r} V${padT + plotH} Z`} className={`col${hover === i ? " hot" : ""}`} style={d.color ? { fill: d.color } : undefined} />;
   };
   return (
     <div className="chart" ref={ref}>
@@ -86,7 +105,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
           {ticks.map((t) => (
             <g key={t}>
               <line x1={padL} x2={W - padR} y1={yOf(t)} y2={yOf(t)} className={t === 0 ? "axis" : "grid"} />
-              <text x={padL - 6} y={yOf(t)} className="tick" textAnchor="end" dominantBaseline="middle">{fmt(t)}</text>
+              <text x={padL - 6} y={yOf(t)} className="tick" textAnchor="end" dominantBaseline="middle">{Number.isInteger(t) ? t.toLocaleString() : fmt(t)}</text>
             </g>
           ))}
           {data.map((_, i) => <g key={i}>{col(i)}</g>)}
@@ -96,14 +115,14 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
           {data.map((d, i) => (i % labelEvery === 0 ? <text key={i} x={xOf(i) + barW / 2} y={height - 6} className="tick" textAnchor="middle">{d.label}</text> : null))}
           {data.map((d, i) => (
             <rect key={i} x={padL + i * band} y={padT} width={band} height={plotH} className="hit" tabIndex={0} role="img"
-              aria-label={`${d.label}: ${fmt(d.value)} ${word(d.value)}${d.detail ? `, ${d.detail}` : ""}`}
+              aria-label={`${d.label}: ${d.none ?? `${fmt(d.value)} ${word(d.value)}`}${d.detail ? `, ${d.detail}` : ""}`}
               onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} />
           ))}
         </svg>
       )}
       {hover != null && W > 0 && (
         <div className="tip" style={{ left: Math.min(Math.max(xOf(hover) + barW / 2, 60), W - 60), top: Math.min(yOf(data[hover].value), padT + plotH - 4) }} role="status">
-          <strong>{fmt(data[hover].value)}</strong> {word(data[hover].value)}
+          {data[hover].none ?? <><strong>{fmt(data[hover].value)}</strong> {word(data[hover].value)}</>}
           <div className="muted">{data[hover].label}{data[hover].detail ? ` · ${data[hover].detail}` : ""}</div>
         </div>
       )}
@@ -244,5 +263,65 @@ export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "th
         </div>
       )}
     </div>
+  );
+}
+
+
+
+
+/**
+ * What moves your ratings, one group at a time: each value's average rating, with a bar from a line at your
+ * average (right = above, left = below; one hue, the side carries the meaning). Bars scale to the group's widest
+ * difference (at least half a star) so small ones stay visible. Under `few` rated cups a row is paler. Every row is
+ * focusable with its full reading; the card's table has the signed differences.
+ */
+export function DriverList({ rows, overall, few = 3, averageLabel = "your average", unit = "★", ends = ["lower", "higher"] }: { rows: { label: string; avg: number; diff: number; n: number }[]; overall: number; few?: number; averageLabel?: string; unit?: string; ends?: [string, string] }) {
+  const span = Math.max(0.5, ...rows.map((r) => Math.abs(r.diff)));
+  const pct = (d: number) => `${(Math.abs(d) / span) * 50}%`;
+  const word = (d: number) => Math.abs(d) < 0.05 ? "the same as your average" : `${Math.abs(d).toFixed(1)}${unit} ${d > 0 ? (unit ? "above" : `toward ${ends[1].toLowerCase()} than`) : (unit ? "below" : `toward ${ends[0].toLowerCase()} than`)} ${averageLabel === "your average" ? "your average" : `the average for ${averageLabel}`}`;
+  return (
+    <div className="drivers-wrap">
+      <div className="drivers-axis muted small" aria-hidden="true"><span>← {ends[0]}</span><span className="drivers-you">{averageLabel} {overall.toFixed(1)}{unit}</span><span>{ends[1]} →</span></div>
+      <ol className="drivers">
+        {rows.map((r) => (
+          <li key={r.label} tabIndex={0} className={r.n < few ? "few" : undefined}
+            aria-label={`${r.label}: ${r.avg.toFixed(1)}${unit}, ${word(r.diff)}, ${r.n} rated cup${r.n === 1 ? "" : "s"}`}>
+            <span className="driver-name">{r.label}<span className="muted small">{r.n} cup{r.n === 1 ? "" : "s"}</span></span>
+            <span className="driver-track" aria-hidden="true">
+              {Math.abs(r.diff) >= 0.05 && <span className={`driver-bar ${r.diff > 0 ? "up" : "down"}`} style={{ width: pct(r.diff) }} />}
+            </span>
+            <span className="driver-fig" aria-hidden="true">{r.avg.toFixed(1)}{unit}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+
+/**
+ * Average positions on the scales (1–5 between two words): one track per scale with the average as a dot, the target
+ * stop marked for dial-in scales. Each row is focusable with its reading.
+ */
+export function ScaleAverages({ rows }: { rows: { id: string; label: string; low: string; high: string; avg: number; n: number; kind?: string; target?: string }[] }) {
+  return (
+    <ul className="scale-avgs">
+      {rows.map((r) => {
+        const pct = ((r.avg - 1) / 4) * 100, target = r.kind === "dialIn" ? (r.target === "high" ? 100 : 50) : null;
+        return (
+          <li key={r.id} tabIndex={0} aria-label={`${r.label}: ${r.avg.toFixed(1)} of 5, from ${r.low} to ${r.high}, ${r.n} cups`}>
+            <div className="scale-avg-head"><span>{r.label}</span><span className="muted small">{r.n} cup{r.n === 1 ? "" : "s"}</span></div>
+            <div className="scale-avg-line" aria-hidden="true">
+              <span className="muted small">{r.low}</span>
+              <span className="scale-avg-track">
+                {target != null && <i className="scale-avg-target" style={{ left: `${target}%` }} />}
+                <b style={{ left: `${pct}%` }} />
+              </span>
+              <span className="muted small">{r.high}</span>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
