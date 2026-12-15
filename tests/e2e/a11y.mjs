@@ -14,6 +14,8 @@ const SCREENS = [
   { name: "Stash", hash: "brew/stash" },
   { name: "Brew log", hash: "brew/log" },
   { name: "Insights", hash: "brew/insights" },
+  { name: "Insights taste", hash: "brew/insights/taste" },
+  { name: "Insights brewing", hash: "brew/insights/brewing" },
   { name: "Gear", hash: "brew/gear" },
   { name: "Water", hash: "brew/water" },
   { name: "Guide", hash: "brew/guide" },
@@ -25,7 +27,11 @@ const SCREENS = [
   { name: "Timer", hash: "brew/recipes", act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); } },
   { name: "Save to Brew Log", hash: "brew/recipes", act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.getByRole("button", { name: "Finish" }).click(); } },
   { name: "Brew details", hash: "brew/log", act: (p) => p.getByTestId("brew-details-open").first().click() },
-  { name: "Add a bag", hash: "brew/stash", act: (p) => p.getByRole("button", { name: "Add a bag" }).click() },
+  { name: "Add a bag", hash: "brew/stash", act: (p) => p.getByRole("button", { name: "Add a bag" }).click().then(() => p.getByTestId("add-new").click()) },
+  ...["best", "settings", "compare", "compass", "progress"].map((t) => ({ name: `Coffee page dialing in ${t}`, hash: "brew/stash/bag-1", act: async (p) => {
+    await p.getByTestId(`dial-tab-${t}`).click();
+    if (t === "settings") await p.getByTestId("dial-filter-custom").click().catch(() => {});
+  } })),
   { name: "Freeze bag", hash: "brew/stash", act: async (p) => { await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByRole("menuitem", { name: "Freeze…" }).click(); } },
   { name: "Storage history", hash: "brew/stash", act: async (p) => { await p.getByTestId("bag-1").getByRole("button", { name: /More actions for/ }).click(); await p.getByRole("menuitem", { name: "Storage history" }).click(); } },
   { name: "Gear editor", hash: "brew/gear", act: (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },

@@ -208,7 +208,8 @@ try {
   await p.selectOption("#sd-bag", "");
   // The ratio calculator holds the ratio like Brew setup: typing coffee or water moves the other one.
   const calcHolds = async (where) => {
-    await p.fill("#rc-ratio", "16");
+    // The ratio is locked (read-only) to start with; its quick ratios still set it.
+    await p.getByRole("group", { name: "Ratio quick toggles" }).last().getByRole("button", { name: "1:16", exact: true }).click();
     await p.fill("#rc-dose", "20");
     await p.waitForTimeout(100);
     const x = [await p.inputValue("#rc-water"), await p.inputValue("#rc-ratio")];
@@ -258,7 +259,7 @@ try {
   await p.getByTestId("more-pages").waitFor();
   const morePages = await p.getByTestId("more-pages").locator("li").allInnerTexts();
   const moreNames = morePages.map((t) => t.replace(/\s*›\s*$/, "").trim());
-  check(JSON.stringify(moreNames) === JSON.stringify(["Grind guide & converter", "Gear", "Water", "Ratio calculator", "Insights", "Settings"]),
+  check(JSON.stringify(moreNames) === JSON.stringify(["Gear", "Water", "Grind guide & converter", "Ratio calculator", "Insights", "Settings"]),
     `on a phone, More lists the pages not in the tab bar: ${moreNames.join(", ")}`);
   {
     const dctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -304,8 +305,8 @@ try {
     const t2 = await theme();
     await p.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" }).click();
     const t3 = await theme();
-    check(t0[0] === "dark" && t0[2] === "#000000" && t1[0] === "light" && t1[1] !== t0[1]
-      && t2[0] === "light" && t2[2] === "#f2f2f7" && t3[0] === "dark",
+    check(t0[0] === "dark" && t0[2] === "#12100e" && t1[0] === "light" && t1[1] !== t0[1]
+      && t2[0] === "light" && t2[2] === "#f5f0ea" && t3[0] === "dark",
       `theme: dark by default (${t0.join(" ")}), Light → ${t1.join(" ")}, kept after reload (${t2[0]}), Dark again (${t3[0]})`);
   }
   await p.getByRole("button", { name: "Back to More" }).click();
@@ -387,7 +388,7 @@ try {
 
   // Add gear: Brewers / Grinders tabs, kind chips, grinders grouped by brand, search across both tabs.
   await p.goto(`${BASE}/#/brew/gear`);
-  await p.getByRole("button", { name: "Add gear" }).click();
+  await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
   {
     const lib = p.getByTestId("gear-library");
     await lib.locator("li").first().waitFor();
@@ -404,7 +405,7 @@ try {
     await lib.getByRole("group", { name: "Kind of grinder" }).getByRole("button", { name: "All" }).click();
     check(handOnly && (await lib.locator('li[data-lib="niche-zero"]').count()) === 1, "the Hand chip leaves out electric grinders; All brings them back");
     await p.getByRole("button", { name: "Back" }).last().click();
-    await p.getByRole("button", { name: "Add gear" }).click();
+    await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
     await lib.locator("li").first().waitFor();
     check((await p.getByTestId("lib-tab-grinder").getAttribute("aria-selected")) === "true", "the picker reopens on the tab you used last");
     await p.getByTestId("lib-tab-brewer").click();
@@ -453,7 +454,7 @@ try {
     const lib = await (await fetch(`${BASE}/api/gear/from-catalog`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: libId }) })).json();
     const name = `${lib.name} (by hand)`;
     await p.goto(`${BASE}/#/brew/gear`);
-    await p.getByRole("button", { name: "Add gear" }).click();
+    await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
     await p.getByRole("button", { name: "Add custom gear" }).click();
     await p.fill("#ge-name", name);
     await p.selectOption("#ge-type", lib.type);
@@ -645,7 +646,7 @@ try {
   const getJ = async (u) => (await fetch(`${BASE}${u}`)).json();
   await p.goto(`${BASE}/#/more`);
   await p.getByRole("link", { name: /^Water/ }).click();
-  await p.getByRole("button", { name: "Add water" }).click();
+  await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-new").click());
   await p.getByRole("button", { name: "Add Rao/Perger (Lotus drops)" }).click();
   await p.locator('[data-testid="water-lib-lotus-rao-perger"] .tag', { hasText: "added" }).waitFor();
   await p.getByRole("button", { name: "Back" }).last().click();
@@ -788,7 +789,7 @@ try {
   await reload();
   check((await p.inputValue('select[aria-label="Sort by"]')) === "roastDate", "the sort is remembered on this device");
   // A bag with the lists: roast level, a listed process, your own origin, tasting-note tags
-  await p.getByRole("button", { name: "Add a bag" }).click();
+  await p.getByRole("button", { name: "Add a bag" }).click().then(() => p.getByTestId("add-new").click());
   await p.fill("#bf-name", "E2E Tagged");
   await p.selectOption("#bf-roastLevel", "Light");
   await p.selectOption("#bf-processMethod", "Washed");
@@ -931,6 +932,9 @@ try {
   await tl.getByRole("button", { name: "Chart" }).click();
   await tl.locator("rect.hit").last().focus();
   check(/brew/.test(await tl.locator(".tip").innerText()), "keyboard focus on a column shows its tooltip");
+  // Gear and recipes live on Insights' Gear tab.
+  const tab = (name) => p.getByTestId("insights-tabs").getByRole("link", { name, exact: true }).click();
+  await tab("Gear");
   const brewers = p.getByTestId("chart-brewers");
   check(/Hario V60 02/.test(await brewers.innerText()), "brews per brewer lists the V60");
   // Gear by coffee used: grams per grinder add up to the brews that recorded a grinder
@@ -942,6 +946,8 @@ try {
   check(Math.abs(gSum - want) <= 1 && /Coffee \(g\)/.test(await gr.locator("thead").innerText()), `coffee used per grinder adds up (${gSum} g of ${want} g)`);
   await gr.getByRole("button", { name: "Chart" }).click();
   await p.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Brews" }).click();
+  await tab("Overview");
+  await p.locator(".heatmap > .hm-cell").first().waitFor();
   const hm = await p.evaluate(() => {
     const cells = [...document.querySelectorAll(".heatmap > .hm-cell")].map((c) => c.getBoundingClientRect());
     const head = Math.max(...[...document.querySelectorAll(".hm-col")].map((c) => c.getBoundingClientRect().bottom));
@@ -964,7 +970,8 @@ try {
   const spentTile = await p.getByText("Spent on bags").locator("..").innerText();
   const spentSub = await p.getByTestId("chart-cum-spend").locator(".insight-title .muted").innerText();
   check(spentTile.includes(spentSub.split("· ")[1] ?? "?") || (/—/.test(spentTile) && /\$0/.test(spentSub)), `spent on beans agrees with the headline (${spentSub.split("· ")[1]})`);
-  // Your coffee by grams: each roaster's coffee adds up to the brews made from Stash bags with a roaster.
+  // Your coffee by grams (the Coffee tab): each roaster's coffee adds up to the brews made from Stash bags with a roaster.
+  await tab("Coffee");
   await p.selectOption('select[aria-label="Your coffee charts count"]', "grams");
   const cr = p.getByTestId("chart-coffee-roaster");
   await cr.getByRole("button", { name: "Table" }).click();
@@ -1021,7 +1028,7 @@ try {
 
   // Bag photos: take / choose / paste (no camera-only), converted to JPEG on the device.
   await p.goto(`${BASE}/#/brew/stash`);
-  await p.getByRole("button", { name: "Add a bag" }).click();
+  await p.getByRole("button", { name: "Add a bag" }).click().then(() => p.getByTestId("add-new").click());
   const picker = p.locator('[data-testid="bf-photo-picker"]');
   for (const b of ["Take photo", "Choose photo or file", "Paste image"]) check(await picker.getByRole("button", { name: b }).isVisible(), `photo option: ${b}`);
   check((await p.locator("#bf-photo-choose").getAttribute("capture")) === null, "Choose doesn't force the camera");

@@ -20,7 +20,34 @@ export interface BrewVocab {
   taste: BrewWord[];
   process: BrewWord[];
   limits: { tempMinC: number; tempMaxC: number; maxChanges: number };
+  /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
+  sliders: SliderDef[];
 }
+/**
+ * A scale between two words. `dialIn` scales have a target (the `middle`, or the `high` end) and say what being off it
+ * points to (`lowLeans` / `highLeans`, the rules' causes); `flavour` scales describe the coffee and change nothing.
+ * `retired` scales aren't asked any more but still show on the brews that have them.
+ */
+export interface SliderDef {
+  id: string; label: string; low: string; high: string;
+  kind?: "dialIn" | "flavour"; middle?: string; target?: "middle" | "high"; lowLeans?: Lean[]; highLeans?: Lean[]; retired?: boolean;
+}
+/** The words for a stop on a scale (1–5): "very sour", "a bit sour", "balanced", …; a flavour scale: "light", "leaning light", … */
+export function stepWord(d: SliderDef, n: number): string {
+  const low = d.low.toLowerCase(), high = d.high.toLowerCase();
+  if (n === 3) return (d.middle ?? `between ${d.low} and ${d.high}`).toLowerCase();
+  if (d.kind !== "dialIn") return n === 1 ? low : n === 5 ? high : `leaning ${n === 2 ? low : high}`;
+  if (d.target === "high") return n === 5 ? high : n === 4 ? `fairly ${high}` : n === 2 ? `a bit ${low}` : low;
+  return n === 1 ? `very ${low}` : n === 2 ? `a bit ${low}` : n === 4 ? `a bit ${high}` : `very ${high}`;
+}
+/** How far a dial-in answer is from its scale's target (0 = on it), and which way it leans. */
+export function offTarget(d: SliderDef, n: number): { by: number; leans: Lean[] } {
+  if (d.kind !== "dialIn") return { by: 0, leans: [] };
+  const t = d.target === "high" ? 5 : 3, by = Math.abs(n - t);
+  return { by, leans: by === 0 ? [] : n < t ? d.lowLeans ?? [] : d.highLeans ?? [] };
+}
+/** A brew's slider scores by slider id, 1–5 (whole numbers). */
+export type SliderScores = Record<string, number>;
 
 /** One change to make next time. Numbers are the brew's own units: grind dial, °C, grams. */
 export interface AdviceChange {
@@ -58,6 +85,8 @@ export interface AdviceInput {
   ratings: number[];
   tasteTags: string[];
   processTags: string[];
+  /** Each drinker's scale answers (`sliders`); the dial-in ones point to causes like tags do. */
+  sliders?: SliderScores[];
   doseG: number | null;
   waterG: number | null;
   tempC: number | null;
@@ -74,7 +103,7 @@ export function findWord(words: BrewWord[], tag: string): BrewWord | null {
 }
 
 /** Which causes the tags point to, with the words behind each (most mentioned first). */
-export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags">, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
+export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders">, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
   const m = new Map<Lean, string[]>();
   const add = (tags: string[], words: BrewWord[]) => {
     for (const tag of tags) {
@@ -84,6 +113,11 @@ export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags">, v
   };
   add(input.tasteTags, vocab.taste);
   add(input.processTags, vocab.process);
+  for (const sc of input.sliders ?? []) for (const d of vocab.sliders) {
+    const n = sc?.[d.id];
+    if (n == null) continue;
+    for (const l of offTarget(d, n).leans) m.set(l, [...(m.get(l) ?? []), stepWord(d, n)]);
+  }
   // Sour and bitter together is the classic sign of uneven extraction (channeling): some of the
   // coffee over-, some under-extracted. Fix the evenness before moving the grind either way.
   if (m.has("under") && m.has("over")) {

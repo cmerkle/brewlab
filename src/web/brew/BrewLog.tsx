@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
-import { api, type Brew } from "../api";
+import { api, type Bag, type Brew } from "../api";
 import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 import { ScaleDialog, StepList, planFromBrew, type BrewPlan } from "./ScaleDialog";
-import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES } from "../../shared/brew";
-import { useHeldRatio } from "./RatioCalculator";
+import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES, type Step } from "../../shared/brew";
+import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS } from "../../shared/grind";
 import { WaterSelect } from "./Water";
@@ -16,10 +17,13 @@ import { dayKey } from "../../shared/insights";
 import { localDay } from "../../shared/filters";
 import { CoffeeField } from "./CoffeeField";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
-import { AdviceCard, BrewTagFields } from "./Advice";
+import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
+import { baseWater, differsFromPlan, plannedTimeline, timelineDiffs, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
+import { StepRecordFields } from "./StepRecord";
+import { AdviceCard, BrewTagFields, SliderFields, SliderDots } from "./Advice";
 
 export function BrewLog({ bagId = null }: { bagId?: number | null }) {
-  const { brews: myBrews, recipes, bags, gear, loaded, settings } = useData();
+  const { brews: myBrews, bags, loaded, settings } = useData();
   const { me } = useMe();
   // With Insights sharing on, you can look at someone else's log (read-only; Re-brew makes it yours).
   const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
@@ -34,14 +38,11 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   }, [who]);
   const brews = who === "me" ? myBrews : theirs?.who === who ? theirs.brews : [];
   const viewingOther = who !== "me";
-  const temp = useTemp();
-  const [brewing, setBrewing] = useState<BrewPlan | null>(null);
-  const [editing, setEditing] = useState<Brew | "new" | null>(null);
-  const [viewing, setViewing] = useState<Brew | null>(null);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sheet, setSheet] = useState(false);
   const [q, setQ] = useState("");
-  useAction("log-brew", () => setEditing("new"));
+  const dialogs = useBrewDialogs(viewingOther ? { whose: others.find((u) => String(u.id) === who)?.name ?? null, selfId: Number(who) } : undefined);
+  useAction("log-brew", () => dialogs.create());
 
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as FilterBag])), [bags]);
   // Opened for one bag (its ⋯ menu in the Stash): only that bag's brews.
@@ -54,18 +55,8 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
     const grams = shown.reduce((a, b) => a + (b.doseG || 0) * (b.share ?? 1), 0); // a shared brew: your share
     return { n: shown.length, avg, grams };
   }, [shown]);
+  const months = useMemo(() => byMonth(shown), [shown]);
 
-  const rebrew = (b: Brew) => {
-    // Start that exact brew again: the logged dose / water / grinder / grind setting / steps.
-    const plan = planFromBrew(b);
-    if (!plan.steps.length) {
-      // Older log entries (e.g. imported ones) have no stored steps: use the recipe's,
-      // pre-scaled to the logged water (the dialog scales relative to plan.waterG).
-      const r = recipes.find((x) => x.id === b.recipeId);
-      plan.steps = r ? scaleSteps(r.steps, r.waterG, b.waterG) : [{ label: `Pour to ${b.waterG}g`, targetWaterG: b.waterG, atSec: 0 }];
-    }
-    setBrewing(plan);
-  };
   return (
     <div className="stack">
       <div className="toolbar">
@@ -91,62 +82,169 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
           <span><strong>{Math.round(stats.grams)}</strong> g coffee</span>
         </div>
       )}
-      <ul className="log">
-        {shown.map((b) => {
-          const bag = bags.find((x) => x.id === b.inventoryId);
-          return (
-            <li key={b.id} className="card" data-testid={`brew-${b.id}`}>
-              {/* The card's top opens Details (and your rating); one line of the essentials, the rest is in Details. */}
-              <button type="button" className="brew-open" onClick={() => setViewing(b)} data-testid="brew-details-open" aria-label={`Details: ${b.recipeName ?? "Brew"}, ${fmtDate(b.brewedAt)}`}>
-                <span className="brew-open-head"><span className="brew-title">{b.recipeName ?? "Brew"}</span><span className="muted small nobr">{fmtDate(b.brewedAt)}</span></span>
-                {b.coffee && <span className="brew-coffee" data-testid="brew-coffee">{b.coffee}</span>}
-                <span className="small muted brew-line">
-                  {/* Lines break between the pieces, never inside one ("Fellow Ode Gen 2 4.2" stays together). */}
-                  {([`${b.doseG} g → ${b.waterG} g`, fmtRatio(ratioOf(b.doseG, b.waterG)), b.tempC != null ? temp.fmt(b.tempC) : null, grindLabel(b, gear) !== "—" ? grindLabel(b, gear) : null].filter(Boolean) as string[])
-                    .flatMap((x, i) => [...(i ? [" · "] : []), <span key={i} className="nobr">{x}</span>])}
-                </span>
-              </button>
-              {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && (
-                <div className="small brew-people" data-testid="brew-people">
-                  {peopleLine(b, me.user?.id)}
-                </div>
-              )}
-              {(b.rating != null || b.tasteTags?.length || b.processTags?.length) ? (
-                <div className="brew-rated">
-                  {b.rating != null && <Stars value={b.rating} />}
-                  {(b.tasteTags?.length || b.processTags?.length) ? (
-                    <span className="small muted" data-testid="brew-tags">
-                      {[b.tasteTags?.length ? b.tasteTags.join(", ") : null, b.processTags?.length ? `went ${b.processTags.join(", ")}` : null].filter(Boolean).join(" · ")}
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
-              {b.notes && <p className="small">{b.notes}</p>}
-              <div className="row wrap card-actions">
-                <button className="primary" onClick={() => rebrew(b)}>Re-brew</button>
-                {/* Details open from the card itself; an unrated brew in your log gets a nudge to rate it. */}
-                {!viewingOther && b.rating == null && <button onClick={() => setViewing(b)}>Rate</button>}
-                {!viewingOther && b.mine !== false && <button onClick={() => setEditing(b)}>Edit</button>}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+      {months.map((m) => (
+        <section key={m.key} className="log-month" aria-labelledby={`month-${m.key}`}>
+          <h2 className="log-month-head" id={`month-${m.key}`}><span>{m.label}</span><span className="muted small">{m.brews.length} {m.brews.length === 1 ? "cup" : "cups"}</span></h2>
+          <ul className="log">
+            {m.brews.map((b) => (
+              <BrewEntry key={b.id} b={b} bag={bags.find((x) => x.id === b.inventoryId) ?? null} meId={me.user?.id} actions={dialogs} readOnly={viewingOther} />
+            ))}
+          </ul>
+        </section>
+      ))}
       {sheet && <FilterSheet title="Filter brews" items={items} facets={BREW_FACETS} dates={BREW_DATES} filters={filters} onChange={setFilters} onClose={() => setSheet(false)}
         query={(b) => brewMatchesQuery(b, q)} noun={["brew", "brews"]} />}
-      {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} />}
-      {editing && <BrewForm brew={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
-      {viewing && <BrewDetails brew={viewing} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null}
-        selfId={viewingOther ? Number(who) : me.user?.id}
-        onSaved={setViewing}
-        onClose={() => setViewing(null)} onRebrew={() => { const b = viewing; setViewing(null); rebrew(b); }}
-        onEdit={viewingOther || viewing.mine === false ? undefined : () => { const b = viewing; setViewing(null); setEditing(b); }} />}
+      {dialogs.dialogs}
     </div>
   );
 }
 
+/** Brews (newest first) grouped by local month: "December 2026". */
+export function byMonth<T extends { brewedAt: string }>(brews: T[]): { key: string; label: string; brews: T[] }[] {
+  const out: { key: string; label: string; brews: T[] }[] = [];
+  for (const b of brews) {
+    const d = new Date(b.brewedAt);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    if (out[out.length - 1]?.key !== key) out.push({ key, label: d.toLocaleDateString(undefined, { month: "long", year: "numeric" }), brews: [] });
+    out[out.length - 1].brews.push(b);
+  }
+  return out;
+}
+
+/**
+ * The brew dialogs (Details, Re-brew, Edit, Log a brew) for a list of brews: the Brew Log and a coffee's page.
+ * `viewing` = someone else's log (read-only; their name and id).
+ */
+export function useBrewDialogs(viewing?: { whose: string | null; selfId: number }) {
+  const { recipes } = useData();
+  const { me } = useMe();
+  const [brewing, setBrewing] = useState<BrewPlan | null>(null);
+  const [editing, setEditing] = useState<Brew | "new" | null>(null);
+  const [newFor, setNewFor] = useState<number | null>(null);
+  const [details, setDetails] = useState<Brew | null>(null);
+  // A dialog open on this page when it reloaded (iOS Safari reloads when an iPhone Duo folds or unfolds) comes back as it was.
+  const { brews, loaded } = useData();
+  const [reopened, setReopened] = useState<Reopen | null>(null);
+  const tried = useRef(false);
+  useEffect(() => {
+    if (tried.current || !loaded) return;
+    tried.current = true;
+    const r = reopenFor(["brew-details", "brew-form"]);
+    if (!r) return;
+    const b = r.id != null ? brews.find((x) => x.id === r.id) : null;
+    if (r.id != null && !b) return;
+    setReopened(r);
+    if (r.kind === "brew-details" && b) setDetails(b);
+    else if (r.kind === "brew-form") { setNewFor(r.state.bagId ?? null); setEditing(b ?? "new"); }
+  }, [loaded, brews]);
+  const kept = (kind: string, id: number | null) => reopened && reopened.kind === kind && reopened.id === id ? reopened.state : undefined;
+  const rebrew = (b: Brew) => {
+    // Start that exact brew again: the logged dose / water / grinder / grind setting / steps.
+    const plan = planFromBrew(b);
+    if (!plan.steps.length) {
+      // Older log entries (e.g. imported ones) have no stored steps: use the recipe's,
+      // pre-scaled to the logged water (the dialog scales relative to plan.waterG).
+      const r = recipes.find((x) => x.id === b.recipeId);
+      plan.steps = r ? scaleSteps(r.steps, r.waterG, b.waterG) : [{ label: `Pour to ${b.waterG}g`, targetWaterG: b.waterG, atSec: 0 }];
+    }
+    setBrewing(plan);
+  };
+  const readOnly = Boolean(viewing);
+  const dialogs = (
+    <>
+      {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} />}
+      {editing && <BrewForm brew={editing === "new" ? null : editing} bagId={editing === "new" ? newFor : null} keep resume={kept("brew-form", editing === "new" ? null : editing.id)}
+        onClose={() => { setEditing(null); setNewFor(null); setReopened(null); }} />}
+      {details && <BrewDetails brew={details} whose={viewing?.whose ?? null} kept={kept("brew-details", details.id)}
+        selfId={viewing ? viewing.selfId : me.user?.id}
+        onSaved={setDetails}
+        onClose={() => { setDetails(null); setReopened(null); }} onRebrew={() => { const b = details; setDetails(null); setReopened(null); rebrew(b); }}
+        onEdit={readOnly || details.mine === false ? undefined : () => { const b = details; setDetails(null); setReopened(null); setEditing(b); }} />}
+    </>
+  );
+  return {
+    /** Details & rating (the dialog). */
+    view: setDetails, rebrew, edit: (b: Brew) => setEditing(b),
+    /** A brew's page; someone else's log (read-only) keeps the dialog. */
+    open: (b: Brew) => { if (viewing) setDetails(b); else location.hash = `#/brew/log/brew-${b.id}`; },
+    /** Log a brew (optionally with this bag already picked). */
+    create: (bagId: number | null = null) => { setNewFor(bagId); setEditing("new"); },
+    dialogs,
+  };
+}
+
+export const dateBits = (iso: string) => {
+  const d = new Date(iso);
+  return { day: d.getDate(), month: d.toLocaleDateString(undefined, { month: "short" }), weekday: d.toLocaleDateString(undefined, { weekday: "short" }),
+    time: d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) };
+};
+
+/**
+ * One brew as a journal entry: the date, the coffee (its roaster above it, its photo beside it), stars, the recipe and
+ * water, one line of numbers, the taste sliders and tags, and the notes in full. The top opens Details.
+ * On a coffee's page (`coffee` false) the recipe is the title.
+ */
+export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = true }: {
+  b: Brew; bag: Bag | null; meId: number | undefined; actions: ReturnType<typeof useBrewDialogs>; readOnly?: boolean; coffee?: boolean;
+}) {
+  const { gear } = useData();
+  const temp = useTemp();
+  const title = coffee ? b.coffee ?? b.recipeName ?? "Brew" : b.recipeName ?? "Brew";
+  const when = dateBits(b.brewedAt);
+  const grind = grindLabel(b, gear);
+  const numbers = [grind !== "—" ? grind : null, `${b.doseG} g / ${b.waterG} g`, fmtRatio(ratioOf(b.doseG, b.waterG)), b.tempC != null ? temp.fmt(b.tempC) : null, b.totalTimeSec != null ? fmtTime(b.totalTimeSec) : null].filter(Boolean) as string[];
+  const recipeChip = coffee && b.coffee && b.recipeName ? b.recipeName : null;
+  return (
+    <li className="card entry" data-testid={`brew-${b.id}`}>
+      <div className="entry-date" aria-hidden="true"><span className="entry-day">{when.day}</span><span>{when.month}</span><span className="muted">{when.weekday}</span><span className="entry-time muted" data-testid="brew-time">{when.time}</span></div>
+      <div className="entry-main">
+        {/* The top opens the brew's page (in someone else's log, Details). */}
+        <button type="button" className="brew-open" onClick={() => actions.open(b)} data-testid="brew-details-open" aria-label={`Details: ${b.recipeName ?? "Brew"}, ${fmtDate(b.brewedAt)} ${when.time}`}>
+          <span className="entry-head">
+            {coffee && bag?.photo && <img className="entry-thumb" src={bag.photo} alt="" loading="lazy" />}
+            <span className="entry-titles">
+              {coffee && bag?.roaster && <span className="eyebrow">{bag.roaster}</span>}
+              <span className="brew-title">{title}</span>
+              {coffee && b.coffee && <span className="sr-only" data-testid="brew-coffee">{b.coffee}</span>}
+            </span>
+          </span>
+        </button>
+        {(b.rating != null || recipeChip || b.waterName) && (
+          <div className="brew-rated">
+            {b.rating != null && <Stars value={b.rating} />}
+            {recipeChip && <span className="chip">{recipeChip}</span>}
+            {b.waterName && <span className="chip water-chip"><span className="sr-only">Water: </span><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d={NAV_ICONS.drop} fill="currentColor" /></svg>{b.waterName}</span>}
+          </div>
+        )}
+        <div className="small muted brew-line">
+          {/* Lines break between the pieces, never inside one ("Fellow Ode Gen 2 4.2" stays together). */}
+          {numbers.flatMap((x, i) => [...(i ? [" · "] : []), <span key={i} className="nobr">{x}</span>])}
+        </div>
+        {/* What went differently from the plan (a step over- or under-poured, started late or early); nothing when it went to plan. */}
+        {timelineDiffs(b.timeline, b.steps).length > 0 && <div className="small muted brew-line" data-testid="entry-pours">
+          {timelineDiffs(b.timeline, b.steps).flatMap((x, i) => [...(i ? [" · "] : []), <span key={i} className="nobr">{x}</span>])}
+        </div>}
+        {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && <div className="small brew-people" data-testid="brew-people">{peopleLine(b, meId)}</div>}
+        <SliderDots values={b.sliders} compact />
+        {(b.tasteTags?.length || b.processTags?.length) ? (
+          <div className="small muted" data-testid="brew-tags">
+            {[b.tasteTags?.length ? b.tasteTags.join(", ") : null, b.processTags?.length ? `went ${b.processTags.join(", ")}` : null].filter(Boolean).join(" · ")}
+          </div>
+        ) : null}
+        {b.notes && <p className="entry-notes">{b.notes}</p>}
+        <div className="row wrap entry-actions">
+          <button className="small-btn" onClick={() => actions.rebrew(b)}>Re-brew</button>
+          {/* An unrated brew in your log gets a nudge to rate it. */}
+          {!readOnly && b.rating == null && <button className="small-btn" onClick={() => actions.view(b)}>Rate</button>}
+          {!readOnly && b.mine !== false && <button className="small-btn" onClick={() => actions.edit(b)}>Edit</button>}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 /** "Alex made it for you and Jo" / "For you and Sam": who a shared brew was for. */
-function peopleLine(b: Brew, myId: number | undefined) {
+export function peopleLine(b: Brew, myId: number | undefined) {
   const names = (b.drinkers ?? []).slice(1).map((d) => (d.id === myId ? "you" : d.name));
   const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
   return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : `For you and ${list(names)}`;
@@ -155,7 +253,7 @@ function peopleLine(b: Brew, myId: number | undefined) {
 /** Everything recorded about a brew, read-only: the details grid and its pour steps. */
 const WIDE_FACTS = new Set(["Coffee", "Grind", "Water recipe"]);
 
-function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boolean }) {
+export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boolean }) {
   const { gear, bags } = useData();
   const temp = useTemp();
   const bag = bags.find((x) => x.id === b.inventoryId);
@@ -193,31 +291,37 @@ function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boo
  * rating and notes (editable), and everyone else's ratings. The brewer also gets Edit brew (the full
  * editor); viewing someone else's log (`whose`) it's all read-only.
  */
-function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSaved }: {
+function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSaved, kept }: {
   brew: Brew; whose: string | null; selfId: number | undefined; onClose: () => void; onEdit?: () => void; onRebrew: () => void; onSaved: (brew: Brew) => void;
+  /** What was typed here before a page reload (`useKeepForReload`). */
+  kept?: Record<string, any>;
 }) {
   const canAsk = useAssistantAvailable();
   const { me } = useMe();
   const { reload, act } = useData();
   const readOnly = Boolean(whose);
   const theirs = b.mine === false && !readOnly;
-  const [rating, setRating] = useState<number | null>(b.rating);
-  const [notes, setNotes] = useState(b.notes ?? "");
-  const [taste, setTaste] = useState<string[]>(b.tasteTags ?? []);
-  const [process, setProcess] = useState<string[]>(b.processTags ?? []);
+  const [rating, setRating] = useState<number | null>(kept ? kept.rating : b.rating);
+  const [notes, setNotes] = useState<string>(kept?.notes ?? b.notes ?? "");
+  const [taste, setTaste] = useState<string[]>(kept?.taste ?? b.tasteTags ?? []);
+  const [sliders, setSliders] = useState<Record<string, number>>(kept?.sliders ?? b.sliders ?? {});
+  const [process, setProcess] = useState<string[]>(kept?.process ?? b.processTags ?? []);
+  useKeepForReload(whose ? null : "brew-details", b.id, { rating, notes, taste, sliders, process });
   const own = !readOnly && b.mine !== false;
   const { settings, bags } = useData();
   const same = (a: string[], c: string[] | undefined) => JSON.stringify(a) === JSON.stringify(c ?? []);
-  const changed = rating !== b.rating || notes !== (b.notes ?? "") || !same(taste, b.tasteTags) || (own && !same(process, b.processTags));
+  const sameSliders = (a: Record<string, number>, c: Record<string, number> | undefined) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(c ?? {}).sort());
+  const changed = rating !== b.rating || notes !== (b.notes ?? "") || !same(taste, b.tasteTags) || !sameSliders(sliders, b.sliders) || (own && !same(process, b.processTags));
   const close = () => { if (confirmDiscard(changed)) onClose(); };
   // The rating here is the log owner's (yours, or theirs when viewing their log); list everyone else's.
   const others = (b.drinkers ?? []).filter((d) => d.id !== selfId);
   const save = () => act(async () => {
-    const saved = await api.put<Brew>(`/api/brews/${b.id}`, { rating, notes: notes.trim() || null, tasteTags: taste, ...(own ? { processTags: process } : {}) });
+    const saved = await api.put<Brew>(`/api/brews/${b.id}`, { rating, notes: notes.trim() || null, tasteTags: taste, sliders, ...(own ? { processTags: process } : {}) });
     await reload(["brews"]);
     setRating((current) => current === rating ? saved.rating : current);
     setNotes((current) => current === notes ? saved.notes ?? "" : current);
     setTaste((current) => same(current, taste) ? saved.tasteTags ?? [] : current);
+    setSliders((current) => sameSliders(current, sliders) ? saved.sliders ?? {} : current);
     if (own) setProcess((current) => same(current, process) ? saved.processTags ?? [] : current);
     onSaved(saved);
   }, "Saved");
@@ -226,7 +330,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
     act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags"]); onClose(); }, "Removed from your log");
   };
   return (
-    <FullScreen title={b.recipeName ?? "Brew"} onClose={close}
+    <FullScreen title={b.coffee ?? b.recipeName ?? "Brew"} onClose={close}
       footer={readOnly ? <div className="row"><button className="primary grow" onClick={onRebrew}>Re-brew</button></div>
         : <div className="row">
           {onEdit ? <button onClick={() => { if (confirmDiscard(changed)) onEdit(); }} data-testid="edit-brew">Edit brew</button> : <button onClick={() => { if (confirmDiscard(changed)) onRebrew(); }}>Re-brew</button>}
@@ -244,6 +348,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
           <section className="panel stack tight">
             <h3 className="small">{whose}'s rating</h3>
             {b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
+            <SliderDots values={b.sliders} />
             {b.tasteTags?.length > 0 && <p className="small">Tasted: {b.tasteTags.join(", ")}</p>}
             {b.processTags?.length > 0 && <p className="small">Went: {b.processTags.join(", ")}</p>}
             {b.notes && <p className="small">{b.notes}</p>}
@@ -251,6 +356,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
         ) : (
           <div className="group">
             <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>
+            <SliderFields idPrefix="bd" value={sliders} onChange={setSliders} />
             <BrewTagFields idPrefix="bd" taste={taste} onTaste={setTaste} process={process} onProcess={own ? setProcess : undefined}
               bagNotes={bags.find((x) => x.id === b.inventoryId)?.tastingNotes ?? []} />
             {theirs && b.processTags?.length > 0 && <p className="small" data-testid="their-process">How it went ({b.brewedBy}): {b.processTags.join(", ")}</p>}
@@ -273,8 +379,9 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
   );
 }
 
-export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null };
-export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void } & DraftProps) {
+export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[] };
+export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
+  /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings } = useData();
   const temp = useTemp();
   const grinders = gear.filter((g) => g.type === "grinder");
@@ -297,7 +404,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     grinderName: brew?.grinderName ?? null as string | null,
     grindSetting: brew?.grindSetting ?? draft?.grindSetting ?? null as number | null,
     grindSecondary: brew?.grindSecondary ?? "",
-    inventoryId: brew?.inventoryId ?? draft?.inventoryId ?? null as number | null,
+    inventoryId: brew?.inventoryId ?? draft?.inventoryId ?? bagId ?? null as number | null,
     rating: brew?.rating ?? draft?.rating ?? null as number | null,
     notes: brew?.notes ?? draft?.notes ?? "",
     totalTimeSec: brew?.totalTimeSec ?? draft?.totalTimeSec ?? null as number | null,
@@ -307,14 +414,33 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
     tasteTags: brew?.tasteTags ?? draft?.tasteTags ?? [] as string[],
     processTags: brew?.processTags ?? draft?.processTags ?? [] as string[],
+    sliders: brew?.sliders ?? Object.fromEntries((draft?.scales ?? []).map((x) => [x.id, x.stop])) as Record<string, number>,
     ...((resume?.f ?? {}) as {}),
   });
   const held = useHeldRatio(f.doseG, f.waterG, settings.defaultRatio);
   const waterLabel = gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "yield" : "water";
-  const form = { ...f, doseG: held.dose, waterG: held.water };
-  useReportEdits(onEdit, { f: form, brewedOn });
+  // "Steps as brewed": an edit keeps the brew's record (or offers its steps to correct); a new log takes its recipe's steps, scaled
+  // to the water, until one is changed. The last pour follows the water (`withWater`).
+  type Rec = { tl: Timeline; base: number | null; steps: Step[]; edited: boolean };
+  const recipeOf = recipes.find((r) => r.id === f.recipeId) ?? null;
+  const [rec, setRec] = useState<Rec | null>(() => resume?.rec ?? (brew?.steps?.length
+    ? { tl: brew.timeline ?? plannedTimeline(brew.steps)!, base: baseWater(brew.timeline, brew.waterG), steps: brew.steps, edited: false } : null));
+  const autoRec = useMemo((): Rec | null => {
+    if (brew || !recipeOf?.steps.length || held.water == null) return null;
+    const steps = scaleSteps(recipeOf.steps, recipeOf.waterG, held.water);
+    const tl = plannedTimeline(steps);
+    return tl ? { tl, base: held.water, steps, edited: false } : null;
+  }, [brew, recipeOf, held.water]);
+  const record = brew || rec?.edited ? rec : autoRec;
+  const shownTl = record ? withWater(record.tl, held.water, record.base) : null;
+  const sendTl = !shownTl ? brew?.timeline ?? null
+    : brew?.timeline ? shownTl
+    : differsFromPlan(shownTl) ? { ...shownTl, finishSec: f.totalTimeSec } : null;
+  const form = { ...f, doseG: held.dose, waterG: held.water, timeline: sendTl, ...(!brew && record ? { steps: record.steps } : {}) };
+  useReportEdits(onEdit, { f: form, brewedOn, rec });
   const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
-  const [savedForm, setSavedForm] = useState(() => JSON.stringify(form));
+  const [savedForm, setSavedForm] = useState<string>(() => resume?.base ?? JSON.stringify(form));
+  useKeepForReload(keep ? "brew-form" : null, brew?.id ?? null, { f: form, brewedOn, bagId, base: savedForm, rec });
   const [saving, setSaving] = useState(false);
   const changed = JSON.stringify(form) !== savedForm || brewedOn !== (savedBrew ? localDay(savedBrew.brewedAt) : today);
   const close = () => { if (!saving && (onEdit != null || confirmDiscard(changed))) onClose(); };
@@ -381,14 +507,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({ ...x, ...v }))} />
         </div>
         <div className="group">
-          <div className="cols cols-3">
-          <Field label="Coffee (g)" htmlFor="bl-dose"><NumInput id="bl-dose" value={held.dose} onChange={held.setDoseTyped} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} /></Field>
-          <WaterInput id="bl-water" label={waterLabel === "yield" ? "Yield" : "Water"} grams={held.water} onChange={held.setWaterTyped} />
-          <Field label="Ratio 1:" info={<>The ratio stays put: change the coffee and the {waterLabel} follows, and the other way round. A new ratio keeps {held.last === "water" ? `the ${waterLabel}` : "the coffee dose"} fixed (whichever you edited last).</>} htmlFor="bl-ratio"><NumInput id="bl-ratio" value={held.ratio} onChange={held.setRatio} decimals={1} min={1} max={30} /></Field>
-          </div>
-        <div className="toggles" role="group" aria-label="Ratio quick toggles">
-          {RATIO_TOGGLES.map((r) => <button key={r} type="button" className={held.ratio != null && Math.abs(held.ratio - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>)}
-        </div>
+          <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />
         <div className="cols cols-2">
         <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
         <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
@@ -407,10 +526,16 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         </div>
+        {shownTl && record && (
+          <StepRecordFields idPrefix="bl" steps={record.steps} timeline={shownTl} entered={!!record.tl.entered} waterLocked={held.lock === "water"}
+            onStart={(i, sec) => setRec({ ...record, tl: setStepStart(record.tl, i, sec), edited: true })}
+            onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, held.water); setRec({ ...record, tl: r.timeline, edited: true }); if (r.water !== held.water && r.water != null) held.setWaterTyped(r.water); }} />
+        )}
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />
         </>
         <div className="group">
         <Field label={f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
+        <SliderFields idPrefix="bl" value={f.sliders} onChange={(v) => set("sliders", v)} />
         <BrewTagFields idPrefix="bl" taste={f.tasteTags} onTaste={(t) => set("tasteTags", t)} process={f.processTags} onProcess={(t) => set("processTags", t)}
           bagNotes={bags.find((x) => x.id === f.inventoryId)?.tastingNotes ?? []} />
         <Field label={f.drinkers.length ? "Your notes" : "Notes"} htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>

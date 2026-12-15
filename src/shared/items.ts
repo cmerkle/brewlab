@@ -1,0 +1,182 @@
+// Brewlab items files: recipes, bags, gear and water recipes moved between Brewlab installs (or kept as a file).
+// Pure: building the file, reading it and planning an import. The app sends each new item through the same API the
+// editors use, so the server validates it like any other save. Unlike CoffeeJSON this keeps everything Brewlab
+// knows about an item (grind category, ranges, water links …); unlike the full export it can be opened next to
+// what's already there.
+
+export const ITEMS_FORMAT = "brewlab-items";
+export const ITEMS_VERSION = 1;
+/** Largest file read (characters) and most items per kind. */
+export const ITEMS_LIMITS = { chars: 5_000_000, perKind: 500 } as const;
+
+export type ItemKind = "gear" | "waters" | "bags" | "recipes";
+/** Import order: what others link to comes first. */
+export const ITEM_KINDS: ItemKind[] = ["gear", "waters", "bags", "recipes"];
+export const ITEM_LABELS: Record<ItemKind, string> = { gear: "Gear", waters: "Water recipes", bags: "Coffees (bags)", recipes: "Recipes" };
+
+type Row = Record<string, any>;
+export interface ItemsFile { format: typeof ITEMS_FORMAT; version: number; app?: string; exportedAt?: string; personal?: boolean; gear: Row[]; waters: Row[]; bags: Row[]; recipes: Row[] }
+
+/** What travels for each kind: the fields its editor saves, plus the id (to relink) and, for gear, its library id. */
+const FIELDS: Record<ItemKind, string[]> = {
+  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category"],
+  waters: ["id", "catalogId", "name", "baseId", "baseName", "baseGh", "baseKh", "volume", "volumeUnit", "additives", "concentrate", "notes", "source"],
+  bags: ["id", "name", "roaster", "origin", "processMethod", "variety", "producer", "elevation", "roastLevel", "roastDate", "restWindow", "amountG", "url", "tastingNotes"],
+  recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel"],
+};
+/** A bag's own history and opinions: only with "Include personal details". Photos never travel (they're uploads). */
+export const PERSONAL_BAG_FIELDS = ["purchaseDate", "openedDate", "finishedDate", "frozenPeriods", "price", "rating", "notes"];
+
+const pick = (r: Row, keys: string[]) => Object.fromEntries(keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
+
+/** The file for the items chosen (all of a kind when its pick is "all"). */
+export function buildItemsFile(data: Record<ItemKind, Row[]>, chosen: Record<ItemKind, "all" | Set<number | string>>, opts: { personal: boolean; app?: string; now?: Date }): ItemsFile {
+  const out = { format: ITEMS_FORMAT, version: ITEMS_VERSION, app: opts.app, exportedAt: (opts.now ?? new Date()).toISOString(), personal: opts.personal } as ItemsFile;
+  for (const k of ITEM_KINDS) {
+    const c = chosen[k];
+    const rows = data[k].filter((r) => c === "all" || c.has(r.id));
+    out[k] = rows.map((r) => {
+      const keep = k === "bags" && opts.personal ? [...FIELDS.bags, ...PERSONAL_BAG_FIELDS] : FIELDS[k];
+      const o = pick(r, keep);
+      // A water's lines carry only what its editor saves (a library additive's strength comes from the library).
+      if (k === "waters") o.additives = (r.additives ?? []).map((l: Row) => pick(l, ["additiveId", "concentrateId", "name", "amount", "unit", "gh", "kh"]));
+      if (k === "recipes") o.steps = (r.steps ?? []).map((s: Row) => pick(s, ["label", "detail", "targetWaterG", "atSec"]));
+      return o;
+    });
+  }
+  return out;
+}
+
+/** Reads a file's text: the file, or why it can't be opened. Items are checked by the server when they're saved. */
+export function readItemsFile(text: string): { ok: true; file: ItemsFile } | { ok: false; error: string } {
+  if (text.length > ITEMS_LIMITS.chars) return { ok: false, error: "That file is too large to be a Brewlab items file." };
+  let j: any;
+  try { j = JSON.parse(text.replace(/^﻿/, "")); } catch { return { ok: false, error: "That file isn't JSON." }; }
+  if (j?.kind === "brewlab-export" || j?.kind === "brewlab-personal-export") return { ok: false, error: "That's a full Brewlab export. It restores into an empty install (first-run setup → Restore), not here." };
+  if (typeof j?.coffeejson === "string") return { ok: false, error: "That's a CoffeeJSON file. Open it from Recipes → New recipe or Stash → Add a bag." };
+  if (j?.format !== ITEMS_FORMAT) return { ok: false, error: "That isn't a Brewlab items file." };
+  if (typeof j.version !== "number" || j.version > ITEMS_VERSION) return { ok: false, error: "That file comes from a newer Brewlab. Update this one first." };
+  const file = { ...j } as ItemsFile;
+  for (const k of ITEM_KINDS) {
+    const v = j[k] ?? [];
+    if (!Array.isArray(v) || v.some((x) => !x || typeof x !== "object" || Array.isArray(x) || typeof x.name !== "string")) return { ok: false, error: `The file's ${ITEM_LABELS[k].toLowerCase()} aren't readable.` };
+    if (v.length > ITEMS_LIMITS.perKind) return { ok: false, error: `At most ${ITEMS_LIMITS.perKind} ${ITEM_LABELS[k].toLowerCase()} can be imported at once.` };
+    file[k] = v;
+  }
+  if (!ITEM_KINDS.some((k) => file[k].length)) return { ok: false, error: "That file has nothing in it." };
+  return { ok: true, file };
+}
+
+const norm = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+export interface PlannedItem { kind: ItemKind; item: Row; label: string; existingId: number | string | null }
+
+/**
+ * What an import would do: each item is new, or one you already have (used for links and not added again).
+ * Gear matches by library id, else type + name; water by library id, else name; a bag by name + roaster (like Add
+ * to Stash); a recipe by name + brewer.
+ */
+export function planImport(file: ItemsFile, have: Record<ItemKind, Row[]>): PlannedItem[] {
+  const out: PlannedItem[] = [];
+  for (const k of ITEM_KINDS) {
+    // A concentrate before the waters that add it.
+    const list = k === "waters" ? [...file[k]].sort((x, y) => Number(!!y.concentrate) - Number(!!x.concentrate)) : file[k];
+    for (const item of list) {
+      const found = have[k].find((h) => {
+        if (k === "gear") return (item.catalogId && h.catalogId === item.catalogId) || (h.type === item.type && norm(h.name) === norm(item.name));
+        if (k === "waters") return (item.catalogId && h.catalogId === item.catalogId) || norm(h.name) === norm(item.name);
+        if (k === "bags") return norm(h.name) === norm(item.name) && norm(h.roaster) === norm(item.roaster);
+        return norm(h.name) === norm(item.name) && norm(h.brewerName) === norm(item.brewerName);
+      });
+      const label = k === "bags" && item.roaster ? `${item.name} · ${item.roaster}` : k === "recipes" && item.brewerName ? `${item.name} · ${item.brewerName}` : String(item.name);
+      out.push({ kind: k, item, label, existingId: found ? found.id : null });
+    }
+  }
+  return out;
+}
+
+/** The ids of the file's items here (existing or just added), by kind; a link to anything else is dropped. */
+export type IdMap = Record<ItemKind, Map<string, number | string>>;
+export const emptyIdMap = (): IdMap => ({ gear: new Map(), waters: new Map(), bags: new Map(), recipes: new Map() });
+const look = (m: Map<string, number | string>, id: unknown) => (id == null ? null : m.get(String(id)) ?? null);
+
+/**
+ * The body to save a new item with: its fields, with links to the file's other items pointed at their copies here.
+ * A link to something the file doesn't carry is dropped and its name kept, as when the linked item was deleted.
+ */
+export function bodyFor(kind: ItemKind, item: Row, ids: IdMap): Row {
+  const { id: _id, catalogId: _c, ...b } = item;
+  if (kind === "waters") b.additives = (b.additives ?? []).map((l: Row) => (l.concentrateId != null ? { ...l, concentrateId: look(ids.waters, l.concentrateId) } : l)).filter((l: Row) => !("concentrateId" in l) || l.concentrateId != null);
+  if (kind === "recipes") {
+    b.brewerId = look(ids.gear, item.brewerId);
+    b.grinderId = look(ids.gear, item.grinderId);
+    b.waterId = look(ids.waters, item.waterId);
+    b.inventoryId = look(ids.bags, item.inventoryId);
+    // An unlinked grinder keeps its setting only with its name (the setting means nothing on another grinder).
+    if (b.grinderId == null && item.grinderId != null && !b.grinderName) b.grindSetting = null;
+  }
+  return b;
+}
+
+export interface ImportOutcome { label: string; kind: ItemKind; ok: boolean; error?: string }
+type Call = <T = any>(method: "POST" | "PUT", url: string, body: unknown) => Promise<T>;
+
+/**
+ * Runs a planned import through the API (`call` is the app's fetch): items you already have are only linked to; new
+ * ones (not in `skip`) are saved in order, and each saved item's id is noted so later items link to it. Library gear
+ * is installed from the library first (it stays linked), then given the file's fields. One failure doesn't stop the rest.
+ */
+export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, call: Call): Promise<ImportOutcome[]> {
+  const ids = emptyIdMap();
+  for (const p of plan) if (p.existingId != null && p.item.id != null) ids[p.kind].set(String(p.item.id), p.existingId);
+  const out: ImportOutcome[] = [];
+  for (const p of plan) {
+    if (p.existingId != null || skip.has(p)) continue;
+    try {
+      const body = bodyFor(p.kind, p.item, ids);
+      let saved: { id: number | string };
+      if (p.kind === "gear") {
+        const lib = p.item.catalogId ? await call<{ id: string }>("POST", "/api/gear/from-catalog", { catalogId: p.item.catalogId }).catch(() => null) : null;
+        saved = lib ? await call("PUT", `/api/gear/${lib.id}`, body) : await call("POST", "/api/gear", body);
+      } else {
+        saved = await call("POST", p.kind === "waters" ? "/api/water" : p.kind === "bags" ? "/api/inventory" : "/api/recipes", body);
+      }
+      if (p.item.id != null) ids[p.kind].set(String(p.item.id), saved.id);
+      out.push({ label: p.label, kind: p.kind, ok: true });
+    } catch (e: any) {
+      out.push({ label: p.label, kind: p.kind, ok: false, error: e?.message ?? String(e) });
+    }
+  }
+  return out;
+}
+
+/**
+ * What one item's export carries (`buildItemsFile`'s choice): the item, a water's concentrates (it needs them), and with
+ * `links` what a recipe uses (its brewer, grinder, water and coffee); a bag with `recipes` takes its recipes along
+ * (and, with `links`, what they use).
+ */
+export function linkedChoice(data: Record<ItemKind, Row[]>, kind: ItemKind, id: number | string, o: { links: boolean; recipes?: boolean }): Record<ItemKind, Set<number | string>> {
+  const c: Record<ItemKind, Set<number | string>> = { gear: new Set(), waters: new Set(), bags: new Set(), recipes: new Set() };
+  const has = (k: ItemKind, x: unknown) => x != null && data[k].some((r) => r.id === x);
+  const addWater = (wid: unknown) => {
+    const w = has("waters", wid) ? data.waters.find((r) => r.id === wid)! : null;
+    if (!w) return;
+    c.waters.add(w.id);
+    for (const l of w.additives ?? []) if (has("waters", l.concentrateId)) c.waters.add(l.concentrateId);
+  };
+  const addRecipe = (r: Row, withBag: boolean) => {
+    c.recipes.add(r.id);
+    if (!o.links) return;
+    for (const g of [r.brewerId, r.grinderId]) if (has("gear", g)) c.gear.add(g);
+    addWater(r.waterId);
+    if (withBag && has("bags", r.inventoryId)) c.bags.add(r.inventoryId);
+  };
+  if (kind === "gear" && has("gear", id)) c.gear.add(id);
+  if (kind === "waters") addWater(id);
+  if (kind === "recipes") { const r = data.recipes.find((x) => x.id === id); if (r) addRecipe(r, true); }
+  if (kind === "bags" && has("bags", id)) {
+    c.bags.add(id);
+    if (o.recipes) for (const r of data.recipes.filter((x) => x.inventoryId === id)) addRecipe(r, false);
+  }
+  return c;
+}

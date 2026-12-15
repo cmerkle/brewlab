@@ -11,12 +11,14 @@ import type express from "express";
 import { type DB, DB_PATH, deriveStatus } from "./db.js";
 import { getSettings, householdSettings } from "./settings.js";
 import { listBackups } from "./backup.js";
-import { loadVocab } from "./catalog.js";
+import { loadVocab, loadBrewVocab } from "./catalog.js";
 import { llmConfig } from "./llm.js";
 import { inventoryRow } from "./routes-brew.js";
 import { VERSION } from "./about.js";
 import { BREW_FACETS, withBags, type FilterBag, type FilterBrew } from "../shared/brewfilter.js";
-import { restState } from "../shared/stash.js";
+import { restState, varietiesOf } from "../shared/stash.js";
+import { bagStats, effectiveWindow } from "../shared/coffee.js";
+import { stepWord } from "../shared/suggest.js";
 
 type Labels = Record<string, string | number | null | undefined>;
 interface Family { name: string; help: string; type: "gauge" | "counter"; samples: { labels: Labels; value: number }[] }
@@ -104,6 +106,40 @@ export function collect(db: DB, now = new Date()): Family[] {
   one("last_brew_temperature_celsius", "Water temperature of the latest brew.", last?.tempC ?? NaN);
   one("last_brew_duration_seconds", "Total time of the latest brew.", last?.totalTimeSec ?? NaN);
 
+  // Coffee used without a brew (Use coffee): Insights' "Coffee used" is brews plus these.
+  const uses = db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses ORDER BY usedAt").all() as { inventoryId: number | null; grams: number; usedAt: string }[];
+  const useGrams = uses.reduce((a, u) => a + u.grams, 0);
+  one("coffee_uses_total", "Times coffee was used without logging a brew (Use coffee).", uses.length, "counter");
+  one("coffee_used_without_brew_grams_total", "Coffee used without logging a brew (Use coffee), in grams.", useGrams, "counter");
+  one("coffee_used_all_grams_total", "Coffee used: brews plus Use coffee, in grams (Insights' Coffee used).", grams(brews) + useGrams, "counter");
+  const useMonths = new Map<string, number>();
+  for (const u of uses) { const k = localDay(new Date(u.usedAt)).slice(0, 7); useMonths.set(k, (useMonths.get(k) ?? 0) + u.grams); }
+  add("coffee_used_without_brew_by_month_grams_total", "Coffee used without a brew per calendar month (local time), in grams.", "counter",
+    [...useMonths].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => ({ labels: { month: k }, value: v })));
+
+  // Scales (How it brewed / Flavour): every answer, the brewer's and each other drinker's. Bounded: scales × 5 stops.
+  const scaleDefs = loadBrewVocab().vocab.sliders;
+  const parse = (j: unknown): Record<string, number> => { try { const o = typeof j === "string" ? JSON.parse(j) : j; return o && typeof o === "object" ? o as Record<string, number> : {}; } catch { return {}; } };
+  const answers: { sliders: Record<string, number>; rating: number | null }[] = brews.map((b: any) => ({ sliders: parse(b.sliders), rating: b.rating }));
+  for (const d of db.prepare("SELECT d.sliders, b.rating FROM brew_drinkers d JOIN brews b ON b.id=d.brewId WHERE d.sliders IS NOT NULL").all() as { sliders: string; rating: number | null }[])
+    answers.push({ sliders: parse(d.sliders), rating: d.rating });
+  const stopRows: Family["samples"] = [], avgRows: Family["samples"] = [], rateRows: Family["samples"] = [];
+  for (const def of scaleDefs) {
+    const got = answers.filter((x) => typeof x.sliders[def.id] === "number");
+    if (!got.length) continue;
+    const labels = { scale: def.id, scale_label: def.label, ...(def.retired ? { retired: "1" } : {}) };
+    avgRows.push({ labels, value: got.reduce((a, x) => a + x.sliders[def.id], 0) / got.length });
+    for (const stop of [1, 2, 3, 4, 5]) {
+      const at = got.filter((x) => x.sliders[def.id] === stop), ratedAt = at.filter((x) => x.rating != null);
+      stopRows.push({ labels: { ...labels, stop: String(stop), word: stepWord(def, stop) }, value: at.length });
+      if (ratedAt.length) rateRows.push({ labels: { ...labels, stop: String(stop), word: stepWord(def, stop) }, value: ratedAt.reduce((a, x) => a + x.rating!, 0) / ratedAt.length });
+    }
+  }
+  one("brews_with_scales_total", "Brews with at least one scale answered (How it brewed / Flavour).", brews.filter((b: any) => Object.keys(parse(b.sliders)).length).length, "counter");
+  add("brew_scale_answers_total", "Scale answers by scale and stop (1–5, 3 = the middle), the brewer's and other drinkers'.", "counter", stopRows);
+  add("brew_scale_average", "Average stop on each scale (1–5, 3 = the middle).", "gauge", avgRows);
+  add("brew_rating_average_by_scale_stop", "Average brew rating of the cups at each stop of each scale (rated cups).", "gauge", rateRows);
+
   // One family per dimension: brews, grams and average rating. "none" = not recorded.
   for (const f of BREW_FACETS) {
     // Rating has its own families; free-typed tags (how it tasted / went) would make unbounded labels.
@@ -111,16 +147,19 @@ export function collect(db: DB, now = new Date()): Family[] {
     const dim = snake(f.id);
     const g = new Map<string, { n: number; grams: number; rSum: number; rN: number }>();
     for (const b of items) {
-      const got = f.get(b);
-      const v = (Array.isArray(got) ? got[0] : got) || NONE;
-      const e = g.get(v) ?? { n: 0, grams: 0, rSum: 0, rN: 0 };
-      e.n++; e.grams += b.doseG ?? 0;
-      if (b.rating != null) { e.rSum += b.rating; e.rN++; }
-      g.set(v, e);
+      // A list (variety: "Bourbon, Caturra") counts the brew under each of its values, as Insights does.
+      const got = f.get(b), vals = Array.isArray(got) ? (got.length ? [...new Set(got)] : [NONE]) : [got || NONE];
+      for (const v of vals) {
+        const e = g.get(v) ?? { n: 0, grams: 0, rSum: 0, rN: 0 };
+        e.n++; e.grams += b.doseG ?? 0;
+        if (b.rating != null) { e.rSum += b.rating; e.rN++; }
+        g.set(v, e);
+      }
     }
     const rows = [...g.entries()];
     const word = f.label.toLowerCase();
-    add(`brews_by_${dim}_total`, `Brews by ${word}.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.n })));
+    // Sums over a list facet's values can exceed the brew count (a brew with two varieties counts under both).
+    add(`brews_by_${dim}_total`, `Brews by ${word}${f.id === "variety" ? " (a blend counts under each variety)" : ""}.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.n })));
     add(`coffee_used_by_${dim}_grams_total`, `Coffee brewed by ${word}, in grams.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.grams })));
     add(`brew_rating_average_by_${dim}`, `Average brew rating by ${word} (rated brews only).`, "gauge", rows.filter(([, e]) => e.rN).map(([v, e]) => ({ labels: { [dim]: v }, value: e.rSum / e.rN })));
   }
@@ -186,6 +225,13 @@ export function collect(db: DB, now = new Date()): Family[] {
     add(`bags_by_${dim}_total`, `Every bag you've had, by ${dim.replace("_", " ")}.`, "counter", [...m].map(([k, e]) => ({ labels: { [dim]: k }, value: e.n })));
     add(`bag_rating_average_by_${dim}`, `Average bag rating by ${dim.replace("_", " ")} (rated bags).`, "gauge", [...m].filter(([, e]) => e.rN).map(([k, e]) => ({ labels: { [dim]: k }, value: e.rSum / e.rN })));
   }
+  // Variety: a bag counts under each variety it lists (varietiesOf splits "Bourbon, Caturra").
+  const vm = new Map<string, { label: string; n: number; rSum: number; rN: number }>();
+  for (const b of bagRows) for (const v of varietiesOf(b.variety).length ? varietiesOf(b.variety) : [NONE]) {
+    const k = v.toLowerCase(), e = vm.get(k) ?? { label: v, n: 0, rSum: 0, rN: 0 }; e.n++; if (b.rating != null) { e.rSum += b.rating; e.rN++; } vm.set(k, e);
+  }
+  add("bags_by_variety_total", "Every bag you've had, by variety (a blend counts under each).", "counter", [...vm.values()].map((e) => ({ labels: { variety: e.label }, value: e.n })));
+  add("bag_rating_average_by_variety", "Average bag rating by variety (rated bags).", "gauge", [...vm.values()].filter((e) => e.rN).map((e) => ({ labels: { variety: e.label }, value: e.rSum / e.rN })));
   const noteCount = new Map<string, { label: string; n: number }>();
   for (const b of bagRows) for (const t of new Set<string>((b.tastingNotes ?? []).map((x: string) => x.trim()).filter(Boolean))) {
     const k = t.toLowerCase(); const e = noteCount.get(k) ?? { label: t, n: 0 }; e.n++; noteCount.set(k, e);
@@ -219,10 +265,23 @@ export function collect(db: DB, now = new Date()): Family[] {
   per("bag_rating", "A bag's own rating (1–5).", (b) => b.rating);
   per("bag_days_off_roast", "Days since a bag's roast date.", (b) => (b.roastDate ? daysBetween(b.roastDate, today) : null));
   per("bag_days_open", "Days since a bag was opened.", (b) => (b.openedDate ? daysBetween(b.openedDate, today) : null));
+  // The coffee page's numbers: cups left at the usual dose, cost per cup, and its cups' ratings.
+  const brewsOf = (id: number) => brews.filter((x) => x.inventoryId === id);
+  const statsOf = (b: any) => bagStats(b, brewsOf(b.id).map((x: any) => ({ doseG: x.doseG ?? 0, brewedAt: x.brewedAt, recipeName: x.recipeName ?? null })), uses.filter((u) => u.inventoryId === b.id));
+  per("bag_used_without_brew_grams", "Coffee used from a bag without logging a brew (Use coffee).", (b) => uses.filter((u) => u.inventoryId === b.id).reduce((a, u) => a + u.grams, 0));
+  per("bag_cups_left", "About how many cups are left in a bag, at its usual (median) dose.", (b) => statsOf(b).cupsLeft);
+  per("bag_cost_per_cup", "Cost of a cup from a bag at its usual dose (your currency).", (b) => statsOf(b).costPerCup);
+  const ratedOf = (id: number) => brewsOf(id).filter((x) => x.rating != null);
+  per("bag_brews_rated_total", "Rated brews from a bag.", (b) => ratedOf(b.id).length);
+  per("bag_brew_rating_average", "Average rating of a bag's brews.", (b) => { const r = ratedOf(b.id); return r.length ? r.reduce((a, x) => a + x.rating!, 0) / r.length : null; });
+  per("bag_brew_rating_best", "Best rating among a bag's brews.", (b) => { const r = ratedOf(b.id); return r.length ? Math.max(...r.map((x) => x.rating!)) : null; });
+  per("bag_brew_rating_latest", "Rating of a bag's latest rated brew.", (b) => ratedOf(b.id).at(-1)?.rating ?? null);
   // Where a bag is in its rest window (More → Settings → Rest and peak window): 1 for its state.
-  add("bag_freshness", "1 for a bag's state in its roast level's rest window: resting, peak or past.", "gauge",
+  // The same window as the Stash and the coffee page: the bag's own, else its roast level's widened to well-rated brews.
+  add("bag_freshness", "1 for a bag's state in its rest window (as the Stash shows it): resting, peak or past.", "gauge",
     active.flatMap((b) => {
-      const state = restState(b.roastDate, b.roastLevel, today, levels, settings.restWindows, b.frozenPeriods, b.restWindow);
+      const w = effectiveWindow(b, brews as any, levels, settings.restWindows, settings.freshness);
+      const state = restState(b.roastDate, b.roastLevel, today, levels, settings.restWindows, b.frozenPeriods, w ? { rest: w.rest, peakEnd: w.peakEnd } : b.restWindow);
       return state ? [{ labels: { ...bagLabels(b), state }, value: 1 }] : [];
     }));
 
@@ -234,6 +293,9 @@ export function collect(db: DB, now = new Date()): Family[] {
     { labels: { kind: "starter" }, value: count("SELECT COUNT(*) n FROM recipes WHERE starter=1") },
   ]);
   one("recipes_favorite", "Recipes starred as favourites.", count("SELECT COUNT(*) n FROM recipes WHERE favorite=1"));
+  add("brew_suggestions", "For next time suggestions by status (new, applied, dismissed, kept, declined).", "gauge",
+    (db.prepare("SELECT status, COUNT(*) n FROM brew_suggestions GROUP BY status ORDER BY status").all() as { status: string; n: number }[]).map((x) => ({ labels: { status: x.status }, value: x.n })));
+  one("household_people", "People in the household (1 while sign-in is off).", count("SELECT COUNT(*) n FROM users"));
   add("water_recipes", "Water recipes (concentrate = a stock other waters add).", "gauge", [
     { labels: { concentrate: "false" }, value: count("SELECT COUNT(*) n FROM water_recipes WHERE concentrate=0") },
     { labels: { concentrate: "true" }, value: count("SELECT COUNT(*) n FROM water_recipes WHERE concentrate=1") },

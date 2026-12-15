@@ -1,10 +1,11 @@
+import { ItemsTransferCard } from "./ItemsTransfer";
 import { httpUrl } from "../shared/url";
 import { THEME_PRESETS, ACCENT_SWATCHES, DEFAULT_APPEARANCE, palette, type Appearance } from "../shared/theme";
 import { BrewAdviceSettings } from "./brew/Advice";
 import { FellowAccountCard } from "./brew/AidenProfile";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info } from "./ui";
+import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, fmtRating } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { RatioCalculator } from "./brew/RatioCalculator";
@@ -26,9 +27,9 @@ interface Backups { dir: string; keep: number; keepDefault: number; custom: bool
 const standalone = () => window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true;
 
 const PAGES = [
-  { id: "guide", href: "#/brew/guide", label: "Grind guide & converter", icon: I.ruler },
   { id: "gear", href: "#/brew/gear", label: "Gear", icon: I.gear },
   { id: "water", href: "#/brew/water", label: "Water", icon: I.drop },
+  { id: "guide", href: "#/brew/guide", label: "Grind guide & converter", icon: I.ruler },
   { calc: true, label: "Ratio calculator", icon: I.calc },
   { id: "insights", href: "#/brew/insights", label: "Insights", icon: I.chart },
   { href: "#/more/settings", label: "Settings", icon: I.sliders },
@@ -130,8 +131,9 @@ export function Settings({ tab = "" }: { tab?: string }) {
       </section>
       <DoseNudgeSettings />
       <TimeNudgeSettings />
+      <PourStepSettings />
       <RoastNudgeSettings />
-      <RestSettings />
+      <RestSettings /><FreshnessSettingsCard />
       <FellowAccountCard />
       </>}
 
@@ -180,6 +182,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
           </section>
         </>
       )}
+      <ItemsTransferCard />
       {admin && (
         <section className="card" data-testid="settings-setup">
           <h2>Setup</h2>
@@ -476,6 +479,44 @@ function AppearanceSettings() {
   );
 }
 
+/** The coffee page's freshness extras: the open-bag rule of thumb and stretching a bag's window from your ratings. */
+function FreshnessSettingsCard() {
+  const { settings, saveSettings, act } = useData();
+  const f = settings.freshness;
+  const [days, setDays] = useState<number | null>(f.openDays);
+  useEffect(() => setDays(settings.freshness.openDays), [settings.freshness.openDays]);
+  const save = (patch: Partial<typeof f>) => act(() => saveSettings({ freshness: { ...settings.freshness, ...patch } }));
+  return (
+    <section className="card stack" data-testid="freshness-settings">
+      <CardHead title="Open bags and your ratings" info={<>A coffee's page shows how long its bag has been open (frozen time left out) against a rule of thumb: finish within this many days of opening. Leave it empty for no rule. It can also widen a bag's peak window to include the days of its brews you rated well, and says when it does. A window you set on the bag itself is left as it is.</>} />
+      <div className="pref-row">
+        <label htmlFor="fr-open">Finish an open bag within</label>
+        <span className="row">
+          <NumInput id="fr-open" className="short" value={days} min={1} max={365} decimals={0} placeholder="—"
+            onChange={(n) => { setDays(n); if (n == null || (n >= 1 && n <= 365)) void save({ openDays: n }); }} />
+          <span className="muted">days</span>
+        </span>
+      </div>
+      <div className="pref-row">
+        <span>Widen the window from your ratings</span>
+        <div className="seg big" role="group" aria-label="Widen the window from your ratings">
+          {[true, false].map((v) => (
+            <button key={String(v)} className={f.fromRatings === v ? "on" : ""} aria-pressed={f.fromRatings === v} onClick={() => save({ fromRatings: v })}>{v ? "On" : "Off"}</button>
+          ))}
+        </div>
+      </div>
+      {f.fromRatings && (
+        <div className="pref-row">
+          <label htmlFor="fr-good">Rated well from</label>
+          <select id="fr-good" value={f.goodRating} onChange={(e) => save({ goodRating: Number(e.target.value) })}>
+            {[3, 3.5, 4, 4.5, 5].map((r) => <option key={r} value={r}>{fmtRating(r)}★</option>)}
+          </select>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function RestSettings() {
   const { settings, saveSettings, act } = useData();
   const vocab = useVocab();
@@ -698,6 +739,26 @@ function RoastNudgeSettings() {
           )}
         </>
       )}
+    </section>
+  );
+}
+
+/** The brew timer's − / + on a step's weight (recording an over- or under-pour): grams per tap. */
+function PourStepSettings() {
+  const { settings, saveSettings, act } = useData();
+  const [v, setV] = useState<number | null>(settings.pourStepG);
+  useEffect(() => setV(settings.pourStepG), [settings.pourStepG]);
+  return (
+    <section className="card stack" data-testid="pour-step-settings">
+      <CardHead title="Adjusting a pour" info={<>While the timer runs, − and + either side of a step's weight record what you actually poured, if you went over or under. The next steps keep their targets, and the log gets the water you really used.</>} />
+      <div className="pref-row">
+        <label htmlFor="pour-step">Each tap of − / +</label>
+        <span className="row">
+          <NumInput id="pour-step" className="short" value={v} min={0.1} max={50} decimals={1}
+            onChange={(n) => { setV(n); if (n != null && n >= 0.1 && n <= 50 && n !== settings.pourStepG) void act(() => saveSettings({ pourStepG: n })); }} />
+          <span className="muted">g</span>
+        </span>
+      </div>
     </section>
   );
 }

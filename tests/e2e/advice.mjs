@@ -76,6 +76,8 @@ try {
   // On the brew's Details page.
   await p.goto(`${BASE}/#/brew/log`);
   await p.locator(`[data-testid="brew-${logged.id}"]`).getByTestId("brew-details-open").click();
+  await p.locator('[data-testid^="brew-page-"] [data-testid="advice-card"]').first().waitFor();
+  await p.getByTestId("brew-rate").click();
   await p.locator('[data-testid="brew-details"] [data-testid="advice-card"]').waitFor();
   check(/Saved to the recipe/.test(await p.locator('[data-testid="brew-details"] [data-testid="advice-card"]').innerText()), "the Details page shows the suggestion and that it was kept");
 

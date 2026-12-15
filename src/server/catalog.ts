@@ -533,6 +533,12 @@ const BrewVocabSchema = z.object({
   taste: z.array(BrewWordSchema),
   process: z.array(BrewWordSchema),
   limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5) }),
+  sliders: z.array(z.object({
+    id: z.string().regex(/^[a-z0-9-]{1,30}$/), label: z.string().min(1).max(30), low: z.string().min(1).max(30), high: z.string().min(1).max(30),
+    kind: z.enum(["dialIn", "flavour"]).optional(), middle: z.string().min(1).max(30).optional(), target: z.enum(["middle", "high"]).optional(),
+    lowLeans: z.array(z.enum(LEANS)).max(3).optional(), highLeans: z.array(z.enum(LEANS)).max(3).optional(), retired: z.boolean().optional(),
+  }).refine((d) => d.kind !== "dialIn" || d.target != null, "a dialIn scale needs a target")).max(10)
+    .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "slider ids must be unique").default([]),
 }).superRefine((v, ctx) => {
   for (const k of ["taste", "process"] as const) {
     const seen = new Set<string>();
@@ -543,7 +549,7 @@ const BrewVocabSchema = z.object({
   }
 });
 let brewVocabCache: { vocab: BrewVocab; error: string | null } | null = null;
-const EMPTY_BREW_VOCAB = { version: 1, leans: Object.fromEntries(LEANS.map((l) => [l, { label: l, why: "", changes: [] }])), taste: [], process: [], limits: { tempMinC: 80, tempMaxC: 100, maxChanges: 2 } } as unknown as BrewVocab;
+const EMPTY_BREW_VOCAB = { version: 1, leans: Object.fromEntries(LEANS.map((l) => [l, { label: l, why: "", changes: [] }])), taste: [], process: [], limits: { tempMinC: 80, tempMaxC: 100, maxChanges: 2 }, sliders: [] } as unknown as BrewVocab;
 export function loadBrewVocab(dir = CATALOG_DIR, fresh = false): { vocab: BrewVocab; error: string | null } {
   if (brewVocabCache && !fresh && dir === CATALOG_DIR) return brewVocabCache;
   let out: { vocab: BrewVocab; error: string | null };

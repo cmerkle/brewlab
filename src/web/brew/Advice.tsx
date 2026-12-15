@@ -6,7 +6,7 @@ import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../
 import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared } from "../ui";
 import { fmtGrind } from "../../shared/grind";
 import { scaleSteps } from "../../shared/brew";
-import type { AdviceChange, BrewVocab } from "../../shared/suggest";
+import { stepWord, type AdviceChange, type BrewVocab, type SliderDef } from "../../shared/suggest";
 
 /** The brew taste/process words (catalog/brew-vocab.json); retried by itself if loading fails (`useShared`). */
 export function useBrewVocab(): BrewVocab | null {
@@ -14,9 +14,83 @@ export function useBrewVocab(): BrewVocab | null {
 }
 
 /**
- * "How it tasted" (everyone's own) and "How it went" (the brewer's; left out when `onProcess` isn't
+ * "Tasting notes" (everyone's own; still read for For next time's words) and "How it went" (the brewer's; left out when `onProcess` isn't
  * given). Suggestions: the bag's own tasting notes first, then the brew words, then your past tags.
  */
+/**
+ * The scales (catalog/brew-vocab.json "sliders"): where the cup landed between two words, five stops each; tapping the
+ * chosen stop again clears it. "How it brewed" (the dial-in scales: they feed the compass and For next time) first,
+ * then "Flavour" (describes the coffee), both always shown. Retired scales aren't asked.
+ */
+export function SliderFields({ idPrefix, value, onChange }: { idPrefix: string; value: Record<string, number>; onChange: (v: Record<string, number>) => void }) {
+  const defs = (useBrewVocab()?.sliders ?? []).filter((d) => !d.retired);
+  if (!defs.length) return null;
+  const set = (id: string, n: number) => {
+    const next = { ...value };
+    if (next[id] === n) delete next[id]; else next[id] = n;
+    onChange(next);
+  };
+  const dial = defs.filter((d) => d.kind === "dialIn"), flavour = defs.filter((d) => d.kind !== "dialIn");
+  const row = (d: SliderDef) => (
+    <div key={d.id} className="scale-row" role="group" aria-label={`${d.label}: from ${d.low} to ${d.high}`} data-testid={`scale-${d.id}`}>
+      <div className="scale-head"><span>{d.label}</span>{value[d.id] != null && <span className="muted small">{stepWord(d, value[d.id])}</span>}</div>
+      <div className="scale-line">
+        <span className="scale-end">{d.low}</span>
+        <span className="scale-stops">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button key={n} type="button" className={`scale-stop${value[d.id] === n ? " on" : ""}${(d.target === "high" ? n === 5 : d.kind === "dialIn" && n === 3) ? " target" : ""}`}
+              aria-pressed={value[d.id] === n} aria-label={stepWord(d, n)} onClick={() => set(d.id, n)} />
+          ))}
+        </span>
+        <span className="scale-end">{d.high}</span>
+      </div>
+      {d.middle && <div className="scale-middle muted small" aria-hidden="true">{d.middle}</div>}
+    </div>
+  );
+  return (
+    <div className="field slider-fields" data-testid={`${idPrefix}-sliders`}>
+      {dial.length > 0 && <>
+        <span className="label-row"><span>How it brewed</span><span className="muted small">optional</span></span>
+        <span className="muted small scale-hint">Dashed = what you're aiming for.</span>
+        {dial.map(row)}
+      </>}
+      {flavour.length > 0 && <>
+        <span className="label-row scale-section"><span>Flavour</span><span className="muted small">optional</span></span>
+        {flavour.map(row)}
+      </>}
+    </div>
+  );
+}
+
+/**
+ * A brew's scale answers: each as a dot between its two words. `compact` (lists: Brew Log, a coffee's brews) is one line
+ * of words instead ("A bit bitter · Just right · Clean · Leaning bright"), dial-in scales first, plain middles left out.
+ */
+export function SliderDots({ values, defs, compact }: { values: Record<string, number> | undefined; defs?: SliderDef[]; compact?: boolean }) {
+  const words = useBrewVocab();
+  const list = (defs ?? words?.sliders ?? []).filter((d) => values?.[d.id] != null);
+  if (!list.length) return null;
+  if (compact) {
+    // A middle answer only says something on a scale with a named middle ("Balanced", "Just right").
+    const ordered = [...list.filter((d) => d.kind === "dialIn"), ...list.filter((d) => d.kind !== "dialIn")].filter((d) => values![d.id] !== 3 || d.middle);
+    if (!ordered.length) return null;
+    const said = ordered.map((d) => { const w = stepWord(d, values![d.id]); return w[0].toUpperCase() + w.slice(1); });
+    return <p className="small slider-words" data-testid="brew-sliders" aria-label={`How it brewed and tasted: ${said.join(", ")}`}>{said.join(" · ")}</p>;
+  }
+  return (
+    <ul className="slider-dots" aria-label="How it brewed and tasted" data-testid="brew-sliders">
+      {[...list.filter((d) => d.kind === "dialIn"), ...list.filter((d) => d.kind !== "dialIn")].map((d) => (
+        <li key={d.id} role="img" aria-label={`${d.label}: ${stepWord(d, values![d.id])}`}>
+          <span className="muted">{d.low}</span>
+          <span className="dots" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <i key={n} className={n === values![d.id] ? "on" : ""} />)}</span>
+          <span className="muted">{d.high}</span>
+          <span className="slider-said">{values![d.id] === 3 && !d.middle ? "In between" : (() => { const w = stepWord(d, values![d.id]); return w[0].toUpperCase() + w.slice(1); })()}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function BrewTagFields({ idPrefix, taste, onTaste, process, onProcess, bagNotes = [] }: {
   idPrefix: string; taste: string[]; onTaste: (t: string[]) => void; process?: string[]; onProcess?: (t: string[]) => void; bagNotes?: string[];
 }) {
@@ -27,8 +101,8 @@ export function BrewTagFields({ idPrefix, taste, onTaste, process, onProcess, ba
   const processSugg = useMemo(() => [...new Set([...(words?.process.map((w) => w.label) ?? []), ...brews.flatMap((b) => b.processTags ?? [])])], [words, brews]);
   return (
     <>
-      <TagInput id={`${idPrefix}-taste`} label="How it tasted" tags={taste} onChange={onTaste} suggestions={tasteSugg}
-        placeholder="e.g. blueberry, sweet, bitter" />
+      <TagInput id={`${idPrefix}-taste`} label="Tasting notes" tags={taste} onChange={onTaste} suggestions={tasteSugg}
+        placeholder="e.g. blueberry, jasmine" />
       {onProcess && (
         <TagInput id={`${idPrefix}-process`} label="How it went" tags={process ?? []} onChange={onProcess} suggestions={processSugg}
           placeholder="e.g. fast drawdown, stalled" />

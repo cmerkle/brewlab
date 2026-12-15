@@ -339,6 +339,8 @@ function migrate(db: DB) {
   if (!has("inventory_items", "unloggedG")) db.exec("ALTER TABLE inventory_items ADD COLUMN unloggedG REAL NOT NULL DEFAULT 0");
   if (!has("inventory_items", "frozenPeriods")) db.exec("ALTER TABLE inventory_items ADD COLUMN frozenPeriods TEXT NOT NULL DEFAULT '[]'");
   if (!has("inventory_items", "restWindow")) db.exec("ALTER TABLE inventory_items ADD COLUMN restWindow TEXT");
+  // Who grew it, how high and which varieties (free text, like origin).
+  for (const c of ["producer", "elevation", "variety"]) if (!has("inventory_items", c)) db.exec(`ALTER TABLE inventory_items ADD COLUMN ${c} TEXT`);
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
@@ -379,6 +381,9 @@ function migrate(db: DB) {
   if (!has("brews", "processTags")) db.exec("ALTER TABLE brews ADD COLUMN processTags TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "timeline")) db.exec("ALTER TABLE brews ADD COLUMN timeline TEXT");
   if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
+  // Taste sliders (catalog/brew-vocab.json "sliders"): { acidity: 3, … }, 1–5, each drinker's own like tasteTags.
+  if (!has("brews", "sliders")) db.exec("ALTER TABLE brews ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
+  if (!has("brew_drinkers", "sliders")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);
     if (!has(t, "waterName")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterName TEXT`);

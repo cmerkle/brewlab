@@ -5,7 +5,8 @@ import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
-import { G_PER_OZ, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
+import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
+import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
 import { tagMatches } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
 
@@ -34,6 +35,18 @@ export type Theme = "dark" | "light";
 export function applyTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
   paintTheme();
+}
+
+// Printing (Print / Save as PDF) uses the light colours: browsers leave backgrounds out by default, and dark-theme text
+// would print light on white. The device's own choice comes back after printing.
+if (typeof window !== "undefined") {
+  let before: Theme | null = null;
+  window.addEventListener("beforeprint", () => {
+    if (before) return; // already printing (some browsers fire it again)
+    before = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    if (before !== "light") applyTheme("light");
+  });
+  window.addEventListener("afterprint", () => { if (before && before !== "light") applyTheme(before); before = null; });
 }
 
 /**
@@ -71,10 +84,13 @@ export interface Settings {
   roastNudge: RoastNudge;
   /** Brew setup: stretch the step times for a different dose (src/shared/brew.ts timeFactor). */
   timeNudge: TimeNudge;
+  /** Brew timer: grams per tap of a step's − / +. */
+  pourStepG: number;
   updateCheck: boolean;
   metrics: boolean;
   backupKeep: number | null;
   restWindows: RestOverrides;
+  freshness: FreshnessSettings;
   /** What the household shares (the admin's choice; Settings → Household → Sharing). */
   sharing: Sharing;
   /** Brew improvement suggestions (src/shared/suggest.ts). */
@@ -113,10 +129,12 @@ export const DEFAULT_SETTINGS: Settings = {
   doseNudge: DEFAULT_DOSE_NUDGE,
   roastNudge: DEFAULT_ROAST_NUDGE,
   timeNudge: DEFAULT_TIME_NUDGE,
+  pourStepG: DEFAULT_POUR_STEP_G,
   updateCheck: false,
   metrics: false,
   backupKeep: null,
   restWindows: {},
+  freshness: DEFAULT_FRESHNESS,
   sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false },
   brewAdvice: DEFAULT_BREW_ADVICE,
   sessions: { minutes: 180 * 1440 },
@@ -357,6 +375,8 @@ export function NumInput(props: {
   className?: string;
   /** Also accept fractions like "1/3" (kept exact), and show such values that way. */
   fractions?: boolean;
+  /** Shown but not typed in (the ratio card's locked field). */
+  readOnly?: boolean;
 }) {
   const { value, onChange, decimals = 2 } = props;
   const show = (v: number | null | undefined) => (props.fractions ? fmtFraction(v, decimals) : fmtNum(v, decimals));
@@ -380,6 +400,7 @@ export function NumInput(props: {
       aria-label={props["aria-label"]}
       aria-invalid={outOfRange || undefined}
       placeholder={props.placeholder}
+      readOnly={props.readOnly}
       value={text}
       onFocus={() => (focused.current = true)}
       onBlur={() => {
@@ -420,13 +441,16 @@ export type WaterUnit = "g" | "oz";
 
 /** Water field with a g / oz toggle above it. Value is always grams. */
 export function WaterInput({
-  grams, onChange, id, label = "Water",
+  grams, onChange, id, label = "Water", readOnly, extra,
 }: {
   grams: number | null;
   onChange: (g: number | null) => void;
   id?: string;
   /** "Yield" for espresso. */
   label?: string;
+  readOnly?: boolean;
+  /** A small button inside the box, at its right (the ratio card's lock). */
+  extra?: React.ReactNode;
 }) {
   const { limits } = useData();
   // g / oz choice is remembered on this device and shared by every water field.
@@ -444,7 +468,7 @@ export function WaterInput({
           ))}
         </div>
       </div>
-      <div className="with-suffix">
+      <div className={extra ? "with-suffix has-lock" : "with-suffix"}>
         <NumInput
           id={id}
           value={grams == null ? null : unit === "oz" ? grams / G_PER_OZ : grams}
@@ -452,8 +476,10 @@ export function WaterInput({
           min={lim ? (unit === "oz" ? lim.min / G_PER_OZ : lim.min) : undefined}
           max={lim ? (unit === "oz" ? lim.max / G_PER_OZ : lim.max) : undefined}
           onChange={(n) => onChange(n == null ? null : unit === "oz" ? Math.round(n * G_PER_OZ * 10) / 10 : n)}
+          readOnly={readOnly}
         />
         <span className="suffix">{unit}</span>
+        {extra}
       </div>
       {unit === "oz" && grams != null && <div className="hint water-grams">= {Math.round(grams)} g on the scale</div>}
     </div>
@@ -616,16 +642,22 @@ export function useEdgeSwipeBack(onBack: () => void, enabled = true) {
   ref.current = onBack;
   useEffect(() => {
     if (!enabled) return;
-    let x0 = 0, y0 = 0, tracking = false, fired = false;
+    // A fold, unfold or rotation mid-touch moves a resting thumb's coordinates by the change in width, which looked like a swipe and
+    // closed Brew setup on an iPhone Duo: a gesture only counts if the screen kept its size since it began.
+    let x0 = 0, y0 = 0, w0 = 0, h0 = 0, tracking = false, fired = false;
     const start = (e: TouchEvent) => {
       const t = e.touches[0];
       tracking = e.touches.length === 1 && t.clientX <= 28;
       fired = false;
       x0 = t.clientX;
       y0 = t.clientY;
+      w0 = window.innerWidth;
+      h0 = window.innerHeight;
     };
+    const stop = () => { tracking = false; };
     const move = (e: TouchEvent) => {
       if (!tracking || fired) return;
+      if (window.innerWidth !== w0 || window.innerHeight !== h0) { tracking = false; return; }
       const t = e.touches[0];
       const dx = t.clientX - x0, dy = Math.abs(t.clientY - y0);
       if (dy > 60) tracking = false;
@@ -636,9 +668,17 @@ export function useEdgeSwipeBack(onBack: () => void, enabled = true) {
     };
     window.addEventListener("touchstart", start, { passive: true });
     window.addEventListener("touchmove", move, { passive: true });
+    window.addEventListener("touchcancel", stop, { passive: true });
+    window.addEventListener("resize", stop);
+    window.addEventListener("orientationchange", stop);
+    window.visualViewport?.addEventListener("resize", stop);
     return () => {
       window.removeEventListener("touchstart", start);
       window.removeEventListener("touchmove", move);
+      window.removeEventListener("touchcancel", stop);
+      window.removeEventListener("resize", stop);
+      window.removeEventListener("orientationchange", stop);
+      window.visualViewport?.removeEventListener("resize", stop);
     };
   }, [enabled]);
 }
@@ -760,43 +800,53 @@ export const fmtTime = (sec: number) => {
  * focus to the first item, ↑/↓ (and Home/End) move between items, Escape closes it and returns to
  * the button, Tab closes it.
  */
-export function Menu({ items, label = "More actions" }: { items: { label: string; onClick: () => void; danger?: boolean; testId?: string }[]; label?: string }) {
+/** A "⋯" menu; with `icon` the button is a title-bar action (the "+" that offers new, import …). */
+export function Menu({ items, label = "More actions", icon, primary }: { items: { label: string; onClick: () => void; danger?: boolean; testId?: string }[]; label?: string; icon?: keyof typeof ICONS; primary?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const itemEls = () => Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+  // Open downward, or upward when there's more room above; never past the visible area (the scroller, else the
+  // window), scrolling inside when it's taller than that.
+  const [place, setPlace] = useState<{ up: boolean; max: number; top?: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!open) { setPlace(null); return; }
+    const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
+    if (!pop || !btn.current || !ref.current) return;
+    pop.scrollIntoView({ block: "nearest" }); // the page moves up when it can, so the whole menu shows
+    const b = btn.current.getBoundingClientRect(), at = ref.current.getBoundingClientRect();
+    const box = btn.current.closest("main")?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    const top = Math.max(box.top, 0) + 8, bottom = Math.min(box.bottom, window.innerHeight) - 8;
+    const below = bottom - b.bottom, above = b.top - top, need = pop.scrollHeight;
+    if (need <= below) setPlace({ up: false, max: below });
+    else if (need <= above) setPlace({ up: true, max: above });
+    else {
+      // Fits neither side: slide it up over its own button, as far as needed (scrolling inside only if taller than the view).
+      const y = Math.max(top, bottom - need);
+      setPlace({ up: false, max: bottom - y, top: y - at.top });
+    }
+  }, [open, items.length]);
+  const placed = place != null;
   useEffect(() => {
-    if (!open) return;
-    itemEls()[0]?.focus();
+    if (!open || !placed) return; // focus once it's placed (it's hidden while measured)
+    itemEls()[0]?.focus({ preventScroll: true });
     const outside = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
-  }, [open]);
-  // Keep the open menu on screen: it hangs from the button's right edge, so a ⋯ near the left (an opened recipe's
-  // Brew · Edit · ⋯) would run off that side; and it opens upward when the visible area below is too short.
+  }, [open, placed]);
+  // Keep the open menu on screen sideways: it hangs from the button's right edge, so a ⋯ near the left (an opened recipe's
+  // Brew · Edit · ⋯) would run off that side. Up/down placement is `place` above.
   useLayoutEffect(() => {
     const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
-    if (!open || !pop) return;
-    pop.style.transform = ""; pop.style.maxHeight = ""; pop.style.overflowY = ""; pop.classList.remove("up");
+    if (!open || !pop || !place) return;
+    pop.style.transform = "";
     const r = pop.getBoundingClientRect();
     const margin = 8, vw = document.documentElement.clientWidth;
     let dx = 0;
     if (r.left < margin) dx = margin - r.left;
     if (r.right + dx > vw - margin) dx -= r.right + dx - (vw - margin);
     if (dx) pop.style.transform = `translateX(${Math.round(dx)}px)`;
-    const area = (ref.current!.closest("main, .fs-body") as HTMLElement | null)?.getBoundingClientRect();
-    const bottom = Math.min(area?.bottom ?? innerHeight, innerHeight), top = Math.max(area?.top ?? 0, 0);
-    const btnBox = btn.current!.getBoundingClientRect();
-    // Below if it fits, else above if it fits there, else the roomier side scrolling inside itself. On a very short
-    // screen (little room either way) it opens below and the page scrolls to it, as a long menu always did.
-    const below = bottom - margin - btnBox.bottom, above = btnBox.top - top - margin;
-    if (r.height <= below) return;
-    if (r.height <= above) { pop.classList.add("up"); return; }
-    const room = Math.max(above, below);
-    if (room < 180) return;
-    if (above > below) pop.classList.add("up");
-    pop.style.maxHeight = `${Math.floor(room)}px`; pop.style.overflowY = "auto";
-  }, [open]);
+  }, [open, place]);
   const onKey = (e: React.KeyboardEvent) => {
     if (!open) return;
     const list = itemEls();
@@ -811,9 +861,11 @@ export function Menu({ items, label = "More actions" }: { items: { label: string
   };
   return (
     <div className="menu" ref={ref} onKeyDown={onKey}>
-      <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>
+      {icon
+        ? <button ref={btn} type="button" className={`icon-action ${primary ? "primary" : ""}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Glyph name={icon} /></button>
+        : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>}
       {open && (
-        <div className="menu-pop" role="menu" aria-label={label}>
+        <div className={`menu-pop${place?.up ? " up" : ""}`} role="menu" aria-label={label} style={place ? { maxHeight: place.max, ...(place.top != null ? { top: place.top } : {}) } : { visibility: "hidden" }}>
           {items.map((it) => (
             <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} data-testid={it.testId} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
           ))}
@@ -827,7 +879,7 @@ export function Menu({ items, label = "More actions" }: { items: { label: string
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "add-bag" | "log-brew" | "add-gear" | "add-water";
+export type PageAction = "new-recipe" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);
@@ -847,6 +899,8 @@ const ICONS = {
   filter: "M3 5h18l-7 8v6l-4 2v-8L3 5Z",
   search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.35-4.35",
   star: "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z",
+  edit: "M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4",
+  close: "M6 6l12 12M18 6 6 18",
 } as const;
 export function Glyph({ name, filled = false, size = 20 }: { name: keyof typeof ICONS; filled?: boolean; size?: number }) {
   return (

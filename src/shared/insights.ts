@@ -1,6 +1,7 @@
 // Insights: the numbers behind the dashboard (More → Insights). Pure functions over the brews and
 // bags the app already has, so they're easy to test and the page needs no extra API.
 // Days are local calendar days (the device's time zone).
+import { coffeesIn } from "./taste.js";
 
 /** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
 export const gramsOf = (b: { doseG: number | null; share?: number }) => (b.doseG ?? 0) * (b.share ?? 1);
@@ -26,6 +27,7 @@ export interface InsightBag {
   name: string;
   roaster: string | null;
   origin: string | null;
+  variety?: string | null;
   processMethod: string | null;
   roastLevel: string | null;
   purchaseDate: string | null;
@@ -82,7 +84,8 @@ export function autoUnit(r: { from: Date; to: Date }): Unit {
   return days <= 31 ? "day" : days <= 120 ? "week" : "month";
 }
 
-export interface Bucket { key: string; start: Date; label: string; brews: number; grams: number }
+/** `rated` / `ratingSum`: the bucket's rated brews (for its average rating). */
+export interface Bucket { key: string; start: Date; label: string; brews: number; grams: number; rated: number; ratingSum: number }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const bucketStart = (d: Date, u: Unit) => (u === "day" ? startOfDay(d) : u === "week" ? startOfWeek(d) : startOfMonth(d));
 const nextBucket = (d: Date, u: Unit) => (u === "day" ? addDays(d, 1) : u === "week" ? addDays(d, 7) : new Date(d.getFullYear(), d.getMonth() + 1, 1));
@@ -93,7 +96,7 @@ export function timeline(brews: InsightBrew[], r: { from: Date; to: Date }, unit
   const out: Bucket[] = [];
   const index = new Map<string, Bucket>();
   for (let d = bucketStart(r.from, unit); d < r.to; d = nextBucket(d, unit)) {
-    const b = { key: dayKey(d), start: d, label: bucketLabel(d, unit), brews: 0, grams: 0 };
+    const b = { key: dayKey(d), start: d, label: bucketLabel(d, unit), brews: 0, grams: 0, rated: 0, ratingSum: 0 };
     out.push(b);
     index.set(b.key, b);
   }
@@ -102,6 +105,7 @@ export function timeline(brews: InsightBrew[], r: { from: Date; to: Date }, unit
     if (!b) continue;
     b.brews++;
     b.grams += gramsOf(br);
+    if (br.rating != null) { b.rated++; b.ratingSum += br.rating; }
   }
   return out;
 }
@@ -224,7 +228,8 @@ export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; 
     avgRatio: ratios.length ? Math.round((ratios.reduce((a, b) => a + b.waterG! / b.doseG!, 0) / ratios.length) * 10) / 10 : null,
     bagsFinished: bags.filter((b) => inDay(b.finishedDate, r)).length,
     spent: bought.length ? Math.round(bought.reduce((a, b) => a + b.price!, 0) * 100) / 100 : null,
-    coffees: new Set(bs.map((b) => (b.inventoryId != null ? `bag:${b.inventoryId}` : (b.coffee ?? "").toLowerCase())).filter((x) => x && x !== "")).size,
+    // The same rule as the taste section (taste.ts): a bag, else the coffee's name; a brew with neither isn't a coffee.
+    coffees: coffeesIn(bs),
   };
 }
 
@@ -273,4 +278,44 @@ export const gramsEvents = (brews: InsightBrew[], uses: InsightUse[] = []) => [
 export function spendEvents(bags: InsightBag[]): { events: { date: Date; value: number }[]; skipped: number } {
   const ok = bags.filter((b) => b.price != null && b.purchaseDate);
   return { events: ok.map((b) => ({ date: brewDate(b.purchaseDate!), value: b.price! })), skipped: bags.length - ok.length };
+}
+
+/** One group in "What moves your ratings": its average, how far that is from yours, and how many rated cups. */
+export interface Driver { label: string; avg: number; diff: number; n: number }
+
+/**
+ * What moves your ratings: for each dimension (process, origin, roaster …), the values you've brewed most, each with
+ * its average rating against your overall average. A brew with several values (varieties) counts for each.
+ * `limit` values per dimension (most-rated first), then best first, or, for a dimension with `order` (a number such as
+ * the grind or temperature), in that order so a trend shows. Unrated brews are left out.
+ */
+export function ratingDrivers<T>(items: T[], rating: (x: T) => number | null, dims: { id: string; label: string; get: (x: T) => string | string[] | null | undefined; order?: (x: T) => (string | number)[] }[], limit = 8): { overall: number | null; rated: number; dims: { id: string; label: string; rows: Driver[] }[] } {
+  const rated = items.filter((x) => rating(x) != null);
+  if (!rated.length) return { overall: null, rated: 0, dims: [] };
+  const overall = rated.reduce((a, x) => a + rating(x)!, 0) / rated.length;
+  const out = dims.map((d) => {
+    const g = new Map<string, number[]>();
+    const keys = new Map<string, (string | number)[]>();
+    for (const x of rated) {
+      const got = d.get(x);
+      if (d.order && typeof got === "string" && got.trim() && !keys.has(got.trim())) keys.set(got.trim(), d.order(x));
+      for (const v of new Set((Array.isArray(got) ? got : [got]).map((s) => s?.trim()).filter(Boolean) as string[])) g.set(v, [...(g.get(v) ?? []), rating(x)!]);
+    }
+    const rows = [...g].map(([label, r]) => { const avg = r.reduce((a, c) => a + c, 0) / r.length; return { label, avg, diff: avg - overall, n: r.length }; })
+      .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, limit)
+      .sort(d.order ? (a, b) => cmpKeys(keys.get(a.label) ?? [], keys.get(b.label) ?? []) : (a, b) => b.avg - a.avg || b.n - a.n);
+    return { id: d.id, label: d.label, rows };
+  }).filter((d) => d.rows.length >= 2);
+  return { overall, rated: rated.length, dims: out };
+}
+
+function cmpKeys(a: (string | number)[], b: (string | number)[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i], y = b[i];
+    if (x === y) continue;
+    if (x == null) return -1;
+    if (y == null) return 1;
+    return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+  }
+  return 0;
 }

@@ -1,9 +1,10 @@
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { PROFILE_FORMATS } from "../../shared/aiden";
+import { exportItem } from "../ItemsTransfer";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { copyText, useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info } from "../ui";
+import { copyText, useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -19,6 +20,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
   const [editing, setEditing] = useState<GearT | "new" | null>(null);
   const [picking, setPicking] = useState(false);
   useAction("add-gear", () => setPicking(true));
+  useAction("add-custom-gear", () => setEditing("new"));
   useEffect(() => {
     if (editId) {
       const g = gear.find((x) => x.id === editId);
@@ -57,7 +59,8 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
                     )}
                     {g.variants && g.variants.length > 0 && <div className="muted small">Variants: {g.variants.join(", ")}</div>}
                     {used > 0 && <div className="muted small">Used by {used} recipe{used > 1 ? "s" : ""}</div>}
-                    <div className="row"><button onClick={() => setEditing(g)}>Edit</button></div>
+                    <div className="row card-actions"><button onClick={() => setEditing(g)}>Edit</button>
+                      <Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} /></div>
                   </article>
                 );
               })}

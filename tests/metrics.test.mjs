@@ -45,13 +45,14 @@ test("/metrics: off by default, then brews, grams, dimensions and the stash", as
     const today = day(new Date());
     const five = new Date(); five.setDate(five.getDate() - 5);
     const roast = day(five);
-    const bag = await json("POST", "/api/inventory", { name: "Test Kenya", roaster: "Example Roasters", origin: "Kenya", roastLevel: "Light", processMethod: "Washed", amountG: 250, price: 20, roastDate: roast, purchaseDate: today, openedDate: today });
+    const bag = await json("POST", "/api/inventory", { name: "Test Kenya", roaster: "Example Roasters", origin: "Kenya", roastLevel: "Light", processMethod: "Washed", variety: "SL28, SL34", amountG: 250, price: 20, roastDate: roast, purchaseDate: today, openedDate: today });
     assert.ok(bag.id, JSON.stringify(bag));
-    for (const [dose, rating] of [[15, 5], [18, 3]]) {
-      const b = await json("POST", "/api/brews", { recipeName: "V60", brewerName: "Hario V60", grinderName: "Test Grinder", method: "pourover", coffee: "Test Kenya", inventoryId: bag.id, doseG: dose, waterG: 250, rating, brewedAt: new Date().toISOString() });
+    for (const [dose, rating, sliders] of [[15, 5, { extraction: 3 }], [18, 3, { extraction: 1, sweetness: 2 }]]) {
+      const b = await json("POST", "/api/brews", { recipeName: "V60", brewerName: "Hario V60", grinderName: "Test Grinder", method: "pourover", coffee: "Test Kenya", inventoryId: bag.id, doseG: dose, waterG: 250, rating, sliders, brewedAt: new Date().toISOString() });
       assert.ok(b.id, JSON.stringify(b));
     }
     await json("POST", "/api/brews", { recipeName: "Espresso", method: "espresso", coffee: "Something else", doseG: 18, waterG: 36, brewedAt: new Date().toISOString() });
+    await json("POST", `/api/inventory/${bag.id}/use`, { grams: 10 });
 
     r = await fetch(base + "/metrics");
     assert.equal(r.status, 200);
@@ -70,9 +71,25 @@ test("/metrics: off by default, then brews, grams, dimensions and the stash", as
     assert.equal(m.get('brewlab_brew_rating_average_by_grinder{grinder="Test Grinder"}'), 4);
     assert.equal(m.get('brewlab_brews_by_rating_total{rating="none"}'), 1);
     assert.equal(m.get('brewlab_bags{status="open"}'), 1);
-    assert.equal(m.get("brewlab_stash_remaining_grams"), 217);
+    assert.equal(m.get("brewlab_stash_remaining_grams"), 207);
+    // Use coffee: counted apart from brews, and in Insights' Coffee used.
+    assert.equal(m.get("brewlab_coffee_uses_total"), 1); assert.equal(m.get("brewlab_coffee_used_without_brew_grams_total"), 10);
+    assert.equal(m.get("brewlab_coffee_used_all_grams_total"), 61);
+    // Scales: answers per stop (in words), averages, and the rating at each stop.
+    assert.equal(m.get("brewlab_brews_with_scales_total"), 2);
+    assert.equal(m.get('brewlab_brew_scale_answers_total{scale="extraction",scale_label="Sour or bitter",stop="1",word="very sour"}'), 1);
+    assert.equal(m.get('brewlab_brew_scale_average{scale="extraction",scale_label="Sour or bitter"}'), 2);
+    assert.equal(m.get('brewlab_brew_rating_average_by_scale_stop{scale="extraction",scale_label="Sour or bitter",stop="3",word="balanced"}'), 5);
+    // A blend counts under each variety, for brews and bags.
+    assert.equal(m.get('brewlab_brews_by_variety_total{variety="SL28"}'), 2); assert.equal(m.get('brewlab_brews_by_variety_total{variety="SL34"}'), 2);
+    assert.equal(m.get('brewlab_bags_by_variety_total{variety="SL34"}'), 1);
     const bagKey = (name) => [...m.keys()].find((k) => k.startsWith(name + "{") && k.includes('name="Test Kenya"'));
-    assert.equal(m.get(bagKey("brewlab_bag_remaining_grams")), 217);
+    assert.equal(m.get(bagKey("brewlab_bag_remaining_grams")), 207);
+    assert.equal(m.get(bagKey("brewlab_bag_used_without_brew_grams")), 10);
+    assert.equal(m.get(bagKey("brewlab_bag_cups_left")), Math.floor(207 / 16.5), "at the median dose");
+    assert.equal(m.get(bagKey("brewlab_bag_cost_per_cup")), Math.round((20 / 250) * 16.5 * 1000) / 1000);
+    assert.equal(m.get(bagKey("brewlab_bag_brew_rating_best")), 5); assert.equal(m.get(bagKey("brewlab_bag_brews_rated_total")), 2);
+    assert.equal(m.get("brewlab_household_people"), 1);
     assert.equal(m.get(bagKey("brewlab_bag_days_off_roast")), 5);
     assert.ok(bagKey("brewlab_bag_freshness").includes('state="'), "the rest window state is a label");
     assert.equal(m.get("brewlab_spent_total"), 20);

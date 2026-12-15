@@ -1,309 +1,177 @@
-// Phase 3: Discover for everyone — taste summary, ranking without AI, avoid-rule toggles and
-// suggestions, write-only AI credentials, and taste settings carried over from seed data.
+// Insights → What affects your cups: the aggregation rules behind the taste charts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import http from "node:http";
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-taste-"));
-const noSeed = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"));
-process.env.DATA_DIR = tmp;
-process.env.SEED_DIR = noSeed;
-for (const k of ["LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"]) delete process.env[k];
+const T = await import("../dist/shared/taste.js");
 
-const { createApp } = await import("../dist/server/app.js");
-const { openDb } = await import("../dist/server/db.js");
-const { tasteSummary, tasteProfileText, featuresOf } = await import("../dist/server/taste.js");
-const { getSettings, setSettings, applySeedTaste } = await import("../dist/server/settings.js");
-const { SECRETS_FILE } = await import("../dist/server/secrets.js");
-const { runRefresh } = await import("../dist/server/routes-discover.js");
-const { researchPrompt } = await import("../dist/server/llm.js");
+let id = 0;
+const cup = (o) => ({ id: ++id, brewedAt: new Date(2026, 9, 1 + (id % 28), 8).toISOString(), rating: null, sliders: {}, inventoryId: null, coffee: null, ...o });
 
-async function start(file) {
-  const db = openDb(path.join(tmp, file));
-  const { app } = createApp(db);
-  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const call = async (method, url, body) => {
-    const res = await fetch(base + url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
-    const text = await res.text();
-    return { status: res.status, body: text ? JSON.parse(text) : null, text };
-  };
-  const stop = () => { server.closeAllConnections(); server.close(); };
-  return { db, call, stop };
-}
-const t0 = new Date().toISOString();
-const tasting = (db, name, roaster, origin, processMethod, verdict, notes = null) =>
-  db.prepare("INSERT INTO tastings (name, roaster, origin, processMethod, verdict, notes, createdAt) VALUES (?,?,?,?,?,?,?)").run(name, roaster, origin, processMethod, verdict, notes, t0);
-const cand = (name, origin, processMethod, tastingNotes = "", kind = "pick") =>
-  ({ kind, name, roaster: "Test Roasters", origin, processMethod, tastingNotes, roastLevel: "Light", priceAmount: 20, priceText: "$20", url: "", whyFit: "", brewTip: "", funkRisk: "low" });
-
-test("queued coffees seed AI research without replacing discoveries; failures preserve the queue", async () => {
-  const { db, stop } = await start("research-seeds.db");
-  const insert = (c) => db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, 1)").run(JSON.stringify(c), t0);
-  const queued = () => db.prepare("SELECT id, data FROM refresh_candidates WHERE userId=1 ORDER BY id").all();
-  try {
-    insert(cand("Suggested Coffee", "Ethiopia", "Washed", "", "wildcard"));
-    let input;
-    const deps = { researchSupported: () => true, llmConfig: () => ({ provider: "test", researchSupported: true }), researchCandidates: async (o) => {
-      input = o;
-      insert(cand("Added During Research", "Kenya", "Washed"));
-      return { weekLabel: "test", seasonNote: "", candidates: [cand("Fresh Discovery", "Colombia", "Washed")] };
-    } };
-    const result = await runRefresh(db, 1, { trigger: "manual" }, deps);
-    assert.equal(result.status, "published");
-    assert.deepEqual(input.seeds.map((s) => s.name), ["Suggested Coffee"]);
-    assert.equal(input.seeds[0].kind, "wildcard");
-    assert.deepEqual(result.kept.map((c) => c.name), ["Fresh Discovery"], "a seed is not forced onto the board");
-    assert.deepEqual(queued().map((r) => JSON.parse(r.data).name), ["Suggested Coffee", "Added During Research"], "unselected and newly added suggestions stay queued");
-    assert.equal(result.suggestions[0].outcome, "retained");
-    assert.match(researchPrompt(input), /alongside your own research/);
-    assert.match(researchPrompt(input), /use its requested kind/);
-    const failed = await runRefresh(db, 1, { trigger: "schedule" }, { ...deps, researchCandidates: async () => { throw new Error("provider unavailable"); } });
-    assert.equal(failed.status, "error"); assert.equal(queued().length, 2);
-    const empty = await runRefresh(db, 1, { trigger: "schedule" }, { ...deps, researchCandidates: async () => ({ weekLabel: "test", seasonNote: "", candidates: [] }) });
-    assert.equal(empty.status, "nothing_to_publish"); assert.equal(queued().length, 2);
-    const manual = await runRefresh(db, 1, { trigger: "manual" }, { ...deps, researchSupported: () => false });
-    assert.equal(manual.status, "published"); assert.equal(manual.kept[0].name, "Added During Research"); assert.equal(queued().length, 0);
-  } finally { stop(); db.close(); }
+test("weighting: by brew every cup counts, by coffee each coffee's mean counts once (the prototype's example)", () => {
+  const cups = [
+    ...Array.from({ length: 20 }, () => cup({ inventoryId: 1, rating: 5 })),
+    cup({ inventoryId: 2, rating: 3 }), cup({ inventoryId: 2, rating: 3 }),
+    cup({ inventoryId: 3, rating: 3 }), cup({ inventoryId: 3, rating: 3 }),
+  ];
+  const byBrew = T.summarize(cups, (b) => b.rating, "brew"), byCoffee = T.summarize(cups, (b) => b.rating, "coffee");
+  assert.equal(byBrew.mean.toFixed(2), "4.67");
+  assert.equal(byCoffee.mean.toFixed(2), "3.67");
+  assert.equal(byCoffee.n, 24, "counts describe the cups underneath");
+  assert.equal(byCoffee.coffees, 3);
+  assert.deepEqual([byCoffee.q1, byCoffee.q3], [3, 4], "the range is over coffee means, the same unit as the mean");
 });
 
-test("published suggestions are removed only if unchanged during research", async () => {
-  const { db, stop } = await start("research-edit-race.db");
-  try {
-    const seed = cand("Suggested Coffee", "Ethiopia", "Washed");
-    const id = Number(db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, 1)").run(JSON.stringify(seed), t0).lastInsertRowid);
-    const deps = { researchSupported: () => true, llmConfig: () => ({ provider: "test", researchSupported: true }), researchCandidates: async () => {
-      db.prepare("UPDATE refresh_candidates SET data=? WHERE id=?").run(JSON.stringify({ ...seed, whyFit: "Changed while researching" }), id);
-      return { weekLabel: "test", seasonNote: "", candidates: [seed] };
-    } };
-    const result = await runRefresh(db, 1, { trigger: "manual" }, deps);
-    assert.equal(result.status, "published");
-    assert.equal(result.suggestions[0].outcome, "retained");
-    assert.equal(JSON.parse(db.prepare("SELECT data FROM refresh_candidates WHERE id=?").get(id).data).whyFit, "Changed while researching");
-  } finally { stop(); db.close(); }
+test("a coffee is its bag, else its name (case and accents aside); a cup with neither is never counted as a coffee", () => {
+  assert.equal(T.coffeeKey(cup({ inventoryId: 7, coffee: "X" })), "bag:7");
+  assert.equal(T.coffeeKey(cup({ coffee: " Café Lot " })), T.coffeeKey(cup({ coffee: "cafe lot" })));
+  const lone = cup({});
+  assert.equal(T.knownCoffee(lone), null);
+  assert.equal(T.coffeeKey(lone), `cup:${lone.id}`, "…but by coffee it averages on its own");
+  // The staging case: 8 bags and 8 cups without a coffee were "16 coffees".
+  const cups = [...Array.from({ length: 8 }, (_, i) => cup({ inventoryId: i + 1, rating: 4 })), ...Array.from({ length: 8 }, () => cup({ rating: 2 }))];
+  assert.equal(T.coffeesIn(cups), 8);
+  assert.equal(T.noCoffee(cups), 8);
+  const s = T.summarize(cups, (b) => b.rating, "coffee");
+  assert.equal(s.coffees, 8); assert.equal(s.units, 16);
+  assert.equal(s.mean, 3, "unrecorded cups count once each, never averaged together");
 });
 
-test("refresh reports filtered suggestions and clears only those published", async () => {
-  const { db, stop } = await start("research-outcomes.db");
-  try {
-    const insert = (c) => db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, 1)").run(JSON.stringify(c), t0);
-    const filtered = cand("Excluded Coffee", "Ethiopia", "Washed");
-    const accepted = cand("Accepted Coffee", "Kenya", "Washed");
-    insert(filtered); insert(accepted);
-    db.prepare("INSERT INTO avoids (name, roaster, userId) VALUES (?, ?, 1)").run(filtered.name, filtered.roaster);
-    const deps = { researchSupported: () => true, llmConfig: () => ({ provider: "test", researchSupported: true }), researchCandidates: async () => ({ weekLabel: "test", seasonNote: "", candidates: [filtered, accepted] }) };
-    const result = await runRefresh(db, 1, { trigger: "schedule" }, deps);
-    assert.equal(result.status, "published");
-    assert.match(result.suggestions.find((s) => s.name === filtered.name).reason, /avoid list/);
-    assert.equal(result.suggestions.find((s) => s.name === accepted.name).outcome, "published");
-    assert.match(db.prepare("SELECT lastNote FROM discover_state WHERE userId=1").get().lastNote, /Excluded Coffee.*avoid list/);
-    const remaining = db.prepare("SELECT data FROM refresh_candidates WHERE userId=1").all();
-    assert.deepEqual(remaining.map((r) => JSON.parse(r.data).name), [filtered.name]);
-  } finally { stop(); db.close(); }
+test("unanswered scales are left out of that scale only and counted, never read as the middle", () => {
+  const cups = [cup({ sliders: { extraction: 1 } }), cup({ sliders: { extraction: 5 } }), cup({ sliders: { body: 2 } }), cup({ sliders: { extraction: 9 } })];
+  const s = T.summarize(cups, (b) => T.answerOf(b, "extraction"), "brew");
+  assert.equal(s.n, 2, "out-of-range and missing answers don't count");
+  assert.equal(s.mean, 3);
+  const d = T.distributionOf(cups, "extraction");
+  assert.deepEqual(d.counts, [1, 0, 0, 0, 1]);
+  assert.equal(d.unanswered, 2);
+  assert.equal(T.answerOf(cups[0], "rating"), null);
 });
 
-test("queued candidates can be edited without dropping legacy details", async () => {
-  const { db, call, stop } = await start("edit-candidate.db");
-  try {
-    const made = await call("POST", "/api/discover/candidates", cand("Morning", "Ethiopia", "Washed"));
-    const updated = await call("PUT", `/api/discover/candidates/${made.body.id}`, { ...made.body, priceAmount: 27 });
-    assert.equal(updated.status, 200);
-    assert.equal(updated.body.priceAmount, 27);
-    assert.equal(updated.body.priceText, "$20");
-    assert.equal((await call("PUT", "/api/discover/candidates/999999", cand("Other", "Kenya", "Washed"))).status, 404);
-    assert.equal((await call("GET", "/api/discover/board")).body.candidates[0].priceAmount, 27);
-  } finally { stop(); db.close(); }
+test("comparisons: 4.5★+ vs the rest / vs all, and the interpolated quarters, with minimum sizes", () => {
+  const ratings = [1, 2, 3, 3.5, 4, 4.5, 5, 5, 4.5];
+  const cups = [...ratings.map((r) => cup({ rating: r })), cup({})];
+  const rest = T.comparisonOf(cups, "high-rest");
+  assert.equal(rest.ok, true);
+  assert.deepEqual([rest.a.length, rest.b.length], [4, 5], "the rest = rated below 4.5★ (unrated cups aren't in either)");
+  const all = T.comparisonOf(cups, "high-all");
+  assert.equal(all.b.length, 10, "vs all cups includes unrated cups");
+  const q = T.comparisonOf(cups, "quarters");
+  assert.equal(q.ok, true);
+  assert.deepEqual(q.a.map((b) => b.rating).sort(), [4.5, 4.5, 5, 5]);
+  assert.deepEqual(q.b.map((b) => b.rating), [1, 2, 3]);
+  assert.match(q.aLabel, /4\.5★\+/);
 });
 
-test("features: origin, process, roast and note keywords", () => {
-  const f = featuresOf({ name: "Guji Natural", origin: "Guji", processMethod: "Natural", roastLevel: "Light", tastingNotes: "blueberry, jasmine" }).map((x) => `${x.kind}:${x.name}`);
-  for (const want of ["origin:Ethiopia", "process:natural", "roast:light", "note:berry", "note:floral"]) assert.ok(f.includes(want), want);
+test("comparisons: too few rated cups, ratings that don't split, or a side too small → nothing to compare, with a reason", () => {
+  const few = T.comparisonOf([4, 5, 5].map((r) => cup({ rating: r })), "high-rest");
+  assert.equal(few.ok, false); assert.match(few.why, /8 rated cups/);
+  const alike = T.comparisonOf(Array.from({ length: 10 }, () => cup({ rating: 4 })), "quarters");
+  assert.equal(alike.ok, false); assert.match(alike.why, /too alike/);
+  const allHigh = T.comparisonOf(Array.from({ length: 10 }, () => cup({ rating: 5 })), "high-all");
+  assert.equal(allHigh.ok, false, "every rated cup is high: the same as all cups");
+  const noneHigh = T.comparisonOf(Array.from({ length: 10 }, () => cup({ rating: 3 })), "high-rest");
+  assert.equal(noneHigh.ok, false);
 });
 
-test("stages: 0 rated → popular, 1–4 → mixed, 5+ → tailored; the prompt says which", async () => {
-  const { db, stop } = await start("stages.db");
-  let s = tasteSummary(db, 1);
-  assert.equal(s.stage, "popular");
-  assert.match(tasteProfileText(s, getSettings(db, 1)), /NO ratings yet.*widely loved, approachable/s);
-  tasting(db, "Aricha", "A", "Ethiopia", "Natural", "loved");
-  tasting(db, "Kochere", "B", "Ethiopia", "Natural", "loved");
-  s = tasteSummary(db, 1);
-  assert.equal(s.stage, "mixed");
-  assert.ok(s.likes.some((a) => a.kind === "process" && a.name === "natural" && a.n === 2 && a.avg === 5));
-  const text = tasteProfileText(s, getSettings(db, 1));
-  assert.match(text, /about half the picks popular/);
-  assert.match(text, /natural process: 2 coffees, avg 5★/);
-  assert.match(text, /Never invent ratings/);
-  for (const n of ["C", "D", "E"]) tasting(db, n, "X", "Brazil", "Washed", "liked");
-  assert.equal(tasteSummary(db, 1).stage, "tailored");
-  stop();
+test("findings: a scale difference only from 0.5 stops, 10 answers and 3 coffees a side, the same way by cup and by coffee", () => {
+  const mk = (n, rating, sweet, bags) => Array.from({ length: n }, (_, i) => cup({ rating, inventoryId: bags[i % bags.length], sliders: { sweetness: sweet, body: 3 } }));
+  const cups = [...mk(12, 5, 4, [1, 2, 3]), ...mk(12, 3, 3, [4, 5, 6])];
+  const g = T.comparisonOf(cups, "high-rest");
+  const f = T.scaleFindings(g, ["sweetness", "body"], "brew");
+  assert.equal(f.length, 1); assert.equal(f[0].scale, "sweetness"); assert.equal(f[0].diff, 1);
+  // Too few cups on a side.
+  assert.equal(T.scaleFindings(T.comparisonOf([...mk(12, 5, 4, [1, 2, 3]), ...mk(6, 3, 3, [4, 5, 6])], "high-rest"), ["sweetness"], "brew").length, 0);
+  // Too few coffees on a side.
+  assert.equal(T.scaleFindings(T.comparisonOf([...mk(12, 5, 4, [1, 2]), ...mk(12, 3, 3, [4, 5, 6])], "high-rest"), ["sweetness"], "brew").length, 0);
+  // A small difference.
+  assert.equal(T.scaleFindings(T.comparisonOf([...mk(12, 5, 3.4, [1, 2, 3]), ...mk(12, 3, 3, [4, 5, 6])].map((b) => ({ ...b, sliders: { sweetness: b.rating === 5 ? (b.id % 2 ? 4 : 3) : 3 } })), "high-rest"), ["sweetness"], "brew").length, 1, "4/3 mix = +0.5 is reported");
+  // By cup one way, by coffee the other: one coffee with many sweet top cups, two with fewer, less sweet.
+  const flip = [
+    ...Array.from({ length: 10 }, () => cup({ rating: 5, inventoryId: 1, sliders: { sweetness: 5 } })),
+    cup({ rating: 5, inventoryId: 2, sliders: { sweetness: 1 } }), cup({ rating: 5, inventoryId: 3, sliders: { sweetness: 1 } }),
+    ...mk(12, 3, 3, [4, 5, 6]),
+  ];
+  const fl = T.comparisonOf(flip, "high-rest");
+  assert.ok(T.summarize(fl.a, (b) => T.answerOf(b, "sweetness"), "brew").mean > 3.5 && T.summarize(fl.a, (b) => T.answerOf(b, "sweetness"), "coffee").mean < 3, "the setup disagrees by weighting");
+  assert.equal(T.scaleFindings(fl, ["sweetness"], "brew").length, 0, "directions disagree: not reported");
+  assert.equal(T.scaleFindings({ ...g, ok: false }, ["sweetness"], "brew").length, 0, "no comparison, no findings");
 });
 
-test("ratings merge across Stash, brews and tastings for the same coffee", async () => {
-  const { db, stop } = await start("merge.db");
-  const bag = db.prepare("INSERT INTO inventory_items (name, roaster, origin, processMethod, rating, status, source, createdAt, updatedAt) VALUES ('Hillside Natural','Salt & Pepper','Ethiopia','Natural',5,'open','manual',?,?)").run(t0, t0);
-  (await import("../dist/server/bags.js")).moveBagNotes(db); // a bag rating is now its owner's own (as at startup)
-  db.prepare("INSERT INTO brews (coffee, inventoryId, rating, brewedAt) VALUES ('Hillside Natural', ?, 3, ?)").run(bag.lastInsertRowid, t0);
-  tasting(db, "Hillside Natural", "Salt and Pepper Coffee", "Ethiopia", "Natural", "loved");
-  const cs = tasteSummary(db, 1).coffees;
-  assert.equal(cs.length, 1);
-  assert.equal(cs[0].score, 4.3); // (5 + 3 + 5) / 3
-  assert.equal(cs[0].sources.length, 3);
-  stop();
+test("findings: scale pairs from |ρ| 0.3 over 40 cups; settings must agree within coffees", () => {
+  const cups = Array.from({ length: 45 }, (_, i) => cup({ inventoryId: (i % 5) + 1, rating: 3 + (i % 5) / 2, doseG: 15 + (i % 5), sliders: { clarity: 1 + (i % 5), sweetness: 1 + (i % 5), body: 1 + (Math.floor(i / 5) % 5) } }));
+  const p = T.pairFindings(cups, ["clarity", "sweetness", "body"]);
+  assert.deepEqual(p.map((x) => [x.x, x.y]), [["clarity", "sweetness"]]);
+  assert.equal(T.pairFindings(cups.slice(0, 39), ["clarity", "sweetness"]).length, 0, "under 40 pairs");
+  // Dose tracks the rating only because each coffee has its own dose and rating: within a coffee nothing varies.
+  const between = T.settingFindings(cups, [{ id: "dose", cups, x: (b) => b.doseG }]);
+  assert.equal(between.length, 1); assert.equal(between[0].within, null, "no within-coffee variation to tell");
+  // Within coffees the dose goes the other way: not reported.
+  const against = Array.from({ length: 60 }, (_, i) => { const bag = i % 3, k = Math.floor(i / 3) % 4; return cup({ inventoryId: 10 + bag, rating: bag + 2 + (k % 2) * 0.5, doseG: 10 + bag * 10 - (k % 2) * 4 }); });
+  assert.ok(T.spearman(against, (b) => b.doseG, (b) => b.rating).r > 0.3, "across coffees, dose and rating rise together");
+  assert.equal(T.settingFindings(against, [{ id: "dose", cups: against, x: (b) => b.doseG }]).length, 0, "…within coffees they don't");
 });
 
-test("without AI: entered candidates are ranked by the taste summary, each with its reason", async () => {
-  const { db, call, stop } = await start("rank.db");
-  tasting(db, "Aricha", "A", "Ethiopia", "Natural", "loved");
-  tasting(db, "Kochere", "B", "Ethiopia", "Natural", "loved");
-  tasting(db, "Smoky", "C", "Sumatra", "Wet-hulled", "disliked");
-  const r = await call("POST", "/api/discover/refresh", { candidates: [
-    cand("Mandheling", "Sumatra", "Wet-hulled"), cand("Colombia Huila", "Colombia", "Washed"), cand("Banko Gotiti", "Ethiopia", "Natural"),
-    cand("Wild one", "Panama", "Anaerobic", "", "wildcard"),
-  ] });
-  assert.equal(r.status, 200, r.text);
-  const names = r.body.kept.map((c) => c.name);
-  assert.deepEqual(names, ["Banko Gotiti", "Colombia Huila", "Mandheling", "Wild one"]); // wildcard stays last
-  assert.match(r.body.kept[0].whyFit, /You rated 2 natural process coffees 5★ on average|You rated 2 Ethiopia coffees 5★/);
-  assert.match(r.body.kept[2].whyFit, /Heads-up/);
-  stop();
+test("a rating axis starts at ½★ only when a value is below 1★", () => {
+  assert.equal(T.ratingFloor([3, 4.5, null]), 1);
+  assert.equal(T.ratingFloor([0.5, 4]), 0.5);
 });
 
-const P = (db) => getSettings(db, 1).prefs;
-const tag = (p, sec, list, id) => p[sec][list].find((t) => t.id === id);
-const withTag = (p, sec, list, id, patch) => ({ ...p, [sec]: { ...p[sec], [list]: p[sec][list].map((t) => (t.id === id ? { ...t, ...patch } : t)) } });
-
-test("Do not include: built-in tags start off; suggestions are offered, never switched on silently", async () => {
-  const { db, call, stop } = await start("rules.db");
-  const p0 = P(db);
-  assert.ok(tag(p0, "notes", "exclude", "cinnamon") && !tag(p0, "notes", "exclude", "cinnamon").on, "starts with the built-in tags, off");
-  assert.ok(tag(p0, "processes", "exclude", "decaf") && tag(p0, "roasts", "prefer", "ultra-light"), "decaf under processes; ultra light under roasts");
-  let check = (await call("POST", "/api/discover/rules/check", cand("Cinnamon Co-ferment", "Colombia", "Co-ferment", "cinnamon"))).body;
-  assert.equal(check.kept.length, 1, "nothing excluded until the user switches tags on");
-  tasting(db, "Cinnamon Bomb", "A", "Colombia", "Washed", "disliked", "very cinnamon");
-  tasting(db, "Spice Cake", "B", "Colombia", "Washed", "not_for_me", "cinnamon heavy");
-  const sug = (await call("GET", "/api/discover/taste")).body.suggestions.find((x) => x.id === "notes:cinnamon");
-  assert.ok(sug, "suggests leaving cinnamon out");
-  assert.match(sug.text, /You rated 2 of them 2★ or lower/);
-  assert.equal(tag(P(db), "notes", "exclude", "cinnamon").on, false, "not applied silently");
-  await call("POST", "/api/discover/suggestions/notes:cinnamon", { accept: true });
-  assert.equal(tag(P(db), "notes", "exclude", "cinnamon").on, true);
-  check = (await call("POST", "/api/discover/rules/check", cand("Cinnamon Thing", "Colombia", "Washed", "cinnamon"))).body;
-  assert.equal(check.dropped[0].reason, "profile: tasting notes: cinnamon (“cinnamon”)");
-  assert.ok(!(await call("GET", "/api/discover/taste")).body.suggestions.some((x) => x.id === "notes:cinnamon"));
-  assert.equal((await call("POST", "/api/discover/suggestions/notes:nope", { accept: true })).status, 404);
-  stop();
+test("stops: the rating at each stop, empty stops stay empty", () => {
+  const cups = [cup({ rating: 3, sliders: { extraction: 2 } }), cup({ rating: 5, sliders: { extraction: 3 } }), cup({ rating: 4, sliders: { extraction: 3 } }), cup({ sliders: { extraction: 3 } })];
+  const s = T.stopsOf(cups, "extraction", "brew");
+  assert.deepEqual(s.map((x) => x.rating.mean), [null, 3, 4.5, null, null]);
+  assert.equal(s[2].cups.length, 3, "an unrated cup is still at its stop");
+  assert.equal(s[2].rating.n, 2, "…but only rated cups make its average");
 });
 
-test("tags are yours: add, switch on or off, remove; each section looks at its own fields", async () => {
-  const { db, call, stop } = await start("own-rules.db");
-  let p = P(db);
-  p = withTag(p, "notes", "exclude", "cinnamon", { on: true, words: ["cinnamon", "cardamom"] });
-  p = { ...p, origins: { ...p.origins, exclude: [...p.origins.exclude.filter((t) => t.id !== "blends"), { id: "peaberries", label: "Peaberries", on: true, words: ["peaberry"] }] } };
-  p = { ...p, roasts: { ...p.roasts, exclude: [...p.roasts.exclude, { id: "dark", label: "Dark", on: true }] } };
-  let r = await call("PUT", "/api/settings", { prefs: p });
-  assert.equal(r.status, 200, r.text);
-  const drop = async (o) => (await call("POST", "/api/discover/rules/check", { kind: "pick", name: "X", roaster: "R", ...o })).body;
-  assert.match((await drop({ name: "Kenya AA Peaberry", origin: "Kenya" })).dropped[0].reason, /peaberries \(“peaberry”\)/);
-  assert.match((await drop({ name: "Spice Route", tastingNotes: "Cardamom, orange" })).dropped[0].reason, /cardamom/);
-  assert.equal((await drop({ name: "House Blend", origin: "Brazil" })).kept.length, 1, "a removed tag no longer applies");
-  assert.equal((await drop({ name: "Co-Fermented Lychee", processMethod: "Co-Fermented" })).kept.length, 1, "tags that are off don't apply");
-  assert.match((await drop({ name: "Night Owl", roastLevel: "Dark" })).dropped[0].reason, /roast level: dark/);
-  assert.equal((await drop({ name: "Choc", tastingNotes: "dark chocolate", roastLevel: "Light" })).kept.length, 1, "a roast tag doesn't look at tasting notes");
-  r = await call("PUT", "/api/settings", { prefs: { ...p, notes: { ...p.notes, prefer: [{ id: "x", label: "", on: true }] } } });
-  assert.equal(r.status, 400, "a tag needs a name");
-  r = await call("PUT", "/api/settings", { prefs: { ...p, notes: { ...p.notes, prefer: [{ id: "x", label: "A", on: true }, { id: "x", label: "B", on: true }] } } });
-  assert.equal(r.status, 400, "ids are unique in a list");
-  const prompt = (await call("GET", "/api/discover/taste")).body.prompt;
-  assert.match(prompt, /Origins: Peaberries \(peaberry\)/);
-  assert.match(prompt, /Tasting notes: Cinnamon \(cinnamon, cardamom\)/);
-  stop();
+test("groups: a list value puts the cup in each group; blank values make no group", () => {
+  const cups = [cup({ v: ["Bourbon", "Caturra"] }), cup({ v: ["bourbon"] }), cup({ v: [] }), cup({ v: null })];
+  const g = T.groupsOf(cups, (b) => b.v);
+  assert.deepEqual(g.map((x) => [x.label, x.cups.length]), [["Bourbon", 2], ["Caturra", 1]]);
 });
 
-test("an install's taste settings carry over once from its seed taste.json", async () => {
-  const db = openDb(path.join(tmp, "seeded-taste.db"));
-  const dir = path.resolve("tests/fixtures/taste");
-  assert.equal(applySeedTaste(db, dir), true);
-  const s = getSettings(db, 1);
-  assert.match(s.palateNotes, /bright, juicy washed/);
-  const onIds = (p) => ["notes", "processes"].flatMap((sec) => p[sec].exclude.filter((t) => t.on).map((t) => t.id)).sort();
-  // An old rule id switches on all the short tags that now cover it.
-  assert.deepEqual(onIds(s.prefs), ["barrel-aged", "boozy", "cinnamon", "coferment", "flavoured", "funk", "infused", "solvent", "winey"]);
-  setSettings(db, 1, { prefs: withTag(s.prefs, "notes", "exclude", "cinnamon", { on: false }) });
-  assert.equal(applySeedTaste(db, dir), false, "only once — later edits stick");
-  assert.deepEqual(onIds(getSettings(db, 1).prefs), ["barrel-aged", "boozy", "coferment", "flavoured", "funk", "infused", "solvent", "winey"]);
-  db.close();
+test("centred: each cup against its own coffee's average over the cups given; one-answer coffees and unrecorded cups left out", () => {
+  const cups = [cup({ inventoryId: 1, rating: 3 }), cup({ inventoryId: 1, rating: 5 }), cup({ inventoryId: 2, rating: 4 }), cup({ rating: 2 }), cup({ rating: 4 })];
+  const c = T.centredBy(cups, "rating");
+  assert.deepEqual([...c.values()], [-1, 1]);
+  assert.equal(c.has(cups[2].id), false);
+  assert.equal(c.has(cups[3].id), false, "two unrecorded cups are not one coffee");
+  // Filters change the baseline: drop the 3★ cup and the 5★ cup has no other cup of its coffee to compare with.
+  assert.equal(T.centredBy(cups.slice(1), "rating").size, 0);
 });
 
-test("old taste settings move to tags once: what was on stays on, edits and deletions kept", async () => {
-  const { migrateTastePrefs } = await import("../dist/server/settings.js");
-  const db = openDb(path.join(tmp, "migrate-taste.db"));
-  // As an older install leaves them once its settings are the admin's (user_settings, user 1).
-  const put = db.prepare("INSERT INTO user_settings (userId, key, value) VALUES (1, ?, ?)");
-  put.run("ruleDefs", JSON.stringify([
-    { id: "cinnamon", label: "Cinnamon-forward coffees", keywords: ["cinnamon", "cardamom"] },
-    { id: "decaf", label: "Decaf", keywords: ["decaf"] },
-    { id: "my-peaberry", label: "Peaberries", keywords: ["peaberry"] },
-  ])); // blends, robusta, smoky … deleted
-  put.run("avoidRules", JSON.stringify(["cinnamon", "my-peaberry"]));
-  put.run("tasteQuiz", JSON.stringify({ loves: ["Berries", "Strawberry jam"], dislikes: ["Earthy"], processes: ["Washed", "Not sure"], roasts: ["Light"] }));
-  put.run("tastePrefs", JSON.stringify({ roasters: { prefer: ["Good Roasters"], avoid: [] }, origins: { prefer: [], avoid: ["Sumatra"] } }));
-  put.run("dismissedSuggestions", JSON.stringify(["decaf"]));
-  assert.equal(migrateTastePrefs(db), true);
-  const s = getSettings(db, 1);
-  const on = (sec, list) => s.prefs[sec][list].filter((t) => t.on).map((t) => t.label);
-  assert.deepEqual(tag(s.prefs, "notes", "exclude", "cinnamon"), { id: "cinnamon", label: "Cinnamon", on: true, words: ["cinnamon", "cardamom"] });
-  assert.equal(tag(s.prefs, "processes", "exclude", "decaf").on, false);
-  assert.ok(!tag(s.prefs, "origins", "exclude", "blends"), "deleted starter rules stay gone");
-  assert.equal(tag(s.prefs, "notes", "exclude", "my-peaberry").on, true, "your own rule becomes a tag");
-  assert.deepEqual(on("notes", "prefer"), ["Berries", "Strawberry jam"]);
-  assert.deepEqual(on("notes", "avoid"), ["Earthy"]);
-  assert.deepEqual(on("processes", "prefer"), ["Washed"]);
-  assert.deepEqual(on("roasts", "prefer"), ["Light"]);
-  assert.deepEqual(on("roasters", "prefer"), ["Good Roasters"]);
-  assert.deepEqual(on("origins", "avoid"), ["Sumatra"]);
-  assert.deepEqual(s.dismissedSuggestions, ["processes:decaf"]);
-  assert.equal(migrateTastePrefs(db), false, "only once");
-  db.close();
+test("Spearman: tied ranks, a minimum of 25 pairs, nothing for a constant side", () => {
+  assert.deepEqual(T.ranks([10, 20, 20, 30]), [1, 2.5, 2.5, 4]);
+  const rising = Array.from({ length: 30 }, (_, i) => ({ x: i, y: i * 2 + (i % 3) }));
+  assert.equal(T.spearman(rising, (t) => t.x, (t) => t.y).r > 0.95, true);
+  assert.equal(T.spearman(rising, (t) => t.x, (t) => -t.y).r < -0.95, true);
+  assert.equal(T.spearman(rising.slice(0, 24), (t) => t.x, (t) => t.y).r, null, "under 25 pairs");
+  assert.equal(T.spearman(rising, (t) => t.x, () => 3).r, null, "a side that never varies");
+  const gaps = rising.map((t, i) => ({ ...t, y: i % 2 ? null : t.y }));
+  assert.equal(T.spearman(gaps, (t) => t.x, (t) => t.y).n, 15, "pairwise complete only");
 });
 
-test("AI credentials: saved in a separate file, never returned, not in the export; errors scrub the key", async () => {
-  // A fake OpenAI-compatible server that rejects the key and echoes it (as real providers do).
-  const fake = http.createServer((req, res) => {
-    res.writeHead(401, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: { message: "Incorrect API key provided: sk-supersecret-123456. Check it." } }));
-  });
-  await new Promise((r) => fake.listen(0, "127.0.0.1", r));
-  const { call, stop } = await start("ai.db");
-  assert.equal((await call("GET", "/api/ai")).body.source, "none");
-  assert.equal((await call("PUT", "/api/ai", { provider: "openai", apiKey: "sk-x" })).status, 400, "OpenAI needs a model id");
-  const saved = await call("PUT", "/api/ai", { provider: "openai-compatible", apiKey: "sk-supersecret-123456", model: "m", baseUrl: `http://127.0.0.1:${fake.address().port}/v1` });
-  assert.equal(saved.status, 200, saved.text);
-  assert.ok(!saved.text.includes("supersecret"), "PUT response has no key");
-  const view = await call("GET", "/api/ai");
-  assert.equal(view.body.source, "app");
-  assert.equal(view.body.saved.hasKey, true);
-  assert.ok(!view.text.includes("supersecret"), "GET has no key");
-  assert.equal(fs.statSync(SECRETS_FILE).mode & 0o777, 0o600);
-  assert.ok(!(await call("GET", "/api/export")).text.includes("supersecret"), "export has no key");
-  assert.ok(!(await call("GET", "/api/health")).text.includes("supersecret"));
-  // Blank key keeps the saved one.
-  await call("PUT", "/api/ai", { provider: "openai-compatible", apiKey: "", model: "m2", baseUrl: `http://127.0.0.1:${fake.address().port}/v1` });
-  assert.match(fs.readFileSync(SECRETS_FILE, "utf8"), /supersecret/);
-  const t = await call("POST", "/api/ai/test");
-  assert.equal(t.status, 502);
-  assert.ok(!t.text.includes("supersecret"), `test error scrubbed: ${t.text}`);
-  assert.match(t.body.error, /\[key\]/);
-  // Environment variables take precedence over the saved settings.
-  process.env.LLM_API_KEY = "env-key";
-  assert.equal((await call("GET", "/api/ai")).body.source, "environment");
-  delete process.env.LLM_API_KEY;
-  assert.equal((await call("DELETE", "/api/ai")).body.source, "none");
-  assert.ok(!fs.existsSync(SECRETS_FILE));
-  stop();
-  fake.closeAllConnections();
-  fake.close();
+test("compass grid: 25 cells, rating summaries only with 5+ rated cups", () => {
+  const cups = [
+    ...Array.from({ length: 5 }, (_, i) => cup({ rating: i < 2 ? 5 : 4, sliders: { extraction: 3, strength: 3 } })),
+    cup({ rating: 2, sliders: { extraction: 1, strength: 5 } }),
+  ];
+  const g = T.compassGrid(cups, "extraction", "strength");
+  assert.equal(g.length, 25);
+  const mid = g.find((c) => c.x === 3 && c.y === 3), corner = g.find((c) => c.x === 1 && c.y === 5);
+  assert.equal(mid.meanRating, 4.4); assert.equal(mid.highShare, 0.4);
+  assert.equal(corner.cups.length, 1); assert.equal(corner.meanRating, null, "one cup: counted, not summarised");
+  assert.equal(g[0].y, 5, "rows run from the top (5) down");
+});
+
+test("over time: every period from the first cup to the last, gaps stay empty", () => {
+  const at = (m, d) => new Date(2026, m - 1, d, 9).toISOString();
+  const cups = [cup({ brewedAt: at(1, 10), rating: 4 }), cup({ brewedAt: at(3, 2), rating: 5 }), cup({ brewedAt: at(3, 20), rating: 3 })];
+  const m = T.overTime(cups, "rating", "month", "brew");
+  assert.deepEqual(m.map((x) => [x.key, x.s.mean]), [["2026-01", 4], ["2026-02", null], ["2026-03", 4]]);
+  assert.deepEqual(T.overTime(cups, "rating", "quarter", "brew").map((x) => x.key), ["2026-Q1"]);
+  const w = T.overTime(cups, "rating", "week", "brew");
+  assert.equal(w[0].key, "2026-01-05", "weeks start on Monday");
+  assert.equal(w.at(-1).key, "2026-03-16");
+  assert.equal(w.filter((x) => x.s.mean != null).length, 3);
 });
