@@ -39,6 +39,12 @@ try {
 
   // Brewers
   check((await step()) === "Brewers", "step: brewers");
+  // Next / Skip stay on the bottom edge while the long list scrolls under them (nothing of the list shows below).
+  await p.locator("main").evaluate((m) => m.scrollTo(0, m.scrollHeight / 3));
+  await p.waitForTimeout(150);
+  const gap = await p.evaluate(() => document.querySelector("main").getBoundingClientRect().bottom - document.querySelector(".setup-nav").getBoundingClientRect().bottom);
+  check(Math.abs(gap) <= 1, `setup's Next / Skip sit on the bottom edge mid-list (gap ${Math.round(gap)} px)`);
+  await p.locator("main").evaluate((m) => m.scrollTo(0, 0));
   await p.getByLabel("Search the brewer library").fill("v60 02");
   await p.getByRole("button", { name: "Add Hario V60 02" }).click();
   await p.getByRole("button", { name: "Remove Hario V60 02" }).waitFor();
