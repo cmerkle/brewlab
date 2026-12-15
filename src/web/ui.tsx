@@ -834,6 +834,19 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [open, placed]);
+  // Keep the open menu on screen sideways: it hangs from the button's right edge, so a ⋯ near the left (an opened recipe's
+  // Brew · Edit · ⋯) would run off that side. Up/down placement is `place` above.
+  useLayoutEffect(() => {
+    const pop = ref.current?.querySelector<HTMLElement>(".menu-pop");
+    if (!open || !pop || !place) return;
+    pop.style.transform = "";
+    const r = pop.getBoundingClientRect();
+    const margin = 8, vw = document.documentElement.clientWidth;
+    let dx = 0;
+    if (r.left < margin) dx = margin - r.left;
+    if (r.right + dx > vw - margin) dx -= r.right + dx - (vw - margin);
+    if (dx) pop.style.transform = `translateX(${Math.round(dx)}px)`;
+  }, [open, place]);
   const onKey = (e: React.KeyboardEvent) => {
     if (!open) return;
     const list = itemEls();
@@ -847,7 +860,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     else if (e.key === "Tab") setOpen(false);
   };
   return (
-    <div className="menu" ref={ref} onKeyDown={onKey}>
+    <div className={open ? "menu open" : "menu"} ref={ref} onKeyDown={onKey}>
       {icon
         ? <button ref={btn} type="button" className={`icon-action ${primary ? "primary" : ""}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Glyph name={icon} /></button>
         : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>}
