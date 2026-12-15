@@ -226,9 +226,9 @@ export interface OwnedGear {
   grindRanges?: GrindRanges | null;
 }
 
-/** Render a template onto the user's gear → recipe values (no DB ids). */
-export function renderTemplate(t: RecipeTemplateT, owned: OwnedGear[]) {
-  const brewers = owned.filter((g) => g.type === "brewer");
+/** Render a template onto the user's gear → recipe values (no DB ids). With `brewerId`, onto that brewer only. */
+export function renderTemplate(t: RecipeTemplateT, owned: OwnedGear[], brewerId?: string) {
+  const brewers = owned.filter((g) => g.type === "brewer" && (brewerId == null || g.id === brewerId));
   // Owned copies of a library model keep its id as catalogId (a second ZP6 is "zp6-2").
   const isModel = (b: OwnedGear, id: string) => b.id === id || b.catalogId === id;
   const byId = t.brewer.ids.map((id) => brewers.find((b) => isModel(b, id))).find(Boolean) ?? null;
@@ -349,16 +349,22 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
 
 /** Templates the user's gear can brew, rendered — one per (family, brewer): an exact model match
     beats a category match, so a single V60 gets one "Show Horse", not three. */
-export function compatibleTemplates(owned: OwnedGear[]) {
+export function compatibleTemplates(owned: OwnedGear[], brewerId?: string) {
   const out = new Map<string, { template: RecipeTemplateT; rendered: ReturnType<typeof renderTemplate> }>();
   for (const t of loadCatalog().recipes) {
-    const r = renderTemplate(t, owned);
+    const r = renderTemplate(t, owned, brewerId);
     if (!r.compatible) continue;
     const key = `${t.family ?? t.id}::${r.brewerId}`;
     const prev = out.get(key);
     if (!prev || (prev.rendered.matchedBy === "category" && r.matchedBy === "id")) out.set(key, { template: t, rendered: r });
   }
   return [...out.values()];
+}
+
+/** compatibleTemplates for each brewer on its own (two V60s both get their recipes), or for one brewer. */
+export function templatesByBrewer(owned: OwnedGear[], brewerId?: string) {
+  const brewers = owned.filter((g) => g.type === "brewer" && (brewerId == null || g.id === brewerId));
+  return brewers.flatMap((b) => compatibleTemplates(owned, b.id));
 }
 
 /** Gear row values for a library entry (installed as a user-owned, editable copy). */

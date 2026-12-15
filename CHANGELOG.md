@@ -7,6 +7,10 @@
 - Edit recipe: an *Aiden profile* row under Brewer (when the brewer is an Aiden) opens the profile and shows its state; its × clears it from the recipe when you save (it stays on your Aiden).
 - Copy buttons work over plain http on your network (browsers only offer the clipboard there to https pages): the brew.link and settings copies, Status → Copy, API tokens and Suggest to the library.
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
+- **Recipes from the library, any time.** Recipes' + has *From the recipe library…*: the library's recipes for your brewers, with the grind already in your grinder's units; tick the ones you want.
+- **Adding a brewer offers its recipes.** After you add a brewer (from the gear library or your own), Brewlab lists the library's recipes for it, ticked; add them or say Not now. A second brewer of the same kind gets its own.
+- Setup's Next and Skip buttons stay at the bottom of the screen instead of after the whole list.
+- With a mouse, rows of chips and tabs (the gear library's kinds, Settings and Insights tabs) wrap onto more lines instead of hiding past the edge.
 
 ## 0.16.1
 

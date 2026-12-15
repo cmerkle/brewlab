@@ -4,7 +4,7 @@ import path from "node:path";
 import { type DB, nowIso } from "./db.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { getSettings, setSettings, isOnboarded, setOnboarded } from "./settings.js";
-import { compatibleTemplates, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
+import { templatesByBrewer, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
 import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable, fillGearProfiles } from "./seed.js";
 import { recipeRow } from "./routes-brew.js";
 import { llmConfig, pingLlm, PROVIDERS, ownKey, setOwnKey, aiUse } from "./llm.js";
@@ -138,29 +138,34 @@ export function setupRouter(db: DB) {
     }
   });
 
-  /** Starter recipes the user's gear can brew, rendered in their grinder's units. */
+  /** Library recipes the user's gear can brew (each brewer, or `?brewerId=` one), rendered in their grinder's units. */
   r.get("/setup/templates", (req, res) => {
     const existing = new Set((db.prepare("SELECT name, brewerId FROM recipes WHERE userId=?").all(uidOf(req)) as any[]).map((x) => `${x.name}::${x.brewerId}`));
+    const only = typeof req.query.brewerId === "string" ? req.query.brewerId : undefined;
     res.json(
-      compatibleTemplates(ownedGear(db, uidOf(req))).map(({ template: t, rendered: x }) => ({
+      templatesByBrewer(ownedGear(db, uidOf(req)), only).map(({ template: t, rendered: x }) => ({
         id: t.id, name: x.name, method: x.method, credit: t.credit ?? null, brewerId: x.brewerId, brewerName: x.brewerName,
         grinderName: x.grinderName, grindSetting: x.grindSetting, grinderId: x.grinderId, doseG: x.doseG, waterG: x.waterG, tempC: x.tempC,
         alreadyAdded: existing.has(`${x.name}::${x.brewerId}`),
       })),
     );
   });
+  /** Add library recipes: `items` = [{ id, brewerId }] (that brewer), or the older `ids` (the first brewer that fits). */
   r.post("/recipes/from-templates", (req, res) => {
-    const ids: unknown = req.body?.ids;
-    if (!Array.isArray(ids) || !ids.every((x) => typeof x === "string")) return bad(res, "ids must be a list of template ids");
+    const b = req.body ?? {};
+    const pairs: { id: string; brewerId?: string }[] | null = Array.isArray(b.items)
+      ? b.items.every((x: any) => x && typeof x.id === "string" && typeof x.brewerId === "string") ? b.items.map((x: any) => ({ id: x.id, brewerId: x.brewerId })) : null
+      : Array.isArray(b.ids) && b.ids.every((x: unknown) => typeof x === "string") ? b.ids.map((id: string) => ({ id })) : null;
+    if (!pairs) return bad(res, "items must be a list of { id, brewerId } (or ids a list of template ids)");
     const owned = ownedGear(db, uidOf(req));
     const t = nowIso();
     const created: unknown[] = [];
     let skipped = 0;
     const tx = db.transaction(() => {
-      for (const id of ids) {
+      for (const { id, brewerId } of pairs) {
         const tpl = catalogRecipe(id);
         if (!tpl) throw new Error(`Unknown recipe template "${id}"`);
-        const x = renderTemplate(tpl, owned);
+        const x = renderTemplate(tpl, owned, brewerId);
         if (!x.compatible) throw new Error(`"${tpl.name}" needs a brewer you don't have`);
         if (db.prepare("SELECT 1 FROM recipes WHERE name=? AND brewerId IS ? AND userId=?").get(x.name, x.brewerId, uidOf(req))) {
           skipped++;

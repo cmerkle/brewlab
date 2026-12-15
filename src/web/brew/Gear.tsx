@@ -1,6 +1,7 @@
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { PROFILE_FORMATS } from "../../shared/aiden";
 import { exportItem } from "../ItemsTransfer";
+import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
@@ -21,6 +22,9 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
   const [picking, setPicking] = useState(false);
   useAction("add-gear", () => setPicking(true));
   useAction("add-custom-gear", () => setEditing("new"));
+  // A brewer just added (library or custom): offer the recipe library's recipes for it, if it has any you don't.
+  const [offer, setOffer] = useState<{ id: string; name: string } | null>(null);
+  const added = async (g: GearT) => { if (g.type === "brewer" && (await hasLibraryRecipes(g.id))) setOffer({ id: g.id, name: g.name }); };
   useEffect(() => {
     if (editId) {
       const g = gear.find((x) => x.id === editId);
@@ -68,8 +72,9 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
           </section>
         );
       })}
-      {picking && <LibraryPicker onClose={() => setPicking(false)} onCustom={() => { setPicking(false); setEditing("new"); }} />}
-      {editing && <GearEditor item={editing === "new" ? null : editing} onClose={close} />}
+      {picking && <LibraryPicker onClose={() => setPicking(false)} onCustom={() => { setPicking(false); setEditing("new"); }} onAdded={(g) => void added(g)} />}
+      {editing && <GearEditor item={editing === "new" ? null : editing} onClose={close} onCreated={(g) => void added(g)} />}
+      {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} />}
     </div>
   );
 }
@@ -81,7 +86,7 @@ export type AssistantGearDraft = { name: string | null; type: GearT["type"] | nu
  * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
  */
-export function GearEditor({ item, template, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void } & DraftProps) {
+export function GearEditor({ item, template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
   const { reload, toast, recipes, act } = useData();
   const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
@@ -229,16 +234,19 @@ export function GearEditor({ item, template, onClose, draft, onSaved, resume, on
     };
     setSaving(true);
     try {
+      let created: GearT | undefined;
       if (item) await api.put(`/api/gear/${item.id}`, body);
       else if (template) {
         const copy = installed.current ??= await api.post<GearT>("/api/gear/from-catalog", { catalogId: template.id });
+        created = copy;
         if (JSON.stringify({ f, spans, cannot, notes, ranges, info }) !== opened)
           await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template.name ? copy.name : f.name });
       }
-      else await api.post("/api/gear", body);
+      else created = await api.post<GearT>("/api/gear", body);
       await reload(["gear", "recipes"]);
       toast(`${f.name} saved`);
       onSaved?.();
+      if (created) onCreated?.(created);
       onClose();
     } catch (e: any) {
       setError(e.message);
@@ -545,7 +553,7 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
 
 
 /** Add gear from the built-in library (an editable copy), or start a custom item. */
-function LibraryPicker({ onClose, onCustom }: { onClose: () => void; onCustom: () => void }) {
+function LibraryPicker({ onClose, onCustom, onAdded }: { onClose: () => void; onCustom: () => void; onAdded?: (g: GearT) => void }) {
   const { reload, act } = useData();
   const [items, setItems] = useState<LibGear[] | null>(null);
   const [tab, setTab] = usePref<GearTab>("gearLibraryTab", "brewer");
@@ -555,9 +563,10 @@ function LibraryPicker({ onClose, onCustom }: { onClose: () => void; onCustom: (
   }, []);
   const add = (g: LibGear) =>
     act(async () => {
-      await api.post("/api/gear/from-catalog", { catalogId: g.id });
+      const copy = await api.post<GearT>("/api/gear/from-catalog", { catalogId: g.id });
       await reload(["gear"]);
       await load();
+      onAdded?.(copy);
     }, `Added ${g.name}`);
   return (
     <FullScreen title="Add gear" onClose={onClose}

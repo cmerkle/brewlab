@@ -16,7 +16,7 @@ import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { roastLevelOf } from "../../shared/stash";
-import { RecipesStep } from "../Setup";
+import { RecipesStep, LibraryRecipes } from "../Setup";
 import { matchesFilters, NO_FILTERS, type FacetDef, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 
@@ -38,6 +38,8 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [editing, setEditing] = useState<Recipe | "new" | null>(null);
   useAction("new-recipe", () => setEditing("new"));
+  const [library, setLibrary] = useState(false);
+  useAction("add-library-recipes", () => setLibrary(true));
 
   const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
@@ -104,6 +106,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
       {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {importing && <ImportBrewLink onClose={() => setImporting(false)} />}
+      {library && <LibraryRecipes onClose={() => setLibrary(false)} />}
       {sheet && <FilterSheet title="Filter recipes" items={recipes} facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} onClose={() => setSheet(false)} query={matchesQuery} noun={["recipe", "recipes"]} />}
     </div>
   );
