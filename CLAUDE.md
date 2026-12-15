@@ -287,7 +287,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`. The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`. The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
@@ -314,7 +314,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (min-width: 900px)`) → full-height flex column, `<main>` scrolls, tab bar in normal flow at the
   bottom (never `position: fixed` — iOS PWAs mis-place fixed bars after fold/rotate). Desktop keeps
   the top nav. iOS 26 standalone bug (WebKit 301108): in `(display-mode: standalone)` the shell uses
-  `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. The tab bar ignores
+  `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. While the on-screen keyboard is up (a text field focused and the visible area 120px+ shorter than before typing: `useKeyboardHidesTabBar`) `html.keyboard` hides the tab bar, which iOS would otherwise slide up above the keyboard. The tab bar ignores
   side safe-area insets and caps the bottom inset at 34px. After a resize (fold, rotate) `useRelayoutOnResize` forces a layout and gives `<main>` its own layer for
   one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen. Print (`@media print`, end of styles.css) undoes the shell so the document flows (Safari's Print/PDF only takes the document's own height), hides bars and buttons, and keeps cards whole; `beforeprint`/`afterprint` (ui.tsx) switch to the light colours while printing.
 - **More** (`#/more`, `More` in More.tsx) lists the pages that aren't in the main bar plus the ratio calculator and Settings
@@ -366,6 +366,12 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   first-paint background); an inline script in index.html sets `data-theme`
   and `theme-color` before the first paint (`applyTheme` after a change). Don't use `prefers-color-scheme` in app CSS.
   README screenshots are all dark (`tests/e2e/screenshots.mjs`).
+- **Library recipes** (`templatesByBrewer` in catalog.ts: `compatibleTemplates` per owned brewer, so two V60s each get theirs;
+  `GET /api/setup/templates[?brewerId=]`, `POST /api/recipes/from-templates` `{ items: [{id, brewerId}] }` or the older `{ ids }`; never twice
+  per name + brewer): one picker, `RecipesStep` (Setup.tsx), in setup's Starter recipes (all ticked), Recipes' + → *From the recipe library…*
+  (`add-library`, nothing ticked) and after adding a brewer on the Gear page (`LibraryRecipes brewer`, `hasLibraryRecipes`; library add or a
+  new custom brewer via `GearEditor onCreated`; ticked, Not now when none). Its Next/Add row (`.setup-nav`) is sticky at the bottom.
+  `tests/e2e/library-recipes.mjs`.
 - **Gear library browser** (`src/web/GearLibrary.tsx`, used by Gear → Add gear and setup's Brewers / Grinders steps):
   Brewers / Grinders tabs (last tab is a per-device pref), one search over both (the empty state offers the other tab),
   kind chips, brewers grouped by kind and grinders by brand. `CATEGORY_LABELS` lives there.
