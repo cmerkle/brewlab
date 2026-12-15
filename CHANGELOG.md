@@ -5,9 +5,13 @@
 - **Fellow Aiden profiles.** With a Fellow Aiden in your gear, a recipe for it gets *Aiden profile…* in its ⋯ menu: a brew profile filled in from the recipe that you can adjust and keep with it, then *Create brew.link* saves it to your Aiden and gives you a brew.link to share or open in Fellow's app (*Update brew.link* changes the same profile). *Import a brew.link* turns a link into a recipe. Connect your Fellow account in Settings → Brewing → Fellow Aiden; it's kept in the private secrets file (never in the database, exports or backups). Uses Fellow's unofficial app service; see docs/AIDEN.md.
 - The Brewlab assistant can write Aiden profiles: a new recipe for your Aiden comes with one (shown in the editor, saved with the recipe), and a profile for an existing recipe can be applied with one tap. Only for an Aiden, only within its limits; brew.links stay a button you tap.
 - Edit recipe: an *Aiden profile* row under Brewer (when the brewer is an Aiden) opens the profile and shows its state; its × clears it from the recipe when you save (it stays on your Aiden).
-- ⋯ menus stay on screen: a menu whose button is near the left edge (an opened recipe's) no longer runs off it.
 - Copy buttons work over plain http on your network (browsers only offer the clipboard there to https pages): the brew.link and settings copies, Status → Copy, API tokens and Suggest to the library.
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
+
+## 0.16.1
+
+- ⋯ menus stay on screen: a menu whose button is near the left edge (an opened recipe's) no longer runs off it.
+- An open ⋯ menu is above everything else: other cards' ⋯ buttons no longer show through it (the Stash).
 
 ## 0.16.0
 

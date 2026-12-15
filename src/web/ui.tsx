@@ -860,7 +860,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     else if (e.key === "Tab") setOpen(false);
   };
   return (
-    <div className="menu" ref={ref} onKeyDown={onKey}>
+    <div className={open ? "menu open" : "menu"} ref={ref} onKeyDown={onKey}>
       {icon
         ? <button ref={btn} type="button" className={`icon-action ${primary ? "primary" : ""}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Glyph name={icon} /></button>
         : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>}
