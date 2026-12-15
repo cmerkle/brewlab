@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.3
 
 - Setup's pinned Next / Skip (and the recipe library's Add) sit right on the bottom edge on phones; a strip of the list showed below them.
 
