@@ -222,3 +222,74 @@ test("coffee page stats: used, cups left, cost per cup, last brewed, usual recip
   const none = bagStats({ price: null, amountG: null, remainingG: null, status: "finished" }, [], []);
   assert.deepEqual([none.usualDose, none.cupsLeft, none.costPerCup, none.lastBrewed, none.usualRecipe], [null, null, null, null, null]);
 });
+
+test("dialing in: settings that can't exist on the dial are left out, never rewritten", async () => {
+  const { onDial } = await import("../dist/shared/dialin.js");
+  const ode = { grindRanges: { min: 1, max: 11, notation: "thirds" } };
+  assert.ok(onDial(5.1, ode) && onDial(5, ode) && onDial(5.2, ode) && onDial(11, ode));
+  assert.ok(!onDial(5.5, ode), "not a third");
+  assert.ok(!onDial(100, ode), "off the dial");
+  assert.ok(!onDial(0.5, ode), "below the dial");
+  assert.ok(onDial(4.8, { grindRanges: { min: 0, max: 120 } }), "a clicks grinder takes any value inside");
+  assert.ok(onDial(42, null), "unknown grinder: kept");
+});
+
+test("dialing in: outcomes, scatter points, group averages and filters", async () => {
+  const { outcomesOf, outcomeOf, scatterOf, bestGroup, applyFilter, comparableTo, filterOptions, ANY } = await import("../dist/shared/dialin.js");
+  const outs = outcomesOf([{ id: "extraction", low: "Sour", high: "Bitter", middle: "Balanced" }, { id: "bitterness", low: "Not bitter", high: "Bitter", retired: true }]);
+  assert.deepEqual(outs.map((o) => o.label), ["Overall rating", "Sour / Bitter"], "retired scales aren't offered");
+  const cup = (id, o) => ({ id, brewedAt: `2026-01-0${id}T08:00:00Z`, rating: 4, doseG: 15, waterG: 250, tempC: 94, grinderId: "g1", grinderName: "G1", grindSetting: 20, brewerId: "v60", brewerName: "V60", recipeName: "R", recipeId: 1, waterId: null, waterName: null, sliders: {}, ...o });
+  const brews = [cup(1, { grindSetting: 18, rating: 3, sliders: { extraction: 2 } }), cup(2, { grindSetting: 20, rating: 4.5, sliders: { extraction: 3 } }), cup(3, { grindSetting: 20, rating: 3.5 }),
+    cup(4, { grindSetting: null, rating: 5 }), cup(5, { grindSetting: 22, rating: null, brewerId: "kalita", brewerName: "Kalita" })];
+  assert.equal(outcomeOf(brews[2], "extraction"), null, "an unanswered scale is not a neutral 3");
+  const r = scatterOf(brews, (b) => b.grindSetting, "rating");
+  assert.equal(r.points.length, 3);
+  assert.deepEqual(r.groups, [{ x: 20, n: 2, avg: 4 }], "an average only where 2+ cups share a setting");
+  assert.equal(r.noOutcome, 1); assert.equal(r.noSetting, 1);
+  const e = scatterOf(brews, (b) => b.grindSetting, "extraction");
+  assert.equal(e.points.length, 2); assert.equal(e.noOutcome, 3, "cups without the answer are counted as left out");
+  assert.equal(bestGroup(r.groups).x, 20); assert.equal(bestGroup([]), null);
+  assert.equal(applyFilter(brews, ANY).length, 5);
+  const like = comparableTo(brews[0]);
+  assert.equal(like.grinder, "g1", "same gear: brewer and grinder");
+  assert.equal(like.recipe, null, "recipe varies"); assert.equal(like.water, null, "water varies");
+  assert.deepEqual(applyFilter(brews, like).map((b) => b.id), [1, 2, 3, 4]);
+  const more = [...brews, cup(6, { grinderId: "g2", grinderName: "G2" }), cup(7, { recipeName: "Other", recipeId: 2, waterId: 3, waterName: "W" })];
+  assert.deepEqual(applyFilter(more, like).map((b) => b.id), [1, 2, 3, 4, 7], "another grinder is left out; another recipe or water is kept");
+  assert.deepEqual(filterOptions(brews, "brewer").map((o) => [o.label, o.n]), [["V60", 4], ["Kalita", 1]]);
+  assert.equal(filterOptions(brews, "water")[0].label, "No water recipe");
+});
+
+test("dialing in: next cup repeats the best, goes back to it, or adjusts; flags several changes at once", async () => {
+  const { nextCup } = await import("../dist/shared/dialin.js");
+  const fmt = { grind: (_b, n) => `${n} clicks`, temp: (c) => `${c}°C` };
+  const cup = (id, o) => ({ id, brewedAt: `2026-01-${String(id).padStart(2, "0")}T08:00:00Z`, rating: 4, doseG: 15, waterG: 250, tempC: 94, grinderId: "g1", grinderName: "G1", grindSetting: 20, brewerId: "v60", brewerName: "V60", recipeName: "R", recipeId: 1, waterId: null, waterName: null, ...o });
+  assert.equal(nextCup([], fmt, 4), null);
+  let n = nextCup([cup(1, { rating: 3 }), cup(2, { rating: 4.5, grindSetting: 22 }), cup(3, { rating: 4.5, grindSetting: 22 })], fmt, 4);
+  assert.equal(n.kind, "repeat"); assert.equal(n.support, 2); assert.equal(n.avg, 4.5);
+  n = nextCup([cup(1, { rating: 4.5, grindSetting: 22 }), cup(2, { rating: 3, grindSetting: 24, tempC: 90 })], fmt, 4);
+  assert.equal(n.kind, "back"); assert.equal(n.target.id, 1);
+  assert.deepEqual(n.back.map((c) => c.field), ["grind", "temp"]);
+  assert.deepEqual(n.multi.map((c) => c.field), ["grind", "temp"], "two things changed at once");
+  // A better cup with exactly the latest's settings: the settings weren't the difference.
+  n = nextCup([cup(1, { rating: 3 }), cup(2, { rating: 5, grindSetting: 22 }), cup(3, { rating: 3, grindSetting: 22 })], fmt, 4);
+  assert.equal(n.kind, "same"); assert.equal(n.target.id, 2); assert.equal(n.support, 2); assert.equal(n.avg, 4); assert.deepEqual(n.back, []);
+  n = nextCup([cup(1, { rating: 3 }), cup(2, { rating: 3.5, grindSetting: 21 })], fmt, 4);
+  assert.equal(n.kind, "adjust"); assert.equal(n.multi.length, 0, "one change is fine");
+  // A better cup on another brewer doesn't count against this setup.
+  n = nextCup([cup(1, { rating: 5, brewerId: "kalita", brewerName: "Kalita" }), cup(2, { rating: 3 }), cup(3, { rating: 3.5, grindSetting: 21 })], fmt, 4);
+  assert.equal(n.kind, "adjust"); assert.ok(n.comparable); assert.equal(n.pool, 2);
+});
+
+test("dialing in: compare picks the most comparable previous cup and the best earlier one", async () => {
+  const { comparePair } = await import("../dist/shared/dialin.js");
+  const cup = (id, o) => ({ id, brewedAt: `2026-01-${String(id).padStart(2, "0")}T08:00:00Z`, rating: 4, doseG: 15, waterG: 250, tempC: 94, grinderId: "g1", grinderName: "G1", grindSetting: 20, brewerId: "v60", brewerName: "V60", recipeName: "R", recipeId: 1, waterId: null, waterName: null, ...o });
+  const brews = [cup(1, { rating: 4.5 }), cup(2, { rating: 3 }), cup(3, { brewerId: "kalita", brewerName: "Kalita", rating: 5 }), cup(4, { rating: 3.5 })];
+  assert.equal(comparePair(brews.slice(0, 1), "previous"), null);
+  let p = comparePair(brews, "previous");
+  assert.equal(p.latest.id, 4); assert.equal(p.other.id, 2, "skips the Kalita cup in between"); assert.ok(p.comparable);
+  p = comparePair(brews, "best");
+  assert.equal(p.other.id, 1, "the best like it, not the 5★ on another brewer");
+  p = comparePair([cup(1, { brewerId: "kalita", brewerName: "Kalita" }), cup(2, {})], "previous");
+  assert.equal(p.other.id, 1); assert.equal(p.comparable, false);
+});

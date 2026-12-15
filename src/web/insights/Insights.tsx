@@ -11,7 +11,7 @@ import {
   ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
   usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
-import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart, ScaleAverages, DriverList } from "./charts";
+import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart, ScaleAverages, DriverList, rateColor } from "./charts";
 import { useBrewVocab } from "../brew/Advice";
 import { varietiesOf } from "../../shared/stash";
 
@@ -215,13 +215,25 @@ export function Insights() {
 
         <ChartCard testId="chart-ratings" title="Brew ratings" sub={`${d.inP.filter((b) => b.rating != null).length} rated`}
           table={{ head: ["Rating", "Brews"], rows: ratingCounts(d.inP).map((c) => [c.label, c.count]) }}>
-          <ColumnChart data={ratingCounts(d.inP).map((c) => ({ label: c.label, value: c.count }))} unit={["brew", "brews"]} ariaLabel="Brews by rating" height={170} labelGap={24} />
+          <ColumnChart data={ratingCounts(d.inP).map((c) => ({ label: c.label, value: c.count, color: rateColor(c.stars) }))} unit={["brew", "brews"]} ariaLabel="Brews by rating" height={170} labelGap={24} />
         </ChartCard>
 
         <ChartCard testId="chart-ratios" title="Brew ratios" sub="Water to coffee"
           table={{ head: ["Ratio", "Brews"], rows: ratioCounts(d.inP).map((c, i) => [RATIO_BINS[i], c]) }}>
           <ColumnChart data={ratioCounts(d.inP).map((c, i) => ({ label: RATIO_BINS[i], value: c }))} unit={["brew", "brews"]} height={170} ariaLabel="Brews by ratio" labelGap={34} />
         </ChartCard>
+
+        {tl.some((b) => b.rated) && (
+          <ChartCard wide testId="chart-rating-trend" title={`Average rating per ${unit}`} sub={`Rated brews only · 1★ red to 5★ green`}
+            table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Average rating", "Rated brews"], rows: tl.filter((b) => b.rated).map((b) => [b.label, `${(b.ratingSum / b.rated).toFixed(1)}★`, b.rated]) }}>
+            <ColumnChart top={5} height={190} ariaLabel={`Average rating per ${unit}`} unit={["★", "★"]} format={(n) => n.toFixed(1)}
+              data={tl.map((b) => {
+                const avg = b.rated ? b.ratingSum / b.rated : 0;
+                return { label: b.label, value: avg, color: b.rated ? rateColor(avg) : undefined, none: b.rated ? undefined : "No rated brews",
+                  detail: b.rated ? `${b.rated} rated brew${b.rated === 1 ? "" : "s"}` : undefined };
+              })} />
+          </ChartCard>
+        )}
 
       </div>
 

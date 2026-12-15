@@ -20,6 +20,8 @@ It's built for phones first and works just as well on tablets and computers. Ins
 <img src="docs/screenshots/guide.png" alt="Grind converter: one setting on every grinder" width="190">
 <img src="docs/screenshots/discover.png" alt="Discover: the weekly board" width="190">
 <img src="docs/screenshots/stash.png" alt="Stash: your bags of coffee" width="190">
+<img src="docs/screenshots/coffee.png" alt="A coffee's page: details, freshness, stats and Dialing in" width="190">
+<img src="docs/screenshots/dialing-in.png" alt="Dialing in: each setting against the rating, one dot per cup coloured by its stars" width="190">
 <img src="docs/screenshots/insights.png" alt="Insights: your brewing in numbers and charts" width="190">
 </p>
 

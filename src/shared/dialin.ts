@@ -15,6 +15,10 @@ export interface DialBrew {
   recipeName: string | null;
   waterName?: string | null;
   sliders?: Record<string, number>;
+  recipeId?: number | null;
+  brewerId?: string | null;
+  waterId?: number | null;
+  totalTimeSec?: number | null;
 }
 
 /** The ratio as written (1:16, 1:15.5), to a tenth. */
@@ -94,4 +98,148 @@ export function settingStrip<T extends DialBrew>(brews: T[], value: (b: T) => nu
   const pool = groups.filter((g) => g.n >= 2);
   const best = pool.length && groups.length >= 2 ? pool.reduce((m, g) => (g.avg > m.avg || (g.avg === m.avg && g.n > m.n) ? g : m)).v : null;
   return { points, best };
+}
+
+/* ---------- The Settings tab: each setting against an outcome, over comparable cups ---------- */
+
+/** What a grinder's dial allows: min/max and the Ode's thirds (5, 5.1 = 5⅓, 5.2 = 5⅔). */
+export interface DialLimits { grindRanges?: { min?: number | null; max?: number | null; notation?: string | null } | null }
+/**
+ * Whether a setting can exist on its grinder: within the dial's min/max and, on a thirds dial, on a third (.0/.1/.2).
+ * A setting that can't (an Ode at 100) is left out of analysis and counted, never rewritten. Unknown grinder: true.
+ */
+export function onDial(setting: number, g: DialLimits | null | undefined): boolean {
+  const r = g?.grindRanges;
+  if (!r) return true;
+  if (r.min != null && setting < r.min - 1e-9) return false;
+  if (r.max != null && setting > r.max + 1e-9) return false;
+  if (r.notation === "thirds") { const tenth = Math.round((setting - Math.floor(setting)) * 100) / 10; if (Math.abs(tenth - Math.round(tenth)) > 0.01 || Math.round(tenth) > 2) return false; }
+  return true;
+}
+
+/** An outcome a chart can show on its vertical axis: the overall rating or one scale (1–5 between two words). */
+export interface Outcome { id: string; label: string; low: string; high: string; scale: boolean; middle?: string }
+/** Overall rating, then the scales Brewlab still asks about, in the vocab's order ("Sour / Bitter", …). */
+export function outcomesOf(scales: { id: string; low: string; high: string; middle?: string; retired?: boolean }[]): Outcome[] {
+  return [{ id: "rating", label: "Overall rating", low: "1★", high: "5★", scale: false },
+    ...scales.filter((s) => !s.retired).map((s) => ({ id: s.id, label: `${s.low} / ${s.high}`, low: s.low, high: s.high, scale: true, ...(s.middle ? { middle: s.middle } : {}) }))];
+}
+/** A cup's value for an outcome: its rating, or its answer on that scale; null when not given (never a neutral 3). */
+export const outcomeOf = (b: Pick<DialBrew, "rating" | "sliders">, id: string): number | null =>
+  id === "rating" ? b.rating : b.sliders?.[id] ?? null;
+
+/**
+ * One setting against one outcome: a point per cup with both, the average at each value two or more cups share, and how
+ * many cups were left out for lacking the outcome or the setting.
+ */
+export function scatterOf<T extends DialBrew>(brews: T[], x: (b: T) => number | null | undefined, outcome: string): {
+  points: { x: number; y: number; brew: T }[]; groups: { x: number; n: number; avg: number }[]; noOutcome: number; noSetting: number;
+} {
+  let noOutcome = 0, noSetting = 0;
+  const points: { x: number; y: number; brew: T }[] = [];
+  for (const b of brews) {
+    const y = outcomeOf(b, outcome), v = x(b);
+    if (y == null) { noOutcome++; continue; }
+    if (v == null || !Number.isFinite(v)) { noSetting++; continue; }
+    points.push({ x: v, y, brew: b });
+  }
+  const by = new Map<number, number[]>();
+  for (const p of points) by.set(p.x, [...(by.get(p.x) ?? []), p.y]);
+  const groups = [...by].filter(([, ys]) => ys.length >= 2).map(([v, ys]) => ({ x: v, n: ys.length, avg: ys.reduce((a, c) => a + c, 0) / ys.length })).sort((a, b) => a.x - b.x);
+  return { points, groups, noOutcome, noSetting };
+}
+/** The value whose cups rated best on average, among values with two or more cups; null when none has two. */
+export function bestGroup(groups: { x: number; n: number; avg: number }[]): { x: number; n: number; avg: number } | null {
+  return groups.length ? groups.reduce((m, g) => (g.avg > m.avg + 1e-9 || (Math.abs(g.avg - m.avg) < 1e-9 && g.n > m.n) ? g : m)) : null;
+}
+
+/** Which cups count: each field is a value to match, or null for any. */
+export interface DialFilter { brewer: string | null; grinder: string | null; recipe: string | null; water: string | null }
+export const ANY: DialFilter = { brewer: null, grinder: null, recipe: null, water: null };
+/** A cup's value for each filter (ids when linked, else the name it was logged with; "" = none). */
+export const FILTER_KEYS: Record<keyof DialFilter, (b: DialBrew) => string> = {
+  brewer: (b) => b.brewerId ?? b.brewerName ?? "",
+  grinder: (b) => b.grinderId ?? b.grinderName ?? "",
+  recipe: (b) => (b.recipeId != null ? `r${b.recipeId}` : b.recipeName ?? ""),
+  water: (b) => (b.waterId != null ? `w${b.waterId}` : b.waterName ?? ""),
+};
+/** Cups like this one: the same gear (brewer and grinder); recipe and water are left open, so they can be compared (owner's choice). */
+export const comparableTo = (b: DialBrew): DialFilter => ({ brewer: FILTER_KEYS.brewer(b), grinder: FILTER_KEYS.grinder(b), recipe: null, water: null });
+export function applyFilter<T extends DialBrew>(brews: T[], f: DialFilter): T[] {
+  return brews.filter((b) => (Object.keys(f) as (keyof DialFilter)[]).every((k) => f[k] == null || FILTER_KEYS[k](b) === f[k]));
+}
+/** The choices for one filter among these cups: value, label, how many cups. */
+export function filterOptions(brews: DialBrew[], k: keyof DialFilter): { value: string; label: string; n: number }[] {
+  const label: Record<keyof DialFilter, (b: DialBrew) => string | null | undefined> = { brewer: (b) => b.brewerName, grinder: (b) => b.grinderName, recipe: (b) => b.recipeName, water: (b) => b.waterName };
+  const m = new Map<string, { value: string; label: string; n: number }>();
+  for (const b of brews) { const v = FILTER_KEYS[k](b); const o = m.get(v) ?? { value: v, label: label[k](b) || (k === "water" ? "No water recipe" : `No ${k}`), n: 0 }; o.n++; m.set(v, o); }
+  return [...m.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
+}
+
+/* ---------- Next cup: repeat the best known cup, or keep dialing in ---------- */
+
+export interface NextCup<T extends DialBrew> {
+  /**
+   * repeat: the latest cup is as good as it gets so far; back: an earlier cup like it was better; same: a better cup had
+   * exactly the latest's settings (the settings weren't the difference: brew it again); adjust: change one thing.
+   */
+  kind: "repeat" | "back" | "same" | "adjust";
+  latest: T;
+  /** The cup to brew again (repeat/back) and how many rated cups were made exactly that way, with their average. */
+  target: T | null; support: number; avg: number | null;
+  /** What to change from the latest cup to get back to the target (back). */
+  back: Change[];
+  /** What the latest cup changed from the one before it, when that was two or more things at once. */
+  multi: Change[];
+  /** The cups weighed: made like the latest (same brewer and grinder), or all when fewer than 2 of those. */
+  pool: number; comparable: boolean;
+}
+/**
+ * What to do with the next cup. Over the cups made like the latest one: when the latest rated at least `good` and as
+ * high as any, repeat it; when an earlier one rated higher (and at least `good`), go back to it (listing the
+ * differences) — or, when that cup had exactly the latest's settings, say so ("same": brew it again before changing
+ * anything); else keep dialing in (the card adds one rule-of-thumb change, everything else kept). Null without a
+ * rated cup.
+ */
+export function nextCup<T extends DialBrew>(brews: T[], fmt: Parameters<typeof changesBetween>[2], good: number): NextCup<T> | null {
+  const rated = brews.filter((b) => b.rating != null).sort((a, b) => a.brewedAt.localeCompare(b.brewedAt));
+  const latest = rated[rated.length - 1];
+  if (!latest) return null;
+  const like = applyFilter(rated, comparableTo(latest));
+  const comparable = like.length >= 2;
+  const pool = comparable ? like : rated;
+  const prev = pool[pool.length - 2];
+  const multi = prev ? changesBetween(prev, latest, fmt) : [];
+  const twins = (b: T) => pool.filter((x) => settingsKey(x) === settingsKey(b));
+  const avgOf = (xs: T[]) => xs.reduce((a, x) => a + x.rating!, 0) / xs.length;
+  const best = bestCup(pool)!;
+  const base = { latest, multi: multi.length >= 2 ? multi : [], pool: pool.length, comparable };
+  if (latest.rating! >= good && latest.rating! >= best.brew.rating!) {
+    const t = twins(latest);
+    return { ...base, kind: "repeat", target: latest, support: t.length, avg: avgOf(t), back: [] };
+  }
+  if (best.brew.rating! > latest.rating! && best.brew.rating! >= good && settingsKey(best.brew) === settingsKey(latest)) {
+    return { ...base, kind: "same", target: best.brew, support: best.same, avg: best.avg, back: [] };
+  }
+  if (best.brew.rating! > latest.rating! && best.brew.rating! >= good) {
+    return { ...base, kind: "back", target: best.brew, support: best.same, avg: best.avg, back: changesBetween(latest, best.brew, fmt) };
+  }
+  return { ...base, kind: "adjust", target: null, support: 0, avg: null, back: [] };
+}
+
+/* ---------- Compare: the latest cup against the previous one or the best ---------- */
+
+/**
+ * The latest rated cup and the one to compare it with. "previous": the latest earlier cup made like it (same brewer
+ * and grinder), else the one just before; "best": the best earlier cup like it (bestCup), else the best earlier
+ * cup. `comparable` says whether the other cup shares brewer and grinder. Null with fewer than two rated cups.
+ */
+export function comparePair<T extends DialBrew>(brews: T[], mode: "previous" | "best"): { latest: T; other: T; comparable: boolean } | null {
+  const rated = brews.filter((b) => b.rating != null).sort((a, b) => a.brewedAt.localeCompare(b.brewedAt));
+  const latest = rated.pop();
+  if (!latest || !rated.length) return null;
+  const like = applyFilter(rated, comparableTo(latest));
+  const pool = like.length ? like : rated;
+  const other = mode === "previous" ? pool[pool.length - 1] : bestCup(pool)!.brew;
+  return { latest, other, comparable: like.length > 0 };
 }

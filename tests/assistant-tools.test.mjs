@@ -305,6 +305,12 @@ test("the assistant knows what it was opened from and the page it's on", async (
   await call("POST", "/api/assistant", { messages: [{ role: "user", text: "Is this one resting?" }], page: "#/brew/stash", focus: { kind: "bag", id: old.id } });
   const prompt = requests[0].body.messages[0].content;
   assert.match(prompt, /opened the assistant on the Stash/); assert.match(prompt, /from this bag/); assert.match(prompt, /Archive Roasters/, "the bag's details come with it");
+  // A page showing one item names it by id (the coffee page, a brew's page).
+  for (const [page, re] of [["#/brew/stash/bag-12", /coffee's page \(bag id 12/], ["#/brew/log/brew-7", /brew's page \(brew id 7\)/], ["#/brew/stash/archive", /the Stash archive/]]) {
+    requests = [];
+    await call("POST", "/api/assistant", { messages: [{ role: "user", text: "Hi" }], page });
+    assert.match(requests[0].body.messages[0].content, re, page);
+  }
   requests = [];
   await call("POST", "/api/assistant", { messages: [{ role: "user", text: "Hi" }], focus: { kind: "bag", id: 999999 } });
   assert.doesNotMatch(requests[0].body.messages[0].content, /from this bag/, "a bag you can't see adds nothing");
@@ -390,6 +396,27 @@ test("scales, freshness and dialing in reach the assistant; drafts carry only re
   assert.equal(grind.best, "16 clicks", "the only grind with 2+ cups"); assert.equal(grind.values.length, 3);
   assert.equal(dial.recentCups[0].changedBefore, "first cup"); assert.match(dial.recentCups[1].changedBefore.join(" "), /14.*16/);
   assert.match(Object.values(dial.scalesOfRecentCups[3].scales).join(" "), /bitter/i);
+  // Next cup, as the card says it: the latest (3★ at 18) is below the best like it, so go back.
+  assert.match(dial.nextCup.verdict, /go back/); assert.equal(dial.nextCup.cupsMadeThatWay, 1);
+  assert.deepEqual(dial.nextCup.toGetBack, ["Grind 18 → 16 clicks"]); assert.ok(!dial.nextCup.warning, "one change: no warning");
+  // Like the page: the cups weighed (4 cups, all one setup: Same setup), the latest and best ratings, Compare.
+  assert.match(dial.cupsWeighed.which, /same setup/); assert.equal(dial.latestRating, 3); assert.equal(dial.bestRating, 4.5);
+  assert.equal(dial.compare.previous.rating, 4.5); assert.deepEqual(dial.compare.previous.latestChanged, ["Grind 16 → 18 clicks"]);
+  assert.equal(dial.compare.best.brewId, dial.compare.previous.brewId); assert.equal(dial.compare.previousIsAlsoBest, true);
+  // Against a scale: unanswered cups left out and counted, never a neutral middle; no "best" for a scale.
+  const sweet = run("dial_in", { bagId: bag.id, outcome: "sweetness" });
+  assert.equal(sweet.cupsWeighed.withAnAnswer, 1); assert.equal(sweet.cupsWeighed.withoutAnAnswer, 3);
+  const sour = run("dial_in", { bagId: bag.id, outcome: "extraction", cups: "all" });
+  assert.equal(sour.outcome.id, "extraction"); assert.equal(sour.cupsWeighed.which, "all cups");
+  const sg = sour.settings.find((s) => s.setting === "grind on Small grinder");
+  assert.ok(!("best" in sg)); assert.deepEqual(sg.values.map((v) => v.avgScale), [1, 3, 5], "finer = sourer here");
+  assert.match(run("dial_in", { bagId: bag.id, outcome: "nonsense" }).error, /Unknown outcome/);
+  // get_bag: the coffee page's stat cards and coffee used without a brew.
+  assert.equal((await call("POST", `/api/inventory/${bag.id}/use`, { grams: 12 })).status, 200);
+  const full = assistantContext(db, 1, getSettings(db, 1));
+  const gb = JSON.parse(new ToolRunner(full.tools).run("get_bag", { id: bag.id }));
+  assert.equal(gb.stats.cups, 4); assert.equal(gb.stats.coffeeUsedG, 72); assert.equal(gb.stats.usualDoseG, 15); assert.equal(gb.stats.cupsLeft, Math.floor((250 - 72) / 15));
+  assert.deepEqual(gb.usedWithoutBrew.map((u) => u.grams), [12]);
   assert.match(run("dial_in", { bagId: open.id }).note, /No rated cups/);
   assert.match(run("dial_in", { bagId: 999999 }).error, /No bag/);
 

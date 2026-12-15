@@ -148,7 +148,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
             {stats.usualRecipe && <StatTile label="Usual recipe" value={stats.usualRecipe.name} delta={`${stats.usualRecipe.n} of ${plural(stats.cups, "cup")}`} testId="coffee-usual" />}
           </div>
         )}
-        <DialIn bag={b} brews={brews} win={win} dialogs={dialogs} />
+        <DialIn key={b.id} bag={b} brews={brews} win={win} dialogs={dialogs} />
       </div>
 
       <BrewsCard bag={b} brews={brews} dialogs={dialogs} meId={me.user?.id} />

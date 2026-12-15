@@ -39,6 +39,11 @@ const PAGES = [
   { name: "Stash use coffee", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.locator('[data-testid="bag-use"]').waitFor(); } },
   { name: "Brew Log", hash: "brew/log" },
   { name: "Coffee page", hash: "brew/stash/bag-1", act: async (p) => p.getByTestId("coffee-1").waitFor() },
+  ...["best", "settings", "compare", "compass"].map((t) => ({ name: `Coffee page dialing in ${t}`, hash: "brew/stash/bag-1", act: async (p) => {
+    await p.getByTestId(`dial-tab-${t}`).click();
+    if (t === "settings") { await p.getByTestId("dial-outcome").selectOption("extraction"); await p.getByTestId("dial-filter-custom").click().catch(() => {}); }
+    await p.getByTestId("coffee-dial-in").scrollIntoViewIfNeeded();
+  } })),
   { name: "Coffee page unopened", hash: "brew/stash/bag-2", act: async (p) => p.getByTestId("coffee-2").waitFor() },
   { name: "Coffee page ⋯ menu", hash: "brew/stash/bag-1", act: async (p) => p.locator('[data-testid="coffee-1"] .coffee-hero .menu .icon-btn').click() },
   { name: "Coffee page use coffee", hash: "brew/stash/bag-1", act: async (p) => { await p.locator('[data-testid="coffee-1"] .coffee-hero .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.locator('[data-testid="bag-use"]').waitFor(); } },

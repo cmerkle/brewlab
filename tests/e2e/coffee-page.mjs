@@ -103,8 +103,37 @@ try {
     await card.getByTestId("dial-best").waitFor();
     const bestRating = Math.max(...top[1].map((x) => x.rating));
     assert.match(await card.getByTestId("dial-best").textContent(), new RegExp(`(Best so far|Your top cup)${String(bestRating).replace(".", "\\.")}★`));
+    await card.getByTestId("dial-next").waitFor();
+    assert.match(await card.getByTestId("dial-next").textContent(), /Brew it the same way|Go back to your best|Keep dialing in/);
     await card.getByTestId("dial-tab-settings").click();
     await card.getByTestId("dial-settings").waitFor();
+    // Scatter charts: one per setting that varied; the outcome selector moves every chart to a scale.
+    assert.ok(await card.getByTestId("dial-scatter").count() >= 1, "a chart per setting that varied");
+    await card.getByTestId("dial-filter-all").click().catch(() => {}); // only when the cups vary
+    const nAll = top[1].length;
+    assert.match(await card.getByTestId("dial-cups").textContent(), new RegExp(`${nAll} (of ${nAll} )?rated cups`));
+    const answered = brews.filter((x) => x.inventoryId === top[0].id && x.sliders?.extraction != null).length; // a scale answer counts without stars too
+    await card.getByTestId("dial-outcome").selectOption("extraction");
+    assert.match(await card.getByTestId("dial-outcome-n").textContent(), new RegExp(`^${answered} cups? answered Sour / Bitter`), "unanswered cups are left out, never counted as the middle");
+    const dots = await card.locator("[data-testid^=dial-dot-]").count();
+    assert.ok(dots <= answered * 8, "dots are only for answered cups"); // one answer: nothing to chart
+    await card.getByTestId("dial-settings-table").click();
+    await card.getByTestId("dial-table").waitFor();
+    // A cup is ground on one grinder: its row shows a grind under at most one grinder's column.
+    const grindCols = await card.getByTestId("dial-table").locator("thead th").evaluateAll((ths) => ths.map((t, i) => (t.textContent.startsWith("Grind (") ? i : -1)).filter((i) => i >= 0));
+    const doubled = await card.getByTestId("dial-table").locator("tbody tr").evaluateAll((trs, cols) => trs.filter((tr) => cols.filter((i) => tr.children[i].textContent !== "—").length > 1).length, grindCols);
+    if (doubled) throw new Error(`${doubled} cups show a grind under two grinders`);
+    await card.getByTestId("dial-settings-table").click();
+    await card.getByTestId("dial-outcome").selectOption("rating");
+    // Tapping a dot opens that brew.
+    await card.locator("[data-testid^=dial-dot-]").first().click();
+    await page.waitForURL(/#\/brew\/log\/brew-\d+/);
+    await page.goBack();
+    await card.getByTestId("dial-tab-compare").click();
+    await card.getByTestId("dial-compare-table").waitFor();
+    await card.getByTestId("dial-compare-best").click();
+    await card.getByTestId("dial-compare").waitFor();
+    await card.getByTestId("dial-compare-previous").click();
     await card.getByTestId("dial-tab-compass").click();
     const compass = card.getByTestId("dial-compass");
     await compass.waitFor();
@@ -116,10 +145,32 @@ try {
     }
     await card.getByTestId("dial-tab-progress").click();
     await card.getByTestId("dial-progress").waitFor();
+    // An overlay on its own scale (dashed); the pick is kept; nothing = rating only.
+    if (await card.getByTestId("dial-overlay").count()) {
+      await card.getByTestId("dial-overlay").selectOption("temp");
+      await card.getByTestId("dial-overlay-line").waitFor();
+      await card.getByTestId("dial-overlay").selectOption("");
+      assert.equal(await card.getByTestId("dial-overlay-line").count(), 0);
+    }
+    // A phone's chart shows the latest 12 cups until Show all.
+    const chartDots = () => card.locator('[data-testid="dial-progress"] svg circle.dot').count();
+    if (top[1].length > 12) {
+      assert.equal(await chartDots(), 12, "the latest 12 on a phone");
+      assert.match(await card.getByTestId("dial-progress-window").textContent(), new RegExp(`latest 12 of ${top[1].length} cups`));
+    }
+    // Rows name two changes, then "+N more"; Show every change lists them all.
+    const rowsText = () => card.locator("ol.dial-steps").textContent();
+    if (await card.getByTestId("dial-every-change").count()) {
+      assert.match(await rowsText(), /\+\d+ more/);
+      await card.getByTestId("dial-every-change").check();
+      assert.doesNotMatch(await rowsText(), /\+\d+ more/);
+      await card.getByTestId("dial-every-change").uncheck();
+    }
     if (top[1].length > 10) {
       assert.equal(await card.locator("ol.dial-steps > li").count(), 10, "the latest 10 first");
       await card.getByTestId("dial-progress-all").click();
     }
+    assert.equal(await chartDots(), top[1].length, "Show all shows every cup on the chart too");
     assert.equal(await card.locator("ol.dial-steps > li").count(), top[1].length, "one numbered row per rated cup");
     assert.match(await card.locator("ol.dial-steps > li").last().textContent(), /^1First cup/);
     await page.reload();
@@ -140,8 +191,31 @@ try {
     assert.equal(await best.getByTestId("best-recipe").count(), 0, "no recipe filter while rating recipes");
     assert.equal(await page.getByTestId("chart-drivers").count(), 0, "What moves your ratings is gone (What you rate highest covers it)");
     if (await page.getByTestId("chart-sliders").count()) assert.match(await page.getByTestId("chart-sliders").textContent(), /landed/);
+    // Ratings in rating colour: the Brew ratings columns and the average rating per day/week/month.
+    const fills = await page.getByTestId("chart-ratings").locator("path.col").evaluateAll((ps) => ps.map((x) => x.style.fill));
+    assert.ok(fills.length && fills.every((f) => /rate-/.test(f)), `rating columns are rating-coloured: ${fills}`);
+    const trend = page.getByTestId("chart-rating-trend");
+    await trend.waitFor();
+    assert.match(await trend.textContent(), /Average rating per (day|week|month)/);
+    await trend.locator("rect.hit").last().focus();
+    assert.match(await trend.locator(".tip").textContent(), /★|No rated brews/, "every column has a tooltip");
   });
 
+  await step("the compass is drawn when its words load late, and after a resize (a fold)", async () => {
+    const brews = await get("/api/brews");
+    const withScales = (await get("/api/inventory")).find((b) => brews.some((x) => x.inventoryId === b.id && x.rating != null && x.sliders?.extraction != null && x.sliders?.strength != null));
+    if (!withScales) return;
+    await page.goto(`${base}/#/brew/stash/bag-${withScales.id}`);
+    await page.getByTestId("dial-tab-compass").click();
+    await page.route("**/api/brew-vocab*", async (r) => { await new Promise((ok) => setTimeout(ok, 800)); await r.continue(); });
+    await page.reload();
+    await page.locator(".dial-compass svg").waitFor({ timeout: 10000 });
+    const vp = page.viewportSize();
+    await page.setViewportSize({ width: Math.max(360, vp.width - 200), height: vp.height });
+    await page.locator(".dial-compass svg").waitFor();
+    await page.setViewportSize(vp);
+    await page.unroute("**/api/brew-vocab*");
+  });
   await step("a deleted coffee's page says so", async () => {
     await page.goto(`${base}/#/brew/stash/bag-99999`);
     await page.getByTestId("coffee-missing").waitFor();

@@ -304,8 +304,8 @@ try {
     const t2 = await theme();
     await p.getByRole("group", { name: "Theme" }).getByRole("button", { name: "Dark" }).click();
     const t3 = await theme();
-    check(t0[0] === "dark" && t0[2] === "#000000" && t1[0] === "light" && t1[1] !== t0[1]
-      && t2[0] === "light" && t2[2] === "#f2f2f7" && t3[0] === "dark",
+    check(t0[0] === "dark" && t0[2] === "#12100e" && t1[0] === "light" && t1[1] !== t0[1]
+      && t2[0] === "light" && t2[2] === "#f5f0ea" && t3[0] === "dark",
       `theme: dark by default (${t0.join(" ")}), Light → ${t1.join(" ")}, kept after reload (${t2[0]}), Dark again (${t3[0]})`);
   }
   await p.getByRole("button", { name: "Back to More" }).click();

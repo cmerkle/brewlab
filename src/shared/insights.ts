@@ -83,7 +83,8 @@ export function autoUnit(r: { from: Date; to: Date }): Unit {
   return days <= 31 ? "day" : days <= 120 ? "week" : "month";
 }
 
-export interface Bucket { key: string; start: Date; label: string; brews: number; grams: number }
+/** `rated` / `ratingSum`: the bucket's rated brews (for its average rating). */
+export interface Bucket { key: string; start: Date; label: string; brews: number; grams: number; rated: number; ratingSum: number }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const bucketStart = (d: Date, u: Unit) => (u === "day" ? startOfDay(d) : u === "week" ? startOfWeek(d) : startOfMonth(d));
 const nextBucket = (d: Date, u: Unit) => (u === "day" ? addDays(d, 1) : u === "week" ? addDays(d, 7) : new Date(d.getFullYear(), d.getMonth() + 1, 1));
@@ -94,7 +95,7 @@ export function timeline(brews: InsightBrew[], r: { from: Date; to: Date }, unit
   const out: Bucket[] = [];
   const index = new Map<string, Bucket>();
   for (let d = bucketStart(r.from, unit); d < r.to; d = nextBucket(d, unit)) {
-    const b = { key: dayKey(d), start: d, label: bucketLabel(d, unit), brews: 0, grams: 0 };
+    const b = { key: dayKey(d), start: d, label: bucketLabel(d, unit), brews: 0, grams: 0, rated: 0, ratingSum: 0 };
     out.push(b);
     index.set(b.key, b);
   }
@@ -103,6 +104,7 @@ export function timeline(brews: InsightBrew[], r: { from: Date; to: Date }, unit
     if (!b) continue;
     b.brews++;
     b.grams += gramsOf(br);
+    if (br.rating != null) { b.rated++; b.ratingSum += br.rating; }
   }
   return out;
 }
