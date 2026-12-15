@@ -205,7 +205,7 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
       issues.push(`text overflows its box (${el.scrollWidth}>${el.clientWidth}): ${desc(el)}`);
     // 4. overlapping siblings in a row
     if (cs.display.includes("flex") || cs.display.includes("grid")) {
-      const kids = [...el.children].filter((k) => visible(k) && !["absolute", "fixed"].includes(getComputedStyle(k).position));
+      const kids = [...el.children].filter((k) => visible(k) && !["absolute", "fixed", "sticky"].includes(getComputedStyle(k).position));
       for (let i = 0; i < kids.length; i++)
         for (let j = i + 1; j < kids.length; j++) {
           const a = kids[i].getBoundingClientRect(), b = kids[j].getBoundingClientRect();

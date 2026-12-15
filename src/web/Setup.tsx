@@ -8,10 +8,10 @@ import { AiProvider, AiSettings } from "./AiProvider";
 import { Wordmark } from "./Logo";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear } from "./GearLibrary";
 import { PrefsEditor, ResetPrefs } from "./discover/Taste";
-import { useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead } from "./ui";
+import { useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen } from "./ui";
 
 interface Template {
-  id: string; name: string; method: string; credit: string | null; brewerName: string | null; grinderName: string | null;
+  id: string; name: string; method: string; credit: string | null; brewerId: string | null; brewerName: string | null; grinderName: string | null;
   grindSetting: number | null; grinderId: string | null; doseG: number; waterG: number; tempC: number | null; alreadyAdded: boolean;
 }
 
@@ -326,23 +326,27 @@ export function PrefsForm() {
 
 /* ------------------------------ 4 · Starter recipes ------------------------------ */
 
-/** Starter recipes for the gear you can use (setup, and Recipes when you have none yet). */
-export function RecipesStep({ onAdded, doneLabel = "Next" }: { onAdded: () => void; doneLabel?: string }) {
+const tplKey = (t: Template) => `${t.id}::${t.brewerId}`;
+
+/** Library recipes for the gear you can use, each brewer on its own: setup's starter recipes, Recipes' + → From the
+    recipe library, and the offer after adding a brewer (`brewerId`). Setup ticks them all; the library starts empty. */
+export function RecipesStep({ onAdded, doneLabel = "Next", brewerId, preselect = true, hint }: { onAdded: () => void; doneLabel?: string; brewerId?: string; preselect?: boolean; hint?: string }) {
   const { reload, act, gear } = useData();
   const temp = useTemp();
   const [list, setList] = useState<Template[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   useEffect(() => {
-    api.get<Template[]>("/api/setup/templates").then((l) => {
+    api.get<Template[]>(`/api/setup/templates${brewerId ? `?brewerId=${encodeURIComponent(brewerId)}` : ""}`).then((l) => {
       setList(l);
-      setPicked(new Set(l.filter((t) => !t.alreadyAdded).map((t) => t.id)));
+      if (preselect) setPicked(new Set(l.filter((t) => !t.alreadyAdded).map(tplKey)));
     }).catch(() => setList([]));
-  }, []);
+  }, [brewerId]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = picked.size;
   const add = async () => {
     if (!n) return onAdded();
+    const items = (list ?? []).filter((t) => picked.has(tplKey(t)) && t.brewerId).map((t) => ({ id: t.id, brewerId: t.brewerId }));
     const ok = await act(async () => {
-      const r = await api.post<{ created: unknown[] }>("/api/recipes/from-templates", { ids: [...picked] });
+      const r = await api.post<{ created: unknown[] }>("/api/recipes/from-templates", { items });
       await reload(["recipes"]);
       return r;
     }, `Added ${n} recipe${n === 1 ? "" : "s"}`);
@@ -350,31 +354,31 @@ export function RecipesStep({ onAdded, doneLabel = "Next" }: { onAdded: () => vo
   };
   const groups = useMemo(() => {
     const m = new Map<string, Template[]>();
-    for (const t of list ?? []) m.set(t.brewerName ?? "", [...(m.get(t.brewerName ?? "") ?? []), t]);
+    for (const t of list ?? []) m.set(t.brewerId ?? "", [...(m.get(t.brewerId ?? "") ?? []), t]);
     return [...m.entries()];
   }, [list]);
   return (
     <>
-      <p className="hint">Recipes your gear can brew, with grind settings already in your grinder's units. Untick any you don't want.</p>
+      <p className="hint">{hint ?? (preselect ? "Recipes your gear can brew, with grind settings already in your grinder's units. Untick any you don't want." : "Recipes your gear can brew, with grind settings already in your grinder's units. Tick the ones you want.")}</p>
       {!list && <p className="muted">Loading…</p>}
       {list && list.length === 0 && <p className="muted">No starter recipes fit your gear yet — add a brewer (Back), or skip and write your own.</p>}
       {list && list.length > 0 && (
         <div className="row wrap" data-testid="tpl-bulk">
           {/* Recipes already in your list stay unticked: they're never added twice. */}
-          <button type="button" disabled={!list.some((t) => !t.alreadyAdded)} onClick={() => setPicked(new Set(list.filter((t) => !t.alreadyAdded).map((t) => t.id)))}>Select all</button>
+          <button type="button" disabled={!list.some((t) => !t.alreadyAdded)} onClick={() => setPicked(new Set(list.filter((t) => !t.alreadyAdded).map(tplKey)))}>Select all</button>
           <button type="button" disabled={!n} onClick={() => setPicked(new Set())}>Deselect all</button>
           {!list.some((t) => !t.alreadyAdded) && <span className="muted small">All of these are already in your recipes.</span>}
         </div>
       )}
       {groups.map(([brewer, ts]) => (
         <section key={brewer}>
-          <h2 className="group">{brewer}</h2>
+          {!brewerId && <h2 className="group">{ts[0].brewerName}</h2>}
           <ul className="lib-list">
             {ts.map((t) => (
-              <li key={t.id} data-template={t.id}>
+              <li key={tplKey(t)} data-template={t.id}>
                 <label className="tpl">
-                  <input type="checkbox" checked={picked.has(t.id)} disabled={t.alreadyAdded}
-                    onChange={(e) => setPicked((s) => { const x = new Set(s); e.target.checked ? x.add(t.id) : x.delete(t.id); return x; })} />
+                  <input type="checkbox" checked={picked.has(tplKey(t))} disabled={t.alreadyAdded}
+                    onChange={(e) => setPicked((s) => { const x = new Set(s); e.target.checked ? x.add(tplKey(t)) : x.delete(tplKey(t)); return x; })} />
                   <span className="lib-main">
                     <strong>{t.name}</strong>
                     <span className="muted small" data-testid="tpl-detail">
@@ -394,6 +398,27 @@ export function RecipesStep({ onAdded, doneLabel = "Next" }: { onAdded: () => vo
       </div>
     </>
   );
+}
+
+/** Recipes' + → From the recipe library (nothing ticked), or the offer after adding a brewer (its recipes ticked). */
+export function LibraryRecipes({ brewer, onClose }: { brewer?: { id: string; name: string }; onClose: () => void }) {
+  return (
+    <FullScreen title={brewer ? `Recipes for ${brewer.name}` : "Recipes from the library"} onClose={onClose}>
+      <div className="stack" data-testid="library-recipes">
+        <RecipesStep brewerId={brewer?.id} preselect={!!brewer} doneLabel={brewer ? "Not now" : "Close"} onAdded={onClose}
+          hint={brewer ? `The recipe library has recipes for your ${brewer.name}, with grind settings already in your grinder's units. Untick any you don't want.` : undefined} />
+      </div>
+    </FullScreen>
+  );
+}
+
+/** A brewer just added: does the library have recipes for it that aren't in your list yet? */
+export async function hasLibraryRecipes(brewerId: string) {
+  try {
+    return (await api.get<Template[]>(`/api/setup/templates?brewerId=${encodeURIComponent(brewerId)}`)).some((t) => !t.alreadyAdded);
+  } catch {
+    return false;
+  }
 }
 
 /* ------------------------------ 5 · Discover ------------------------------ */
