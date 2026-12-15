@@ -124,7 +124,12 @@ The rest and peak windows are rules of thumb you can change (*Settings → Brewi
 - **Brewers, grinders, recipes, brew methods and waters,** by number of brews or by grams of coffee used.
 - **Your coffee by roaster, origin, roast level and process:** counted by brews or grams of coffee used in the period, by bags in your Stash now, or by every bag you've had (a switch on that section).
 - **What you rate highest:** each coffee, roaster, origin, roast level, process, variety, recipe, brewer, grinder or water against your average rating (values with fewer than three rated brews are drawn paler); optionally for one recipe.
-- **Where your well-rated cups landed:** the average spot on each scale for the cups you rated well.
+Insights has five tabs: **Overview**, **Coffee**, **Gear**, **Taste** and **Brewing**. The period applies to all of them.
+
+- **Taste and Brewing** share their own filters (coffee, roaster, origin, process, roast, variety, recipe, brewer, grinder, method, water) and a switch between counting each cup or each coffee once (averages only).
+  - **Taste:** *What stands out* (a few plain sentences about differences big enough and on enough cups and coffees, worked out without AI), your taste profile (4.5★+ cups against the rest, or top against bottom quarter, with the difference on each scale), the average rating at each stop of each scale, how your answers spread, scales by group (or each group against all cups), one scale across groups, two groups compared, a 5 × 5 grid of two scales, scales over time, and which scales go together.
+  - **Brewing:** *What stands out* for settings, each setting against the rating or a scale (grind for one grinder and method at a time, or all; optionally against each coffee's own average), and correlations between settings and outcomes.
+  - Tap any mark for the cups behind it; each opens its brew. Unanswered scales are left out and counted, never treated as the middle. Correlations are shown from 25 cups and are about what goes together, not what causes what.
 
 Every chart has a *Table* view, and hovering or tabbing to a bar shows its numbers.
 

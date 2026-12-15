@@ -26,6 +26,7 @@ import { freshnessAge } from "../shared/stash.js";
 import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
 import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, gramsOf, type Period } from "../shared/insights.js";
+import { timelineDiffs, timelineLines } from "../shared/timeline.js";
 import { httpUrl } from "../shared/url.js";
 
 /** Stash order: open, then unopened, then finished; newest first. */
@@ -108,7 +109,9 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   // brewedOn is the local day, the one the log shows and from/to filter on.
   const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
     grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, rating: b.rating, tasteTags: b.tasteTags,
-    ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec, waterName: b.waterName ?? null, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}) });
+    ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec, waterName: b.waterName ?? null, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
+    // Steps that went differently from the plan (over/under-poured, started late/early); get_brew has every step.
+    ...(timelineDiffs(b.timeline, b.steps).length ? { offPlan: timelineDiffs(b.timeline, b.steps) } : {}) });
   const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
     doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, waterName: r.waterName ?? null, favorite: r.favorite, ...(r.owner ? { owner: r.owner, editable: false } : {}) });
 
@@ -201,13 +204,15 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "get_brew",
-      description: "One brew's full record: steps, planned vs actual timing, water, everyone's ratings and notes.",
+      description: "One brew's full record: steps, each step as brewed (planned vs actual start and grams poured), water, everyone's ratings and notes.",
       input: z.object({ id: z.number().int() }),
       run: (a) => {
         const b = brewLog(db, uid, " AND b.id=?", [a.id])[0];
         if (!b) return { label: "a brew", result: { error: "No brew with that id in this person's log." } };
         return { label: `brew of ${localDayOf(b.brewedAt)}`, result: { ...brewBrief(b), notes: clip(b.notes, 2000), brewerId: b.brewerId, grinderId: b.grinderId,
-          grindSecondary: b.grindSecondary, waterName: b.waterName ?? null, steps: b.steps, timeline: b.timeline, drinkers: b.drinkers, editable: Boolean(b.mine) } };
+          grindSecondary: b.grindSecondary, waterName: b.waterName ?? null, steps: b.steps,
+          // Each step as brewed in words: planned vs actual start and grams poured (the timer's − / +, or corrected after brewing).
+          ...(b.timeline ? { stepsAsBrewed: timelineLines(b.timeline, b.steps) } : {}), drinkers: b.drinkers, editable: Boolean(b.mine) } };
       },
     },
     {

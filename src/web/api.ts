@@ -1,3 +1,4 @@
+import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
 import type { Hardness, VolumeUnit, WaterAdditive, WaterBase, WaterLine } from "../shared/water";
@@ -211,7 +212,7 @@ export interface Brew {
   /** When each step actually started, from the timer (null for brews logged by hand or before). */
   timeline: BrewTimeline | null;
 }
-export interface BrewTimeline { steps: { plannedSec: number; startSec: number }[]; finishSec: number | null }
+export type { BrewTimeline };
 
 /** "For next time" (src/server/advice.ts). */
 export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }

@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { api, ApiError } from "./api";
 import { Wordmark } from "./Logo";
 import { httpUrl } from "../shared/url";
+import { clearReopen } from "./reopen";
 import { clearAssistantConversations } from "./brew/assistantStore";
 
 export interface Person { id: number; name: string; username: string | null; role: "admin" | "member"; avatar?: string | null }
@@ -19,7 +20,9 @@ export interface Me {
 
 const IDLE_NOTE = "brewlab.signedOutIdle";
 /** A brew on this device that isn't saved yet (the timer is running, or it's on the log screen). */
-const brewInProgress = () => { try { return Boolean(JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null")); } catch { return false; } };
+/** Saved before the timer started (Brew setup, the timer at 0:00, a log without the timer): not a brew in progress (ScaleDialog's `notStarted`). */
+const notStarted = (a: { phase?: string; notStarted?: boolean }) => a.phase === "setup" || a.notStarted === true;
+const brewInProgress = () => { try { const a = JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null"); return Boolean(a) && !notStarted(a); } catch { return false; } };
 
 /**
  * Signs this device out after the household's inactivity limit (the server enforces it as well, for
@@ -94,7 +97,7 @@ const PERSONAL_PREFS = ["brewlab.activeBrew"];
  */
 export async function signOut() {
   let active = false;
-  try { active = Boolean(JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null")); } catch { /* private mode */ }
+  try { const a = JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null"); active = Boolean(a) && !notStarted(a); } catch { /* private mode */ }
   if (active && !confirm("A brew on this device isn't saved yet. Signing out discards it. Sign out anyway?")) return;
   let out: { logoutUrl?: string | null };
   try {
@@ -104,6 +107,7 @@ export async function signOut() {
     return;
   }
   for (const k of PERSONAL_PREFS) try { localStorage.removeItem(k); } catch { /* private mode */ }
+  clearReopen();
   clearAssistantConversations();
   // Signed in with single sign-on: sign out at the provider too (it sends you back here).
   if (out?.logoutUrl && /^https?:\/\//.test(out.logoutUrl)) { location.href = out.logoutUrl; return; }

@@ -148,7 +148,19 @@ export const presetOf = (id: string | null | undefined): Preset => THEME_PRESETS
  * `accentText`: the accent as text — links, tinted buttons (accent text on `accentSoft`) and chips that are on — moved
  * until it's readable (4.5:1) on the card and on its own wash.
  */
-export interface Palette extends Surfaces { accent: string; accentInk: string; accentSoft: string; accentText: string; chart: string; adjusted: boolean }
+/** `corrPos` / `corrNeg`: the two ends of a correlation (a diverging pair: the chart colour and its opposite hue; a grey accent uses Copper's). */
+/**
+ * `distInk`: the number colour on each answer-spread shade (`DIST_STEPS`): the text colour or the card colour, whichever reads better
+ * on it, else black or white when neither reaches 4.5:1 (a mid shade of some accents). tests/theme.test.mjs holds 4.5:1 everywhere.
+ */
+export interface Palette extends Surfaces { accent: string; accentInk: string; accentSoft: string; accentText: string; chart: string; corrPos: string; corrNeg: string; distInk: string[]; adjusted: boolean }
+function distInk(chart: string, s: Surfaces): string[] {
+  const best = (bg: string, cs: string[]) => cs.reduce((a, c) => (contrast(c, bg) > contrast(a, bg) ? c : a));
+  return DIST_STEPS.map((t) => {
+    const bg = mixOklab(s.surface, chart, t / 100), ink = best(bg, [s.text, s.surface]);
+    return contrast(ink, bg) >= 4.5 ? ink : best(bg, ["#000000", "#ffffff"]);
+  });
+}
 const textOn = (accent: string, soft: string, s: Surfaces, mode: Mode) =>
   adjust(accent, mode === "light" ? "#000000" : "#ffffff", (c) => [soft, s.surface, s.surface2, s.bg].every((b) => contrast(c, b) >= 4.5)); // links also sit on --surface-2 panels
 
@@ -165,11 +177,22 @@ export function toOklab(hex: string): [number, number, number] {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b), q = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * q, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * q, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * q];
 }
-function fromOklab([L, A, B]: [number, number, number]): [number, number, number] | null {
+function fromOklab([L, A, B]: [number, number, number], clamp = false): [number, number, number] | null {
   const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3, m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3, q = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
   const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * q, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * q, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * q];
-  return rgb.every((v) => v >= -1e-4 && v <= 1 + 1e-4) ? (rgb.map((v) => Math.round(gam(Math.min(1, Math.max(0, v))) * 255)) as [number, number, number]) : null;
+  return clamp || rgb.every((v) => v >= -1e-4 && v <= 1 + 1e-4) ? (rgb.map((v) => Math.round(gam(Math.min(1, Math.max(0, v))) * 255)) as [number, number, number]) : null;
 }
+/** `a` moved `t` (0–1) of the way towards `b` in OKLab — what CSS `color-mix(in oklab, …)` does. */
+export function mixOklab(a: string, b: string, t: number): string {
+  const p = toOklab(a), q = toOklab(b);
+  return rgbToHex(fromOklab([0, 1, 2].map((i) => p[i] + (q[i] - p[i]) * t) as [number, number, number], true)!);
+}
+/**
+ * Insights' answer-spread bars: the share of the chart colour (%) mixed into the card for stops 1–5. Held apart by
+ * tests/theme.test.mjs: neighbouring steps differ visibly on every preset and accent, the strongest is a 3:1 mark.
+ */
+export const DIST_STEPS = [20, 38, 56, 76, 100] as const;
+
 /** Chart marks need colour: an accent weaker than CHART_CHROMA is given that chroma (same hue and lightness, as far as sRGB allows). Greys stay grey. */
 const CHART_CHROMA = 0.1;
 export function chartBase(hex: string): string {
@@ -179,13 +202,28 @@ export function chartBase(hex: string): string {
   return hex;
 }
 
+/** The opposite hue (OKLab a/b flipped), same lightness, chroma kept as far as sRGB allows. A grey stays itself. */
+export function oppositeHue(hex: string): string {
+  const [L, A, B] = toOklab(hex), c = Math.hypot(A, B);
+  if (c < 0.02) return hex;
+  for (let k = c; k > 0.02; k -= 0.005) { const rgb = fromOklab([L, (-A / c) * k, (-B / c) * k]); if (rgb) return rgbToHex(rgb); }
+  return hex;
+}
+/** A correlation's two ends: the chart colour (Copper's when it's grey, which has no opposite) and its opposite hue, each 3:1 on the card. */
+function corrPair(chart: string, s: Surfaces, mode: Mode): { corrPos: string; corrNeg: string } {
+  const [, A, B] = toOklab(chart);
+  const pos = Math.hypot(A, B) < 0.02 ? COPPER[mode].chart : chart;
+  const readable = (c: string) => adjust(c, mode === "light" ? "#000000" : "#ffffff", (x) => contrast(x, s.surface) >= 3);
+  return { corrPos: readable(pos), corrNeg: readable(oppositeHue(pos)) };
+}
+
 export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
   const s = presetOf(a?.preset)[mode];
   const pick = a?.accent && HEX.test(a.accent) ? a.accent.toLowerCase() : null;
   if (!pick) {
     const c = COPPER[mode];
     const soft = mix(s.surface, c.accent, mode === "light" ? 0.12 : 0.2);
-    return { ...s, accent: c.accent, accentInk: c.ink, accentSoft: soft, accentText: textOn(c.accent, soft, s, mode), chart: c.chart, adjusted: false };
+    return { ...s, accent: c.accent, accentInk: c.ink, accentSoft: soft, accentText: textOn(c.accent, soft, s, mode), chart: c.chart, ...corrPair(c.chart, s, mode), distInk: distInk(c.chart, s), adjusted: false };
   }
   const accent = mode === "light"
     ? adjust(pick, "#000000", (c) => contrast(c, "#ffffff") >= 4.5 && contrast(c, s.surface) >= 3)
@@ -196,7 +234,7 @@ export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
     ? adjust(base, "#000000", (c) => contrast(c, s.surface) >= 3)
     : adjust(base, "#ffffff", (c) => contrast(c, s.surface) >= 3);
   const soft = mix(s.surface, accent, mode === "light" ? 0.12 : 0.2);
-  return { ...s, accent, accentInk, accentSoft: soft, accentText: textOn(accent, soft, s, mode), chart, adjusted: accent !== pick };
+  return { ...s, accent, accentInk, accentSoft: soft, accentText: textOn(accent, soft, s, mode), chart, ...corrPair(chart, s, mode), distInk: distInk(chart, s), adjusted: accent !== pick };
 }
 
 /** The CSS custom properties for a palette (set on <html>; the stylesheet's own values are DEFAULT_APPEARANCE's, kept equal by tests/theme.test.mjs). */
@@ -204,6 +242,7 @@ export function themeVars(p: Palette): Record<string, string> {
   return {
     "--bg": p.bg, "--surface": p.surface, "--surface-2": p.surface2, "--line": p.line, "--text": p.text, "--muted": p.muted,
     "--bar": p.bar, "--chart-track": p.chartTrack, "--accent": p.accent, "--accent-ink": p.accentInk, "--accent-soft": p.accentSoft, "--accent-text": p.accentText,
-    "--chart-1": p.chart,
+    "--chart-1": p.chart, "--corr-pos": p.corrPos, "--corr-neg": p.corrNeg,
+    ...Object.fromEntries(p.distInk.map((c, i) => [`--dist-ink-${i + 1}`, c])),
   };
 }

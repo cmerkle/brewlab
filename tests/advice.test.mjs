@@ -208,7 +208,7 @@ test("AI suggestions: the prompt has the brew in full; numbers are kept in range
   assert.deepEqual([s.basis, s.model, s.advice.diagnosis], ["ai", "coach-test", "under"]);
   assert.deepEqual(s.advice.changes.map((c) => [c.kind, c.from, c.to]), [["grind", 5, 8], ["temp", 94, 100], ["technique", null, null]], "grind inside the dial, temperature ≤ 100");
   const prompt = prompts.at(-1);
-  for (const part of ["## The brew", "Test ZP6", "pourover", "Pour to 300 g: 0:45 → 0:38", "Finished at 2:30", "tasted: sour, blueberry", "process: fast drawdown", "## Earlier brews of the same recipe", "tasted thin"])
+  for (const part of ["## The brew", "Test ZP6", "pourover", "Pour: started 0:38 (planned 0:45, 7 s early); poured to 300 g", "Finished at 2:30", "tasted: sour, blueberry", "process: fast drawdown", "## Earlier brews of the same recipe", "tasted thin"])
     assert.ok(prompt.includes(part), `prompt has "${part}"`);
   // A reply that isn't the expected shape: rules of thumb, said so.
   AI_REPLY = { verdict: "make it better", changes: "lots" };

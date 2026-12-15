@@ -28,8 +28,10 @@ export function useWidth<T extends HTMLElement>() {
 const fmt = (n: number) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
 
 /** A card: title, a one-line subtitle, the chart — or its table. */
-export function ChartCard({ title, sub, table, children, wide, action, testId }: {
-  title: string; sub?: ReactNode; table: { head: string[]; rows: (string | number)[][] }; children: ReactNode; wide?: boolean; action?: ReactNode; testId?: string;
+export function ChartCard({ title, sub, table, children, wide, action, controls, testId }: {
+  title: string; sub?: ReactNode; table: { head: string[]; rows: (string | number)[][] }; children: ReactNode; wide?: boolean; action?: ReactNode;
+  /** Labelled pickers under the title, shown with the chart and its table alike (the table follows them). */
+  controls?: ReactNode; testId?: string;
 }) {
   const [asTable, setAsTable] = useState(false);
   return (
@@ -44,8 +46,9 @@ export function ChartCard({ title, sub, table, children, wide, action, testId }:
           <button type="button" className="link small" aria-pressed={asTable} onClick={() => setAsTable((x) => !x)}>{asTable ? "Chart" : "Table"}</button>
         </div>
       </header>
+      {controls && <div className="chart-controls">{controls}</div>}
       {asTable ? (
-        <div className="table-wrap">
+        <div className="table-wrap" tabIndex={0} role="region" aria-label={`${title}: table`}>
           <table className="data-table">
             <thead><tr>{table.head.map((h, i) => <th key={i} className={i ? "num" : ""}>{h}</th>)}</tr></thead>
             <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j ? "num" : ""}>{typeof c === "number" ? fmt(c) : c}</td>)}</tr>)}</tbody>

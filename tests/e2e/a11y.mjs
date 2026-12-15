@@ -14,6 +14,8 @@ const SCREENS = [
   { name: "Stash", hash: "brew/stash" },
   { name: "Brew log", hash: "brew/log" },
   { name: "Insights", hash: "brew/insights" },
+  { name: "Insights taste", hash: "brew/insights/taste" },
+  { name: "Insights brewing", hash: "brew/insights/brewing" },
   { name: "Gear", hash: "brew/gear" },
   { name: "Water", hash: "brew/water" },
   { name: "Guide", hash: "brew/guide" },

@@ -148,6 +148,34 @@ export function scatterOf<T extends DialBrew>(brews: T[], x: (b: T) => number | 
   const groups = [...by].filter(([, ys]) => ys.length >= 2).map(([v, ys]) => ({ x: v, n: ys.length, avg: ys.reduce((a, c) => a + c, 0) / ys.length })).sort((a, b) => a.x - b.x);
   return { points, groups, noOutcome, noSetting };
 }
+/**
+ * The scatter's trend line (owner's choice 2026-12-15, replacing a mark per shared value): the average outcome along the setting. A
+ * setting with at most `TREND_BINS` values gets a point per value; more get up to that many groups of about equal size (≥ 5 cups each),
+ * each at its cups' average setting. Fewer than two points = no line.
+ */
+export const TREND_BINS = 6;
+export function trendOf(points: { x: number; y: number }[]): { x: number; avg: number; n: number; lo: number; hi: number }[] {
+  const ps = [...points].sort((a, b) => a.x - b.x);
+  const mean = (v: number[]) => v.reduce((a, c) => a + c, 0) / v.length;
+  const distinct = [...new Set(ps.map((p) => p.x))];
+  let bins: { x: number; y: number }[][];
+  if (distinct.length <= TREND_BINS) bins = distinct.map((v) => ps.filter((p) => p.x === v));
+  else {
+    const k = Math.min(TREND_BINS, Math.floor(ps.length / 5));
+    if (k < 2) return [];
+    bins = [];
+    let start = 0;
+    for (let i = 1; i <= k; i++) {
+      let end = Math.round((i * ps.length) / k);
+      while (end < ps.length && end > 0 && ps[end].x === ps[end - 1].x) end++; // one value never splits across two groups
+      if (end > start) bins.push(ps.slice(start, end));
+      start = end;
+    }
+  }
+  const out = bins.filter((b) => b.length).map((b) => ({ x: mean(b.map((p) => p.x)), avg: mean(b.map((p) => p.y)), n: b.length, lo: b[0].x, hi: b[b.length - 1].x }));
+  return out.length >= 2 ? out : [];
+}
+
 /** The value whose cups rated best on average, among values with two or more cups; null when none has two. */
 export function bestGroup(groups: { x: number; n: number; avg: number }[]): { x: number; n: number; avg: number } | null {
   return groups.length ? groups.reduce((m, g) => (g.avg > m.avg + 1e-9 || (Math.abs(g.avg - m.avg) < 1e-9 && g.n > m.n) ? g : m)) : null;

@@ -178,7 +178,7 @@ try {
   });
 
   await step("Insights: the scales card", async () => {
-    await page.goto(`${base}/#/brew/insights`);
+    await page.goto(`${base}/#/brew/insights/coffee`);
     await page.evaluate(() => localStorage.setItem("brewlab.insights.period", JSON.stringify("all")));
     await page.reload();
     const best = page.getByTestId("chart-best");
@@ -190,7 +190,10 @@ try {
     assert.match(await best.textContent(), /your average [\d.]+★/, "values against your average");
     assert.equal(await best.getByTestId("best-recipe").count(), 0, "no recipe filter while rating recipes");
     assert.equal(await page.getByTestId("chart-drivers").count(), 0, "What moves your ratings is gone (What you rate highest covers it)");
-    if (await page.getByTestId("chart-sliders").count()) assert.match(await page.getByTestId("chart-sliders").textContent(), /landed/);
+    assert.equal(await page.getByTestId("chart-sliders").count(), 0, "the 4★+ scales card is gone (Your taste profile replaces it)");
+    await page.goto(`${base}/#/brew/insights/taste`);
+    await page.getByTestId("taste-section").waitFor();
+    await page.goto(`${base}/#/brew/insights/overview`);
     // Ratings in rating colour: the Brew ratings columns and the average rating per day/week/month.
     const fills = await page.getByTestId("chart-ratings").locator("path.col").evaluateAll((ps) => ps.map((x) => x.style.fill));
     assert.ok(fills.length && fills.every((f) => /rate-/.test(f)), `rating columns are rating-coloured: ${fills}`);

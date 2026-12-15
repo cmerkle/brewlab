@@ -31,6 +31,10 @@
   --radius: 14px;
   /* Charts (Insights): one hue, validated on the card surface — chroma, lightness band, ≥ 3:1. */
   --chart-1: #a85a22;
+  --corr-pos: #a85a22; /* correlations: the chart colour and its opposite hue (palette()) */
+  --corr-neg: #017ca8;
+  /* numbers on the answer-spread shades, stops 1–5 (palette() distInk) */
+  --dist-ink-1: #241a13; --dist-ink-2: #241a13; --dist-ink-3: #241a13; --dist-ink-4: #241a13; --dist-ink-5: #ffffff;
   --chart-track: #efe7de;
   color-scheme: light;
 }
@@ -63,6 +67,9 @@
   --frozen: #a3d3e8;
   --frozen-soft: #182c35;
   --chart-1: #cf7f3e;
+  --corr-pos: #cf7f3e;
+  --corr-neg: #35a0d9;
+  --dist-ink-1: #f3ece5; --dist-ink-2: #f3ece5; --dist-ink-3: #f3ece5; --dist-ink-4: #ffffff; --dist-ink-5: #1d1916;
   --chart-track: #2a241e;
   color-scheme: dark;
 }
@@ -109,6 +116,26 @@ button.info-btn[aria-expanded="true"] { color: var(--text); }
 .label-info { display: flex; align-items: center; gap: 2px; min-height: 28px; height: 28px; }
 .label-info > label { font-size: .82rem; font-weight: 500; color: var(--muted); }
 .label-info > .info-btn, .label-row .info-btn { width: 26px; height: 26px; min-height: 26px; margin: -4px 0; }
+/* The ratio card's lock, inside each box at its right (Coffee / Water / Ratio): tap to keep that one fixed. A 32px target. */
+.with-suffix.has-lock input { padding-right: 40px; }
+.with-suffix.has-lock:has(.suffix) input { padding-right: 64px; }
+.with-suffix.has-lock .suffix { right: 46px; }
+/* 5px from the right, like its top and bottom in a 42px box. */
+button.ratio-lock { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0;
+  border-radius: 8px; background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; opacity: .65; }
+button.ratio-lock svg { width: 15px; height: 15px; }
+button.ratio-lock.on { color: var(--accent-text); opacity: 1; background: var(--accent-soft); }
+@media (hover: hover) { button.ratio-lock:hover { opacity: 1; } }
+/* Three boxes at 320–400px are ~72px each: a slimmer lock and padding keep "1250" and "16.7" whole. */
+@media (max-width: 400px) {
+  /* The g/oz switch above already names the unit, so the "g" in the box goes; numbers at 16px (no iOS zoom). */
+  .ratio-fields .with-suffix.has-lock input, .ratio-fields .with-suffix.has-lock:has(.suffix) input { padding-left: 6px; padding-right: 26px; font-size: 16px; }
+  .ratio-fields .with-suffix.has-lock .suffix { display: none; }
+  .ratio-fields button.ratio-lock { width: 22px; height: 30px; min-height: 30px; right: 5px; }
+  .ratio-fields button.ratio-lock svg { width: 13px; height: 13px; }
+}
+/* A locked field: shown, not typed in. */
+input.num[readonly] { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--text); cursor: default; }
 .big { font-size: 1.25rem; font-weight: 600; }
 
 /* ---------- top bar & tabs ---------- */
@@ -453,11 +480,32 @@ ol.steps li.active .muted { color: inherit; opacity: .85; }
 ol.steps li.done { opacity: .5; }
 ol.steps .at { font-variant-numeric: tabular-nums; color: inherit; opacity: .8; }
 ol.steps .tgt { font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Brew setup's pours: edit and × on each row, "Add step" under them (this brew only). */
+ol.steps.editable li { grid-template-columns: 44px minmax(0, 1fr) auto auto; align-items: center; }
+ol.steps .step-btns { display: flex; gap: 2px; margin-right: -4px; }
+button.step-btn { width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 8px; background: none; border: 0; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
+button.step-btn:hover:not(:disabled) { background: var(--fill-2); color: var(--text); }
+button.step-btn:disabled { opacity: .35; }
+@media (max-width: 480px) {
+  ol.steps.editable li { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-rows: auto auto; row-gap: 0; }
+  ol.steps.editable .lbl { grid-row: 1 / span 2; align-self: center; }
+  ol.steps.editable .at { grid-row: 1 / span 2; }
+  ol.steps.editable .tgt { grid-column: 3; text-align: right; align-self: end; }
+  ol.steps.editable .step-btns { grid-column: 3; grid-row: 2; justify-content: flex-end; }
+}
+button.step-add { width: 100%; margin-top: 4px; padding: 10px; border-radius: 10px; border: 1px dashed var(--line); background: none; color: var(--accent-text); display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; }
 .timer { display: flex; flex-direction: column; gap: 12px; align-items: stretch; text-align: center; }
 .clock { font-size: 4.25rem; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
 .now-step { background: var(--fill); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 4px; }
 .now-step .target { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .now-step .step-label { font-size: 1.1rem; font-weight: 700; }
+/* − / + either side of the step's weight (what was actually poured). */
+.pour-adjust { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.pour-value { min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.pour-planned { color: var(--muted); font-variant-numeric: tabular-nums; }
+button.pour-btn { flex: none; width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: 50%; font-size: 1.6rem; font-weight: 600; line-height: 1;
+  background: var(--surface-2); color: var(--text); border: 0; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+button.pour-btn:disabled { opacity: .4; }
 /* Brew timer: the clock and the current step stay put; only the step list scrolls (and follows the
    brew). On a screen too short for even that, the body scrolls as a whole again. */
 .fs-body.pinned { display: flex; flex-direction: column; }
@@ -1361,7 +1409,8 @@ button.dial-step:hover { background: var(--fill); }
 .chart .overlay-tick { text-anchor: start; }
 .key-line { display: inline-block; width: 18px; height: 0; border-top: 2.5px solid var(--chart-1); vertical-align: middle; margin-left: 6px; }
 .key-line.dashed { border-top: 2.5px dashed var(--muted); }
-.chart .mean-tick { stroke: var(--text); stroke-width: 2.5; stroke-linecap: round; }
+.chart .trend polyline { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; opacity: .85; }
+.chart .trend circle { fill: var(--muted); }
 .chart .compass-ground { fill: var(--fill); opacity: .5; }
 .chart .compass-target { fill: var(--fill); }
 .chart .compass-old { fill: var(--chart-1); opacity: .3; }
@@ -1383,3 +1432,165 @@ button.dial-step:hover { background: var(--fill); }
 .slider-words { margin: 0; color: var(--text); opacity: .85; }
 .scale-hint { margin-top: -6px; }
 .dial-every-change { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; }
+
+
+/* Insights → What affects your cups (Taste.tsx). One hue (--chart-1) in steps for magnitude, ratings red → green (rateColor), correlations in
+   the accent and its opposite hue (--corr-pos / --corr-neg). Heatmap tiles mix their colour into the card at most 55%, so the numbers on them
+   stay in the text colour (readable in both themes). Every summary's mark is a button that lists its cups. */
+.chart-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.taste-pick { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+.taste-pick > span { font-size: .78rem; color: var(--muted); }
+.taste-pick select { max-width: 100%; flex: none; align-self: flex-start; height: auto; }
+.taste-pick > .seg { align-self: flex-start; }
+.taste-controls { gap: 8px; align-items: center; }
+.taste-stats { flex: none; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.taste-stats .stat-value { font-variant-numeric: tabular-nums; }
+.insights-grid > .taste-note { grid-column: 1 / -1; margin: 0; }
+
+/* small multiples, each in its own box */
+.taste-panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.taste-panel { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 12px 12px 10px; display: flex; flex-direction: column; gap: 4px; }
+.taste-panel figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.taste-panel-foot { margin-top: auto; }
+.chart .taste-line { stroke: var(--chart-1); stroke-width: 2; stroke-linecap: round; }
+.chart .taste-dot { fill: var(--chart-1); stroke: var(--surface); stroke-width: 1.5; }
+.chart .dot.few { opacity: .45; }
+.chart .scatter-dot.mono { fill: var(--chart-1); opacity: .75; stroke: none; }
+
+/* taste profile / compare two: big slider tracks, two offset markers */
+.taste-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.taste-legend span, .taste-figs span { display: inline-flex; align-items: center; gap: 6px; }
+.tp-key { display: inline-block; width: 11px; height: 11px; border-radius: 50%; flex: none; }
+.tp-key.a { background: var(--chart-1); }
+.tp-key.b { background: var(--muted); }
+ul.taste-profile { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.tp-ends { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 8px; }
+.tp-ends > :last-child { text-align: right; }
+.tp-track { position: relative; height: 46px; margin: 0 10px; }
+.tp-line { position: absolute; left: 0; right: 0; top: 20px; height: 6px; border-radius: 3px; background: var(--fill); }
+.tp-stop { position: absolute; top: 18px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--line); }
+button.tp-dot { position: absolute; width: 20px; height: 20px; margin-left: -10px; padding: 0; min-height: 0; min-width: 0; border-radius: 50%; border: 2px solid var(--surface); cursor: pointer; }
+button.tp-dot::after { content: ""; position: absolute; inset: -8px; }
+button.tp-dot.b { top: 4px; background: var(--muted); }
+button.tp-dot.a { top: 22px; background: var(--chart-1); z-index: 1; }
+button.tp-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.taste-figs { display: flex; flex-wrap: wrap; gap: 2px 16px; font-variant-numeric: tabular-nums; }
+.taste-figs .tp-diff { margin-left: auto; color: var(--text); font-weight: 600; }
+
+/* What stands out: a few sentences */
+.taste-findings { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+.taste-findings b { font-weight: 600; }
+
+/* Advanced (collapsible correlation tables) */
+
+/* Brewing: the grind chart with its picker */
+.taste-grind { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.taste-grind-head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.taste-grind-head h4 { margin: 0; font-size: 1rem; }
+
+/* MiniPlot extras: the average line and per-period counts */
+.taste-ref line { stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 4 3; }
+.taste-ref text { font-size: 10px; fill: var(--muted); }
+.tick.taste-count { font-size: 9.5px; }
+.taste-compare-heads { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.taste-compare-heads .stat-tile { background: var(--surface-2); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+.taste-compare-heads .stat-label { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+
+/* distributions: one 100% bar per scale */
+.taste-dists { display: flex; flex-direction: column; gap: 14px; }
+.taste-dist-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+/* A segment per stop, its stop number and share on it in that shade's number colour (--dist-ink-N: the text or card colour,
+   else black/white, 4.5:1 on every theme). Each is at least 26px wide; a stop with no cups keeps a dashed slot. */
+.dist-bar { display: flex; gap: 2px; height: 44px; }
+.dist-seg { flex-basis: 0; min-width: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; min-height: 0; border: 0;
+  border-radius: 4px; font: inherit; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; cursor: pointer; }
+button.dist-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dist-seg b { font-size: .7rem; font-weight: 600; opacity: .8; }
+.dist-seg span { font-size: .82rem; font-weight: 700; }
+.dist-seg.empty { flex: 0 0 26px; cursor: default; background: none; color: var(--muted); outline: 1.5px dashed var(--line); outline-offset: -1.5px; }
+@media (hover: hover) { button.dist-seg:hover { filter: brightness(1.08); } }
+.dist-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.dist-key span { display: inline-flex; align-items: center; gap: 5px; }
+.dist-key i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; }
+.dist-key i.empty { outline: 1.5px dashed var(--line); outline-offset: -1.5px; }
+.taste-ends { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; margin-top: 4px; }
+.taste-ends > :last-child { text-align: right; }
+
+/* heatmaps: filled tiles, number and n on them */
+.heat-wrap { margin: 0 -2px; }
+table.heat { border-collapse: separate; border-spacing: 3px; width: 100%; }
+table.heat thead th { overflow-wrap: normal; word-break: keep-all; hyphens: none; font-size: .8rem; font-weight: 600; color: var(--muted); text-align: center; padding: 0 2px 4px; vertical-align: bottom; line-height: 1.2; }
+table.heat thead th:first-child { position: sticky; left: 0; z-index: 2; background: var(--surface); }
+/* A heading that opens One scale across groups on its scale. */
+button.heat-col { all: unset; cursor: pointer; color: inherit; border-bottom: 1px dotted var(--muted); padding: 2px 0; }
+button.heat-col:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+@media (hover: hover) { button.heat-col:hover { color: var(--text); } }
+table.heat tbody th { text-align: left; font-weight: 600; color: var(--muted); font-size: .85rem; padding: 0 8px 0 0; white-space: nowrap; position: sticky; left: 0; background: var(--surface); z-index: 1; }
+table.heat tbody th > span { display: block; font-weight: 400; font-size: .75rem; }
+table.heat td { padding: 0; min-width: 54px; }
+@media (max-width: 420px) { button.heat-tile b, td.heat-none b { font-size: .85rem; } table.heat td { min-width: 50px; } }
+button.heat-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 50px; padding: 4px 2px; border: 0; border-radius: 6px;
+  color: var(--text); font: inherit; cursor: pointer; }
+button.heat-tile b, td.heat-none b { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; font-size: .95rem; }
+button.heat-tile span, td.heat-none span { white-space: nowrap; font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+button.heat-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+td.heat-none { text-align: center; color: var(--muted); }
+td.heat-none span { display: block; }
+.corr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.corr-ramp { display: inline-block; width: 120px; height: 10px; border-radius: 5px;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--corr-neg) 55%, var(--surface)), var(--surface-2) 50%, color-mix(in oklab, var(--corr-pos) 55%, var(--surface))); }
+.corr-legend-words { flex-basis: 100%; }
+
+/* one scale across groups: dot + middle half on a shared 1–5 axis */
+.bd { display: grid; grid-template-columns: minmax(0, max-content) minmax(120px, 1fr) max-content; column-gap: 12px; }
+button.bd-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 0; min-height: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; border-radius: 6px; }
+button.bd-row:focus-visible { outline: 2px solid var(--accent); }
+button.bd-row.few { opacity: .5; }
+.bd-name { text-align: right; font-weight: 500; overflow-wrap: anywhere; max-width: 140px; justify-self: end; }
+.bd-track { position: relative; height: 44px; margin: 0 10px; }
+.bd-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.bd-band { position: absolute; top: 17px; height: 10px; border-radius: 5px; background: color-mix(in oklab, var(--chart-1) 45%, var(--surface)); min-width: 10px; }
+.bd-track > b { position: absolute; top: 12px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: var(--chart-1); border: 2px solid var(--surface); box-sizing: border-box; }
+.bd-fig { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.bd-fig .muted { font-weight: 400; }
+.bd-axis { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.bd-axis .bd-track { height: 18px; }
+.bd-tick { position: absolute; transform: translateX(-50%); font-size: .78rem; color: var(--muted); }
+.bd-words { display: flex; justify-content: space-between; font-size: .8rem; color: var(--muted); margin: 0 4px; }
+
+/* compass: bubbles on the crossings */
+.chart .compass-grid { stroke: var(--line); }
+.chart .compass-cell { stroke: var(--surface); stroke-width: 1.5; }
+.chart .compass-cell.unrated { fill: var(--surface-2); stroke: var(--muted); stroke-width: 1.5; }
+.chart .compass-fig { font-size: .8rem; font-weight: 600; fill: var(--text); font-variant-numeric: tabular-nums; pointer-events: none; }
+.chart .compass-axis { font-size: .85rem; fill: var(--muted); }
+
+.taste-centred { min-height: 32px; }
+ul.taste-cups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* A plain list row: the divider sits on the item, square (the base button's round corners would curl it up at the ends). */
+ul.taste-cups > li + li { border-top: 1px solid var(--line); }
+button.taste-cup { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 8px; min-height: 44px; background: none; border: 0;
+  border-radius: 8px; color: inherit; font: inherit; font-weight: 400; text-align: left; cursor: pointer; }
+@media (hover: hover) { button.taste-cup:hover { background: var(--fill); } }
+button.taste-cup > span:first-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.taste-cup-rating { font-weight: 600; white-space: nowrap; }
+.taste-cup-scale { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+
+/* ---------- print (Print / Save as PDF) ----------
+   On touch screens only <main> scrolls inside a one-screen shell (see "touch layout"), so a printout would stop at one
+   screen. In print the document flows instead; bars, buttons and tooltips are left out, and cards don't split across
+   pages. The app switches to the light colours while printing (ui.tsx, beforeprint). The screen layout is unchanged. */
+@media print {
+  html, body, html.tabbar, html.tabbar body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
+  .shell, html.tabbar .shell { display: block !important; height: auto !important; background: none !important; }
+  .shell > main, html.tabbar .shell > main { overflow: visible !important; height: auto !important; min-height: 0 !important; padding-bottom: 0 !important; }
+  .top, html.tabbar .top, .desk-pagebar { position: static !important; background: none !important; border: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .nav, .tabs, .update-bar, .offline, .head-actions, .back-btn, .brand, .insight-actions, .chart .tip, .filter-btn, [data-dialog-exempt] { display: none !important; }
+  .card, .insight-card, .taste-panel, .taste-dist, figure, tr { break-inside: avoid; page-break-inside: avoid; }
+  .insights-grid { display: block !important; }
+  .insights-grid > * { margin-bottom: 12px; }
+  .heat-wrap, .table-wrap { overflow: visible !important; }
+  table.heat thead th:first-child, table.heat tbody th { position: static !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

@@ -1,6 +1,7 @@
 // Insights: the numbers behind the dashboard (More → Insights). Pure functions over the brews and
 // bags the app already has, so they're easy to test and the page needs no extra API.
 // Days are local calendar days (the device's time zone).
+import { coffeesIn } from "./taste.js";
 
 /** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
 export const gramsOf = (b: { doseG: number | null; share?: number }) => (b.doseG ?? 0) * (b.share ?? 1);
@@ -227,7 +228,8 @@ export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; 
     avgRatio: ratios.length ? Math.round((ratios.reduce((a, b) => a + b.waterG! / b.doseG!, 0) / ratios.length) * 10) / 10 : null,
     bagsFinished: bags.filter((b) => inDay(b.finishedDate, r)).length,
     spent: bought.length ? Math.round(bought.reduce((a, b) => a + b.price!, 0) * 100) / 100 : null,
-    coffees: new Set(bs.map((b) => (b.inventoryId != null ? `bag:${b.inventoryId}` : (b.coffee ?? "").toLowerCase())).filter((x) => x && x !== "")).size,
+    // The same rule as the taste section (taste.ts): a bag, else the coffee's name; a brew with neither isn't a coffee.
+    coffees: coffeesIn(bs),
   };
 }
 

@@ -56,6 +56,11 @@ const shots = {
     await p.goto(`${BASE}/#/brew/insights`);
     await p.getByRole("button", { name: "90 days" }).click();
   },
+  async "desktop-insights-taste"(p) {
+    await p.goto(`${BASE}/#/brew/insights/taste`);
+    await p.getByRole("button", { name: "All time" }).click();
+    await p.getByTestId("taste-section").waitFor();
+  },
   async "desktop-log"(p) {
     await p.goto(`${BASE}/#/brew/log`);
     await p.getByRole("button", { name: /^Filters/ }).click();
