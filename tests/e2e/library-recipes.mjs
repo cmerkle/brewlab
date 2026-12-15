@@ -19,6 +19,10 @@ try {
   await sheet.locator("li[data-template]").first().waitFor();
   assert.equal(await sheet.locator('input[type="checkbox"]:checked').count(), 0, "nothing ticked to start with");
   assert.equal(await sheet.locator(".setup-nav .primary").textContent(), "Close");
+  await page.locator(".fs-body").last().evaluate((m) => m.scrollTo(0, 60));
+  await page.waitForTimeout(150);
+  const gap = await page.evaluate(() => [...document.querySelectorAll(".fs-body")].pop().getBoundingClientRect().bottom - document.querySelector(".fullscreen .setup-nav").getBoundingClientRect().bottom);
+  assert.ok(Math.abs(gap) <= 1, `the Add / Close row sits on the sheet's bottom edge (gap ${Math.round(gap)} px)`);
   const open = sheet.locator("li[data-template]").filter({ has: page.locator('input[type="checkbox"]:not([disabled])') }).first();
   const tplName = await open.locator("strong").textContent();
   const before = (await get("/api/recipes")).length;

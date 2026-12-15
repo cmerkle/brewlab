@@ -8,6 +8,10 @@
   - A document's own translations are shown in your language.
 - *Share as CoffeeJSON…* in a recipe's or a bag's ⋯ menu, as a link (it rides inside it) or a file. A bag shares the coffee only, never your bag size, price, dates, ratings or notes, and can include its recipes. Something you opened from CoffeeJSON goes on as it came, with only your changes replaced.
 - Gear: a *CoffeeJSON id* field links a model to CoffeeJSON's gear list; library gear comes with it filled in where the list has the same model.
+- Setup's pinned Next / Skip (and the recipe library's Add) sit right on the bottom edge on phones; a strip of the list showed below them.
+
+## 0.16.2
+
 - **Recipes from the library, any time.** Recipes' + has *From the recipe library…*: the library's recipes for your brewers, with the grind already in your grinder's units; tick the ones you want.
 - **Adding a brewer offers its recipes.** After you add a brewer (from the gear library or your own), Brewlab lists the library's recipes for it, ticked; add them or say Not now. A second brewer of the same kind gets its own.
 - Setup's Next and Skip buttons stay at the bottom of the screen instead of after the whole list.
