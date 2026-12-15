@@ -1,5 +1,6 @@
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
+import { fmtG } from "../../shared/brew";
 import { useMemo } from "react";
 import { api, type Brew } from "../api";
 import { useData, useVocab, Stars, Menu, fmtDate, fmtTime, fmtRating } from "../ui";
@@ -56,6 +57,8 @@ function BrewView({ b }: { b: Brew }) {
   ];
   const title = b.coffee ?? b.recipeName ?? "Brew";
   const tl = b.timeline;
+  // Planned / poured grams (the timer's − / +): a Water column once any step was adjusted.
+  const grams = !!tl?.steps.some((s) => s.pouredG != null);
   return (
     <div className="stack coffee-page brew-page" data-testid={`brew-page-${b.id}`}>
       <section className="card coffee-hero brew-hero">
@@ -111,17 +114,24 @@ function BrewView({ b }: { b: Brew }) {
 
       {tl && tl.steps.length > 0 && (
         <section className="card stack tight" data-testid="brew-page-timeline">
-          <h3>On the timer</h3>
+          <h3>Steps as brewed</h3>
+          {tl.entered && <p className="small muted" data-testid="timeline-entered">Entered after brewing, not timed.</p>}
           <table className="plain-table small">
-            <thead><tr><th scope="col">Step</th><th scope="col">Planned</th><th scope="col">Started</th></tr></thead>
+            {/* Time over grams in each cell, so it fits a phone: Planned, then As brewed with what differed. */}
+            <thead><tr><th scope="col">Step</th><th scope="col">Planned</th><th scope="col">As brewed</th></tr></thead>
             <tbody>
               {tl.steps.map((s, i) => {
-                const off = s.startSec - s.plannedSec;
+                const off = Math.round(s.startSec - s.plannedSec);
+                const planned = s.plannedG ?? b.steps?.[i]?.targetWaterG ?? null;
+                const dg = s.pouredG != null && planned != null ? s.pouredG - planned : 0;
                 return (
                   <tr key={i}>
                     <td>{b.steps?.[i]?.label || `Step ${i + 1}`}</td>
-                    <td>{fmtTime(s.plannedSec)}</td>
-                    <td>{fmtTime(s.startSec)}{Math.abs(off) >= 2 && <span className="muted"> ({off > 0 ? "+" : "−"}{Math.abs(Math.round(off))}s)</span>}</td>
+                    <td><span className="nobr">{fmtTime(s.plannedSec)}</span>{planned != null && <><br /><span className="nobr">{fmtG(planned)} g</span></>}</td>
+                    <td>
+                      <span className="nobr">{fmtTime(s.startSec)}{Math.abs(off) >= 2 && <span className="muted"> {off > 0 ? "+" : "−"}{Math.abs(off)} s</span>}</span>
+                      {planned != null && <><br /><span className="nobr" data-testid={grams ? "timeline-water" : undefined}>{fmtG(s.pouredG ?? planned)} g{Math.abs(dg) >= 0.05 && <span className="muted"> {dg > 0 ? "+" : "−"}{fmtG(Math.abs(dg))} g</span>}</span></>}
+                    </td>
                   </tr>
                 );
               })}

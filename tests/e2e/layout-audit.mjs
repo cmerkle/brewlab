@@ -54,11 +54,16 @@ const PAGES = [
   { name: "Water", hash: "brew/water" },
   { name: "Stash archive", hash: "brew/stash/archive" },
   { name: "Insights", hash: "brew/insights" },
-  { name: "Insights (all time, tables)", hash: "brew/insights", act: async (p) => {
+  { name: "Insights coffee", hash: "brew/insights/coffee" },
+  { name: "Insights gear", hash: "brew/insights/gear" },
+  { name: "Insights taste", hash: "brew/insights/taste" },
+  { name: "Insights brewing", hash: "brew/insights/brewing" },
+  { name: "Insights cups list", hash: "brew/insights/taste", act: async (p) => { const c = p.getByTestId("taste-compass"); if (!(await c.count())) return; await c.scrollIntoViewIfNeeded(); const h = c.locator("rect.hit[role=button]").first(); if (await h.count()) { await h.click(); await p.getByTestId("taste-drill").waitFor(); } } },
+  ...["overview", "taste", "brewing"].map((t) => ({ name: `Insights ${t} (all time, tables)`, hash: `brew/insights/${t}`, act: async (p) => {
     await p.getByRole("button", { name: "All time" }).click();
     // Each click renames its button to "Chart", so click them all at once.
     await p.$$eval(".insight-card .insight-actions button", (bs) => bs.filter((b) => b.textContent === "Table").forEach((b) => b.click()));
-  } },
+  } })),
   { name: "Discover board", hash: "discover/board" },
   { name: "Past editions", hash: "discover/archive" },
   { name: "Tasting log", hash: "discover/tastings" },

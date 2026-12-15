@@ -208,7 +208,8 @@ try {
   await p.selectOption("#sd-bag", "");
   // The ratio calculator holds the ratio like Brew setup: typing coffee or water moves the other one.
   const calcHolds = async (where) => {
-    await p.fill("#rc-ratio", "16");
+    // The ratio is locked (read-only) to start with; its quick ratios still set it.
+    await p.getByRole("group", { name: "Ratio quick toggles" }).last().getByRole("button", { name: "1:16", exact: true }).click();
     await p.fill("#rc-dose", "20");
     await p.waitForTimeout(100);
     const x = [await p.inputValue("#rc-water"), await p.inputValue("#rc-ratio")];
@@ -930,6 +931,9 @@ try {
   await tl.getByRole("button", { name: "Chart" }).click();
   await tl.locator("rect.hit").last().focus();
   check(/brew/.test(await tl.locator(".tip").innerText()), "keyboard focus on a column shows its tooltip");
+  // Gear and recipes live on Insights' Gear tab.
+  const tab = (name) => p.getByTestId("insights-tabs").getByRole("link", { name, exact: true }).click();
+  await tab("Gear");
   const brewers = p.getByTestId("chart-brewers");
   check(/Hario V60 02/.test(await brewers.innerText()), "brews per brewer lists the V60");
   // Gear by coffee used: grams per grinder add up to the brews that recorded a grinder
@@ -941,6 +945,8 @@ try {
   check(Math.abs(gSum - want) <= 1 && /Coffee \(g\)/.test(await gr.locator("thead").innerText()), `coffee used per grinder adds up (${gSum} g of ${want} g)`);
   await gr.getByRole("button", { name: "Chart" }).click();
   await p.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Brews" }).click();
+  await tab("Overview");
+  await p.locator(".heatmap > .hm-cell").first().waitFor();
   const hm = await p.evaluate(() => {
     const cells = [...document.querySelectorAll(".heatmap > .hm-cell")].map((c) => c.getBoundingClientRect());
     const head = Math.max(...[...document.querySelectorAll(".hm-col")].map((c) => c.getBoundingClientRect().bottom));
@@ -963,7 +969,8 @@ try {
   const spentTile = await p.getByText("Spent on bags").locator("..").innerText();
   const spentSub = await p.getByTestId("chart-cum-spend").locator(".insight-title .muted").innerText();
   check(spentTile.includes(spentSub.split("· ")[1] ?? "?") || (/—/.test(spentTile) && /\$0/.test(spentSub)), `spent on beans agrees with the headline (${spentSub.split("· ")[1]})`);
-  // Your coffee by grams: each roaster's coffee adds up to the brews made from Stash bags with a roaster.
+  // Your coffee by grams (the Coffee tab): each roaster's coffee adds up to the brews made from Stash bags with a roaster.
+  await tab("Coffee");
   await p.selectOption('select[aria-label="Your coffee charts count"]', "grams");
   const cr = p.getByTestId("chart-coffee-roaster");
   await cr.getByRole("button", { name: "Table" }).click();

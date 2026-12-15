@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.16.0
+
+- **Record an over- or under-pour.** While the brew timer runs, − and + either side of a step's weight change what you actually poured (1 g a tap by default, Settings → Brewing → Adjusting a pour; hold to repeat). Later steps keep their targets, the log gets the water you really used, and the brew's page shows each step's planned and poured grams.
+- **Edit the pours in Brew setup.** Each step has an edit button and an ×, with Add step at the end: change a pour's grams, time, name or detail for this brew without touching the recipe. Edited pours still scale with the water, the last pour is the water, and *Use the recipe's steps* puts them back.
+- **Steps as brewed.** Save to Brew Log and Edit brew list each step's start time and grams poured (from the timer, or the recipe's steps when you log without it), so you can record an over- or under-pour; the last pour and the water move together. The brew page shows planned vs as brewed, the Brew Log card notes what went differently, Compare has a Steps row, and For next time and the assistant see each step.
+- **Brewing survives a reload.** Safari on an iPhone Duo reloads the page when you fold or unfold it, which closed what you were doing. Brew setup, the timer before you start it, Save to Brew Log (rating, notes, scales) and the Brew Log's Rating & notes and Log a brew / Edit brew now reopen as you left them.
+- **Lock coffee, water or the ratio.** The ratio card (Brew setup, the recipe editor, Log a brew, the ratio calculator) has a lock in each box. The ratio is locked to start with, which works as before (and the quick ratios still change it); lock the coffee or the water instead and it stays put while the other two move each other.
+- **Insights in five tabs:** Overview, Coffee, Gear, Taste and Brewing. The period carries across tabs, and Back leaves Insights instead of stepping through them.
+- **Taste and Brewing tabs.** They share their own filters (coffee, roaster, origin, process, roast, variety, recipe, brewer, grinder, method, water) and one switch: count each cup, or each coffee once.
+  - *What stands out*: a few plain sentences about what goes with your better cups and settings. A difference is listed only when it's at least half a stop, from 10+ cups and 3+ coffees on each side, and the same whichever way you count. No AI involved.
+  - Your taste profile: 4.5★+ cups against the rest (or top against bottom quarter, or against all cups), with the difference on every scale (replaces "Where your 4★+ cups landed").
+  - What makes a great cup: your average rating at each stop of each scale, with your overall average as a dashed line.
+  - How your answers spread over each scale's five stops; a stop no cup landed on keeps its slot.
+  - Scales by group (or each group against all cups) and one scale across groups; tap a heading to jump from one to the other.
+  - Two groups compared, where your cups land on two scales, and scales over time with how many answers each period has.
+  - Brewing: each setting against the rating or a scale (temperature, ratio, dose, brew time, days off roast, then grind for one grinder at a time), optionally against each coffee's own average.
+  - Correlations between scales (right under Scales by group) and between settings and outcomes (on Brewing), shown from 25 cups, in your accent and its opposite colour.
+  Tap any mark for the cups behind it, and a cup for its brew. Unanswered scales are left out and counted.
+- **Coffees are counted the same way everywhere:** a bag, else the coffee's name. Brews with neither aren't counted as coffees.
+- **Printing** Insights (or any page) now prints the whole page in the light colours.
+
 ## 0.15.0
 
 - **A page for each coffee.** Tap a bag in the Stash or Archive to open it. The page has:
