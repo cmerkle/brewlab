@@ -1623,3 +1623,6 @@ button.taste-cup > span:first-child { display: flex; flex-direction: column; min
   box-shadow: 0 -10px 12px -4px var(--bg); }
 .setup main { padding-bottom: 0; }
 .fullscreen .setup-nav { background: var(--surface); box-shadow: 0 -10px 12px -4px var(--surface); margin-bottom: -20px; padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+
+/* The on-screen keyboard is up (useKeyboardHidesTabBar): the tab bar stays behind it, as in native apps, instead of riding up above it. */
+html.tabbar.keyboard .nav { display: none; }

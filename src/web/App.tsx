@@ -62,6 +62,44 @@ function useTabbar() {
 }
 
 /**
+ * The on-screen keyboard on a touch screen. iOS doesn't resize the page for it, it slides the page up so the field shows,
+ * which carried the tab bar up to sit above the keyboard (Android shrinks the page, same result); native apps keep the bar
+ * behind the keyboard. While a text field has focus and the visible area is much shorter than the screen was before
+ * typing, `html.keyboard` hides the bar. A hardware keyboard shrinks nothing, so the bar stays.
+ */
+const NOT_TYPED = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"]);
+function useKeyboardHidesTabBar(tabbar: boolean) {
+  useEffect(() => {
+    const h = document.documentElement;
+    if (!tabbar) { h.classList.remove("keyboard"); return; }
+    const typing = () => {
+      const e = document.activeElement as HTMLElement | null;
+      if (!e) return false;
+      if (e.isContentEditable || e.tagName === "TEXTAREA") return true;
+      return e.tagName === "INPUT" && !NOT_TYPED.has((e as HTMLInputElement).type);
+    };
+    let base = { w: innerWidth, h: innerHeight };
+    const check = () => {
+      const shown = window.visualViewport?.height ?? innerHeight;
+      if (innerWidth !== base.w || !typing()) base = { w: innerWidth, h: Math.max(innerHeight, shown) }; // not typing, or rotated/folded
+      h.classList.toggle("keyboard", typing() && base.h - Math.min(shown, innerHeight) > 120);
+    };
+    const later = () => setTimeout(check, 0); // focus has moved by then
+    document.addEventListener("focusin", later);
+    document.addEventListener("focusout", later);
+    window.addEventListener("resize", check);
+    window.visualViewport?.addEventListener("resize", check);
+    return () => {
+      document.removeEventListener("focusin", later);
+      document.removeEventListener("focusout", later);
+      window.removeEventListener("resize", check);
+      window.visualViewport?.removeEventListener("resize", check);
+      h.classList.remove("keyboard");
+    };
+  }, [tabbar]);
+}
+
+/**
  * iOS home-screen apps can keep stale viewport dimensions after the screen changes size
  * (rotate, fold/unfold) until something forces a re-layout. Nudge one on every such event,
  * and again as iOS settles, and when the app comes back to the foreground.
@@ -142,6 +180,7 @@ function reloadForUpdate() {
 export function App() {
   const tabbar = useTabbar();
   useRelayoutOnResize();
+  useKeyboardHidesTabBar(tabbar);
   const [route, setRoute] = useState(parseHash);
   const inAppNavs = useRef(0);
   const cameFrom = useRef(""); // the page before this one (a brew's page says where Back goes) // hash navigations this session — is there an in-app page to go back to?
