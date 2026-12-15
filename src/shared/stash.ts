@@ -7,6 +7,10 @@ export interface SortableBag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  /** Free text (optional so older callers and tests needn't pass them). */
+  variety?: string | null;
+  producer?: string | null;
+  elevation?: string | null;
   roastLevel: string | null;
   notes: string | null;
   roastDate: string | null;
@@ -68,7 +72,7 @@ export function sortBags<T extends SortableBag>(bags: T[], by: BagSort, dir: Sor
 }
 
 /**
- * Every word must match somewhere: name, roaster, origin, process, roast level, notes, any date
+ * Every word must match somewhere: name, roaster, origin, process, variety, producer, roast level, notes, any date
  * (2026-11-04, "Nov 4, 2026", "november"), the rating ("4", "4★", "4 stars") or the price ("18", "$18").
  */
 export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) => string = (d) => d): boolean {
@@ -77,7 +81,7 @@ export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) =
   const dates = [b.roastDate, b.purchaseDate, b.openedDate, b.finishedDate].filter(Boolean) as string[];
   const monthNames = dates.map((d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "long" }));
   const hay = fold([
-    b.name, b.roaster, b.origin, b.processMethod, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
+    b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.elevation, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
     ...dates, ...dates.map(fmtDate), ...monthNames,
     b.rating != null ? `${b.rating} ${b.rating}★ ${b.rating} stars` : "",
     b.price != null ? `${b.price} $${b.price}` : "",
@@ -166,6 +170,16 @@ export function statedText(v: string | null | undefined): string | null {
   return t && !UNSTATED.test(t) ? t : null;
 }
 
+/** A bag's varieties as a list: "Caturra, Castillo & Colombia" → ["Caturra", "Castillo", "Colombia"] (case kept). */
+export function varietiesOf(text: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const t of (text ?? "").split(/,|;|\/|&|\+|\band\b|\n/i)) {
+    const v = t.trim().replace(/\.$/, "");
+    if (v && v.length <= 60 && !out.some((o) => fold(o) === fold(v))) out.push(v);
+  }
+  return out.slice(0, 20);
+}
+
 /** Split "strawberry, citrus · milk chocolate and honey" into tags. */
 export function splitTags(text: string | null | undefined): string[] {
   const out: string[] = [];
@@ -202,6 +216,7 @@ export const BAG_FACETS: readonly FacetDef<FilterableBag>[] = [
   { id: "origin", label: "Origin", get: (b) => b.origin },
   { id: "roastLevel", label: "Roast level", get: (b) => b.roastLevel },
   { id: "process", label: "Process", get: (b) => b.processMethod },
+  { id: "variety", label: "Variety", get: (b) => varietiesOf(b.variety) },
   { id: "notes", label: "Tasting notes", get: (b) => b.tastingNotes ?? [] },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
 ];

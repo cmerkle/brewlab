@@ -1,9 +1,10 @@
 import { httpUrl } from "../../shared/url";
 // More → Water: water recipes (a base water, a volume and additives), from the library or your own.
 // Recipes name a default water and brews record theirs, so the Brew Log can compare waters.
+import { exportItem } from "../ItemsTransfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useShared } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useShared, Menu } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -81,6 +82,7 @@ export function Water() {
           <div className="row wrap card-actions">
             <button onClick={() => setEditing(w)}>Edit</button>
             {httpUrl(w.source) && <a className="small" href={httpUrl(w.source)!} target="_blank" rel="noreferrer">Source</a>}
+            <Menu label={`More actions for ${w.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("waters", w.id), testId: "export-json" }]} />
           </div>
         </section>
       ))}

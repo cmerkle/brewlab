@@ -1,4 +1,5 @@
 import { CoffeeField } from "./CoffeeField";
+import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
@@ -213,6 +214,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
                 ...(!theirs ? [{ label: "Copy recipe", onClick: copy }] : []),
                 ...(canShare ? [{ label: r.shared ? "Stop sharing" : "Share with household", onClick: share, testId: "recipe-share" }] : []),
                 ...(canAsk ? [{ label: "Ask the assistant", onClick: () => askAssistant({ kind: "recipe", id: r.id, label: r.name }) }] : []),
+                { label: "Export Brewlab JSON…", onClick: () => exportItem("recipes", r.id), testId: "export-json" },
                 ...(onEdit ? [{ label: "Delete", onClick: del, danger: true }] : []),
               ];
               return more.length > 0 && <Menu label={`More actions for ${r.name}`} items={more} />;
@@ -226,7 +228,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; onBrew?: (plan: BrewPlan) => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void } & DraftProps) {
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void } & DraftProps) {
   const source = draft ?? recipe ?? initial;
   const { gear, bags, limits, reload, toast, settings } = useData();
   const vocab = useVocab();
@@ -337,18 +339,18 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     }
   };
 
-  const brewNow = () => {
+  const brewNow = (mode: "timer" | "log" = "timer") => {
     const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps);
     if (problem) { showPlanError(problem); return; }
     const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
     onBrew?.({ ...f, recipeId: savedId, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: grinder?.name ?? f.grinderName,
-      doseG: f.doseG!, waterG: f.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null });
+      doseG: f.doseG!, waterG: f.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null }, mode);
   };
 
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
   return (
     <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
-      footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button><button className="primary grow" disabled={saving} onClick={brewNow}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
+      footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save} aria-label={saving ? undefined : "Save recipe"}>{saving ? "Saving…" : <>Save<span className="wide-word"> recipe</span></>}</button><button disabled={saving} onClick={() => brewNow("log")} data-testid="recipe-log-brew" aria-label="Log brew">Log<span className="wide-word"> brew</span></button><button className="primary grow" disabled={saving} onClick={() => brewNow()}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
       <div className="stack form grouped" data-testid={draft ? "recommended-recipe-editor" : undefined}>
         {aiEdit && <AiDraftNote onDiscard={onDiscard} text={AI_EDIT_NOTE} warnings={warnings} changes={changes} />}
         {(draft || initial) && <AiDraftNote onDiscard={onDiscard} text={`AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}

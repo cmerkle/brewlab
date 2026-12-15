@@ -21,6 +21,12 @@ export async function addHistory(api) {
     ["Highland Lot 4", "Placeholder Beans", "Guatemala", "Washed", "Medium", 19, ["brown sugar", "plum"]],
     ["Anaerobic Test", "Demo Coffee Lab", "Colombia", "Anaerobic", "Light", 28, ["tropical fruit", "rum"]],
   ];
+  // Variety, producer and elevation per bag (made up, like the rest).
+  const ORIGIN = [
+    ["Heirloom", "Example Hill washing station", "2,000 m"], ["SL28, SL34", "Placeholder Farmers Co-op", "1,750 m"], ["Heirloom", "Sample Valley farmers", "1,900 m"],
+    ["Castillo, Caturra", "Finca Demo", "1,650 m"], ["Red Bourbon", "Morning Hill station", "1,800 m"], ["Yellow Catuaí", "Fazenda Exemplo", "1,100 m"],
+    ["Bourbon, Caturra", "Highland Example farm", "1,600 m"], ["Pink Bourbon", "Demo Lab partners", "1,850 m"],
+  ];
   const bags = [];
   for (let i = 0; i < BAGS.length; i++) {
     const [name, roaster, origin, processMethod, roastLevel, price, tastingNotes] = BAGS[i];
@@ -28,6 +34,7 @@ export async function addHistory(api) {
     const finished = i < BAGS.length - 2 ? bought - 18 : null;
     const bag = await api("POST", "/api/inventory", {
       name, roaster, origin, processMethod, roastLevel, price, tastingNotes, amountG: 340,
+      variety: ORIGIN[i][0], producer: ORIGIN[i][1], elevation: ORIGIN[i][2],
       roastDate: ymd(day(bought + 4)), purchaseDate: ymd(day(bought)), openedDate: ymd(day(bought - 1)),
       finishedDate: finished != null ? ymd(day(finished)) : null, rating: [4, 4.5, 3.5, 4, 5, 3, 4, null][i],
     });
@@ -41,7 +48,15 @@ export async function addHistory(api) {
     { recipeId: 1018, recipeName: "French Press Default", brewerId: "french-press", brewerName: "French press", method: "immersion", doseG: 30, waterG: 500, w: 1 },
   ];
   const weighted = RECIPES.flatMap((r) => Array(r.w).fill(r));
-  const GRINDERS = [["ode-gen2", "Fellow Ode Gen 2", 5], ["comandante-c40", "Comandante C40", 24], ["k-ultra", "1Zpresso K-Ultra", 7]];
+  // Each grinder's setting for each method: inside its library range for that method (pour-over / AeroPress / French press).
+  const GRINDERS = [["ode-gen2", "Fellow Ode Gen 2", { pourover: 5.5, aeropress: 4.5, immersion: 9 }], ["comandante-c40", "Comandante C40", { pourover: 22, aeropress: 18, immersion: 30 }],
+    ["k-ultra", "1Zpresso K-Ultra", { pourover: 85, aeropress: 60, immersion: 95 }]];
+  // The setting as the grinder's dial reads it: whole clicks, or the Ode's thirds (5⅓ reads 5.1, 5⅔ reads 5.2).
+  const grindOn = (id, v) => {
+    if (id !== "ode-gen2") return Math.round(v);
+    const t = Math.round(v * 3) / 3, whole = Math.floor(t + 1e-9);
+    return whole + Math.round((t - whole) * 3) / 10;
+  };
   const WATERS = [[2, "Third Wave Water Classic Light Roast"], [1, "Rao/Perger (Lotus drops)"], [null, null]];
 
   let n = 0;
@@ -55,13 +70,21 @@ export async function addHistory(api) {
       if (at > new Date()) continue;
       const bag = bags.find((b) => off <= b.from && off >= b.to) ?? null;
       const r = pick(weighted);
-      const [grinderId, grinderName, base] = r.method === "immersion" ? GRINDERS[0] : pick(GRINDERS);
+      const [grinderId, grinderName, bases] = r.method === "immersion" ? GRINDERS[0] : pick(GRINDERS);
+      const base = bases[r.method];
       const [waterId, waterName] = pick(WATERS);
       const rating = rnd() < 0.15 ? null : Math.min(5, Math.max(2, Math.round((3.6 + rnd() * 1.6) * 2) / 2));
       await api("POST", "/api/brews", {
-        ...r, w: undefined, grinderId, grinderName, grindSetting: Math.round((base + (rnd() - 0.5) * base * 0.1) * 10) / 10,
+        ...r, w: undefined, grinderId, grinderName, grindSetting: grindOn(grinderId, base + (rnd() - 0.5) * base * 0.1),
         inventoryId: bag?.id ?? null, coffee: bag?.name ?? null, tempC: r.method === "immersion" ? 94 : 96, totalTimeSec: 150 + Math.floor(rnd() * 60),
         rating, waterId, waterName, brewedAt: at.toISOString(),
+        // The scales on most rated brews, loosely following the rating: a better cup lands nearer balanced and just right
+        // (sour or bitter, weak or strong, either side), cleaner and sweeter.
+        sliders: rating != null && rnd() < 0.8 ? (() => {
+          const q = (rating - 3) / 2, v = (x) => Math.min(5, Math.max(1, Math.round(x + (rnd() - 0.5) * 1.4)));
+          const off = (k) => 3 + (rnd() < 0.5 ? -1 : 1) * Math.max(0, (1 - q) * k);
+          return { extraction: v(off(2)), strength: v(off(1.4)), clarity: v(3 + 1.3 * q), acidity: v(3 + q), sweetness: v(3 + 1.5 * q), body: v(3 + (rnd() - 0.5)) };
+        })() : undefined,
       });
       n++;
     }

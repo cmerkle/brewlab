@@ -8,6 +8,7 @@ import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { DEFAULT_TIME_NUDGE } from "../shared/brew.js";
+import { DEFAULT_FRESHNESS } from "../shared/coffee.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
 import { loadTasteDefaults } from "./catalog.js";
 
@@ -85,6 +86,13 @@ export const SettingsSchema = z.object({
   metrics: z.boolean(),
   /** Stash: your own rest / peak window per roast level id (catalog/coffee-vocab.json has the defaults). */
   restWindows: z.record(z.string().regex(/^[a-z0-9-]{1,40}$/), restWindow),
+  /** The coffee page's freshness extras: finish within `openDays` of opening (null = off; a rule of thumb) and
+   *  stretch a bag's window to its brews rated `goodRating` or more. */
+  freshness: z.object({
+    openDays: z.number().int().min(1).max(365).nullable(),
+    fromRatings: z.boolean(),
+    goodRating: z.number().min(0.5).max(5).multipleOf(0.5),
+  }),
   /** Backups: how many snapshots to keep (newest first). null = the BACKUP_KEEP default. */
   backupKeep: z.number().int().min(1).max(365).nullable(),
   /**
@@ -122,6 +130,7 @@ export const DEFAULT_SETTINGS: Settings = {
   appearance: { ...DEFAULT_APPEARANCE },
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null,
   restWindows: {},
+  freshness: { ...DEFAULT_FRESHNESS },
   sharing: { ...DEFAULT_SHARING },
   doseNudge: { ...DEFAULT_DOSE_NUDGE, methods: [...DEFAULT_DOSE_NUDGE.methods] },
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
