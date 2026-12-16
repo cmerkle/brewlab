@@ -116,7 +116,7 @@ try {
   await page.waitForFunction(() => document.activeElement?.id === "re-sa3");
   assert.match(await page.locator("#re-sa3").locator("xpath=../../..").innerText(), /start time/i);
   assert.equal((await get("recipes")).length, before.recipes, "the incomplete plan is not saved");
-  await page.locator("#re-sa3").fill("120");
+  await page.locator("#re-sa3").fill("200"); // 2:00 (digits fill from the right)
   await page.getByRole("button", { name: "Save recipe" }).click();
   await page.getByText("Recipe saved", { exact: true }).waitFor();
   const recipe = (await get("recipes")).find((r) => r.name === "Assistant test recipe"); made.push(["recipes", recipe.id]);
@@ -126,7 +126,7 @@ try {
   page.once("dialog", (d) => d.accept());
   await page.getByTestId("ai-draft-discard").click();
   await page.locator("#re-name").fill("Assistant test recipe renamed");
-  await page.locator("#re-sa3").fill("120"); // the suggestion's own step time again, fixed as before
+  await page.locator("#re-sa3").fill("200"); // 2:00 (digits fill from the right) // the suggestion's own step time again, fixed as before
   await page.getByRole("button", { name: "Save recipe" }).click();
   await page.getByText("Recipe saved", { exact: true }).last().waitFor();
   await page.waitForFunction(async ([b, id]) => (await (await fetch(`${b}/api/recipes/${id}`)).json()).name === "Assistant test recipe renamed", [base, recipe.id]);

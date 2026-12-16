@@ -339,7 +339,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Gear also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water")`, and
   Import from Brewlab JSON… (`add-import`); the Brew Log's + logs a brew directly. Pages handle actions with `useAction(...)`.
   Tests find buttons by aria-label.
-- **Time fields are m:ss** (`TimeInput` in ui.tsx, `fmtClock`/`parseClock` in `src/shared/clock.ts`; owner's choice 2026-12-16): shown as m:ss (h:mm:ss from an hour), typed as m:ss, plain seconds, or with a dot for the colon (number pads); seconds past 59 are flagged. Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
+- **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it. Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
 - **Grouped forms** (iOS inset grouped lists): Brew setup, Save to Brew Log, Log a brew / Edit brew, Edit bag, the recipe, gear and water editors are a
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
   stack), except numbers edited together (coffee/water/ratio, dose/water/time, a step's water/time, bag size/price), which
