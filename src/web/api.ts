@@ -201,7 +201,9 @@ export interface Brew {
   /** Who made it, when it isn't you. */
   brewedBy?: string | null;
   /** Who drank it ("Who drank this?"), the brewer first. */
-  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[] }[];
+  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[]; /** false: the brewer (first) made it for the others. */ drank?: boolean }[];
+  /** false: its brewer made it for the others in `drinkers` and didn't drink it. */
+  brewerDrank?: boolean;
   /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
   share?: number;
   /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */

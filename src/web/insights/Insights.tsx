@@ -8,7 +8,7 @@ import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
-  ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, COFFEE_FIELDS, brewBag, brewDate,
+  ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate,
   usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
 import { ChartCard, ColumnChart, BarList, Heatmap, StatTile, LineChart, DriverList, rateColor } from "./charts";
@@ -46,12 +46,23 @@ const SCOPES: Record<Scope, { label: string; hint: string }> = {
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+/** Always two decimals: a cup's cost ($1.40, not $1.4). */
+const cents = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** Under the cost chart: what Cost per cup averages, and what wasn't counted for want of a price. */
+function CostFoot({ priced, unpricedCups, unpricedG }: { priced: number; unpricedCups: number; unpricedG: number }) {
+  const parts = [
+    priced ? `Cost per cup averages ${priced} cup${priced === 1 ? "" : "s"}: your share of shared brews; Use coffee counts in the chart but isn't a cup.` : null,
+    unpricedG > 0 ? `${Math.round(unpricedG)} g from bags without a price or size isn't counted${unpricedCups ? ` (${unpricedCups} cup${unpricedCups === 1 ? "" : "s"})` : ""}.` : null,
+  ].filter(Boolean);
+  return parts.length ? <p className="muted small insight-foot" data-testid="cost-foot">{parts.join(" ")}</p> : null;
+}
 const grams = (g: number) => (g >= 1000 ? `${(g / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kg` : `${g} g`);
 
 /** "+3 vs the previous 30 days" (neutral: more brewing isn't good or bad). */
-function delta(now: number | null, prev: number | null, period: Period, f: (n: number) => string = String): string | null {
+function delta(now: number | null, prev: number | null, period: Period, f: (n: number) => string = String, step = 0.1): string | null {
   if (now == null || prev == null || !PERIODS[period].days) return null;
-  const d = Math.round((now - prev) * 10) / 10;
+  const d = Math.round((now - prev) / step) * step;
   const when = `the previous ${PERIODS[period].label}`;
   return d === 0 ? `Same as ${when}` : `${d > 0 ? "▲ +" : "▼ −"}${f(Math.abs(d))} vs ${when}`;
 }
@@ -114,7 +125,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       ]
         : (bags as InsightBag[]).filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: (b as any).rating ?? null, doseG: 0 }));
     const ratedWithBag = inP.filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null, brewer: b.brewerName, grinder: b.grinderName }));
-    return { range, prev, inP, k, kPrev, coffeeItems, ratedWithBag, bagMap };
+    // What a cup cost: your share of each brew's coffee, priced by its bag (taps aren't cups).
+    const cost = costPerCup(inP, bagMap);
+    const costPrev = prev ? costPerCup(inRange(brews, prev), bagMap) : null;
+    return { range, prev, inP, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
   }, [brews, bags, p, scope, uses]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unit = unitPick ?? autoUnit(d.range);
@@ -123,6 +137,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const cumGrams = useMemo(() => cumulative(gramsEvents(d.inP, uses), d.range), [d, uses]);
   const spend = useMemo(() => spendEvents(bags as InsightBag[]), [bags]);
   const cumSpend = useMemo(() => cumulative(spend.events, d.range), [spend, d]);
+  // What the coffee you used cost per day / week / month (brews and Use coffee taps, priced by their bags).
+  const costTl = useMemo(() => costTimeline(d.inP, uses, d.bagMap, d.range, unit), [d, uses, unit]);
   const nBrews = d.inP.length;
   const coffeeWord = fromBrews ? ["brew", "brews"] : ["bag", "bags"];
 
@@ -196,6 +212,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           <StatTile label="Coffees" value={String(d.k.coffees)} testId="kpi-coffees" />
           <StatTile label="Bags finished" value={String(d.k.bagsFinished)} />
           <StatTile label={me.signin ? "Household spent on bags" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
+          <StatTile label="Cost per cup" value={d.cost.avg != null ? cents(d.cost.avg) : "—"} testId="kpi-cup-cost"
+            delta={delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01)} />
           <StatTile label="Brewing streak" value={`${streak(brews, now)} day${streak(brews, now) === 1 ? "" : "s"}`} />
         </div>
       </section>
@@ -226,6 +244,14 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           table={{ head: ["Day", "Bought", "Total"], rows: cumSpend.filter((x) => x.day).map((x) => [x.label, money(x.day), money(x.total)]) }}>
           <LineChart data={cumSpend.map((x) => ({ label: x.label, value: x.total, day: x.day }))} format={(n) => money(n)} ariaLabel="Spent on beans, running total" dayWord="bought that day" />
           {spend.skipped > 0 && <p className="muted small insight-foot">{spend.skipped} bag{spend.skipped === 1 ? " has" : "s have"} no price or purchase date, so {spend.skipped === 1 ? "isn't" : "aren't"} counted.</p>}
+        </ChartCard>
+
+        <ChartCard wide testId="chart-cost" title={`Cost of your coffee per ${unit}`}
+          sub={`The coffee you used, priced by its bag · ${cents(costTl.total)} in ${PERIODS[p].label.toLowerCase()}`}
+          table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.cost || b.unpricedG).map((b) => [b.label, cents(b.cost), b.grams, b.unpricedG || "—"]) }}>
+          <ColumnChart data={costTl.buckets.map((b) => ({ label: b.label, value: b.cost, detail: b.grams ? `${b.grams} g${b.unpricedG ? `, ${b.unpricedG} g without a price` : ""}` : b.unpricedG ? `${b.unpricedG} g without a price` : undefined }))}
+            unit={["", ""]} format={cents} tickFormat={(n) => money(n)} ariaLabel={`Cost of your coffee per ${unit}`} height={200} />
+          <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} />
         </ChartCard>
 
         <ChartCard testId="chart-ratings" title="Brew ratings" sub={`${d.inP.filter((b) => b.rating != null).length} rated`}

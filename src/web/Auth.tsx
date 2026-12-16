@@ -249,7 +249,11 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
  * their log too (each rates it on their own). You're always on it: it's your brew. Hidden until
  * sign-in is on and there's someone else.
  */
-export function WhoDrank({ value, onChange }: { value: number[]; onChange: (ids: number[]) => void }) {
+/**
+ * "Who drank this?": you (untick when you made it for someone else and didn't drink it) and the others in the
+ * household. Hidden while you're the only person. With you unticked, someone else has to be ticked.
+ */
+export function WhoDrank({ value, onChange, self = true, onSelf }: { value: number[]; onChange: (ids: number[]) => void; self?: boolean; onSelf?: (drank: boolean) => void }) {
   const { me } = useMe();
   const others = me.signin ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
   if (!others.length) return null;
@@ -257,10 +261,12 @@ export function WhoDrank({ value, onChange }: { value: number[]; onChange: (ids:
   return (
     <fieldset className="who-drank" data-testid="who-drank">
       <legend>Who drank this?</legend>
-      <label className="toggle-row"><input type="checkbox" checked disabled /><span>{me.user?.name} (you)</span></label>
+      <label className="toggle-row"><input type="checkbox" checked={self} disabled={!onSelf} onChange={(e) => onSelf?.(e.target.checked)} data-testid="who-drank-me" /><span>{me.user?.name} (you)</span></label>
       {others.map((u) => (
         <label key={u.id} className="toggle-row"><input type="checkbox" checked={value.includes(u.id)} onChange={() => toggle(u.id)} /><span>{u.name}</span></label>
       ))}
+      {!self && !value.length && <p className="error small" role="alert" data-testid="who-drank-none">Tick who drank it.</p>}
+      {!self && value.length > 0 && <p className="hint" data-testid="who-drank-not-me">You made it for them: it stays in your log as a brew you made, without your rating, and the coffee counts toward theirs in Insights.</p>}
       <p className="hint">It goes in their brew log too, where they add their own rating and notes. The coffee counts once in the stash.</p>
     </fieldset>
   );

@@ -955,6 +955,8 @@ div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; f
 div.group.step-edit { padding: 0; gap: 0; background: var(--surface); }
 div.group > .step-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 div.group > .step-head .link { min-height: 36px; }
+/* Steps as brewed: the step's name with what was planned beside it (wraps under it on a narrow screen). */
+div.group > .step-record-head { flex-wrap: wrap; gap: 2px 12px; padding-top: 10px; padding-bottom: 10px; }
 div.group > input { width: 100%; max-width: none; min-height: 44px; border-radius: 0; padding-left: 16px; padding-right: 16px;
   background: linear-gradient(var(--line), var(--line)) no-repeat 16px 0 / calc(100% - 16px) 1px; } /* inputs can't have ::before: the hairline is drawn as a background */
 div.group > input:focus-visible { box-shadow: none; border-color: transparent; background-color: var(--fill); }

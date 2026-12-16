@@ -69,7 +69,7 @@ export function rateColor(r: number): string {
   return f < 0.01 ? `var(--rate-${i})` : `color-mix(in oklab, var(--rate-${i}) ${Math.round((1 - f) * 100)}%, var(--rate-${i + 1}))`;
 }
 
-export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt }: {
+export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt, tickFormat }: {
   /** `color`: this column's fill (rating charts); `none`: shown instead of the value for an empty column ("No rated brews"). */
   data: { label: string; value: number; detail?: string; color?: string; none?: string }[]; unit: [string, string]; height?: number; ariaLabel: string;
   /** Minimum room per x label (px): dates need ~56, "5★" far less. */
@@ -77,6 +77,8 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
   /** A fixed top for the scale (5 for ratings), with a gridline per whole number. */
   top?: number;
   format?: (n: number) => string;
+  /** The scale's numbers (default: whole numbers plain, others like `format`); money passes its own. */
+  tickFormat?: (n: number) => string;
 }) {
   const fmt = format;
   const [ref, W] = useWidth<HTMLDivElement>();
@@ -85,7 +87,9 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
   const max = Math.max(0, ...data.map((d) => d.value));
   const ticks = fixedTop != null ? Array.from({ length: fixedTop + 1 }, (_, i) => i) : niceTicks(max, 4);
   const top = ticks[ticks.length - 1];
-  const padL = 30, padR = 4, padT = 18, padB = 24;
+  const tickText = (t: number) => (tickFormat ? tickFormat(t) : Number.isInteger(t) ? t.toLocaleString() : fmt(t));
+  // Room on the left for the widest scale label ("$0.50" needs more than "4"): about 6.5 px a character at the tick size.
+  const padL = Math.max(30, Math.ceil(Math.max(...ticks.map((t) => tickText(t).length)) * 6.5) + 8), padR = 4, padT = 18, padB = 24;
   const plotW = Math.max(0, W - padL - padR), plotH = height - padT - padB;
   const band = n ? plotW / n : 0;
   const barW = Math.max(1, Math.min(24, band - 2)); // 2px surface gap between touching bars
@@ -108,7 +112,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
           {ticks.map((t) => (
             <g key={t}>
               <line x1={padL} x2={W - padR} y1={yOf(t)} y2={yOf(t)} className={t === 0 ? "axis" : "grid"} />
-              <text x={padL - 6} y={yOf(t)} className="tick" textAnchor="end" dominantBaseline="middle">{Number.isInteger(t) ? t.toLocaleString() : fmt(t)}</text>
+              <text x={padL - 6} y={yOf(t)} className="tick" textAnchor="end" dominantBaseline="middle">{tickText(t)}</text>
             </g>
           ))}
           {data.map((_, i) => <g key={i}>{col(i)}</g>)}

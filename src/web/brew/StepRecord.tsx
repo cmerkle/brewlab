@@ -25,20 +25,24 @@ export function StepRecordFields({ idPrefix, steps, timeline, onStart, onGrams, 
         const label = steps[i]?.label?.trim() || `Step ${i + 1}`;
         return (
           <div key={i} className="group step-edit" data-testid={`${idPrefix}-step-${i}`}>
-            <div className="stack tight">
+            <div className="step-head step-record-head">
               <strong>{label}</strong>
               <span className="muted small" data-testid={`${idPrefix}-step-planned-${i}`}>planned {s.plannedSec} s{s.plannedG != null ? ` · ${s.plannedG} g` : ""}{Math.abs(off) >= 0.05 ? ` · ${off > 0 ? "+" : "−"}${Math.round(Math.abs(off) * 10) / 10} g` : ""}</span>
             </div>
-            <div className={s.plannedG != null ? "cols cols-2" : undefined}>
-              {s.plannedG != null && (
+            {s.plannedG != null ? (
+              <div className="cols cols-2">
                 <Field label="Poured to (g)" htmlFor={`${idPrefix}-sg${i}`}>
                   <NumInput id={`${idPrefix}-sg${i}`} value={g} onChange={(n) => onGrams(i, n)} min={0} max={limits?.targetWaterG.max} decimals={1} readOnly={waterLocked && last.includes(i)} />
                 </Field>
-              )}
+                <Field label="Started (s)" htmlFor={`${idPrefix}-ss${i}`}>
+                  <NumInput id={`${idPrefix}-ss${i}`} value={s.startSec} onChange={(n) => onStart(i, n)} min={0} max={limits?.atSec.max} decimals={0} />
+                </Field>
+              </div>
+            ) : (
               <Field label="Started (s)" htmlFor={`${idPrefix}-ss${i}`}>
                 <NumInput id={`${idPrefix}-ss${i}`} value={s.startSec} onChange={(n) => onStart(i, n)} min={0} max={limits?.atSec.max} decimals={0} />
               </Field>
-            </div>
+            )}
           </div>
         );
       })}
