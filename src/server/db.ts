@@ -385,6 +385,8 @@ function migrate(db: DB) {
   if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   // Taste sliders (catalog/brew-vocab.json "sliders"): { acidity: 3, … }, 1–5, each drinker's own like tasteTags.
   if (!has("brews", "sliders")) db.exec("ALTER TABLE brews ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
+  // 0 = the brewer made it for others and didn't drink it (no rating of theirs; their share of the coffee is 0).
+  if (!has("brews", "brewerDrank")) db.exec("ALTER TABLE brews ADD COLUMN brewerDrank INTEGER NOT NULL DEFAULT 1");
   if (!has("brew_drinkers", "sliders")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);

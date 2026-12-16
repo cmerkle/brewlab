@@ -8,6 +8,9 @@
   - A document's own translations are shown in your language.
 - *Share as CoffeeJSON…* in a recipe's or a bag's ⋯ menu, as a link (it rides inside it) or a file. A bag shares the coffee only, never your bag size, price, dates, ratings or notes, and can include its recipes. Something you opened from CoffeeJSON goes on as it came, with only your changes replaced.
 - Gear: a *CoffeeJSON id* field links a model to CoffeeJSON's gear list; library gear comes with it filled in where the list has the same model.
+- **Made it for someone else?** In *Who drank this?* you can now untick yourself. The brew stays in your log as one you made (*Made for Sam*), without your rating, scales or tasting notes, and its coffee counts toward the people who drank it. Someone has to be ticked.
+- **Insights: what your coffee costs.** Overview has *Cost per cup* (your cups, each priced by its bag: price ÷ bag size × the coffee you used, your share of a shared brew) and *Cost of your coffee per day* (or week or month), which also counts Use coffee. Coffee from a bag without a price or size is left out and the card says how much.
+- Edit brew and Save to Brew Log: each step under *Steps as brewed* has room above its name, with the plan beside it, and a step without grams shows its start as a plain row.
 
 ## 0.16.4
 

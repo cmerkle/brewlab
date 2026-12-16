@@ -209,6 +209,26 @@ try {
     }
   });
 
+  await step("Overview: cost per cup = your cups priced by their bags; the cost chart has a column per period and a table", async () => {
+    // Give every bag a price and size so the numbers are known.
+    for (const [i, b] of bags.entries()) {
+      const r = await fetch(`${base}/api/inventory/${b.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ price: 15 + i * 3, amountG: 250 }) });
+      assert.equal(r.status, 200, await r.text());
+    }
+    const all = await get("/api/inventory"), brews = await get("/api/brews");
+    const ppg = new Map(all.filter((b) => b.price != null && b.amountG > 0).map((b) => [b.id, b.price / b.amountG]));
+    const cups = brews.filter((b) => (b.share ?? 1) > 0 && b.doseG && ppg.has(b.inventoryId));
+    const want = cups.reduce((t, b) => t + b.doseG * (b.share ?? 1) * ppg.get(b.inventoryId), 0) / cups.length;
+    await page.goto(`${base}/#/brew/insights/overview`);
+    await page.reload();
+    const tile = page.getByTestId("kpi-cup-cost").locator(".stat-value");
+    await tile.waitFor();
+    assert.equal((await tile.textContent()).trim(), `$${want.toFixed(2)}`);
+    const card = page.getByTestId("chart-cost");
+    assert.ok(await card.locator("rect, .col").count() > 0, "the chart draws columns");
+    await card.getByRole("button", { name: "Table" }).click();
+    assert.ok(await card.locator("table tr").count() > 1, "the table lists the periods with coffee");
+  });
   assert.deepEqual(errors, []);
   console.log(`taste insights: ${passed} passed`);
 } catch (e) {

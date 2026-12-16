@@ -114,7 +114,7 @@ export { recipeScope } from "./sharing.js";
 const withOwner = (uid: number) => (r: any) => ({ ...recipeRow(r), mine: r.userId === uid, owner: r.userId === uid ? null : r.ownerName ?? null });
 
 export function brewRow(r: any) {
-  return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null };
+  return { ...r, brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null };
 }
 
 /**
@@ -238,7 +238,8 @@ const namesOf = (db: DB) => new Map((db.prepare("SELECT id, name FROM users").al
 
 /**
  * Brews as one person sees them: who made it (`brewedBy`, null = you), who drank it (`drinkers`,
- * the brewer first) and your `share` of its coffee (1 ÷ drinkers) for Insights' grams. `whole`:
+ * the brewer first, `drank: false` when they made it for the others) and your `share` of its coffee
+ * (1 ÷ the people who drank it; 0 for a brewer who didn't) for Insights' grams. `whole`:
  * the household's view, where each brew counts once.
  */
 export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
@@ -254,9 +255,12 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   }
   return rows.map((b) => {
     const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { rating: null, tasteTags: [] }) }, ...(others.get(b.id) ?? [])];
+    // A brew made for others (brewerDrank 0) still lists its brewer first, marked as not having drunk it.
+    const drank = b.brewerDrank !== 0 || people.length < 2;
     return {
       ...brewRow(b), mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
-      drinkers: people.map((p) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags })), share: whole ? 1 : 1 / people.length,
+      drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, ...(i === 0 && !drank ? { drank: false } : {}) })),
+      share: whole ? 1 : b.userId === uid && !drank ? 0 : 1 / Math.max(1, people.length - (drank ? 0 : 1)),
     };
   });
 }
@@ -662,18 +666,21 @@ export function brewRouter(db: DB) {
       recipeName = recipeName || seen?.name || null;
     }
     const gearLink = (id: string | null | undefined) => (id && visibleRow(db, userId, "gear", id) ? id : null);
+    // Made for others and not drunk: none of the brewer's tasting (rating, how it tasted, the scales) is kept.
+    const drank = d.brewerDrank !== false;
     const brewerId = gearLink(d.brewerId), grinderId = gearLink(d.grinderId);
     return {
       recipeId, recipeName, brewerId,
       brewerName: (brewerId && names.get(brewerId)) || d.brewerName || null, method: d.method ?? null, coffee,
       doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId,
       grinderName: (grinderId && names.get(grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null, grindSecondary: d.grindSecondary?.trim() || null,
-      steps: d.steps ? JSON.stringify(d.steps) : null, inventoryId, rating: d.rating ?? null,
+      steps: d.steps ? JSON.stringify(d.steps) : null, inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
-      tasteTags: JSON.stringify(cleanTags(d.tasteTags)), processTags: JSON.stringify(cleanTags(d.processTags)), sliders: JSON.stringify(d.sliders ?? {}), timeline: d.timeline ? JSON.stringify(d.timeline) : null,
+      tasteTags: JSON.stringify(drank ? cleanTags(d.tasteTags) : []), processTags: JSON.stringify(cleanTags(d.processTags)), sliders: JSON.stringify(drank ? d.sliders ?? {} : {}), timeline: d.timeline ? JSON.stringify(d.timeline) : null,
     };
   };
+  const NOBODY_DRANK = "Tick who drank it: a brew you didn't drink was made for someone in the household.";
   /** "Who drank this?": the other people in the household it was for (ids), checked. */
   const drinkerIds = (raw: unknown, brewer: number): number[] | string => {
     if (raw === undefined) return [];
@@ -744,12 +751,13 @@ export function brewRouter(db: DB) {
     if (typeof drinkers === "string") return bad(res, drinkers);
     const p = BrewSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
+    if (p.data.brewerDrank === false && !drinkers.length) return bad(res, NOBODY_DRANK);
     try {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, timeline)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @timeline)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, timeline, brewerDrank)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @timeline, @brewerDrank)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
@@ -781,13 +789,15 @@ export function brewRouter(db: DB) {
     if (typeof drinkers === "string") return bad(res, drinkers);
     const p = BrewSchema.safeParse({ ...brewRow(ex), ...req.body, ...(req.body?.grindSecondary === undefined && req.body?.grinderId !== undefined && req.body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}) });
     if (!p.success) return bad(res, firstError(p.error));
+    const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
+    if (p.data.brewerDrank === false && !stillDrinking.length) return bad(res, NOBODY_DRANK);
     try {
       const v = brewValues(p.data, ex.userId);
       db.prepare(
         `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
          doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps,
          inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName,
-         tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, timeline=@timeline WHERE id=@id`,
+         tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, timeline=@timeline, brewerDrank=@brewerDrank WHERE id=@id`,
       ).run({ ...v, id });
       if (drinkers) setDrinkers(id, drinkers);
       openOnBrew(db, v.inventoryId, v.brewedAt);
