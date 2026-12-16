@@ -306,8 +306,11 @@ test("coffees: origin, process, roast, rest and the roaster's words map to the b
     [b.draft.name, b.draft.roaster, b.draft.origin, b.draft.processMethod, b.draft.roastLevel, b.draft.roastDate, b.draft.url, b.draft.restWindow],
     ["Kiambu Peaberry", "Example Roastery", "Kenya", "Anaerobic natural", "Medium-light", "2026-11-30", "https://example.com/kp", { rest: 7, peakEnd: 40 }]);
   assert.deepEqual(b.draft.tastingNotes, ["blackcurrant", "tomato"]);
+  // The one origin's producers, altitude and varietals are the bag's own fields now, not notes.
+  assert.deepEqual([b.draft.producer, b.draft.elevation, b.draft.variety, b.draft.species, b.draft.components], ["Kiambu Growers (cooperative)", "1700–1900 m", "SL28, SL34", null, null]);
+  assert.doesNotMatch(b.draft.notes, /Produced by|Altitude:|Varietals:/);
   for (const line of [/Example Roastery says: “Juicy and bright\.”/, /Tasting notes are Example Roastery's\./, /Region: Kiambu\./, /Lot: Gatomboya\./,
-    /Produced by Kiambu Growers \(cooperative\)\./, /Altitude: 1700–1900 m\./, /Varietals: SL28, SL34\./, /Agtron: 62 \(the roaster's\)\./,
+    /Agtron: 62 \(the roaster's\)\./,
     /Certifications the roaster states \(not checked\): organic\./, /Roasted for filter/, /Rest: the roaster says brew it 7–40 days after roasting\./])
     assert.match(b.draft.notes, line);
   // One end of a rest window: nothing is assumed about the other end.
@@ -318,7 +321,7 @@ test("coffees: origin, process, roast, rest and the roaster's words map to the b
   assert.equal(readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "S", origin: { items: [{ country: "ID", region: "Sumatra" }] }, roast_level: "nordic" }] }, libCtx()).beans[0].draft.origin, "Indonesia (Sumatra)");
   const bl = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "House", origin: { type: "blend", items: [{ country: "BR", percentage: 60 }, { country: "CO", percentage: 40 }] }, roast_level: "nordic" }] }, libCtx()).beans[0];
   assert.deepEqual([bl.draft.origin, bl.draft.roastLevel], ["Blend (several origins)", null]);
-  assert.match(bl.draft.notes, /Blend: 60% \(Brazil\); 40% \(Colombia\)\./);
+  assert.deepEqual(bl.draft.components.map((c) => [c.origin, c.pct]), [["Brazil", 60], ["Colombia", 40]]);
   const nameless = readCoffeeJson({ coffeejson: "1.3", beans: [{ roaster: { name: "Example Roastery" } }] }, libCtx()).beans[0];
   assert.equal(nameless.draft.name, "Example Roastery");
   assert.ok(nameless.warnings.some((w) => /doesn't name the coffee/.test(w)));
@@ -519,4 +522,57 @@ test("audit: a new dose replaces the sender's ratio too; values 1.3 doesn't defi
   const b = beanElement(opened.beans[0].draft, cjVocab(), { roasterNotes: true }, opened.beans[0].carried).bean;
   valid(bagToCoffeeJson(b, [], gen), "a newer minor's coffee", true);
   assert.deepEqual([b.roast_level, b.form, b.preferred_extraction, b.process, b.roaster, b.origin], [undefined, "other", undefined, ["washed", "other"], { name: "Example Roastery" }, { type: "single", items: [{ country: "KE" }] }]);
+});
+
+test("blends and species: origin items ↔ components (shares, processes, varietals, producers, altitude); species travel as varietals", () => {
+  const gen = { name: "Brewlab", version: "0.0.0" };
+  // Reading: each item a component; a species name among the varietals is the species (owner's choice 2026-12-16).
+  const doc = { coffeejson: "1.3", beans: [{ name: "Two Lands", roaster: { name: "Example Roastery" }, origin: { type: "blend", items: [
+    { country: "BR", percentage: 70, process: ["natural"], varietals: ["Yellow Catuaí", "arabica"], producers: [{ name: "Fazenda Exemplo" }], altitude: { value: 1100, unit: "meter" } },
+    { country: "VN", region: "Lâm Đồng", percentage: 30, process: ["washed"], varietals: ["Robusta"], harvest_time: "2026" },
+  ] } }] };
+  const b = readCoffeeJson(doc, libCtx()).beans[0];
+  assert.equal(b.draft.origin, "Blend (several origins)");
+  assert.deepEqual(b.draft.components.map((c) => [c.origin, c.name, c.pct, c.processMethod, c.variety, c.species, c.producer, c.elevation]), [
+    ["Brazil", null, 70, "Natural", "Yellow Catuaí", "Arabica", "Fazenda Exemplo", "1100 m"],
+    ["Vietnam", "Lâm Đồng", 30, "Washed", null, "Robusta (Canephora)", null, null]]);
+  assert.match(b.draft.notes, /Harvest: 2026\./);
+  assert.doesNotMatch(b.draft.notes, /Blend:/); // the components say it
+  // A single origin: "Robusta" among the varietals is its species.
+  const one = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "R", origin: { items: [{ country: "UG" }] }, varietals: ["Nganda", "Robusta"] }] }, libCtx()).beans[0];
+  assert.deepEqual([one.draft.species, one.draft.variety], ["Robusta (Canephora)", "Nganda"]);
+  // Shares that don't pass Brewlab's check (here 110%) are left in the notes with a warning; the components stay.
+  const off = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "Off", origin: { items: [{ country: "BR", percentage: 60 }, { country: "CO", percentage: 50 }] } }] }, libCtx()).beans[0];
+  assert.deepEqual(off.draft.components.map((c) => [c.origin, c.pct]), [["Brazil", null], ["Colombia", null]]);
+  assert.match(off.draft.notes, /Blend: 60% \(Brazil\); 50% \(Colombia\)\./);
+  assert.ok(off.warnings.some((w) => /shares/.test(w)));
+  // A blend with no items is a blend with nothing more said.
+  assert.equal(readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "B", origin: { type: "blend" } }] }, libCtx()).beans[0].draft.components, null);
+
+  // Writing: a blend's components as origin items, its species among each item's varietals; passes the schema.
+  const bag = { name: "House", roaster: "Example Roastery", origin: "Brazil, Vietnam", processMethod: "Natural, Washed", roastLevel: null, roastDate: null, url: null, tastingNotes: [],
+    components: [
+      { name: null, origin: "Brazil", processMethod: "Natural", variety: "Yellow Catuaí", species: "Arabica", producer: "Fazenda Exemplo", elevation: "1,100 masl", pct: 80 },
+      { name: "Dak Lak lot", origin: "Vietnam", processMethod: "Washed", variety: null, species: "Robusta (Canephora)", producer: null, elevation: "about 500", pct: null },
+    ] };
+  const { bean, leftOut } = beanElement(bag, cjVocab(), { roasterNotes: true });
+  assert.deepEqual(bean.origin, { type: "blend", items: [
+    { country: "BR", percentage: 80, process: ["natural"], varietals: ["Yellow Catuaí", "Arabica"], producers: [{ name: "Fazenda Exemplo" }], altitude: { value: 1100, unit: "meter" } },
+    { name: "Dak Lak lot", country: "VN", process: ["washed"], varietals: ["Robusta (Canephora)"] }] });
+  assert.equal(bean.process, undefined); // each component says its own
+  assert.ok(leftOut.some((l) => /elevation "about 500"/.test(l))); // no unit: never assumed
+  valid(bagToCoffeeJson(bean, [], gen), "a blend");
+  // A single origin: variety + species as varietals, producer and altitude on its one item.
+  const single = beanElement({ name: "S", roaster: null, origin: "Kenya", processMethod: "Washed", roastLevel: null, roastDate: null, url: null, tastingNotes: [],
+    variety: "SL28, SL34", species: "Arabica", producer: "Kiambu Growers", elevation: "1700-1900 m" }, cjVocab(), { roasterNotes: true }).bean;
+  assert.deepEqual([single.varietals, single.origin], [["SL28", "SL34", "Arabica"], { type: "single", items: [{ country: "KE", producers: [{ name: "Kiambu Growers" }], altitude: { min: 1700, max: 1900, unit: "meter" } }] }]);
+  valid(bagToCoffeeJson(single, [], gen), "a single origin with its details");
+
+  // Round trip: opened, saved unchanged → goes back as it came; a component changed → the origin is written fresh.
+  const back = beanElement({ ...b.draft }, cjVocab(), { roasterNotes: true }, b.carried).bean;
+  assert.deepEqual(back.origin, doc.beans[0].origin);
+  const edited = { ...b.draft, components: b.draft.components.map((c, i) => (i === 1 ? { ...c, pct: 25 } : { ...c, pct: 75 })) };
+  const fresh = beanElement(edited, cjVocab(), { roasterNotes: true }, b.carried).bean;
+  assert.deepEqual(fresh.origin.items.map((it) => it.percentage), [75, 25]);
+  valid(bagToCoffeeJson(fresh, [], gen), "an opened blend, changed", true);
 });

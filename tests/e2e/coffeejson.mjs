@@ -142,7 +142,8 @@ try {
   const form = page.getByTestId("bag-form");
   await form.getByText(/From CoffeeJSON: the coffee as its roaster describes it/).waitFor();
   assert.deepEqual(await Promise.all(["#bf-name", "#bf-roaster", "#bf-origin", "#bf-roastDate"].map((id) => form.locator(id).inputValue())), ["Kiambu Test Lot", "Example Roastery", "Kenya", "2026-11-30"]);
-  assert.match(await form.locator("#bf-notes").inputValue(), /Example Roastery says: “Bright and juicy\.”[\s\S]*Region: Kiambu\.[\s\S]*Varietals: SL28\./);
+  assert.match(await form.locator("#bf-notes").inputValue(), /Example Roastery says: “Bright and juicy\.”[\s\S]*Region: Kiambu\./);
+  assert.equal(await form.locator("#bf-variety").inputValue(), "SL28");
   await page.getByRole("button", { name: "Save bag" }).click();
   await beanRow.getByTestId("cj-bean-have").waitFor();
   const bag = (await request("GET", "inventory")).find((b) => b.name === "Kiambu Test Lot");
@@ -182,6 +183,30 @@ try {
   ok("Share as CoffeeJSON on a bag: the coffee as it came, its recipe, nothing personal");
   await page.getByRole("button", { name: "Back" }).last().click();
   made.bags = [bag.id];
+
+  // A blend: its items open as component cards (shares, species from the varietals), save, and share back as they came.
+  const blendBean = { name: "Two Lands Test", roaster: { name: "Example Roastery" }, origin: { type: "blend", items: [
+    { country: "BR", percentage: 70, process: ["natural"], varietals: ["Yellow Catuaí"] }, { country: "VN", percentage: 30, process: ["washed"], varietals: ["Robusta"] }] } };
+  const blendFile = path.join(path.dirname(file), "blend.json");
+  fs.writeFileSync(blendFile, JSON.stringify({ coffeejson: "1.3", beans: [blendBean] }));
+  await page.getByRole("button", { name: "Add a bag" }).click();
+  await page.getByTestId("add-coffeejson").click();
+  await page.getByTestId("cj-import").locator("#cj-file").setInputFiles(blendFile);
+  await page.getByTestId("cj-bean").getByText("Two Lands Test").waitFor();
+  await page.getByTestId("cj-bean-add").click();
+  await form.getByTestId("bf-part-1").waitFor();
+  assert.deepEqual(await Promise.all(["#bf-c0-origin", "#bf-c0-pct", "#bf-c1-origin", "#bf-c1-pct", "#bf-c1-species"].map((id) => form.locator(id).inputValue())), ["Brazil", "70", "Vietnam", "30", "Robusta (Canephora)"]);
+  await form.getByTestId("bf-blend-total").getByText("Shares add up to 100%.").waitFor();
+  await page.getByRole("button", { name: "Save bag" }).click();
+  await page.getByTestId("cj-bean-have").waitFor();
+  const blendBag = (await request("GET", "inventory")).find((b) => b.name === "Two Lands Test");
+  made.bags.push(blendBag.id);
+  assert.deepEqual(blendBag.components.map((c) => [c.origin, c.pct, c.processMethod, c.species]), [["Brazil", 70, "Natural", null], ["Vietnam", 30, "Washed", "Robusta (Canephora)"]]);
+  const blendShared = await request("GET", `inventory/${blendBag.id}/coffeejson`);
+  assert.deepEqual(blendShared.document.beans[0].origin, blendBean.origin);
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.getByTestId("cj-import").waitFor({ state: "detached" });
+  ok("a blend opens as components with their shares and species, saves, and shares back as it came");
 
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
   assert.deepEqual(errors, []);

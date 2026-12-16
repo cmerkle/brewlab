@@ -73,7 +73,7 @@ export function registryLookup() {
 /** The coffee words and how they map to CoffeeJSON's. */
 export function cjVocab(): CjVocab {
   const v = loadVocab().vocab;
-  return { roastLevels: v.roastLevels, map: v.coffeejson };
+  return { roastLevels: v.roastLevels, species: v.species, map: v.coffeejson };
 }
 let regionNames: Intl.DisplayNames | null = null;
 const countryName = (code: string) => {

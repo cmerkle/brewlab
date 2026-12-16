@@ -199,7 +199,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `GET /api/recipes/:id/coffeejson`, `GET /api/inventory/:id/coffeejson?recipes&notes` (coffee only: never size, price, purchase/opened
   dates, ratings, notes). All read-only, allowed in the demo. Output must pass the format's schemas (`tests/fixtures/coffeejson`, ajv in
   tests; carried round trips the runtime schema). mL water → g by density at the recipe's temperature, said; unknown units = missing.
-  Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
+  Coffees: variety/species/producer/elevation ride on the origin item and `varietals` (species as varietals, owner's choice 2026-12-16: the format
+  has none; `speciesWord` reads them back), a blend's components are the origin's items (`percentage` = share; shares failing `componentsProblem`
+  are dropped on reading with a warning, kept in the notes), an elevation without m/ft isn't sent (`altitudeOf`). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
   `variant`); NULL = follow the library (`fillGearCoffeeJson`, startup/restore), `""` = none, kept.
 - **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, More → Water): base + volume
   + additives (amount + unit). GH/KH (ppm as CaCO₃) come from additive strengths that are **data**

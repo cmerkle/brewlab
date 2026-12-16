@@ -14,6 +14,7 @@
 // - Unknown units, roast levels and enums count as absent; unknown members ride along: an opened recipe or coffee
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
+import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumber, type GrinderLike, type Method } from "./grind.js";
 import type { Step } from "./brew.js";
 import { roastLevelOf, type RoastLevelDef } from "./stash.js";
@@ -96,6 +97,11 @@ const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFin
 /** A table's own entry for a key from a document or a bag (never an inherited name like "constructor"). */
 const own = <T,>(o: Record<string, T> | null | undefined, k: unknown): T | undefined => (o && typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 const text = (x: unknown, max = 2000) => (typeof x === "string" && x.trim() ? x.trim().slice(0, max) : null);
+/** The Stash's species a varietal name stands for ("Robusta", "canephora" → "Robusta (Canephora)"), else null. */
+export function speciesWord(v: string, species: string[]): string | null {
+  const f = v.trim().toLowerCase();
+  return species.find((sp) => sp.toLowerCase() === f || sp.toLowerCase().split(/[()\s]+/).filter(Boolean).includes(f)) ?? null;
+}
 const texts = (x: unknown, max = 200) => (Array.isArray(x) ? x.map((s) => text(s, max)).filter((s): s is string => !!s) : []);
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 const webUrl = (x: unknown): string | null => (typeof x === "string" && /^https?:\/\/\S+$/i.test(x.trim()) ? x.trim().slice(0, 500) : null);
@@ -249,15 +255,26 @@ export interface ImportedRecipe {
 export interface BagDraft {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
   tastingNotes: string[]; url: string | null; notes: string | null; restWindow: { rest: number; peakEnd: number } | null;
+  variety: string | null; producer: string | null; elevation: string | null; species: string | null;
+  /** A blend's origin items as components (src/shared/composition.ts), else null. */
+  components: Component[] | null;
 }
 /** The fields a bag share compares to tell what was changed after opening. */
-export interface BagBase { name: string; roaster: string; origin: string; processMethod: string; roastLevel: string; roastDate: string; url: string; tastingNotes: string }
-export function bagBase(b: { name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; roastDate?: string | null; url?: string | null; tastingNotes?: string[] | null }): BagBase {
+export interface BagBase { name: string; roaster: string; origin: string; processMethod: string; roastLevel: string; roastDate: string; url: string; tastingNotes: string;
+  /** Added with blends (2026-12-16): a base kept before then lacks them, and a missing key compares as "". */
+  species?: string; variety?: string; producer?: string; elevation?: string; components?: string }
+export function bagBase(b: { name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; roastDate?: string | null; url?: string | null; tastingNotes?: string[] | null;
+  species?: string | null; variety?: string | null; producer?: string | null; elevation?: string | null; components?: Component[] | null }): BagBase {
   const s = (x: string | null | undefined) => (x ?? "").trim();
   // Tidied the way a saved bag is (links through httpUrl, tags trimmed, lowercased and de-duplicated: cleanTags in
   // src/server/bags.ts), so a bag saved unchanged compares equal to what it opened as.
   const tags = [...new Set((b.tastingNotes ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean))].slice(0, 40);
-  return { name: s(b.name), roaster: s(b.roaster), origin: s(b.origin), processMethod: s(b.processMethod), roastLevel: s(b.roastLevel), roastDate: s(b.roastDate), url: httpUrl(b.url) ?? s(b.url), tastingNotes: JSON.stringify(tags) };
+  // A blend's own origin/process/variety/species/producer/elevation are its components' summary: its components are compared instead.
+  const parts = tidyComponents(b.components);
+  const blend = parts.length >= 2;
+  const flat = (x: string | null | undefined) => (blend ? "" : s(x));
+  return { name: s(b.name), roaster: s(b.roaster), origin: flat(b.origin), processMethod: flat(b.processMethod), roastLevel: s(b.roastLevel), roastDate: s(b.roastDate), url: httpUrl(b.url) ?? s(b.url), tastingNotes: JSON.stringify(tags),
+    species: flat(b.species), variety: flat(b.variety), producer: flat(b.producer), elevation: flat(b.elevation), components: blend ? JSON.stringify(parts) : "" };
 }
 
 /** What came in, kept with a saved recipe or bag, unless it's too big to keep (it's then written fresh when shared). */
@@ -278,6 +295,8 @@ export interface ImportedBean {
 /** How Brewlab's coffee words map to CoffeeJSON's (catalog/coffee-vocab.json `coffeejson`). */
 export interface CjVocab {
   roastLevels: RoastLevelDef[];
+  /** Brewlab's species (coffee-vocab.json): CoffeeJSON has no species field, so they travel as varietals (owner's choice 2026-12-16). */
+  species?: string[];
   map?: {
     roastTo: Record<string, string>; roastFrom: Record<string, string>; processes: Record<string, string[]>; decaf: string[];
     origins: Record<string, { blend?: true; country?: string; region?: string }>;
@@ -552,45 +571,74 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
   const roaster = isObj(b.roaster) ? text(b.roaster.name, 200) : null;
   const country = (c: unknown) => (typeof c === "string" && /^[A-Z]{2}$/.test(c) ? ctx.countryName?.(c) ?? c : null);
 
-  // Origin: one place → the Stash's word for it (country, region); several → a blend, each listed in the notes.
+  // Origin: one place → the Stash's word for it (country, region) and that item's producers, altitude and varietals in
+  // the bag's own fields; several → a blend whose items become its components (src/shared/composition.ts), each with
+  // its own share when the shares pass Brewlab's check (else they're only in the notes).
   const items = isObj(b.origin) && Array.isArray(b.origin.items) ? b.origin.items.filter(isObj) : [];
   const blend = (isObj(b.origin) && b.origin.type === "blend") || items.length > 1;
   let origin: string | null = null;
   const placeOf = (it: Obj) => [text(it.region, 100), country(it.country)].filter(Boolean).join(", ") || null;
-  if (blend) {
-    origin = (map && Object.entries(map.origins).find(([, o]) => o.blend)?.[0]) ?? "Blend";
-    const parts = items.map((it) => [isNum(it.percentage) ? `${it.percentage}%` : null, text(it.name, 100), placeOf(it) ? `(${placeOf(it)})` : null].filter(Boolean).join(" ")).filter(Boolean);
-    if (parts.length) lines.push(`Blend: ${parts.join("; ")}.`);
-  } else if (items.length === 1) {
-    const it = items[0];
+  /** An item's place in the Stash's words: its country's origin (by region when one matches), else the country's name; the region left over, if any. */
+  const placeWord = (it: Obj): { origin: string | null; region: string | null } => {
     const code = typeof it.country === "string" ? it.country : null;
     const region = text(it.region, 100);
     const known = map && code ? Object.entries(map.origins).filter(([, o]) => o.country === code) : [];
     const byRegion = region ? known.find(([, o]) => o.region && o.region.toLowerCase().split(/,\s*/).includes(region.toLowerCase())) : undefined;
-    origin = byRegion?.[0] ?? known.find(([, o]) => !o.region)?.[0] ?? country(code);
-    if (region && !byRegion) lines.push(`Region: ${region}.`);
+    const word = byRegion?.[0] ?? known.find(([, o]) => !o.region)?.[0] ?? country(code);
+    return word ? { origin: word, region: region && !byRegion ? region : null } : { origin: region, region: null };
+  };
+  // Process: a list matching one of the Stash's processes uses it; else the words.
+  const procWord = (raw: unknown): string | null => {
+    const list = texts(raw, 40).filter((p) => (CJ_PROCESSES as readonly string[]).includes(p));
+    const set = [...new Set(list.filter((p) => p !== "other"))].sort().join(",");
+    if (!set) return null;
+    const hit = map ? Object.entries(map.processes).find(([name, ps]) => ps.length && [...ps].sort().join(",") === set && !map.decaf.includes(name)) : undefined;
+    return hit?.[0] ?? set.split(",").map((p) => p.replace(/_/g, " ")).join(", ").replace(/^./, (c) => c.toUpperCase());
+  };
+  const producersOf = (it: Obj) => (Array.isArray(it.producers) ? it.producers.filter(isObj).map((p) => [text(p.name, 100), text(p.role, 40) ? `(${text(p.role, 40)})` : null].filter(Boolean).join(" ")).filter(Boolean) : []);
+  // Varietals: a species name among them (CoffeeJSON's registry lists species as varietals) is the species; the rest the variety.
+  const splitVarietals = (raw: unknown) => {
+    const all = texts(raw, 60), species: string[] = [], variety: string[] = [];
+    for (const v of all) { const sp = speciesWord(v, ctx.vocab?.species ?? []); if (sp) { if (!species.includes(sp)) species.push(sp); } else variety.push(v); }
+    return { species: species.join(", ").slice(0, 100) || null, variety: variety.join(", ").slice(0, 200) || null };
+  };
+  let own1: { variety: string | null; species: string | null; producer: string | null; elevation: string | null } = { variety: null, species: null, producer: null, elevation: null };
+  let components: Component[] | null = null;
+  if (blend) {
+    origin = (map && Object.entries(map.origins).find(([, o]) => o.blend)?.[0]) ?? "Blend";
+    const parts = items.map((it) => [isNum(it.percentage) ? `${it.percentage}%` : null, text(it.name, 100), placeOf(it) ? `(${placeOf(it)})` : null].filter(Boolean).join(" ")).filter(Boolean);
+    let list = tidyComponents(items.map((it) => {
+      const place = placeWord(it), v = splitVarietals(it.varietals);
+      return { name: text(it.name, 200) ?? place.region, origin: place.origin, processMethod: procWord(it.process), ...v,
+        producer: producersOf(it).join(", ").slice(0, 200) || null, elevation: stated(it.altitude)?.slice(0, 100) ?? null, pct: isNum(it.percentage) ? it.percentage : null };
+    }));
+    let sharesOff = false;
+    if (list.length >= 2 && componentsProblem(list) && !componentsProblem(list.map((c) => ({ ...c, pct: null })))) {
+      warnings.push(`The blend's shares (${parts.join("; ")}) don't pass Brewlab's check (${componentsProblem(list)}), so they're in the notes only.`);
+      list = list.map((c) => ({ ...c, pct: null }));
+      sharesOff = true;
+    }
+    if (list.length >= 2 && !componentsProblem(list)) components = list;
+    if (parts.length && (!components || sharesOff)) lines.push(`Blend: ${parts.join("; ")}.`);
+    for (const it of items) if (text(it.harvest_time, 60)) lines.push(`Harvest${text(it.name, 100) ? ` (${text(it.name, 100)})` : ""}: ${text(it.harvest_time, 60)}.`);
+  } else if (items.length === 1) {
+    const it = items[0];
+    const place = placeWord(it);
+    origin = place.origin;
+    if (place.region) lines.push(`Region: ${place.region}.`);
     if (text(it.name, 100)) lines.push(`Lot: ${text(it.name, 100)}.`);
-  }
-  for (const it of blend ? [] : items) {
-    const producers = Array.isArray(it.producers) ? it.producers.filter(isObj).map((p) => [text(p.name, 100), text(p.role, 40) ? `(${text(p.role, 40)})` : null].filter(Boolean).join(" ")).filter(Boolean) : [];
-    if (producers.length) lines.push(`Produced by ${producers.join(", ")}.`);
-    const alt = stated(it.altitude);
-    if (alt) lines.push(`Altitude: ${alt}.`);
+    const v = splitVarietals([...texts(b.varietals, 60), ...texts(it.varietals, 60)]);
+    own1 = { ...v, producer: producersOf(it).join(", ").slice(0, 200) || null, elevation: stated(it.altitude)?.slice(0, 100) ?? null };
     if (text(it.harvest_time, 60)) lines.push(`Harvest: ${text(it.harvest_time, 60)}.`);
   }
+  if (!blend && items.length !== 1) own1 = { ...own1, ...splitVarietals(b.varietals) };
 
-  // Process: the bean's, else its one origin's. A list matching one of the Stash's processes uses it; else the words.
-  const procList = texts(Array.isArray(b.process) ? b.process : !blend && items[0] ? items[0].process : [], 40).filter((p) => (CJ_PROCESSES as readonly string[]).includes(p));
-  let processMethod: string | null = null;
-  const set = [...new Set(procList.filter((p) => p !== "other"))].sort().join(",");
-  if (set) {
-    const hit = map ? Object.entries(map.processes).find(([name, ps]) => ps.length && [...ps].sort().join(",") === set && !map.decaf.includes(name)) : undefined;
-    processMethod = hit?.[0] ?? set.split(",").map((p) => p.replace(/_/g, " ")).join(", ").replace(/^./, (c) => c.toUpperCase());
-  }
+  // Process: the bean's, else its one origin's.
+  const processMethod = procWord(Array.isArray(b.process) ? b.process : !blend && items[0] ? items[0].process : []);
   if (b.decaf === true) lines.push("Decaf.");
   if (text(b.drying_method, 60)) lines.push(`Dried: ${text(b.drying_method, 60)!.replace(/_/g, " ")}.`);
   const varietals = texts(b.varietals, 60);
-  if (varietals.length) lines.push(`Varietals: ${varietals.join(", ")}.`);
+  if (blend && varietals.length) lines.push(`Varietals: ${varietals.join(", ")}.`);
 
   // Roast: one of the format's six levels → the Stash's (an unknown one is left out). Agtron as stated.
   const roastLevelId = typeof b.roast_level === "string" ? own(map?.roastFrom, b.roast_level) ?? null : null;
@@ -625,7 +673,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     warnings.push(`The file doesn't name the coffee, so Brewlab called it "${name}".`);
   }
   const draft: BagDraft = {
-    name, roaster, origin, processMethod, roastLevel, roastDate, tastingNotes: roasterNotes, url: webUrl(b.url), restWindow,
+    name, roaster, origin, processMethod, roastLevel, roastDate, tastingNotes: roasterNotes, url: webUrl(b.url), restWindow, ...own1, components,
     notes: lines.length ? `From a CoffeeJSON file:\n${lines.join("\n")}`.slice(0, 5000) : null,
   };
   return { draft, warnings, existing: null, carried: keep(b, bagBase(draft)) };
@@ -790,6 +838,18 @@ export function toCoffeeJson(r: RecipeOut, gear: GearIn, generator: { name: stri
 export interface BagOut {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
   url: string | null; tastingNotes: string[];
+  variety?: string | null; producer?: string | null; elevation?: string | null; species?: string | null; components?: Component[] | null;
+}
+
+/** An elevation as typed ("1,900 m", "1800-2000 masl", "5,000 ft") as CoffeeJSON's altitude; null when no unit is said (never assumed). */
+export function altitudeOf(text: string | null | undefined): Obj | null {
+  const m = /^\s*(?:about\s+|~\s*)?(\d[\d,.]*)\s*(?:(?:–|-|to)\s*(\d[\d,.]*))?\s*(m|meters?|metres?|masl|m\.?a\.?s\.?l\.?|ft|feet|foot)\b/i.exec(text ?? "");
+  if (!m) return null;
+  const n = (x: string) => Number(x.replace(/,/g, ""));
+  const unit = /^f/i.test(m[3]) ? "foot" : "meter";
+  const lo = n(m[1]), hi = m[2] ? n(m[2]) : null;
+  if (!Number.isFinite(lo) || (hi != null && !Number.isFinite(hi))) return null;
+  return hi != null && hi !== lo ? { min: Math.min(lo, hi), max: Math.max(lo, hi), unit } : { value: lo, unit };
 }
 
 /**
@@ -804,13 +864,38 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   if (b.roaster?.trim()) fresh.roaster = { name: b.roaster.trim() }; // a roaster reads as an organization
   if (b.url) fresh.url = b.url;
   const origin = b.origin?.trim(), proc = b.processMethod?.trim();
-  if (origin) {
+  // Species travel as varietals (CoffeeJSON's varietal registry lists species; owner's choice 2026-12-16).
+  const varietalsOf = (variety: string | null | undefined, species: string | null | undefined) => [...varietiesOf(variety), ...(species ?? "").split(/,\s*/).map((x) => x.trim()).filter(Boolean)];
+  const extras = (c: { producer?: string | null; elevation?: string | null }, who: string): Obj => {
+    const o: Obj = {};
+    if (c.producer?.trim()) o.producers = [{ name: c.producer.trim() }];
+    if (c.elevation?.trim()) { const a = altitudeOf(c.elevation); if (a) o.altitude = a; else left.push(["elevation", `${who}elevation "${c.elevation.trim()}" (CoffeeJSON needs metres or feet)`]); }
+    return o;
+  };
+  const parts = tidyComponents(b.components);
+  if (parts.length >= 2) {
+    // A blend: each component as an origin item (country and region from the Stash's origin, else the origin as its region; its own process, varietals, producer, altitude and share).
+    fresh.origin = { type: "blend", items: parts.map((c, i) => {
+      const o = c.origin ? own(map?.origins, c.origin) : undefined;
+      const it: Obj = {};
+      if (c.name) it.name = c.name;
+      if (o?.country) { it.country = o.country; if (o.region) it.region = o.region; }
+      else if (c.origin && !o?.blend) it.region = c.origin;
+      if (c.pct != null) it.percentage = c.pct;
+      const p = c.processMethod ? own(map?.processes, c.processMethod) : undefined;
+      if (p?.length) it.process = p; else if (c.processMethod) left.push(["processMethod", `component ${i + 1}'s process "${c.processMethod}" (not one of CoffeeJSON's processes)`]);
+      const vs = varietalsOf(c.variety, c.species);
+      if (vs.length) it.varietals = vs;
+      return { ...it, ...extras(c, `component ${i + 1}'s `) };
+    }) };
+  } else if (origin) {
     const o = own(map?.origins, origin);
     if (o?.blend) fresh.origin = { type: "blend" };
-    else if (o?.country) fresh.origin = { type: "single", items: [{ country: o.country, ...(o.region ? { region: o.region } : {}) }] };
+    else if (o?.country) fresh.origin = { type: "single", items: [{ country: o.country, ...(o.region ? { region: o.region } : {}), ...extras(b, "the ") }] };
     else left.push(["origin", `the origin "${origin}" (CoffeeJSON states an origin by its country)`]);
   }
-  if (proc) {
+  if (parts.length < 2) { const vs = varietalsOf(b.variety, b.species); if (vs.length) fresh.varietals = vs; }
+  if (proc && parts.length < 2) {
     const p = own(map?.processes, proc);
     const decaf = !!map?.decaf.includes(proc);
     if (p?.length) fresh.process = p;
@@ -829,13 +914,14 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   if (!carried || !isObj(carried.raw) || !isObj(carried.base)) return { bean: fresh, leftOut: left.map(([, l]) => l) };
   // Opened from CoffeeJSON: it goes back as it came, with what was changed replaced.
   const was = carried.base, now = bagBase(b);
-  const changed = (k: keyof BagBase) => now[k] !== was[k];
+  const changed = (k: keyof BagBase) => (now[k] ?? "") !== (was[k] ?? "");
   const out: Obj = structuredClone(carried.raw);
   delete out.id; // a share holds one coffee: its recipes find it by being in the same file
   if (changed("name")) overlay(out, fresh, ["name"]);
   if (changed("roaster")) overlay(out, fresh, ["roaster"]);
   if (changed("url")) overlay(out, fresh, ["url"]);
-  if (changed("origin")) overlay(out, fresh, ["origin"]);
+  if (changed("origin") || changed("components") || changed("producer") || changed("elevation")) overlay(out, fresh, ["origin"]);
+  if (changed("variety") || changed("species") || changed("components")) overlay(out, fresh, ["varietals"]);
   if (changed("processMethod")) overlay(out, fresh, ["process", "decaf"]);
   if (changed("roastLevel")) overlay(out, fresh, ["roast_level", "roast_agtron"]);
   if (changed("roastDate")) overlay(out, fresh, ["roast_date"]);
