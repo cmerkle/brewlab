@@ -3,6 +3,7 @@ import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
+import { MAX_COMPONENTS } from "../shared/composition.js";
 
 /** Numeric limits — the single source for server validation AND form inputs (served at /api/schema). */
 export const LIMITS = {
@@ -150,6 +151,11 @@ export const WaterSchema = z.object({
   source: z.string().trim().max(2000).refine((u) => u === "" || /^https?:\/\/\S+$/.test(u), "The source must be a link starting with https://").nullable().optional(),
 });
 
+const ComponentSchema = z.object({
+  name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200), elevation: str(100),
+  pct: z.number().min(0).max(100).nullable().optional(),
+});
+
 export const InventorySchema = z.object({
   name: z.string().trim().min(1, "Coffee name is required").max(200),
   roaster: str(200),
@@ -159,6 +165,10 @@ export const InventorySchema = z.object({
   variety: str(200),
   producer: str(200),
   elevation: str(100),
+  /** Arabica, Robusta (Canephora) … (catalog/coffee-vocab.json `species`) or your own words. */
+  species: str(100),
+  /** A blend's components (two or more); null or empty = a single origin. Checked by `componentsProblem`. */
+  components: z.array(ComponentSchema).max(MAX_COMPONENTS, `A blend can have at most ${MAX_COMPONENTS} components.`).nullable().optional(),
   roastLevel: str(100),
   roastDate: date,
   frozenPeriods: z.array(z.object({ from: z.iso.datetime({ offset: true }), to: z.iso.datetime({ offset: true }).nullable() })).max(500).optional(),

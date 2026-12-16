@@ -1,4 +1,5 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -114,10 +115,13 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
 
     // Inventory first so recipe/brew links resolve.
     const inv = readSeed<{ items: any[] }>("assistant-inventory.json", dir);
-    for (const i of inv?.items ?? []) {
+    for (const i0 of inv?.items ?? []) {
+      // A blend's own fields are its components' summary (src/shared/composition.ts).
+      const parts = tidyComponents(Array.isArray(i0.components) ? i0.components : []);
+      const i = parts.length >= 2 && !componentsProblem(parts) ? { ...i0, ...summaryOf(parts), components: JSON.stringify(parts) } : { ...i0, components: null };
       upsert(db, "inventory_items", {
         id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null,
-        variety: i.variety ?? null, producer: i.producer ?? null, elevation: i.elevation ?? null,
+        variety: i.variety ?? null, producer: i.producer ?? null, elevation: i.elevation ?? null, species: i.species ?? null, components: i.components,
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
         tastingNotes: JSON.stringify(Array.isArray(i.tastingNotes) ? i.tastingNotes : splitTags(i.tastingNotes)),

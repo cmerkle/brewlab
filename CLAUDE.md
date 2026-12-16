@@ -146,12 +146,24 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   reads `lastBrewed`, which the Stash fills from the viewer's brews,
   `bagMatches` = every word must match); each tab's sort is a per-device pref.
 - **Coffee words are data** (`catalog/coffee-vocab.json`, `GET /api/vocab`): roast levels (id, label,
-  aliases, rest, peakEnd), processes, origins, tasting-note suggestions. Roast level is a list
+  aliases, rest, peakEnd), species, processes, origins, tasting-note suggestions. Roast level is a list
   (`normalizeRoastLevel` matches aliases on save; unknown text kept "as entered"); process/origin
   are lists + Custom. `settings.restWindows` = your overrides by level id (defaults from the vocab);
   `freshnessNote` uses the nearest level. Bags have `tastingNotes` tags (JSON array); imports and
   Discover adds split tasting-note text into tags; `tidyBags` (startup, restore) matches roast
   levels and moves a "Tasting notes: …" notes part into tags once. Tags feed `ratedCoffees` as notes.
+- **Species and blends** (`src/shared/composition.ts`; owner's choices 2026-12-16): bags have `species` (vocab list + Custom; blank =
+  unknown, never assumed Arabica) and, for a blend, `components` (JSON, two or more, ≤ `MAX_COMPONENTS`): each with name?, origin, process,
+  variety, species, producer, elevation and an optional `pct`. `componentsProblem`: every component needs an origin or a name; shares are
+  optional, all given = 100 (±0.5), some given < 100 (the rest "not stated"). A single origin has `components` NULL and keeps its own fields
+  (one component left becomes them); a blend's own origin/process/variety/species/producer/elevation are `summaryOf` its components (each value
+  once), so code reading one value keeps working. Counting code reads the lists (`originsOf`, `processesOf`, `speciesOf`, `bagVarieties`,
+  `blendOrSingle`; an origin "Blend (several origins)" counts as a blend): Stash and Brew Log facets (Species, Blend), Insights' Your coffee
+  (`byValue`/`coffeeValues`; subtitles count each brew once, "a blend counts under each") and What you rate highest, Taste groups, metrics
+  (`bags_by_species_total`, `bags_by_blend_total`, …). Each component's values count once; percentages never weight ratings or grams. The
+  bag editor's *Make it a blend* turns its fields into component cards (the shares line counts every card); the Stash card says
+  `blendWords`, the coffee page lists components. The assistant sees and drafts both (shares only when stated; `checkAssistantDrafts`
+  drops shares that don't add up, then components that still fail).
 - Deleting a bag keeps linked recipes/brews (name kept, link nulled). Same for gear.
 - Add-to-inventory dedupes on name + roaster.
 - **Discover preferences are tags** (`src/shared/prefs.ts`, Discover → Your taste): `settings.prefs`

@@ -1,3 +1,4 @@
+import type { Component } from "../shared/composition";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
@@ -234,6 +235,10 @@ export interface Bag {
   variety: string | null;
   producer: string | null;
   elevation: string | null;
+  /** Arabica, Robusta (Canephora) … or your own words; null = not known. */
+  species: string | null;
+  /** A blend's components (two or more), else null; the fields above are then their summary (src/shared/composition.ts). */
+  components: Component[] | null;
   roastLevel: string | null;
   roastDate: string | null;
   frozenPeriods: { from: string; to: string | null }[];

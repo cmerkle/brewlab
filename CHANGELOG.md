@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Species and blends.** A bag can say its species (Arabica, Robusta (Canephora), Liberica, Excelsa or your own). A blend lists its components, each with its own origin, process, species, variety, producer, elevation and, if the roaster says, its share (60% Brazil, 40% Colombia): *Make it a blend* in the bag editor. Shares are optional; when every component has one they must add up to 100%. The Stash card and the coffee page show the components, the Stash and Brew Log can filter by species and by blend or single origin, and Insights has Species and Blends charts. Filters and Insights count a blend under each of its origins, processes, varieties and species (once each; shares don't weight ratings). The assistant knows about both and can fill them in.
+- GitHub's image builds sign in to Docker Hub when the repository has the secrets, so they aren't stopped by Docker Hub's limit on anonymous pulls.
+
 ## 0.17.0
 
 - **Target time for recipes.** A recipe can say when the brew should finish (an espresso shot 0:30, a V60 3:15), in the editor under the temperature. Brew setup shows it (adjusted when the dose timing changes the step times), the timer says when you're on target and when you've gone past it, and the log compares the brew's time with it ("8 s short of 0:30"). Within 10% either side counts as on target (3 seconds on a 0:30 shot, 20 on a 3:15 pour-over), set in Settings → Brewing → Target time. A brew keeps the target it was brewed to, and For next time takes a brew that ran short or long as fast or slow flow. The library's espresso and Orea recipes carry the times their steps already state. The assistant and Recommend a brew can suggest one.

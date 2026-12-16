@@ -148,8 +148,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /* ------------------------------ coffee words (catalog/coffee-vocab.json) ------------------------------ */
 
-export interface CoffeeVocab { roastLevels: RoastLevelDef[]; processes: string[]; origins: string[]; tastingNotes: string[] }
-const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], processes: [], origins: [], tastingNotes: [] };
+export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; processes: string[]; origins: string[]; tastingNotes: string[] }
+const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], processes: [], origins: [], tastingNotes: [] };
 /**
  * Data that's the same for the whole session (coffee and brew words, the water library), loaded once and shared.
  * A failed load (signed out for a moment, the network gone while the app was in the background) is retried by

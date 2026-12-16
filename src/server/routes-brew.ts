@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from "express";
+import { componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
 import multer from "multer";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -126,6 +127,7 @@ export function inventoryRow(db: DB, r: any, uid?: number) {
     tastingNotes: parseTags(r.tastingNotes),
     frozenPeriods: parseJ(r.frozenPeriods) ?? [],
     restWindow: parseJ(r.restWindow),
+    components: parseJ(r.components) ?? null,
     status: deriveStatus(r),
     usedG: used,
     unloggedG: r.unloggedG ?? 0,
@@ -920,7 +922,7 @@ export function brewRouter(db: DB) {
           ? "You can search the web. Search only for what the records don't cover and the person wants, such as a coffee's details on its roaster's or seller's page, or a piece of gear's specifications; never search for the household's own data. State facts about a coffee or gear only from a page you found (never from memory), prefer the roaster's or manufacturer's own page, and list every page you used in sources (title and https URL). For a coffee draft from a search, set url to the product page and fill price (USD) and amountG (grams) from it when the page shows them. Do not put links or citations in the answer text: sources lists them. Grinder ranges are still never filled in from search. When search finds nothing reliable, say so and leave the fields empty."
           : "You cannot look anything up online: say so when the records don't cover something, and leave sources empty. For coffee details, the Add a bag form can look a coffee up online when the AI provider supports search.",
         `Write the answer as plain text: short paragraphs, and lists as lines starting with "- ". No Markdown emphasis, headings, tables or links. In the answer text, give temperatures in ${units.temperature} and water in ${units.water}. Today is ${todayLocal()}.`,
-        `Drafts: brews (brew logs), recipes, gear, bags (coffee) and waters (water recipes). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags and waters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")}; origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
+        `Drafts: brews (brew logs), recipes, gear, bags (coffee) and waters (water recipes). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags and waters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")}; species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
         `Brews have scales (where the cup landed between two words, stops 1 to 5, 3 = the middle): ${loadBrewVocab().vocab.sliders.filter((s) => !s.retired).map((s) => `${s.id} = ${s.label} (1 ${s.low}${s.middle ? `, 3 ${s.middle}` : ""}, 5 ${s.high}${s.kind === "dialIn" ? `; aim ${s.target === "high" ? "5" : "3"}` : ""})`).join("; ")}. Lookups show a brew's answers in words. In a brew draft, put what the person says about how the cup brewed or tasted on these scales (for example "a bit sour" = extraction 2, "way too strong" = strength 5) and keep other taste words as tasteTags. For a coffee's dialing in (what to brew next, its best cup, how each setting went against the rating or a scale (outcome: e.g. what made cups sour = extraction), the latest cup against the previous and the best, what changed cup to cup, where recent cups landed) call dial_in; it weighs the cups like the coffee page (Same setup = the latest cup's brewer and grinder, when 4+). For a bag's use (coffee used, cups left, cost per cup, usual recipe) call get_bag.`,
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
         "For a newly devised recipe, provide a plausible elapsed start time in seconds for every step, in nondecreasing order, with 0 for the first step; steps at the same time may share a start time. Explain that suggested times are starting points. When transcribing an existing recipe whose timing is unknown, do not invent the missing time: use null and tell the person which step needs a time. Put pre-timer preparation in the notes rather than as a timed step.",
@@ -1049,6 +1051,13 @@ export function brewRouter(db: DB) {
       const newBags = out.bags.filter((b) => b.editId == null).length;
       if (!d.url && !pages.grounded && d.editId == null && newBags === 1 && out.sources.length === 1) d.url = out.sources[0].url;
       for (const k of ["roastDate", "purchaseDate"] as const) if (!pastDay(d[k])) { d[k] = null; warn(`The ${k === "roastDate" ? "roast" : "purchase"} date wasn't a valid past day, so it was left empty.`); }
+      // A blend's components: two or more that pass the same check as the editor, else left for the editor (shares dropped first when only they are off).
+      if (d.components) {
+        let parts = tidyComponents(d.components);
+        if (parts.length >= 2 && componentsProblem(parts) && !componentsProblem(parts.map((c) => ({ ...c, pct: null })))) { parts = parts.map((c) => ({ ...c, pct: null })); warn("The blend's shares didn't add up, so they were left out."); }
+        if (parts.length < 2 || componentsProblem(parts)) { if (parts.length >= 2) warn(`The blend's components were left out: ${componentsProblem(parts)}`); d.components = null; }
+        else d.components = parts as typeof d.components;
+      }
       return true;
     });
     const wcat = loadWaterCatalog();
@@ -1096,9 +1105,15 @@ export function brewRouter(db: DB) {
     if (d.finishedDate && d.openedDate && d.finishedDate < d.openedDate) throw new Error("Finished date can't be before the opened date.");
     const frozenError = validateFrozenPeriods(d.frozenPeriods ?? [], d.roastDate);
     if (frozenError) throw new Error(frozenError);
+    // A blend's own origin/process/variety/species/producer/elevation are its components' summary; one component left is a single origin.
+    const parts = tidyComponents(d.components);
+    const problem = parts.length >= 2 ? componentsProblem(parts) : null;
+    if (problem) throw new Error(problem);
+    const own = parts.length >= 2 ? summaryOf(parts) : parts.length === 1 ? { ...d, ...Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)) } : d;
     return {
-      name: d.name, roaster: d.roaster ?? null, origin: d.origin ?? null, processMethod: d.processMethod ?? null, roastLevel: normalizeRoastLevel(d.roastLevel),
-      variety: d.variety ?? null, producer: d.producer ?? null, elevation: d.elevation ?? null,
+      name: d.name, roaster: d.roaster ?? null, origin: own.origin ?? null, processMethod: own.processMethod ?? null, roastLevel: normalizeRoastLevel(d.roastLevel),
+      variety: own.variety ?? null, producer: own.producer ?? null, elevation: own.elevation ?? null, species: own.species ?? null,
+      components: parts.length >= 2 ? JSON.stringify(parts) : null,
       tastingNotes: JSON.stringify(cleanTags(d.tastingNotes)),
       roastDate: d.roastDate ?? null, purchaseDate: d.purchaseDate ?? null, openedDate: d.openedDate ?? null, finishedDate: d.finishedDate ?? null,
       amountG: d.amountG ?? null, price: d.price ?? null, url: d.url ?? null, rating: d.rating ?? null, notes: d.notes ?? null,
@@ -1115,8 +1130,8 @@ export function brewRouter(db: DB) {
       const t = nowIso();
       const info = db
         .prepare(
-          `INSERT INTO inventory_items (name, roaster, origin, processMethod, variety, producer, elevation, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
-           VALUES (@name, @roaster, @origin, @processMethod, @variety, @producer, @elevation, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
+          `INSERT INTO inventory_items (name, roaster, origin, processMethod, variety, producer, elevation, species, components, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
+           VALUES (@name, @roaster, @origin, @processMethod, @variety, @producer, @elevation, @species, @components, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
         )
         .run({ ...v, ownerId: uidOf(req), t });
       // The rating and notes are the person adding it's own.
@@ -1130,14 +1145,14 @@ export function brewRouter(db: DB) {
     const id = Number(req.params.id);
     const ex = visibleRow(db, uidOf(req), "stash", id);
     if (!ex) return bad(res, "Bag not found", 404);
-    const p = InventorySchema.safeParse({ ...ex, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), ...req.body });
+    const p = InventorySchema.safeParse({ ...ex, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), components: parseJ(ex.components), ...req.body });
     if (!p.success) return bad(res, firstError(p.error));
     // A new photo must be one this person may open (keeping the bag's own is always fine).
     if (p.data.photo && p.data.photo !== ex.photo && !mayUsePhoto(db, uidOf(req), p.data.photo)) return bad(res, photoRefused, 403);
     try {
       const v = invValues(p.data);
       db.prepare(
-        `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, variety=@variety, producer=@producer, elevation=@elevation, roastLevel=@roastLevel, roastDate=@roastDate,
+        `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, variety=@variety, producer=@producer, elevation=@elevation, species=@species, components=@components, roastLevel=@roastLevel, roastDate=@roastDate,
          purchaseDate=@purchaseDate, openedDate=@openedDate, finishedDate=@finishedDate, amountG=@amountG, price=@price, url=@url, rating=NULL,
          notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, frozenPeriods=@frozenPeriods, restWindow=@restWindow, updatedAt=@t WHERE id=@id`,
       ).run({ ...v, id, t: nowIso() });
