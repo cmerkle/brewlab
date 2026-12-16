@@ -99,7 +99,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   };
   /** Rated brews of these bags, for their freshness windows (one query). */
   const ratedOf = (ids: number[]) => ids.length ? brewLog(db, uid, ` AND b.rating IS NOT NULL AND b.inventoryId IN (${ids.map(() => "?").join(",")})`, ids) : [];
-  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, variety: b.variety, producer: b.producer, elevation: b.elevation, tastingNotes: b.tastingNotes,
+  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, variety: b.variety, producer: b.producer, elevation: b.elevation, species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes,
     status: b.status, roastDate: b.roastDate, openedDate: b.openedDate, amountG: b.amountG, remainingG: b.remainingG, rating: b.rating, ...freshness(b, rated) });
   const bags = once(() => visibleRows(db, uid, "stash", { order: STASH_ORDER }).map((r: any) => inventoryRow(db, r, uid)));
   const allBrews = once(() => brewLog(db, uid));
@@ -151,7 +151,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       preloadWhen: /\b(bags?|coffees?|beans?|roast(s|ed|er|ers)?|stash|archive|finished|bought|origins?|process(es|ed)?|tasting notes?)\b/i,
       run: (a) => {
         let list = bags().filter((b: any) => (a.status === "all" ? true : a.status === "stash" ? b.status !== "finished" : b.status === a.status))
-          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.roastLevel, b.tastingNotes));
+          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.species, b.roastLevel, b.tastingNotes, ...(b.components ?? []).map((c: any) => [c.name, c.origin, c.processMethod, c.variety, c.species].filter(Boolean).join(" "))));
         const by = (k: string) => (x: any, y: any) => String(y[k] ?? "").localeCompare(String(x[k] ?? ""));
         if (a.sort === "added") list = [...list].sort(by("createdAt"));
         if (a.sort === "roastDate") list = [...list].sort(by("roastDate"));

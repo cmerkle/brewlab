@@ -1,4 +1,6 @@
 // Stash sorting, search and filters (pure functions, shared so they can be unit-tested).
+export { varietiesOf } from "./composition.js";
+import { bagVarieties, blendOrSingle, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
 import { fold, ratingValue, type DateDef, type FacetDef } from "./filters.js";
 
 export interface SortableBag {
@@ -11,6 +13,8 @@ export interface SortableBag {
   variety?: string | null;
   producer?: string | null;
   elevation?: string | null;
+  species?: string | null;
+  components?: Component[] | null;
   roastLevel: string | null;
   notes: string | null;
   roastDate: string | null;
@@ -81,7 +85,8 @@ export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) =
   const dates = [b.roastDate, b.purchaseDate, b.openedDate, b.finishedDate].filter(Boolean) as string[];
   const monthNames = dates.map((d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "long" }));
   const hay = fold([
-    b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.elevation, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
+    b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.elevation, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
+    ...(b.components ?? []).flatMap((c) => [c.name, c.origin, c.processMethod, c.variety, c.species, c.producer, c.elevation]), (b.components?.length ?? 0) >= 2 ? "blend" : "",
     ...dates, ...dates.map(fmtDate), ...monthNames,
     b.rating != null ? `${b.rating} ${b.rating}★ ${b.rating} stars` : "",
     b.price != null ? `${b.price} $${b.price}` : "",
@@ -170,15 +175,6 @@ export function statedText(v: string | null | undefined): string | null {
   return t && !UNSTATED.test(t) ? t : null;
 }
 
-/** A bag's varieties as a list: "Caturra, Castillo & Colombia" → ["Caturra", "Castillo", "Colombia"] (case kept). */
-export function varietiesOf(text: string | null | undefined): string[] {
-  const out: string[] = [];
-  for (const t of (text ?? "").split(/,|;|\/|&|\+|\band\b|\n/i)) {
-    const v = t.trim().replace(/\.$/, "");
-    if (v && v.length <= 60 && !out.some((o) => fold(o) === fold(v))) out.push(v);
-  }
-  return out.slice(0, 20);
-}
 
 /** Split "strawberry, citrus · milk chocolate and honey" into tags. */
 export function splitTags(text: string | null | undefined): string[] {
@@ -213,10 +209,13 @@ export const BAG_FACETS: readonly FacetDef<FilterableBag>[] = [
   { id: "status", label: "Status", get: (b) => [STATUS_LABELS[b.status] ?? b.status, ...(freshnessAge(b.roastDate, b.frozenPeriods).frozen ? ["Frozen"] : [])] },
   { id: "rest", label: "Rest window", get: (b) => (b.rest ? REST_STATE_LABELS[b.rest] : null) },
   { id: "roaster", label: "Roaster", get: (b) => b.roaster },
-  { id: "origin", label: "Origin", get: (b) => b.origin },
+  // A blend counts under each of its components' origins, processes, varieties and species (src/shared/composition.ts).
+  { id: "origin", label: "Origin", get: (b) => originsOf(b) },
+  { id: "blend", label: "Blend", get: (b) => blendOrSingle(b) },
   { id: "roastLevel", label: "Roast level", get: (b) => b.roastLevel },
-  { id: "process", label: "Process", get: (b) => b.processMethod },
-  { id: "variety", label: "Variety", get: (b) => varietiesOf(b.variety) },
+  { id: "process", label: "Process", get: (b) => processesOf(b) },
+  { id: "species", label: "Species", get: (b) => speciesOf(b) },
+  { id: "variety", label: "Variety", get: (b) => bagVarieties(b) },
   { id: "notes", label: "Tasting notes", get: (b) => b.tastingNotes ?? [] },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
 ];

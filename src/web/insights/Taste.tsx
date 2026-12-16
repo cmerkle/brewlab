@@ -28,7 +28,7 @@ type Drill = { title: string; sub?: string; cups: Item[]; chart?: ReactNode; sca
 const FACETS = BREW_FACETS.filter((f) => !["rating", "tasted", "went"].includes(f.id)) as unknown as typeof BREW_FACETS;
 const NO_DATES: readonly DateDef<Item>[] = [];
 /** What the group cards can group by, in this order. */
-const GROUP_IDS = ["origin", "process", "roastLevel", "roaster", "variety", "coffee", "brewer", "grinder", "recipe", "method", "water"];
+const GROUP_IDS = ["origin", "process", "roastLevel", "roaster", "variety", "species", "blend", "coffee", "brewer", "grinder", "recipe", "method", "water"];
 const GROUPS = GROUP_IDS.map((id) => FACETS.find((f) => f.id === id)!).filter(Boolean);
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

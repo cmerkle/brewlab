@@ -1,5 +1,6 @@
 // A coffee's page (#/brew/stash/bag-<id>, from its Stash or Archive card): everything about one bag — its details,
 // a freshness bar, how it has been brewed and rated, its recipes, and a timeline of everything that happened to it.
+import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/composition";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
 import { useData, useVocab, useTemp, Stars, Menu, fmtDate, fmtRating, daysSince } from "../ui";
@@ -65,16 +66,24 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const speed = b.status === "open" ? pace(b.remainingG, usedG, now.open) : null;
   const timeline = useMemo(() => bagTimeline(b, [...brews].reverse(), uses), [b, brews, uses]);
 
-  const chips = [b.roastLevel, b.processMethod, b.origin, b.variety].filter(Boolean) as string[];
+  const blend = isBlend(b);
+  const chips = (blend ? [b.roastLevel, "Blend", ...speciesOf(b)] : [b.roastLevel, b.processMethod, b.origin, b.variety, b.species]).filter(Boolean) as string[];
   const facts: [string, React.ReactNode, string?][] = [
     ["Roasted", b.roastDate ? <>{fmtDate(b.roastDate)}<span className="muted"> · {dayLabel(daysSince(b.roastDate) ?? 0).toLowerCase()} ago</span></> : "—", "coffee-roasted"],
     ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && `$${b.price}`, b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
     ["Opened", b.openedDate ? <>{fmtDate(b.openedDate)}{now.open != null && !b.finishedDate && <span className="muted"> · open {days(now.open)}</span>}</> : "Not yet"],
     ...(b.frozenPeriods.length ? [["Frozen", activeFreeze ? `Since ${fmtDate(activeFreeze.from)}` : `${plural(b.frozenPeriods.length, "time")} · ${durationLabel(age.frozenDays)} in all`] as [string, React.ReactNode]] : []),
     ...(b.finishedDate ? [["Finished", fmtDate(b.finishedDate)] as [string, React.ReactNode]] : []),
-    ...(b.producer ? [["Producer", b.producer] as [string, React.ReactNode]] : []),
-    ...(b.variety ? [["Variety", b.variety] as [string, React.ReactNode]] : []),
-    ...(b.elevation ? [["Elevation", b.elevation] as [string, React.ReactNode]] : []),
+    // A blend: one line per component (its own process, species, variety, producer, elevation); a single origin: the bag's fields.
+    ...(blend ? [["Blend", <ul className="blend-parts" data-testid="coffee-blend">
+      {b.components!.map((c, i) => <li key={i}><strong>{componentWords(c)}</strong>{[c.name && c.origin ? c.name : null, c.processMethod, c.species, c.variety, c.producer, c.elevation].filter(Boolean).map((x) => <span key={x} className="muted"> · {x}</span>)}</li>)}
+      {unstatedWords(b.components!) && <li className="muted">{unstatedWords(b.components!)}</li>}
+    </ul>] as [string, React.ReactNode]] : [
+      ...(b.species ? [["Species", b.species] as [string, React.ReactNode]] : []),
+      ...(b.producer ? [["Producer", b.producer] as [string, React.ReactNode]] : []),
+      ...(b.variety ? [["Variety", b.variety] as [string, React.ReactNode]] : []),
+      ...(b.elevation ? [["Elevation", b.elevation] as [string, React.ReactNode]] : []),
+    ]),
     ...(httpUrl(b.url) ? [["Source", <a href={httpUrl(b.url)!} target="_blank" rel="noreferrer noopener">{new URL(httpUrl(b.url)!).hostname.replace(/^www\./, "")} ↗</a>] as [string, React.ReactNode]] : []),
     ["Remaining", <span data-testid="bag-remaining"><Remaining b={b} act={actions} offerFinish /></span>],
   ];

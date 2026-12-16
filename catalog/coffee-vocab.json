@@ -82,6 +82,12 @@
       "grindShift": 30
     }
   ],
+  "species": [
+    "Arabica",
+    "Robusta (Canephora)",
+    "Liberica",
+    "Excelsa"
+  ],
   "processes": [
     "Washed",
     "Natural",

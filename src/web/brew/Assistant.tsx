@@ -1,3 +1,4 @@
+import { blendWords } from "../../shared/composition";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, opId, type Bag, type Gear, type Recipe } from "../api";
 import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp } from "../ui";
@@ -56,13 +57,13 @@ const hasValue = (v: unknown) => v != null && v !== "" && !(Array.isArray(v) && 
 const only = (d: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => hasValue(d[k])).map((k) => [k, d[k]]));
 
 /** The fields a change summary names, per kind, with how to show each value. */
-const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "usd" | "time" | "text"][]> = {
+const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "usd" | "time" | "text" | "blend"][]> = {
   brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
     ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["notes", "Notes", "text"]],
   recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"],
     ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["notes", "Notes", "text"]],
   gear: [["name", "Name"], ["type", "Type"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["defaultMethod", "Grind category"]],
-  bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["variety", "Variety"], ["producer", "Producer"], ["elevation", "Elevation"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
+  bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["variety", "Variety"], ["producer", "Producer"], ["elevation", "Elevation"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
     ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "usd"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
   waters: [["name", "Name"], ["volume", "Volume"], ["volumeUnit", "Volume unit"], ["notes", "Notes", "text"]],
 };
@@ -306,7 +307,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       return { f, ...(d.aidenProfile ? { aiden: d.aidenProfile } : {}) };
     }
     if (kind === "gear") return { f: only(d, ["name", "type", "brand", "details", "units", "burrs", "defaultMethod"]) };
-    if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "variety", "producer", "elevation", "roastLevel", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
+    if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "variety", "producer", "elevation", "species", "components", "roastLevel", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
     return { f: only(d, ["name", "baseId", "volume", "volumeUnit", "notes"]), ...(d.additives?.length ? { lines: d.additives.map((l: any) => ({ ...l, concentrateId: l.concentrateId ?? null })) } : {}) };
   };
 
@@ -318,6 +319,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (!was) return [];
     const start = changes(kind, d, was), f = start.f as Record<string, any>;
     const show = (v: any, unit?: string) => {
+      if (unit === "blend") return blendWords({ components: v }) ?? "single origin";
       if (v == null || v === "" || (Array.isArray(v) && !v.length)) return "—";
       if (Array.isArray(v)) return v.join(", ");
       if (unit === "g") return `${v} g`;

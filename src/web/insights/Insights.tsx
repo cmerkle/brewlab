@@ -8,7 +8,7 @@ import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
-  ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate,
+  ratingCounts, ratioCounts, gramsOf, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
   usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
@@ -34,7 +34,7 @@ export function InsightsTabs({ active }: { active: string }) {
     </nav>
   );
 }
-import { varietiesOf } from "../../shared/stash";
+import { bagVarieties } from "../../shared/composition";
 
 type Scope = "brewed" | "grams" | "stash" | "all";
 /** What the "Your coffee" charts count. Only those four charts; brews and grams follow the period, bags don't. */
@@ -188,11 +188,14 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const bestRecipes = [...new Set(d.ratedWithBag.map((x) => x.recipe).filter((r): r is string => !!r))].sort((a, b) => a.localeCompare(b));
   const recipePick = bestRecipes.includes(bestRecipe) ? bestRecipe : "";
   const bestPool = d.ratedWithBag.filter((x) => bestBy === "recipe" || !recipePick || x.recipe === recipePick);
-  const bestItems = bestBy === "variety" ? bestPool.flatMap((x) => varietiesOf(x.bag?.variety).map((v) => ({ ...x, variety: v }))) : bestPool.map((x) => ({ ...x, variety: null as string | null }));
+  // Varieties, origins, processes and species: a blend counts toward each of its components' values.
+  const bestItems = bestBy === "variety" ? bestPool.flatMap((x) => bagVarieties(x.bag).map((v) => ({ ...x, variety: v })))
+    : COFFEE_FIELDS.some((f) => f.field === bestBy) ? byValue(bestPool, bestBy as CoffeeField).map((x) => ({ ...x, variety: x.value }))
+    : bestPool.map((x) => ({ ...x, variety: null as string | null }));
   const bestOverall = bestPool.length ? bestPool.reduce((a, x) => a + x.rating!, 0) / bestPool.length : null;
   const best = bestRated(bestItems,
-    (x) => (bestBy === "coffee" ? x.bag?.name ?? x.coffee : bestBy === "variety" ? x.variety : bestBy === "water" ? x.water
-      : bestBy === "recipe" ? x.recipe : bestBy === "brewer" ? x.brewer : bestBy === "grinder" ? x.grinder : x.bag ? (x.bag as any)[bestBy] : null),
+    (x) => (bestBy === "coffee" ? x.bag?.name ?? x.coffee : bestBy === "water" ? x.water
+      : bestBy === "recipe" ? x.recipe : bestBy === "brewer" ? x.brewer : bestBy === "grinder" ? x.grinder : x.variety),
     (x) => x.rating, 1, 12);
   const bestLabel = BEST_BY.find((f) => f.field === bestBy)!.label;
 
@@ -342,12 +345,17 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       <div className="insights-grid">
         {COFFEE_FIELDS.map((f) => {
           const byGrams = scope === "grams";
-          const r = rankBy(d.coffeeItems, (x) => (x.bag ? (x.bag as any)[f.field] : null), (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1));
+          // A blend counts under each of its components' origins, processes and species, so the subtitle counts each brew or bag once.
+          const items = byValue(d.coffeeItems, f.field);
+          const r = rankBy(items, (x) => x.value, (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1));
+          const once = d.coffeeItems.filter((x) => coffeeValues(x.bag, f.field).length);
+          const onceTotal = byGrams ? once.reduce((a, x) => a + (x.doseG || 0), 0) : once.filter((x) => !x.use).length + (fromBrews ? 0 : once.filter((x) => x.use).length);
+          const split = once.some((x) => coffeeValues(x.bag, f.field).length > 1);
           const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag && !x.use).length : 0;
           const what = f.label.replace(/s$/, "");
           return (
             <ChartCard key={f.field} testId={`chart-coffee-${f.field}`} title={f.label}
-              sub={byGrams ? `${grams(Math.round(r.total))} of coffee` : `${r.total} ${r.total === 1 ? coffeeWord[0] : coffeeWord[1]}`}
+              sub={(byGrams ? `${grams(Math.round(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · a blend counts under each" : "")}
               table={byGrams ? gramTable(r, what) : rankTable(r, what, fromBrews ? "Brews" : "Bags")}>
               <RankChart kind={coffeeChart} rows={byGrams ? gramRows(r) : rankRows(r, coffeeWord as [string, string])} total={byGrams ? grams(Math.round(r.total)) : String(r.total)} ariaLabel={`${f.label}: share of ${byGrams ? "coffee used" : coffeeWord[1]}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
                 note={noBag ? `${noBag} brew${noBag === 1 ? " wasn't" : "s weren't"} from a Stash bag.` : r.missing ? `${r.missing} without one recorded.` : undefined} />

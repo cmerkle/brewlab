@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Species and blends.** A bag can say its species (Arabica, Robusta (Canephora), Liberica, Excelsa or your own). A blend lists its components, each with its own origin, process, species, variety, producer, elevation and, if the roaster says, its share (60% Brazil, 40% Colombia): *Make it a blend* in the bag editor. Shares are optional; when every component has one they must add up to 100%. The Stash card and the coffee page show the components, the Stash and Brew Log can filter by species and by blend or single origin, and Insights has Species and Blends charts. Filters and Insights count a blend under each of its origins, processes, varieties and species (once each; shares don't weight ratings). The assistant knows about both and can fill them in.
+- GitHub's image builds sign in to Docker Hub when the repository has the secrets, so they aren't stopped by Docker Hub's limit on anonymous pulls.
+
 ## 0.17.0
 
 - **Fellow Aiden profiles.** With a Fellow Aiden in your gear, a recipe for it gets *Aiden profile…* in its ⋯ menu: a brew profile filled in from the recipe that you can adjust and keep with it, then *Create brew.link* saves it to your Aiden and gives you a brew.link to share or open in Fellow's app (*Update brew.link* changes the same profile). *Import a brew.link* turns a link into a recipe. Connect your Fellow account in Settings → Brewing → Fellow Aiden; it's kept in the private secrets file (never in the database, exports or backups). Uses Fellow's unofficial app service; see docs/AIDEN.md.

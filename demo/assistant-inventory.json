@@ -26,7 +26,8 @@
       ],
       "variety": "Heirloom",
       "producer": "Example Hill washing station",
-      "elevation": "1,950 m"
+      "elevation": "1,950 m",
+      "species": "Arabica"
     },
     {
       "id": 2,
@@ -51,6 +52,22 @@
         "chocolate",
         "caramel",
         "almond"
+      ],
+      "components": [
+        {
+          "origin": "Brazil",
+          "processMethod": "Natural",
+          "species": "Arabica",
+          "variety": "Yellow Catuaí",
+          "pct": 60
+        },
+        {
+          "origin": "Colombia",
+          "processMethod": "Washed",
+          "species": "Arabica",
+          "variety": "Castillo",
+          "pct": 40
+        }
       ]
     }
   ]
