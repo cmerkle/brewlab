@@ -335,6 +335,11 @@ try {
     const expected = open.filter((b) => b.roastDate && !(b.frozenPeriods ?? []).some((p) => !p.to)).length;
     assert.ok(bars > 0 && bars <= expected, `freshness bars for the bags in the stash with a roast date (${bars} of at most ${expected})`);
     assert.match(await t.getByTestId("bag-fresh").first().innerText(), /^Day \d+ · /);
+    // Sorting Freshness follows the bar: resting, peak window, past peak, by day within each (not alphabetical).
+    await t.getByRole("button", { name: "Freshness", exact: true }).click();
+    const stage = { resting: 0, "peak window": 1, "past peak": 2 };
+    const keys = (await t.getByTestId("bag-fresh").allInnerTexts()).map((x) => { const m = /^Day (\d+) · (resting|peak window|past peak)/.exec(x); return stage[m[2]] * 100000 + Number(m[1]); });
+    assert.deepEqual(keys, [...keys].sort((a, b) => a - b), `freshness in bar order: ${keys}`);
     await t.getByTestId("stash-archived").uncheck();
     assert.equal(await t.locator("tbody tr").count(), open.length);
     await t.locator("summary").click();

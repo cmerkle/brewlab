@@ -11,7 +11,8 @@ import { MiniFreshness, freshness } from "../brew/Stash";
 
 type Sortable = string | number | null;
 /** `date`: v is an ISO date or time, filtered by day; `num`: a number, filtered by min/max; else text, filtered by values. */
-type Col = { id: string; label: string; num?: boolean; date?: boolean; get: (r: Row) => { v: Sortable; show?: ReactNode } };
+/** `sort`: what the column sorts by when that isn't `v` (Freshness sorts along the bar, filters by its words). */
+type Col = { id: string; label: string; num?: boolean; date?: boolean; get: (r: Row) => { v: Sortable; show?: ReactNode; sort?: Sortable } };
 /** A column's filter: picked values (text), a min/max (numbers) or a from/to day (dates). */
 export type ColFilter = { values?: string[]; min?: number | null; max?: number | null; from?: string; to?: string };
 const NONE = "(none)";
@@ -33,7 +34,7 @@ export function passes(col: Col, f: ColFilter | undefined, r: Row): boolean {
 }
 const active = (col: Col, f: ColFilter | undefined) => !!f && (col.num ? f.min != null || f.max != null : col.date ? !!(f.from || f.to) : !!f.values?.length);
 /** `fresh`: the Stash card's freshness bar (a bag not finished or frozen, with a roast date and a window). */
-type Row = { bag: Bag; stats: ReturnType<typeof bagStats>; rest: string | null; age: number | null; frozen: boolean;
+type Row = { bag: Bag; stats: ReturnType<typeof bagStats>; rest: string | null; restKey: number | null; age: number | null; frozen: boolean;
   fresh: { day: number; rest: number; peakEnd: number; text: string } | null };
 
 const money = (n: number) => `$${n.toFixed(2)}`;
@@ -48,7 +49,7 @@ export const STASH_COLUMNS: Col[] = [
   { id: "variety", label: "Variety", get: ({ bag }) => text(bag.variety) },
   { id: "roast", label: "Roast", get: ({ bag }) => text(bag.roastLevel) },
   { id: "status", label: "Status", get: ({ bag, frozen }) => ({ v: `${bag.status === "finished" ? "Finished" : bag.status === "open" ? "Open" : "Unopened"}${frozen ? " · frozen" : ""}` }) },
-  { id: "rest", label: "Freshness", get: ({ rest, fresh, frozen }) => ({ v: rest, show: fresh ? <MiniFreshness {...fresh} /> : frozen ? "Frozen (clock paused)" : rest }) },
+  { id: "rest", label: "Freshness", get: ({ rest, restKey, fresh, frozen }) => ({ v: rest, sort: restKey, show: fresh ? <MiniFreshness {...fresh} /> : frozen ? "Frozen (clock paused)" : rest }) },
   { id: "finished", date: true, label: "Finished", get: ({ bag }) => ({ v: bag.finishedDate, show: bag.finishedDate ? fmtDate(bag.finishedDate) : null }) },
   { id: "roasted", date: true, label: "Roasted", get: ({ bag }) => ({ v: bag.roastDate, show: bag.roastDate ? fmtDate(bag.roastDate) : null }) },
   { id: "age", label: "Days off roast", num: true, get: ({ age }) => ({ v: age }) },
@@ -97,7 +98,9 @@ export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; 
     // Freshness is about drinking it now: a finished bag has none (its row says Finished).
     const done = bag.status === "finished";
     const note = !done && win && !fa.frozen && fa.effective != null ? freshness({ ...bag, restWindow: win }, vocab.roastLevels, settings.restWindows) : null;
-    return { bag, stats, rest: !done && st ? REST_STATE_LABELS[st] : null, age: fa.effective == null ? null : Math.floor(fa.effective), frozen: !!fa.frozen && !done,
+    // Along the bar: resting, then the peak window, then past peak; by day within each.
+    const restKey = !done && st && fa.effective != null ? ["resting", "peak", "past"].indexOf(st) * 100000 + fa.effective : null;
+    return { bag, stats, rest: !done && st ? REST_STATE_LABELS[st] : null, restKey, age: fa.effective == null ? null : Math.floor(fa.effective), frozen: !!fa.frozen && !done,
       fresh: note && win ? { day: fa.effective!, rest: win.rest, peakEnd: win.peakEnd, text: note.text } : null };
   }), [bags, brews, uses, vocab, settings.restWindows, settings.freshness, today, archived]);
 
@@ -107,7 +110,8 @@ export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; 
     const col = sort && STASH_COLUMNS.find((c) => c.id === sort.id);
     out.sort((a, b) => {
       if (col) {
-        const [x, y] = [col.get(a).v, col.get(b).v];
+        const key = (r: Row) => { const g = col.get(r); return g.sort !== undefined ? g.sort : g.v; };
+        const [x, y] = [key(a), key(b)];
         if (x == null || y == null) { if (x !== y) return x == null ? 1 : -1; } // missing values last, either way
         else if (x !== y) return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y))) * sort!.dir;
       }
