@@ -244,9 +244,12 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
 }
 
 /** "Alex made it for you and Jo" / "For you and Sam" / "Made for Sam" (you didn't drink it): who a shared brew was for. */
+/** "Sam", "Sam and you", "Ana, Sam and you". */
+export const nameList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
 export function peopleLine(b: Brew, myId: number | undefined) {
   const names = (b.drinkers ?? []).slice(1).map((d) => (d.id === myId ? "you" : d.name));
-  const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+  const list = nameList;
   return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : b.brewerDrank === false ? `Made for ${list(names)}` : `For you and ${list(names)}`;
 }
 

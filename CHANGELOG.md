@@ -9,7 +9,10 @@
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
 - **Made it for someone else?** In *Who drank this?* you can now untick yourself. The brew stays in your log as one you made (*Made for Sam*), without your rating, scales or tasting notes, and its coffee counts toward the people who drank it. Someone has to be ticked.
 - **Insights: what your coffee costs.** Overview has *Cost per cup* (your cups, each priced by its bag: price ÷ bag size × the coffee you used, your share of a shared brew) and *Cost of your coffee per day* (or week or month), which also counts Use coffee. Coffee from a bag without a price or size is left out and the card says how much.
+- A brew's page has *Who drank it* whenever your household has others: everyone who drank it with their rating, you included (or "Just you").
+- Insights Overview: eight half-width cards in pairs (brews and when you brew; coffee used and spend; cost and average rating per day; ratings and ratios).
 - Insights Overview: *Day / Week / Month* moved from the Brews per day card to the top, next to the period, since it changes every per-day/week/month chart. *Household spent on bags* is now *Household spend*, on one line.
+- *Who drank this?*: the title sits inside its card in Safari too.
 - Edit brew and Save to Brew Log: each step under *Steps as brewed* has room above its name, with the plan beside it, and a step without grams shows its start as a plain row.
 
 ## 0.16.4
