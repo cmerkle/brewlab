@@ -111,7 +111,7 @@ Tap a bag in the Stash (or its Archive) to open its page:
 - its brews, recipes, ratings by age and by recipe;
 - a timeline of everything that happened to it.
 
-The rest and peak windows are rules of thumb you can change (*Settings → Brewing*). Brewlab can also widen a bag's window to include the days of brews you rated well, and says when it has. The **Brew Log** reads like a journal: brews by month, each with the coffee, stars, recipe, water, where it landed between two words (sour or bitter, weak or strong, muddy or clean, and optionally flat or bright, light or heavy, sweet or not) and your notes in full. A coffee's page has **Dialing in**: the best cup so far with a button to brew it again, every setting you tried against its ratings, a compass of your recent cups with what to change next, and your ratings cup by cup with what changed before each.
+The rest and peak windows are rules of thumb you can change (*Settings → Brewing*). Brewlab can also widen a bag's window to include the days of brews you rated well (off by default), and says when it has. The **Brew Log** reads like a journal: brews by month, each with the coffee, stars, recipe, water, where it landed between two words (sour or bitter, weak or strong, muddy or clean, and optionally flat or bright, light or heavy, sweet or not) and your notes in full. A coffee's page has **Dialing in**: the best cup so far with a button to brew it again, every setting you tried against its ratings, a compass of your recent cups with what to change next, and your ratings cup by cup with what changed before each.
 
 ## Insights
 

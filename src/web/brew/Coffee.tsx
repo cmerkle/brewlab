@@ -1,6 +1,6 @@
 // A coffee's page (#/brew/stash/bag-<id>, from its Stash or Archive card): everything about one bag — its details,
 // a freshness bar, how it has been brewed and rated, its recipes, and a timeline of everything that happened to it.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
 import { useData, useVocab, useTemp, Stars, Menu, fmtDate, fmtRating, daysSince } from "../ui";
 import { useMe } from "../Auth";
@@ -51,7 +51,9 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const now = agesAt(b, at);
   const age = freshnessAge(b.roastDate, b.frozenPeriods, at);
   const activeFreeze = age.frozen ? b.frozenPeriods.find((p) => !p.to) : undefined;
-  const state: RestState | null = win && now.day != null ? (now.day < win.rest ? "resting" : now.day <= win.peakEnd ? "peak" : "past") : null;
+  // Whole days, like "Day N of aging" and the Stash card: day 64 and some hours is still inside a window ending on day 64.
+  const wholeDay = now.day != null ? Math.floor(now.day) : null;
+  const state: RestState | null = win && wholeDay != null ? (wholeDay < win.rest ? "resting" : wholeDay <= win.peakEnd ? "peak" : "past") : null;
   const left = b.status === "open" ? openDaysLeft(settings.freshness.openDays, now.open) : null;
 
   const rated = brews.filter((x) => x.rating != null);
@@ -191,6 +193,25 @@ function FreshnessBar({ day, rest, peakEnd, finished }: { day: number; rest: num
   const end = Math.max(Math.ceil(peakEnd * 1.35), Math.ceil(day + 3), peakEnd + 7);
   const pct = (d: number) => `${Math.min(100, Math.max(0, (d / end) * 100))}%`;
   const label = `${finished ? "Finished on" : "Today is"} day ${Math.floor(day)} off roast. Resting until day ${rest}, at its best until day ${peakEnd}.`;
+  // The peak label sits under the middle of its segment, kept clear of "Roast" and "Past …"; with no room between them
+  // (a short window near the start, a narrow screen) it drops to a line of its own.
+  const scale = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ left: number; below: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const el = scale.current;
+    if (!el) return;
+    const measure = () => {
+      const [first, peak, last] = [...el.children] as HTMLElement[];
+      const w = el.clientWidth, pw = peak.offsetWidth, gap = 8;
+      const want = (w * Math.min(1, (rest + peakEnd) / 2 / end)) - pw / 2;
+      const min = first.offsetWidth + gap, max = w - last.offsetWidth - gap - pw;
+      setPlace(max >= min ? { left: Math.min(max, Math.max(min, want)), below: false } : { left: Math.max(0, Math.min(w - pw, want)), below: true });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [rest, peakEnd, end]);
   return (
     <div className="fresh-bar" role="img" aria-label={label} data-testid="fresh-bar">
       <div className="fresh-track">
@@ -199,9 +220,9 @@ function FreshnessBar({ day, rest, peakEnd, finished }: { day: number; rest: num
         <span className="fresh-seg past" style={{ left: pct(peakEnd), right: 0 }} />
         <span className="fresh-now" style={{ left: pct(day) }}><span>{finished ? "Finished" : "Today"}</span></span>
       </div>
-      <div className="fresh-scale muted small" aria-hidden="true">
+      <div ref={scale} className={`fresh-scale muted small${place?.below ? " two-lines" : ""}`} aria-hidden="true">
         <span>Roast</span>
-        <span style={{ left: pct((rest + peakEnd) / 2) }}>Peak {rest}–{peakEnd}d</span>
+        <span className="fresh-peak-label" style={place ? { left: place.left, ...(place.below ? { top: "1.5em" } : {}) } : { visibility: "hidden" }}>Peak {rest}–{peakEnd}d</span>
         <span>Past {peakEnd}d+</span>
       </div>
     </div>
