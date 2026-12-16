@@ -61,9 +61,9 @@ try {
   await page.getByTestId("recipe-aiden").click();
   const sheet = page.getByTestId("aiden-sheet");
   await sheet.waitFor();
-  ok((await page.inputValue("#ap-title")) === "Holiday Batch" && (await page.inputValue("#ap-ratio")) === "16" && (await page.inputValue("#ap-bratio")) === "3" && (await page.inputValue("#ap-bdur")) === "45",
+  ok((await page.inputValue("#ap-title")) === "Holiday Batch" && (await page.inputValue("#ap-ratio")) === "16" && (await page.inputValue("#ap-bratio")) === "3" && (await page.inputValue("#ap-bdur")) === "0:45",
     "the profile is filled in from the recipe (title, 1:16, bloom 3× for 45 s)");
-  ok((await page.inputValue("#ap-ss-n")) === "2" && (await page.inputValue("#ap-ss-int")) === "45", "the steps after the bloom become two pulses 45 s apart");
+  ok((await page.inputValue("#ap-ss-n")) === "2" && (await page.inputValue("#ap-ss-int")) === "0:45", "the steps after the bloom become two pulses 45 s apart");
 
   // Connect from the sheet: a wrong password says so; the right one connects.
   await page.getByRole("button", { name: "Connect Fellow for a brew.link" }).click();

@@ -4,7 +4,7 @@
 // private service (src/server/fellow.ts); saving a profile and "Copy settings" work without it.
 import { useEffect, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
-import { copyText, useData, useDemo, useTemp, FullScreen, Field, NumInput, CardHead, confirmDiscard } from "../ui";
+import { copyText, useData, useDemo, useTemp, FullScreen, Field, NumInput, TimeInput, CardHead, confirmDiscard } from "../ui";
 import {
   AIDEN_PROFILES, AIDEN_LIMITS, aidenProblems, profileFromRecipe, recipeFingerprint, resizeTemps, recipeFromProfile, aidenProfileText,
   type AidenProfile, type RecipeAiden,
@@ -130,8 +130,8 @@ function PulseGroup({ k, title, p, set, idPrefix }: { k: "ss" | "batch"; title: 
                 {steps(AIDEN_LIMITS.pulses).map((v) => <option key={v} value={v}>{v}</option>)}
               </select>
             </Field>
-            <Field label="Seconds apart" htmlFor={`${idPrefix}-${k}-int`}>
-              <NumInput id={`${idPrefix}-${k}-int`} value={p[`${k}PulsesInterval`]} decimals={0} min={AIDEN_LIMITS.interval.min} max={AIDEN_LIMITS.interval.max}
+            <Field label="Time apart" htmlFor={`${idPrefix}-${k}-int`}>
+              <TimeInput id={`${idPrefix}-${k}-int`} value={p[`${k}PulsesInterval`]} min={AIDEN_LIMITS.interval.min} max={AIDEN_LIMITS.interval.max}
                 onChange={(v) => set({ [`${k}PulsesInterval`]: clamp(v, AIDEN_LIMITS.interval, 25) } as Partial<AidenProfile>)} />
             </Field>
           </div>
@@ -177,8 +177,8 @@ function ProfileForm({ p, set, idPrefix }: { p: AidenProfile; set: (patch: Parti
                 {steps(AIDEN_LIMITS.bloomRatio).map((v) => <option key={v} value={v}>{v}×</option>)}
               </select>
             </Field>
-            <Field label="Seconds" htmlFor={`${idPrefix}-bdur`}>
-              <NumInput id={`${idPrefix}-bdur`} value={p.bloomDuration} decimals={0} min={AIDEN_LIMITS.bloomDuration.min} max={AIDEN_LIMITS.bloomDuration.max}
+            <Field label="Bloom time" htmlFor={`${idPrefix}-bdur`}>
+              <TimeInput id={`${idPrefix}-bdur`} value={p.bloomDuration} min={AIDEN_LIMITS.bloomDuration.min} max={AIDEN_LIMITS.bloomDuration.max}
                 onChange={(v) => set({ bloomDuration: clamp(v, AIDEN_LIMITS.bloomDuration, 30) })} />
             </Field>
           </div>
