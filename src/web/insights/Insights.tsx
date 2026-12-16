@@ -196,6 +196,12 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
             <button key={k} className={p === k ? "on" : ""} aria-pressed={p === k} aria-label={PERIODS[k].label} title={PERIODS[k].label} onClick={() => { setPeriod(k); setUnitPick(null); }}>{PERIODS[k].short}</button>
           ))}
         </div>
+        {/* Every "per day / week / month" chart on Overview follows this, so it sits with the period, not on one card. */}
+        {tab === "overview" && (
+          <div className="seg big" role="group" aria-label="Group by" data-testid="insights-unit">
+            {(["day", "week", "month"] as Unit[]).map((u) => <button key={u} className={unit === u ? "on" : ""} aria-pressed={unit === u} onClick={() => setUnitPick(u)}>{u[0].toUpperCase() + u.slice(1)}</button>)}
+          </div>
+        )}
       </div>
 
       {tab === "overview" && <>
@@ -211,7 +217,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           <StatTile label="Average ratio" value={d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—"} />
           <StatTile label="Coffees" value={String(d.k.coffees)} testId="kpi-coffees" />
           <StatTile label="Bags finished" value={String(d.k.bagsFinished)} />
-          <StatTile label={me.signin ? "Household spent on bags" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
+          <StatTile label={me.signin ? "Household spend" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
           <StatTile label="Cost per cup" value={d.cost.avg != null ? cents(d.cost.avg) : "—"} testId="kpi-cup-cost"
             delta={delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01)} />
           <StatTile label="Brewing streak" value={`${streak(brews, now)} day${streak(brews, now) === 1 ? "" : "s"}`} />
@@ -220,11 +226,6 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
 
       <div className="insights-grid">
         <ChartCard testId="chart-timeline" title={`Brews per ${unit}`} sub={`${nBrews} brew${nBrews === 1 ? "" : "s"} · ${grams(d.k.brewGrams)}`}
-          action={
-            <div className="seg" role="group" aria-label="Group by">
-              {(["day", "week", "month"] as Unit[]).map((u) => <button key={u} className={unit === u ? "on" : ""} aria-pressed={unit === u} onClick={() => setUnitPick(u)}>{u[0].toUpperCase() + u.slice(1)}</button>)}
-            </div>
-          }
           table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Brews", "Coffee (g)"], rows: tl.map((b) => [b.label, b.brews, Math.round(b.grams)]) }}>
           <ColumnChart data={tl.map((b) => ({ label: b.label, value: b.brews, detail: b.grams ? `${Math.round(b.grams)} g` : undefined }))} unit={["brew", "brews"]} ariaLabel={`Brews per ${unit}`} height={220} />
         </ChartCard>
