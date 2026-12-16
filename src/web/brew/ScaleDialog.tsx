@@ -68,7 +68,7 @@ export interface ActiveBrew {
   /** Brew setup's own steps (edited for this brew) and the water they were made at. */
   own?: { steps: Step[]; water: number } | null;
   /** Save to Brew Log as filled in so far. */
-  log?: { rating: number | null; notes: string; drinkers: number[]; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
+  log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
     dose: number | null; water: number | null; time: number | null; tempC: number | null; timeline?: Timeline | null };
   endAt: number | null;
   /** "Next step now" moves (older versions: none). */
@@ -370,6 +370,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const [rating, setRating] = useState<number | null>(kept?.rating ?? null);
   const [notes, setNotes] = useState(kept?.notes ?? "");
   const [drinkers, setDrinkers] = useState<number[]>(kept?.drinkers ?? []);
+  const [brewerDrank, setBrewerDrank] = useState(kept?.brewerDrank !== false);
   const [tasteTags, setTasteTags] = useState<string[]>(kept?.tasteTags ?? []);
   const [processTags, setProcessTags] = useState<string[]>(kept?.processTags ?? []);
   const [sliders, setSliders] = useState<Record<string, number>>(kept?.sliders ?? {});
@@ -392,14 +393,14 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const setupSavedAt = useRef(Date.now());
   const persisted = useRef(false);
   useEffect(() => {
-    const log = phase === "log" ? { rating, notes, drinkers, tasteTags, processTags, sliders, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
+    const log = phase === "log" ? { rating, notes, drinkers, brewerDrank, tasteTags, processTags, sliders, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
     const snap = { plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (phase === "done") { persisted.current = false; return; }
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
   }, [phase, startAt, endAt, shifts, waitFor, pours, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindMigrationMarker, planGrindMigrationMarker, timePct,
-    rating, notes, drinkers, tasteTags, processTags, sliders, logDose, logWater, logTime, logTemp, logTl, own]);
+    rating, notes, drinkers, brewerDrank, tasteTags, processTags, sliders, logDose, logWater, logTime, logTemp, logTl, own]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. */
   const ready = () => {
@@ -474,7 +475,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         // The steps as brewed; rescaled only when the log's water was changed from what the timer ended with.
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         steps: timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers,
+        totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank,
         tasteTags, processTags, sliders, timeline, suggestionFrom,
       });
       clearActiveBrew();
@@ -560,7 +561,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         ) : (
           <div className="row">
             <button onClick={() => { clearActiveBrew(); onClose(); }}>Discard</button>
-            <button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save brew"}</button>
+            <button className="primary grow" disabled={saving || (!brewerDrank && !drinkers.length)} onClick={save}>{saving ? "Saving…" : "Save brew"}</button>
           </div>
         )
       }
@@ -744,11 +745,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
               onStart={(i, sec) => setLogTl(setStepStart(logTl, i, sec))}
               onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, logWater); setLogTl(r.timeline); if (r.water !== logWater) setLogWater(r.water); }} />
           )}
-          <WhoDrank value={drinkers} onChange={setDrinkers} />
+          <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} />
           <div className="group">
-          <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>
-          <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />
-          <BrewTagFields idPrefix="lg" taste={tasteTags} onTaste={setTasteTags} process={processTags} onProcess={setProcessTags} bagNotes={bag?.tastingNotes ?? []} />
+          {brewerDrank && <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>}
+          {brewerDrank && <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />}
+          <BrewTagFields idPrefix="lg" taste={tasteTags} onTaste={setTasteTags} process={processTags} onProcess={setProcessTags} bagNotes={bag?.tastingNotes ?? []} showTaste={brewerDrank} />
           <Field label="Notes" htmlFor="lg-notes"><textarea id="lg-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           </div>
           <ErrorBox error={error} />

@@ -117,6 +117,8 @@ export const BrewSchema = z.object({
   timeline: TimelineSchema.nullable().optional(),
   /** This brew followed the suggestion made for that earlier brew (its id). */
   suggestionFrom: z.number().int().nullable().optional(),
+  /** false = you made it for the people in `drinkers` and didn't drink it yourself (default true). */
+  brewerDrank: z.boolean().optional(),
 });
 
 const ppmIn = (label: string) =>

@@ -335,6 +335,32 @@ test("who drank this: one brew in each drinker's log, each with their own rating
   assert.ok((await admin("GET", "/api/brews")).body.some((b) => b.id === made.body.id), "still Alex's");
 });
 
+test("made for someone else: the brewer didn't drink it, so no rating of theirs and none of the coffee", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const bag = (await admin("POST", "/api/inventory", { name: "Made For Sam Lot", roaster: "Hillside", amountG: 250 })).body;
+  // Someone has to drink it.
+  const nobody = await admin("POST", "/api/brews", { doseG: 18, waterG: 300, inventoryId: bag.id, brewerDrank: false });
+  assert.equal(nobody.status, 400);
+  assert.match(nobody.body.error, /Tick who drank it/);
+  // Alex's tasting isn't kept on a brew Alex didn't drink; how it went and notes are.
+  const made = await admin("POST", "/api/brews", { doseG: 18, waterG: 300, inventoryId: bag.id, brewerDrank: false, drinkers: [samId],
+    rating: 5, tasteTags: ["sweet"], sliders: { acidity: 2 }, processTags: ["stalled"], notes: "Ground a bit finer" });
+  assert.equal(made.status, 200, JSON.stringify(made.body));
+  const b = made.body;
+  assert.deepEqual([b.brewerDrank, b.rating, b.tasteTags, b.sliders, b.processTags, b.notes], [false, null, [], {}, ["stalled"], "Ground a bit finer"]);
+  assert.deepEqual(b.drinkers.map((d) => [d.name, d.drank ?? true]), [["Alex", false], ["Sam", true]], "Alex listed first, as not having drunk it");
+  assert.equal(b.share, 0, "none of the coffee is Alex's in Insights");
+  const forSam = (await sam("GET", "/api/brews")).body.find((x) => x.id === b.id);
+  assert.deepEqual([forSam.brewedBy, forSam.share], ["Alex", 1], "all of it is Sam's");
+  assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 232, "the bag still loses the dose once");
+  // An edit can't leave nobody who drank it; ticking Alex again brings Alex's rating back.
+  assert.equal((await admin("PUT", `/api/brews/${b.id}`, { drinkers: [] })).status, 400);
+  assert.equal((await admin("PUT", `/api/brews/${b.id}`, { rating: 4 })).body.rating, null, "a rating sent while not drunk isn't kept");
+  const both = (await admin("PUT", `/api/brews/${b.id}`, { brewerDrank: true, rating: 4 })).body;
+  assert.deepEqual([both.brewerDrank, both.rating, both.share, both.drinkers[0].drank ?? true], [true, 4, 0.5, true]);
+  await admin("DELETE", `/api/brews/${b.id}`);
+});
+
 test("someone else's private recipe or gear: a re-brew keeps the names, not the links", async () => {
   const before = (await admin("GET", "/api/setup")).body.settings.sharing;
   await admin("PUT", "/api/settings", { sharing: { ...before, stash: false, water: false, recipes: "off" } });

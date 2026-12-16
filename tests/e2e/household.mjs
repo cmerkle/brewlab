@@ -154,6 +154,27 @@ try {
   await p.locator('[data-testid="brew-people"]').first().waitFor();
   check((await p.locator('[data-testid="brew-people"]').first().textContent()).includes("For you and Sam"), "the log says who it was for");
 
+  // Made for Sam only: unticking yourself hides your tasting fields and needs someone else ticked.
+  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  await bf.getByLabel("Coffee (g)").fill("18");
+  await bf.locator("#bl-water").fill("300");
+  check(await bf.getByText("Your rating").count() + await bf.getByText("Rating", { exact: true }).count() > 0, "your rating is asked while you drank it");
+  await who.locator('[data-testid="who-drank-me"]').uncheck();
+  check(await bf.getByText("Your rating").count() === 0 && await bf.getByText("Rating", { exact: true }).count() === 0 && await bf.locator("#bl-taste").count() === 0,
+    "unticking yourself hides your rating and tasting notes");
+  check(await who.locator('[data-testid="who-drank-none"]').isVisible() && await p.getByRole("button", { name: "Save brew" }).isDisabled(), "with nobody ticked it can't be saved");
+  await who.getByLabel("Sam").check();
+  check(await who.locator('[data-testid="who-drank-not-me"]').isVisible(), "it says what not drinking it means");
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.locator('[data-testid="brew-people"]', { hasText: "Made for Sam" }).first().waitFor();
+  check(true, "the log says it was made for Sam");
+  // Out of the way of the steps below, which open the newest brew.
+  await p.evaluate(async () => {
+    const b = (await (await fetch("/api/brews")).json()).find((x) => x.brewerDrank === false);
+    await fetch(`/api/brews/${b.id}`, { method: "DELETE" });
+  });
+  await p.reload();
+
   // Sign out from the account menu (top right) → the sign-in screen.
   await p.locator('[data-testid="account-button"]').click();
   const menu = p.locator('[data-testid="account-menu"]');

@@ -95,6 +95,10 @@ where they add their own rating and notes (only the brewer edits the dose, grind
 - In each person's Insights it counts as their share: 20 g for two people is 10 g each. The
   Household view counts each brew once, at its full dose.
 - Each drinker's rating feeds their own Discover taste.
+- **Made it for someone else?** Untick yourself. The brew stays in your log as one you made (marked
+  *Made for Sam*), without a rating, scales or tasting notes of yours, and the coffee counts toward
+  the people who drank it, not you. It needs at least one person ticked. Your averages, Taste and the
+  coffee's Dialing in leave it out, since you didn't rate it.
 - A drinker can **Remove** it from their log; the brewer's **Delete** removes it for everyone.
   If someone is removed from the household, the brews they made for others go to the first of
   those drinkers.

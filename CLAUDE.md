@@ -180,7 +180,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`rankBy`'s `counts`), and the Brews per … chart stays brews only (`brewGrams`). Charts are hand-built SVG/HTML, one hue `--chart-1`
   (from the person's accent via `palette()`: 3:1 on cards and chroma ≥ 0.1 (`chartBase`) — a muted accent is too low-chroma for marks;
   Copper's (the default) hand-tuned light #a85a22 / dark #cf7f3e), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
-  `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (the top section pairs Brews per day with When you brew); an odd gear card out is `wide`. Running totals
+  `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (the top section pairs Brews per day with When you brew); an odd gear card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
+  share of each brew's coffee priced by its bag ÷ your cups; a brew you made for someone else (`share` 0) isn't your cup; taps aren't cups) and the
+  wide *Cost of your coffee per day/week/month* card = `costTimeline` (brews' share + Use coffee taps); coffee without a price or size is left out
+  and counted, never guessed. Running totals
   (`cumulative`: grams from brews, spend from bag prices on their purchase date) are 2px lines with a
   10% wash, a snapping crosshair (←/→ when focused) and the total labelled at the end. The top filter row (period) scopes everything;
   the Your coffee scope (brews or grams in the period / bags in the stash / every bag) and the Gear and recipes
@@ -431,7 +434,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Attaching a photo to a bag (create/edit) uses the same rule (`mayUsePhoto`), so a known photo URL
   can't be "borrowed" onto your own bag to open it.
   Water usage (`waterRow(db, r, uid)`) counts only the viewer's own log and visible recipes. Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
-  counts once in the stash); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
+  counts once in the stash); `brews.brewerDrank` 0 = made for the others, not drunk by the brewer (owner's choice 2026-12-16: "Who drank
+  this?" lets you untick yourself; then `brewValues` keeps no rating/tasteTags/sliders of the brewer's, someone else must be ticked
+  (`NOBODY_DRANK`), the brewer is still `drinkers[0]` with `drank: false`, their `share` is 0 and the others' 1 ÷ those who drank;
+  Dialing in, Taste and averages leave it out as unrated (option 1, not the drinkers' rating); a removed last drinker sets it back to 1); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
   (Insights grams = `gramsOf`: dose × share). Bag rating/notes are per person in `bag_notes` (`setBagNotes`;
   `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
   Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; `AvatarCrop` (drag / pinch /

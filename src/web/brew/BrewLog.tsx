@@ -243,11 +243,11 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
   );
 }
 
-/** "Alex made it for you and Jo" / "For you and Sam": who a shared brew was for. */
+/** "Alex made it for you and Jo" / "For you and Sam" / "Made for Sam" (you didn't drink it): who a shared brew was for. */
 export function peopleLine(b: Brew, myId: number | undefined) {
   const names = (b.drinkers ?? []).slice(1).map((d) => (d.id === myId ? "you" : d.name));
   const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
-  return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : `For you and ${list(names)}`;
+  return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : b.brewerDrank === false ? `Made for ${list(names)}` : `For you and ${list(names)}`;
 }
 
 /** Everything recorded about a brew, read-only: the details grid and its pour steps. */
@@ -308,6 +308,8 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
   const [process, setProcess] = useState<string[]>(kept?.process ?? b.processTags ?? []);
   useKeepForReload(whose ? null : "brew-details", b.id, { rating, notes, taste, sliders, process });
   const own = !readOnly && b.mine !== false;
+  // Your own brew you made for others and didn't drink: nothing of yours to rate, only notes and how it went.
+  const notMine = own && b.brewerDrank === false;
   const { settings, bags } = useData();
   const same = (a: string[], c: string[] | undefined) => JSON.stringify(a) === JSON.stringify(c ?? []);
   const sameSliders = (a: Record<string, number>, c: Record<string, number> | undefined) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(c ?? {}).sort());
@@ -334,7 +336,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
       footer={readOnly ? <div className="row"><button className="primary grow" onClick={onRebrew}>Re-brew</button></div>
         : <div className="row">
           {onEdit ? <button onClick={() => { if (confirmDiscard(changed)) onEdit(); }} data-testid="edit-brew">Edit brew</button> : <button onClick={() => { if (confirmDiscard(changed)) onRebrew(); }}>Re-brew</button>}
-          <button className="primary grow" onClick={save} disabled={!changed} data-testid="save-rating">Save my rating</button>
+          <button className="primary grow" onClick={save} disabled={!changed} data-testid="save-rating">{notMine ? "Save" : "Save my rating"}</button>
         </div>}>
       <div className="stack grouped" data-testid="brew-details">
         <p className="muted small">
@@ -355,10 +357,11 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
           </section>
         ) : (
           <div className="group">
-            <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>
-            <SliderFields idPrefix="bd" value={sliders} onChange={setSliders} />
+            {notMine && <p className="hint" data-testid="brew-not-drunk">You made this for {others.map((d) => d.name).join(" and ")} and didn't drink it, so there's no rating of yours. Edit brew changes who drank it.</p>}
+            {!notMine && <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>}
+            {!notMine && <SliderFields idPrefix="bd" value={sliders} onChange={setSliders} />}
             <BrewTagFields idPrefix="bd" taste={taste} onTaste={setTaste} process={process} onProcess={own ? setProcess : undefined}
-              bagNotes={bags.find((x) => x.id === b.inventoryId)?.tastingNotes ?? []} />
+              bagNotes={bags.find((x) => x.id === b.inventoryId)?.tastingNotes ?? []} showTaste={!notMine} />
             {theirs && b.processTags?.length > 0 && <p className="small" data-testid="their-process">How it went ({b.brewedBy}): {b.processTags.join(", ")}</p>}
             <Field label="Your notes" htmlFor="bd-notes"><textarea id="bd-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
             {theirs && <p className="hint">{b.brewedBy} made this brew, so only your rating, tags and notes are yours to change.</p>}
@@ -366,7 +369,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
         )}
         {others.length > 0 && (
           <section className="panel stack tight drank-it" data-testid="brew-household">
-            <h3 className="small">Also drank it</h3>
+            <h3 className="small">{notMine ? "Drank it" : "Also drank it"}</h3>
             <ul className="plain small">
               {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}{d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</li>)}
             </ul>
@@ -412,6 +415,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     waterName: brew?.waterName ?? null as string | null,
     // The other people it was for ("Who drank this?").
     drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
+    // false: made for the people in `drinkers`, not drunk by you (no rating, scales or tasting notes of yours).
+    brewerDrank: brew?.brewerDrank !== false,
     tasteTags: brew?.tasteTags ?? draft?.tasteTags ?? [] as string[],
     processTags: brew?.processTags ?? draft?.processTags ?? [] as string[],
     sliders: brew?.sliders ?? Object.fromEntries((draft?.scales ?? []).map((x) => [x.id, x.stop])) as Record<string, number>,
@@ -482,7 +487,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   };
   return (
     <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={close}
-      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={close}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save brew"}</button></div>}>
+      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={close}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving || (!f.brewerDrank && !f.drinkers.length)}>{saving ? "Saving…" : "Save brew"}</button></div>}>
       <div className="stack form grouped" data-testid="brew-form">
         <>
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
@@ -531,13 +536,13 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             onStart={(i, sec) => setRec({ ...record, tl: setStepStart(record.tl, i, sec), edited: true })}
             onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, held.water); setRec({ ...record, tl: r.timeline, edited: true }); if (r.water !== held.water && r.water != null) held.setWaterTyped(r.water); }} />
         )}
-        <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />
+        <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} self={f.brewerDrank} onSelf={(v) => set("brewerDrank", v)} />
         </>
         <div className="group">
-        <Field label={f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
-        <SliderFields idPrefix="bl" value={f.sliders} onChange={(v) => set("sliders", v)} />
+        {f.brewerDrank && <Field label={f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>}
+        {f.brewerDrank && <SliderFields idPrefix="bl" value={f.sliders} onChange={(v) => set("sliders", v)} />}
         <BrewTagFields idPrefix="bl" taste={f.tasteTags} onTaste={(t) => set("tasteTags", t)} process={f.processTags} onProcess={(t) => set("processTags", t)}
-          bagNotes={bags.find((x) => x.id === f.inventoryId)?.tastingNotes ?? []} />
+          bagNotes={bags.find((x) => x.id === f.inventoryId)?.tastingNotes ?? []} showTaste={f.brewerDrank} />
         <Field label={f.drinkers.length ? "Your notes" : "Notes"} htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         </div>
         {savedBrew && <AdviceCard brew={savedBrew} offerAsk={settings.brewAdvice.enabled} unsaved={changed || saving} />}
