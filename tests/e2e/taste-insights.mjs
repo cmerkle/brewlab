@@ -308,6 +308,39 @@ try {
     await t.getByRole("button", { name: "Reset columns" }).click();
     assert.deepEqual(await t.locator("thead th").allInnerTexts(), ["Coffee", "Roaster", "Roast", "Status", "Left (g)"]);
   });
+
+  await step("Coffee: Bags in your stash can include archived bags (remembered), and Freshness is the Stash's bar", async () => {
+    const t = page.getByTestId("stash-table");
+    // Archive one bag for this step (put back at the end).
+    const before = (await get("/api/inventory")).filter((b) => b.status !== "finished");
+    const archive = before.at(-1);
+    await fetch(`${base}/api/inventory/${archive.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ finishedDate: new Date().toLocaleDateString("en-CA") }) });
+    await page.reload();
+    await t.waitFor();
+    const all = await get("/api/inventory"), open = all.filter((b) => b.status !== "finished");
+    assert.equal(open.length, before.length - 1, "one bag archived for the test");
+    await t.getByTestId("stash-archived").check();
+    assert.equal(await t.locator("tbody tr").count(), all.length, "archived bags join the table");
+    assert.match(await t.getByTestId("stash-count").innerText(), /including archived/);
+    await t.locator("summary").click();
+    await t.getByRole("group", { name: "Columns to show" }).getByLabel("Freshness", { exact: true }).check();
+    await t.locator("summary").click();
+    await page.reload();
+    await t.waitFor();
+    assert.ok(await t.getByTestId("stash-archived").isChecked(), "kept after a reload");
+    const finishedRow = t.locator("tbody tr", { hasText: "Finished" }).first();
+    await finishedRow.waitFor();
+    assert.equal(await finishedRow.getByTestId("bag-fresh").count(), 0, "a finished bag has no freshness bar");
+    const bars = await t.getByTestId("bag-fresh").count();
+    const expected = open.filter((b) => b.roastDate && !(b.frozenPeriods ?? []).some((p) => !p.to)).length;
+    assert.ok(bars > 0 && bars <= expected, `freshness bars for the bags in the stash with a roast date (${bars} of at most ${expected})`);
+    assert.match(await t.getByTestId("bag-fresh").first().innerText(), /^Day \d+ · /);
+    await t.getByTestId("stash-archived").uncheck();
+    assert.equal(await t.locator("tbody tr").count(), open.length);
+    await t.locator("summary").click();
+    await t.getByRole("button", { name: "Reset columns" }).click();
+    await fetch(`${base}/api/inventory/${archive.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ finishedDate: null }) });
+  });
   assert.deepEqual(errors, []);
   console.log(`taste insights: ${passed} passed`);
 } catch (e) {

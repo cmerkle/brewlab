@@ -16,8 +16,17 @@ try {
   await page.goto(`${base}/#/brew/recipes`);
   await row.getByTestId("recipe-toggle").click();
   await row.getByRole("button", { name: "Edit", exact: true }).click();
+  // Time fields take m:ss (plain seconds too) and show m:ss.
+  await page.locator("#re-target").fill("3:15");
+  await page.getByTestId("re-target-said").getByText("Finish at 3:15").waitFor();
   await page.locator("#re-target").fill("195");
   await page.getByTestId("re-target-said").getByText("Finish at 3:15").waitFor();
+  await page.locator("#re-target").blur();
+  assert.equal(await page.locator("#re-target").inputValue(), "3:15", "shown as m:ss");
+  await page.locator("#re-target").fill("3:75");
+  assert.equal(await page.locator("#re-target").getAttribute("aria-invalid"), "true", "seconds past 59 are flagged");
+  await page.locator("#re-target").fill("3.15");
+  assert.equal(await page.locator("#re-target").inputValue(), "3:15", "a dot works as the colon (number pads)");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the recipe editor fits the phone");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await row.getByTestId("recipe-target").getByText("3:15").waitFor();
@@ -39,7 +48,7 @@ try {
   await page.getByRole("button", { name: "Start timer" }).click();
   await page.getByTestId("timer-target").getByText("Target 3:15").waitFor();
   await page.getByRole("button", { name: "Finish" }).click();
-  await page.locator("#lg-time").fill("150");
+  await page.locator("#lg-time").fill("2:30");
   await page.getByTestId("lg-target").getByText("2:30: 45 s short of 3:15").waitFor();
   await page.locator("#lg-time").fill("200");
   await page.getByTestId("lg-target").getByText("on target (5 s over 3:15)").waitFor();

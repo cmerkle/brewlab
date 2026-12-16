@@ -7,6 +7,8 @@ import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest"
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
+import { fmtClock, parseClock } from "../shared/clock";
+export { fmtClock, parseClock };
 import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
 import { tagMatches } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
@@ -425,6 +427,31 @@ export function NumInput(props: {
         }
       }}
     />
+  );
+}
+
+/** A time field: shows and takes m:ss (plain seconds work too); the value stays whole seconds (owner's choice 2026-12-16). */
+export function TimeInput(props: { value: number | null | undefined; onChange: (n: number | null) => void; min?: number; max?: number; id?: string; "aria-label"?: string; className?: string; placeholder?: string }) {
+  const { value, onChange } = props;
+  const [text, setText] = useState(fmtClock(value));
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setText(fmtClock(value)); }, [value]);
+  const n = parseClock(text);
+  const bad = n != null && (Number.isNaN(n) || (props.min != null && n < props.min) || (props.max != null && n > props.max));
+  return (
+    <input id={props.id} className={`num time ${bad ? "invalid" : ""} ${props.className ?? ""}`} type="text" inputMode="numeric" autoComplete="off"
+      aria-label={props["aria-label"]} aria-invalid={bad || undefined} placeholder={props.placeholder ?? "m:ss"} value={text}
+      onFocus={() => (focused.current = true)}
+      onBlur={() => { focused.current = false; setText(fmtClock(value)); }}
+      onChange={(e) => {
+        // Phones' number pads often have no colon: "." works as one.
+        const t = e.target.value.replace(/[.,]/g, ":");
+        if (!/^[\d:]*$/.test(t) || (t.match(/:/g) ?? []).length > 2) return;
+        setText(t);
+        const v = parseClock(t);
+        if (v == null) onChange(null);
+        else if (!Number.isNaN(v)) onChange(v);
+      }} />
   );
 }
 

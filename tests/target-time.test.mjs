@@ -102,3 +102,21 @@ test("library recipes carry only a time their own text states; items files keep 
   assert.equal(renderTemplate(shot, []).targetSec, 30);
   assert.ok(FIELDS.recipes.includes("targetSec"));
 });
+
+test("time fields: m:ss (h:mm:ss from an hour) shown and typed, plain seconds still work, the value stays seconds", async () => {
+  const { fmtClock, parseClock } = await import("../dist/shared/clock.js");
+  assert.equal(fmtClock(195), "3:15");
+  assert.equal(fmtClock(30), "0:30");
+  assert.equal(fmtClock(3725), "1:02:05");
+  assert.equal(fmtClock(null), "");
+  assert.equal(parseClock("3:15"), 195);
+  assert.equal(parseClock("0:30"), 30);
+  assert.equal(parseClock(":45"), 45);
+  assert.equal(parseClock("3:"), 180, "minutes alone while typing");
+  assert.equal(parseClock("195"), 195, "plain seconds");
+  assert.equal(parseClock("1:02:05"), 3725);
+  assert.equal(parseClock(""), null);
+  assert.ok(Number.isNaN(parseClock("3:75")), "seconds past 59 aren't a time");
+  assert.ok(Number.isNaN(parseClock("1:75:00")));
+  assert.ok(Number.isNaN(parseClock("abc")));
+});

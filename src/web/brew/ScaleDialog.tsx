@@ -2,7 +2,7 @@ import { WhoDrank } from "../Auth";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
-import { FullScreen, Glyph, NumInput, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
+import { FullScreen, Glyph, NumInput, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { scaleSteps, scaleStepTimes, timeFactor, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
@@ -738,8 +738,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
               <NumInput id="lg-dose" value={logDose} onChange={setLogDose} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} />
             </Field>
             <WaterInput id="lg-water" label={waterLabel} grams={logWater} onChange={setLogWater} />
-            <Field label="Total time (s)" htmlFor="lg-time">
-              <NumInput id="lg-time" value={logTime} onChange={setLogTime} min={0} max={limits?.totalTimeSec.max} decimals={0} />
+            <Field label="Total time" htmlFor="lg-time">
+              <TimeInput id="lg-time" value={logTime} onChange={setLogTime} min={0} max={limits?.totalTimeSec.max} />
             </Field>
             </div>
             {target != null && logTime != null && <p className="muted small hint" data-testid="lg-target">{fmtTime(logTime)}: {targetWords(logTime, target, margin)}</p>}
@@ -902,7 +902,7 @@ function StepDialog({ step, index, onSave, onClose, waterLocked, lastPour }: {
         <div className="group">
           <div className="cols cols-2">
             <Field label="Pour to (g)" htmlFor="sd-step-g"><NumInput id="sd-step-g" value={grams} onChange={setGrams} min={0} max={limits?.targetWaterG.max} decimals={1} readOnly={locked} /></Field>
-            <Field label="Start (s)" htmlFor="sd-step-at"><NumInput id="sd-step-at" value={at} onChange={setAt} min={0} max={limits?.atSec.max} decimals={0} /></Field>
+            <Field label="Start" htmlFor="sd-step-at"><TimeInput id="sd-step-at" value={at} onChange={setAt} min={0} max={limits?.atSec.max} /></Field>
           </div>
         </div>
         {lastPour && <p className="hint" data-testid="step-last-pour">{locked ? "This is the last pour, which is the brew's water, and the water is locked. Unlock it to change these grams." : "This is the last pour: its grams are the brew's water, so changing them changes the water."}</p>}

@@ -114,7 +114,7 @@ try {
   await page.getByTestId("missing-step-time-3").waitFor();
   await page.getByRole("button", { name: "Save recipe" }).click();
   await page.waitForFunction(() => document.activeElement?.id === "re-sa3");
-  assert.match(await page.locator("#re-sa3").locator("xpath=../../..").innerText(), /start time.*seconds/i);
+  assert.match(await page.locator("#re-sa3").locator("xpath=../../..").innerText(), /start time/i);
   assert.equal((await get("recipes")).length, before.recipes, "the incomplete plan is not saved");
   await page.locator("#re-sa3").fill("120");
   await page.getByRole("button", { name: "Save recipe" }).click();
