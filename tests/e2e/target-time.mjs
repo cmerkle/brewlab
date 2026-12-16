@@ -59,7 +59,9 @@ try {
   assert.deepEqual([brew.totalTimeSec, brew.targetSec], [200, 195], "the brew keeps its target");
 
   // The brew's details say it.
+  // A fresh load of the brew page (straight after saving, the log's data may still be reloading).
   await page.goto(`${base}/#/brew/log/brew-${brewId}`);
+  await page.reload();
   await page.getByTestId("brew-facts").getByText("3:20 · on target (5 s over 3:15)").waitFor();
 
   // A tighter margin (Settings → Brewing → Target time) makes the same brew over its target.
