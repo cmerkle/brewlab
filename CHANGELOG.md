@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 - **Target time for recipes.** A recipe can say when the brew should finish (an espresso shot 0:30, a V60 3:15), in the editor under the temperature. Brew setup shows it (adjusted when the dose timing changes the step times), the timer says when you're on target and when you've gone past it, and the log compares the brew's time with it ("8 s short of 0:30"). Within 10% either side counts as on target (3 seconds on a 0:30 shot, 20 on a 3:15 pour-over), set in Settings → Brewing → Target time. A brew keeps the target it was brewed to, and For next time takes a brew that ran short or long as fast or slow flow. The library's espresso and Orea recipes carry the times their steps already state. The assistant and Recommend a brew can suggest one.
 - The assistant no longer stops at three drafts: ask for ten recipes and you get ten (only the AI provider's own answer length limits it, and Brewlab says so when an answer is cut off).
