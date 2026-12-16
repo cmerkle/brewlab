@@ -180,9 +180,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`rankBy`'s `counts`), and the Brews per … chart stays brews only (`brewGrams`). Charts are hand-built SVG/HTML, one hue `--chart-1`
   (from the person's accent via `palette()`: 3:1 on cards and chroma ≥ 0.1 (`chartBase`) — a muted accent is too low-chroma for marks;
   Copper's (the default) hand-tuned light #a85a22 / dark #cf7f3e), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
-  `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (the top section pairs Brews per day with When you brew); an odd gear card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
+  `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (Overview: eight half-width cards in pairs — Brews per day + When you brew, Coffee used + Spent on beans, Cost per day + Average rating per day, Brew ratings + Brew ratios; Day/Week/Month sits with the period); an odd gear card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
   share of each brew's coffee priced by its bag ÷ your cups; a brew you made for someone else (`share` 0) isn't your cup; taps aren't cups) and the
-  wide *Cost of your coffee per day/week/month* card = `costTimeline` (brews' share + Use coffee taps); coffee without a price or size is left out
+  *Cost of your coffee per day/week/month* card = `costTimeline` (brews' share + Use coffee taps); coffee without a price or size is left out
   and counted, never guessed. Running totals
   (`cumulative`: grams from brews, spend from bag prices on their purchase date) are 2px lines with a
   10% wash, a snapping crosshair (←/→ when focused) and the total labelled at the end. The top filter row (period) scopes everything;

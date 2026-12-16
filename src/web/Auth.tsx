@@ -1,6 +1,6 @@
 // Who's using Brewlab. With sign-in off (the default) that's always the household's admin and
 // nothing here shows; with it on, the sign-in screen comes first.
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api";
 import { Wordmark } from "./Logo";
 import { httpUrl } from "../shared/url";
@@ -255,12 +255,14 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
  */
 export function WhoDrank({ value, onChange, self = true, onSelf }: { value: number[]; onChange: (ids: number[]) => void; self?: boolean; onSelf?: (drank: boolean) => void }) {
   const { me } = useMe();
+  const titleId = useId();
   const others = me.signin ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
   if (!others.length) return null;
   const toggle = (id: number) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   return (
-    <fieldset className="who-drank" data-testid="who-drank">
-      <legend>Who drank this?</legend>
+    // A group with a plain title line, not <fieldset>/<legend>: Safari draws a legend on the card's top edge whatever its CSS.
+    <div role="group" aria-labelledby={titleId} className="who-drank" data-testid="who-drank">
+      <div className="who-drank-title" id={titleId}>Who drank this?</div>
       <label className="toggle-row"><input type="checkbox" checked={self} disabled={!onSelf} onChange={(e) => onSelf?.(e.target.checked)} data-testid="who-drank-me" /><span>{me.user?.name} (you)</span></label>
       {others.map((u) => (
         <label key={u.id} className="toggle-row"><input type="checkbox" checked={value.includes(u.id)} onChange={() => toggle(u.id)} /><span>{u.name}</span></label>
@@ -268,7 +270,7 @@ export function WhoDrank({ value, onChange, self = true, onSelf }: { value: numb
       {!self && !value.length && <p className="error small" role="alert" data-testid="who-drank-none">Tick who drank it.</p>}
       {!self && value.length > 0 && <p className="hint" data-testid="who-drank-not-me">You made it for them: it stays in your log as a brew you made, without your rating, and the coffee counts toward theirs in Insights.</p>}
       <p className="hint">It goes in their brew log too, where they add their own rating and notes. The coffee counts once in the stash.</p>
-    </fieldset>
+    </div>
   );
 }
 
