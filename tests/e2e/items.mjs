@@ -37,7 +37,7 @@ try {
   await step("import into the same install: everything is already here", async () => {
     await choose("items.json", JSON.stringify(file));
     const sheet = page.getByTestId("items-import-sheet");
-    await sheet.waitFor();
+    await sheet.getByTestId("items-have").first().waitFor(); // the plan is listed (count() doesn't wait)
     assert.equal(await sheet.getByTestId("items-new").count(), 0);
     assert.ok(await sheet.getByTestId("items-have").count() > 0);
     await sheet.getByTestId("items-nothing-new").waitFor();
@@ -49,6 +49,7 @@ try {
     const recipe = { ...file.recipes[0], id: 9902, name: "Imported Example Recipe", inventoryId: 9901 };
     await choose("more.json", JSON.stringify({ ...file, bags: [...file.bags, bag], recipes: [...file.recipes, recipe] }));
     const sheet = page.getByTestId("items-import-sheet");
+    await sheet.getByTestId("items-new").nth(1).waitFor(); // count() doesn't wait for the sheet to fill
     assert.equal(await sheet.getByTestId("items-new").count(), 2);
     await page.getByTestId("items-run").click();
     await page.getByTestId("items-result").getByText("2 items added.").waitFor();

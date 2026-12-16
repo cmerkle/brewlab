@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.4
 
 - Coffee page: a bag on the last day of its peak window says *Peak window*, not *Past peak* (the badge now counts whole days, like "Day N of aging").
 - *Widen the window from your ratings* is off by default, and a widened window now ends on the day of the well-rated cup (the day the page names) instead of the day after. Turn it on in Settings → Brewing → Open bags and your ratings; a setting you saved is kept.
