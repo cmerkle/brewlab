@@ -11,7 +11,7 @@ export interface FreshnessSettings {
   /** "Well rated": this many stars or more. */
   goodRating: number;
 }
-export const DEFAULT_FRESHNESS: FreshnessSettings = { openDays: 30, fromRatings: true, goodRating: 4 };
+export const DEFAULT_FRESHNESS: FreshnessSettings = { openDays: 30, fromRatings: false, goodRating: 4 };
 
 const DAY = 86_400_000;
 const localMidnight = (d: string) => new Date(`${d}T00:00:00`).getTime();
@@ -57,7 +57,7 @@ export function ratedWindow(base: RestWindow, points: RatedPoint[], good: number
   const fine = points.filter((p) => p.rating >= good && p.day >= 0);
   const early = fine.reduce<RatedPoint | null>((m, p) => (p.day < base.rest && (!m || p.day < m.day) ? p : m), null);
   const late = fine.reduce<RatedPoint | null>((m, p) => (p.day > base.peakEnd && (!m || p.day > m.day) ? p : m), null);
-  return { rest: early ? Math.floor(early.day) : base.rest, peakEnd: late ? Math.ceil(late.day) : base.peakEnd, earlier: early, later: late };
+  return { rest: early ? Math.floor(early.day) : base.rest, peakEnd: late ? Math.floor(late.day) : base.peakEnd, earlier: early, later: late };
 }
 
 /** Days left under the open-bag rule (negative = past it), or null without the rule or an opened date. */

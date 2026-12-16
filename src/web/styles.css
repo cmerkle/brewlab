@@ -262,6 +262,7 @@ html.tabbar .tabs:not(.small) {
 .import-link-row input { flex: 1 1 0; min-width: 0; }
 .import-link-row button { flex: 0 0 auto; white-space: nowrap; }
 .row.wrap { flex-wrap: wrap; }
+.row.fields-end { align-items: flex-end; } /* labelled fields beside a button: the button lines up with the boxes, not the labels */
 .grow { flex: 1; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .toolbar select { width: auto; flex: 1 1 160px; }
@@ -1214,7 +1215,8 @@ div.group > .field > button.link { margin-left: auto; min-height: 44px; }
 .fresh-now { position: absolute; top: -6px; bottom: -6px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--text); }
 .fresh-now > span { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-size: .7rem; font-weight: 700; white-space: nowrap; }
 .fresh-scale { position: relative; display: flex; justify-content: space-between; margin-top: 6px; min-height: 1.2em; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; }
-.fresh-scale > span:nth-child(2) { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.fresh-scale > span.fresh-peak-label { position: absolute; top: 0; white-space: nowrap; } /* placed in px by FreshnessBar */
+.fresh-scale.two-lines { min-height: 2.7em; }
 .coffee-insights { display: flex; flex-direction: column; gap: 12px; }
 .coffee-insights .stat-row { flex: none; }
 /* The coffee page's stats: cards that together fill the row (two on a phone, up to six across). */

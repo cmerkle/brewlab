@@ -2,6 +2,7 @@
 //   BASE=http://localhost:3110 node household.mjs
 // The admin turns on sign-in, adds Sam, makes an API token and signs out; Sam signs in, sees the
 // shared stash but none of the admin's recipes, can't reach the admin's settings, and signs out.
+import assert from "node:assert/strict";
 import { chromium, webkit, devices } from "playwright";
 import { smtpSink } from "./smtp-sink.mjs";
 
@@ -102,6 +103,17 @@ try {
   await settings("you");
   const tokens = p.locator('[data-testid="tokens-card"]');
   await tokens.scrollIntoViewIfNeeded();
+  {
+    // The button lines up with the boxes beside it, not with their labels (a wide window puts them on one line).
+    const vp = p.viewportSize();
+    await p.setViewportSize({ width: 1280, height: 800 });
+    await tokens.scrollIntoViewIfNeeded();
+    const box = await tokens.getByLabel("Expires").boundingBox(), btn = await tokens.getByRole("button", { name: "Make a token" }).boundingBox();
+    if (btn.y < box.y + box.height) assert.ok(Math.abs(btn.y + btn.height - (box.y + box.height)) <= 1, `Make a token sits on the boxes' line (button ${JSON.stringify(btn)}, select ${JSON.stringify(box)})`);
+    else assert.fail(`Make a token should share the line at 1280px (button ${JSON.stringify(btn)}, select ${JSON.stringify(box)})`);
+    await p.setViewportSize(vp);
+    await tokens.scrollIntoViewIfNeeded();
+  }
   await tokens.getByLabel("New token for").fill("nightly backup");
   await tokens.getByRole("button", { name: "Make a token" }).click();
   const tok = (await tokens.locator('[data-testid="new-token"] code').first().textContent())?.trim() ?? "";

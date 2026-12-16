@@ -442,7 +442,7 @@ function TokensCard() {
           ))}
         </ul>
       )}
-      <form className="row wrap" onSubmit={create}>
+      <form className="row wrap fields-end" onSubmit={create}>
         <Field label="New token for" htmlFor="tok-name"><input id="tok-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. nightly backup" /></Field>
         <Field label="Expires" htmlFor="tok-expiry">
           <select id="tok-expiry" value={expiry} onChange={(e) => setExpiry(e.target.value)}>

@@ -8,6 +8,10 @@
   - A document's own translations are shown in your language.
 - *Share as CoffeeJSON…* in a recipe's or a bag's ⋯ menu, as a link (it rides inside it) or a file. A bag shares the coffee only, never your bag size, price, dates, ratings or notes, and can include its recipes. Something you opened from CoffeeJSON goes on as it came, with only your changes replaced.
 - Gear: a *CoffeeJSON id* field links a model to CoffeeJSON's gear list; library gear comes with it filled in where the list has the same model.
+- Coffee page: a bag on the last day of its peak window says *Peak window*, not *Past peak* (the badge now counts whole days, like "Day N of aging").
+- *Widen the window from your ratings* is off by default, and a widened window now ends on the day of the well-rated cup (the day the page names) instead of the day after. Turn it on in Settings → Brewing → Open bags and your ratings; a setting you saved is kept.
+- Coffee page: the freshness bar's *Peak* label no longer runs into *Roast* or *Past* when the window is short or the screen narrow; with no room between them it gets a line of its own.
+- Settings → Account → API tokens: *Make a token* lines up with the boxes beside it instead of floating between their labels and the boxes.
 
 ## 0.16.3
 

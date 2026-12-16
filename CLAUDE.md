@@ -121,7 +121,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   data plus `/api/coffee-uses`. A bag's buttons/menu/dialogs are `useBagActions` (card and page share it); brew dialogs are
   `useBrewDialogs` (Brew Log and page). Freshness logic is `src/shared/coffee.ts`: `effectiveWindow` = the bag's own
   `restWindow` as is, else its level's (with `restWindows`) widened — never narrowed — to brews rated ≥ `settings.freshness.goodRating`
-  when `fromRatings` (the Stash card and its rest filter use the same window); `openAge` leaves frozen time out; `openDays` is an
+  when `fromRatings` (off by default; through the whole day of the latest good cup past the window, `Math.floor`, the day the page names) (the Stash card and its rest filter use the same window); `openAge` leaves frozen time out; `openDays` is an
   open-bag rule of thumb (null = none). Bags also have `variety`, `producer`, `elevation` (free text; `varietiesOf` splits variety
   for the Variety facets). Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`; an open bag's ⋯ *Mark unopened* (asks first)
