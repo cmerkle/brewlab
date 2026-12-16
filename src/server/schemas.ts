@@ -71,6 +71,8 @@ export const RecipeSchema = z.object({
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
   roastLevel: str(100),
+  /** When the whole brew should finish, in seconds. */
+  targetSec: optNum("totalTimeSec", "Target time"),
 });
 
 const tagList = z.array(z.string().max(60, "A tag can be at most 60 characters")).max(30, "At most 30 tags");
@@ -106,6 +108,8 @@ export const BrewSchema = z.object({
   rating: ratingSchema.nullable().optional(),
   notes: str(5000),
   totalTimeSec: optNum("totalTimeSec", "Total time"),
+  /** The target time the brew was brewed to (from its recipe, scaled with the dose timing). */
+  targetSec: optNum("totalTimeSec", "Target time"),
   brewedAt: z.string().optional(),
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),

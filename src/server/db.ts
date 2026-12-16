@@ -347,6 +347,8 @@ function migrate(db: DB) {
   // Brewers that take brew profiles (gear.profiles: "aiden" = Fellow Aiden), and a recipe's Aiden profile + brew.link (JSON).
   if (!has("gear_items", "profiles")) db.exec("ALTER TABLE gear_items ADD COLUMN profiles TEXT");
   if (!has("recipes", "aidenProfile")) db.exec("ALTER TABLE recipes ADD COLUMN aidenProfile TEXT");
+  // Target time: when the brew should finish, in seconds; a brew keeps the target it was brewed to.
+  for (const t of ["recipes", "brews"]) if (!has(t, "targetSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN targetSec INTEGER`);
   // Households: personal rows carry their owner; older rows are user 1's (the admin).
   for (const t of PERSONAL_TABLES) if (!has(t, "userId")) db.exec(`ALTER TABLE ${t} ADD COLUMN userId INTEGER NOT NULL DEFAULT 1`);
   // Shared areas (gear, stash, water) remember who added each item, for when sharing is off.

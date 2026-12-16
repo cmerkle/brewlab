@@ -273,8 +273,12 @@ export const BrewRecipeOut = z.object({
   doseG: z.number(), waterG: z.number(), tempC: z.number(), grindSetting: z.number().nullable(),
   grindSecondary: z.string().nullable(), notes: z.string(), preparation: z.string(),
   steps: z.array(z.object({ label: z.string(), detail: z.string(), atSec: z.number(), targetWaterG: z.number().nullable() })),
+  targetSec: z.number().nullable().describe("when the whole brew should finish, in seconds, e.g. 30 for an espresso shot or 195 for a pour-over; null when there's no usual target"),
 });
 export type BrewRecipeOutT = z.infer<typeof BrewRecipeOut>;
+/** A recommendation; the target time, added later, may be left out (= none). */
+const recipeOutOf = (x: unknown): BrewRecipeOutT =>
+  validated(BrewRecipeOut, x && typeof x === "object" && !Array.isArray(x) ? { targetSec: null, ...(x as object) } : x, "Recipe");
 
 /**
  * The assistant's reply: an answer plus reviewable drafts (new items, or changes to an existing one by
@@ -304,7 +308,7 @@ const AidenDraftOut = z.object({
   batchPulsesEnabled: z.boolean(), batchPulsesNumber: NUM, batchPulsesInterval: NUM, batchPulseTemperatures: z.array(NUM).max(20),
 });
 const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max(200).nullable(), brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(), inventoryId: z.number().int().nullable(),
-  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50),
+  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), targetSec: z.number().int().min(1).max(36000).nullable().describe("when the whole brew should finish, in seconds (e.g. 30 for an espresso shot); null when unknown"), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50),
   aidenProfile: AidenDraftOut.nullable().describe("only for a recipe whose brewer takesAidenProfiles, when the person asks for an Aiden profile; else null") });
 const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(), defaultMethod: z.enum(METHODS).nullable() });
 const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable().default(null), producer: z.string().max(200).nullable().default(null), elevation: z.string().max(100).nullable().default(null), roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
@@ -312,14 +316,16 @@ const WaterDraftOut = z.object({ editId: editId("water recipe"), name: z.string(
   additives: z.array(z.object({ additiveId: z.string().max(100).nullable().describe("an additive id from water_recipes' library"), concentrateId: z.number().int().nullable().describe("for a line of one of the person's concentrates: that water's id (a water marked concentrate); else null"), name: z.string().max(200), amount: z.number().min(0).max(100000), unit: z.enum(AMOUNT_UNITS) })).max(20), notes: z.string().max(5000).nullable() });
 export const ACTION_TYPES = ["use_coffee", "set_remaining", "finish_bag", "open_bag", "unopen_bag", "unfinish_bag", "freeze_bag", "thaw_bag"] as const;
 const ActionOut = z.object({ type: z.enum(ACTION_TYPES).describe("use_coffee: take grams from a bag without logging a brew; set_remaining: set how much coffee is left in the bag to grams (the bag size = full again; logged brews stay logged); finish_bag: mark a bag finished; open_bag: mark an unopened bag opened; unopen_bag: an open bag back to unopened (clears its opened date); unfinish_bag: a finished bag back to the Stash; freeze_bag: the bag goes in the freezer now; thaw_bag: a frozen bag comes out now"), bagId: z.number().int(), grams: z.number().min(0).max(10000).nullable().describe("use_coffee: grams used; set_remaining: grams left; else null") });
+/** No cap on how many drafts or buttons one reply carries: the person can ask for many at once (bulk recipes). Only the
+ * provider's output limit bounds it, and a reply cut off there says so (AssistantTooLong). */
 export const AssistantOut = z.object({
   answer: z.string().max(5000),
   /** Pages a web search used for the answer (empty without search). */
   sources: z.array(z.object({ title: z.string().max(300), url: z.string().max(2000) })).max(10),
-  brews: z.array(BrewDraftOut).max(5), recipes: z.array(RecipeDraftOut).max(3), gear: z.array(GearDraftOut).max(3),
-  bags: z.array(BagDraftOut).max(5), waters: z.array(WaterDraftOut).max(3),
+  brews: z.array(BrewDraftOut), recipes: z.array(RecipeDraftOut), gear: z.array(GearDraftOut),
+  bags: z.array(BagDraftOut), waters: z.array(WaterDraftOut),
   /** One-tap changes the person confirms by tapping. */
-  actions: z.array(ActionOut).max(5),
+  actions: z.array(ActionOut),
 });
 export type AssistantOutT = z.infer<typeof AssistantOut>;
 
@@ -346,6 +352,9 @@ function withLists(x: unknown): unknown {
   if (!x || typeof x !== "object" || Array.isArray(x)) return x;
   const o: Record<string, unknown> = { ...(x as Record<string, unknown>) };
   for (const k of ["brews", "recipes", "gear", "bags", "waters", "actions", "sources"]) if (o[k] == null) o[k] = [];
+  if (Array.isArray(o.sources) && o.sources.length > 10) o.sources = o.sources.slice(0, 10);
+  // Fields added later (the target time): a reply that leaves them out means "not known".
+  if (Array.isArray(o.recipes)) o.recipes = o.recipes.map((r) => (r && typeof r === "object" ? { targetSec: null, ...(r as object) } : r));
   // A newer optional draft field a model may leave out.
   if (Array.isArray(o.recipes)) o.recipes = o.recipes.map((r) => (r && typeof r === "object" && !("aidenProfile" in r) ? { ...r, aidenProfile: null } : r));
   return o;
@@ -530,7 +539,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       const res = await client.beta.messages.parse({ ...FALLBACK, model: c.model!, max_tokens: 8000,
         output_config: { effort: "medium", format: betaZodOutputFormat(BrewRecipeOut) }, messages: [{ role: "user", content: prompt }] }, { signal });
       if (res.stop_reason === "refusal" || !res.parsed_output) throw new Error("The model didn't return a recipe.");
-      return validated(BrewRecipeOut, res.parsed_output, "Recipe");
+      return recipeOutOf(res.parsed_output);
     },
     async assistant(prompt, signal, web, tools) {
       const runner = new ToolRunner(tools), found = new Found();
@@ -610,7 +619,7 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
     async recommendRecipe(prompt, signal) {
       const res = await client.responses.parse({ model: c.model!, input: prompt, text: { format: zodTextFormat(BrewRecipeOut, "brew_recipe") } }, { signal });
       if (!res.output_parsed) throw new Error("The model didn't return a recipe.");
-      return validated(BrewRecipeOut, res.output_parsed, "Recipe");
+      return recipeOutOf(res.output_parsed);
     },
     async assistant(prompt, signal, web, tools) {
       const runner = new ToolRunner(tools), found = new Found();
@@ -676,7 +685,7 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
     },
     async recommendRecipe(prompt, signal) {
       const res = await ai.models.generateContent({ model: c.model!, contents: prompt, config: { responseMimeType: "application/json", responseJsonSchema: z.toJSONSchema(BrewRecipeOut), abortSignal: signal } });
-      return validated(BrewRecipeOut, parseJsonLoose(res.text), "Recipe");
+      return recipeOutOf(parseJsonLoose(res.text));
     },
     async assistant(prompt, signal, web, tools) {
       // Function calling, search grounding and a response schema don't all combine on every model:
@@ -738,7 +747,7 @@ function openaiCompatibleAdapter(c: LlmConfig, key: string | undefined): Adapter
     },
     async recommendRecipe(prompt, signal) {
       const res = await client.chat.completions.create({ model: c.model!, messages: [{ role: "user", content: prompt + jsonInstruction(BrewRecipeOut) }] }, { signal });
-      return validated(BrewRecipeOut, parseJsonLoose(res.choices[0]?.message?.content), "Recipe");
+      return recipeOutOf(parseJsonLoose(res.choices[0]?.message?.content));
     },
     async assistant(prompt, signal, _web, tools) {
       const runner = new ToolRunner(tools);

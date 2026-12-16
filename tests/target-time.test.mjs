@@ -1,0 +1,104 @@
+// A recipe's target time (when the brew should finish, in seconds): saved with recipes, kept by the brews made from them, scaled with the
+// dose timing, said against the time a brew took, and pointing For next time at the grind when a brew ran short or long.
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-target-"));
+process.env.DATA_DIR = tmp;
+process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"));
+process.env.DISABLE_CRON = "1";
+for (const k of ["LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"]) delete process.env[k];
+
+const { createApp } = await import("../dist/server/app.js");
+const { openDb } = await import("../dist/server/db.js");
+const { loadBrewVocab, catalogRecipe, renderTemplate } = await import("../dist/server/catalog.js");
+const { againstTarget, fmtTarget, scaleTarget, targetWords, DEFAULT_TARGET_MARGIN_PCT, marginSec } = await import("../dist/shared/target.js");
+const { adviseFromRules, leansOf, somethingOff } = await import("../dist/shared/suggest.js");
+const { FIELDS } = await import("../dist/shared/items.js");
+
+const { app } = createApp(openDb(path.join(tmp, "target.db")));
+const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+const BASE = `http://127.0.0.1:${server.address().port}`;
+after(() => server.close());
+const call = async (method, url, body) => {
+  const r = await fetch(BASE + url, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => null) };
+};
+
+test("target words: short, on target (within the margin, a % of the target), over; formatting and scaling", () => {
+  assert.equal(DEFAULT_TARGET_MARGIN_PCT, 10);
+  assert.equal(marginSec(30), 3, "10% of a 0:30 shot");
+  assert.equal(marginSec(195), 19.5, "10% of a 3:15 pour-over");
+  assert.deepEqual(againstTarget(22, 30), { state: "short", diff: -8 });
+  assert.deepEqual(againstTarget(27, 30), { state: "in", diff: -3 });
+  assert.deepEqual(againstTarget(33.4, 30), { state: "in", diff: 3 });
+  assert.deepEqual(againstTarget(34, 30), { state: "long", diff: 4 });
+  assert.deepEqual(againstTarget(214, 195), { state: "in", diff: 19 }, "the same margin is wider on a longer brew");
+  assert.deepEqual(againstTarget(32, 30, 0), { state: "long", diff: 2 }, "a margin of 0 means exactly");
+  assert.equal(targetWords(22, 30), "8 s short of 0:30");
+  assert.equal(targetWords(30, 30), "on target (0:30)");
+  assert.equal(targetWords(32, 30), "on target (2 s over 0:30)");
+  assert.equal(targetWords(270, 195), "1:15 over 3:15");
+  assert.equal(fmtTarget(195), "3:15");
+  assert.equal(scaleTarget(195, 1.2), 234);
+  assert.equal(scaleTarget(30, 1), 30);
+  assert.equal(scaleTarget(null, 1.2), null);
+});
+
+const recipe = { name: "Test shot", doseG: 18, waterG: 36, tempC: 93, method: "espresso", steps: [{ label: "Pull", detail: null, atSec: 0, targetWaterG: 36 }] };
+
+test("recipes save a target time; an edit that leaves it out keeps it, a copy carries it", async () => {
+  const ok = await call("POST", "/api/recipes", { ...recipe, targetSec: 30 });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.targetSec, 30);
+  const none = await call("POST", "/api/recipes", { ...recipe, name: "No target" });
+  assert.equal(none.body.targetSec, null);
+  assert.equal((await call("POST", "/api/recipes", { ...recipe, name: "Too long", targetSec: 99999 })).status, 400);
+  const kept = await call("PUT", `/api/recipes/${ok.body.id}`, { ...recipe, tempC: 94 });
+  assert.equal(kept.status, 200);
+  assert.deepEqual([kept.body.tempC, kept.body.targetSec], [94, 30]);
+  const copy = await call("POST", `/api/recipes/${ok.body.id}/copy`);
+  assert.equal(copy.body.targetSec, 30, "a copy keeps the target");
+  const cleared = await call("PUT", `/api/recipes/${ok.body.id}`, { ...recipe, targetSec: null });
+  assert.equal(cleared.body.targetSec, null);
+});
+
+test("a brew keeps the target it was brewed to; an edit that leaves it out keeps it", async () => {
+  const b = await call("POST", "/api/brews", { recipeName: "Test shot", doseG: 18, waterG: 36, totalTimeSec: 25, targetSec: 30 });
+  assert.equal(b.status, 200, JSON.stringify(b.body));
+  assert.equal(b.body.targetSec, 30);
+  const edited = await call("PUT", `/api/brews/${b.body.id}`, { totalTimeSec: 31 });
+  assert.deepEqual([edited.body.totalTimeSec, edited.body.targetSec], [31, 30]);
+});
+
+test("the margin is a per-person setting (default 10% of the target, at most 50%)", async () => {
+  assert.equal((await call("GET", "/api/setup")).body.settings.targetMarginPct, 10);
+  assert.equal((await call("PUT", "/api/settings", { targetMarginPct: 7.5 })).status, 200);
+  assert.equal((await call("GET", "/api/setup")).body.settings.targetMarginPct, 7.5);
+  assert.equal((await call("PUT", "/api/settings", { targetMarginPct: 60 })).status, 400);
+  await call("PUT", "/api/settings", { targetMarginPct: 10 });
+});
+
+test("For next time: short of the target (past the margin) points to fast flow, over it to slow; within it adds nothing", () => {
+  const { vocab } = loadBrewVocab(undefined, true);
+  const base = { ratings: [], tasteTags: [], processTags: [], doseG: 18, waterG: 36, tempC: 93, grindSetting: null, method: "espresso", grinder: null, targetSec: 30, targetMarginPct: 10 };
+  assert.deepEqual(leansOf({ ...base, totalTimeSec: 22 }, vocab), [{ lean: "fast", words: ["8 s short of 0:30"] }]);
+  assert.deepEqual(leansOf({ ...base, totalTimeSec: 40 }, vocab).map((l) => l.lean), ["slow"]);
+  assert.deepEqual(leansOf({ ...base, totalTimeSec: 33 }, vocab), []);
+  assert.deepEqual(leansOf({ ...base, totalTimeSec: 33, targetMarginPct: 5 }, vocab).map((l) => l.lean), ["slow"], "a tighter margin");
+  assert.equal(somethingOff({ ...base, totalTimeSec: 22, ratings: [5] }, vocab, { belowRating: 4 }), true, "off target counts as something off");
+  const advice = adviseFromRules({ ...base, totalTimeSec: 22 }, vocab);
+  assert.equal(advice.diagnosis, "fast");
+  assert.match(advice.changes[0]?.why ?? "", /^8 s short of 0:30/);
+});
+
+test("library recipes carry only a time their own text states; items files keep it", () => {
+  const shot = catalogRecipe("barista-express-espresso");
+  assert.equal(shot.targetSec, 30);
+  assert.match(JSON.stringify(shot.steps), /28–32 seconds/, "the middle of the time the recipe's steps say");
+  assert.equal(renderTemplate(shot, []).targetSec, 30);
+  assert.ok(FIELDS.recipes.includes("targetSec"));
+});

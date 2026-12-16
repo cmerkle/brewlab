@@ -6,6 +6,7 @@ import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
+import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
 import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
 import { tagMatches } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
@@ -86,6 +87,8 @@ export interface Settings {
   timeNudge: TimeNudge;
   /** Brew timer: grams per tap of a step's − / +. */
   pourStepG: number;
+  /** % of a recipe's target time, either side, that still counts as on target. */
+  targetMarginPct: number;
   updateCheck: boolean;
   metrics: boolean;
   backupKeep: number | null;
@@ -130,6 +133,7 @@ export const DEFAULT_SETTINGS: Settings = {
   roastNudge: DEFAULT_ROAST_NUDGE,
   timeNudge: DEFAULT_TIME_NUDGE,
   pourStepG: DEFAULT_POUR_STEP_G,
+  targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
   updateCheck: false,
   metrics: false,
   backupKeep: null,
@@ -982,4 +986,13 @@ export async function copyText(text: string): Promise<boolean> {
   ta.remove();
   active?.focus?.({ preventScroll: true });
   return ok;
+}
+
+/** A textarea as tall as its text (one line when empty): long step details wrap instead of running off the side. */
+export function AutoTextarea({ value, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const fit = () => { const el = ref.current; if (!el) return; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
+  useLayoutEffect(fit, [value]);
+  useEffect(() => { const ro = new ResizeObserver(fit); if (ref.current) ro.observe(ref.current); return () => ro.disconnect(); }, []);
+  return <textarea ref={ref} rows={1} value={value} {...rest} />;
 }

@@ -243,6 +243,71 @@ try {
     }
     await d.close();
   });
+  await step("Coffee: Bars / Donut switches every Your coffee chart; the donut's legend adds up; the choice is remembered", async () => {
+    await page.goto(`${base}/#/brew/insights/coffee`);
+    const card = page.getByTestId("chart-coffee-roaster");
+    await card.locator(".barlist").waitFor();
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
+    await card.locator(".donut").waitFor();
+    assert.equal(await page.locator(".insights-grid .barlist").count(), 0, "no bar lists left in Your coffee");
+    const n = await card.locator(".donut-slice").count();
+    assert.equal(await card.locator(".donut-legend li").count(), n, "a legend row per slice");
+    const pcts = (await card.locator(".donut-pct").allInnerTexts()).map((t) => Number(t.replace("%", "")));
+    assert.ok(Math.abs(pcts.reduce((a, b) => a + b, 0) - 100) <= n, `shares add up to about 100%: ${pcts}`);
+    await card.locator(".donut-slice").first().focus();
+    assert.match(await card.locator(".donut-mid").textContent(), /%$/, "focusing a slice shows its share in the middle");
+    await page.reload();
+    await card.locator(".donut").waitFor();
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
+    await card.locator(".barlist").waitFor();
+  });
+
+  await step("Gear: its own Bars / Donut switch", async () => {
+    await tab("Gear");
+    await page.getByRole("group", { name: "Gear and recipes as" }).getByRole("button", { name: "Donut" }).click();
+    await page.getByTestId("chart-brewers").locator(".donut").waitFor();
+    await page.getByRole("group", { name: "Gear and recipes as" }).getByRole("button", { name: "Bars" }).click();
+  });
+
+  await step("Coffee: Bags in your stash lists the open and unopened bags, columns can be picked (remembered), headings sort", async () => {
+    await tab("Coffee");
+    const t = page.getByTestId("stash-table");
+    await t.waitFor();
+    const want = (await get("/api/inventory")).filter((b) => b.status !== "finished");
+    assert.equal(await t.locator("tbody tr").count(), want.length);
+    assert.deepEqual(await t.locator("thead th").allInnerTexts(), ["Coffee", "Roaster", "Roast", "Status", "Left (g)"]);
+    await t.locator("summary").click();
+    await t.getByRole("group", { name: "Columns to show" }).getByLabel("Price", { exact: true }).check();
+    await t.getByRole("group", { name: "Columns to show" }).getByLabel("Roast", { exact: true }).uncheck();
+    await page.reload();
+    await t.waitFor();
+    const heads = await t.locator("thead th").allInnerTexts();
+    assert.ok(heads.includes("Price") && !heads.includes("Roast"), `picked columns kept after a reload: ${heads}`);
+    await t.getByRole("button", { name: "Price", exact: true }).click(); // numbers sort highest first
+    const prices = (await t.locator("tbody tr td:nth-child(" + (heads.indexOf("Price") + 1) + ")").allInnerTexts()).filter((x) => x !== "—").map((x) => Number(x.replace("$", "")));
+    assert.deepEqual(prices, [...prices].sort((a, b) => b - a), `sorted by price: ${prices}`);
+    assert.equal(await t.locator('th[aria-sort="descending"]').count(), 1);
+    // Filters: a roaster picked from the column's values, then Price at least the median; Clear filters brings every bag back.
+    const roaster = want.find((b) => b.roaster)?.roaster;
+    await t.getByRole("button", { name: "Filter Roaster" }).click();
+    await t.getByTestId("stash-filter").getByRole("group", { name: "Roaster values" }).getByRole("checkbox", { name: new RegExp(`^${roaster.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\d+$`) }).check();
+    const mineN = want.filter((b) => b.roaster === roaster).length;
+    assert.equal(await t.locator("tbody tr").count(), mineN, `only ${roaster}'s bags`);
+    assert.match(await t.getByTestId("stash-count").innerText(), new RegExp(`${mineN} of ${want.length} bags`));
+    await t.getByRole("button", { name: "Filter Price", exact: true }).click();
+    const ps = want.filter((b) => b.roaster === roaster && b.price != null).map((b) => b.price).sort((a, b) => a - b);
+    const floor = ps[Math.floor(ps.length / 2)];
+    await t.getByLabel("Price: at least").fill(String(floor));
+    assert.equal(await t.locator("tbody tr").count(), ps.filter((p) => p >= floor).length || 1, "price at least the median (or the no-match row)");
+    await page.reload();
+    await t.waitFor();
+    assert.match(await t.getByTestId("stash-count").innerText(), / of /, "filters kept after a reload");
+    await t.getByRole("button", { name: "Clear filters" }).click();
+    assert.equal(await t.locator("tbody tr").count(), want.length, "Clear filters shows every bag");
+    await t.locator("summary").click();
+    await t.getByRole("button", { name: "Reset columns" }).click();
+    assert.deepEqual(await t.locator("thead th").allInnerTexts(), ["Coffee", "Roaster", "Roast", "Status", "Left (g)"]);
+  });
   assert.deepEqual(errors, []);
   console.log(`taste insights: ${passed} passed`);
 } catch (e) {

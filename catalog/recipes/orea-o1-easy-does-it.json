@@ -1,6 +1,6 @@
 {
   "id": "orea-o1-easy-does-it",
-  "version": 1,
+  "version": 2,
   "name": "Orea O1 — Easy does it",
   "credit": "Orea",
   "method": "pourover",
@@ -51,5 +51,6 @@
       "detail": "Let it draw down — done around 2:40–3:40"
     }
   ],
-  "notes": "Orea's own O1 recipe (orea.uk/guides-o1): medium-coarse, 24–28 clicks on a Comandante C40, OREA flat paper filter plus the Negotiator."
+  "notes": "Orea's own O1 recipe (orea.uk/guides-o1): medium-coarse, 24–28 clicks on a Comandante C40, OREA flat paper filter plus the Negotiator.",
+  "targetSec": 190
 }

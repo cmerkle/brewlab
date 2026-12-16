@@ -172,8 +172,8 @@ export function setupRouter(db: DB) {
           continue;
         }
         const info = db.prepare(
-          `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, notes, favorite, starter, inventoryId, userId, createdAt, updatedAt)
-           VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @notes, 0, 1, NULL, @uid, @t, @t)`,
+          `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, notes, favorite, starter, inventoryId, targetSec, userId, createdAt, updatedAt)
+           VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @notes, 0, 1, NULL, @targetSec, @uid, @t, @t)`,
         ).run({ ...x, steps: JSON.stringify(x.steps), uid: uidOf(req), t });
         created.push(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid)));
       }

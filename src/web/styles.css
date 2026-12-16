@@ -2,6 +2,8 @@
 :root {
   --bg: #f5f0ea;
   --surface: #ffffff;
+  /* Donut slices, in this order (validated for colour-blind separation; light: the legend and table carry the paler ones). */
+  --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #ec4647; --cat-other: #a3a3a3;
   /* Ratings 1★ → 5★ (red → green), 3:1 or more on every preset's cards and --surface-2 (tests/theme.test.mjs); Dialing in's dots. */
   --rate-0: #b71824; --rate-1: #b45000; --rate-2: #a27000; --rate-3: #628202; --rate-4: #00863b;
   --surface-2: #fbf8f4;
@@ -42,6 +44,7 @@
 :root[data-theme="dark"] {
   --bg: #12100e;
   --surface: #1d1916;
+  --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #eb6263; --cat-other: #6b6b6b;
   --rate-0: #ea4f4f; --rate-1: #e57600; --rate-2: #d8ab00; --rate-3: #99c336; --rate-4: #4cd676;
   --surface-2: #252019;
   --text: #f3ece5;
@@ -826,6 +829,20 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
   border-radius: 8px; padding: 6px 10px; font-size: .82rem; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); z-index: 2; }
 .tip strong { font-size: .95rem; }
 .tip.wrap { white-space: normal; width: max-content; max-width: min(300px, calc(100% - 8px)); }
+.donut-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.donut { width: 150px; height: 150px; flex: 0 0 auto; margin: 0 auto; overflow: visible; }
+.donut-slice { cursor: default; transition: opacity .12s; outline: none; }
+.donut:has(.donut-slice.on) .donut-slice:not(.on) { opacity: .45; }
+.donut-slice:focus-visible { stroke: var(--text); stroke-width: 2.5; }
+.donut-mid { font-size: 17px; font-weight: 700; fill: var(--text); }
+.donut-mid-sub { font-size: 10px; fill: var(--muted); }
+.donut-legend { list-style: none; margin: 0; padding: 0; flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: .88rem; }
+.donut-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 3.2em; align-items: center; gap: 8px; border-radius: 4px; }
+.donut-legend li.on { background: var(--surface-2); }
+.donut-swatch { width: 10px; height: 10px; border-radius: 3px; }
+.donut-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.donut-fig { font-weight: 600; white-space: nowrap; }
+.donut-pct { text-align: right; font-variant-numeric: tabular-nums; }
 .barlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .barlist li { display: flex; flex-direction: column; gap: 4px; border-radius: 6px; outline-offset: 2px; }
 .barlist-line { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; }
@@ -862,6 +879,40 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .insight-section-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; justify-content: space-between; margin-top: 8px; }
 .insight-section-head .insight-section { margin: 0; }
 .insight-section-head .pill-select { flex: 0 1 280px; }
+.insight-section-head > div:first-child { flex: 1 1 260px; min-width: 0; }
+/* The section's pickers stay on one line (the head wraps them under the title when there's no room); the select shrinks. */
+.insight-section-head .section-picks { flex: 0 1 auto; flex-wrap: nowrap; gap: 8px; justify-content: flex-end; align-items: center; min-width: 0; margin-left: auto; }
+.insight-section-head .section-picks .pill-select { min-width: 0; }
+.col-picker { position: relative; }
+.col-picker > summary { list-style: none; cursor: pointer; }
+/* Chromium keeps a closed <details>' contents laid out (only hidden): take the list out of the layout until it opens. */
+.col-picker:not([open]) > .col-picker-pop { display: none; }
+.col-picker > summary::-webkit-details-marker { display: none; }
+.col-picker-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 0 18px; width: max-content; max-width: min(360px, calc(100vw - 48px)); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+.col-picker-pop > button { grid-column: 1 / -1; justify-self: start; margin-top: 4px; }
+.col-picker-pop .toggle-row { padding: 4px 0; }
+.stash-table th { padding: 0; }
+.th-sort { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 5px 8px; cursor: pointer; white-space: nowrap; text-align: inherit; border-radius: 4px; }
+.th-sort:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stash-table td { white-space: nowrap; }
+.th-cell { display: flex; align-items: center; gap: 2px; }
+.num > .th-cell { justify-content: flex-end; }
+.th-cell .th-sort { width: auto; padding-right: 2px; }
+.th-filter { all: unset; box-sizing: border-box; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--muted); cursor: pointer; flex: 0 0 auto; }
+.th-filter.on, .th-filter[aria-pressed="true"] { color: var(--accent-text, var(--accent)); background: var(--fill); }
+.th-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.filter-panel { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.filter-head { justify-content: space-between; align-items: center; gap: 12px; }
+.filter-head > .row { gap: 16px; }
+.filter-values { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0 14px; max-height: 220px; overflow-y: auto; }
+.filter-range { gap: 10px 16px; }
+.filter-range label { display: flex; align-items: center; gap: 8px; }
+.filter-range input { width: 9em; }
+.filter-search { max-width: 280px; }
+.left-bar { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.left-track { width: 64px; height: 8px; border-radius: 4px; background: var(--fill); overflow: hidden; display: inline-block; }
+.left-track > span { display: block; height: 100%; background: var(--chart-1); border-radius: 4px; }
+.left-n { min-width: 2.5em; text-align: right; }
 .chart .line { fill: none; stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .chart .area { fill: var(--chart-1); fill-opacity: .1; stroke: none; }
 .chart .dot { fill: var(--chart-1); stroke: var(--surface); stroke-width: 2; }
@@ -959,6 +1010,13 @@ div.group > .step-record-head { flex-wrap: wrap; gap: 2px 12px; padding-top: 10p
 div.group > input { width: 100%; max-width: none; min-height: 44px; border-radius: 0; padding-left: 16px; padding-right: 16px;
   background: linear-gradient(var(--line), var(--line)) no-repeat 16px 0 / calc(100% - 16px) 1px; } /* inputs can't have ::before: the hairline is drawn as a background */
 div.group > input:focus-visible { box-shadow: none; border-color: transparent; background-color: var(--fill); }
+/* A step's detail: a row like the inputs above it, growing with its text (AutoTextarea). */
+div.group > textarea.step-detail { width: 100%; max-width: none; min-height: 44px; border-radius: 0; padding: 11px 16px; resize: none; overflow: hidden; line-height: 1.35;
+  background: linear-gradient(var(--line), var(--line)) no-repeat 16px 0 / calc(100% - 16px) 1px; }
+.timer-target { text-align: center; font-size: .95rem; color: var(--muted); margin-top: -4px; font-variant-numeric: tabular-nums; }
+.timer-target.in { color: var(--text); font-weight: 600; }
+.timer-target.past { color: var(--text); }
+div.group > textarea.step-detail:focus-visible { box-shadow: none; border-color: transparent; background-color: var(--fill); }
 div.group > .error { padding-top: 6px; padding-bottom: 8px; }
 div.group > button.link { align-self: stretch; text-align: left; min-height: 44px; }
 /* Numbers that belong together (coffee / water / ratio, a step's water and time …) share a row as columns,

@@ -1,0 +1,71 @@
+// A recipe's target time (when the brew should finish): set in the recipe editor, shown on the recipe, in Brew setup (scaled
+// with the dose timing), on the timer and against the logged time (within the margin, a % of the target = on target); the brew keeps it.
+// Run against a disposable install with demo data: BASE=… node target-time.mjs
+import assert from "node:assert/strict";
+import { chromium, devices } from "playwright";
+const base = process.env.BASE ?? "http://127.0.0.1:3175";
+const put = (body) => fetch(`${base}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const recipe = await (await fetch(`${base}/api/recipes/1001`)).json();
+assert.ok(recipe.steps.at(-1).atSec > 0, "recipe 1001 has timed steps");
+const browser = await chromium.launch();
+const page = await (await browser.newContext({ ...devices["iPhone SE"] })).newPage();
+const row = page.locator('[data-testid="recipe-1001"]');
+let brewId = null;
+try {
+  await put({ timeNudge: { enabled: false, percent: 20 } });
+  await page.goto(`${base}/#/brew/recipes`);
+  await row.getByTestId("recipe-toggle").click();
+  await row.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.locator("#re-target").fill("195");
+  await page.getByTestId("re-target-said").getByText("Finish at 3:15").waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "the recipe editor fits the phone");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await row.getByTestId("recipe-target").getByText("3:15").waitFor();
+  const saved = await (await fetch(`${base}/api/recipes/1001`)).json();
+  assert.equal(saved.targetSec, 195);
+
+  // Brew setup: the target, then scaled with the dose timing (×1.2 for twice the dose at 20%).
+  await row.getByTestId("recipe-brew").first().click();
+  await page.getByTestId("sd-target").getByText("Target time 3:15.").waitFor();
+  await page.locator("#sd-dose").fill(String(recipe.doseG * 2));
+  await page.locator("#sd-timing").fill("20");
+  await page.getByTestId("sd-target").getByText("Target time 3:54, adjusted for the dose.").waitFor();
+  await page.locator("#sd-dose").fill(String(recipe.doseG));
+  await page.getByTestId("sd-target").getByText("Target time 3:15.").waitFor();
+
+  // The timer shows it before and while running; the log says the time against it, and the brew keeps it.
+  await page.getByRole("button", { name: "Ready to brew" }).click();
+  await page.getByTestId("timer-target").getByText("Target 3:15").waitFor();
+  await page.getByRole("button", { name: "Start timer" }).click();
+  await page.getByTestId("timer-target").getByText("Target 3:15").waitFor();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.locator("#lg-time").fill("150");
+  await page.getByTestId("lg-target").getByText("2:30: 45 s short of 3:15").waitFor();
+  await page.locator("#lg-time").fill("200");
+  await page.getByTestId("lg-target").getByText("on target (5 s over 3:15)").waitFor();
+  const posted = page.waitForResponse((r) => r.url().endsWith("/api/brews") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Save brew" }).click();
+  const brew = await (await posted).json();
+  brewId = brew.id;
+  assert.deepEqual([brew.totalTimeSec, brew.targetSec], [200, 195], "the brew keeps its target");
+
+  // The brew's details say it.
+  await page.goto(`${base}/#/brew/log/brew-${brewId}`);
+  await page.getByTestId("brew-facts").getByText("3:20 · on target (5 s over 3:15)").waitFor();
+
+  // A tighter margin (Settings → Brewing → Target time) makes the same brew over its target.
+  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.getByTestId("target-margin-settings").waitFor();
+  assert.equal(await page.locator("#target-margin").inputValue(), "10");
+  const savedSetting = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
+  await page.locator("#target-margin").fill("2");
+  await savedSetting;
+  await page.goto(`${base}/#/brew/log/brew-${brewId}`);
+  await page.getByTestId("brew-facts").getByText("3:20 · 5 s over 3:15").waitFor();
+  console.log("Target time: editor, recipe card, Brew setup (scaled with the dose timing), timer, log and brew facts.");
+} finally {
+  if (brewId) await fetch(`${base}/api/brews/${brewId}`, { method: "DELETE" });
+  await fetch(`${base}/api/recipes/1001`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...recipe, targetSec: null }) });
+  await put({ targetMarginPct: 10 });
+  await browser.close();
+}

@@ -21,7 +21,7 @@ import { recipeFingerprint, type AidenProfile } from "../../shared/aiden";
 import { useBrewVocab } from "./Advice";
 import { stepWord } from "../../shared/suggest";
 
-type RecipeDraft = { name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; notes: string | null; steps: Step[]; aidenProfile?: AidenProfile | null };
+type RecipeDraft = { name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; targetSec?: number | null; notes: string | null; steps: Step[]; aidenProfile?: AidenProfile | null };
 /** Every draft can be new (editId null) or the changes for an existing item (null/empty = unchanged). */
 type Drafts = {
   brews: (AssistantBrewDraft & { editId: number | null })[];
@@ -60,7 +60,7 @@ const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "u
   brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
     ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["notes", "Notes", "text"]],
   recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"],
-    ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["notes", "Notes", "text"]],
+    ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["notes", "Notes", "text"]],
   gear: [["name", "Name"], ["type", "Type"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["defaultMethod", "Grind category"]],
   bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["variety", "Variety"], ["producer", "Producer"], ["elevation", "Elevation"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
     ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "usd"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
@@ -295,7 +295,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       return { f, ...(d.brewedOn ? { brewedOn: d.brewedOn } : {}) };
     }
     if (kind === "recipes") {
-      const f = only(d, ["name", "brewerId", "grinderId", "inventoryId", "method", "roastLevel", "doseG", "waterG", "tempC", "grindSetting", "notes"]);
+      const f = only(d, ["name", "brewerId", "grinderId", "inventoryId", "method", "roastLevel", "doseG", "waterG", "tempC", "grindSetting", "targetSec", "notes"]);
       switchGrinder(f, d, was);
       if (d.inventoryId != null) f.coffee = bagName(d.inventoryId) ?? "";
       else if (d.coffee) { f.coffee = d.coffee; f.inventoryId = null; }
@@ -398,7 +398,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     warnings: cur?.warnings ?? [], aiEdit: Boolean(was), changes: summary(editing.kind, cur, was), onSaved: saved, onClose: () => setEditing(null),
     savedId: savedAs.current[editKey(editing)] ?? null,
   } : null;
-  const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, notes: cur.notes, steps: cur.steps } : undefined;
+  const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, targetSec: cur.targetSec ?? null, notes: cur.notes, steps: cur.steps } : undefined;
 
   const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
   return <InsideAssistant.Provider value={true}>
