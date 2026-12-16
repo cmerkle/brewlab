@@ -6,6 +6,7 @@
 // brew log's facets (src/shared/brewfilter.ts), so "roaster", "origin" … mean the same everywhere.
 // Per-bag gauges cover bags not finished yet, so label sets stay bounded. Nothing here leaves the
 // instance unless you point a scraper at it.
+import { bagVarieties, blendOrSingle, originsOf, processesOf, speciesOf } from "../shared/composition.js";
 import fs from "node:fs";
 import type express from "express";
 import { type DB, DB_PATH, deriveStatus } from "./db.js";
@@ -16,7 +17,7 @@ import { llmConfig } from "./llm.js";
 import { inventoryRow } from "./routes-brew.js";
 import { VERSION } from "./about.js";
 import { BREW_FACETS, withBags, type FilterBag, type FilterBrew } from "../shared/brewfilter.js";
-import { restState, varietiesOf } from "../shared/stash.js";
+import { restState } from "../shared/stash.js";
 import { bagStats, effectiveWindow } from "../shared/coffee.js";
 import { stepWord } from "../shared/suggest.js";
 
@@ -159,7 +160,7 @@ export function collect(db: DB, now = new Date()): Family[] {
     const rows = [...g.entries()];
     const word = f.label.toLowerCase();
     // Sums over a list facet's values can exceed the brew count (a brew with two varieties counts under both).
-    add(`brews_by_${dim}_total`, `Brews by ${word}${f.id === "variety" ? " (a blend counts under each variety)" : ""}.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.n })));
+    add(`brews_by_${dim}_total`, `Brews by ${word}${["variety", "origin", "process", "species"].includes(f.id) ? " (a blend counts under each)" : ""}.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.n })));
     add(`coffee_used_by_${dim}_grams_total`, `Coffee brewed by ${word}, in grams.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.grams })));
     add(`brew_rating_average_by_${dim}`, `Average brew rating by ${word} (rated brews only).`, "gauge", rows.filter(([, e]) => e.rN).map(([v, e]) => ({ labels: { [dim]: v }, value: e.rSum / e.rN })));
   }
@@ -219,19 +220,23 @@ export function collect(db: DB, now = new Date()): Family[] {
   add("bags_bought_by_month_total", "Bags bought per month (purchase date), YYYY-MM.", "counter", bm.map(([k, e]) => ({ labels: { month: k }, value: e.n })));
   add("spent_by_month_total", "Money spent on bags per month (purchase date).", "counter", bm.map(([k, e]) => ({ labels: { month: k }, value: e.spent })));
   add("coffee_bought_by_month_grams_total", "Coffee bought per month (bag sizes), in grams.", "counter", bm.map(([k, e]) => ({ labels: { month: k }, value: e.grams })));
-  for (const [dim, key] of [["roaster", "roaster"], ["origin", "origin"], ["roast_level", "roastLevel"], ["process", "processMethod"]] as const) {
-    const m = new Map<string, { n: number; rSum: number; rN: number }>();
-    for (const b of bagRows) { const k = b[key] || NONE; const e = m.get(k) ?? { n: 0, rSum: 0, rN: 0 }; e.n++; if (b.rating != null) { e.rSum += b.rating; e.rN++; } m.set(k, e); }
-    add(`bags_by_${dim}_total`, `Every bag you've had, by ${dim.replace("_", " ")}.`, "counter", [...m].map(([k, e]) => ({ labels: { [dim]: k }, value: e.n })));
-    add(`bag_rating_average_by_${dim}`, `Average bag rating by ${dim.replace("_", " ")} (rated bags).`, "gauge", [...m].filter(([, e]) => e.rN).map(([k, e]) => ({ labels: { [dim]: k }, value: e.rSum / e.rN })));
+  // Every bag by what it was. A blend counts under each of its components' origins, processes, varieties and species
+  // (src/shared/composition.ts), so those families can add up to more than the number of bags.
+  const just = (v: string | null | undefined) => (v ? [v] : []);
+  const bagDims: [string, string, (b: any) => string[]][] = [
+    ["roaster", "roaster", (b) => just(b.roaster)], ["origin", "origin (a blend counts under each)", originsOf],
+    ["roast_level", "roast level", (b) => just(b.roastLevel)], ["process", "process (a blend counts under each)", processesOf],
+    ["species", "species (a blend counts under each)", speciesOf], ["blend", "blend or single origin", (b) => just(blendOrSingle(b))],
+    ["variety", "variety (a blend counts under each)", bagVarieties],
+  ];
+  for (const [dim, word, values] of bagDims) {
+    const m = new Map<string, { label: string; n: number; rSum: number; rN: number }>();
+    for (const b of bagRows) for (const v of values(b).length ? values(b) : [NONE]) {
+      const k = v.toLowerCase(), e = m.get(k) ?? { label: v, n: 0, rSum: 0, rN: 0 }; e.n++; if (b.rating != null) { e.rSum += b.rating; e.rN++; } m.set(k, e);
+    }
+    add(`bags_by_${dim}_total`, `Every bag you've had, by ${word}.`, "counter", [...m.values()].map((e) => ({ labels: { [dim]: e.label }, value: e.n })));
+    add(`bag_rating_average_by_${dim}`, `Average bag rating by ${word.replace(/ \(.*\)$/, "")} (rated bags).`, "gauge", [...m.values()].filter((e) => e.rN).map((e) => ({ labels: { [dim]: e.label }, value: e.rSum / e.rN })));
   }
-  // Variety: a bag counts under each variety it lists (varietiesOf splits "Bourbon, Caturra").
-  const vm = new Map<string, { label: string; n: number; rSum: number; rN: number }>();
-  for (const b of bagRows) for (const v of varietiesOf(b.variety).length ? varietiesOf(b.variety) : [NONE]) {
-    const k = v.toLowerCase(), e = vm.get(k) ?? { label: v, n: 0, rSum: 0, rN: 0 }; e.n++; if (b.rating != null) { e.rSum += b.rating; e.rN++; } vm.set(k, e);
-  }
-  add("bags_by_variety_total", "Every bag you've had, by variety (a blend counts under each).", "counter", [...vm.values()].map((e) => ({ labels: { variety: e.label }, value: e.n })));
-  add("bag_rating_average_by_variety", "Average bag rating by variety (rated bags).", "gauge", [...vm.values()].filter((e) => e.rN).map((e) => ({ labels: { variety: e.label }, value: e.rSum / e.rN })));
   const noteCount = new Map<string, { label: string; n: number }>();
   for (const b of bagRows) for (const t of new Set<string>((b.tastingNotes ?? []).map((x: string) => x.trim()).filter(Boolean))) {
     const k = t.toLowerCase(); const e = noteCount.get(k) ?? { label: t, n: 0 }; e.n++; noteCount.set(k, e);

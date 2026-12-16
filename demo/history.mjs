@@ -34,7 +34,12 @@ export async function addHistory(api) {
     const finished = i < BAGS.length - 2 ? bought - 18 : null;
     const bag = await api("POST", "/api/inventory", {
       name, roaster, origin, processMethod, roastLevel, price, tastingNotes, amountG: 340,
-      variety: ORIGIN[i][0], producer: ORIGIN[i][1], elevation: ORIGIN[i][2],
+      variety: ORIGIN[i][0], producer: ORIGIN[i][1], elevation: ORIGIN[i][2], species: "Arabica",
+      // One blend with a robusta part (Insights' Species and Blend charts have something to show).
+      ...(name === "Cerrado Sample" ? { components: [
+        { origin: "Brazil", processMethod: "Natural", species: "Arabica", variety: "Yellow Catuaí", producer: "Fazenda Exemplo", elevation: "1,100 m", pct: 80 },
+        { origin: "Vietnam", processMethod: "Natural", species: "Robusta (Canephora)", producer: "Example Highlands growers", elevation: "700 m", pct: 20 },
+      ] } : {}),
       roastDate: ymd(day(bought + 4)), purchaseDate: ymd(day(bought)), openedDate: ymd(day(bought - 1)),
       finishedDate: finished != null ? ymd(day(finished)) : null, rating: [4, 4.5, 3.5, 4, 5, 3, 4, null][i],
     });

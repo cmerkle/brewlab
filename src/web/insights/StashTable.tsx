@@ -1,6 +1,7 @@
 // Insights → Coffee: the bags in your stash as a table, with the columns you pick (a per-device pref) and sorting by
 // any column. Everything comes from the loaded bags, your brews and your Use coffee taps — the same numbers as each
 // bag's coffee page (bagStats) and the Stash's freshness (effectiveWindow + restState).
+import { blendOrSingle, blendWords } from "../../shared/composition";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Bag, Brew } from "../api";
 import { fmtDate, useData, usePref, useVocab } from "../ui";
@@ -47,6 +48,9 @@ export const STASH_COLUMNS: Col[] = [
   { id: "origin", label: "Origin", get: ({ bag }) => text(bag.origin) },
   { id: "process", label: "Process", get: ({ bag }) => text(bag.processMethod) },
   { id: "variety", label: "Variety", get: ({ bag }) => text(bag.variety) },
+  { id: "species", label: "Species", get: ({ bag }) => text(bag.species) },
+  // A blend: "Blend · Brazil 60% · Ethiopia 40%" on screen; sorts and filters as Blend / Single origin.
+  { id: "blend", label: "Blend", get: ({ bag }) => ({ v: blendOrSingle(bag), show: blendWords(bag) ?? blendOrSingle(bag) }) },
   { id: "roast", label: "Roast", get: ({ bag }) => text(bag.roastLevel) },
   { id: "status", label: "Status", get: ({ bag, frozen }) => ({ v: `${bag.status === "finished" ? "Finished" : bag.status === "open" ? "Open" : "Unopened"}${frozen ? " · frozen" : ""}` }) },
   { id: "rest", label: "Freshness", get: ({ rest, restKey, fresh, frozen }) => ({ v: rest, sort: restKey, show: fresh ? <MiniFreshness {...fresh} /> : frozen ? "Frozen (clock paused)" : rest }) },

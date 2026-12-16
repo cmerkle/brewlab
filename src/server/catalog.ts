@@ -500,6 +500,8 @@ const VocabSchema = z.object({
     /** Brew setup's roast adjustment: % of the method's grind range, negative = finer (relative, see RoastNudge). */
     grindShift: z.number().min(-50).max(50).default(0),
   }).refine((l) => l.rest < l.peakEnd, "rest must be before peakEnd")).min(1),
+  /** Coffee species for bags (Arabica, Robusta …); Custom lets you type another. */
+  species: z.array(z.string().min(1)).default([]),
   processes: z.array(z.string().min(1)),
   origins: z.array(z.string().min(1)),
   tastingNotes: z.array(z.string().min(1)),
@@ -551,7 +553,7 @@ export function loadCoffeeJsonGear(dir = CATALOG_DIR) {
   return out;
 }
 let vocabCache: { vocab: CoffeeVocab; error: string | null } | null = null;
-const EMPTY_VOCAB: CoffeeVocab = { version: 1, roastLevels: [], processes: [], origins: [], tastingNotes: [] };
+const EMPTY_VOCAB: CoffeeVocab = { version: 1, roastLevels: [], species: [], processes: [], origins: [], tastingNotes: [] };
 export function loadVocab(dir = CATALOG_DIR, fresh = false): { vocab: CoffeeVocab; error: string | null } {
   if (vocabCache && !fresh && dir === CATALOG_DIR) return vocabCache;
   let out: { vocab: CoffeeVocab; error: string | null };

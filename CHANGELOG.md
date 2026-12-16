@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Species and blends.** A bag can say its species (Arabica, Robusta (Canephora), Liberica, Excelsa or your own). A blend lists its components, each with its own origin, process, species, variety, producer, elevation and, if the roaster says, its share (60% Brazil, 40% Colombia): *Make it a blend* in the bag editor. Shares are optional; when every component has one they must add up to 100%. The Stash card and the coffee page show the components, the Stash and Brew Log can filter by species and by blend or single origin, and Insights has Species and Blends charts. Filters and Insights count a blend under each of its origins, processes, varieties and species (once each; shares don't weight ratings). The assistant knows about both and can fill them in.
+- GitHub's image builds sign in to Docker Hub when the repository has the secrets, so they aren't stopped by Docker Hub's limit on anonymous pulls.
+
 ## 0.17.0
 
 - **CoffeeJSON** (an open format for coffees and recipes that roasters and other coffee apps use): open a link, a QR code (scanned live with your camera, or from a photo; the camera needs https) or a `.json`/`.coffeejson` file from the + menu on Recipes or the Stash → *Import from CoffeeJSON…*, next to *Import from Brewlab JSON…*.

@@ -1,7 +1,7 @@
 // Brew Log search and filters, on the shared facet engine (filters.ts). A brew is filtered together
 // with its Stash bag (`bag`), so roaster, origin, roast level and process come from the bag.
 import { METHOD_LABELS, type Method } from "./grind.js";
-import { varietiesOf } from "./stash.js";
+import { bagVarieties, blendOrSingle, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
 import { fold, localDay, matchesFilters, ratingValue, type DateDef, type FacetDef, type Filters } from "./filters.js";
 
 export interface FilterBrew {
@@ -30,6 +30,8 @@ export interface FilterBag {
   processMethod: string | null;
   roastLevel: string | null;
   variety?: string | null;
+  species?: string | null;
+  components?: Component[] | null;
   tastingNotes?: string[];
 }
 export type BrewItem<T extends FilterBrew = FilterBrew> = T & { bag: FilterBag | null };
@@ -45,10 +47,13 @@ const methodLabel = (m: string | null) => (m ? METHOD_LABELS[m as Method] ?? m :
 export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   { id: "coffee", label: "Coffee", get: (b) => b.bag?.name ?? b.coffee },
   { id: "roaster", label: "Roaster", get: (b) => b.bag?.roaster },
-  { id: "origin", label: "Origin", get: (b) => b.bag?.origin },
+  // A blend counts under each of its components' values (src/shared/composition.ts).
+  { id: "origin", label: "Origin", get: (b) => originsOf(b.bag) },
+  { id: "blend", label: "Blend", get: (b) => blendOrSingle(b.bag) },
   { id: "roastLevel", label: "Roast level", get: (b) => b.bag?.roastLevel },
-  { id: "process", label: "Process", get: (b) => b.bag?.processMethod },
-  { id: "variety", label: "Variety", get: (b) => varietiesOf(b.bag?.variety) },
+  { id: "process", label: "Process", get: (b) => processesOf(b.bag) },
+  { id: "species", label: "Species", get: (b) => speciesOf(b.bag) },
+  { id: "variety", label: "Variety", get: (b) => bagVarieties(b.bag) },
   { id: "recipe", label: "Recipe", get: (b) => b.recipeName },
   { id: "method", label: "Grind category", get: (b) => methodLabel(b.method) },
   { id: "brewer", label: "Brewer", get: (b) => b.brewerName },

@@ -346,6 +346,8 @@ function migrate(db: DB) {
   if (!has("inventory_items", "restWindow")) db.exec("ALTER TABLE inventory_items ADD COLUMN restWindow TEXT");
   // Who grew it, how high and which varieties (free text, like origin).
   for (const c of ["producer", "elevation", "variety"]) if (!has("inventory_items", c)) db.exec(`ALTER TABLE inventory_items ADD COLUMN ${c} TEXT`);
+  // Species (Arabica, Robusta …) and a blend's components (JSON list, NULL for a single origin): src/shared/composition.ts.
+  for (const c of ["species", "components"]) if (!has("inventory_items", c)) db.exec(`ALTER TABLE inventory_items ADD COLUMN ${c} TEXT`);
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
