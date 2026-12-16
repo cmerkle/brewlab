@@ -7,6 +7,7 @@ import { fmtDate, useData, usePref, useVocab } from "../ui";
 import { bagStats, effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, restState, REST_STATE_LABELS } from "../../shared/stash";
 import type { InsightUse } from "../../shared/insights";
+import { MiniFreshness, freshness } from "../brew/Stash";
 
 type Sortable = string | number | null;
 /** `date`: v is an ISO date or time, filtered by day; `num`: a number, filtered by min/max; else text, filtered by values. */
@@ -31,7 +32,9 @@ export function passes(col: Col, f: ColFilter | undefined, r: Row): boolean {
   return !f.values?.length || f.values.includes(v == null ? NONE : String(v));
 }
 const active = (col: Col, f: ColFilter | undefined) => !!f && (col.num ? f.min != null || f.max != null : col.date ? !!(f.from || f.to) : !!f.values?.length);
-type Row = { bag: Bag; stats: ReturnType<typeof bagStats>; rest: string | null; age: number | null; frozen: boolean };
+/** `fresh`: the Stash card's freshness bar (a bag not finished or frozen, with a roast date and a window). */
+type Row = { bag: Bag; stats: ReturnType<typeof bagStats>; rest: string | null; age: number | null; frozen: boolean;
+  fresh: { day: number; rest: number; peakEnd: number; text: string } | null };
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 const text = (v: string | null | undefined) => ({ v: v?.trim() || null });
@@ -44,8 +47,9 @@ export const STASH_COLUMNS: Col[] = [
   { id: "process", label: "Process", get: ({ bag }) => text(bag.processMethod) },
   { id: "variety", label: "Variety", get: ({ bag }) => text(bag.variety) },
   { id: "roast", label: "Roast", get: ({ bag }) => text(bag.roastLevel) },
-  { id: "status", label: "Status", get: ({ bag, frozen }) => ({ v: `${bag.status === "open" ? "Open" : "Unopened"}${frozen ? " · frozen" : ""}` }) },
-  { id: "rest", label: "Freshness", get: ({ rest }) => ({ v: rest }) },
+  { id: "status", label: "Status", get: ({ bag, frozen }) => ({ v: `${bag.status === "finished" ? "Finished" : bag.status === "open" ? "Open" : "Unopened"}${frozen ? " · frozen" : ""}` }) },
+  { id: "rest", label: "Freshness", get: ({ rest, fresh, frozen }) => ({ v: rest, show: fresh ? <MiniFreshness {...fresh} /> : frozen ? "Frozen (clock paused)" : rest }) },
+  { id: "finished", date: true, label: "Finished", get: ({ bag }) => ({ v: bag.finishedDate, show: bag.finishedDate ? fmtDate(bag.finishedDate) : null }) },
   { id: "roasted", date: true, label: "Roasted", get: ({ bag }) => ({ v: bag.roastDate, show: bag.roastDate ? fmtDate(bag.roastDate) : null }) },
   { id: "age", label: "Days off roast", num: true, get: ({ age }) => ({ v: age }) },
   { id: "opened", date: true, label: "Opened", get: ({ bag }) => ({ v: bag.openedDate, show: bag.openedDate ? fmtDate(bag.openedDate) : null }) },
@@ -79,17 +83,23 @@ export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; 
   // Filters per column, remembered on this device; only the shown columns' filters apply.
   const [filters, setFilters] = usePref<Record<string, ColFilter>>("insights.stashFilters", {});
   const [editing, setEditing] = useState<string | null>(null);
+  // Finished bags (the Stash's Archive) too, remembered on this device.
+  const [archived, setArchived] = usePref<boolean>("insights.stashArchived", false);
   const shown = STASH_COLUMNS.filter((c) => c.id === "coffee" || picked.includes(c.id));
   const today = new Date().toLocaleDateString("en-CA");
 
-  const rows: Row[] = useMemo(() => bags.filter((b) => b.status !== "finished").map((bag) => {
+  const rows: Row[] = useMemo(() => bags.filter((b) => archived || b.status !== "finished").map((bag) => {
     const mine = brews.filter((x) => x.inventoryId === bag.id);
     const stats = bagStats(bag, mine, uses.filter((u) => u.inventoryId === bag.id));
     const win = effectiveWindow(bag, brews, vocab.roastLevels, settings.restWindows, settings.freshness);
     const st = restState(bag.roastDate, bag.roastLevel, today, vocab.roastLevels, settings.restWindows, bag.frozenPeriods, win);
     const fa = freshnessAge(bag.roastDate, bag.frozenPeriods);
-    return { bag, stats, rest: st ? REST_STATE_LABELS[st] : null, age: fa.effective == null ? null : Math.floor(fa.effective), frozen: !!fa.frozen };
-  }), [bags, brews, uses, vocab, settings.restWindows, settings.freshness, today]);
+    // Freshness is about drinking it now: a finished bag has none (its row says Finished).
+    const done = bag.status === "finished";
+    const note = !done && win && !fa.frozen && fa.effective != null ? freshness({ ...bag, restWindow: win }, vocab.roastLevels, settings.restWindows) : null;
+    return { bag, stats, rest: !done && st ? REST_STATE_LABELS[st] : null, age: fa.effective == null ? null : Math.floor(fa.effective), frozen: !!fa.frozen && !done,
+      fresh: note && win ? { day: fa.effective!, rest: win.rest, peakEnd: win.peakEnd, text: note.text } : null };
+  }), [bags, brews, uses, vocab, settings.restWindows, settings.freshness, today, archived]);
 
   const applied = shown.filter((c) => active(c, filters[c.id]));
   const sorted = useMemo(() => {
@@ -117,10 +127,12 @@ export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; 
         <div className="insight-title">
           <h3>Bags in your stash</h3>
           <div className="muted small" data-testid="stash-count">
-            {applied.length ? `${sorted.length} of ${rows.length} bags` : `${rows.length} bag${rows.length === 1 ? "" : "s"} open or unopened`} · tap a heading to sort, its funnel to filter
+            {applied.length ? `${sorted.length} of ${rows.length} bags` : `${rows.length} bag${rows.length === 1 ? "" : "s"} ${archived ? "including archived" : "open or unopened"}`} · tap a heading to sort, its funnel to filter
             {applied.length > 0 && <> · <button type="button" className="link small" onClick={() => { setFilters({}); setEditing(null); }}>Clear filters</button></>}
           </div>
         </div>
+        <div className="row stash-table-picks">
+        <label className="toggle-row small"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} data-testid="stash-archived" /><span>Archived</span></label>
         <details className="col-picker" data-testid="stash-columns">
           <summary className="link small">Columns</summary>
           <div className="col-picker-pop" role="group" aria-label="Columns to show">
@@ -130,6 +142,7 @@ export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; 
             <button type="button" className="link small" onClick={() => setPicked(DEFAULT_STASH_COLUMNS)}>Reset columns</button>
           </div>
         </details>
+        </div>
       </header>
       {editCol && <FilterPanel col={editCol} rows={rows} value={filters[editCol.id]} onChange={(f) => setFilter(editCol.id, f)} onClose={() => setEditing(null)} />}
       {rows.length ? (
