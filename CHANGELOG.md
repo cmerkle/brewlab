@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.17.0
+
+- **Target time for recipes.** A recipe can say when the brew should finish (an espresso shot 0:30, a V60 3:15), in the editor under the temperature. Brew setup shows it (adjusted when the dose timing changes the step times), the timer says when you're on target and when you've gone past it, and the log compares the brew's time with it ("8 s short of 0:30"). Within 10% either side counts as on target (3 seconds on a 0:30 shot, 20 on a 3:15 pour-over), set in Settings → Brewing → Target time. A brew keeps the target it was brewed to, and For next time takes a brew that ran short or long as fast or slow flow. The library's espresso and Orea recipes carry the times their steps already state. The assistant and Recommend a brew can suggest one.
+- The assistant no longer stops at three drafts: ask for ten recipes and you get ten (only the AI provider's own answer length limits it, and Brewlab says so when an answer is cut off).
+- Step names and details wrap and grow with the text as you type (the recipe editor and Brew setup's step editor) instead of scrolling sideways on one line. A name stays one line of text: Enter adds no line break.
+- **Made it for someone else?** In *Who drank this?* you can now untick yourself. The brew stays in your log as one you made (*Made for Sam*), without your rating, scales or tasting notes, and its coffee counts toward the people who drank it. Someone has to be ticked.
+- **Insights: what your coffee costs.** Overview has *Cost per cup* (your cups, each priced by its bag: price ÷ bag size × the coffee you used, your share of a shared brew) and *Cost of your coffee per day* (or week or month), which also counts Use coffee. Coffee from a bag without a price or size is left out and the card says how much.
+- Insights: the Coffee and Gear tabs can show their charts as bars or donuts (a switch per section, remembered on the device). Donut slices use eight colours chosen to stay distinguishable with colour blindness, with a legend naming each.
+- Insights → Coffee: *Bags in your stash*, a table of your open and unopened bags. Pick the columns (roaster, origin, process, freshness, days off roast, what's left, price, cost per cup, cups left, brews, last brewed, your rating and more); tap a heading to sort, or its funnel to filter (values for text, at least / at most for numbers, from / to for dates; remembered on the device).
+- *Bags in your stash* can include archived bags (*Archived*, remembered on the device), and its Freshness column is the same bar as the Stash's cards.
+- Time fields (target time, total time, step start times, *Steps as brewed*) show minutes and seconds and fill in as you type digits on the number pad, like a microwave: 3, 1, 5 makes 3:15 (no colon needed). 90 becomes 1:30.
+- A brew's page has *Who drank it* whenever your household has others: everyone who drank it with their rating, you included (or "Just you").
+- Insights Overview: eight half-width cards in pairs (brews and when you brew; coffee used and spend; cost and average rating per day; ratings and ratios).
+- Insights Overview: *Day / Week / Month* moved from the Brews per day card to the top, next to the period, since it changes every per-day/week/month chart. *Household spent on bags* is now *Household spend*, on one line.
+- *Who drank this?*: the title sits inside its card in Safari too.
+- Edit brew and Save to Brew Log: each step under *Steps as brewed* has room above its name, with the plan beside it, and a step without grams shows its start as a plain row.
+
 ## 0.16.4
 
 - Coffee page: a bag on the last day of its peak window says *Peak window*, not *Past peak* (the badge now counts whole days, like "Day N of aging").

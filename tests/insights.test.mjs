@@ -139,3 +139,29 @@ test("Use coffee taps count as coffee used (dated), never as brews", () => {
   const ranked = I.rankBy(items, (x) => x.bag, () => null, 8, (x) => x.g, (x) => (x.use ? 0 : 1));
   assert.deepEqual(ranked.rows.map((x) => [x.label, x.value, x.count]), [["A", 35, 1], ["B", 10, 0]]);
 });
+
+test("cost of your coffee: a cup is your share priced by its bag; taps count per day, not as cups; no price = left out", () => {
+  const bags = new Map([
+    [1, { id: 1, price: 18, amountG: 250 }], // $0.072 a gram
+    [2, { id: 2, price: 20, amountG: null }], // no size: unpriced
+  ]);
+  const brews = [
+    brew({ brewedAt: at(2026, 11, 23), doseG: 20, inventoryId: 1 }), // $1.44
+    brew({ brewedAt: at(2026, 11, 24), doseG: 20, inventoryId: 1, share: 0.5 }), // made for two: $0.72 is yours, still your cup
+    brew({ brewedAt: at(2026, 11, 24, 12), doseG: 18, inventoryId: 1, share: 0 }), // made for someone else: not your cup, nothing
+    brew({ brewedAt: at(2026, 11, 24, 18), doseG: 15, inventoryId: 2 }), // no size
+    brew({ brewedAt: at(2026, 11, 22), doseG: 15 }), // no bag
+  ];
+  const c = I.costPerCup(brews, bags);
+  assert.deepEqual([c.priced, c.unpriced], [2, 2]);
+  assert.ok(Math.abs(c.avg - (1.44 + 0.72) / 2) < 1e-9, String(c.avg));
+  assert.equal(I.costPerCup([], bags).avg, null);
+  const r = I.periodRange("7d", now);
+  const uses = [{ usedAt: at(2026, 11, 24, 9), grams: 10, inventoryId: 1 }, { usedAt: at(2026, 11, 24, 10), grams: 5, inventoryId: null }];
+  const t = I.costTimeline(brews, uses, bags, r, "day");
+  assert.equal(t.buckets.length, 7);
+  assert.deepEqual(t.buckets.map((b) => b.cost), [0, 0, 0, 0, 0, 1.44, 1.44], "Nov 24: $0.72 + a 10 g tap ($0.72); the brew made for someone else costs nothing");
+  assert.equal(t.total, 2.88);
+  assert.deepEqual([t.buckets.at(-1).unpricedG, t.buckets[4].unpricedG, t.unpricedG], [20, 15, 35], "no size, no bag, an untagged tap");
+  assert.equal(I.pricePerGram({ price: 10, amountG: 0 }), null);
+});

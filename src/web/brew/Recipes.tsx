@@ -5,7 +5,7 @@ import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
-import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtTime, Menu } from "../ui";
+import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf } from "../grindui";
 import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
@@ -13,6 +13,7 @@ import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
 import { roastLevelOf } from "../../shared/stash";
+import { fmtTarget, scaleTarget } from "../../shared/target";
 import { RecipesStep, LibraryRecipes } from "../Setup";
 import { matchesFilters, NO_FILTERS, type FacetDef, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
@@ -199,6 +200,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
             <div><dt>{espresso ? "Yield" : "Water"}</dt><dd>{r.waterG} g</dd></div>
             <div><dt>Ratio</dt><dd>{fmtRatio(ratioOf(r.doseG, r.waterG))}</dd></div>
             <div><dt>Temp</dt><dd>{r.tempC != null ? temp.fmt(r.tempC) : "—"}</dd></div>
+            {r.targetSec != null && <div><dt>Target time</dt><dd data-testid="recipe-target">{fmtTarget(r.targetSec)}</dd></div>}
             <div><dt>Grind</dt><dd>{grindLabel(r, gear)}</dd></div>
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
           </dl>
@@ -258,6 +260,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     waterId: source?.waterId ?? null as number | null,
     waterName: source?.waterName ?? null as string | null,
     roastLevel: source?.roastLevel ?? null as string | null,
+    targetSec: source?.targetSec ?? null as number | null,
     ...((resume?.f ?? {}) as {}),
   }));
   const [error, setError] = useState<string | null>(null);
@@ -306,6 +309,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const pickedRoast = roastLevelOf(pickedBag?.roastLevel, vocab.roastLevels);
   const timingFactor = draft ? timeFactor(draft.doseG, f.doseG, timePct) : 1;
   const finalSteps = scaleStepTimes(f.steps, timingFactor);
+  // The target time moves with the step times.
+  const finalTarget = { targetSec: scaleTarget(f.targetSec, timingFactor) };
   const timingTooLong = finalSteps.some((s) => s.atSec != null && s.atSec > (limits?.atSec.max ?? 36000));
 
   const showPlanError = (problem: string) => {
@@ -326,7 +331,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     if (draft || initial || aiSteps) { const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
     setSaving(true);
     try {
-      const body = { ...f, coffee: f.coffee || null, notes: f.notes || null,
+      const body = { ...f, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null,
         steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })) };
       const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, body) : await api.post<Recipe>("/api/recipes", body);
       setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
@@ -346,7 +351,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     const problem = validateBrewPlan(f.name, f.doseG, f.waterG, finalSteps);
     if (problem) { showPlanError(problem); return; }
     const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
-    onBrew?.({ ...f, recipeId: savedId, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: grinder?.name ?? f.grinderName,
+    onBrew?.({ ...f, ...finalTarget, recipeId: savedId, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: grinder?.name ?? f.grinderName,
       doseG: f.doseG!, waterG: f.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null }, mode);
   };
 
@@ -400,6 +405,10 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before saving or brewing.</div>}
         </>}
         <Field label={`Water temperature (${temp.label})`} htmlFor="re-temp"><TempInput id="re-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
+        <Field label="Target time" htmlFor="re-target" info="When the whole brew should finish, as m:ss: an espresso shot about 0:30, a V60 about 3:15. Brew setup and the timer show it, and the log compares the time with it (a few seconds either side counts as on target: Settings → Brewing).">
+          <TimeInput id="re-target" value={f.targetSec} onChange={(n) => set("targetSec", n)} min={1} max={limits?.totalTimeSec.max} />
+        </Field>
+        {f.targetSec != null && <p className="muted small hint" data-testid="re-target-said">Finish at {fmtTarget(finalTarget.targetSec!)}{timingFactor !== 1 ? " with the timing adjustment" : ""}</p>}
         </div>
         <div className="group">
           <Field label="Grinder" htmlFor="re-grinder">
@@ -429,11 +438,11 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {f.steps.map((s, i) => (
           <div key={i} className="group step-edit">
             <div className="step-head"><strong>Step {i + 1}</strong><button type="button" className="link danger" onClick={() => setSteps(f.steps.filter((_, j) => j !== i))}>Remove step</button></div>
-            <input id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Label" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
-            <input aria-label={`Step ${i + 1} detail`} placeholder="Detail" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
+            <AutoTextarea singleLine className="step-detail" id={`re-label${i}`} aria-label={`Step ${i + 1} label`} placeholder="Label" value={s.label} onChange={(e) => setStep(i, { label: e.target.value })} />
+            <AutoTextarea className="step-detail" aria-label={`Step ${i + 1} detail`} placeholder="Detail" value={s.detail ?? ""} onChange={(e) => setStep(i, { detail: e.target.value })} />
               <div className="cols cols-2">
               <Field label="Target water (g, cumulative)" htmlFor={`re-st${i}`}><NumInput id={`re-st${i}`} value={s.targetWaterG} onChange={(n) => setStep(i, { targetWaterG: n })} min={0} max={limits?.targetWaterG.max} decimals={1} /></Field>
-              <Field label="Start time (seconds)" htmlFor={`re-sa${i}`} info="Seconds from the start of the timer; use 0 for the first step."><NumInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} decimals={0} />
+              <Field label="Start time" htmlFor={`re-sa${i}`} info="When the step starts on the timer, as m:ss (or seconds); 0:00 for the first step."><TimeInput id={`re-sa${i}`} value={s.atSec} onChange={(n) => setStep(i, { atSec: n })} min={0} max={limits?.atSec.max} />
                 {timingFactor !== 1 && s.atSec != null && finalSteps[i]?.atSec != null && <span className="muted small hint" data-testid={`re-scaled-at${i}`}>Starts at {fmtTime(finalSteps[i].atSec!)} with the timing adjustment</span>}</Field>
               </div>
             {(initial || draft) && s.atSec == null && <p className="hint" data-testid={`missing-step-time-${i}`}>Add a start time for this step before saving. The time is measured from when you start the timer.</p>}

@@ -69,7 +69,7 @@ export function rateColor(r: number): string {
   return f < 0.01 ? `var(--rate-${i})` : `color-mix(in oklab, var(--rate-${i}) ${Math.round((1 - f) * 100)}%, var(--rate-${i + 1}))`;
 }
 
-export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt }: {
+export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt, tickFormat }: {
   /** `color`: this column's fill (rating charts); `none`: shown instead of the value for an empty column ("No rated brews"). */
   data: { label: string; value: number; detail?: string; color?: string; none?: string }[]; unit: [string, string]; height?: number; ariaLabel: string;
   /** Minimum room per x label (px): dates need ~56, "5★" far less. */
@@ -77,6 +77,8 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
   /** A fixed top for the scale (5 for ratings), with a gridline per whole number. */
   top?: number;
   format?: (n: number) => string;
+  /** The scale's numbers (default: whole numbers plain, others like `format`); money passes its own. */
+  tickFormat?: (n: number) => string;
 }) {
   const fmt = format;
   const [ref, W] = useWidth<HTMLDivElement>();
@@ -85,7 +87,9 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
   const max = Math.max(0, ...data.map((d) => d.value));
   const ticks = fixedTop != null ? Array.from({ length: fixedTop + 1 }, (_, i) => i) : niceTicks(max, 4);
   const top = ticks[ticks.length - 1];
-  const padL = 30, padR = 4, padT = 18, padB = 24;
+  const tickText = (t: number) => (tickFormat ? tickFormat(t) : Number.isInteger(t) ? t.toLocaleString() : fmt(t));
+  // Room on the left for the widest scale label ("$0.50" needs more than "4"): about 6.5 px a character at the tick size.
+  const padL = Math.max(30, Math.ceil(Math.max(...ticks.map((t) => tickText(t).length)) * 6.5) + 8), padR = 4, padT = 18, padB = 24;
   const plotW = Math.max(0, W - padL - padR), plotH = height - padT - padB;
   const band = n ? plotW / n : 0;
   const barW = Math.max(1, Math.min(24, band - 2)); // 2px surface gap between touching bars
@@ -108,7 +112,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
           {ticks.map((t) => (
             <g key={t}>
               <line x1={padL} x2={W - padR} y1={yOf(t)} y2={yOf(t)} className={t === 0 ? "axis" : "grid"} />
-              <text x={padL - 6} y={yOf(t)} className="tick" textAnchor="end" dominantBaseline="middle">{Number.isInteger(t) ? t.toLocaleString() : fmt(t)}</text>
+              <text x={padL - 6} y={yOf(t)} className="tick" textAnchor="end" dominantBaseline="middle">{tickText(t)}</text>
             </g>
           ))}
           {data.map((_, i) => <g key={i}>{col(i)}</g>)}
@@ -327,4 +331,74 @@ export function ScaleAverages({ rows }: { rows: { id: string; label: string; low
       })}
     </ul>
   );
+}
+
+/** A ranked row as the bar list and the donut both draw it; `other` = the folded rest ("Other (n)"). */
+export type RankRow = { label: string; value: number; figure: string; sub?: string; other?: boolean };
+
+/**
+ * Part of the whole as a ring: one categorical colour per slice in fixed order (`--cat-1…8`, validated for colour-blind
+ * separation and contrast on every theme), the folded rest in `--cat-other`, a 2px card-coloured gap between slices.
+ * The legend names every slice in the text colours (the swatch carries identity), and hovering or focusing a slice
+ * (or its legend row) shows it in the middle; otherwise the middle shows the total.
+ */
+export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabel }: {
+  rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const sum = rows.reduce((a, r) => a + Math.max(0, r.value), 0);
+  if (!rows.length || !sum) return <p className="muted small">{empty}</p>;
+  const R = 76, r0 = 50, C = 80;
+  const colour = (i: number) => (rows[i].other ? "var(--cat-other)" : `var(--cat-${(i % 8) + 1})`);
+  const pt = (rad: number, a: number) => [C + rad * Math.sin(a), C - rad * Math.cos(a)].map((n) => n.toFixed(2)).join(" ");
+  const arc = (a0: number, a1: number) => {
+    const big = a1 - a0 > Math.PI ? 1 : 0;
+    return `M ${pt(R, a0)} A ${R} ${R} 0 ${big} 1 ${pt(R, a1)} L ${pt(r0, a1)} A ${r0} ${r0} 0 ${big} 0 ${pt(r0, a0)} Z`;
+  };
+  let at = 0;
+  const slices = rows.map((row, i) => {
+    const a0 = at, a1 = at + (Math.max(0, row.value) / sum) * Math.PI * 2;
+    at = a1;
+    return { row, i, a0, a1, share: row.value / sum };
+  });
+  const pctOf = (x: number) => `${Math.round(x * 100)}%`;
+  const h = hover != null ? slices[hover] : null;
+  return (
+    <>
+      <div className="donut-wrap">
+        <svg viewBox="0 0 160 160" className="donut" role="group" aria-label={ariaLabel}>
+          {slices.map(({ row, i, a0, a1, share }) => {
+            const label = `${row.label}: ${row.figure}, ${pctOf(share)}`;
+            const common = { fill: colour(i), stroke: "var(--surface)", strokeWidth: 2, tabIndex: 0, role: "img", "aria-label": label,
+              className: `donut-slice${hover === i ? " on" : ""}`, onMouseEnter: () => setHover(i), onMouseLeave: () => setHover(null),
+              onFocus: () => setHover(i), onBlur: () => setHover(null) } as const;
+            // One slice is the whole ring: an arc can't start and end at the same point.
+            return a1 - a0 >= Math.PI * 2 - 1e-6
+              ? <path key={i} {...common} fillRule="evenodd" d={`M ${C - R} ${C} a ${R} ${R} 0 1 0 ${R * 2} 0 a ${R} ${R} 0 1 0 ${-R * 2} 0 M ${C - r0} ${C} a ${r0} ${r0} 0 1 0 ${r0 * 2} 0 a ${r0} ${r0} 0 1 0 ${-r0 * 2} 0 Z`} />
+              : <path key={i} {...common} d={arc(a0, a1)} />;
+          })}
+          <text x={C} y={h ? C - 4 : C + 1} textAnchor="middle" className="donut-mid">{h ? pctOf(h.share) : total}</text>
+          {h && <text x={C} y={C + 13} textAnchor="middle" className="donut-mid-sub">{h.row.figure}</text>}
+        </svg>
+        <ol className="donut-legend">
+          {slices.map(({ row, i, share }) => (
+            <li key={i} className={hover === i ? "on" : undefined} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+              <span className="donut-swatch" style={{ background: colour(i) }} aria-hidden="true" />
+              <span className="donut-name">{row.label}</span>
+              <span className="donut-fig">{row.figure}</span>
+              <span className="donut-pct muted">{pctOf(share)}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+      {note && <p className="muted small">{note}</p>}
+    </>
+  );
+}
+
+/** Bars or a donut of the same ranked rows (Insights' Coffee and Gear sections switch between them). */
+export function RankChart({ kind, rows, total, note, empty, ariaLabel }: {
+  kind: "bars" | "donut"; rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string;
+}) {
+  return kind === "donut" ? <Donut rows={rows} total={total} note={note} empty={empty} ariaLabel={ariaLabel} /> : <BarList rows={rows} note={note} empty={empty} />;
 }

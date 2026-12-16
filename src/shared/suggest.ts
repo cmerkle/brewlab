@@ -2,6 +2,7 @@
 // The words and the rules of thumb are data (catalog/brew-vocab.json); this turns a brew's tags and
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
+import { againstTarget, targetWords } from "./target.js";
 import { shiftGrind, type GrinderLike, type Method } from "./grind.js";
 
 export const LEANS = ["under", "over", "slow", "fast", "uneven", "weak", "strong"] as const;
@@ -93,6 +94,11 @@ export interface AdviceInput {
   grindSetting: number | null;
   method: Method | null;
   grinder: GrinderLike | null;
+  /** The brew's total time and the target it was brewed to (seconds): outside the target points to fast or slow flow. */
+  totalTimeSec?: number | null;
+  targetSec?: number | null;
+  /** % of the target, either side, that still counts as on target (`settings.targetMarginPct`). */
+  targetMarginPct?: number;
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -103,7 +109,7 @@ export function findWord(words: BrewWord[], tag: string): BrewWord | null {
 }
 
 /** Which causes the tags point to, with the words behind each (most mentioned first). */
-export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders">, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
+export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders" | "totalTimeSec" | "targetSec" | "targetMarginPct">, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
   const m = new Map<Lean, string[]>();
   const add = (tags: string[], words: BrewWord[]) => {
     for (const tag of tags) {
@@ -117,6 +123,11 @@ export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "
     const n = sc?.[d.id];
     if (n == null) continue;
     for (const l of offTarget(d, n).leans) m.set(l, [...(m.get(l) ?? []), stepWord(d, n)]);
+  }
+  // Outside its target time: short = the water ran through fast, long = slow (the same leans as a fast or slow drawdown).
+  if (input.targetSec != null && input.totalTimeSec != null) {
+    const at = againstTarget(input.totalTimeSec, input.targetSec, input.targetMarginPct);
+    if (at.state !== "in") { const lean: Lean = at.state === "short" ? "fast" : "slow"; m.set(lean, [...(m.get(lean) ?? []), targetWords(input.totalTimeSec, input.targetSec, input.targetMarginPct)]); }
   }
   // Sour and bitter together is the classic sign of uneven extraction (channeling): some of the
   // coffee over-, some under-extracted. Fix the evenness before moving the grind either way.

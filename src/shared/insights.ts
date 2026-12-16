@@ -274,6 +274,53 @@ export const gramsEvents = (brews: InsightBrew[], uses: InsightUse[] = []) => [
   ...brews.filter((b) => b.doseG).map((b) => ({ date: brewDate(b.brewedAt), value: gramsOf(b) })),
   ...uses.filter((u) => u.grams > 0).map((u) => ({ date: new Date(u.usedAt), value: u.grams })),
 ];
+/** What a gram of a bag's coffee cost (price ÷ size), or null without both. */
+export const pricePerGram = (bag: { price: number | null; amountG: number | null } | null | undefined): number | null =>
+  bag && bag.price != null && bag.price >= 0 && bag.amountG != null && bag.amountG > 0 ? bag.price / bag.amountG : null;
+
+/**
+ * Cost per cup over the period's brews: your share of each brew's coffee priced by its bag (a brew you made for someone
+ * else costs you nothing and isn't your cup). `avg` = total ÷ priced cups; cups without a bag, price or size are
+ * `unpriced` (left out and counted, never guessed). Use coffee taps aren't cups and don't count here.
+ */
+export function costPerCup(brews: InsightBrew[], bags: Map<number, InsightBag>): { avg: number | null; total: number; priced: number; unpriced: number } {
+  let total = 0, priced = 0, unpriced = 0;
+  for (const b of brews) {
+    if ((b.share ?? 1) <= 0 || !b.doseG) continue;
+    const ppg = pricePerGram(brewBag(b, bags));
+    if (ppg == null) { unpriced++; continue; }
+    total += gramsOf(b) * ppg;
+    priced++;
+  }
+  return { avg: priced ? total / priced : null, total, priced, unpriced };
+}
+
+/**
+ * What the coffee you used cost, per day / week / month: your share of each brew's coffee and every Use coffee tap,
+ * priced by its bag. Coffee without a price is left out and counted in `unpriced` (grams) per bucket and overall.
+ */
+export function costTimeline(brews: InsightBrew[], uses: InsightUse[], bags: Map<number, InsightBag>, r: { from: Date; to: Date }, unit: Unit):
+  { buckets: { key: string; label: string; cost: number; grams: number; unpricedG: number }[]; total: number; unpricedG: number } {
+  const buckets: { key: string; label: string; cost: number; grams: number; unpricedG: number }[] = [];
+  const index = new Map<string, (typeof buckets)[number]>();
+  for (let d = bucketStart(r.from, unit); d < r.to; d = nextBucket(d, unit)) {
+    const b = { key: dayKey(d), label: bucketLabel(d, unit), cost: 0, grams: 0, unpricedG: 0 };
+    buckets.push(b);
+    index.set(b.key, b);
+  }
+  const add = (date: Date, grams: number, bag: InsightBag | null) => {
+    const b = index.get(dayKey(bucketStart(date, unit)));
+    if (!b || grams <= 0) return;
+    const ppg = pricePerGram(bag);
+    if (ppg == null) b.unpricedG += grams;
+    else { b.cost += grams * ppg; b.grams += grams; }
+  };
+  for (const br of inRange(brews, r)) add(brewDate(br.brewedAt), gramsOf(br), brewBag(br, bags));
+  for (const u of usesInRange(uses, r)) add(new Date(u.usedAt), u.grams, u.inventoryId != null ? bags.get(u.inventoryId) ?? null : null);
+  for (const b of buckets) { b.cost = Math.round(b.cost * 100) / 100; b.grams = Math.round(b.grams * 10) / 10; b.unpricedG = Math.round(b.unpricedG * 10) / 10; }
+  return { buckets, total: Math.round(buckets.reduce((a, b) => a + b.cost, 0) * 100) / 100, unpricedG: Math.round(buckets.reduce((a, b) => a + b.unpricedG, 0)) };
+}
+
 /** Bag prices on their purchase day (bags without both are left out, and counted). */
 export function spendEvents(bags: InsightBag[]): { events: { date: Date; value: number }[]; skipped: number } {
   const ok = bags.filter((b) => b.price != null && b.purchaseDate);

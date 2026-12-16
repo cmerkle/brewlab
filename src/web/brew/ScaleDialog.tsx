@@ -2,7 +2,8 @@ import { WhoDrank } from "../Auth";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
-import { FullScreen, Glyph, NumInput, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
+import { FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput } from "../ui";
+import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { scaleSteps, scaleStepTimes, timeFactor, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
@@ -39,6 +40,8 @@ export interface BrewPlan {
   selectedGrinderId?: string | null;
   /** The roast the recipe was written for (null = the roast nudge's baseline). */
   roastLevel?: string | null;
+  /** When the brew should finish, in seconds (the recipe's, or a re-brewed brew's). */
+  targetSec?: number | null;
 }
 
 export const planFromRecipe = (r: Recipe): BrewPlan => ({ ...r, recipeId: r.id });
@@ -46,6 +49,7 @@ export const planFromBrew = (b: Brew): BrewPlan => ({
   recipeId: b.recipeId, name: b.recipeName || "Re-brew", brewerId: b.brewerId, brewerName: b.brewerName, method: b.method,
   coffee: b.coffee, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grinderId: b.grinderId, grinderName: b.grinderName,
   grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, steps: b.steps ?? [], inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
+  targetSec: b.targetSec ?? null,
 });
 
 /* ------------------------------ active brew (survives the PWA being closed) ------------------------------ */
@@ -68,7 +72,7 @@ export interface ActiveBrew {
   /** Brew setup's own steps (edited for this brew) and the water they were made at. */
   own?: { steps: Step[]; water: number } | null;
   /** Save to Brew Log as filled in so far. */
-  log?: { rating: number | null; notes: string; drinkers: number[]; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
+  log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
     dose: number | null; water: number | null; time: number | null; tempC: number | null; timeline?: Timeline | null };
   endAt: number | null;
   /** "Next step now" moves (older versions: none). */
@@ -273,6 +277,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   // Timing for a different dose (setting; Brew setup's field can change it for this brew): step times × timeScale.
   const [timePct, setTimePct] = useState<number | null>(resume ? resume.timePct ?? null : settings.timeNudge.enabled ? settings.timeNudge.percent : null);
   const timeScale = timeFactor(plan.doseG, dose, timePct);
+  // The target time moves with the step times when the dose timing is on.
+  const target = scaleTarget(plan.targetSec, timeScale), margin = settings.targetMarginPct;
   // Only a recipe with timed steps (a step after 0:00) has anything to stretch.
   const timedSteps = plan.steps.some((s) => (s.atSec ?? 0) > 0);
   // The pours for this brew: the recipe's, or Brew setup's own copy once one was edited, added or removed (the recipe never changes;
@@ -370,6 +376,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const [rating, setRating] = useState<number | null>(kept?.rating ?? null);
   const [notes, setNotes] = useState(kept?.notes ?? "");
   const [drinkers, setDrinkers] = useState<number[]>(kept?.drinkers ?? []);
+  const [brewerDrank, setBrewerDrank] = useState(kept?.brewerDrank !== false);
   const [tasteTags, setTasteTags] = useState<string[]>(kept?.tasteTags ?? []);
   const [processTags, setProcessTags] = useState<string[]>(kept?.processTags ?? []);
   const [sliders, setSliders] = useState<Record<string, number>>(kept?.sliders ?? {});
@@ -392,14 +399,14 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const setupSavedAt = useRef(Date.now());
   const persisted = useRef(false);
   useEffect(() => {
-    const log = phase === "log" ? { rating, notes, drinkers, tasteTags, processTags, sliders, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
+    const log = phase === "log" ? { rating, notes, drinkers, brewerDrank, tasteTags, processTags, sliders, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
     const snap = { plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (phase === "done") { persisted.current = false; return; }
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
   }, [phase, startAt, endAt, shifts, waitFor, pours, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindMigrationMarker, planGrindMigrationMarker, timePct,
-    rating, notes, drinkers, tasteTags, processTags, sliders, logDose, logWater, logTime, logTemp, logTl, own]);
+    rating, notes, drinkers, brewerDrank, tasteTags, processTags, sliders, logDose, logWater, logTime, logTemp, logTl, own]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. */
   const ready = () => {
@@ -474,7 +481,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         // The steps as brewed; rescaled only when the log's water was changed from what the timer ended with.
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         steps: timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers,
+        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank,
         tasteTags, processTags, sliders, timeline, suggestionFrom,
       });
       clearActiveBrew();
@@ -560,7 +567,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         ) : (
           <div className="row">
             <button onClick={() => { clearActiveBrew(); onClose(); }}>Discard</button>
-            <button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save brew"}</button>
+            <button className="primary grow" disabled={saving || (!brewerDrank && !drinkers.length)} onClick={save}>{saving ? "Saving…" : "Save brew"}</button>
           </div>
         )
       }
@@ -575,6 +582,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
             </RatioFields>
           </div>
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
+          {target != null && <p className="hint" data-testid="sd-target">Target time {fmtTarget(target)}{timeScale !== 1 ? ", adjusted for the dose" : ""}.</p>}
           {timedSteps && dose !== plan.doseG && (
             <div className="group">
               <Field label="Timing per 2× dose (%)" htmlFor="sd-timing" info="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
@@ -654,6 +662,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
           {resume && startAt && <div className="hint">Resumed — the timer kept running while the app was closed.</div>}
           {!startAt && <div className="hint" data-testid="timer-ready">Set up and ready — tap <strong>Start timer</strong> when you start pouring.</div>}
           <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
+          {target != null && (() => {
+            const at = againstTarget(elapsed, target, margin), t = fmtTarget(target);
+            const state = !startAt || at.state === "short" ? "before" : at.state === "in" ? "in" : "past";
+            return <div className={`timer-target ${state}`} data-testid="timer-target" aria-live="polite">
+              {state === "in" ? `On target (${t})` : state === "past" ? `Past the target (${t}) by ${at.diff} s` : `Target ${t}`}
+            </div>;
+          })()}
           <div className="now-step">
             {!startAt && concurrent.length > 1 && <div className="hint">Review these steps before starting the timer.</div>}
             {concurrent.map(({ step, i: si }, i) => <div key={i}>
@@ -723,10 +738,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
               <NumInput id="lg-dose" value={logDose} onChange={setLogDose} min={limits?.doseG.min} max={limits?.doseG.max} decimals={1} />
             </Field>
             <WaterInput id="lg-water" label={waterLabel} grams={logWater} onChange={setLogWater} />
-            <Field label="Total time (s)" htmlFor="lg-time">
-              <NumInput id="lg-time" value={logTime} onChange={setLogTime} min={0} max={limits?.totalTimeSec.max} decimals={0} />
+            <Field label="Total time" htmlFor="lg-time">
+              <TimeInput id="lg-time" value={logTime} onChange={setLogTime} min={0} max={limits?.totalTimeSec.max} />
             </Field>
             </div>
+            {target != null && logTime != null && <p className="muted small hint" data-testid="lg-target">{fmtTime(logTime)}: {targetWords(logTime, target, margin)}</p>}
           </div>
           <div className="group">
             <div className="cols cols-2">
@@ -744,11 +760,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
               onStart={(i, sec) => setLogTl(setStepStart(logTl, i, sec))}
               onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, logWater); setLogTl(r.timeline); if (r.water !== logWater) setLogWater(r.water); }} />
           )}
-          <WhoDrank value={drinkers} onChange={setDrinkers} />
+          <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} />
           <div className="group">
-          <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>
-          <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />
-          <BrewTagFields idPrefix="lg" taste={tasteTags} onTaste={setTasteTags} process={processTags} onProcess={setProcessTags} bagNotes={bag?.tastingNotes ?? []} />
+          {brewerDrank && <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>}
+          {brewerDrank && <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />}
+          <BrewTagFields idPrefix="lg" taste={tasteTags} onTaste={setTasteTags} process={processTags} onProcess={setProcessTags} bagNotes={bag?.tastingNotes ?? []} showTaste={brewerDrank} />
           <Field label="Notes" htmlFor="lg-notes"><textarea id="lg-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           </div>
           <ErrorBox error={error} />
@@ -880,13 +896,13 @@ function StepDialog({ step, index, onSave, onClose, waterLocked, lastPour }: {
       <div className="stack grouped">
         <p className="hint">For this brew only; the recipe doesn't change.</p>
         <div className="group">
-          <Field label="Name" htmlFor="sd-step-label"><input id="sd-step-label" value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} /></Field>
+          <Field label="Name" htmlFor="sd-step-label"><AutoTextarea singleLine id="sd-step-label" value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} /></Field>
           <Field label="Detail" htmlFor="sd-step-detail"><textarea id="sd-step-detail" rows={2} value={detail} maxLength={500} onChange={(e) => setDetail(e.target.value)} /></Field>
         </div>
         <div className="group">
           <div className="cols cols-2">
             <Field label="Pour to (g)" htmlFor="sd-step-g"><NumInput id="sd-step-g" value={grams} onChange={setGrams} min={0} max={limits?.targetWaterG.max} decimals={1} readOnly={locked} /></Field>
-            <Field label="Start (s)" htmlFor="sd-step-at"><NumInput id="sd-step-at" value={at} onChange={setAt} min={0} max={limits?.atSec.max} decimals={0} /></Field>
+            <Field label="Start" htmlFor="sd-step-at"><TimeInput id="sd-step-at" value={at} onChange={setAt} min={0} max={limits?.atSec.max} /></Field>
           </div>
         </div>
         {lastPour && <p className="hint" data-testid="step-last-pour">{locked ? "This is the last pour, which is the brew's water, and the water is locked. Unlock it to change these grams." : "This is the last pour: its grams are the brew's water, so changing them changes the water."}</p>}

@@ -344,6 +344,8 @@ function migrate(db: DB) {
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
+  // Target time: when the brew should finish, in seconds; a brew keeps the target it was brewed to.
+  for (const t of ["recipes", "brews"]) if (!has(t, "targetSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN targetSec INTEGER`);
   // Households: personal rows carry their owner; older rows are user 1's (the admin).
   for (const t of PERSONAL_TABLES) if (!has(t, "userId")) db.exec(`ALTER TABLE ${t} ADD COLUMN userId INTEGER NOT NULL DEFAULT 1`);
   // Shared areas (gear, stash, water) remember who added each item, for when sharing is off.
@@ -380,6 +382,8 @@ function migrate(db: DB) {
   if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   // Taste sliders (catalog/brew-vocab.json "sliders"): { acidity: 3, … }, 1–5, each drinker's own like tasteTags.
   if (!has("brews", "sliders")) db.exec("ALTER TABLE brews ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
+  // 0 = the brewer made it for others and didn't drink it (no rating of theirs; their share of the coffee is 0).
+  if (!has("brews", "brewerDrank")) db.exec("ALTER TABLE brews ADD COLUMN brewerDrank INTEGER NOT NULL DEFAULT 1");
   if (!has("brew_drinkers", "sliders")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);

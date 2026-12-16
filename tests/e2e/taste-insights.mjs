@@ -209,6 +209,143 @@ try {
     }
   });
 
+  await step("Overview: cost per cup = your cups priced by their bags; the cost chart has a column per period and a table", async () => {
+    // Give every bag a price and size so the numbers are known.
+    for (const [i, b] of bags.entries()) {
+      const r = await fetch(`${base}/api/inventory/${b.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ price: 15 + i * 3, amountG: 250 }) });
+      assert.equal(r.status, 200, await r.text());
+    }
+    const all = await get("/api/inventory"), brews = await get("/api/brews");
+    const ppg = new Map(all.filter((b) => b.price != null && b.amountG > 0).map((b) => [b.id, b.price / b.amountG]));
+    const cups = brews.filter((b) => (b.share ?? 1) > 0 && b.doseG && ppg.has(b.inventoryId));
+    const want = cups.reduce((t, b) => t + b.doseG * (b.share ?? 1) * ppg.get(b.inventoryId), 0) / cups.length;
+    await page.goto(`${base}/#/brew/insights/overview`);
+    await page.reload();
+    const tile = page.getByTestId("kpi-cup-cost").locator(".stat-value");
+    await tile.waitFor();
+    assert.equal((await tile.textContent()).trim(), `$${want.toFixed(2)}`);
+    const card = page.getByTestId("chart-cost");
+    assert.ok(await card.locator("rect, .col").count() > 0, "the chart draws columns");
+    await card.getByRole("button", { name: "Table" }).click();
+    assert.ok(await card.locator("table tr").count() > 1, "the table lists the periods with coffee");
+  });
+  await step("Overview on desktop: eight half-width cards, two to a row, each pair the same height", async () => {
+    const d = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await d.goto(`${base}/#/brew/insights/overview`);
+    await d.getByTestId("chart-rating-trend").waitFor();
+    const boxes = await d.locator(".insights-grid > .insight-card").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.testid, x: r.x, y: r.y, w: r.width, h: r.height }; }));
+    assert.deepEqual(boxes.map((b) => b.id), ["chart-timeline", "chart-when", "chart-cum-grams", "chart-cum-spend", "chart-cost", "chart-rating-trend", "chart-ratings", "chart-ratios"]);
+    const grid = await d.locator(".insights-grid").boundingBox();
+    for (let i = 0; i < 8; i += 2) {
+      const [a, b] = [boxes[i], boxes[i + 1]];
+      assert.ok(a.w < grid.width * 0.6 && b.w < grid.width * 0.6, `${a.id} and ${b.id} are half width`);
+      assert.ok(Math.abs(a.y - b.y) < 1 && Math.abs(a.h - b.h) < 1 && b.x > a.x, `${a.id} and ${b.id} share a row at the same height`);
+    }
+    await d.close();
+  });
+  await step("Coffee: Bars / Donut switches every Your coffee chart; the donut's legend adds up; the choice is remembered", async () => {
+    await page.goto(`${base}/#/brew/insights/coffee`);
+    const card = page.getByTestId("chart-coffee-roaster");
+    await card.locator(".barlist").waitFor();
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
+    await card.locator(".donut").waitFor();
+    assert.equal(await page.locator(".insights-grid .barlist").count(), 0, "no bar lists left in Your coffee");
+    const n = await card.locator(".donut-slice").count();
+    assert.equal(await card.locator(".donut-legend li").count(), n, "a legend row per slice");
+    const pcts = (await card.locator(".donut-pct").allInnerTexts()).map((t) => Number(t.replace("%", "")));
+    assert.ok(Math.abs(pcts.reduce((a, b) => a + b, 0) - 100) <= n, `shares add up to about 100%: ${pcts}`);
+    await card.locator(".donut-slice").first().focus();
+    assert.match(await card.locator(".donut-mid").textContent(), /%$/, "focusing a slice shows its share in the middle");
+    await page.reload();
+    await card.locator(".donut").waitFor();
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
+    await card.locator(".barlist").waitFor();
+  });
+
+  await step("Gear: its own Bars / Donut switch", async () => {
+    await tab("Gear");
+    await page.getByRole("group", { name: "Gear and recipes as" }).getByRole("button", { name: "Donut" }).click();
+    await page.getByTestId("chart-brewers").locator(".donut").waitFor();
+    await page.getByRole("group", { name: "Gear and recipes as" }).getByRole("button", { name: "Bars" }).click();
+  });
+
+  await step("Coffee: Bags in your stash lists the open and unopened bags, columns can be picked (remembered), headings sort", async () => {
+    await tab("Coffee");
+    const t = page.getByTestId("stash-table");
+    await t.waitFor();
+    const want = (await get("/api/inventory")).filter((b) => b.status !== "finished");
+    assert.equal(await t.locator("tbody tr").count(), want.length);
+    assert.deepEqual(await t.locator("thead th").allInnerTexts(), ["Coffee", "Roaster", "Roast", "Status", "Left (g)"]);
+    await t.locator("summary").click();
+    await t.getByRole("group", { name: "Columns to show" }).getByLabel("Price", { exact: true }).check();
+    await t.getByRole("group", { name: "Columns to show" }).getByLabel("Roast", { exact: true }).uncheck();
+    await page.reload();
+    await t.waitFor();
+    const heads = await t.locator("thead th").allInnerTexts();
+    assert.ok(heads.includes("Price") && !heads.includes("Roast"), `picked columns kept after a reload: ${heads}`);
+    await t.getByRole("button", { name: "Price", exact: true }).click(); // numbers sort highest first
+    const prices = (await t.locator("tbody tr td:nth-child(" + (heads.indexOf("Price") + 1) + ")").allInnerTexts()).filter((x) => x !== "—").map((x) => Number(x.replace("$", "")));
+    assert.deepEqual(prices, [...prices].sort((a, b) => b - a), `sorted by price: ${prices}`);
+    assert.equal(await t.locator('th[aria-sort="descending"]').count(), 1);
+    // Filters: a roaster picked from the column's values, then Price at least the median; Clear filters brings every bag back.
+    const roaster = want.find((b) => b.roaster)?.roaster;
+    await t.getByRole("button", { name: "Filter Roaster" }).click();
+    await t.getByTestId("stash-filter").getByRole("group", { name: "Roaster values" }).getByRole("checkbox", { name: new RegExp(`^${roaster.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\d+$`) }).check();
+    const mineN = want.filter((b) => b.roaster === roaster).length;
+    assert.equal(await t.locator("tbody tr").count(), mineN, `only ${roaster}'s bags`);
+    assert.match(await t.getByTestId("stash-count").innerText(), new RegExp(`${mineN} of ${want.length} bags`));
+    await t.getByRole("button", { name: "Filter Price", exact: true }).click();
+    const ps = want.filter((b) => b.roaster === roaster && b.price != null).map((b) => b.price).sort((a, b) => a - b);
+    const floor = ps[Math.floor(ps.length / 2)];
+    await t.getByLabel("Price: at least").fill(String(floor));
+    assert.equal(await t.locator("tbody tr").count(), ps.filter((p) => p >= floor).length || 1, "price at least the median (or the no-match row)");
+    await page.reload();
+    await t.waitFor();
+    assert.match(await t.getByTestId("stash-count").innerText(), / of /, "filters kept after a reload");
+    await t.getByRole("button", { name: "Clear filters" }).click();
+    assert.equal(await t.locator("tbody tr").count(), want.length, "Clear filters shows every bag");
+    await t.locator("summary").click();
+    await t.getByRole("button", { name: "Reset columns" }).click();
+    assert.deepEqual(await t.locator("thead th").allInnerTexts(), ["Coffee", "Roaster", "Roast", "Status", "Left (g)"]);
+  });
+
+  await step("Coffee: Bags in your stash can include archived bags (remembered), and Freshness is the Stash's bar", async () => {
+    const t = page.getByTestId("stash-table");
+    // Archive one bag for this step (put back at the end).
+    const before = (await get("/api/inventory")).filter((b) => b.status !== "finished");
+    const archive = before.at(-1);
+    await fetch(`${base}/api/inventory/${archive.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ finishedDate: new Date().toLocaleDateString("en-CA") }) });
+    await page.reload();
+    await t.waitFor();
+    const all = await get("/api/inventory"), open = all.filter((b) => b.status !== "finished");
+    assert.equal(open.length, before.length - 1, "one bag archived for the test");
+    await t.getByTestId("stash-archived").check();
+    assert.equal(await t.locator("tbody tr").count(), all.length, "archived bags join the table");
+    assert.match(await t.getByTestId("stash-count").innerText(), /including archived/);
+    await t.locator("summary").click();
+    await t.getByRole("group", { name: "Columns to show" }).getByLabel("Freshness", { exact: true }).check();
+    await t.locator("summary").click();
+    await page.reload();
+    await t.waitFor();
+    assert.ok(await t.getByTestId("stash-archived").isChecked(), "kept after a reload");
+    const finishedRow = t.locator("tbody tr", { hasText: "Finished" }).first();
+    await finishedRow.waitFor();
+    assert.equal(await finishedRow.getByTestId("bag-fresh").count(), 0, "a finished bag has no freshness bar");
+    const bars = await t.getByTestId("bag-fresh").count();
+    const expected = open.filter((b) => b.roastDate && !(b.frozenPeriods ?? []).some((p) => !p.to)).length;
+    assert.ok(bars > 0 && bars <= expected, `freshness bars for the bags in the stash with a roast date (${bars} of at most ${expected})`);
+    assert.match(await t.getByTestId("bag-fresh").first().innerText(), /^Day \d+ · /);
+    // Sorting Freshness follows the bar: resting, peak window, past peak, by day within each (not alphabetical).
+    await t.getByRole("button", { name: "Freshness", exact: true }).click();
+    const stage = { resting: 0, "peak window": 1, "past peak": 2 };
+    const keys = (await t.getByTestId("bag-fresh").allInnerTexts()).map((x) => { const m = /^Day (\d+) · (resting|peak window|past peak)/.exec(x); return stage[m[2]] * 100000 + Number(m[1]); });
+    assert.deepEqual(keys, [...keys].sort((a, b) => a - b), `freshness in bar order: ${keys}`);
+    await t.getByTestId("stash-archived").uncheck();
+    assert.equal(await t.locator("tbody tr").count(), open.length);
+    await t.locator("summary").click();
+    await t.getByRole("button", { name: "Reset columns" }).click();
+    await fetch(`${base}/api/inventory/${archive.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ finishedDate: null }) });
+  });
   assert.deepEqual(errors, []);
   console.log(`taste insights: ${passed} passed`);
 } catch (e) {

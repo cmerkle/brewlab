@@ -931,6 +931,10 @@ try {
   await p.getByRole("button", { name: "All time" }).click();
   check((await p.getByTestId("hero-brews").innerText()) === String(allBrews.length), "all time counts every brew");
   const tl = p.getByTestId("chart-timeline");
+  // Day / week / month sits with the period (it changes every "per …" chart), not on one card.
+  await p.getByTestId("insights-unit").getByRole("button", { name: "Week" }).click();
+  check(/Brews per week/.test(await tl.innerText()) && /per week/.test(await p.getByTestId("chart-cost").innerText()), "Group by: Week changes every per-period chart");
+  check(await tl.getByRole("group", { name: "Group by" }).count() === 0, "the timeline card has no grouping toggle of its own");
   await tl.getByRole("button", { name: "Table" }).click();
   const tableTotal = (await tl.locator("tbody tr td:nth-child(2)").allInnerTexts()).reduce((a, t) => a + Number(t), 0);
   check(tableTotal === allBrews.length, `the table view adds up (${tableTotal})`);

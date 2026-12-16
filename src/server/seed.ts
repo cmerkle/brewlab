@@ -82,7 +82,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         id: tpl.legacyId, name: r.name, brewerId: r.brewerId, brewerName: r.brewerName, method: r.method,
         coffee: null, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grinderId: r.grinderId,
         grinderName: r.grinderName, grindSetting: r.grindSetting, steps: JSON.stringify(r.steps),
-        notes: r.notes, favorite: 0, starter: 1, inventoryId: null, createdAt: existing?.createdAt ?? t, updatedAt: t,
+        notes: r.notes, favorite: 0, starter: 1, inventoryId: null, targetSec: r.targetSec, createdAt: existing?.createdAt ?? t, updatedAt: t,
       });
       report.starterRecipes++;
     }

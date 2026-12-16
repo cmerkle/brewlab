@@ -163,6 +163,8 @@ export interface Recipe {
   waterName: string | null;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
+  /** When the whole brew should finish, in seconds. */
+  targetSec?: number | null;
   /** Households: who it belongs to; `mine` false = someone else's, shared with you (read-only). */
   userId?: number;
   mine?: boolean;
@@ -192,6 +194,8 @@ export interface Brew {
   rating: number | null;
   notes: string | null;
   totalTimeSec: number | null;
+  /** The target time it was brewed to (its recipe's, scaled with the dose timing). */
+  targetSec?: number | null;
   brewedAt: string;
   /** The water recipe this brew used (name kept if that water is deleted). */
   waterId: number | null;
@@ -201,7 +205,9 @@ export interface Brew {
   /** Who made it, when it isn't you. */
   brewedBy?: string | null;
   /** Who drank it ("Who drank this?"), the brewer first. */
-  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[] }[];
+  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[]; /** false: the brewer (first) made it for the others. */ drank?: boolean }[];
+  /** false: its brewer made it for the others in `drinkers` and didn't drink it. */
+  brewerDrank?: boolean;
   /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
   share?: number;
   /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */

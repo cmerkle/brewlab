@@ -9,7 +9,7 @@ import { NAV_ICONS } from "../icons";
 import { agesAt, effectiveWindow } from "../../shared/coffee";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { AdviceCard, SliderDots } from "./Advice";
-import { BrewFacts, dateBits, peopleLine, useBrewDialogs } from "./BrewLog";
+import { BrewFacts, dateBits, peopleLine, nameList as list, useBrewDialogs } from "./BrewLog";
 
 const days = (n: number) => `${Math.floor(n)} day${Math.floor(n) === 1 ? "" : "s"}`;
 
@@ -30,7 +30,11 @@ function BrewView({ b }: { b: Brew }) {
   const bag = bags.find((x) => x.id === b.inventoryId) ?? null;
   const when = dateBits(b.brewedAt);
   const own = b.mine !== false;
-  const others = (b.drinkers ?? []).filter((d) => d.id !== me.user?.id);
+  // Everyone who drank it, the brewer first (or "made it" when they made it for the others). Shown whenever the household has
+  // other people, so a brew just you drank says so too.
+  const household = me.signin && (me.household?.length ?? 0) > 1;
+  const people = (b.drinkers?.length ? b.drinkers : me.user ? [{ id: me.user.id, name: me.user.name, rating: b.rating }] : [])
+    .map((d) => ({ ...d, you: d.id === me.user?.id }));
   const leave = () => { if (history.length > 1) history.back(); else location.replace("#/brew/log"); };
 
   // The coffee on the day: its age then, and where that fell in its window (frozen time left out).
@@ -96,14 +100,19 @@ function BrewView({ b }: { b: Brew }) {
         </section>
       )}
 
-      {others.length > 0 && (
+      {household && people.length > 0 && (
         <section className="card stack tight" data-testid="brew-page-others">
-          <h3>Also drank it</h3>
+          <h3>Who drank it</h3>
           <ul className="plain stack tight">
-            {others.map((d) => (
-              <li key={d.id} className="small"><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}{d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</li>
+            {people.map((d) => (
+              <li key={d.id} className="small">
+                <strong>{d.you ? `${d.name} (you)` : d.name}</strong>
+                {d.drank === false ? <span className="muted"> · made it for {list(people.slice(1).map((x) => (x.you ? "you" : x.name)))}, didn't drink it</span>
+                  : <>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : <span className="muted"> · not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</>}
+              </li>
             ))}
           </ul>
+          {people.length === 1 && <p className="muted small" data-testid="brew-just-you">Just you. Edit the brew to add who else drank it.</p>}
         </section>
       )}
 

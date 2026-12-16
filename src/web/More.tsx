@@ -131,6 +131,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       <DoseNudgeSettings />
       <TimeNudgeSettings />
       <PourStepSettings />
+      <TargetMarginSettings />
       <RoastNudgeSettings />
       <RestSettings /><FreshnessSettingsCard />
       </>}
@@ -755,6 +756,26 @@ function PourStepSettings() {
           <NumInput id="pour-step" className="short" value={v} min={0.1} max={50} decimals={1}
             onChange={(n) => { setV(n); if (n != null && n >= 0.1 && n <= 50 && n !== settings.pourStepG) void act(() => saveSettings({ pourStepG: n })); }} />
           <span className="muted">g</span>
+        </span>
+      </div>
+    </section>
+  );
+}
+
+/** How far from a recipe's target time a brew still counts as on target (the timer, the log, For next time). */
+function TargetMarginSettings() {
+  const { settings, saveSettings, act } = useData();
+  const [v, setV] = useState<number | null>(settings.targetMarginPct);
+  useEffect(() => setV(settings.targetMarginPct), [settings.targetMarginPct]);
+  return (
+    <section className="card stack" data-testid="target-margin-settings">
+      <CardHead title="Target time" info={<>A recipe can have a target time: when the brew should finish. A brew within this share of it, either side, counts as on target: at 10%, 3 seconds on a 0:30 shot and 20 seconds on a 3:15 pour-over. Further off, the log says how far (8 s over), and For next time takes it as the water running through too fast or too slow.</>} />
+      <div className="pref-row">
+        <label htmlFor="target-margin">On target within</label>
+        <span className="row">
+          <NumInput id="target-margin" className="short" value={v} min={0} max={50} decimals={1}
+            onChange={(n) => { setV(n); if (n != null && n >= 0 && n <= 50 && n !== settings.targetMarginPct) void act(() => saveSettings({ targetMarginPct: n })); }} />
+          <span className="muted">%</span>
         </span>
       </div>
     </section>

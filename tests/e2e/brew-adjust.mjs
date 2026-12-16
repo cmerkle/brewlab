@@ -141,6 +141,13 @@ try {
     await page.getByRole("button", { name: "More actions for this brew" }).click();
     await page.getByTestId("edit-brew").click();
     await page.locator("#bl-sg0").waitFor();
+    // Each step's group has room above its name and below its boxes.
+    const pad = await page.locator('[data-testid="bl-step-0"]').evaluate((g) => {
+      const r = g.getBoundingClientRect(), name = g.querySelector("strong").getBoundingClientRect();
+      const inputs = [...g.querySelectorAll("input")].map((i) => i.getBoundingClientRect().bottom);
+      return { top: name.top - r.top, bottom: r.bottom - Math.max(...inputs) };
+    });
+    assert.ok(pad.top >= 8 && pad.bottom >= 8, `step group spacing ${JSON.stringify(pad)}`);
     await eqv("#bl-sg0", "64");
     await eqv("#bl-sg2", "504");
     await page.locator("#bl-sg0").fill("66");

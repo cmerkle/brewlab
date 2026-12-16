@@ -148,11 +148,36 @@ try {
   await bf.locator("#bl-water").fill("320");
   const who = bf.locator('[data-testid="who-drank"]');
   check(await who.isVisible(), "logging a brew asks who drank it");
+  {
+    const [card, title] = [await who.boundingBox(), await who.locator(".who-drank-title").boundingBox()];
+    check(title.y >= card.y + 2, `"Who drank this?" sits inside its card (title top ${Math.round(title.y)}, card top ${Math.round(card.y)})`);
+  }
   await who.getByLabel("Sam").check();
   await shot("who-drank");
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.locator('[data-testid="brew-people"]').first().waitFor();
   check((await p.locator('[data-testid="brew-people"]').first().textContent()).includes("For you and Sam"), "the log says who it was for");
+
+  // Made for Sam only: unticking yourself hides your tasting fields and needs someone else ticked.
+  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  await bf.getByLabel("Coffee (g)").fill("18");
+  await bf.locator("#bl-water").fill("300");
+  check(await bf.getByText("Your rating").count() + await bf.getByText("Rating", { exact: true }).count() > 0, "your rating is asked while you drank it");
+  await who.locator('[data-testid="who-drank-me"]').uncheck();
+  check(await bf.getByText("Your rating").count() === 0 && await bf.getByText("Rating", { exact: true }).count() === 0 && await bf.locator("#bl-taste").count() === 0,
+    "unticking yourself hides your rating and tasting notes");
+  check(await who.locator('[data-testid="who-drank-none"]').isVisible() && await p.getByRole("button", { name: "Save brew" }).isDisabled(), "with nobody ticked it can't be saved");
+  await who.getByLabel("Sam").check();
+  check(await who.locator('[data-testid="who-drank-not-me"]').isVisible(), "it says what not drinking it means");
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.locator('[data-testid="brew-people"]', { hasText: "Made for Sam" }).first().waitFor();
+  check(true, "the log says it was made for Sam");
+  // Out of the way of the steps below, which open the newest brew.
+  await p.evaluate(async () => {
+    const b = (await (await fetch("/api/brews")).json()).find((x) => x.brewerDrank === false);
+    await fetch(`/api/brews/${b.id}`, { method: "DELETE" });
+  });
+  await p.reload();
 
   // Sign out from the account menu (top right) → the sign-in screen.
   await p.locator('[data-testid="account-button"]').click();
@@ -279,7 +304,8 @@ try {
   await p.goto(`${BASE}/#/brew/log`);
   const forBoth = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "For you and Sam" }) }).first();
   await forBoth.getByTestId("brew-details-open").click();
-  check(/Sam · 4★/.test(await p.getByTestId("brew-page-others").innerText()), "the brew's page shows Sam's rating");
+  { const who = await p.getByTestId("brew-page-others").innerText();
+    check(/Who drank it/.test(who) && /\(you\)/.test(who) && /Sam · 4★/.test(who), `the brew's page lists who drank it, you and Sam with Sam's rating: ${who.replace(/\n/g, " | ")}`); }
   await p.getByTestId("brew-rate").click();
   const det = p.locator('[data-testid="brew-details"]');
   await det.waitFor();

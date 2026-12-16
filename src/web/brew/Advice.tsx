@@ -91,8 +91,10 @@ export function SliderDots({ values, defs, compact }: { values: Record<string, n
   );
 }
 
-export function BrewTagFields({ idPrefix, taste, onTaste, process, onProcess, bagNotes = [] }: {
+export function BrewTagFields({ idPrefix, taste, onTaste, process, onProcess, bagNotes = [], showTaste = true }: {
   idPrefix: string; taste: string[]; onTaste: (t: string[]) => void; process?: string[]; onProcess?: (t: string[]) => void; bagNotes?: string[];
+  /** false: only "How it went" (the brewer didn't drink it). */
+  showTaste?: boolean;
 }) {
   const { brews } = useData();
   const words = useBrewVocab();
@@ -101,8 +103,8 @@ export function BrewTagFields({ idPrefix, taste, onTaste, process, onProcess, ba
   const processSugg = useMemo(() => [...new Set([...(words?.process.map((w) => w.label) ?? []), ...brews.flatMap((b) => b.processTags ?? [])])], [words, brews]);
   return (
     <>
-      <TagInput id={`${idPrefix}-taste`} label="Tasting notes" tags={taste} onChange={onTaste} suggestions={tasteSugg}
-        placeholder="e.g. blueberry, jasmine" />
+      {showTaste && <TagInput id={`${idPrefix}-taste`} label="Tasting notes" tags={taste} onChange={onTaste} suggestions={tasteSugg}
+        placeholder="e.g. blueberry, jasmine" />}
       {onProcess && (
         <TagInput id={`${idPrefix}-process`} label="How it went" tags={process ?? []} onChange={onProcess} suggestions={processSugg}
           placeholder="e.g. fast drawdown, stalled" />

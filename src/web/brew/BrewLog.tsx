@@ -3,12 +3,13 @@ import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
 import { api, type Bag, type Brew } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 import { ScaleDialog, StepList, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES, type Step } from "../../shared/brew";
+import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS } from "../../shared/grind";
@@ -243,21 +244,25 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
   );
 }
 
-/** "Alex made it for you and Jo" / "For you and Sam": who a shared brew was for. */
+/** "Alex made it for you and Jo" / "For you and Sam" / "Made for Sam" (you didn't drink it): who a shared brew was for. */
+/** "Sam", "Sam and you", "Ana, Sam and you". */
+export const nameList = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
 export function peopleLine(b: Brew, myId: number | undefined) {
   const names = (b.drinkers ?? []).slice(1).map((d) => (d.id === myId ? "you" : d.name));
-  const list = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
-  return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : `For you and ${list(names)}`;
+  const list = nameList;
+  return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : b.brewerDrank === false ? `Made for ${list(names)}` : `For you and ${list(names)}`;
 }
 
 /** Everything recorded about a brew, read-only: the details grid and its pour steps. */
 const WIDE_FACTS = new Set(["Coffee", "Grind", "Water recipe"]);
 
 export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boolean }) {
-  const { gear, bags } = useData();
+  const { gear, bags, settings } = useData();
   const temp = useTemp();
   const bag = bags.find((x) => x.id === b.inventoryId);
   const grind = grindLabel(b, gear);
+  const bt = b.targetSec ?? null;
   const facts: [string, string | null][] = [
     ["Brewer", b.brewerName],
     ["Grind category", b.method ? METHOD_LABELS[b.method] : null],
@@ -267,7 +272,8 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
     ["Ratio", fmtRatio(ratioOf(b.doseG, b.waterG))],
     ["Temp", b.tempC != null ? temp.fmt(b.tempC) : null],
     ["Grind", grind !== "—" ? grind : null],
-    ["Time", b.totalTimeSec != null ? fmtTime(b.totalTimeSec) : null],
+    ["Time", b.totalTimeSec != null ? `${fmtTime(b.totalTimeSec)}${bt != null ? ` · ${targetWords(b.totalTimeSec, bt, settings.targetMarginPct)}` : ""}` : null],
+    ...(bt != null && b.totalTimeSec == null ? [["Target time", fmtTarget(bt)] as [string, string]] : []),
     ["Water recipe", b.waterName],
   ];
   return (
@@ -308,6 +314,8 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
   const [process, setProcess] = useState<string[]>(kept?.process ?? b.processTags ?? []);
   useKeepForReload(whose ? null : "brew-details", b.id, { rating, notes, taste, sliders, process });
   const own = !readOnly && b.mine !== false;
+  // Your own brew you made for others and didn't drink: nothing of yours to rate, only notes and how it went.
+  const notMine = own && b.brewerDrank === false;
   const { settings, bags } = useData();
   const same = (a: string[], c: string[] | undefined) => JSON.stringify(a) === JSON.stringify(c ?? []);
   const sameSliders = (a: Record<string, number>, c: Record<string, number> | undefined) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(c ?? {}).sort());
@@ -334,7 +342,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
       footer={readOnly ? <div className="row"><button className="primary grow" onClick={onRebrew}>Re-brew</button></div>
         : <div className="row">
           {onEdit ? <button onClick={() => { if (confirmDiscard(changed)) onEdit(); }} data-testid="edit-brew">Edit brew</button> : <button onClick={() => { if (confirmDiscard(changed)) onRebrew(); }}>Re-brew</button>}
-          <button className="primary grow" onClick={save} disabled={!changed} data-testid="save-rating">Save my rating</button>
+          <button className="primary grow" onClick={save} disabled={!changed} data-testid="save-rating">{notMine ? "Save" : "Save my rating"}</button>
         </div>}>
       <div className="stack grouped" data-testid="brew-details">
         <p className="muted small">
@@ -355,10 +363,11 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
           </section>
         ) : (
           <div className="group">
-            <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>
-            <SliderFields idPrefix="bd" value={sliders} onChange={setSliders} />
+            {notMine && <p className="hint" data-testid="brew-not-drunk">You made this for {others.map((d) => d.name).join(" and ")} and didn't drink it, so there's no rating of yours. Edit brew changes who drank it.</p>}
+            {!notMine && <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>}
+            {!notMine && <SliderFields idPrefix="bd" value={sliders} onChange={setSliders} />}
             <BrewTagFields idPrefix="bd" taste={taste} onTaste={setTaste} process={process} onProcess={own ? setProcess : undefined}
-              bagNotes={bags.find((x) => x.id === b.inventoryId)?.tastingNotes ?? []} />
+              bagNotes={bags.find((x) => x.id === b.inventoryId)?.tastingNotes ?? []} showTaste={!notMine} />
             {theirs && b.processTags?.length > 0 && <p className="small" data-testid="their-process">How it went ({b.brewedBy}): {b.processTags.join(", ")}</p>}
             <Field label="Your notes" htmlFor="bd-notes"><textarea id="bd-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
             {theirs && <p className="hint">{b.brewedBy} made this brew, so only your rating, tags and notes are yours to change.</p>}
@@ -366,7 +375,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
         )}
         {others.length > 0 && (
           <section className="panel stack tight drank-it" data-testid="brew-household">
-            <h3 className="small">Also drank it</h3>
+            <h3 className="small">{notMine ? "Drank it" : "Also drank it"}</h3>
             <ul className="plain small">
               {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}{d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</li>)}
             </ul>
@@ -412,6 +421,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     waterName: brew?.waterName ?? null as string | null,
     // The other people it was for ("Who drank this?").
     drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
+    // false: made for the people in `drinkers`, not drunk by you (no rating, scales or tasting notes of yours).
+    brewerDrank: brew?.brewerDrank !== false,
     tasteTags: brew?.tasteTags ?? draft?.tasteTags ?? [] as string[],
     processTags: brew?.processTags ?? draft?.processTags ?? [] as string[],
     sliders: brew?.sliders ?? Object.fromEntries((draft?.scales ?? []).map((x) => [x.id, x.stop])) as Record<string, number>,
@@ -461,6 +472,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     const moved = (brew ? brewedOn !== localDay(savedBrew?.brewedAt ?? brew.brewedAt) : brewedOn < today);
     const [y, m, d] = brewedOn.split("-").map(Number);
     const body = { ...form, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null,
+      // A new brew keeps its recipe's target time; an edit keeps the brew's own (the server merges it).
+      ...(!brew && recipeOf?.targetSec != null ? { targetSec: recipeOf.targetSec } : {}),
       ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };
     try {
       const saved = brew ? await api.put<Brew>(`/api/brews/${brew.id}`, body) : await api.post<Brew>("/api/brews", body);
@@ -482,7 +495,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   };
   return (
     <FullScreen title={brew ? "Edit brew" : "Log a brew"} onClose={close}
-      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={close}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save brew"}</button></div>}>
+      footer={<div className="row">{brew && <button className="danger" onClick={del}>Delete</button>}<button onClick={close}>{brew ? "Close" : "Cancel"}</button><button className="primary grow" onClick={save} disabled={saving || (!f.brewerDrank && !f.drinkers.length)}>{saving ? "Saving…" : "Save brew"}</button></div>}>
       <div className="stack form grouped" data-testid="brew-form">
         <>
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
@@ -510,7 +523,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />
         <div className="cols cols-2">
         <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
-        <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
+        <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>
         </div>
         <div className="group">
@@ -531,13 +544,13 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             onStart={(i, sec) => setRec({ ...record, tl: setStepStart(record.tl, i, sec), edited: true })}
             onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, held.water); setRec({ ...record, tl: r.timeline, edited: true }); if (r.water !== held.water && r.water != null) held.setWaterTyped(r.water); }} />
         )}
-        <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} />
+        <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} self={f.brewerDrank} onSelf={(v) => set("brewerDrank", v)} />
         </>
         <div className="group">
-        <Field label={f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
-        <SliderFields idPrefix="bl" value={f.sliders} onChange={(v) => set("sliders", v)} />
+        {f.brewerDrank && <Field label={f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>}
+        {f.brewerDrank && <SliderFields idPrefix="bl" value={f.sliders} onChange={(v) => set("sliders", v)} />}
         <BrewTagFields idPrefix="bl" taste={f.tasteTags} onTaste={(t) => set("tasteTags", t)} process={f.processTags} onProcess={(t) => set("processTags", t)}
-          bagNotes={bags.find((x) => x.id === f.inventoryId)?.tastingNotes ?? []} />
+          bagNotes={bags.find((x) => x.id === f.inventoryId)?.tastingNotes ?? []} showTaste={f.brewerDrank} />
         <Field label={f.drinkers.length ? "Your notes" : "Notes"} htmlFor="bl-notes"><textarea id="bl-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         </div>
         {savedBrew && <AdviceCard brew={savedBrew} offerAsk={settings.brewAdvice.enabled} unsaved={changed || saving} />}

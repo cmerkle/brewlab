@@ -99,6 +99,15 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   read-only and editing one of the other two moves the third. Ratio locked: typing coffee moves the water and the other way round; the quick
   ratios (1:13–1:17 plus 1:2) still change it, holding whichever of coffee/water was edited last (coffee by default). Coffee or water locked: the
   quick ratios move the unlocked amount.
+- **Target time** (`src/shared/target.ts`; owner's choice 2026-12-16: one number, not a range, with a margin): recipes and brews have
+  `targetSec` (when the whole brew should finish; a recipe PUT without it keeps the recipe's). Within `settings.targetMarginPct` % of the target
+  (per person, default 10%: ±3 s on a 0:30 shot, ±20 s on 3:15; Settings → Brewing → Target time; owner's choice over per-method seconds)
+  either side counts as on target (`againstTarget`, `marginSec`). The recipe editor's *Target time* sits under
+  the temperature; the recipe card, Brew setup (`sd-target`), the timer (`timer-target`: before / on target / past it) and the log show it. It
+  scales with the dose timing (`scaleTarget` × `timeFactor`, like the steps) and the brew saves the target it was brewed to (Log a brew takes
+  the picked recipe's). Brew facts, the advice prompt and the assistant say the time against it (`targetWords`); past the margin it is a
+  `fast`/`slow` lean in For next time (`leansOf`, so it counts as something off). Library templates carry `targetSec` only where the recipe's
+  own text states a time (a stated range → its middle); assistant recipe drafts and Recommend a brew may suggest one (missing = none).
 - **Timing for a different dose** (`timeFactor`/`scaleStepTimes` in `src/shared/brew.ts`, `settings.timeNudge`, Settings →
   Brewing; off by default, 20%): step times × (1 + percent/100)^log2(dose / recipe dose). Brew setup shows a "Timing per 2×
   dose" field whenever the dose differs and the recipe has timed steps (the setting fills it; empty/0 = recipe times; the note's *Use recipe timing* clears it); the value persists with the
@@ -177,15 +186,18 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Insights** (`src/shared/insights.ts` pure functions, `src/web/insights/`): computed in the browser
   from the loaded brews and bags, plus the Use coffee taps (`/api/coffee-uses`). Coffee used (the headline, its running
   total, the Your coffee "grams" scope, and the assistant's `brew_stats` totals) = brews + taps; taps never count as brews
-  (`rankBy`'s `counts`), and the Brews per … chart stays brews only (`brewGrams`). Charts are hand-built SVG/HTML, one hue `--chart-1`
+  (`rankBy`'s `counts`), and the Brews per … chart stays brews only (`brewGrams`). Charts are hand-built SVG/HTML, one hue `--chart-1` (exception, owner's choice 2026-12-16: the Coffee and Gear tabs' ranked charts switch Bars / Donut per section (prefs `insights.coffeeChart`, `insights.gearChart`; `RankChart`/`Donut` in charts.tsx); donut slices take `--cat-1…8` in fixed order (the dataviz reference palette, validated for colour-blind separation on every theme's cards; light mode leans on the legend and Table view), `rankBy`'s folded Other is `--cat-other`, a legend names every slice in text colours and a focused/hovered slice shows in the middle)
   (from the person's accent via `palette()`: 3:1 on cards and chroma ≥ 0.1 (`chartBase`) — a muted accent is too low-chroma for marks;
   Copper's (the default) hand-tuned light #a85a22 / dark #cf7f3e), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
-  `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (the top section pairs Brews per day with When you brew); an odd gear card out is `wide`. Running totals
+  `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (Overview: eight half-width cards in pairs — Brews per day + When you brew, Coffee used + Spent on beans, Cost per day + Average rating per day, Brew ratings + Brew ratios; Day/Week/Month sits with the period); an odd gear card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
+  share of each brew's coffee priced by its bag ÷ your cups; a brew you made for someone else (`share` 0) isn't your cup; taps aren't cups) and the
+  *Cost of your coffee per day/week/month* card = `costTimeline` (brews' share + Use coffee taps); coffee without a price or size is left out
+  and counted, never guessed. Running totals
   (`cumulative`: grams from brews, spend from bag prices on their purchase date) are 2px lines with a
   10% wash, a snapping crosshair (←/→ when focused) and the total labelled at the end. The top filter row (period) scopes everything;
   the Your coffee scope (brews or grams in the period / bags in the stash / every bag) and the Gear and recipes
   measure (brews / grams: `rankBy(…, weight)`) sit on their sections. Days are local; "all time" starts at the first brew.
-  *What you rate highest* = `bestRated(…, 1)` per group (bag fields, coffee, variety split by `varietiesOf`, recipe, brewer, grinder,
+  *Bags in your stash* (Coffee tab, `StashTable.tsx`): open and unopened bags as a table (*Archived* adds finished ones, pref `insights.stashArchived`; Freshness is the Stash card's `MiniFreshness` bar, none for finished or frozen bags, and sorts along it: resting, peak, past, by day within each (a column's `sort`)), columns picked per device (`insights.stashColumns`, `STASH_COLUMNS`; Coffee always shown; default Coffee, Roaster, Roast, Status, Left), any heading sorts (numbers highest first, missing values last) and its funnel filters (`ColFilter`/`passes`: picked values for text, min/max for numbers, from/to days for dates; `insights.stashFilters`; only shown columns' filters apply; the panel sits above the table so the sideways-scrolling table can't clip it); numbers from `bagStats`/`effectiveWindow`/`restState` like the coffee page and Stash. *What you rate highest* = `bestRated(…, 1)` per group (bag fields, coffee, variety split by `varietiesOf`, recipe, brewer, grinder,
   water) drawn as `DriverList` against the same brews' average (fewer than 3 cups paler); its recipe filter hides while rating recipes.
   **Tabs** (`#/brew/insights/<tab>`, `INSIGHT_TABS`/`InsightsTabs` in Insights.tsx, rendered by App under the title bar like Settings'; owner-approved
   2026-12-15): Overview (headline numbers, activity, running totals, rating/ratio charts), Coffee (Your coffee + What you rate highest), Gear (Gear and
@@ -327,6 +339,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Gear also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water")`, and
   Import from Brewlab JSON… (`add-import`); the Brew Log's + logs a brew directly. Pages handle actions with `useAction(...)`.
   Tests find buttons by aria-label.
+- **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it. Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
 - **Grouped forms** (iOS inset grouped lists): Brew setup, Save to Brew Log, Log a brew / Edit brew, Edit bag, the recipe, gear and water editors are a
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
   stack), except numbers edited together (coffee/water/ratio, dose/water/time, a step's water/time, bag size/price), which
@@ -406,7 +419,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Attaching a photo to a bag (create/edit) uses the same rule (`mayUsePhoto`), so a known photo URL
   can't be "borrowed" onto your own bag to open it.
   Water usage (`waterRow(db, r, uid)`) counts only the viewer's own log and visible recipes. Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
-  counts once in the stash); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
+  counts once in the stash); `brews.brewerDrank` 0 = made for the others, not drunk by the brewer (owner's choice 2026-12-16: "Who drank
+  this?" lets you untick yourself; then `brewValues` keeps no rating/tasteTags/sliders of the brewer's, someone else must be ticked
+  (`NOBODY_DRANK`), the brewer is still `drinkers[0]` with `drank: false`, their `share` is 0 and the others' 1 ÷ those who drank;
+  Dialing in, Taste and averages leave it out as unrated (option 1, not the drinkers' rating); a removed last drinker sets it back to 1); `brewLog(db, uid)`/`decorateBrews` add `mine`, `brewedBy`, `drinkers`, `share`
   (Insights grams = `gramsOf`: dose × share). Bag rating/notes are per person in `bag_notes` (`setBagNotes`;
   `moveBagNotes` moves any left on `inventory_items` to the bag's owner at startup/restore/demo).
   Profile pictures: `users.avatar` (`PUT /api/auth/me/avatar`, raw image checked by its bytes; `AvatarCrop` (drag / pinch /
