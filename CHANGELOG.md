@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Coffee page: a bag on the last day of its peak window says *Peak window*, not *Past peak* (the badge now counts whole days, like "Day N of aging").
+- *Widen the window from your ratings* is off by default, and a widened window now ends on the day of the well-rated cup (the day the page names) instead of the day after. Turn it on in Settings → Brewing → Open bags and your ratings; a setting you saved is kept.
+- Coffee page: the freshness bar's *Peak* label no longer runs into *Roast* or *Past* when the window is short or the screen narrow; with no room between them it gets a line of its own.
+
 ## 0.16.3
 
 - Setup's pinned Next / Skip (and the recipe library's Add) sit right on the bottom edge on phones; a strip of the list showed below them.
