@@ -488,7 +488,7 @@ function FreshnessSettingsCard() {
   const save = (patch: Partial<typeof f>) => act(() => saveSettings({ freshness: { ...settings.freshness, ...patch } }));
   return (
     <section className="card stack" data-testid="freshness-settings">
-      <CardHead title="Open bags and your ratings" info={<>A coffee's page shows how long its bag has been open (frozen time left out) against a rule of thumb: finish within this many days of opening. Leave it empty for no rule. It can also widen a bag's peak window to include the days of its brews you rated well, and says when it does. A window you set on the bag itself is left as it is.</>} />
+      <CardHead title="Open bags and your ratings" info={<>A coffee's page shows how long its bag has been open (frozen time left out) against a rule of thumb: finish within this many days of opening. Leave it empty for no rule. It can also widen a bag's peak window (off to start with) to include the days of its brews you rated well: through the day of a good cup past the window, or from the day of one before it, never further, and it says when it does. A window you set on the bag itself is left as it is.</>} />
       <div className="pref-row">
         <label htmlFor="fr-open">Finish an open bag within</label>
         <span className="row">

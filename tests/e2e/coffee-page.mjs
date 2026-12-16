@@ -223,6 +223,32 @@ try {
     await page.goto(`${base}/#/brew/stash/bag-99999`);
     await page.getByTestId("coffee-missing").waitFor();
   });
+  await step("freshness: a window ending today is still the peak window, and the bar's labels never overlap", async () => {
+    const made = await send("POST", "/api/inventory", { name: "Window Edge Test", roaster: "Example Roastery", roastDate: daysAgo(64), openedDate: daysAgo(30), restWindow: { rest: 3, peakEnd: 21 }, source: "manual" });
+    assert.ok(made.id, JSON.stringify(made));
+    const overlaps = () => page.getByTestId("fresh-bar").locator(".fresh-scale > span").evaluateAll((els) => {
+      const r = els.map((e) => e.getBoundingClientRect());
+      return r.some((a, i) => r.some((b, j) => j > i && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+    });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${base}/#/brew/stash/bag-${made.id}`);
+      await page.reload(); // a new hash alone keeps the bags already loaded
+      await page.getByTestId("fresh-bar").waitFor();
+      await page.waitForTimeout(150);
+      assert.equal(await overlaps(), false, `days 3–21 on day 64: Roast, Peak and Past labels apart at ${width}px`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.getByText("Past peak", { exact: true }).isVisible(), "day 64 of a 3–21 window is past peak");
+    // The window ends on today's day off roast (day 64 and some hours): still the peak window.
+    await send("PUT", `/api/inventory/${made.id}`, { restWindow: { rest: 3, peakEnd: 64 } });
+    await page.reload();
+    await page.getByTestId("fresh-bar").waitFor();
+    assert.ok(await page.getByText("Peak window", { exact: true }).isVisible(), "a window through day 64 includes day 64");
+    assert.equal(await overlaps(), false);
+    await send("DELETE", `/api/inventory/${made.id}`);
+  });
+
   assert.deepEqual(errors, []);
   console.log(` ${passed} passed, 0 failed`);
 } finally { await browser.close(); }

@@ -36,15 +36,18 @@ test("a window is widened (never narrowed) to include brews rated well", () => {
   const base = { rest: 14, peakEnd: 45 };
   assert.deepEqual(ratedWindow(base, [{ day: 20, rating: 2 }], 4), { ...base, earlier: null, later: null });
   const w = ratedWindow(base, [{ day: 9.6, rating: 4 }, { day: 11, rating: 5 }, { day: 60.2, rating: 4.5 }, { day: 70, rating: 3.5 }], 4);
-  assert.deepEqual([w.rest, w.peakEnd, w.earlier.day, w.later.day], [9, 61, 9.6, 60.2]);
+  // Whole days, the ones the page names: a cup on day 60.2 is "day 60", and the window runs through day 60.
+  assert.deepEqual([w.rest, w.peakEnd, w.earlier.day, w.later.day], [9, 60, 9.6, 60.2]);
 
   const brews = [{ id: 1, inventoryId: 7, brewedAt: local("2026-12-20").toISOString(), rating: 5 }, { id: 2, inventoryId: 8, brewedAt: local("2026-12-30").toISOString(), rating: 5 }];
   const bag = { id: 7, roastDate: "2026-11-01", openedDate: "2026-11-05", roastLevel: "Light", restWindow: null };
-  const e = effectiveWindow(bag, brews, LEVELS, {}, DEFAULT_FRESHNESS);
-  assert.equal(e.peakEnd, 50, "day 49.5 → 50; the other bag's brew doesn't count");
+  assert.equal(DEFAULT_FRESHNESS.fromRatings, false, "widening from ratings is off by default");
+  const on = { ...DEFAULT_FRESHNESS, fromRatings: true };
+  const e = effectiveWindow(bag, brews, LEVELS, {}, on);
+  assert.equal(e.peakEnd, 49, "day 49.5 → through day 49; the other bag's brew doesn't count");
   assert.deepEqual(e.base, { rest: 14, peakEnd: 45 });
-  assert.equal(effectiveWindow(bag, brews, LEVELS, {}, { ...DEFAULT_FRESHNESS, fromRatings: false }).peakEnd, 45, "off: the level's window");
-  assert.equal(effectiveWindow(bag, brews, LEVELS, { light: { rest: 10, peakEnd: 60 } }, DEFAULT_FRESHNESS).peakEnd, 60, "your override already covers it");
+  assert.equal(effectiveWindow(bag, brews, LEVELS, {}, DEFAULT_FRESHNESS).peakEnd, 45, "off (the default): the level's window");
+  assert.equal(effectiveWindow(bag, brews, LEVELS, { light: { rest: 10, peakEnd: 60 } }, on).peakEnd, 60, "your override already covers it");
   const own = effectiveWindow({ ...bag, restWindow: { rest: 5, peakEnd: 20 } }, brews, LEVELS, {}, DEFAULT_FRESHNESS);
   assert.deepEqual([own.rest, own.peakEnd, own.own], [5, 20, true], "a bag's own window is left as it is");
 });
