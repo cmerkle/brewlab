@@ -148,6 +148,10 @@ try {
   await bf.locator("#bl-water").fill("320");
   const who = bf.locator('[data-testid="who-drank"]');
   check(await who.isVisible(), "logging a brew asks who drank it");
+  {
+    const [card, title] = [await who.boundingBox(), await who.locator("legend").boundingBox()];
+    check(title.y >= card.y + 2, `"Who drank this?" sits inside its card (title top ${Math.round(title.y)}, card top ${Math.round(card.y)})`);
+  }
   await who.getByLabel("Sam").check();
   await shot("who-drank");
   await p.getByRole("button", { name: "Save brew" }).click();
