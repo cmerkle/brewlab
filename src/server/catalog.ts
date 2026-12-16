@@ -129,6 +129,8 @@ export const RecipeTemplate = z.object({
   grind: z.object({ position: z.number().min(-0.5).max(1.5), preferredGrinders: z.array(z.string()).default([]) }),
   steps: z.array(Step),
   notes: z.string().nullable().optional(),
+  /** When the brew should finish, in seconds; only a time the recipe itself states (a stated range → its middle). */
+  targetSec: z.number().int().min(1).max(36000).nullable().optional(),
 });
 export type RecipeTemplateT = z.infer<typeof RecipeTemplate>;
 
@@ -256,6 +258,7 @@ export function renderTemplate(t: RecipeTemplateT, owned: OwnedGear[], brewerId?
     grinderName: grinder?.name ?? null,
     grindSetting,
     steps: t.steps,
+    targetSec: t.targetSec ?? null,
     notes: [t.notes, t.credit && !t.notes?.includes(t.credit) ? `Method: ${t.credit}.` : null].filter(Boolean).join(" ") || null,
     compatible: Boolean(brewer),
   };

@@ -124,7 +124,7 @@ export function coffeeJsonRouter(db: DB) {
   const recipeOut = (rec: any) => ({
     name: rec.name, method: isMethod(rec.method) ? rec.method : null, doseG: rec.doseG, waterG: rec.waterG, tempC: rec.tempC ?? null,
     grindSetting: rec.grindSetting ?? null, steps: rec.steps ?? [], notes: rec.notes ?? null,
-    brewerId: rec.brewerId, brewerName: rec.brewerName, grinderId: rec.grinderId, grinderName: rec.grinderName,
+    brewerId: rec.brewerId, brewerName: rec.brewerName, grinderId: rec.grinderId, grinderName: rec.grinderName, targetSec: rec.targetSec ?? null,
   });
   const gearFor = (gear: Grinder[], rec: any) => {
     // Gear you can't see goes by its name only.

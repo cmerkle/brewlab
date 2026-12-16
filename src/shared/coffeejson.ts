@@ -204,17 +204,19 @@ export interface GrindOption {
 export interface RecipeBase {
   name: string; method: string | null; doseG: number | null; waterG: number | null; tempC: number | null; brewer: string | null;
   grinder: string | null; grindSetting: number | null; steps: string; notes: string;
+  /** Absent in bases kept before the target time existed (= none). */
+  targetSec?: number | null;
 }
 export function recipeBase(r: {
   name?: string | null; method?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; brewerId?: string | null; brewerName?: string | null;
-  grinderId?: string | null; grinderName?: string | null; grindSetting?: number | null; steps?: Step[] | null; notes?: string | null;
+  grinderId?: string | null; grinderName?: string | null; grindSetting?: number | null; steps?: Step[] | null; notes?: string | null; targetSec?: number | null;
 }): RecipeBase {
   return {
     name: (r.name ?? "").trim(), method: r.method ?? null, doseG: r.doseG ?? null, waterG: r.waterG ?? null, tempC: r.tempC ?? null,
     brewer: r.brewerId || (r.brewerName ? `name:${r.brewerName.trim()}` : null), grinder: r.grinderId || (r.grinderName ? `name:${r.grinderName.trim()}` : null),
     grindSetting: r.grindSetting ?? null,
     steps: JSON.stringify((r.steps ?? []).map((s) => [s.label.trim(), s.detail?.trim() || null, s.targetWaterG ?? null, s.atSec ?? null])),
-    notes: (r.notes ?? "").trim(),
+    notes: (r.notes ?? "").trim(), targetSec: r.targetSec ?? null,
   };
 }
 /** What a saved recipe or bag keeps of the element it was opened from. */
@@ -226,6 +228,8 @@ export interface ImportedRecipe {
     name: string; method: Method | null; brewerId: string | null; brewerName: string | null; doseG: number | null; waterG: number | null;
     tempC: number | null; grinderId: string | null; grinderName: string | null; grindSetting: number | null; steps: Step[]; notes: string | null;
     coffee: string | null; inventoryId: number | null;
+    /** The recipe's finish_s: when the brew should finish (the recipe's target time). */
+    targetSec: number | null;
   };
   /** The sender's grind in words ("Comandante C40, 22 clicks"), if any. */
   statedGrind: string | null;
@@ -454,15 +458,16 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     if (s.at == null) untimed++;
     steps.push({ label, detail, targetWaterG: s.pours ? s.to : null, atSec: s.at });
   }
-  const finish = isNum(r.finish_s) && r.finish_s > 0 ? Math.round(r.finish_s) : null;
+  // finish_s ("seconds from brew start to the drawdown / brewer-removal cue — for espresso, the target shot time") is the
+  // recipe's target time (owner's choice 2026-12-16; before, Brewlab added a Finish step at it).
+  const finish = isNum(r.finish_s) && r.finish_s > 0 && r.finish_s <= 36000 ? Math.round(r.finish_s) : null;
   // Steps are optional in CoffeeJSON, but a Brewlab recipe needs one to save or time: start from one, said to be Brewlab's.
   // (A share of the unchanged recipe still sends none: the kept element's steps ride as they came.)
   if (!steps.length && !untimed) {
     const shot = basis === "yield";
     steps.push({ label: shot ? "Pull the shot" : waterG != null ? `Pour to ${waterG}g` : "Brew", detail: null, targetWaterG: shot ? null : waterG, atSec: 0 });
-    warnings.push(`The recipe has no timed steps, so Brewlab started one: ${shot ? "the shot" : "all the water"} at 0:00${finish != null ? ", and Finish at the recipe's finish time" : ""}. That's Brewlab's, not the recipe's; change it as you like.`);
+    warnings.push(`The recipe has no timed steps, so Brewlab started one: ${shot ? "the shot" : "all the water"} at 0:00. That's Brewlab's, not the recipe's; change it as you like.`);
   }
-  if (finish != null && steps.length && finish > Math.max(...steps.map((s) => s.atSec ?? 0))) steps.push({ label: "Finish", detail: basis === "yield" ? "Shot time" : "Drawdown done", targetWaterG: null, atSec: finish });
   if (steps.length > 50) { warnings.push(`Only the first 50 of the recipe's ${steps.length} steps were kept.`); steps.length = 50; }
   if (untimed) warnings.push(`${untimed === 1 ? "One step has" : `${untimed} steps have`} no start time in the recipe; add ${untimed === 1 ? "it" : "them"} before saving.`);
   if (mlWeighed.length) warnings.push(`Water in millilitres was weighed at ${round(tempC ?? 20)} °C${tempC == null ? " (the recipe gives no temperature)" : ""}, since hot water weighs a little less: ${mlWeighed.slice(0, 4).join(", ")}${mlWeighed.length > 4 ? ", …" : ""}. These grams are Brewlab's estimate.`);
@@ -498,7 +503,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   const draft: ImportedRecipe["draft"] = {
     name, method, brewerId: brewer?.id ?? null, brewerName: brewer?.name ?? brewerRef?.label ?? null, doseG, waterG, tempC,
     grinderId: pick?.grinderId ?? null, grinderName: pick?.name ?? null, grindSetting: pick?.setting ?? null, steps,
-    notes: notes.join("\n\n").slice(0, 5000) || null, coffee: null, inventoryId: null,
+    notes: notes.join("\n\n").slice(0, 5000) || null, coffee: null, inventoryId: null, targetSec: finish,
   };
   return { draft, statedGrind, grind, warnings, recommended: r.recommended === true, bean: null, carried: keep(r, recipeBase(draft)) };
 }
@@ -631,6 +636,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
 export interface RecipeOut {
   name: string; method: Method | null; doseG: number; waterG: number; tempC: number | null; grindSetting: number | null;
   steps: Step[]; notes: string | null; brewerId?: string | null; brewerName?: string | null; grinderId?: string | null; grinderName?: string | null;
+  targetSec?: number | null;
 }
 export interface WriteContext {
   /** CoffeeJSON's gear registry, as for reading. */
@@ -656,6 +662,7 @@ function gearObj(g: GearRef | null, name: string | null, ctx: WriteContext) {
 /** A Brewlab recipe as a CoffeeJSON recipe element, written fresh from its fields. */
 function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   const espresso = r.method === "espresso";
+  // A Finish step without water (how Brewlab read finish_s before the target time) still goes out as finish_s when there's no target.
   const lastFinish = r.steps.length > 1 && /^finish$/i.test(r.steps.at(-1)!.label.trim()) && r.steps.at(-1)!.targetWaterG == null && r.steps.at(-1)!.atSec != null;
   const steps = (lastFinish ? r.steps.slice(0, -1) : r.steps).map((s) => {
     const label = s.label.trim();
@@ -683,7 +690,7 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
     ...(r.tempC != null ? { water_temp: { value: r.tempC, unit: "celsius" } } : {}),
     ...(grinder || setting ? { grind: { ...(grinder ? { grinder } : {}), ...(setting ? { setting } : {}) } } : {}),
     ...(steps.length ? { steps } : {}),
-    ...(lastFinish ? { finish_s: r.steps.at(-1)!.atSec } : {}),
+    ...(r.targetSec != null ? { finish_s: r.targetSec } : lastFinish ? { finish_s: r.steps.at(-1)!.atSec } : {}),
     ...(notes ? { notes } : {}),
   };
 }
@@ -765,7 +772,9 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
     if (Object.keys(g).length) out.grind = g; else delete out.grind;
   }
   const stepsChanged = now.steps !== was.steps, notesChanged = now.notes !== was.notes;
-  if (stepsChanged) overlay(out, fresh, ["steps", "finish_s"]);
+  const targetChanged = (now.targetSec ?? null) !== (was.targetSec ?? null);
+  if (stepsChanged) overlay(out, fresh, ["steps"]);
+  if (targetChanged || (stepsChanged && now.targetSec == null)) overlay(out, fresh, ["finish_s"]);
   if (notesChanged) overlay(out, fresh, ["notes", "description"]); // the opened notes held the description
   if (now.name !== was.name || stepsChanged || notesChanged) { delete out.localizations; delete out.lang; }
   conformRecipe(out);

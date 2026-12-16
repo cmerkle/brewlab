@@ -3,6 +3,7 @@ import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, Glyph, NumInput, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab } from "../ui";
+import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { scaleSteps, scaleStepTimes, timeFactor, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
@@ -39,6 +40,8 @@ export interface BrewPlan {
   selectedGrinderId?: string | null;
   /** The roast the recipe was written for (null = the roast nudge's baseline). */
   roastLevel?: string | null;
+  /** When the brew should finish, in seconds (the recipe's, or a re-brewed brew's). */
+  targetSec?: number | null;
 }
 
 export const planFromRecipe = (r: Recipe): BrewPlan => ({ ...r, recipeId: r.id });
@@ -46,6 +49,7 @@ export const planFromBrew = (b: Brew): BrewPlan => ({
   recipeId: b.recipeId, name: b.recipeName || "Re-brew", brewerId: b.brewerId, brewerName: b.brewerName, method: b.method,
   coffee: b.coffee, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grinderId: b.grinderId, grinderName: b.grinderName,
   grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, steps: b.steps ?? [], inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
+  targetSec: b.targetSec ?? null,
 });
 
 /* ------------------------------ active brew (survives the PWA being closed) ------------------------------ */
@@ -273,6 +277,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   // Timing for a different dose (setting; Brew setup's field can change it for this brew): step times × timeScale.
   const [timePct, setTimePct] = useState<number | null>(resume ? resume.timePct ?? null : settings.timeNudge.enabled ? settings.timeNudge.percent : null);
   const timeScale = timeFactor(plan.doseG, dose, timePct);
+  // The target time moves with the step times when the dose timing is on.
+  const target = scaleTarget(plan.targetSec, timeScale), margin = settings.targetMarginPct;
   // Only a recipe with timed steps (a step after 0:00) has anything to stretch.
   const timedSteps = plan.steps.some((s) => (s.atSec ?? 0) > 0);
   // The pours for this brew: the recipe's, or Brew setup's own copy once one was edited, added or removed (the recipe never changes;
@@ -475,7 +481,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         // The steps as brewed; rescaled only when the log's water was changed from what the timer ended with.
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         steps: timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank,
+        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank,
         tasteTags, processTags, sliders, timeline, suggestionFrom,
       });
       clearActiveBrew();
@@ -576,6 +582,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
             </RatioFields>
           </div>
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
+          {target != null && <p className="hint" data-testid="sd-target">Target time {fmtTarget(target)}{timeScale !== 1 ? ", adjusted for the dose" : ""}.</p>}
           {timedSteps && dose !== plan.doseG && (
             <div className="group">
               <Field label="Timing per 2× dose (%)" htmlFor="sd-timing" info="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
@@ -655,6 +662,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
           {resume && startAt && <div className="hint">Resumed — the timer kept running while the app was closed.</div>}
           {!startAt && <div className="hint" data-testid="timer-ready">Set up and ready — tap <strong>Start timer</strong> when you start pouring.</div>}
           <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
+          {target != null && (() => {
+            const at = againstTarget(elapsed, target, margin), t = fmtTarget(target);
+            const state = !startAt || at.state === "short" ? "before" : at.state === "in" ? "in" : "past";
+            return <div className={`timer-target ${state}`} data-testid="timer-target" aria-live="polite">
+              {state === "in" ? `On target (${t})` : state === "past" ? `Past the target (${t}) by ${at.diff} s` : `Target ${t}`}
+            </div>;
+          })()}
           <div className="now-step">
             {!startAt && concurrent.length > 1 && <div className="hint">Review these steps before starting the timer.</div>}
             {concurrent.map(({ step, i: si }, i) => <div key={i}>
@@ -728,6 +742,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
               <NumInput id="lg-time" value={logTime} onChange={setLogTime} min={0} max={limits?.totalTimeSec.max} decimals={0} />
             </Field>
             </div>
+            {target != null && logTime != null && <p className="muted small hint" data-testid="lg-target">{fmtTime(logTime)}: {targetWords(logTime, target, margin)}</p>}
           </div>
           <div className="group">
             <div className="cols cols-2">

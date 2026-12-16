@@ -79,7 +79,7 @@ that stores what it opens to refuse such a document.
   - A step **pours when it has a time and a water target, whatever its kind** (the format's data guard).
     `to_water` is cumulative, and labels like "Bloom", "Pour 2" or "Drawdown" are Brewlab's own names.
   - A water target without a time stays in the step's words. Untimed prep before the first timed step goes
-    into the notes ("Before you start"). An unknown kind is a plain step, and `finish_s` adds *Finish*.
+    into the notes ("Before you start"). An unknown kind is a plain step. `finish_s` ("seconds from brew start to the drawdown / brewer-removal cue — for espresso, the target shot time") is the recipe's **target time**, both ways; a recipe saved before target times, whose last step is a *Finish* step without water, still sends that step's time as `finish_s` when it has no target.
   - A recipe with no timed steps (steps are optional in the format) gets one to start from, all the water at 0:00, labelled
     as Brewlab's: a Brewlab recipe needs a step to save or time. Shared unchanged, the recipe still sends no steps.
 - **The rest, into the notes:**

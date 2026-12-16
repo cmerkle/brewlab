@@ -245,6 +245,12 @@ test("stash recommendations use selected gear and brew history, and reject unsaf
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal(result.body.inventoryId, bag.id);
   assert.equal(result.body.grinderName, "Test ZP6");
+  assert.equal(result.body.targetSec, null, "a reply without a target time has none");
+  AI_REPLY = { ...AI_REPLY, targetSec: 194.6 };
+  assert.equal((await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).body.targetSec, 195, "a suggested target time is kept, in whole seconds");
+  AI_REPLY = { ...AI_REPLY, targetSec: -5 };
+  assert.equal((await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).body.targetSec, null, "an impossible target is dropped, the plan kept");
+  AI_REPLY = { ...AI_REPLY, targetSec: null };
   AI_REPLY = { ...AI_REPLY, grindSecondary: "invented secondary dial" };
   assert.equal((await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).body.grindSecondary, null, "a grinder without a separate adjustment cannot receive a secondary setting");
   const dual = (await call("POST", "/api/gear", { name: "Dual dial test grinder", type: "grinder", units: "rotations", grindRanges: { ...spec.zp6.grindRanges, secondaryLabel: "Fine dial" } })).body;

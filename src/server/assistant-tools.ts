@@ -2,6 +2,7 @@
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
 // plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
 // goes in the prompt so the model knows what exists; the tools give the details and everything older.
+import { targetWords } from "../shared/target.js";
 import { z } from "zod";
 import type { DB } from "./db.js";
 import { localDayOf, todayLocal } from "./db.js";
@@ -109,11 +110,13 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   // brewedOn is the local day, the one the log shows and from/to filter on.
   const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
     grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, rating: b.rating, tasteTags: b.tasteTags,
-    ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec, waterName: b.waterName ?? null, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
+    ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec,
+    ...(b.targetSec != null ? { targetSec: b.targetSec, ...(b.totalTimeSec != null ? { againstTarget: targetWords(b.totalTimeSec, b.targetSec, settings.targetMarginPct) } : {}) } : {}), waterName: b.waterName ?? null, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
     // Steps that went differently from the plan (over/under-poured, started late/early); get_brew has every step.
     ...(timelineDiffs(b.timeline, b.steps).length ? { offPlan: timelineDiffs(b.timeline, b.steps) } : {}) });
   const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
-    doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, waterName: r.waterName ?? null, favorite: r.favorite, ...(r.owner ? { owner: r.owner, editable: false } : {}) });
+    doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, waterName: r.waterName ?? null, favorite: r.favorite,
+    ...(r.targetSec != null ? { targetSec: r.targetSec } : {}), ...(r.owner ? { owner: r.owner, editable: false } : {}) });
 
   /** Always in the prompt: enough to know what exists and to link drafts by id. */
   function snapshot() {

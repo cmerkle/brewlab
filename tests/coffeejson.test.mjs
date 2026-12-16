@@ -116,8 +116,9 @@ test("API: a recipe opens as a draft with your gear; your grinder's setting is r
     assert.deepEqual([x.draft.grinderId, x.draft.grindSetting], [zp6.id, 5]);
     assert.deepEqual(x.grind.map((o) => [o.name, o.setting, o.how]), [["Test K6", 90, "converted"], ["Test ZP6", 5, "same"]]);
     assert.equal(x.statedGrind, "1Zpresso ZP6, 5.0 rotations", "a registry id shows the registry's name");
-    // Steps in order; prep before the timer goes to the notes; an untimed step stays untimed (and is flagged); finish_s ends it.
-    assert.deepEqual(x.draft.steps.map((s) => [s.label, s.atSec, s.targetWaterG]), [["Bloom to 40g", 0, 40], ["Pour 1 to 150g", 45, 150], ["Pour 2 to 250g", 80, 250], ["Stir", null, null], ["Finish", 200, null]]);
+    // Steps in order; prep before the timer goes to the notes; an untimed step stays untimed (and is flagged); finish_s is the target time.
+    assert.deepEqual(x.draft.steps.map((s) => [s.label, s.atSec, s.targetWaterG]), [["Bloom to 40g", 0, 40], ["Pour 1 to 150g", 45, 150], ["Pour 2 to 250g", 80, 250], ["Stir", null, null]]);
+    assert.equal(x.draft.targetSec, 200);
     assert.equal(x.draft.steps[2].detail, "over 20 s");
     assert.match(x.draft.notes, /^Before you start:\n- Prep: rinse the filter/);
     assert.match(x.draft.notes, /Grind in the recipe: 1Zpresso ZP6, 5\.0 rotations\./);
@@ -476,12 +477,22 @@ test("audit: odd text never reaches a built-in name; no steps gets one to start 
   assert.ok(!/native code/.test(JSON.stringify(oddBean)));
   // A recipe without steps can be saved and timed: Brewlab starts one, and says so.
   const press = readCoffeeJson(doc({ title: "Press", method: "french_press", coffee: { value: 30, unit: "gram" }, water: { value: 500, unit: "gram" }, finish_s: 240 }), ctx).recipes[0];
-  assert.deepEqual(press.draft.steps.map((s) => [s.label, s.targetWaterG, s.atSec]), [["Pour to 500g", 500, 0], ["Finish", null, 240]]);
+  assert.deepEqual(press.draft.steps.map((s) => [s.label, s.targetWaterG, s.atSec]), [["Pour to 500g", 500, 0]]);
+  assert.equal(press.draft.targetSec, 240, "finish_s is the target time");
   assert.equal(validateBrewPlan(press.draft.name, press.draft.doseG, press.draft.waterG, press.draft.steps), null);
   assert.ok(press.warnings.some((w) => /no timed steps/.test(w)));
   // …and shared unchanged it still sends no steps (the kept element's ride as they came).
   const gen = { name: "Brewlab", version: "0.0.0" }, none = { brewer: null, brewerName: null, grinder: null, grinderName: null };
   assert.equal(toCoffeeJson(press.draft, none, gen, {}, press.carried).recipes[0].steps, undefined);
+  // The target time is finish_s both ways: shared unchanged it rides as it came, a changed target goes out, and a recipe saved
+  // before target times (a Finish step without water as its last step) still sends that step's time when it has no target.
+  assert.equal(toCoffeeJson(press.draft, none, gen, {}, press.carried).recipes[0].finish_s, 240);
+  assert.equal(toCoffeeJson({ ...press.draft, targetSec: 270 }, none, gen, {}, press.carried).recipes[0].finish_s, 270);
+  assert.equal(toCoffeeJson({ ...press.draft, targetSec: null }, none, gen, {}, press.carried).recipes[0].finish_s, undefined, "a cleared target isn't sent");
+  const legacy = { ...press.draft, targetSec: null, steps: [...press.draft.steps, { label: "Finish", detail: "Drawdown done", targetWaterG: null, atSec: 230 }] };
+  const legacyOut = toCoffeeJson(legacy, none, gen).recipes[0];
+  assert.equal(legacyOut.finish_s, 230);
+  assert.equal(legacyOut.steps.length, 1, "the Finish step goes out as finish_s, not as a step");
   // An element too big to keep isn't kept (saving would refuse it); a share writes it fresh.
   const big = readCoffeeJson(doc({ title: "Big", coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" }, steps: [{ at_s: 0, to_water: { value: 250, unit: "gram" } }], pad: "x".repeat(70000) }), ctx).recipes[0];
   assert.equal(big.carried, null);

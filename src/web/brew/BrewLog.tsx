@@ -9,6 +9,7 @@ import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
 import { ScaleDialog, StepList, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES, type Step } from "../../shared/brew";
+import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS } from "../../shared/grind";
@@ -257,10 +258,11 @@ export function peopleLine(b: Brew, myId: number | undefined) {
 const WIDE_FACTS = new Set(["Coffee", "Grind", "Water recipe"]);
 
 export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boolean }) {
-  const { gear, bags } = useData();
+  const { gear, bags, settings } = useData();
   const temp = useTemp();
   const bag = bags.find((x) => x.id === b.inventoryId);
   const grind = grindLabel(b, gear);
+  const bt = b.targetSec ?? null;
   const facts: [string, string | null][] = [
     ["Brewer", b.brewerName],
     ["Grind category", b.method ? METHOD_LABELS[b.method] : null],
@@ -270,7 +272,8 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
     ["Ratio", fmtRatio(ratioOf(b.doseG, b.waterG))],
     ["Temp", b.tempC != null ? temp.fmt(b.tempC) : null],
     ["Grind", grind !== "—" ? grind : null],
-    ["Time", b.totalTimeSec != null ? fmtTime(b.totalTimeSec) : null],
+    ["Time", b.totalTimeSec != null ? `${fmtTime(b.totalTimeSec)}${bt != null ? ` · ${targetWords(b.totalTimeSec, bt, settings.targetMarginPct)}` : ""}` : null],
+    ...(bt != null && b.totalTimeSec == null ? [["Target time", fmtTarget(bt)] as [string, string]] : []),
     ["Water recipe", b.waterName],
   ];
   return (
@@ -469,6 +472,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     const moved = (brew ? brewedOn !== localDay(savedBrew?.brewedAt ?? brew.brewedAt) : brewedOn < today);
     const [y, m, d] = brewedOn.split("-").map(Number);
     const body = { ...form, recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null,
+      // A new brew keeps its recipe's target time; an edit keeps the brew's own (the server merges it).
+      ...(!brew && recipeOf?.targetSec != null ? { targetSec: recipeOf.targetSec } : {}),
       ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };
     try {
       const saved = brew ? await api.put<Brew>(`/api/brews/${brew.id}`, body) : await api.post<Brew>("/api/brews", body);
@@ -518,7 +523,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />
         <div className="cols cols-2">
         <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
-        <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} /></Field>
+        <Field label="Total time (s)" htmlFor="bl-time"><NumInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} decimals={0} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>
         </div>
         <div className="group">
