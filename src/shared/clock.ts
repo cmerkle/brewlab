@@ -1,4 +1,6 @@
-// Time fields in the UI show and take m:ss (h:mm:ss from an hour); values stay whole seconds (owner's choice 2026-12-16).
+// Time fields in the UI show m:ss (h:mm:ss from an hour) and are typed as digits that fill from the right, like a microwave:
+// 3 → 0:03, 315 → 3:15, 12345 → 1:23:45; seconds or minutes past 59 carry over (90 → 1:30). Values stay whole seconds
+// (owner's choices 2026-12-16: phones' number pads have no colon).
 
 /** Seconds as "m:ss" ("h:mm:ss" from an hour); "" for none. */
 export function fmtClock(sec: number | null | undefined): string {
@@ -18,3 +20,21 @@ export function parseClock(text: string): number | null {
   return h * 3600 + mm * 60 + ss;
 }
 
+
+/** The digits typed into a time field (at most 6: h mm ss), without leading zeros. */
+export const clockDigits = (text: string) => text.replace(/\D/g, "").replace(/^0+/, "").slice(-6);
+
+/** Digits as they read while typing, filled from the right: "3" → "0:03", "315" → "3:15", "12345" → "1:23:45". */
+export function fmtDigits(d: string): string {
+  if (!d) return "";
+  const p = d.padStart(3, "0"), ss = p.slice(-2), rest = p.slice(0, -2);
+  if (rest.length <= 2) return `${Number(rest)}:${ss}`;
+  return `${Number(rest.slice(0, -2))}:${rest.slice(-2)}:${ss}`;
+}
+
+/** The seconds typed digits stand for; past-59 seconds or minutes carry over ("90" → 90 s = 1:30, "175" → 1:75 = 2:15). */
+export function digitsToSec(d: string): number | null {
+  if (!d) return null;
+  const p = d.padStart(6, "0");
+  return Number(p.slice(0, 2)) * 3600 + Number(p.slice(2, 4)) * 60 + Number(p.slice(4, 6));
+}

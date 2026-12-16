@@ -7,7 +7,7 @@ import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest"
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
-import { fmtClock, parseClock } from "../shared/clock";
+import { clockDigits, digitsToSec, fmtClock, fmtDigits, parseClock } from "../shared/clock";
 export { fmtClock, parseClock };
 import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
 import { tagMatches } from "../shared/filters";
@@ -430,27 +430,31 @@ export function NumInput(props: {
   );
 }
 
-/** A time field: shows and takes m:ss (plain seconds work too); the value stays whole seconds (owner's choice 2026-12-16). */
+/** A time field: shows m:ss and takes digits that fill from the right (315 → 3:15; 90 → 1:30 once you leave it), so a phone's
+    number pad is enough. The value stays whole seconds (owner's choices 2026-12-16). */
 export function TimeInput(props: { value: number | null | undefined; onChange: (n: number | null) => void; min?: number; max?: number; id?: string; "aria-label"?: string; className?: string; placeholder?: string }) {
   const { value, onChange } = props;
   const [text, setText] = useState(fmtClock(value));
-  const focused = useRef(false);
+  const focused = useRef(false), fresh = useRef(false);
   useEffect(() => { if (!focused.current) setText(fmtClock(value)); }, [value]);
-  const n = parseClock(text);
-  const bad = n != null && (Number.isNaN(n) || (props.min != null && n < props.min) || (props.max != null && n > props.max));
+  const n = digitsToSec(clockDigits(text));
+  const bad = n != null && ((props.min != null && n < props.min) || (props.max != null && n > props.max));
   return (
     <input id={props.id} className={`num time ${bad ? "invalid" : ""} ${props.className ?? ""}`} type="text" inputMode="numeric" autoComplete="off"
       aria-label={props["aria-label"]} aria-invalid={bad || undefined} placeholder={props.placeholder ?? "m:ss"} value={text}
-      onFocus={() => (focused.current = true)}
+      onFocus={() => { focused.current = true; fresh.current = true; }}
       onBlur={() => { focused.current = false; setText(fmtClock(value)); }}
       onChange={(e) => {
-        // Phones' number pads often have no colon: "." works as one.
-        const t = e.target.value.replace(/[.,]/g, ":");
-        if (!/^[\d:]*$/.test(t) || (t.match(/:/g) ?? []).length > 2) return;
-        setText(t);
-        const v = parseClock(t);
-        if (v == null) onChange(null);
-        else if (!Number.isNaN(v)) onChange(v);
+        let raw = e.target.value;
+        // The first key after a tap starts a new time (typing after 3:15 doesn't make 31:55); Backspace then clears it.
+        if (fresh.current && text) {
+          if (raw.startsWith(text)) raw = raw.slice(text.length);
+          else if (raw.length < text.length && text.startsWith(raw)) raw = "";
+        }
+        fresh.current = false;
+        const d = clockDigits(raw);
+        setText(fmtDigits(d));
+        onChange(digitsToSec(d));
       }} />
   );
 }
@@ -1016,10 +1020,14 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 /** A textarea as tall as its text (one line when empty): long step details wrap instead of running off the side. */
-export function AutoTextarea({ value, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+/** A textarea that grows with its text. `singleLine`: one line of text that still wraps on screen (a step's name):
+    Enter adds no line break and pasted line breaks become spaces. */
+export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string; singleLine?: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const fit = () => { const el = ref.current; if (!el) return; el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
   useLayoutEffect(fit, [value]);
   useEffect(() => { const ro = new ResizeObserver(fit); if (ref.current) ro.observe(ref.current); return () => ro.disconnect(); }, []);
-  return <textarea ref={ref} rows={1} value={value} {...rest} />;
+  return <textarea ref={ref} rows={1} value={value} enterKeyHint={singleLine ? "done" : undefined} className={`auto-grow ${className ?? ""}`} {...rest}
+    onKeyDown={(e) => { if (singleLine && e.key === "Enter") e.preventDefault(); onKeyDown?.(e); }}
+    onChange={(e) => { if (singleLine && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, " "); onChange?.(e); }} />;
 }

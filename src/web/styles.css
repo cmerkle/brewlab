@@ -1014,6 +1014,7 @@ div.group > .step-record-head { flex-wrap: wrap; gap: 2px 12px; padding-top: 10p
 div.group > input { width: 100%; max-width: none; min-height: 44px; border-radius: 0; padding-left: 16px; padding-right: 16px;
   background: linear-gradient(var(--line), var(--line)) no-repeat 16px 0 / calc(100% - 16px) 1px; } /* inputs can't have ::before: the hairline is drawn as a background */
 div.group > input:focus-visible { box-shadow: none; border-color: transparent; background-color: var(--fill); }
+textarea.auto-grow { resize: none; overflow: hidden; line-height: 1.35; }
 /* A step's detail: a row like the inputs above it, growing with its text (AutoTextarea). */
 div.group > textarea.step-detail { width: 100%; max-width: none; min-height: 44px; border-radius: 0; padding: 11px 16px; resize: none; overflow: hidden; line-height: 1.35;
   background: linear-gradient(var(--line), var(--line)) no-repeat 16px 0 / calc(100% - 16px) 1px; }
