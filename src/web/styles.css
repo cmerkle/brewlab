@@ -262,6 +262,7 @@ html.tabbar .tabs:not(.small) {
 .import-link-row input { flex: 1 1 0; min-width: 0; }
 .import-link-row button { flex: 0 0 auto; white-space: nowrap; }
 .row.wrap { flex-wrap: wrap; }
+.row.fields-end { align-items: flex-end; } /* labelled fields beside a button: the button lines up with the boxes, not the labels */
 .grow { flex: 1; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .toolbar select { width: auto; flex: 1 1 160px; }
