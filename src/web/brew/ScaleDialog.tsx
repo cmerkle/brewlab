@@ -2,7 +2,7 @@ import { WhoDrank } from "../Auth";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
-import { FullScreen, Glyph, NumInput, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput } from "../ui";
+import { FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { scaleSteps, scaleStepTimes, timeFactor, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
@@ -896,7 +896,7 @@ function StepDialog({ step, index, onSave, onClose, waterLocked, lastPour }: {
       <div className="stack grouped">
         <p className="hint">For this brew only; the recipe doesn't change.</p>
         <div className="group">
-          <Field label="Name" htmlFor="sd-step-label"><input id="sd-step-label" value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} /></Field>
+          <Field label="Name" htmlFor="sd-step-label"><AutoTextarea singleLine id="sd-step-label" value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} /></Field>
           <Field label="Detail" htmlFor="sd-step-detail"><textarea id="sd-step-detail" rows={2} value={detail} maxLength={500} onChange={(e) => setDetail(e.target.value)} /></Field>
         </div>
         <div className="group">

@@ -120,3 +120,21 @@ test("time fields: m:ss (h:mm:ss from an hour) shown and typed, plain seconds st
   assert.ok(Number.isNaN(parseClock("1:75:00")));
   assert.ok(Number.isNaN(parseClock("abc")));
 });
+
+test("time fields fill digits from the right: 315 → 3:15, and past-59 values carry over", async () => {
+  const { clockDigits, fmtDigits, digitsToSec } = await import("../dist/shared/clock.js");
+  assert.equal(fmtDigits("3"), "0:03");
+  assert.equal(fmtDigits("31"), "0:31");
+  assert.equal(fmtDigits("315"), "3:15");
+  assert.equal(fmtDigits("1230"), "12:30");
+  assert.equal(fmtDigits("12345"), "1:23:45");
+  assert.equal(fmtDigits(""), "");
+  assert.equal(digitsToSec("315"), 195);
+  assert.equal(digitsToSec("90"), 90, "90 seconds (shown as 1:30 once formatted)");
+  assert.equal(digitsToSec("175"), 135, "1:75 carries to 2:15");
+  assert.equal(digitsToSec("12345"), 5025);
+  assert.equal(digitsToSec(""), null);
+  assert.equal(clockDigits("3:15"), "315", "a pasted 3:15");
+  assert.equal(clockDigits("0:03"), "3", "leading zeros dropped, so backspace on 0:03 empties it");
+  assert.equal(clockDigits("1234567"), "234567", "at most six digits");
+});
