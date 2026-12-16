@@ -229,6 +229,20 @@ try {
     await card.getByRole("button", { name: "Table" }).click();
     assert.ok(await card.locator("table tr").count() > 1, "the table lists the periods with coffee");
   });
+  await step("Overview on desktop: eight half-width cards, two to a row, each pair the same height", async () => {
+    const d = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await d.goto(`${base}/#/brew/insights/overview`);
+    await d.getByTestId("chart-rating-trend").waitFor();
+    const boxes = await d.locator(".insights-grid > .insight-card").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { id: e.dataset.testid, x: r.x, y: r.y, w: r.width, h: r.height }; }));
+    assert.deepEqual(boxes.map((b) => b.id), ["chart-timeline", "chart-when", "chart-cum-grams", "chart-cum-spend", "chart-cost", "chart-rating-trend", "chart-ratings", "chart-ratios"]);
+    const grid = await d.locator(".insights-grid").boundingBox();
+    for (let i = 0; i < 8; i += 2) {
+      const [a, b] = [boxes[i], boxes[i + 1]];
+      assert.ok(a.w < grid.width * 0.6 && b.w < grid.width * 0.6, `${a.id} and ${b.id} are half width`);
+      assert.ok(Math.abs(a.y - b.y) < 1 && Math.abs(a.h - b.h) < 1 && b.x > a.x, `${a.id} and ${b.id} share a row at the same height`);
+    }
+    await d.close();
+  });
   assert.deepEqual(errors, []);
   console.log(`taste insights: ${passed} passed`);
 } catch (e) {

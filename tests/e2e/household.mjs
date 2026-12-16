@@ -149,7 +149,7 @@ try {
   const who = bf.locator('[data-testid="who-drank"]');
   check(await who.isVisible(), "logging a brew asks who drank it");
   {
-    const [card, title] = [await who.boundingBox(), await who.locator("legend").boundingBox()];
+    const [card, title] = [await who.boundingBox(), await who.locator(".who-drank-title").boundingBox()];
     check(title.y >= card.y + 2, `"Who drank this?" sits inside its card (title top ${Math.round(title.y)}, card top ${Math.round(card.y)})`);
   }
   await who.getByLabel("Sam").check();
@@ -304,7 +304,8 @@ try {
   await p.goto(`${BASE}/#/brew/log`);
   const forBoth = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "For you and Sam" }) }).first();
   await forBoth.getByTestId("brew-details-open").click();
-  check(/Sam · 4★/.test(await p.getByTestId("brew-page-others").innerText()), "the brew's page shows Sam's rating");
+  { const who = await p.getByTestId("brew-page-others").innerText();
+    check(/Who drank it/.test(who) && /\(you\)/.test(who) && /Sam · 4★/.test(who), `the brew's page lists who drank it, you and Sam with Sam's rating: ${who.replace(/\n/g, " | ")}`); }
   await p.getByTestId("brew-rate").click();
   const det = p.locator('[data-testid="brew-details"]');
   await det.waitFor();

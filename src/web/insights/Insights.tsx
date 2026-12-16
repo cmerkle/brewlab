@@ -224,6 +224,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </div>
       </section>
 
+      {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">
         <ChartCard testId="chart-timeline" title={`Brews per ${unit}`} sub={`${nBrews} brew${nBrews === 1 ? "" : "s"} · ${grams(d.k.brewGrams)}`}
           table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Brews", "Coffee (g)"], rows: tl.map((b) => [b.label, b.brews, Math.round(b.grams)]) }}>
@@ -247,12 +248,22 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           {spend.skipped > 0 && <p className="muted small insight-foot">{spend.skipped} bag{spend.skipped === 1 ? " has" : "s have"} no price or purchase date, so {spend.skipped === 1 ? "isn't" : "aren't"} counted.</p>}
         </ChartCard>
 
-        <ChartCard wide testId="chart-cost" title={`Cost of your coffee per ${unit}`}
+        <ChartCard testId="chart-cost" title={`Cost of your coffee per ${unit}`}
           sub={`The coffee you used, priced by its bag · ${cents(costTl.total)} in ${PERIODS[p].label.toLowerCase()}`}
           table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.cost || b.unpricedG).map((b) => [b.label, cents(b.cost), b.grams, b.unpricedG || "—"]) }}>
           <ColumnChart data={costTl.buckets.map((b) => ({ label: b.label, value: b.cost, detail: b.grams ? `${b.grams} g${b.unpricedG ? `, ${b.unpricedG} g without a price` : ""}` : b.unpricedG ? `${b.unpricedG} g without a price` : undefined }))}
-            unit={["", ""]} format={cents} tickFormat={(n) => money(n)} ariaLabel={`Cost of your coffee per ${unit}`} height={200} />
+            unit={["", ""]} format={cents} tickFormat={(n) => money(n)} ariaLabel={`Cost of your coffee per ${unit}`} height={190} />
           <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} />
+        </ChartCard>
+
+        <ChartCard testId="chart-rating-trend" title={`Average rating per ${unit}`} sub={`Rated brews only · 1★ red to 5★ green`}
+          table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Average rating", "Rated brews"], rows: tl.filter((b) => b.rated).map((b) => [b.label, `${(b.ratingSum / b.rated).toFixed(1)}★`, b.rated]) }}>
+          <ColumnChart top={5} height={190} ariaLabel={`Average rating per ${unit}`} unit={["★", "★"]} format={(n) => n.toFixed(1)}
+            data={tl.map((b) => {
+              const avg = b.rated ? b.ratingSum / b.rated : 0;
+              return { label: b.label, value: avg, color: b.rated ? rateColor(avg) : undefined, none: b.rated ? undefined : "No rated brews",
+                detail: b.rated ? `${b.rated} rated brew${b.rated === 1 ? "" : "s"}` : undefined };
+            })} />
         </ChartCard>
 
         <ChartCard testId="chart-ratings" title="Brew ratings" sub={`${d.inP.filter((b) => b.rating != null).length} rated`}
@@ -265,17 +276,6 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           <ColumnChart data={ratioCounts(d.inP).map((c, i) => ({ label: RATIO_BINS[i], value: c }))} unit={["brew", "brews"]} height={170} ariaLabel="Brews by ratio" labelGap={34} />
         </ChartCard>
 
-        {tl.some((b) => b.rated) && (
-          <ChartCard wide testId="chart-rating-trend" title={`Average rating per ${unit}`} sub={`Rated brews only · 1★ red to 5★ green`}
-            table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Average rating", "Rated brews"], rows: tl.filter((b) => b.rated).map((b) => [b.label, `${(b.ratingSum / b.rated).toFixed(1)}★`, b.rated]) }}>
-            <ColumnChart top={5} height={190} ariaLabel={`Average rating per ${unit}`} unit={["★", "★"]} format={(n) => n.toFixed(1)}
-              data={tl.map((b) => {
-                const avg = b.rated ? b.ratingSum / b.rated : 0;
-                return { label: b.label, value: avg, color: b.rated ? rateColor(avg) : undefined, none: b.rated ? undefined : "No rated brews",
-                  detail: b.rated ? `${b.rated} rated brew${b.rated === 1 ? "" : "s"}` : undefined };
-              })} />
-          </ChartCard>
-        )}
 
       </div>
       </>}
