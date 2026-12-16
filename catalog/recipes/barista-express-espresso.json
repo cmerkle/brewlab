@@ -1,7 +1,7 @@
 {
   "id": "barista-express-espresso",
   "legacyId": 1020,
-  "version": 1,
+  "version": 2,
   "name": "Barista Express Espresso",
   "genericName": "Espresso (1:2)",
   "credit": null,
@@ -31,5 +31,6 @@
       "detail": "54mm double basket, 1:2 in about 28–32 seconds"
     }
   ],
-  "notes": "Default 1:2 espresso on the Breville Barista Express (54mm portafilter)."
+  "notes": "Default 1:2 espresso on the Breville Barista Express (54mm portafilter).",
+  "targetSec": 30
 }

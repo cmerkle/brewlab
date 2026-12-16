@@ -163,6 +163,8 @@ export interface Recipe {
   waterName: string | null;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
+  /** When the whole brew should finish, in seconds. */
+  targetSec?: number | null;
   /** Households: who it belongs to; `mine` false = someone else's, shared with you (read-only). */
   userId?: number;
   mine?: boolean;
@@ -192,6 +194,8 @@ export interface Brew {
   rating: number | null;
   notes: string | null;
   totalTimeSec: number | null;
+  /** The target time it was brewed to (its recipe's, scaled with the dose timing). */
+  targetSec?: number | null;
   brewedAt: string;
   /** The water recipe this brew used (name kept if that water is deleted). */
   waterId: number | null;

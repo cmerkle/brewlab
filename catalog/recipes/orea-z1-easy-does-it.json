@@ -1,6 +1,6 @@
 {
   "id": "orea-z1-easy-does-it",
-  "version": 1,
+  "version": 2,
   "name": "Orea Z1 — Easy does it",
   "credit": "Orea",
   "method": "pourover",
@@ -51,5 +51,6 @@
       "detail": "Let it draw down — done around 2:30–3:00"
     }
   ],
-  "notes": "Orea's own Z1 percolation recipe (orea.uk/guides-z1): medium/coarse, 22–26 clicks (Comandante). The Z1 needs its Melodrip; no pre-wetting or pre-heating."
+  "notes": "Orea's own Z1 percolation recipe (orea.uk/guides-z1): medium/coarse, 22–26 clicks (Comandante). The Z1 needs its Melodrip; no pre-wetting or pre-heating.",
+  "targetSec": 165
 }
