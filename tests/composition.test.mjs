@@ -242,6 +242,10 @@ test("elevation bands: in the person's unit and band size, ordered low to high; 
   assert.deepEqual(groupsOf(brews, (b) => bf.get(b), "band").map((g) => [g.label, g.cups.length]), [["1,000–1,499 m", 2], ["1,500–1,999 m", 1], ["2,000–2,499 m", 1]]);
   assert.deepEqual(coffeeValues(bags[3], "elevation"), ["1,000–1,499 m", "2,000–2,499 m"]);
   assert.deepEqual(coffeeValues({ id: 9, name: "Plain", elevationLow: 1300 }, "elevation"), ["1,250–1,499 m"], "without worked-out bands: metres, default band");
+  const { sortBags } = await import("../dist/shared/stash.js");
+  assert.deepEqual(sortBags(bags.map((b) => ({ ...b, ...(b.components ? C.summaryOf(b.components) : {}), status: "open" })), "elevation", "desc").map((b) => b.name), ["A", "D", "B", "C"],
+    "highest first by the middle (D's components span 1,100–2,100 m: 1,600), no elevation last");
+  assert.deepEqual(sortBags(bags.map((b) => ({ ...b, status: "open" })), "elevation", "asc").map((b) => b.name).at(-1), "C", "missing stays last either way");
   assert.equal((await call("PUT", "/api/settings", { elevationBand: 5 })).status, 400);
   assert.equal((await call("PUT", "/api/settings", { elevationBand: 300 })).status, 200);
   await call("PUT", "/api/settings", { elevationBand: null });

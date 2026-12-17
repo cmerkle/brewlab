@@ -1,5 +1,6 @@
 // Stash sorting, search and filters (pure functions, shared so they can be unit-tested).
 export { varietiesOf } from "./composition.js";
+import { elevationMid } from "./elevation.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
 import { fold, ratingValue, type DateDef, type FacetDef } from "./filters.js";
 
@@ -48,6 +49,8 @@ export const BAG_SORTS = {
   lastBrewed: { label: "Last brewed", kind: "date", dir: "desc" },
   rating: { label: "Rating", kind: "number", dir: "desc" },
   price: { label: "Price", kind: "number", dir: "asc" },
+  // The middle of a range; a blend's own elevation spans its components (summaryOf), so its middle.
+  elevation: { label: "Elevation", kind: "number", dir: "desc" },
   remainingG: { label: "Coffee left", kind: "number", dir: "desc" },
 } as const;
 export type BagSort = keyof typeof BAG_SORTS;
@@ -68,8 +71,8 @@ export function sortBags<T extends SortableBag>(bags: T[], by: BagSort, dir: Sor
   const kind = BAG_SORTS[by].kind;
   return [...bags].sort((a, b) => {
     if (kind === "status") return sign * natural(a, b) || 0;
-    const va = (a as any)[by] as string | number | null;
-    const vb = (b as any)[by] as string | number | null;
+    const va = (by === "elevation" ? elevationMid(a) : (a as any)[by]) as string | number | null;
+    const vb = (by === "elevation" ? elevationMid(b) : (b as any)[by]) as string | number | null;
     const ma = va == null || va === "", mb = vb == null || vb === "";
     if (ma || mb) return ma && mb ? natural(a, b) : ma ? 1 : -1;
     const c = kind === "text" ? fold(String(va)).localeCompare(fold(String(vb))) : kind === "number" ? Number(va) - Number(vb) : String(va).localeCompare(String(vb));
