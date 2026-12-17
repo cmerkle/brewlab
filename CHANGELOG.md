@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
 
-- Insights separates brews you made from cups you drank, including shared brews.
-- Open a chart mark to see its brews or bags. Coffee used and spending also show daily, weekly or monthly columns.
-- Insights and filters group text regardless of capitalization or surrounding spaces and display the most common spelling.
+- **Insights counts brews you made apart from cups you drank.** A brew someone else made for you (you're ticked under *Who drank this?*) counts toward your coffee used, cost, ratings, Your coffee, What you rate highest and the Taste and Brewing tabs, but not toward your Brews per day, When you brew, brew ratios or the Gear and recipes charts. The household view still counts each brew once, and the assistant's brew stats count the same way.
+- **Tap a chart to see what's in it.** Every bar, donut slice, legend row, column and cell in Insights opens the list behind it: tap *Ethiopia* in Your coffee for every Ethiopian brew (or bag, when the chart counts bags), a day's column for that day's brews, *Other* for everything folded into it. A brew in the list opens it; a bag opens its coffee page. Works with the keyboard too (Enter or Space). Coffee used and spending also show daily, weekly or monthly columns.
+- Origins, roasters and other typed values group regardless of capitals and spaces ("ETHIOPIA" and "Ethiopia" are one), shown in the spelling you use most, in Insights and in the Stash and Brew Log filters.
 
 ## 0.18.0
 
