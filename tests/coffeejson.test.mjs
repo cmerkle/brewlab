@@ -307,7 +307,7 @@ test("coffees: origin, process, roast, rest and the roaster's words map to the b
     ["Kiambu Peaberry", "Example Roastery", "Kenya", "Anaerobic natural", "Medium-light", "2026-11-30", "https://example.com/kp", { rest: 7, peakEnd: 40 }]);
   assert.deepEqual(b.draft.tastingNotes, ["blackcurrant", "tomato"]);
   // The one origin's producers, altitude and varietals are the bag's own fields now, not notes.
-  assert.deepEqual([b.draft.producer, b.draft.elevation, b.draft.variety, b.draft.species, b.draft.components], ["Kiambu Growers (cooperative)", "1700–1900 m", "SL28, SL34", null, null]);
+  assert.deepEqual([b.draft.producer, b.draft.elevationLow, b.draft.elevationHigh, b.draft.variety, b.draft.species, b.draft.components], ["Kiambu Growers (cooperative)", 1700, 1900, "SL28, SL34", null, null]);
   assert.doesNotMatch(b.draft.notes, /Produced by|Altitude:|Varietals:/);
   for (const line of [/Example Roastery says: “Juicy and bright\.”/, /Tasting notes are Example Roastery's\./, /Region: Kiambu\./, /Lot: Gatomboya\./,
     /Agtron: 62 \(the roaster's\)\./,
@@ -529,14 +529,18 @@ test("blends and species: origin items ↔ components (shares, processes, variet
   // Reading: each item a component; a species name among the varietals is the species (owner's choice 2026-12-16).
   const doc = { coffeejson: "1.3", beans: [{ name: "Two Lands", roaster: { name: "Example Roastery" }, origin: { type: "blend", items: [
     { country: "BR", percentage: 70, process: ["natural"], varietals: ["Yellow Catuaí", "arabica"], producers: [{ name: "Fazenda Exemplo" }], altitude: { value: 1100, unit: "meter" } },
-    { country: "VN", region: "Lâm Đồng", percentage: 30, process: ["washed"], varietals: ["Robusta"], harvest_time: "2026" },
+    { country: "VN", region: "Lâm Đồng", percentage: 30, process: ["washed"], varietals: ["Robusta"], harvest_time: "2026", altitude: { max: 900, unit: "meter" } },
   ] } }] };
   const b = readCoffeeJson(doc, libCtx()).beans[0];
   assert.equal(b.draft.origin, "Blend (several origins)");
-  assert.deepEqual(b.draft.components.map((c) => [c.origin, c.name, c.pct, c.processMethod, c.variety, c.species, c.producer, c.elevation]), [
-    ["Brazil", null, 70, "Natural", "Yellow Catuaí", "Arabica", "Fazenda Exemplo", "1100 m"],
+  assert.deepEqual(b.draft.components.map((c) => [c.origin, c.name, c.pct, c.processMethod, c.variety, c.species, c.producer, c.elevationLow]), [
+    ["Brazil", null, 70, "Natural", "Yellow Catuaí", "Arabica", "Fazenda Exemplo", 1100],
     ["Vietnam", "Lâm Đồng", 30, "Washed", null, "Robusta (Canephora)", null, null]]);
   assert.match(b.draft.notes, /Harvest: 2026\./);
+  assert.match(b.draft.notes, /Altitude \(Vietnam\): at most 900 m\./, "only a top: said, not made a number");
+  // Feet become metres.
+  const ft = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "F", origin: { items: [{ country: "KE", altitude: { min: 5000, max: 6000, unit: "foot" } }] } }] }, libCtx()).beans[0].draft;
+  assert.deepEqual([Math.round(ft.elevationLow), Math.round(ft.elevationHigh)], [1524, 1829]);
   assert.doesNotMatch(b.draft.notes, /Blend:/); // the components say it
   // A single origin: "Robusta" among the varietals is its species.
   const one = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "R", origin: { items: [{ country: "UG" }] }, varietals: ["Nganda", "Robusta"] }] }, libCtx()).beans[0];
@@ -552,19 +556,19 @@ test("blends and species: origin items ↔ components (shares, processes, variet
   // Writing: a blend's components as origin items, its species among each item's varietals; passes the schema.
   const bag = { name: "House", roaster: "Example Roastery", origin: "Brazil, Vietnam", processMethod: "Natural, Washed", roastLevel: null, roastDate: null, url: null, tastingNotes: [],
     components: [
-      { name: null, origin: "Brazil", processMethod: "Natural", variety: "Yellow Catuaí", species: "Arabica", producer: "Fazenda Exemplo", elevation: "1,100 masl", pct: 80 },
-      { name: "Dak Lak lot", origin: "Vietnam", processMethod: "Washed", variety: null, species: "Robusta (Canephora)", producer: null, elevation: "about 500", pct: null },
+      { name: null, origin: "Brazil", processMethod: "Natural", variety: "Yellow Catuaí", species: "Arabica", producer: "Fazenda Exemplo", elevationLow: 1100, pct: 80 },
+      { name: "Dak Lak lot", origin: "Vietnam", processMethod: "Washed", variety: null, species: "Robusta (Canephora)", producer: null, elevationLow: 500 * 0.3048, elevationHigh: 700 * 0.3048, pct: null },
     ] };
   const { bean, leftOut } = beanElement(bag, cjVocab(), { roasterNotes: true });
   assert.deepEqual(bean.origin, { type: "blend", items: [
     { country: "BR", percentage: 80, process: ["natural"], varietals: ["Yellow Catuaí", "Arabica"], producers: [{ name: "Fazenda Exemplo" }], altitude: { value: 1100, unit: "meter" } },
-    { name: "Dak Lak lot", country: "VN", process: ["washed"], varietals: ["Robusta (Canephora)"] }] });
+    { name: "Dak Lak lot", country: "VN", process: ["washed"], varietals: ["Robusta (Canephora)"], altitude: { min: 152.4, max: 213.4, unit: "meter" } }] });
   assert.equal(bean.process, undefined); // each component says its own
-  assert.ok(leftOut.some((l) => /elevation "about 500"/.test(l))); // no unit: never assumed
+  assert.deepEqual(leftOut, []);
   valid(bagToCoffeeJson(bean, [], gen), "a blend");
   // A single origin: variety + species as varietals, producer and altitude on its one item.
   const single = beanElement({ name: "S", roaster: null, origin: "Kenya", processMethod: "Washed", roastLevel: null, roastDate: null, url: null, tastingNotes: [],
-    variety: "SL28, SL34", species: "Arabica", producer: "Kiambu Growers", elevation: "1700-1900 m" }, cjVocab(), { roasterNotes: true }).bean;
+    variety: "SL28, SL34", species: "Arabica", producer: "Kiambu Growers", elevationLow: 1700, elevationHigh: 1900 }, cjVocab(), { roasterNotes: true }).bean;
   assert.deepEqual([single.varietals, single.origin], [["SL28", "SL34", "Arabica"], { type: "single", items: [{ country: "KE", producers: [{ name: "Kiambu Growers" }], altitude: { min: 1700, max: 1900, unit: "meter" } }] }]);
   valid(bagToCoffeeJson(single, [], gen), "a single origin with its details");
 

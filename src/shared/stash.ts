@@ -12,7 +12,8 @@ export interface SortableBag {
   /** Free text (optional so older callers and tests needn't pass them). */
   variety?: string | null;
   producer?: string | null;
-  elevation?: string | null;
+  elevationLow?: number | null;
+  elevationHigh?: number | null;
   species?: string | null;
   components?: Component[] | null;
   roastLevel: string | null;
@@ -85,8 +86,8 @@ export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) =
   const dates = [b.roastDate, b.purchaseDate, b.openedDate, b.finishedDate].filter(Boolean) as string[];
   const monthNames = dates.map((d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "long" }));
   const hay = fold([
-    b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.elevation, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
-    ...(b.components ?? []).flatMap((c) => [c.name, c.origin, c.processMethod, c.variety, c.species, c.producer, c.elevation]), (b.components?.length ?? 0) >= 2 ? "blend" : "",
+    b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
+    ...(b.components ?? []).flatMap((c) => [c.name, c.origin, c.processMethod, c.variety, c.species, c.producer]), (b.components?.length ?? 0) >= 2 ? "blend" : "",
     ...dates, ...dates.map(fmtDate), ...monthNames,
     b.rating != null ? `${b.rating} ${b.rating}★ ${b.rating} stars` : "",
     b.price != null ? `${b.price} $${b.price}` : "",

@@ -67,7 +67,7 @@ test("export from one install, import into another: links kept, personal details
     assert.equal(br.details, "Flat bottom");
     assert.equal(w.name, "Example Brew Water");
     assert.equal(w.additives[0].concentrateId, inB.waters.find((x) => x.name === "Example Stock").id, "the water adds B's copy of the concentrate");
-    assert.deepEqual([bg.name, bg.producer, bg.price, bg.rating, bg.notes], ["Example Lot", "Example Farm", 21, 4.5, "Mine"]);
+    assert.deepEqual([bg.name, bg.producer, bg.price, bg.rating, bg.notes, bg.elevationLow], ["Example Lot", "Example Farm", 21, 4.5, "Mine", 1800], "elevation as metres, both ways");
     assert.deepEqual([r.grindSetting, r.tempC, r.steps.length, r.notes, r.method], [15, 94, 2, "Swirl.", "pourover"]);
 
     // Again: everything is already there.

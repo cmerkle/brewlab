@@ -10,6 +10,7 @@ import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
 import { clockDigits, digitsToSec, fmtClock, fmtDigits, parseClock } from "../shared/clock";
 export { fmtClock, parseClock };
 import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
+import { fmtElevation, inUnit, fromUnit, MAX_ELEVATION_M, type Elevation, type ElevationUnit } from "../shared/elevation";
 import { tagMatches, suggestMatches, type Suggestion } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
 
@@ -76,7 +77,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 
 
 export interface Settings {
-  tempUnit: "C" | "F"; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
+  tempUnit: "C" | "F"; elevationUnit: ElevationUnit; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
   /** Settings → App → Appearance colours (per person; light/dark is per device). */
   appearance: Appearance;
   /** Discover → Your taste: tag-based preferences (see src/shared/prefs.ts). */
@@ -128,7 +129,7 @@ interface Data {
 }
 const Ctx = createContext<Data | null>(null);
 export const DEFAULT_SETTINGS: Settings = {
-  tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
+  tempUnit: "C", elevationUnit: "m", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: DEFAULT_APPEARANCE,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
   doseNudge: DEFAULT_DOSE_NUDGE,
@@ -1027,6 +1028,32 @@ export function useTemp() {
     fmt: (c: number | null | undefined) => (c == null ? "" : unit === "F" ? `${Math.round(cToF(c))}°F` : `${Math.round(c * 10) / 10}°C`),
   };
 }
+/** The person's elevation unit (settings.elevationUnit) and elevations formatted in it. */
+export function useElevation() {
+  const { settings } = useData();
+  const unit: ElevationUnit = settings.elevationUnit ?? "m";
+  return { unit, fmt: (e: Partial<Elevation> | null | undefined) => fmtElevation(e, unit) };
+}
+/**
+ * Elevation: a low and an optional high, typed in the person's unit and kept in metres (src/shared/elevation.ts). The boxes
+ * are `${id}Low` (the row's label points at it) and `${id}High`.
+ */
+export function ElevationInput({ id, low, high, onChange }: { id: string; low: number | null; high: number | null; onChange: (low: number | null, high: number | null) => void }) {
+  const { unit } = useElevation();
+  const show = (m: number | null) => (m == null ? null : inUnit(m, unit));
+  const max = inUnit(MAX_ELEVATION_M, unit);
+  return (
+    <div className="elev-range">
+      <NumInput id={`${id}Low`} value={show(low)} decimals={0} min={0} max={max} placeholder={unit === "ft" ? "e.g. 6,000" : "e.g. 1,900"}
+        onChange={(n) => onChange(n == null ? null : fromUnit(n, unit), high)} />
+      <span aria-hidden="true">–</span>
+      <NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit})`} value={show(high)} decimals={0} min={0} max={max} placeholder="optional"
+        onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} />
+      <span className="unit">{unit}</span>
+    </div>
+  );
+}
+
 /** Temperature field: the database keeps °C; the user types in their unit. */
 export function TempInput({ id, value, onChange }: { id: string; value: number | null; onChange: (c: number | null) => void }) {
   const { limits } = useData();

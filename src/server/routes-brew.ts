@@ -1,5 +1,6 @@
 import express, { type Request, type Response } from "express";
 import { componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
+import { parseElevation, tidyElevation } from "../shared/elevation.js";
 import multer from "multer";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -1160,17 +1161,26 @@ export function brewRouter(db: DB) {
     const frozenError = validateFrozenPeriods(d.frozenPeriods ?? [], d.roastDate);
     if (frozenError) throw new Error(frozenError);
     // A blend's own origin/process/variety/species/producer/elevation are its components' summary; one component left is a single origin.
-    const parts = tidyComponents(d.components);
+    // Elevation: numbers in metres; old text (an older client or items file) is read, and what can't be goes to the notes.
+    const unread: string[] = [];
+    const parts = tidyComponents(d.components, unread);
     const problem = parts.length >= 2 ? componentsProblem(parts) : null;
     if (problem) throw new Error(problem);
-    const own = parts.length >= 2 ? summaryOf(parts) : parts.length === 1 ? { ...d, ...Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)) } : d;
+    let elev = tidyElevation(d.elevationLow, d.elevationHigh);
+    if (elev.elevationLow == null && d.elevation?.trim()) {
+      const p = parseElevation(d.elevation);
+      if (p) elev = tidyElevation(p.low, p.high); else unread.push(`Elevation: ${d.elevation.trim()}`);
+    }
+    const single = { ...d, ...elev };
+    const own = parts.length >= 2 ? summaryOf(parts) : parts.length === 1 ? { ...single, ...Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)) } : single;
+    const notes = unread.length ? [d.notes, ...unread].filter(Boolean).join("\n") : d.notes ?? null;
     return {
       name: d.name, roaster: d.roaster ?? null, origin: own.origin ?? null, processMethod: own.processMethod ?? null, roastLevel: normalizeRoastLevel(d.roastLevel),
-      variety: own.variety ?? null, producer: own.producer ?? null, elevation: own.elevation ?? null, species: own.species ?? null,
+      variety: own.variety ?? null, producer: own.producer ?? null, elevationLow: own.elevationLow ?? null, elevationHigh: own.elevationHigh ?? null, species: own.species ?? null,
       components: parts.length >= 2 ? JSON.stringify(parts) : null,
       tastingNotes: JSON.stringify(cleanTags(d.tastingNotes)),
       roastDate: d.roastDate ?? null, purchaseDate: d.purchaseDate ?? null, openedDate: d.openedDate ?? null, finishedDate: d.finishedDate ?? null,
-      amountG: d.amountG ?? null, price: d.price ?? null, url: d.url ?? null, rating: d.rating ?? null, notes: d.notes ?? null,
+      amountG: d.amountG ?? null, price: d.price ?? null, url: d.url ?? null, rating: d.rating ?? null, notes,
       source: d.source ?? "manual", status: deriveStatus(d), photo: d.photo ?? null,
       frozenPeriods: JSON.stringify(d.frozenPeriods ?? []), restWindow: j(d.restWindow),
     };
@@ -1184,8 +1194,8 @@ export function brewRouter(db: DB) {
       const t = nowIso();
       const info = db
         .prepare(
-          `INSERT INTO inventory_items (name, roaster, origin, processMethod, variety, producer, elevation, species, components, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
-           VALUES (@name, @roaster, @origin, @processMethod, @variety, @producer, @elevation, @species, @components, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
+          `INSERT INTO inventory_items (name, roaster, origin, processMethod, variety, producer, elevationLow, elevationHigh, species, components, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
+           VALUES (@name, @roaster, @origin, @processMethod, @variety, @producer, @elevationLow, @elevationHigh, @species, @components, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
         )
         .run({ ...v, ownerId: uidOf(req), t });
       if (p.data.coffeejson) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(JSON.stringify(p.data.coffeejson), info.lastInsertRowid);
@@ -1200,14 +1210,16 @@ export function brewRouter(db: DB) {
     const id = Number(req.params.id);
     const ex = visibleRow(db, uidOf(req), "stash", id);
     if (!ex) return bad(res, "Bag not found", 404);
-    const p = InventorySchema.safeParse({ ...ex, coffeejson: undefined, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), components: parseJ(ex.components), ...req.body });
+    const p = InventorySchema.safeParse({ ...ex, coffeejson: undefined, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), components: parseJ(ex.components), ...req.body,
+      // An older client edits elevation as text: its text replaces the numbers (empty clears them).
+      ...("elevation" in (req.body ?? {}) && !("elevationLow" in req.body) ? { elevationLow: null, elevationHigh: null } : {}) });
     if (!p.success) return bad(res, firstError(p.error));
     // A new photo must be one this person may open (keeping the bag's own is always fine).
     if (p.data.photo && p.data.photo !== ex.photo && !mayUsePhoto(db, uidOf(req), p.data.photo)) return bad(res, photoRefused, 403);
     try {
       const v = invValues(p.data);
       db.prepare(
-        `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, variety=@variety, producer=@producer, elevation=@elevation, species=@species, components=@components, roastLevel=@roastLevel, roastDate=@roastDate,
+        `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, variety=@variety, producer=@producer, elevationLow=@elevationLow, elevationHigh=@elevationHigh, elevation=NULL, species=@species, components=@components, roastLevel=@roastLevel, roastDate=@roastDate,
          purchaseDate=@purchaseDate, openedDate=@openedDate, finishedDate=@finishedDate, amountG=@amountG, price=@price, url=@url, rating=NULL,
          notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, frozenPeriods=@frozenPeriods, restWindow=@restWindow, updatedAt=@t WHERE id=@id`,
       ).run({ ...v, id, t: nowIso() });

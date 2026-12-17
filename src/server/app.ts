@@ -46,6 +46,7 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   const tidied = tidyBags(db);
   if (tidied.roast) console.log(`[stash] ${tidied.roast} roast level(s) matched to the roast list`);
   if (tidied.tags) console.log(`[stash] tasting notes moved into tags on ${tidied.tags} bag(s)`);
+  if (tidied.elevation) console.log(`[stash] elevation read into numbers (metres) on ${tidied.elevation} bag(s)`);
   const moved = moveBagNotes(db);
   if (moved) console.log(`[stash] ${moved} bag rating(s)/note(s) are now their owner's own`);
   if (seeded) console.log("First run — seed imported:", seeded);

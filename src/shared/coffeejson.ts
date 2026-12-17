@@ -15,6 +15,7 @@
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
+import { M_PER_FT, tidyElevation } from "./elevation.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumber, type GrinderLike, type Method } from "./grind.js";
 import type { Step } from "./brew.js";
 import { roastLevelOf, type RoastLevelDef } from "./stash.js";
@@ -255,7 +256,7 @@ export interface ImportedRecipe {
 export interface BagDraft {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
   tastingNotes: string[]; url: string | null; notes: string | null; restWindow: { rest: number; peakEnd: number } | null;
-  variety: string | null; producer: string | null; elevation: string | null; species: string | null;
+  variety: string | null; producer: string | null; elevationLow: number | null; elevationHigh: number | null; species: string | null;
   /** A blend's origin items as components (src/shared/composition.ts), else null. */
   components: Component[] | null;
 }
@@ -263,8 +264,10 @@ export interface BagDraft {
 export interface BagBase { name: string; roaster: string; origin: string; processMethod: string; roastLevel: string; roastDate: string; url: string; tastingNotes: string;
   /** Added with blends (2026-12-16): a base kept before then lacks them, and a missing key compares as "". */
   species?: string; variety?: string; producer?: string; elevation?: string; components?: string }
+/** Metres as a BagBase value ("1800-2000"; "" when none), so a bag saved unchanged compares equal. */
+const elevKey = (b: { elevationLow?: number | null; elevationHigh?: number | null }) => (b.elevationLow == null ? "" : `${Math.round(b.elevationLow)}-${b.elevationHigh == null ? "" : Math.round(b.elevationHigh)}`);
 export function bagBase(b: { name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; roastDate?: string | null; url?: string | null; tastingNotes?: string[] | null;
-  species?: string | null; variety?: string | null; producer?: string | null; elevation?: string | null; components?: Component[] | null }): BagBase {
+  species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null }): BagBase {
   const s = (x: string | null | undefined) => (x ?? "").trim();
   // Tidied the way a saved bag is (links through httpUrl, tags trimmed, lowercased and de-duplicated: cleanTags in
   // src/server/bags.ts), so a bag saved unchanged compares equal to what it opened as.
@@ -274,7 +277,7 @@ export function bagBase(b: { name?: string | null; roaster?: string | null; orig
   const blend = parts.length >= 2;
   const flat = (x: string | null | undefined) => (blend ? "" : s(x));
   return { name: s(b.name), roaster: s(b.roaster), origin: flat(b.origin), processMethod: flat(b.processMethod), roastLevel: s(b.roastLevel), roastDate: s(b.roastDate), url: httpUrl(b.url) ?? s(b.url), tastingNotes: JSON.stringify(tags),
-    species: flat(b.species), variety: flat(b.variety), producer: flat(b.producer), elevation: flat(b.elevation), components: blend ? JSON.stringify(parts) : "" };
+    species: flat(b.species), variety: flat(b.variety), producer: flat(b.producer), elevation: blend ? "" : elevKey(b), components: blend ? JSON.stringify(parts) : "" };
 }
 
 /** What came in, kept with a saved recipe or bag, unless it's too big to keep (it's then written fresh when shared). */
@@ -602,7 +605,18 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     for (const v of all) { const sp = speciesWord(v, ctx.vocab?.species ?? []); if (sp) { if (!species.includes(sp)) species.push(sp); } else variety.push(v); }
     return { species: species.join(", ").slice(0, 100) || null, variety: variety.join(", ").slice(0, 200) || null };
   };
-  let own1: { variety: string | null; species: string | null; producer: string | null; elevation: string | null } = { variety: null, species: null, producer: null, elevation: null };
+  // Altitude in metres (feet converted); one end only ("up to 2,000 m") or an unknown unit can't be numbers: said in the notes.
+  const altitudeOf = (a: unknown, who: string): { elevationLow: number | null; elevationHigh: number | null } => {
+    const none = { elevationLow: null, elevationHigh: null };
+    if (!isObj(a)) return none;
+    const k = a.unit === "meter" ? 1 : a.unit === "foot" ? M_PER_FT : null;
+    const said = stated(a);
+    if (k != null && isNum(a.value)) return tidyElevation(a.value * k, null);
+    if (k != null && isNum(a.min)) return tidyElevation(a.min * k, isNum(a.max) ? a.max * k : null);
+    if (said) lines.push(`Altitude${who}: ${said}.`);
+    return none;
+  };
+  let own1: { variety: string | null; species: string | null; producer: string | null; elevationLow: number | null; elevationHigh: number | null } = { variety: null, species: null, producer: null, elevationLow: null, elevationHigh: null };
   let components: Component[] | null = null;
   if (blend) {
     origin = (map && Object.entries(map.origins).find(([, o]) => o.blend)?.[0]) ?? "Blend";
@@ -610,7 +624,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     let list = tidyComponents(items.map((it) => {
       const place = placeWord(it), v = splitVarietals(it.varietals);
       return { name: text(it.name, 200) ?? place.region, origin: place.origin, processMethod: procWord(it.process), ...v,
-        producer: producersOf(it).join(", ").slice(0, 200) || null, elevation: stated(it.altitude)?.slice(0, 100) ?? null, pct: isNum(it.percentage) ? it.percentage : null };
+        producer: producersOf(it).join(", ").slice(0, 200) || null, ...altitudeOf(it.altitude, ` (${place.origin ?? text(it.name, 100) ?? "a component"})`), pct: isNum(it.percentage) ? it.percentage : null };
     }));
     let sharesOff = false;
     if (list.length >= 2 && componentsProblem(list) && !componentsProblem(list.map((c) => ({ ...c, pct: null })))) {
@@ -628,7 +642,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     if (place.region) lines.push(`Region: ${place.region}.`);
     if (text(it.name, 100)) lines.push(`Lot: ${text(it.name, 100)}.`);
     const v = splitVarietals([...texts(b.varietals, 60), ...texts(it.varietals, 60)]);
-    own1 = { ...v, producer: producersOf(it).join(", ").slice(0, 200) || null, elevation: stated(it.altitude)?.slice(0, 100) ?? null };
+    own1 = { ...v, producer: producersOf(it).join(", ").slice(0, 200) || null, ...altitudeOf(it.altitude, "") };
     if (text(it.harvest_time, 60)) lines.push(`Harvest: ${text(it.harvest_time, 60)}.`);
   }
   if (!blend && items.length !== 1) own1 = { ...own1, ...splitVarietals(b.varietals) };
@@ -838,18 +852,14 @@ export function toCoffeeJson(r: RecipeOut, gear: GearIn, generator: { name: stri
 export interface BagOut {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
   url: string | null; tastingNotes: string[];
-  variety?: string | null; producer?: string | null; elevation?: string | null; species?: string | null; components?: Component[] | null;
+  variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; species?: string | null; components?: Component[] | null;
 }
 
-/** An elevation as typed ("1,900 m", "1800-2000 masl", "5,000 ft") as CoffeeJSON's altitude; null when no unit is said (never assumed). */
-export function altitudeOf(text: string | null | undefined): Obj | null {
-  const m = /^\s*(?:about\s+|~\s*)?(\d[\d,.]*)\s*(?:(?:–|-|to)\s*(\d[\d,.]*))?\s*(m|meters?|metres?|masl|m\.?a\.?s\.?l\.?|ft|feet|foot)\b/i.exec(text ?? "");
-  if (!m) return null;
-  const n = (x: string) => Number(x.replace(/,/g, ""));
-  const unit = /^f/i.test(m[3]) ? "foot" : "meter";
-  const lo = n(m[1]), hi = m[2] ? n(m[2]) : null;
-  if (!Number.isFinite(lo) || (hi != null && !Number.isFinite(hi))) return null;
-  return hi != null && hi !== lo ? { min: Math.min(lo, hi), max: Math.max(lo, hi), unit } : { value: lo, unit };
+/** Elevation in metres as CoffeeJSON's altitude (`value`, or `min`/`max` for a range), in metres; null without a low. */
+export function altitudeOf(e: { elevationLow?: number | null; elevationHigh?: number | null }): Obj | null {
+  if (e.elevationLow == null) return null;
+  const r = (x: number) => Math.round(x * 10) / 10;
+  return e.elevationHigh != null && e.elevationHigh > e.elevationLow ? { min: r(e.elevationLow), max: r(e.elevationHigh), unit: "meter" } : { value: r(e.elevationLow), unit: "meter" };
 }
 
 /**
@@ -866,10 +876,11 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   const origin = b.origin?.trim(), proc = b.processMethod?.trim();
   // Species travel as varietals (CoffeeJSON's varietal registry lists species; owner's choice 2026-12-16).
   const varietalsOf = (variety: string | null | undefined, species: string | null | undefined) => [...varietiesOf(variety), ...(species ?? "").split(/,\s*/).map((x) => x.trim()).filter(Boolean)];
-  const extras = (c: { producer?: string | null; elevation?: string | null }, who: string): Obj => {
+  const extras = (c: { producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null }, who: string): Obj => {
     const o: Obj = {};
     if (c.producer?.trim()) o.producers = [{ name: c.producer.trim() }];
-    if (c.elevation?.trim()) { const a = altitudeOf(c.elevation); if (a) o.altitude = a; else left.push(["elevation", `${who}elevation "${c.elevation.trim()}" (CoffeeJSON needs metres or feet)`]); }
+    const a = altitudeOf(c);
+    if (a) o.altitude = a;
     return o;
   };
   const parts = tidyComponents(b.components);

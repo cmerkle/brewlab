@@ -2,6 +2,7 @@
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
 // plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
 // goes in the prompt so the model knows what exists; the tools give the details and everything older.
+import { fmtElevation } from "../shared/elevation.js";
 import { targetWords } from "../shared/target.js";
 import { z } from "zod";
 import type { DB } from "./db.js";
@@ -98,7 +99,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   };
   /** Rated brews of these bags, for their freshness windows (one query). */
   const ratedOf = (ids: number[]) => ids.length ? brewLog(db, uid, ` AND b.rating IS NOT NULL AND b.inventoryId IN (${ids.map(() => "?").join(",")})`, ids) : [];
-  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, variety: b.variety, producer: b.producer, elevation: b.elevation, species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes,
+  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, variety: b.variety, producer: b.producer, elevation: fmtElevation(b), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes,
     status: b.status, roastDate: b.roastDate, openedDate: b.openedDate, amountG: b.amountG, remainingG: b.remainingG, rating: b.rating, ...freshness(b, rated) });
   const bags = once(() => visibleRows(db, uid, "stash", { order: STASH_ORDER }).map((r: any) => inventoryRow(db, r, uid)));
   const allBrews = once(() => brewLog(db, uid));

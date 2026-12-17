@@ -237,10 +237,12 @@ export interface Bag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
-  /** Free text: variety or cultivar, the farm or person who grew it, and elevation. */
+  /** Free text: variety or cultivar, and the farm or person who grew it. */
   variety: string | null;
   producer: string | null;
-  elevation: string | null;
+  /** Elevation in metres: a low and an optional high (src/shared/elevation.ts). */
+  elevationLow: number | null;
+  elevationHigh: number | null;
   /** Arabica, Robusta (Canephora) … or your own words; null = not known. */
   species: string | null;
   /** A blend's components (two or more), else null; the fields above are then their summary (src/shared/composition.ts). */

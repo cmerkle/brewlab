@@ -135,10 +135,10 @@ test("bags: tasting-note tags, roast level matched on save, old notes tidied int
   const { tidyBags } = await import("../dist/server/bags.js");
   // A bag from before tags: tasting notes inside the notes, a loosely written roast level
   db.prepare("INSERT INTO inventory_items (name, roastLevel, notes, source, status, createdAt, updatedAt) VALUES ('Old bag', 'light-medium', 'From the shop · Tasting notes: Peach, Jasmine, black tea', 'manual', 'unopened', 'x', 'x')").run();
-  assert.deepEqual(tidyBags(db), { roast: 1, tags: 1 });
+  assert.deepEqual(tidyBags(db), { roast: 1, tags: 1, elevation: 0 });
   const old = db.prepare("SELECT * FROM inventory_items WHERE name='Old bag'").get();
   assert.deepEqual([old.roastLevel, old.notes, JSON.parse(old.tastingNotes)], ["Medium-light", "From the shop", ["peach", "jasmine", "black tea"]]);
-  assert.deepEqual(tidyBags(db), { roast: 0, tags: 0 }); // idempotent
+  assert.deepEqual(tidyBags(db), { roast: 0, tags: 0, elevation: 0 }); // idempotent
 
   const { app } = createApp(db);
   const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });

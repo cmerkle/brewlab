@@ -5,7 +5,9 @@
 import { SliderDots } from "../brew/Advice";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type { Brew, Bag, Gear } from "../api";
-import { useData, usePref, useTemp, fmtDate, fmtRating, FullScreen } from "../ui";
+import { useData, usePref, useTemp, useElevation, fmtDate, fmtRating, FullScreen } from "../ui";
+import { elevationsOf } from "../../shared/composition";
+import { fmtElevation } from "../../shared/elevation";
 import { ChartCard, StatTile, useWidth, rateColor } from "./charts";
 import { useBrewVocab } from "../brew/Advice";
 import { useBrewDialogs } from "../brew/BrewLog";
@@ -601,7 +603,7 @@ function ScaleByGroup({ c }: { c: Ctx }) {
 type Setting = { id: string; label: string; unit: string; x: (b: Item) => number | null; show: (v: number) => string; cups: Item[]; offDial: number };
 /** The settings a cup records, as numbers: temperature, ratio, dose, brew time, days off roast, then grind (one per grinder and method, on its dial's linear scale). */
 function useSettings(cups: Item[], gear: Gear[], bags: Bag[]): Setting[] {
-  const temp = useTemp();
+  const temp = useTemp(), elevUnit = useElevation().unit;
   return useMemo(() => {
     const bagById = new Map(bags.map((b) => [b.id, b as unknown as BagLife]));
     const out: Setting[] = [], grinds: Setting[] = [];
@@ -620,9 +622,18 @@ function useSettings(cups: Item[], gear: Gear[], bags: Bag[]): Setting[] {
     out.push({ id: "dose", label: "Dose", unit: "", x: (b) => b.doseG ?? null, show: (v) => `${Math.round(v * 10) / 10} g`, cups, offDial: 0 });
     out.push({ id: "time", label: "Brew time", unit: "", x: (b) => b.totalTimeSec ?? null, show: mmss, cups, offDial: 0 });
     out.push({ id: "age", label: "Days off roast", unit: "frozen days left out", x: day, show: (v) => `day ${v}`, cups, offDial: 0 });
+    // Elevation (the coffee's, middle of a range): a blend's cup counts once per component that has one (owner's choice 2026-12-16).
+    const ELEV = Symbol("elevation");
+    const byElev = cups.flatMap((b) => {
+      const bag = b.inventoryId != null ? bags.find((x) => x.id === b.inventoryId) : null;
+      return elevationsOf(bag).map((m) => ({ ...b, [ELEV]: m }) as Item);
+    });
+    const blendCups = byElev.length > new Set(byElev.map((b) => b.id)).size;
+    if (byElev.length) out.push({ id: "elevation", label: "Elevation", unit: blendCups ? "a blend counts once per component" : "", x: (b) => (b as any)[ELEV] ?? null,
+      show: (v) => fmtElevation({ elevationLow: v, elevationHigh: null }, elevUnit) ?? "", cups: byElev, offDial: 0 });
     // Grind last, one per grinder and method, the most-used first.
     return [...out, ...grinds.sort((a, b) => b.cups.length - a.cups.length)];
-  }, [cups, gear, bags, temp]);
+  }, [cups, gear, bags, temp, elevUnit]);
 }
 
 function useOutcome(key: string, scales: SliderDef[]) {

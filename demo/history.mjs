@@ -21,11 +21,11 @@ export async function addHistory(api) {
     ["Highland Lot 4", "Placeholder Beans", "Guatemala", "Washed", "Medium", 19, ["brown sugar", "plum"]],
     ["Anaerobic Test", "Demo Coffee Lab", "Colombia", "Anaerobic", "Light", 28, ["tropical fruit", "rum"]],
   ];
-  // Variety, producer and elevation per bag (made up, like the rest).
+  // Variety, producer and elevation (metres: one number, or a range) per bag (made up, like the rest).
   const ORIGIN = [
-    ["Heirloom", "Example Hill washing station", "2,000 m"], ["SL28, SL34", "Placeholder Farmers Co-op", "1,750 m"], ["Heirloom", "Sample Valley farmers", "1,900 m"],
-    ["Castillo, Caturra", "Finca Demo", "1,650 m"], ["Red Bourbon", "Morning Hill station", "1,800 m"], ["Yellow Catuaí", "Fazenda Exemplo", "1,100 m"],
-    ["Bourbon, Caturra", "Highland Example farm", "1,600 m"], ["Pink Bourbon", "Demo Lab partners", "1,850 m"],
+    ["Heirloom", "Example Hill washing station", [1950, 2100]], ["SL28, SL34", "Placeholder Farmers Co-op", [1750]], ["Heirloom", "Sample Valley farmers", [1800, 2000]],
+    ["Castillo, Caturra", "Finca Demo", [1650]], ["Red Bourbon", "Morning Hill station", [1700, 1900]], ["Yellow Catuaí", "Fazenda Exemplo", [1100]],
+    ["Bourbon, Caturra", "Highland Example farm", [1600]], ["Pink Bourbon", "Demo Lab partners", [1850]],
   ];
   const bags = [];
   for (let i = 0; i < BAGS.length; i++) {
@@ -34,11 +34,11 @@ export async function addHistory(api) {
     const finished = i < BAGS.length - 2 ? bought - 18 : null;
     const bag = await api("POST", "/api/inventory", {
       name, roaster, origin, processMethod, roastLevel, price, tastingNotes, amountG: 340,
-      variety: ORIGIN[i][0], producer: ORIGIN[i][1], elevation: ORIGIN[i][2], species: "Arabica",
+      variety: ORIGIN[i][0], producer: ORIGIN[i][1], elevationLow: ORIGIN[i][2][0], elevationHigh: ORIGIN[i][2][1] ?? null, species: "Arabica",
       // One blend with a robusta part (Insights' Species and Blend charts have something to show).
       ...(name === "Cerrado Sample" ? { components: [
-        { origin: "Brazil", processMethod: "Natural", species: "Arabica", variety: "Yellow Catuaí", producer: "Fazenda Exemplo", elevation: "1,100 m", pct: 80 },
-        { origin: "Vietnam", processMethod: "Natural", species: "Robusta (Canephora)", producer: "Example Highlands growers", elevation: "700 m", pct: 20 },
+        { origin: "Brazil", processMethod: "Natural", species: "Arabica", variety: "Yellow Catuaí", producer: "Fazenda Exemplo", elevationLow: 1100, pct: 80 },
+        { origin: "Vietnam", processMethod: "Natural", species: "Robusta (Canephora)", producer: "Example Highlands growers", elevationLow: 600, elevationHigh: 800, pct: 20 },
       ] } : {}),
       roastDate: ymd(day(bought + 4)), purchaseDate: ymd(day(bought)), openedDate: ymd(day(bought - 1)),
       finishedDate: finished != null ? ymd(day(finished)) : null, rating: [4, 4.5, 3.5, 4, 5, 3, 4, null][i],

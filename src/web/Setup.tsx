@@ -318,6 +318,7 @@ export function PrefsForm() {
     <div className="stack" data-testid="prefs">
       <Seg label="Water" value={settings.waterUnit} options={[{ v: "g", l: "grams" }, { v: "oz", l: "ounces" }]} onPick={(v) => set({ waterUnit: v })} />
       <Seg label="Temperature" value={settings.tempUnit} options={[{ v: "C", l: "°C" }, { v: "F", l: "°F" }]} onPick={(v) => set({ tempUnit: v })} />
+      <Seg label="Elevation" value={settings.elevationUnit ?? "m"} options={[{ v: "m", l: "metres" }, { v: "ft", l: "feet" }]} onPick={(v) => set({ elevationUnit: v })} />
       <Seg label="Default ratio" value={settings.defaultRatio} options={[13, 14, 15, 16, 17].map((r) => ({ v: r, l: `1:${r}` }))} onPick={(v) => set({ defaultRatio: v })} />
       <p className="muted small">The brew timer always reads grams. Each device can still flip g/oz on any water field.</p>
     </div>

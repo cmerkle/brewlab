@@ -44,7 +44,7 @@ test("species are data: the list from the coffee words file", () => {
 });
 
 test("components: tidied, checked (shares optional, all = 100, some < 100), summarised once per value", () => {
-  assert.deepEqual(C.tidyComponents([{ origin: "  Brazil ", pct: 60.04 }, { origin: "", name: " " }]), [{ name: null, origin: "Brazil", processMethod: null, variety: null, species: null, producer: null, elevation: null, pct: 60 }], "trimmed, empty dropped");
+  assert.deepEqual(C.tidyComponents([{ origin: "  Brazil ", pct: 60.04 }, { origin: "", name: " " }]), [{ name: null, origin: "Brazil", processMethod: null, variety: null, species: null, producer: null, elevationLow: null, elevationHigh: null, pct: 60 }], "trimmed, empty dropped");
   assert.equal(C.componentsProblem(C.tidyComponents(BLEND)), null);
   assert.equal(C.componentsProblem(C.tidyComponents(BLEND.map((c) => ({ ...c, pct: null })))), null, "no shares at all is fine");
   assert.equal(C.componentsProblem(C.tidyComponents([{ origin: "Brazil", pct: 70 }, { origin: "Ethiopia" }])), null, "some shares under 100 is fine");
@@ -58,6 +58,13 @@ test("components: tidied, checked (shares optional, all = 100, some < 100), summ
   assert.equal(sum.processMethod, "Natural, Washed");
   assert.equal(sum.species, "Arabica, Robusta (Canephora)");
   assert.equal(sum.variety, "Yellow Catuaí, Heirloom, Bourbon");
+  // Elevation: old text read as metres; the bag spans its components (lowest to highest).
+  const tall = C.tidyComponents([{ origin: "Brazil", elevation: "1,100 m" }, { origin: "Ethiopia", elevationLow: 1900, elevationHigh: 2100 }, { origin: "Peru", elevation: "high up" }], []);
+  assert.deepEqual(tall.map((c) => [c.elevationLow, c.elevationHigh]), [[1100, null], [1900, 2100], [null, null]]);
+  assert.deepEqual([C.summaryOf(tall).elevationLow, C.summaryOf(tall).elevationHigh], [1100, 2100]);
+  assert.deepEqual(C.elevationsOf({ components: tall }), [1100, 2000], "each component once, a range by its middle");
+  const unread = []; C.tidyComponents([{ origin: "Peru", elevation: "high up" }], unread);
+  assert.deepEqual(unread, ["Elevation (Peru): high up"]);
   assert.equal(C.blendWords({ components: C.tidyComponents(BLEND) }), "Blend · Brazil 60% · Ethiopia 30% · Vietnam 10%");
   assert.equal(C.blendWords({ origin: "Brazil" }), null, "a single origin isn't a blend");
   assert.equal(C.unstatedWords(C.tidyComponents([{ origin: "Brazil", pct: 80 }, { origin: "Peru" }])), "20% not stated");
@@ -168,6 +175,51 @@ test("suggestions as you type: used values most used first, your Discover lists,
   assert.ok(!s.producers.some((p) => p.includes(";")));
   assert.ok(s.producers.indexOf("Finca Ejemplo") >= 0 && s.producers.indexOf("Finca Ejemplo") < s.producers.indexOf("Fazenda Um"));
   assert.ok(s.brands.includes("Comandante") && s.burrs.length > 0, "the gear library's brands and burrs");
+});
+
+test("elevation: text read as metres (ranges, feet, no unit = metres), shown in the person's unit; old values converted once", async () => {
+  const E = await import("../dist/shared/elevation.js");
+  const p = (t) => { const r = E.parseElevation(t); return r && [Math.round(r.low), r.high == null ? null : Math.round(r.high)]; };
+  assert.deepEqual(p("1,900 m"), [1900, null]);
+  assert.deepEqual(p("1800-2000 masl"), [1800, 2000]);
+  assert.deepEqual(p("2.000 – 1.800 msnm"), [1800, 2000], "dots as thousands; a range either way round");
+  assert.deepEqual(p("5,000 ft"), [1524, null]);
+  assert.deepEqual(p("about 1900"), [1900, null], "no unit: metres");
+  assert.deepEqual([p("high up"), p(""), p("12000 m")], [null, null, null]);
+  assert.equal(E.fmtElevation({ elevationLow: 1800, elevationHigh: 2000 }), "1,800–2,000 m");
+  assert.equal(E.fmtElevation({ elevationLow: 6000 * E.M_PER_FT, elevationHigh: null }, "ft"), "6,000 ft", "feet typed come back as typed");
+  assert.deepEqual(E.tidyElevation(null, 1500), { elevationLow: 1500, elevationHigh: null }, "a high alone is the low");
+  assert.deepEqual(E.tidyElevation(2000, 1800), { elevationLow: 2000, elevationHigh: null }, "a high below the low is dropped");
+
+  // The API: numbers; old text read (an older client or items file); what can't be read goes to the notes.
+  let r = await call("POST", "/api/inventory", { name: "Elev Numbers", elevationLow: 1800, elevationHigh: 2000 });
+  assert.deepEqual([r.body.elevationLow, r.body.elevationHigh], [1800, 2000]);
+  r = await call("POST", "/api/inventory", { name: "Elev Text", elevation: "5,000 ft", notes: "Mine." });
+  assert.equal(Math.round(r.body.elevationLow), 1524);
+  r = await call("POST", "/api/inventory", { name: "Elev Unread", elevation: "very high", notes: "Mine." });
+  assert.equal(r.body.elevationLow, null);
+  assert.equal(r.body.notes, "Mine.\nElevation: very high");
+  assert.equal((await call("POST", "/api/inventory", { name: "Too high", elevationLow: 9000 })).status, 400);
+  const num = (await call("POST", "/api/inventory", { name: "Elev Edit", elevationLow: 1200 })).body;
+  assert.equal((await call("PUT", `/api/inventory/${num.id}`, { elevation: "1,500-1,700 m" })).body.elevationHigh, 1700, "text from an older client replaces the numbers");
+  assert.equal((await call("PUT", `/api/inventory/${num.id}`, { name: "Elev Edit 2" })).body.elevationLow, 1500, "a PUT without elevation keeps it");
+
+  // An install from before: text in the old column (and in components) becomes numbers at startup, once.
+  const { tidyBags } = await import("../dist/server/bags.js");
+  const id = Number(db.prepare("INSERT INTO inventory_items (name, elevation, components, status, createdAt, updatedAt, ownerId) VALUES ('Old Lot', '1700-1900 masl', ?, 'unopened', 'x', 'x', 1)")
+    .run(JSON.stringify([{ origin: "Brazil", elevation: "1,100 m" }, { origin: "Peru", elevation: "on a hill" }])).lastInsertRowid);
+  assert.equal(tidyBags(db).elevation, 1);
+  const row = db.prepare("SELECT elevation, elevationLow, elevationHigh, components FROM inventory_items WHERE id=?").get(id);
+  assert.deepEqual([row.elevation, row.elevationLow, row.elevationHigh], [null, 1700, 1900]);
+  assert.deepEqual(JSON.parse(row.components).map((c) => c.elevationLow), [1100, null]);
+  assert.equal(db.prepare("SELECT notes FROM bag_notes WHERE bagId=?").get(id).notes, "Elevation (Peru): on a hill", "the unreadable one in the owner's notes");
+  assert.equal(tidyBags(db).elevation, 0, "once");
+
+  // The unit is each person's setting.
+  assert.equal((await call("GET", "/api/setup")).body.settings.elevationUnit, "m");
+  assert.equal((await call("PUT", "/api/settings", { elevationUnit: "ft" })).status, 200);
+  assert.equal((await call("PUT", "/api/settings", { elevationUnit: "km" })).status, 400);
+  await call("PUT", "/api/settings", { elevationUnit: "m" });
 });
 
 test("Brewlab JSON item files carry species and components", () => {

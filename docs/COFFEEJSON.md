@@ -105,7 +105,7 @@ region), validated with the vocab.
 | CoffeeJSON | Bag |
 |---|---|
 | `name`, `roaster.name`, `url` | name, roaster, product link (a nameless coffee is named from its roaster and origin, with a warning) |
-| `origin` (one item) | the Stash's origin for its country (and region, e.g. Indonesia (Sumatra)); its producers → producer, altitude → elevation (as stated); other regions, lot, harvest → notes |
+| `origin` (one item) | the Stash's origin for its country (and region, e.g. Indonesia (Sumatra)); its producers → producer, altitude → elevation (metres; feet converted; an altitude with only a `max` is kept in the notes); other regions, lot, harvest → notes |
 | `origin` (a blend) | "Blend (several origins)" with one component per item: origin (from country and region), name (the item's, else a region the Stash has no word for), its own process, varietals, producers, altitude and `percentage` as the share. The format has no rule that shares add up; Brewlab's (all given = 100, some given < 100) does, so shares that fail it are left out with a warning and listed in the notes. Harvests → notes |
 | `varietals` (bean or item) | variety; a species name among them (CoffeeJSON's varietal registry lists species: Robusta, canephora, Liberica…) is the species instead (owner's choice 2026-12-16: the format has no species field) |
 | `process` | a Stash process when the list matches one (`anaerobic` + `natural` = Anaerobic natural), else the words |
@@ -141,9 +141,9 @@ written in Brewlab are written fresh, and the share sheet says which it is.
   coffee only, never the bag's size, price, the dates you bought or opened it, ratings or notes. Options: include
   your own recipes for it (up to 20, linked to it by being in the same file; a household member's aren't sent), and whether its tasting notes are the
   roaster's (sent as `roaster_notes`; off leaves them out). What CoffeeJSON can't say (a custom origin or
-  process, a roast level it lacks, an elevation without metres or feet) is listed under "Not included".
+  process, a roast level it lacks) is listed under "Not included".
   Variety and species go out as `varietals` (species after the varieties); producer as a `producers` entry and
-  elevation as `altitude` on the origin's item. A blend goes out as `origin.type: "blend"` with an item per
+  elevation as `altitude` on the origin's item (in metres: `value`, or `min`/`max` for a range). A blend goes out as `origin.type: "blend"` with an item per
   component (country/region from the Stash's origin, else the origin as its region; its own process, varietals,
   producer, altitude, and `percentage` when the share is given), and no bean-level `process`.
 

@@ -27,6 +27,8 @@ const PrefListSchema = z.array(PrefTagSchema).max(150).refine((l) => new Set(l.m
 const SectionSchema = z.object({ prefer: PrefListSchema, avoid: PrefListSchema, exclude: PrefListSchema });
 export const SettingsSchema = z.object({
   tempUnit: z.enum(["C", "F"]),
+  /** A coffee's elevation, shown and typed in metres or feet (stored in metres). */
+  elevationUnit: z.enum(["m", "ft"]),
   waterUnit: z.enum(["g", "oz"]),
   defaultRatio: z.number().min(1).max(30),
   discoverEnabled: z.boolean(),
@@ -131,7 +133,7 @@ export type Settings = z.infer<typeof SettingsSchema>;
 export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Settings["sessions"];
 export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
-  tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
+  tempUnit: "C", elevationUnit: "m", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: { ...DEFAULT_APPEARANCE },
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null,
   restWindows: {},

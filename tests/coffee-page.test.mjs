@@ -110,9 +110,9 @@ test("API: bag fields, brew sliders (each drinker's own), the freshness setting"
     return { status: res.status, body: await res.json() };
   };
   try {
-    let r = await call("POST", "/api/inventory", { name: "Fields Test", variety: "Gesha", producer: "Example Farm", elevation: "1,700 m" });
+    let r = await call("POST", "/api/inventory", { name: "Fields Test", variety: "Gesha", producer: "Example Farm", elevationLow: 1700 });
     assert.equal(r.status, 200);
-    assert.deepEqual([r.body.variety, r.body.producer, r.body.elevation], ["Gesha", "Example Farm", "1,700 m"]);
+    assert.deepEqual([r.body.variety, r.body.producer, r.body.elevationLow, r.body.elevationHigh], ["Gesha", "Example Farm", 1700, null]);
     r = await call("PUT", `/api/inventory/${r.body.id}`, { variety: null });
     assert.deepEqual([r.body.variety, r.body.producer], [null, "Example Farm"], "an edit changes only what's sent");
     assert.equal((await call("POST", "/api/inventory", { name: "Too long", elevation: "x".repeat(101) })).status, 400);

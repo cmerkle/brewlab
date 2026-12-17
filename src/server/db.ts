@@ -348,6 +348,9 @@ function migrate(db: DB) {
   for (const c of ["producer", "elevation", "variety"]) if (!has("inventory_items", c)) db.exec(`ALTER TABLE inventory_items ADD COLUMN ${c} TEXT`);
   // Species (Arabica, Robusta …) and a blend's components (JSON list, NULL for a single origin): src/shared/composition.ts.
   for (const c of ["species", "components"]) if (!has("inventory_items", c)) db.exec(`ALTER TABLE inventory_items ADD COLUMN ${c} TEXT`);
+  // Elevation as numbers in metres, a low and an optional high (src/shared/elevation.ts); the old text column is read into
+  // them once by tidyBags and then left empty.
+  for (const c of ["elevationLow", "elevationHigh"]) if (!has("inventory_items", c)) db.exec(`ALTER TABLE inventory_items ADD COLUMN ${c} REAL`);
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");

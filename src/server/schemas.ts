@@ -10,6 +10,7 @@ const carried = z.object({ raw: z.record(z.string(), z.unknown()), base: z.recor
   .refine((c) => JSON.stringify(c).length <= CARRIED_MAX_BYTES, "That CoffeeJSON entry is too big to keep with it.").nullable().optional();
 
 import { MAX_COMPONENTS } from "../shared/composition.js";
+import { MAX_ELEVATION_M } from "../shared/elevation.js";
 
 /** Numeric limits — the single source for server validation AND form inputs (served at /api/schema). */
 export const LIMITS = {
@@ -159,8 +160,11 @@ export const WaterSchema = z.object({
   source: z.string().trim().max(2000).refine((u) => u === "" || /^https?:\/\/\S+$/.test(u), "The source must be a link starting with https://").nullable().optional(),
 });
 
+/** Elevation in metres (src/shared/elevation.ts). */
+const elev = z.number().min(0).max(MAX_ELEVATION_M, `Elevation must be at most ${MAX_ELEVATION_M} m.`).nullable().optional();
 const ComponentSchema = z.object({
-  name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200), elevation: str(100),
+  name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200),
+  elevationLow: elev, elevationHigh: elev, elevation: str(100),
   pct: z.number().min(0).max(100).nullable().optional(),
 });
 
@@ -171,9 +175,12 @@ export const InventorySchema = z.object({
   roaster: str(200),
   origin: str(200),
   processMethod: str(200),
-  /** Variety or cultivar ("Caturra, Castillo"), producer (farm or person) and elevation ("1,900 m"): free text. */
+  /** Variety or cultivar ("Caturra, Castillo") and producer (farm or person): free text. */
   variety: str(200),
   producer: str(200),
+  /** Elevation in metres: a low and an optional high. `elevation` = old free text ("1,900 m"), read into them when no low is sent. */
+  elevationLow: elev,
+  elevationHigh: elev,
   elevation: str(100),
   /** Arabica, Robusta (Canephora) … (catalog/coffee-vocab.json `species`) or your own words. */
   species: str(100),

@@ -969,6 +969,13 @@ div.group > .field > input, div.group > .field > select, div.group > .field > .d
 }
 div.group > .field > input { max-width: 260px; }
 div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: auto; }
+/* Elevation: low – high (optional) and the unit, together where a value goes. */
+.elev-range { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.elev-range > input { flex: 1 1 0; min-width: 0; }
+.elev-range > .unit { color: var(--muted); }
+div.group > .field > .elev-range { flex: 1 1 0; max-width: 260px; margin-left: auto; }
+div.group > .field > .elev-range > input { min-height: 36px; padding: 6px 8px; border-radius: 8px; text-align: right; }
+.elev-range { gap: 4px; }
 div.group > .field > .list-entry > input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: 8px; text-align: right; }
 /* Numbers get a compact box; the g/oz switch sits beside the Water label. */
 div.group > .field > input.num, div.group > .field > .with-suffix { flex: 1 1 0; max-width: 128px; }

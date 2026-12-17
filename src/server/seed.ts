@@ -1,4 +1,5 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { parseElevation, tidyElevation } from "../shared/elevation.js";
 import { componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
 import fs from "node:fs";
@@ -43,6 +44,14 @@ export interface SeedReport {
 }
 
 /** Import a seed directory (default seed-data/; the demo uses demo/). Idempotent: upsert by id. */
+/** A seed bag's elevation as metres: its numbers, else old text read (what can't be read is left for tidyBags to note). */
+function seedElevation(i: any) {
+  const e = tidyElevation(i.elevationLow, i.elevationHigh);
+  if (e.elevationLow != null || !i.elevation) return { ...e, elevation: null };
+  const p = parseElevation(i.elevation);
+  return p ? { ...tidyElevation(p.low, p.high), elevation: null } : { ...e, elevation: String(i.elevation) };
+}
+
 export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
   const t = nowIso();
   const report: SeedReport = { water: 0, gear: 0, starterRecipes: 0, recipes: 0, brews: 0, inventory: 0, editions: 0, picks: 0, tastings: 0, avoids: 0 };
@@ -121,7 +130,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       const i = parts.length >= 2 && !componentsProblem(parts) ? { ...i0, ...summaryOf(parts), components: JSON.stringify(parts) } : { ...i0, components: null };
       upsert(db, "inventory_items", {
         id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null,
-        variety: i.variety ?? null, producer: i.producer ?? null, elevation: i.elevation ?? null, species: i.species ?? null, components: i.components,
+        variety: i.variety ?? null, producer: i.producer ?? null, ...seedElevation(i), species: i.species ?? null, components: i.components,
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
         tastingNotes: JSON.stringify(Array.isArray(i.tastingNotes) ? i.tastingNotes : splitTags(i.tastingNotes)),

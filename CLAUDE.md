@@ -132,8 +132,13 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `useBrewDialogs` (Brew Log and page). Freshness logic is `src/shared/coffee.ts`: `effectiveWindow` = the bag's own
   `restWindow` as is, else its level's (with `restWindows`) widened — never narrowed — to brews rated ≥ `settings.freshness.goodRating`
   when `fromRatings` (off by default; through the whole day of the latest good cup past the window, `Math.floor`, the day the page names) (the Stash card and its rest filter use the same window); `openAge` leaves frozen time out; `openDays` is an
-  open-bag rule of thumb (null = none). Bags also have `variety`, `producer`, `elevation` (free text; `varietiesOf` splits variety
-  for the Variety facets). Finished bags leave the Stash for
+  open-bag rule of thumb (null = none). Bags also have `variety`, `producer` (free text; `varietiesOf` splits variety
+  for the Variety facets) and **elevation as numbers** (`src/shared/elevation.ts`; owner's choices 2026-12-16): `elevationLow` + an
+  optional `elevationHigh`, always metres (REAL; components too), shown and typed in the person's `settings.elevationUnit` (m | ft,
+  `useElevation`, `ElevationInput`). Old text (`elevation` column, components, item files, older clients) is read by `parseElevation`
+  (no unit = metres, feet converted) — `migrateElevations` at startup/restore, once — and text it can't read goes to the bag's notes,
+  never guessed. A range counts by its middle (`elevationMid`); Insights' Brewing charts and the stash table use it, a blend's cup once
+  per component (`elevationsOf`). Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`; an open bag's ⋯ *Mark unopened* (asks first)
   clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A bag card's buttons are Mark opened/finished
   and Thaw… while frozen; its ⋯ menu has Recipes and Brews (the Recipes / Brew Log tab filtered to that bag, `#/brew/recipes/bag-<id>`,
@@ -155,7 +160,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   levels and moves a "Tasting notes: …" notes part into tags once. Tags feed `ratedCoffees` as notes.
 - **Species and blends** (`src/shared/composition.ts`; owner's choices 2026-12-16): bags have `species` (vocab list + Custom; blank =
   unknown, never assumed Arabica) and, for a blend, `components` (JSON, two or more, ≤ `MAX_COMPONENTS`): each with name?, origin, process,
-  variety, species, producer, elevation and an optional `pct`. `componentsProblem`: every component needs an origin or a name; shares are
+  variety, species, producer, elevationLow/High and an optional `pct`. `componentsProblem`: every component needs an origin or a name; shares are
   optional, all given = 100 (±0.5), some given < 100 (the rest "not stated"). A single origin has `components` NULL and keeps its own fields
   (one component left becomes them); a blend's own origin/process/variety/species/producer/elevation are `summaryOf` its components (each value
   once), so code reading one value keeps working. Counting code reads the lists (`originsOf`, `processesOf`, `speciesOf`, `bagVarieties`,
@@ -205,7 +210,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   tests; carried round trips the runtime schema). mL water → g by density at the recipe's temperature, said; unknown units = missing.
   Coffees: variety/species/producer/elevation ride on the origin item and `varietals` (species as varietals, owner's choice 2026-12-16: the format
   has none; `speciesWord` reads them back), a blend's components are the origin's items (`percentage` = share; shares failing `componentsProblem`
-  are dropped on reading with a warning, kept in the notes), an elevation without m/ft isn't sent (`altitudeOf`). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
+  are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
   `variant`); NULL = follow the library (`fillGearCoffeeJson`, startup/restore), `""` = none, kept.
 - **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, More → Water): base + volume
   + additives (amount + unit). GH/KH (ppm as CaCO₃) come from additive strengths that are **data**
