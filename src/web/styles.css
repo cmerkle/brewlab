@@ -1683,10 +1683,11 @@ button.bd-row.few { opacity: .5; }
 ul.taste-cups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 /* A plain list row: the divider sits on the item, square (the base button's round corners would curl it up at the ends). */
 ul.taste-cups > li + li { border-top: 1px solid var(--line); }
-button.taste-cup { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 8px; min-height: 44px; background: none; border: 0;
+.taste-cup { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 8px; min-height: 44px; background: none; border: 0;
   border-radius: 8px; color: inherit; font: inherit; font-weight: 400; text-align: left; cursor: pointer; }
-@media (hover: hover) { button.taste-cup:hover { background: var(--fill); } }
-button.taste-cup > span:first-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+@media (hover: hover) { .taste-cup:hover { background: var(--fill); } }
+a.taste-cup { text-decoration: none; }
+.taste-cup > span:first-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .taste-cup-rating { font-weight: 600; white-space: nowrap; }
 .taste-cup-scale { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 

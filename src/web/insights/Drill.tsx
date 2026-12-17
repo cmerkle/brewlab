@@ -5,6 +5,7 @@ import { SliderDots } from "../brew/Advice";
 import { stepWord, type SliderDef } from "../../shared/suggest";
 import type { InsightBag, InsightUse } from "../../shared/insights";
 import * as T from "../../shared/taste";
+import { blendWords } from "../../shared/composition";
 
 type Cup = Brew & { bag?: Pick<InsightBag, "name"> | null };
 export type Drill = {
@@ -54,7 +55,13 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
               afterDrill(onClose, () => { location.hash = `#/brew/stash/bag-${b.id}`; });
-            }}><span>{b.name}{b.roaster && <span className="muted small">{b.roaster}</span>}</span></a>
+            }}>
+              <span>{b.name}
+                {b.roaster && <span className="muted small">{b.roaster}</span>}
+                {bagLine(b) && <span className="muted small">{bagLine(b)}</span>}
+              </span>
+              <span className="taste-cup-rating muted small">{bagState(b)}</span>
+            </a>
           </li>)}
         </ul>}
         <ul className="taste-cups">
@@ -78,3 +85,8 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     </FullScreen>
   );
 }
+
+/** A bag row's coffee line: a blend's components, else its origin, then process and roast. */
+const bagLine = (b: InsightBag) => [blendWords(b) ?? b.origin, b.processMethod, b.roastLevel].filter(Boolean).join(" · ");
+/** Where the bag is, from its dates (the Stash's unopened → open → finished). */
+const bagState = (b: InsightBag) => (b.finishedDate ? "Finished" : b.openedDate ? "Open" : "Unopened");
