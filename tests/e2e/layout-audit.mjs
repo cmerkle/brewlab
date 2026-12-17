@@ -72,6 +72,10 @@ const PAGES = [
   { name: "Stash archive", hash: "brew/stash/archive" },
   { name: "Insights", hash: "brew/insights" },
   { name: "Insights coffee", hash: "brew/insights/coffee" },
+  { name: "Insights origin drill", hash: "brew/insights/coffee", dialog: true, act: async (p) => {
+    await p.getByTestId("chart-coffee-origin").getByRole("button", { name: /Open details/ }).first().click();
+    await p.getByTestId("insights-drill").waitFor();
+  } },
   { name: "Insights gear", hash: "brew/insights/gear" },
   { name: "Insights taste", hash: "brew/insights/taste" },
   { name: "Insights brewing", hash: "brew/insights/brewing" },
