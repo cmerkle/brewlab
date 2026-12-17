@@ -1,6 +1,6 @@
 // Stash sorting, search and filters (pure functions, shared so they can be unit-tested).
 export { varietiesOf } from "./composition.js";
-import { bagVarieties, blendOrSingle, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
+import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
 import { fold, ratingValue, type DateDef, type FacetDef } from "./filters.js";
 
 export interface SortableBag {
@@ -14,6 +14,7 @@ export interface SortableBag {
   producer?: string | null;
   elevationLow?: number | null;
   elevationHigh?: number | null;
+  elevationBands?: string[];
   species?: string | null;
   components?: Component[] | null;
   roastLevel: string | null;
@@ -217,6 +218,7 @@ export const BAG_FACETS: readonly FacetDef<FilterableBag>[] = [
   { id: "process", label: "Process", get: (b) => processesOf(b) },
   { id: "species", label: "Species", get: (b) => speciesOf(b) },
   { id: "variety", label: "Variety", get: (b) => bagVarieties(b) },
+  { id: "elevation", label: "Elevation", get: (b) => elevationBandsOf(b), order: "band" },
   { id: "notes", label: "Tasting notes", get: (b) => b.tastingNotes ?? [] },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
 ];

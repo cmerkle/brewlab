@@ -5,7 +5,7 @@
 import { SliderDots } from "../brew/Advice";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type { Brew, Bag, Gear } from "../api";
-import { useData, usePref, useTemp, useElevation, fmtDate, fmtRating, FullScreen } from "../ui";
+import { useData, useBandedBags, usePref, useTemp, useElevation, fmtDate, fmtRating, FullScreen } from "../ui";
 import { elevationsOf } from "../../shared/composition";
 import { fmtElevation } from "../../shared/elevation";
 import { ChartCard, StatTile, useWidth, rateColor } from "./charts";
@@ -30,7 +30,7 @@ type Drill = { title: string; sub?: string; cups: Item[]; chart?: ReactNode; sca
 const FACETS = BREW_FACETS.filter((f) => !["rating", "tasted", "went"].includes(f.id)) as unknown as typeof BREW_FACETS;
 const NO_DATES: readonly DateDef<Item>[] = [];
 /** What the group cards can group by, in this order. */
-const GROUP_IDS = ["origin", "process", "roastLevel", "roaster", "variety", "species", "blend", "coffee", "brewer", "grinder", "recipe", "method", "water"];
+const GROUP_IDS = ["origin", "process", "roastLevel", "roaster", "variety", "species", "elevation", "blend", "coffee", "brewer", "grinder", "recipe", "method", "water"];
 const GROUPS = GROUP_IDS.map((id) => FACETS.find((f) => f.id === id)!).filter(Boolean);
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -44,7 +44,8 @@ const isFew = (s: { n: number; units: number }, w: T.Weighting) => (w === "coffe
 
 export type TasteView = "taste" | "brewing";
 export function TasteSection({ brews, viewing, view }: { brews: Brew[]; viewing?: { whose: string | null; selfId: number }; view: TasteView }) {
-  const { bags, gear } = useData();
+  const { gear } = useData();
+  const bags = useBandedBags(); // elevation bands in the person's unit (filters, group-by)
   const vocab = useBrewVocab();
   const scales: SliderDef[] = useMemo(() => (vocab?.sliders ?? []).filter((s) => !s.retired), [vocab]);
   const [filters, setFilters] = usePref<Filters>("insights.tasteFilters", NO_FILTERS);
@@ -491,7 +492,7 @@ function ProfileByGroup({ c }: { c: Ctx }) {
   const [show, setShow] = usePref<"avg" | "diff">("insights.tasteMatrixShow", "avg");
   const diff = show === "diff";
   const g = groupDef(by);
-  const groups = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null);
+  const groups = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null, g.order);
   const cell = (cups: Item[], def: SliderDef) => T.summarize(cups, (x) => T.answerOf(x, def.id), c.w);
   const overall = new Map(c.scales.map((def) => [def.id, cell(c.cups, def).mean]));
   const delta = (s: T.Summary, def: SliderDef) => (s.mean != null && overall.get(def.id) != null ? s.mean - overall.get(def.id)! : null);
@@ -556,7 +557,7 @@ function ScaleByGroup({ c }: { c: Ctx }) {
   const by = c.breakBy, setBy = c.setBreakBy, scaleId = c.breakScale, setScale = c.setBreakScale;
   const g = groupDef(by), def = c.scales.find((s) => s.id === scaleId) ?? c.scales[0];
   if (!def) return null;
-  const rows = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null)
+  const rows = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null, g.order)
     .map((x) => ({ ...x, s: T.summarize(x.cups, (b) => T.answerOf(b, def.id), c.w) })).filter((x) => x.s.mean != null)
     .sort((a, b) => b.s.mean! - a.s.mean!);
   const pos = (v: number) => `${((v - 1) / 4) * 100}%`;
@@ -896,7 +897,7 @@ function GlobalCompass({ c }: { c: Ctx }) {
 function CompareTwo({ c }: { c: Ctx }) {
   const [by, setBy] = usePref<string>("insights.tasteCompareBy", "origin");
   const g = groupDef(by);
-  const groups = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null);
+  const groups = T.groupsOf(c.cups, (b) => g.get(b) as string | string[] | null, g.order);
   const [aPick, setA] = useState<string | null>(null), [bPick, setB] = useState<string | null>(null);
   const a = groups.find((x) => x.label === aPick) ?? groups[0], b = groups.find((x) => x.label === bPick) ?? groups.find((x) => x !== a) ?? groups[0];
   const both = a && b ? a.cups.filter((x) => b.cups.includes(x)).length : 0;

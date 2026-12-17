@@ -28,6 +28,19 @@ try {
   await page.fill("#c-processMethod-custom", "Custom Process");
   await page.selectOption("#c-roastLevel", { label: "Light" });
   await page.fill("#c-price", "25");
+  // The coffee itself, like the bag editor: species, variety (suggestions), producer, elevation; tasting notes as tags; roaster autofill.
+  await page.selectOption("#c-species", "Arabica");
+  await page.locator("#c-variety").fill("Ges");
+  await page.locator("#c-variety-suggest").getByRole("option", { name: /Gesha/ }).first().click();
+  await page.fill("#c-producer", "Example Farm");
+  await page.fill("#c-elevationLow", "1900");
+  await page.fill("#c-elevationHigh", "2100");
+  await page.locator("#c-tastingNotes").fill("jasmine, peach,");
+  await page.locator("#c-tastingNotes").press("Enter");
+  await page.locator("#c-roaster").fill("");
+  await page.locator("#c-roaster").fill("Exam");
+  await page.locator("#c-roaster-suggest").getByRole("option", { name: /Example Roasters/ }).first().waitFor(); // roasters seen before
+  await page.locator("#c-roaster").fill("Example Roasters");
   await page.getByRole("dialog").getByRole("button", { name: "Add candidate", exact: true }).click();
   await page.getByTestId("candidate-form").waitFor({ state: "detached" });
   await page.getByTestId("candidates").getByText("Morning Lot", { exact: false }).waitFor();
@@ -35,10 +48,13 @@ try {
   const saved = board.candidates.filter(c => c.name === "Morning Lot").at(-1);
   assert.equal(saved.origin, "Custom Region"); assert.equal(saved.processMethod, "Custom Process");
   assert.equal(saved.roastLevel, "Light"); assert.equal(saved.priceAmount, 25);
+  assert.deepEqual([saved.species, saved.variety, saved.producer, saved.elevationLow, saved.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
+  assert.match(saved.tastingNotes, /jasmine, peach/);
   const card = page.getByTestId(`candidate-${saved.id}`);
   assert.match(await card.innerText(), /Custom Region/);
   assert.match(await card.innerText(), /Custom Process/);
   assert.match(await card.innerText(), /\$25/);
+  assert.match(await card.innerText(), /Arabica · Gesha · Example Farm · 1,900–2,100 m/);
   assert.equal(await card.getByRole("link", { name: /Roaster page/ }).getAttribute("href"), "https://roaster.example/products/morning");
   await card.getByRole("button", { name: "Edit", exact: true }).click();
   await page.locator("#c-price").fill("27");

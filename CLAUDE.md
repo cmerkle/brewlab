@@ -138,7 +138,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `useElevation`, `ElevationInput`). Old text (`elevation` column, components, item files, older clients) is read by `parseElevation`
   (no unit = metres, feet converted) — `migrateElevations` at startup/restore, once — and text it can't read goes to the bag's notes,
   never guessed. A range counts by its middle (`elevationMid`); Insights' Brewing charts and the stash table use it, a blend's cup once
-  per component (`elevationsOf`). Finished bags leave the Stash for
+  per component (`elevationsOf`). Where values are grouped (Stash / Brew Log / Taste filters, Taste's group-by, Your coffee, What you rate
+  highest) elevation is **bands** in the person's unit (`elevationBand`, every `settings.elevationBand`, null = 250 m / 1,000 ft; owner's
+  choice 2026-12-16): pages pass bags through `useBandedBags` (`withElevationBands`); `elevationBandsOf` falls back to metres in the
+  default band (metrics); facets with `order: "band"` and `groupsOf(…, "band")` list them low to high. Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`; an open bag's ⋯ *Mark unopened* (asks first)
   clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A bag card's buttons are Mark opened/finished
   and Thaw… while frozen; its ⋯ menu has Recipes and Brews (the Recipes / Brew Log tab filtered to that bag, `#/brew/recipes/bag-<id>`,
@@ -193,6 +196,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   first; Your taste and setup's Discover step) restores the defaults; running setup again doesn't.
 - Discover refresh drops tried, avoided and already-stashed coffees, plus whatever switched-on
   "Do not include" tags match.
+- **Discover candidates** (Refresh → Add candidate, `CandidateForm`) use the bag editor's coffee fields: autofill for coffee/roaster/producer,
+  origin, process, species, variety (suggestions), elevation (`ElevationInput`), tasting notes as tags (stored as text). Candidates, the AI
+  research output (`Candidate` in llm.ts, defaults when left out) and picks carry species/variety/producer/elevationLow/High, and
+  *Add to inventory* (`addToInventory`) puts them on the bag.
 - **CoffeeJSON** (docs/COFFEEJSON.md; `src/shared/coffeejson.ts` read/write, `src/server/routes-coffeejson.ts`, `src/web/brew/CoffeeJson.tsx`):
   opened from the + menu on Recipes and the Stash (*Import from CoffeeJSON…*, `add-coffeejson` → `fireAction("open-coffeejson")`, next to
   Import from Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.3 written) and ask before departing from it; the one deliberate departure is grind conversion

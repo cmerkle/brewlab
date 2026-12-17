@@ -5,7 +5,7 @@
 // where each component's values count once and percentages never weight anything.
 
 import { fold as foldWord, type Suggestion } from "./filters.js";
-import { parseElevation, tidyElevation, elevationMid } from "./elevation.js";
+import { parseElevation, tidyElevation, elevationMid, elevationBand, type ElevationUnit } from "./elevation.js";
 const fold = (s: string) => foldWord(s.trim());
 /** A bag's varieties as a list: "Caturra, Castillo & Colombia" → ["Caturra", "Castillo", "Colombia"] (case kept). */
 export function varietiesOf(text: string | null | undefined): string[] {
@@ -181,3 +181,12 @@ export function varietySuggestions(bags: Composed[], common: Suggestion[] = []):
 /** The elevations a bag counts under, in metres (the middle of a range): each component's for a blend, else the bag's own. */
 export const elevationsOf = (b: Composed | null | undefined): number[] =>
   !b ? [] : isBlend(b) ? b.components!.map(elevationMid).filter((x): x is number => x != null) : [elevationMid(b)].filter((x): x is number => x != null);
+/**
+ * A bag's elevation bands (each once; a blend under each component's). A bag with `elevationBands` already worked out in the
+ * viewer's unit and band (`withElevationBands`) gives those; else metres in the default band (metrics, tests).
+ */
+export const elevationBandsOf = (b: (Composed & { elevationBands?: string[] }) | null | undefined, unit: ElevationUnit = "m", size?: number | null): string[] =>
+  !b ? [] : b.elevationBands ?? [...new Set(elevationsOf(b).map((m) => elevationBand(m, unit, size)))];
+/** Bags with their `elevationBands` in the viewer's unit and band size (for the facets and charts that group by elevation). */
+export const withElevationBands = <T extends Composed>(bags: T[], unit: ElevationUnit, size?: number | null): (T & { elevationBands: string[] })[] =>
+  bags.map((b) => ({ ...b, elevationBands: elevationBandsOf({ ...b, elevationBands: undefined }, unit, size) }));

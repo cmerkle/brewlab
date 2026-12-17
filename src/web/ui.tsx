@@ -1,5 +1,5 @@
 import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
-import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
@@ -11,6 +11,7 @@ import { clockDigits, digitsToSec, fmtClock, fmtDigits, parseClock } from "../sh
 export { fmtClock, parseClock };
 import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
 import { fmtElevation, inUnit, fromUnit, MAX_ELEVATION_M, type Elevation, type ElevationUnit } from "../shared/elevation";
+import { withElevationBands } from "../shared/composition";
 import { tagMatches, suggestMatches, type Suggestion } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
 
@@ -77,7 +78,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 
 
 export interface Settings {
-  tempUnit: "C" | "F"; elevationUnit: ElevationUnit; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
+  tempUnit: "C" | "F"; elevationUnit: ElevationUnit; elevationBand: number | null; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
   /** Settings → App → Appearance colours (per person; light/dark is per device). */
   appearance: Appearance;
   /** Discover → Your taste: tag-based preferences (see src/shared/prefs.ts). */
@@ -129,7 +130,7 @@ interface Data {
 }
 const Ctx = createContext<Data | null>(null);
 export const DEFAULT_SETTINGS: Settings = {
-  tempUnit: "C", elevationUnit: "m", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
+  tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: DEFAULT_APPEARANCE,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
   doseNudge: DEFAULT_DOSE_NUDGE,
@@ -1033,6 +1034,12 @@ export function useElevation() {
   const { settings } = useData();
   const unit: ElevationUnit = settings.elevationUnit ?? "m";
   return { unit, fmt: (e: Partial<Elevation> | null | undefined) => fmtElevation(e, unit) };
+}
+/** The bags with their elevation bands in the person's unit and band size (settings.elevationBand), for filters and charts. */
+export function useBandedBags(): (Bag & { elevationBands: string[] })[] {
+  const { bags, settings } = useData();
+  const unit: ElevationUnit = settings.elevationUnit ?? "m";
+  return useMemo(() => withElevationBands(bags, unit, settings.elevationBand), [bags, unit, settings.elevationBand]);
 }
 /**
  * Elevation: a low and an optional high, typed in the person's unit and kept in metres (src/shared/elevation.ts). The boxes

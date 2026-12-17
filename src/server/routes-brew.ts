@@ -227,12 +227,13 @@ export function addToInventory(db: DB, uid: number, rec: Recommendation): { adde
   const t = nowIso();
   const info = db
     .prepare(
-      `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, purchaseDate, amountG, price, url, notes, tastingNotes, source, status, ownerId, createdAt, updatedAt)
-       VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @purchaseDate, NULL, @price, @url, NULL, @tags, 'Coffee Recommendations', 'unopened', @uid, @t, @t)`,
+      `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, species, variety, producer, elevationLow, elevationHigh, purchaseDate, amountG, price, url, notes, tastingNotes, source, status, ownerId, createdAt, updatedAt)
+       VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @purchaseDate, NULL, @price, @url, NULL, @tags, 'Coffee Recommendations', 'unopened', @uid, @t, @t)`,
     )
     .run({
       name: rec.name, roaster: rec.roaster ?? null, origin: rec.origin ?? null, processMethod: rec.processMethod ?? null,
-      roastLevel: normalizeRoastLevel(rec.roastLevel), purchaseDate: todayLocal(), tags: JSON.stringify(splitTags(rec.tastingNotes)), price: rec.priceAmount ?? null, url: rec.url || null,
+      roastLevel: normalizeRoastLevel(rec.roastLevel), species: rec.species || null, variety: rec.variety || null, producer: rec.producer || null,
+      ...tidyElevation(rec.elevationLow, rec.elevationHigh), purchaseDate: todayLocal(), tags: JSON.stringify(splitTags(rec.tastingNotes)), price: rec.priceAmount ?? null, url: rec.url || null,
       t, uid,
     });
   if (notesParts.length) setBagNotes(db, Number(info.lastInsertRowid), uid, { notes: notesParts.join(" · ") });

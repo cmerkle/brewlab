@@ -1,7 +1,7 @@
 // Insights: the numbers behind the dashboard (More → Insights). Pure functions over the brews and
 // bags the app already has, so they're easy to test and the page needs no extra API.
 // Days are local calendar days (the device's time zone).
-import { blendOrSingle, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
+import { blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
 import { coffeesIn } from "./taste.js";
 
 /** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
@@ -31,6 +31,9 @@ export interface InsightBag {
   variety?: string | null;
   processMethod: string | null;
   species?: string | null;
+  elevationLow?: number | null;
+  elevationHigh?: number | null;
+  elevationBands?: string[];
   components?: Component[] | null;
   roastLevel: string | null;
   purchaseDate: string | null;
@@ -237,10 +240,10 @@ export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; 
 }
 
 /** Coffee attributes of a brew, from its Stash bag (brews without a bag have none). */
-export type CoffeeField = "roaster" | "origin" | "roastLevel" | "processMethod" | "species" | "blend";
+export type CoffeeField = "roaster" | "origin" | "roastLevel" | "processMethod" | "species" | "elevation" | "blend";
 export const COFFEE_FIELDS: { field: CoffeeField; label: string }[] = [
   { field: "roaster", label: "Roasters" }, { field: "origin", label: "Origins" }, { field: "roastLevel", label: "Roast levels" }, { field: "processMethod", label: "Processes" },
-  { field: "species", label: "Species" }, { field: "blend", label: "Blends and single origins" },
+  { field: "species", label: "Species" }, { field: "elevation", label: "Elevations" }, { field: "blend", label: "Blends and single origins" },
 ];
 /** A bag's values for a field: a blend counts under each component's origin, process and species (each once). */
 export function coffeeValues(bag: InsightBag | null | undefined, field: CoffeeField): string[] {
@@ -248,6 +251,7 @@ export function coffeeValues(bag: InsightBag | null | undefined, field: CoffeeFi
   if (field === "origin") return originsOf(bag);
   if (field === "processMethod") return processesOf(bag);
   if (field === "species") return speciesOf(bag);
+  if (field === "elevation") return elevationBandsOf(bag); // bands in the viewer's unit (withElevationBands)
   if (field === "blend") { const v = blendOrSingle(bag); return v ? [v] : []; }
   const v = bag[field]?.trim();
   return v ? [v] : [];

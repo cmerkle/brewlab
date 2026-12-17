@@ -162,6 +162,8 @@ export const WaterSchema = z.object({
 
 /** Elevation in metres (src/shared/elevation.ts). */
 const elev = z.number().min(0).max(MAX_ELEVATION_M, `Elevation must be at most ${MAX_ELEVATION_M} m.`).nullable().optional();
+/** The coffee itself beyond origin/process, on a Discover candidate and pick (carried into the Stash when added). */
+const coffeeExtras = { species: str(100), variety: str(200), producer: str(200), elevationLow: elev, elevationHigh: elev };
 const ComponentSchema = z.object({
   name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200),
   elevationLow: elev, elevationHigh: elev, elevation: str(100),
@@ -216,6 +218,7 @@ export const RecommendationSchema = z
     priceAmount: z.number().nullable().optional(),
     priceText: z.string().max(100).nullable().optional(),
     url: linkUrl,
+    ...coffeeExtras,
   })
   .strict();
 
@@ -295,6 +298,7 @@ export const CandidateSchema = z.object({
   processMethod: str(200),
   tastingNotes: str(1000),
   roastLevel: str(100),
+  ...coffeeExtras,
   priceAmount: z.number().nullable().optional(),
   priceText: str(100),
   url: linkUrl,

@@ -222,6 +222,45 @@ test("elevation: text read as metres (ranges, feet, no unit = metres), shown in 
   await call("PUT", "/api/settings", { elevationUnit: "m" });
 });
 
+test("elevation bands: in the person's unit and band size, ordered low to high; facets, Your coffee and group-by read them", async () => {
+  const E = await import("../dist/shared/elevation.js");
+  const { BAG_FACETS } = await import("../dist/shared/stash.js");
+  const { BREW_FACETS, withBags } = await import("../dist/shared/brewfilter.js");
+  const { facetOptions } = await import("../dist/shared/filters.js");
+  const { coffeeValues } = await import("../dist/shared/insights.js");
+  const { groupsOf } = await import("../dist/shared/taste.js");
+  assert.equal(E.elevationBand(1800), "1,750–1,999 m", "default 250 m");
+  assert.equal(E.elevationBand(1800, "ft"), "5,000–5,999 ft", "default 1,000 ft");
+  assert.equal(E.elevationBand(1800, "m", 500), "1,500–1,999 m");
+  const blend = { components: C.tidyComponents([{ origin: "Brazil", elevationLow: 1100 }, { origin: "Ethiopia", elevationLow: 1900, elevationHigh: 2100 }]) };
+  assert.deepEqual(C.elevationBandsOf(blend), ["1,000–1,249 m", "2,000–2,249 m"], "each component's middle");
+  const bags = C.withElevationBands([{ id: 1, name: "A", elevationLow: 1950 }, { id: 2, name: "B", elevationLow: 1200 }, { id: 3, name: "C" }, { id: 4, name: "D", ...blend }], "m", 500);
+  assert.deepEqual(bags.map((b) => b.elevationBands), [["1,500–1,999 m"], ["1,000–1,499 m"], [], ["1,000–1,499 m", "2,000–2,499 m"]]);
+  assert.deepEqual(facetOptions(bags, BAG_FACETS, [], "elevation", { picked: {}, dates: {} }, () => true).map((o) => o.value), ["1,000–1,499 m", "1,500–1,999 m", "2,000–2,499 m"], "low to high, not by count");
+  const brews = withBags([{ inventoryId: 1, rating: 4 }, { inventoryId: 2, rating: 3 }, { inventoryId: 4, rating: 5 }], new Map(bags.map((b) => [b.id, b])));
+  const bf = BREW_FACETS.find((f) => f.id === "elevation");
+  assert.deepEqual(groupsOf(brews, (b) => bf.get(b), "band").map((g) => [g.label, g.cups.length]), [["1,000–1,499 m", 2], ["1,500–1,999 m", 1], ["2,000–2,499 m", 1]]);
+  assert.deepEqual(coffeeValues(bags[3], "elevation"), ["1,000–1,499 m", "2,000–2,499 m"]);
+  assert.deepEqual(coffeeValues({ id: 9, name: "Plain", elevationLow: 1300 }, "elevation"), ["1,250–1,499 m"], "without worked-out bands: metres, default band");
+  assert.equal((await call("PUT", "/api/settings", { elevationBand: 5 })).status, 400);
+  assert.equal((await call("PUT", "/api/settings", { elevationBand: 300 })).status, 200);
+  await call("PUT", "/api/settings", { elevationBand: null });
+});
+
+test("Discover: a candidate's species, variety, producer and elevation go to its pick and into the Stash", async () => {
+  const c = await call("POST", "/api/discover/candidates", { name: "Elev Candidate", roaster: "Example Roasters", species: "Arabica", variety: "Gesha", producer: "Example Farm", elevationLow: 1900, elevationHigh: 2100 });
+  assert.equal(c.status, 200);
+  assert.equal((await call("POST", "/api/discover/candidates", { name: "X", roaster: "Y", elevationLow: 9000 })).status, 400);
+  await call("PUT", "/api/settings", { discoverEnabled: true });
+  const r = await call("POST", "/api/discover/refresh", {});
+  assert.ok(r.status < 300, JSON.stringify(r.body));
+  const pick = db.prepare("SELECT * FROM picks WHERE name='Elev Candidate' ORDER BY id DESC").get();
+  assert.deepEqual([pick.species, pick.variety, pick.producer, pick.elevationLow, pick.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
+  const added = await call("POST", `/api/discover/picks/${pick.id}/add-to-inventory`, {});
+  const bag = added.body.item;
+  assert.deepEqual([bag.species, bag.variety, bag.producer, bag.elevationLow, bag.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
+});
+
 test("Brewlab JSON item files carry species and components", () => {
   assert.ok(FIELDS.bags.includes("species") && FIELDS.bags.includes("components"));
 });

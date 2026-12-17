@@ -1,4 +1,5 @@
 import { httpUrl } from "../shared/url.js";
+import { tidyElevation } from "../shared/elevation.js";
 import { statedText } from "../shared/stash.js";
 import { publicResearchUrl } from "./imports.js";
 import express, { type Response } from "express";
@@ -81,11 +82,12 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
     const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt, userId) VALUES (?, ?, ?, ?)").run(weekLabel, seasonNote, nowIso(), uid);
     ordered.forEach((c, i) => {
       db.prepare(
-        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
-         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
+        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
+         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
       ).run({ uid,
         editionId: e.lastInsertRowid, rank: i + 1, kind: c.kind ?? "pick", name: c.name, roaster: c.roaster, origin: c.origin ?? null,
         processMethod: c.processMethod ?? null, tastingNotes: c.tastingNotes ?? null, roastLevel: c.roastLevel ?? null,
+        species: c.species || null, variety: c.variety || null, producer: c.producer || null, ...tidyElevation(c.elevationLow, c.elevationHigh),
         priceAmount: c.priceAmount ?? null, priceText: c.priceText ?? null, url: httpUrl(c.url), whyFit: c.whyFit ?? null,
         brewTip: c.brewTip ?? null, funkRisk: c.funkRisk ?? null,
       });
@@ -129,7 +131,7 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
         previous: prev.map(fmt),
         seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url: await publicResearchUrl(url) }))),
       });
-      cands = out.candidates.map((c) => CandidateSchema.parse(c));
+      cands = out.candidates.map((c) => CandidateSchema.parse({ ...c, ...tidyElevation(c.elevationLow, c.elevationHigh) })); // an elevation out of range is dropped, not fatal
       seasonNote = out.seasonNote;
       source += ` (LLM research: ${deps.llmConfig().provider}${queued.length ? "; suggested coffees considered" : ""})`;
     } else if ((!cands || cands.length === 0) && queued.length) {
@@ -231,6 +233,7 @@ export function discoverRouter(db: DB) {
       const result = addToInventory(db, uidOf(req), {
         name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: statedText(pick.processMethod), tastingNotes: pick.tastingNotes,
         roastLevel: statedText(pick.roastLevel), priceAmount: pick.priceAmount, priceText: pick.priceText, url: httpUrl(pick.url),
+        species: pick.species, variety: pick.variety, producer: pick.producer, elevationLow: pick.elevationLow, elevationHigh: pick.elevationHigh,
       });
       db.prepare("UPDATE picks SET inventoryState='added' WHERE id=?").run(pick.id);
       res.json({ ...result, pick: db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) });

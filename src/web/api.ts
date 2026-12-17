@@ -276,6 +276,11 @@ export interface Bag {
 }
 
 export interface Pick {
+  species?: string | null;
+  variety?: string | null;
+  producer?: string | null;
+  elevationLow?: number | null;
+  elevationHigh?: number | null;
   id: number;
   editionId: number;
   rank: number;

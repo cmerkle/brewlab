@@ -56,3 +56,16 @@ export function tidyElevation(low: unknown, high: unknown): Elevation {
   if (l != null && h != null && h <= l) h = null;
   return { elevationLow: l, elevationHigh: h };
 }
+
+/**
+ * Elevation groups for filters, group-by and Your coffee (owner's choice 2026-12-16): fixed bands in the person's unit, every
+ * `settings.elevationBand` (null = DEFAULT_BAND for the unit). Labels read "1,500–1,749 m"; `bandStart` orders them.
+ */
+export const DEFAULT_BAND: Record<ElevationUnit, number> = { m: 250, ft: 1000 };
+export const bandSize = (unit: ElevationUnit = "m", size?: number | null) => (size != null && size > 0 ? size : DEFAULT_BAND[unit]);
+export function elevationBand(m: number, unit: ElevationUnit = "m", size?: number | null): string {
+  const step = bandSize(unit, size), lo = Math.floor(inUnit(m, unit) / step) * step;
+  return `${lo.toLocaleString("en-US")}–${(lo + step - 1).toLocaleString("en-US")} ${unit}`;
+}
+/** A band label's first number (commas dropped), for ordering; NaN for anything else. */
+export const bandStart = (label: string) => Number((/^[\d,]+/.exec(label)?.[0] ?? "").replace(/,/g, "") || NaN);

@@ -973,6 +973,9 @@ div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: a
 .elev-range { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .elev-range > input { flex: 1 1 0; min-width: 0; }
 .elev-range > .unit { color: var(--muted); }
+.elev-band { gap: 6px; align-items: center; flex: 0 0 auto; }
+.elev-band input { width: 6.5em; text-align: right; }
+.elev-band .unit { color: var(--muted); }
 div.group > .field > .elev-range { flex: 1 1 0; max-width: 260px; margin-left: auto; }
 div.group > .field > .elev-range > input { min-height: 36px; padding: 6px 8px; border-radius: 8px; text-align: right; }
 .elev-range { gap: 4px; }

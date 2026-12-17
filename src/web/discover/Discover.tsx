@@ -1,8 +1,10 @@
 import { httpUrl } from "../../shared/url";
-import { statedText } from "../../shared/stash";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { splitTags, statedText } from "../../shared/stash";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { parseElevation, type Elevation } from "../../shared/elevation";
+import { varietySuggestions } from "../../shared/composition";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, useVocab, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
+import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -107,7 +109,12 @@ function EditionView({ e, reload, past }: { e: Edition; reload: () => void; past
 const stated = statedText;
 const roastText = (v: string | null | undefined) => { const r = stated(v); return r && !/roast/i.test(r) ? `${r} roast` : r; };
 
+/** Species, variety, producer and elevation in one line ("Arabica · Gesha · Example Farm · 1,900–2,100 m"), or null. */
+const coffeeLine = (c: { species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null }, fmt: (e: Elevation) => string | null) =>
+  [c.species, c.variety, c.producer, fmt({ elevationLow: c.elevationLow ?? null, elevationHigh: c.elevationHigh ?? null })].filter(Boolean).join(" · ") || null;
+
 function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact?: boolean }) {
+  const elev = useElevation();
   const { reload: reloadData, toast } = useData();
   const [inv, setInv] = useState(p.inventoryState);
   const [invMsg, setInvMsg] = useState<string | null>(null);
@@ -153,6 +160,7 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
         {p.status !== "new" && <span className={`tag st-${p.status}`}>{p.status}</span>}
       </header>
       <div className="muted">{[p.roaster, p.origin, stated(p.processMethod), roastText(p.roastLevel), p.priceAmount != null ? `$${p.priceAmount}` : null].filter(Boolean).join(" · ")}</div>
+      {coffeeLine(p, elev.fmt) && <div className="muted small" data-testid="pick-coffee">{coffeeLine(p, elev.fmt)}</div>}
       {p.tastingNotes && <p className="pick-notes">{p.tastingNotes}</p>}
       {!compact && p.whyFit && <p className="small muted"><LinkedText text={p.whyFit} /></p>}
       {httpUrl(p.url) && <a className="small" href={httpUrl(p.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
@@ -341,6 +349,7 @@ function Avoids({ scrollTo }: { scrollTo?: boolean } = {}) {
 
 const EMPTY_CAND = {
   kind: "pick", name: "", roaster: "", origin: "", processMethod: "", tastingNotes: "", roastLevel: "",
+  species: "", variety: "", producer: "", elevationLow: null as number | null, elevationHigh: null as number | null,
   priceAmount: null as number | null, url: "", whyFit: "",
 };
 
@@ -401,10 +410,12 @@ function Refresh({ board, reload }: { board: Board; reload: () => void }) {
 /** A queued candidate is not yet a ranked pick, but uses the same visual language. */
 function CandidateCard({ candidate: c, reload, onEdit }: { candidate: Record<string, any> & { id: number }; reload: () => void; onEdit: () => void }) {
   const { act } = useData();
+  const elev = useElevation();
   return <article className={`card pick ${c.kind}`} data-testid={`candidate-${c.id}`}>
     <header><h3>{c.name}</h3>{c.kind === "wildcard" && <span className="tag wild">wildcard</span>}</header>
     <div className="muted">{c.roaster}{c.origin ? ` · ${c.origin}` : ""}</div>
     <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div><div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price (USD)</dt><dd>{c.priceAmount != null ? `$${c.priceAmount}` : "—"}</dd></div></dl>
+    {coffeeLine(c as Pick, elev.fmt) && <div className="muted small">{coffeeLine(c as Pick, elev.fmt)}</div>}
     {c.tastingNotes && <p><strong>Notes:</strong> {c.tastingNotes}</p>}
     {c.whyFit && <p className="small"><strong>Why it fits:</strong> <LinkedText text={c.whyFit} /></p>}
     {httpUrl(c.url) && <a className="small" href={httpUrl(c.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
@@ -414,6 +425,10 @@ function CandidateCard({ candidate: c, reload, onEdit }: { candidate: Record<str
 
 function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<string, any> & { id: number }; onClose: () => void; onSaved: () => Promise<void> }) {
   const vocab = useVocab();
+  const used = useUsedValues();
+  const { bags } = useData();
+  const varieties = useMemo(() => varietySuggestions(bags, vocab.varieties), [bags, vocab.varieties]);
+  const noteSuggestions = useMemo(() => [...new Set([...bags.flatMap((b) => b.tastingNotes ?? []), ...vocab.tastingNotes])], [bags, vocab.tastingNotes]);
   const [f, setF] = useState(() => candidate ? { ...EMPTY_CAND, ...Object.fromEntries(Object.keys(EMPTY_CAND).map((k) => [k, candidate[k] ?? (EMPTY_CAND as any)[k]])) } as typeof EMPTY_CAND : EMPTY_CAND);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -439,8 +454,11 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
       if (!fromText) setRateLimited(Boolean(r.rateLimited));
       setF((x) => {
         const n = { ...x }, d = r.found ? r.draft : undefined;
-        for (const k of ["name", "roaster", "origin", "processMethod", "tastingNotes", "roastLevel"] as const)
+        for (const k of ["name", "roaster", "origin", "processMethod", "tastingNotes", "roastLevel", "species", "variety", "producer"] as const)
           if (d?.[k] != null && x[k] === before[k]) n[k] = String(d[k]);
+        // The importer gives elevation as the page's text ("1,900 masl"): read as metres, like the bag editor.
+        const e = d?.elevation != null ? parseElevation(String(d.elevation)) : null;
+        if (e && x.elevationLow === before.elevationLow && x.elevationHigh === before.elevationHigh) { n.elevationLow = e.low; n.elevationHigh = e.high; }
         if (d?.priceCurrency === "USD" && d.price != null && x.priceAmount === before.priceAmount) n.priceAmount = d.price;
         if (x.url === before.url && httpUrl(d?.url ?? requestedLink)) n.url = d?.url ?? requestedLink;
         return n;
@@ -472,7 +490,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
   );
   return <FullScreen title={candidate ? "Edit candidate" : "Add candidate"} onClose={close}
     footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={addCand} disabled={saving}>{saving ? "Saving…" : candidate ? "Save candidate" : "Add candidate"}</button></div>}>
-      <div className="stack form" data-testid="candidate-form">
+      <div className="stack form grouped" data-testid="candidate-form">
         {!demo && <div className="field">
           <label htmlFor="c-link">Fill from a roaster product link</label>
           <div className="row import-link-row">
@@ -482,18 +500,34 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
           {linkMsg && <div className={linkMsg.ok ? "ok-box small" : "note"} role="status" data-testid="cand-link-result">{linkMsg.text}{linkMsg.aiFields?.length ? <p>AI web search reported: {linkMsg.aiFields.map((k) => ({ processMethod: "process", roastLevel: "roast level", tastingNotes: "tasting notes", amountG: "bag size", price: "USD price" } as Record<string, string>)[k] ?? k).join(", ")}. Changes you made while fetching were kept. Verify AI details against the product page{linkMsg.aiFields.includes("price") ? ", including currency and bag size" : ""}.</p> : null}{linkMsg.ok ? " Add why it fits yourself." : ""}</div>}
           {rateLimited && <><Field label="Product details copied from the page" htmlFor="c-product-text"><textarea id="c-product-text" rows={4} value={productText} onChange={(e) => setProductText(e.target.value)} maxLength={50000} /></Field><button type="button" onClick={() => fromLink(true)} disabled={!productText.trim() || fetching}>Fill from pasted details</button></>}
         </div>}
-        <div className="grid2">
-          {t("name", "Coffee")}{t("roaster", "Roaster")}
+        <div className="group">
+          <Field label="Coffee" htmlFor="c-name"><ListTextInput single id="c-name" value={f.name} maxLength={200} suggestions={asSuggestions(used?.coffees)} onChange={(v) => set("name", v)} /></Field>
+          <Field label="Roaster" htmlFor="c-roaster"><ListTextInput single id="c-roaster" value={f.roaster} maxLength={200} suggestions={asSuggestions(used?.roasters)} onChange={(v) => set("roaster", v)} /></Field>
+          <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">—</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel}</option>}</select></Field>
+        </div>
+        {/* The coffee itself, like the bag editor's card: carried to the board pick and into the Stash when it's added. */}
+        <div className="group">
           <ChoiceField id="c-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => set("origin", v)} />
           <ChoiceField id="c-processMethod" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => set("processMethod", v)} />
-          {t("tastingNotes", "Tasting notes")}
-          <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">—</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel} (as entered)</option>}</select></Field>
-          <Field label="Price (USD number)" htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={2} /></Field>
+          <ChoiceField id="c-species" label="Species" value={f.species} options={vocab.species} onChange={(v) => set("species", v)} />
+          <Field label="Variety" htmlFor="c-variety"><ListTextInput id="c-variety" value={f.variety} maxLength={200} placeholder="e.g. Caturra, Castillo" suggestions={varieties} onChange={(v) => set("variety", v)} /></Field>
+          <Field label="Producer" htmlFor="c-producer"><ListTextInput single id="c-producer" value={f.producer} maxLength={200} placeholder="Farm or person" suggestions={asSuggestions(used?.producers)} onChange={(v) => set("producer", v)} /></Field>
+          <Field label="Elevation" htmlFor="c-elevationLow"><ElevationInput id="c-elevation" low={f.elevationLow} high={f.elevationHigh} onChange={(lo, hi) => setF((x) => ({ ...x, elevationLow: lo, elevationHigh: hi }))} /></Field>
         </div>
-        {t("url", "Roaster product page")}{t("whyFit", "Why it fits", true)}
-        <Field label="Kind" htmlFor="c-kind" info="Ranked picks appear first; at most one wildcard appears last. AI research considers your choice but may choose differently.">
-          <select id="c-kind" value={f.kind} onChange={(e) => set("kind", e.target.value)}><option value="pick">Ranked pick</option><option value="wildcard">Wildcard</option></select>
-        </Field>
+        <div className="group">
+          <TagInput id="c-tastingNotes" label="Tasting notes" tags={splitTags(f.tastingNotes)} onChange={(t) => set("tastingNotes", t.join(", "))}
+            suggestions={noteSuggestions} placeholder="e.g. strawberry, then Enter" />
+        </div>
+        <div className="group">
+          <Field label="Price (USD)" htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={2} /></Field>
+          {t("url", "Roaster product page")}
+        </div>
+        <div className="group">
+          {t("whyFit", "Why it fits", true)}
+          <Field label="Kind" htmlFor="c-kind" info="Ranked picks appear first; at most one wildcard appears last. AI research considers your choice but may choose differently.">
+            <select id="c-kind" value={f.kind} onChange={(e) => set("kind", e.target.value)}><option value="pick">Ranked pick</option><option value="wildcard">Wildcard</option></select>
+          </Field>
+        </div>
         <ErrorBox error={err} />
       </div>
     </FullScreen>;

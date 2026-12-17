@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { parseElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew } from "../api";
 import { useMe } from "../Auth";
-import { useData, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, fmtRating, confirmDiscard, CardHead } from "../ui";
+import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, fmtRating, confirmDiscard, CardHead } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
@@ -40,7 +40,8 @@ export function Stash({ view }: { view?: string }) {
 }
 
 function StashList({ view }: { view?: string }) {
-  const { bags, loaded, settings, brews } = useData();
+  const { loaded, settings, brews } = useData();
+  const bags = useBandedBags(); // elevation bands in the person's unit for the Elevation filter
   const vocab = useVocab();
   const demo = useDemo();
   // Recommend a brew needs an AI provider for this person; ask once per visit, not per bag.

@@ -2,7 +2,7 @@
 // Coffee, Gear, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
 // across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useData, usePref } from "../ui";
+import { useData, useBandedBags, usePref } from "../ui";
 import { api, type Brew } from "../api";
 import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
@@ -87,7 +87,8 @@ const BEST_BY: { field: BestBy; label: string }[] = [
 
 export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const tab = insightTab(tabArg);
-  const { brews: myBrews, bags, loaded, settings } = useData();
+  const { brews: myBrews, loaded, settings } = useData();
+  const bags = useBandedBags(); // elevation bands in the person's unit (Your coffee, What you rate highest)
   const { me } = useMe();
   // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
   const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
