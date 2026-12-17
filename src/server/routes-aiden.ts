@@ -1,5 +1,6 @@
 // Fellow Aiden profiles (src/shared/aiden.ts, src/server/fellow.ts). Saving a recipe's profile is local
 // (PUT /recipes/:id/aiden); everything under /aiden calls Fellow's service, so the online demo blocks it.
+import crypto from "node:crypto";
 import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
 import { uidOf } from "./auth.js";
@@ -74,6 +75,10 @@ export function aidenRouter(db: DB) {
     if (problems.length) return bad(res, problems[0]);
     if (sending.has(uid)) return bad(res, "Already sending a profile. Wait for it to finish.", 429);
     const deviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId.slice(0, 200) : null;
+    if (!a.gen) {
+      a.gen = crypto.randomUUID();
+      store(row.id, a);
+    }
     sending.add(uid);
     const sentAs = JSON.stringify(a.profile);
     /** The recipe's profile now, with `patch` on it; null (and nothing stored) when the recipe or its profile is gone, or was made again. */

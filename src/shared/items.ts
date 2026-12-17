@@ -140,6 +140,7 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
     let note: string | undefined;
     try {
       const body = bodyFor(p.kind, p.item, ids);
+      if (p.kind === "recipes" && p.item.aiden && body.brewerId == null) note = "saved without its Aiden profile (the brewer wasn't imported or matched)";
       let saved: { id: number | string };
       if (p.kind === "gear") {
         const lib = p.item.catalogId ? await call<{ id: string }>("POST", "/api/gear/from-catalog", { catalogId: p.item.catalogId }).catch(() => null) : null;

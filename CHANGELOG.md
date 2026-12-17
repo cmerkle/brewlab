@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Editing a copied or older Aiden profile during its first send keeps it linked to the same profile on the brewer.
+- Recipe imports explain when an Aiden profile was left out because its brewer was missing.
+- Aiden setup notes explain late blooms and pulses with shared or missing start times.
+
 - **Fellow Aiden profiles.** With a Fellow Aiden in your gear, a recipe for it gets *Aiden profile…* in its ⋯ menu: a brew profile filled in from the recipe that you can adjust and keep with it, then *Create brew.link* saves it to your Aiden and gives you a brew.link to share or open in Fellow's app (*Update brew.link* changes the same profile). *Import a brew.link* turns a link into a recipe. Connect your Fellow account in Settings → Brewing → Fellow Aiden; it's kept in the private secrets file (never in the database, exports or backups). Uses Fellow's unofficial app service; see docs/AIDEN.md.
 - The Brewlab assistant can write Aiden profiles: a new recipe for your Aiden comes with one (shown in the editor, saved with the recipe), and a profile for an existing recipe can be applied with one tap. Only for an Aiden, only within its limits; brew.links stay a button you tap.
 - Edit recipe: an *Aiden profile* row under Brewer (when the brewer is an Aiden) opens the profile and shows its state; its × clears it from the recipe when you save (it stays on your Aiden).

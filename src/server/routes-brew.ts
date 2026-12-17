@@ -620,7 +620,7 @@ export function brewRouter(db: DB) {
     // Its Aiden profile comes too, as settings only: the brew.link and the Aiden it was saved on stay with the original.
     const a = recipeRow(src).aidenProfile;
     if (!a?.profile) return res.json(copy);
-    db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile: a.profile, fromRecipe: a.fromRecipe ?? null }), copy.id);
+    db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile: a.profile, fromRecipe: a.fromRecipe ?? null, gen: crypto.randomUUID() }), copy.id);
     res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(copy.id)));
   });
 

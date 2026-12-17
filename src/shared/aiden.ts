@@ -194,13 +194,19 @@ export function aidenFromRecipe(r: ProfileSource, fmtTemp: (c: number) => string
     if (bloom.atSec != null && next?.atSec != null && next.atSec > bloom.atSec) bloomTime = next.atSec - bloom.atSec;
     else notes.push("The bloom has no time to the next pour, so it's 30 s.");
   }
-  const starts = pulses.map((s) => s.atSec).filter((t): t is number => t != null);
-  const gaps = starts.slice(1).map((t, i) => t - starts[i]).filter((g) => g > 0);
-  const avg = gaps.length ? gaps.reduce((a, g) => a + g, 0) / gaps.length : 25;
-  // Any pour that won't keep its time is said: uneven gaps (even a few seconds), and a wait before the first pour without a bloom.
+  const gaps = pulses.slice(1).flatMap((s, i) => {
+    const before = pulses[i].atSec;
+    return before != null && s.atSec != null ? [s.atSec - before] : [];
+  });
+  const positiveGaps = gaps.filter((g) => g > 0);
+  const avg = positiveGaps.length ? positiveGaps.reduce((a, g) => a + g, 0) / positiveGaps.length : 25;
   const even = Math.round(snap(avg, L.interval));
-  if (gaps.length > 1 && gaps.some((g) => Math.abs(g - even) >= 1)) notes.push(`The pours are ${gaps.map((g) => `${Math.round(g)} s`).join(", ")} apart; the Aiden spaces pulses evenly, so they're ${even} s apart.`);
-  if (!bloom && pulses[0]?.atSec != null && pulses[0].atSec > 0) notes.push(`The first pour is at ${fmtClock(pulses[0].atSec)}; the Aiden starts its first pulse straight away (it has no wait before it).`);
+  if (positiveGaps.length > 1 && positiveGaps.some((g) => Math.abs(g - even) >= 1)) notes.push(`The pours are ${positiveGaps.map((g) => `${Math.round(g)} s`).join(", ")} apart; the Aiden spaces pulses evenly, so they're ${even} s apart.`);
+  const timedPulses = pulses.flatMap((s) => s.atSec == null ? [] : [s.atSec]);
+  if (new Set(timedPulses).size < timedPulses.length) notes.push(`Some pulses start together in the recipe; the Aiden spaces them ${even} s apart.`);
+  if (pulses.some((s) => s.atSec == null)) notes.push(`Some pulses have no start time; the Aiden spaces them ${even} s apart${positiveGaps.length ? " using the timed gaps between adjacent pulses" : " using the default interval"}.`);
+  const first = bloom ?? pulses[0];
+  if (first?.atSec != null && first.atSec > 0) notes.push(`The first pour is at ${fmtClock(first.atSec)}; the Aiden starts its ${bloom ? "bloom" : "first pulse"} straight away.`);
   const count = pulses.length || 2;
   const n = fit(count, L.pulses, (a, b) => `${a} pours → ${b} pulses (the Aiden does at most ${L.pulses.max}).`);
   const interval = fit(avg, L.interval, (a, b) => `Pulses ${a} s apart → ${b} s (the Aiden takes ${L.interval.min}–${L.interval.max} s).`);

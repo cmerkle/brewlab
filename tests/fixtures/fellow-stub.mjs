@@ -27,7 +27,10 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
     }
     const token = (req.headers.authorization ?? "").replace(/^Bearer /, "");
     if (!state.tokens.has(token) || state.expireTokens) { state.expireTokens = false; state.tokens.delete(token); return send(res, 401, { message: "Unauthorized" }); }
-    if (req.method === "GET" && p === "/devices") return send(res, 200, state.devices);
+    if (req.method === "GET" && p === "/devices") {
+      if (state.holdDevices) await state.holdDevices();
+      return send(res, 200, state.devices);
+    }
     const m = /^\/devices\/([^/]+)\/profiles(?:\/([^/]+))?(\/share)?$/.exec(p);
     if (!m || !state.devices.some((d) => d.id === m[1])) return send(res, 404, { message: "No route" });
     const [, , pid, share] = m;

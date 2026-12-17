@@ -194,9 +194,44 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     // Copy recipe: the profile's settings come too; the link and the Aiden it was saved on don't.
     r = await call("POST", `/api/recipes/${recipe.id}/copy`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual(r.body.aidenProfile, { profile: (await call("GET", "/api/recipes")).body.find((x) => x.id === recipe.id).aidenProfile.profile, fromRecipe: r.body.aidenProfile.fromRecipe });
+    assert.deepEqual(r.body.aidenProfile, { profile: (await call("GET", "/api/recipes")).body.find((x) => x.id === recipe.id).aidenProfile.profile, fromRecipe: r.body.aidenProfile.fromRecipe, gen: r.body.aidenProfile.gen });
     assert.equal(r.body.aidenProfile.link, undefined);
     assert.equal(r.body.aidenProfile.deviceProfileId, undefined);
+
+    const copiedId = r.body.id;
+    assert.ok(r.body.aidenProfile.gen);
+    assert.notEqual(r.body.aidenProfile.gen, JSON.parse(db.prepare("SELECT aidenProfile FROM recipes WHERE id=?").get(recipe.id).aidenProfile).gen);
+    for (const legacy of [false, true]) {
+      const id = legacy ? (await call("POST", "/api/recipes", { ...singleServe, name: "Legacy Cup", brewerId: aiden.id, method: "batch", aiden: { profile } })).body.id : copiedId;
+      if (legacy) db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile }), id);
+      let release, entered;
+      const held = new Promise((resolve) => { entered = resolve; });
+      const wait = new Promise((resolve) => { release = resolve; });
+      stub.state.holdDevices = () => { entered(); return wait; };
+      const sent = call("POST", `/api/aiden/recipes/${id}/send`);
+      const count = stub.state.profiles.size;
+      try {
+        await Promise.race([held, sent.then((reply) => assert.fail(`Send finished before the device list was held (${reply.status}).`))]);
+        const during = JSON.parse(db.prepare("SELECT aidenProfile FROM recipes WHERE id=?").get(id).aidenProfile);
+        assert.ok(during.gen, "generation stored before Fellow answers");
+        const changed = await call("PUT", `/api/recipes/${id}/aiden`, { profile: { ...profile, title: "Edited Cup" } });
+        assert.equal(changed.body.aidenProfile.gen, during.gen);
+      } finally {
+        stub.state.holdDevices = null;
+        release();
+        await sent;
+      }
+      const first = await sent;
+      assert.equal(first.status, 200, JSON.stringify(first.body));
+      const binding = first.body.recipe.aidenProfile;
+      assert.equal(binding.profile.title, "Edited Cup");
+      assert.equal(binding.stale, true);
+      assert.equal(stub.state.profiles.size, count + 1);
+      const next = await call("POST", `/api/aiden/recipes/${id}/send`);
+      assert.equal(next.body.recipe.aidenProfile.deviceProfileId, binding.deviceProfileId);
+      assert.equal(stub.state.profiles.get(binding.deviceProfileId).title, "Edited Cup");
+      assert.equal(stub.state.profiles.size, count + 1, "sending again updates the same remote profile");
+    }
 
     // Import: a brew.link reads back as a profile (Fellow's own fields only).
     r = await call("GET", `/api/aiden/shared?link=${encodeURIComponent("https://brew.link/p/s2x")}`);
@@ -331,6 +366,13 @@ test("what the Aiden can't keep is said: a wait before the first pour, gaps a fe
   const pours = (starts) => ({ name: "Timed", doseG: 20, waterG: 320, tempC: 94, steps: starts.map((at, i) => ({ atSec: at, label: `Pour ${i + 1}`, targetWaterG: i === starts.length - 1 ? 320 : 170 + Math.round(150 * i / (starts.length - 1)) })) });
   const delayed = A.aidenFromRecipe(pours([45, 75, 105])).notes;
   assert.ok(delayed.some((n) => /first pour is at 0:45/.test(n)), delayed.join(" | "));
+  const lateBloom = A.aidenFromRecipe({ ...singleServe, steps: singleServe.steps.map((s) => ({ ...s, atSec: s.atSec + 45 })) });
+  assert.equal(lateBloom.profile.bloomDuration, 45);
+  assert.ok(lateBloom.notes.some((n) => /first pour is at 0:45.*starts its bloom/.test(n)));
+  assert.ok(A.aidenFromRecipe(pours([0, 0])).notes.some((n) => /pulses start together/.test(n)));
+  const untimed = A.aidenFromRecipe(pours([0, null, 90]));
+  assert.equal(untimed.profile.ssPulsesInterval, 25);
+  assert.ok(untimed.notes.some((n) => /no start time.*default interval/.test(n)));
   const uneven = A.aidenFromRecipe(pours([0, 30, 60, 93])).notes;
   assert.ok(uneven.some((n) => /30 s, 30 s, 33 s apart/.test(n)), uneven.join(" | "));
   assert.deepEqual(A.aidenFromRecipe(pours([0, 30, 60])).notes, [], "even, from the start: nothing to say");
@@ -353,6 +395,9 @@ test("items import: a recipe whose Aiden profile can't be taken here is saved wi
     if (body.aiden) throw Object.assign(new Error(err.error), { body: err });
     return { id: 77 };
   };
+  const recipeOnly = await runImport([item], new Set(), callWith({}));
+  assert.deepEqual(recipeOnly.map((o) => [o.ok, o.note]), [[true, "saved without its Aiden profile (the brewer wasn't imported or matched)"]]);
+  assert.equal(calls.at(-1).aiden, undefined);
   let out = await runImport(plan("g1"), new Set(), callWith({ error: "This recipe's brewer doesn't take Aiden profiles.", field: "aiden" }));
   assert.deepEqual(out.map((o) => [o.ok, o.note]), [[true, "saved without its Aiden profile (This recipe's brewer doesn't take Aiden profiles)"]]);
   assert.equal(calls.at(-1).aiden, undefined);

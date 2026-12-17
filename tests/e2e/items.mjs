@@ -59,6 +59,18 @@ try {
     assert.equal(newRecipe.inventoryId, newBag.id);
   });
 
+  await step("a recipe-only file reports that its Aiden profile was left out", async () => {
+    const recipe = { ...file.recipes[0], id: 9903, name: "Recipe Only Cup", brewerId: "missing-example-brewer",
+      aiden: { profile: { title: "Recipe Only Cup" } } };
+    await choose("recipe-only.json", JSON.stringify({ format: file.format, version: file.version, recipes: [recipe] }));
+    await page.getByTestId("items-run").click();
+    await page.getByTestId("items-notes").getByText(/saved without its Aiden profile.*brewer wasn't imported or matched/).waitFor();
+    const saved = (await get("/api/recipes")).find((r) => r.name === recipe.name);
+    assert.ok(saved);
+    assert.equal(saved.aidenProfile, null);
+    await page.getByTestId("items-done").click();
+  });
+
   await step("a file that isn't a Brewlab items file says what it is", async () => {
     await choose("cj.json", JSON.stringify({ coffeejson: "1.3", recipes: [{ name: "x" }] }));
     assert.match(await page.getByTestId("items-error").textContent(), /CoffeeJSON/);
