@@ -389,7 +389,7 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
     // The profile (and the link it came from) is saved with the recipe, in the same save.
     return (
       <RecipeEditor recipe={null} initial={{ ...r, brewerId: brewers[0]?.id ?? null, method: "batch", notes: `Fellow Aiden profile from ${found.link} (${BASKETS[basket].toLowerCase()} basket)` }}
-        initialNote={`From a brew.link. The steps follow the profile's ${BASKETS[basket].toLowerCase()} basket (the Aiden times and splits the pulses itself); check the coffee amount, then save.`}
+        sourceNote={`From a brew.link. The steps follow the profile's ${BASKETS[basket].toLowerCase()} basket (the Aiden times and splits the pulses itself); check the coffee amount, then save.`}
         aidenDraft={found.profile} aidenLink={found.link}
         onClose={onClose} />
     );

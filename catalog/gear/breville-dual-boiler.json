@@ -4,6 +4,7 @@
   "name": "Breville Dual Boiler",
   "brand": "Breville",
   "type": "brewer",
+  "coffeejsonId": "breville-dual-boiler",
   "category": "espresso-machine",
   "details": "Dual-boiler espresso machine (Sage in the UK and Europe).",
   "defaultMethod": "espresso"

@@ -85,9 +85,20 @@ try {
     await page.getByRole("button", { name: "Back to Coffee" }).click(); // the page's back: to the coffee's page
     await page.getByTestId("coffee-edit").click();
     assert.equal(await page.locator("#bf-variety").inputValue(), "Example Variety");
-    await page.locator("#bf-elevation").fill("1,900 m");
+    // Elevation: numbers, a low and an optional high, in the person's unit.
+    assert.equal(await page.locator("#bf-elevationLow").inputValue(), "1850", "old text was read as metres");
+    await page.locator("#bf-elevationLow").fill("1900");
+    await page.locator("#bf-elevationHigh").fill("2000");
     await page.getByRole("button", { name: "Save" }).last().click();
-    await page.getByTestId(`coffee-${bag.id}`).getByText("1,900 m").waitFor();
+    await page.getByTestId(`coffee-${bag.id}`).getByText("1,900–2,000 m").waitFor();
+    const saved = (await get("/api/inventory")).find((b) => b.id === bag.id);
+    assert.deepEqual([saved.elevationLow, saved.elevationHigh], [1900, 2000]);
+    // In feet for someone who picks feet (Settings → Brewing's units); still metres underneath.
+    await send("PUT", "/api/settings", { elevationUnit: "ft" });
+    await page.reload();
+    await page.getByTestId(`coffee-${bag.id}`).getByText("6,234–6,562 ft").waitFor();
+    await send("PUT", "/api/settings", { elevationUnit: "m" });
+    await page.reload();
     await page.locator(".coffee-hero .menu .icon-btn").click();
     await page.getByRole("menuitem", { name: "Storage history" }).waitFor();
     await page.keyboard.press("Escape");

@@ -4,6 +4,7 @@
   "name": "Hario Skerton Pro",
   "brand": "Hario",
   "type": "grinder",
+  "coffeejsonId": "hario-skerton-pro",
   "category": "hand-grinder",
   "details": "Hand grinder with ceramic conical burrs and a notched adjustment.",
   "units": "notches",

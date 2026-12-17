@@ -19,14 +19,16 @@ test("dose adjustments are symmetric, method-specific, and use grinder reference
 
 test("freezing pauses age across multiple cycles and validates corrections", () => {
   const periods = [{ from: "2026-01-11T00:00:00Z", to: "2026-03-12T00:00:00Z" }, { from: "2026-03-17T00:00:00Z", to: null }];
-  const start = Date.parse("2026-01-01T00:00:00Z");
-  const a = new Date(start + 10 * 86400000).toISOString();
-  const b = new Date(start + 70 * 86400000).toISOString();
-  const c = new Date(start + 75 * 86400000).toISOString();
+  // Local dates: the age is calendar days where you are; freezer time is real time (a clock change in it is an hour off).
+  const start = new Date(2026, 0, 1).getTime();
+  const a = new Date(2026, 0, 11).toISOString();
+  const b = new Date(2026, 2, 12).toISOString();
+  const c = new Date(2026, 2, 17).toISOString();
   const history = [{from:a, to:b}, {from:c, to:null}];
-  const age = freshnessAge("2026-01-01", history, new Date(start + 85 * 86400000));
-  assert.equal(age.effective, 15);
-  assert.equal(age.frozenDays, 70);
+  const age = freshnessAge("2026-01-01", history, new Date(2026, 2, 27));
+  const near = (x, y) => assert.ok(Math.abs(x - y) <= 1 / 24 + 1e-9, `${x} ≈ ${y}`);
+  near(age.effective, 15);
+  near(age.frozenDays, 70);
   assert.equal(age.frozen, true);
   assert.equal(validateFrozenPeriods(history, "2026-01-01", start + 90 * 86400000), null);
   assert.match(validateFrozenPeriods([periods[1], periods[0]], "2026-01-01", Date.parse("2027-01-01")), /ordered/);

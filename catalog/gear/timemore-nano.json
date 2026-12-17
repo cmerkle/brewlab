@@ -4,6 +4,7 @@
   "name": "Timemore Chestnut Nano",
   "brand": "Timemore",
   "type": "grinder",
+  "coffeejsonId": "timemore-chestnut-nano",
   "category": "hand-grinder",
   "details": "Compact travel hand grinder with a folding handle. Timemore advises against grinding at 0–6 clicks.",
   "units": "clicks",

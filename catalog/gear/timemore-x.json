@@ -4,6 +4,7 @@
   "name": "Timemore Chestnut X",
   "brand": "Timemore",
   "type": "grinder",
+  "coffeejsonId": "timemore-chestnut-x",
   "category": "hand-grinder",
   "details": "Hand grinder with external adjustment. Timemore advises not to grind between 0 and 3 clicks.",
   "units": "clicks",

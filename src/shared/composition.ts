@@ -4,7 +4,8 @@
 // Discover's taste matching) keeps working; code that counts values (filters, Insights, metrics) reads the lists here,
 // where each component's values count once and percentages never weight anything.
 
-import { fold as foldWord } from "./filters.js";
+import { fold as foldWord, type Suggestion } from "./filters.js";
+import { readElevation, tidyElevation, elevationMid, elevationBand, type ElevationUnit } from "./elevation.js";
 const fold = (s: string) => foldWord(s.trim());
 /** A bag's varieties as a list: "Caturra, Castillo & Colombia" → ["Caturra", "Castillo", "Colombia"] (case kept). */
 export function varietiesOf(text: string | null | undefined): string[] {
@@ -17,6 +18,8 @@ export function varietiesOf(text: string | null | undefined): string[] {
 }
 
 export type Component = {
+  /** Index in a carried CoffeeJSON origin, when this component came from one. */
+  coffeejsonIndex?: number;
   /** The component as the roaster names it ("Cerrado lot"), optional. */
   name?: string | null;
   origin?: string | null;
@@ -25,6 +28,10 @@ export type Component = {
   variety?: string | null;
   species?: string | null;
   producer?: string | null;
+  /** Elevation in metres: a low and an optional high (src/shared/elevation.ts). */
+  elevationLow?: number | null;
+  elevationHigh?: number | null;
+  /** Old free text ("1,900 m"), read into the numbers by tidyComponents; never kept. */
   elevation?: string | null;
   /** Share of the blend in %, optional (0 < pct ≤ 100). */
   pct?: number | null;
@@ -37,25 +44,37 @@ export type Composed = {
   variety?: string | null;
   species?: string | null;
   producer?: string | null;
-  elevation?: string | null;
+  elevationLow?: number | null;
+  elevationHigh?: number | null;
   components?: Component[] | null;
 };
 
 export const MAX_COMPONENTS = 10;
-const TEXT_FIELDS = ["name", "origin", "processMethod", "variety", "species", "producer", "elevation"] as const;
+const TEXT_FIELDS = ["name", "origin", "processMethod", "variety", "species", "producer"] as const;
 const clean = (s: string | null | undefined) => (typeof s === "string" && s.trim() ? s.trim() : null);
 
 /** A blend = two or more components. */
 export const isBlend = (b: Composed | null | undefined): boolean => (b?.components?.length ?? 0) >= 2;
 
-/** Components with their text trimmed (empty → null) and empty components dropped. */
-export function tidyComponents(list: Component[] | null | undefined): Component[] {
+/**
+ * Components with their text trimmed (empty → null), elevations checked (old text read as metres; what can't be read
+ * goes to `unread` with the component's place, for the bag's notes), and empty components dropped.
+ */
+export function tidyComponents(list: Component[] | null | undefined, unread?: string[]): Component[] {
   return (list ?? []).map((c) => {
-    const out: Component = {};
+    const out: Component = c.coffeejsonIndex == null ? {} : { coffeejsonIndex: c.coffeejsonIndex };
     for (const k of TEXT_FIELDS) out[k] = clean(c[k]);
+    let e = tidyElevation(c.elevationLow, c.elevationHigh);
+    const old = clean(c.elevation);
+    if (e.elevationLow == null && old) {
+      const r = readElevation(old, out.origin ?? out.name);
+      e = { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh };
+      if (r.note) unread?.push(r.note);
+    }
+    out.elevationLow = e.elevationLow; out.elevationHigh = e.elevationHigh;
     out.pct = typeof c.pct === "number" && Number.isFinite(c.pct) ? Math.round(c.pct * 10) / 10 : null;
     return out;
-  }).filter((c) => TEXT_FIELDS.some((k) => c[k]) || c.pct != null);
+  }).filter((c) => TEXT_FIELDS.some((k) => c[k]) || c.pct != null || c.elevationLow != null);
 }
 
 /** Percentages: how much is stated and whether every component has one. */
@@ -86,15 +105,20 @@ const uniq = (xs: (string | null | undefined)[]) => {
 };
 
 /** A blend's own fields from its components: each value once, in component order ("Brazil, Ethiopia"). */
-export function summaryOf(list: Component[]): Required<Pick<Composed, "origin" | "processMethod" | "variety" | "species" | "producer" | "elevation">> {
+export function summaryOf(list: Component[]): Required<Pick<Composed, "origin" | "processMethod" | "variety" | "species" | "producer" | "elevationLow" | "elevationHigh">> {
+  // Elevation: from the lowest component to the highest (one number when they're all the same).
+  const lows = list.map((c) => c.elevationLow).filter((x): x is number => x != null);
+  const highs = list.flatMap((c) => (c.elevationLow == null ? [] : [c.elevationHigh ?? c.elevationLow]));
+  const lo = lows.length ? Math.min(...lows) : null, hi = highs.length ? Math.max(...highs) : null;
   const join = (xs: string[], sep = ", ", max = 200) => { const s = xs.join(sep); return s ? (s.length > max ? `${s.slice(0, max - 1)}…` : s) : null; };
   return {
     origin: join(uniq(list.map((c) => c.origin))),
     processMethod: join(uniq(list.map((c) => c.processMethod))),
     variety: join(uniq(list.flatMap((c) => varietiesOf(c.variety)))),
-    species: join(uniq(list.map((c) => c.species))),
+    species: join(uniq(list.map((c) => c.species)), ", ", 100),
     producer: join(uniq(list.map((c) => c.producer)), "; "),
-    elevation: join(uniq(list.map((c) => c.elevation)), "; ", 100),
+    elevationLow: lo,
+    elevationHigh: lo != null && hi != null && hi > lo ? hi : null,
   };
 }
 
@@ -129,4 +153,66 @@ export function blendWords(b: Composed | null | undefined): string | null {
 export function unstatedWords(list: Component[]): string | null {
   const p = pctTotal(list);
   return p.any && !p.all && p.total < 100 ? `${fmtPct(Math.round((100 - p.total) * 10) / 10)} not stated` : null;
+}
+
+/**
+ * Varieties to suggest as you type one: the ones in these bags (blend components included) first, the most-used first, each
+ * in the spelling used most (ties: the first seen; accents and case don't make a new variety), then the common ones from
+ * catalog/coffee-vocab.json not already there. A bag's spelling of a listed variety ("Geisha") stands for it, and every
+ * spelling of it finds it.
+ */
+export function varietySuggestions(bags: Composed[], common: Suggestion[] = []): Suggestion[] {
+  const seen = new Map<string, { n: number; spellings: Map<string, number> }>();
+  for (const b of bags) for (const v of bagVarieties(b)) {
+    const k = foldWord(v);
+    const e = seen.get(k) ?? { n: 0, spellings: new Map() };
+    e.n++; e.spellings.set(v, (e.spellings.get(v) ?? 0) + 1);
+    seen.set(k, e);
+  }
+  const listed = (k: string) => common.find((c) => [c.name, ...(c.aliases ?? [])].some((w) => foldWord(w) === k));
+  const best = (m: Map<string, number>) => [...m].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  const own = [...seen].map(([k, e]) => ({ name: best(e.spellings), n: e.n, c: listed(k) }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  const used = new Set(own.flatMap((o) => (o.c ? [o.c] : [])));
+  return [
+    ...own.map((o) => ({ name: o.name, aliases: o.c ? [o.c.name, ...(o.c.aliases ?? [])].filter((w) => w !== o.name) : [] })),
+    ...common.filter((c) => !used.has(c) && !seen.has(foldWord(c.name))).map((c) => ({ name: c.name, aliases: c.aliases ?? [] })),
+  ];
+}
+
+/** The elevations a bag counts under, in metres (the middle of a range): each component's for a blend, else the bag's own. */
+export const elevationsOf = (b: Composed | null | undefined): number[] =>
+  !b ? [] : isBlend(b) ? b.components!.map(elevationMid).filter((x): x is number => x != null) : [elevationMid(b)].filter((x): x is number => x != null);
+/**
+ * A bag's elevation bands (each once; a blend under each component's). A bag with `elevationBands` already worked out in the
+ * viewer's unit and band (`withElevationBands`) gives those; else metres in the default band (metrics, tests).
+ */
+export const elevationBandsOf = (b: (Composed & { elevationBands?: string[] }) | null | undefined, unit: ElevationUnit = "m", size?: number | null): string[] =>
+  !b ? [] : b.elevationBands ?? [...new Set(elevationsOf(b).map((m) => elevationBand(m, unit, size)))];
+/** Bags with their `elevationBands` in the viewer's unit and band size (for the facets and charts that group by elevation). */
+export const withElevationBands = <T extends Composed>(bags: T[], unit: ElevationUnit, size?: number | null): (T & { elevationBands: string[] })[] =>
+  bags.map((b) => ({ ...b, elevationBands: elevationBandsOf({ ...b, elevationBands: undefined }, unit, size) }));
+
+/**
+ * A coffee's own fields with its components (a Discover candidate or pick going on to a bag): two or more that pass
+ * `componentsProblem` make a blend whose own origin/process/variety/species/producer/elevation are their summary; one left
+ * is a single origin with that component's values; none = the fields as they are. `lenient` (AI research, which must never
+ * fail a whole refresh) drops shares that don't add up, then components that still fail, saying so in `dropped`.
+ */
+export function coffeeWithComponents<T extends Composed>(c: T, lenient = false): T & { components: Component[] | null; dropped?: string } {
+  let parts = tidyComponents(c.components ?? null);
+  let dropped: string | undefined;
+  if (lenient && parts.length >= 2 && componentsProblem(parts)) {
+    const noShares = parts.map((p) => ({ ...p, pct: null }));
+    if (!componentsProblem(noShares)) { dropped = "the blend's shares (they didn't add up)"; parts = noShares; }
+    else { dropped = `the blend's components (${componentsProblem(parts)})`; parts = []; }
+  }
+  if (parts.length >= 2) return { ...c, ...summaryOf(parts), components: parts, dropped };
+  if (parts.length === 1) {
+    const one = parts[0];
+    const fields = Object.fromEntries(TEXT_FIELDS.filter((k) => k !== "name" && one[k] != null).map((k) => [k, one[k]]));
+    const elevation = one.elevationLow == null ? {} : { elevationLow: one.elevationLow, elevationHigh: one.elevationHigh };
+    return { ...c, ...fields, ...elevation, components: null, dropped };
+  }
+  return { ...c, components: null, dropped };
 }

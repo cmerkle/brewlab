@@ -4,6 +4,7 @@
   "name": "La Marzocco Linea Micra",
   "brand": "La Marzocco",
   "type": "brewer",
+  "coffeejsonId": "la-marzocco-linea-micra",
   "category": "espresso-machine",
   "details": "Compact dual-boiler espresso machine.",
   "defaultMethod": "espresso"

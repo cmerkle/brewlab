@@ -1,5 +1,5 @@
 import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
-import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
@@ -10,7 +10,9 @@ import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
 import { clockDigits, digitsToSec, fmtClock, fmtDigits, parseClock } from "../shared/clock";
 export { fmtClock, parseClock };
 import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
-import { tagMatches } from "../shared/filters";
+import { fmtElevation, inUnit, fromUnit, MAX_ELEVATION_M, type Elevation, type ElevationUnit } from "../shared/elevation";
+import { withElevationBands } from "../shared/composition";
+import { tagMatches, suggestMatches, type Suggestion } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
 
 /* ------------------------------ App data ------------------------------ */
@@ -76,7 +78,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 
 
 export interface Settings {
-  tempUnit: "C" | "F"; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
+  tempUnit: "C" | "F"; elevationUnit: ElevationUnit; elevationBand: number | null; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
   /** Settings → App → Appearance colours (per person; light/dark is per device). */
   appearance: Appearance;
   /** Discover → Your taste: tag-based preferences (see src/shared/prefs.ts). */
@@ -128,7 +130,7 @@ interface Data {
 }
 const Ctx = createContext<Data | null>(null);
 export const DEFAULT_SETTINGS: Settings = {
-  tempUnit: "C", waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
+  tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: DEFAULT_APPEARANCE,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
   doseNudge: DEFAULT_DOSE_NUDGE,
@@ -148,8 +150,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /* ------------------------------ coffee words (catalog/coffee-vocab.json) ------------------------------ */
 
-export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; processes: string[]; origins: string[]; tastingNotes: string[] }
-const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], processes: [], origins: [], tastingNotes: [] };
+export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; varieties: (Suggestion & { species: string })[]; processes: string[]; origins: string[]; tastingNotes: string[] }
+const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], varieties: [], processes: [], origins: [], tastingNotes: [] };
 /**
  * Data that's the same for the whole session (coffee and brew words, the water library), loaded once and shared.
  * A failed load (signed out for a moment, the network gone while the app was in the background) is retried by
@@ -227,7 +229,7 @@ export function TagTextInput({ id, suggestions = [], taken, onAdd, onBackspaceEm
           if (e.key === "Enter") { e.preventDefault(); add(active >= 0 && matches[active] ? matches[active] : text); }
           else if (e.key === "ArrowDown" && matches.length) { e.preventDefault(); setActive((a) => (a + 1) % matches.length); }
           else if (e.key === "ArrowUp" && matches.length) { e.preventDefault(); setActive((a) => (a <= 0 ? matches.length - 1 : a - 1)); }
-          else if (e.key === "Escape" && matches.length) { e.preventDefault(); setText(""); setActive(-1); }
+          else if (e.key === "Escape" && matches.length) { e.preventDefault(); e.stopPropagation(); setText(""); setActive(-1); }
           else if (e.key === "Backspace" && !text) onBackspaceEmpty?.();
         }}
         onFocus={() => { picking.current = false; }} onBlur={() => { if (!picking.current) add(text); }} />
@@ -238,6 +240,57 @@ export function TagTextInput({ id, suggestions = [], taken, onAdd, onBackspaceEm
             onPointerDown={(e) => { picking.current = true; e.preventDefault(); }} onMouseDown={(e) => e.preventDefault()}
             onPointerCancel={() => { picking.current = false; }} onPointerLeave={() => { picking.current = false; }}
             onClick={() => { picking.current = false; add(m); input.current?.focus(); }}>{m}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Values already used (`GET /api/suggestions`), for ListTextInput; null until they arrive. Loaded each time a form opens. */
+export type UsedValues = { roasters: string[]; coffees: string[]; producers: string[]; brands: string[]; burrs: string[] };
+export function useUsedValues(): UsedValues | null {
+  const [v, setV] = useState<UsedValues | null>(null);
+  useEffect(() => { let live = true; api.get<UsedValues>("/api/suggestions").then((x) => { if (live) setV(x); }).catch(() => {}); return () => { live = false; }; }, []);
+  return v;
+}
+/** Plain names as suggestions. */
+export const asSuggestions = (names: string[] | null | undefined): Suggestion[] => (names ?? []).map((name) => ({ name }));
+
+/**
+ * A text box with suggestions below it like TagTextInput's: tap one, or ↓/↑ then Enter. By default it holds a
+ * comma-separated list ("SL28, SL34") and a suggestion completes the part being typed; `single` = one value, which a
+ * suggestion replaces. Anything typed is kept as typed.
+ */
+export function ListTextInput({ id, value, onChange, suggestions, placeholder, maxLength, single }: {
+  id: string; value: string; onChange: (v: string) => void; suggestions: Suggestion[]; placeholder?: string; maxLength?: number; single?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const input = useRef<HTMLInputElement>(null);
+  const cut = single ? 0 : Math.max(value.lastIndexOf(","), value.lastIndexOf(";")) + 1;
+  const head = value.slice(0, cut), part = value.slice(cut);
+  const matches = open ? suggestMatches(part, suggestions, single ? [] : head.split(/[,;]/)) : [];
+  const pick = (m: string) => { onChange((head ? `${head.trimEnd()} ` : "") + m); setOpen(false); setActive(-1); };
+  const listId = `${id}-suggest`;
+  return (
+    <div className="list-entry">
+      <input ref={input} id={id} value={value} placeholder={placeholder} maxLength={maxLength} autoComplete="off"
+        role="combobox" aria-autocomplete="list" aria-expanded={matches.length > 0} aria-controls={listId}
+        aria-activedescendant={active >= 0 && matches[active] ? `${listId}-${active}` : undefined}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(-1); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && active >= 0 && matches[active]) { e.preventDefault(); pick(matches[active]); }
+          else if (e.key === "ArrowDown" && matches.length) { e.preventDefault(); setActive((a) => (a + 1) % matches.length); }
+          else if (e.key === "ArrowUp" && matches.length) { e.preventDefault(); setActive((a) => (a <= 0 ? matches.length - 1 : a - 1)); }
+          else if (e.key === "Escape" && matches.length) { e.preventDefault(); e.stopPropagation(); setOpen(false); setActive(-1); }
+        }}
+        onBlur={() => { setOpen(false); setActive(-1); }} />
+      <ul id={listId} role="listbox" className="tag-suggest" aria-label="Suggestions" hidden={!matches.length}>
+        {matches.map((m, i) => (
+          // Pointer/mouse-down keep the focus in the box, so the blur doesn't close the list before the click.
+          <li key={m} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={i === active ? "on" : ""}
+            onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { pick(m); input.current?.focus(); }}>{m}</li>
         ))}
       </ul>
     </div>
@@ -378,6 +431,7 @@ export function NumInput(props: {
   id?: string;
   placeholder?: string;
   "aria-label"?: string;
+  "aria-describedby"?: string;
   className?: string;
   /** Also accept fractions like "1/3" (kept exact), and show such values that way. */
   fractions?: boolean;
@@ -404,6 +458,7 @@ export function NumInput(props: {
       inputMode="decimal"
       autoComplete="off"
       aria-label={props["aria-label"]}
+      aria-describedby={props["aria-describedby"]}
       aria-invalid={outOfRange || undefined}
       placeholder={props.placeholder}
       readOnly={props.readOnly}
@@ -435,26 +490,62 @@ export function NumInput(props: {
 export function TimeInput(props: { value: number | null | undefined; onChange: (n: number | null) => void; min?: number; max?: number; id?: string; "aria-label"?: string; className?: string; placeholder?: string }) {
   const { value, onChange } = props;
   const [text, setText] = useState(fmtClock(value));
-  const focused = useRef(false), fresh = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const focused = useRef(false), fresh = useRef(false), composing = useRef(false);
+  const selection = useRef<{ start: number | null; end: number | null } | null>(null);
+  const rememberSelection = (el: HTMLInputElement) => { selection.current = { start: el.selectionStart, end: el.selectionEnd }; };
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    const beforeInput = () => rememberSelection(el);
+    el.addEventListener("beforeinput", beforeInput);
+    return () => el.removeEventListener("beforeinput", beforeInput);
+  }, []);
   useEffect(() => { if (!focused.current) setText(fmtClock(value)); }, [value]);
   const n = digitsToSec(clockDigits(text));
   const bad = n != null && ((props.min != null && n < props.min) || (props.max != null && n > props.max));
+  const accept = (raw: string, format = fmtDigits) => {
+    fresh.current = false;
+    const digits = clockDigits(raw);
+    const seconds = digitsToSec(digits);
+    setText(format(digits));
+    onChange(seconds);
+  };
   return (
-    <input id={props.id} className={`num time ${bad ? "invalid" : ""} ${props.className ?? ""}`} type="text" inputMode="numeric" autoComplete="off"
+    <input ref={input} id={props.id} className={`num time ${bad ? "invalid" : ""} ${props.className ?? ""}`} type="text" inputMode="numeric" autoComplete="off"
       aria-label={props["aria-label"]} aria-invalid={bad || undefined} placeholder={props.placeholder ?? "m:ss"} value={text}
-      onFocus={() => { focused.current = true; fresh.current = true; }}
-      onBlur={() => { focused.current = false; setText(fmtClock(value)); }}
+      onFocus={(e) => {
+        focused.current = true; fresh.current = true;
+        // A phone may put the caret where the finger was after focus. Remember what was selected before the edit.
+        const el = e.currentTarget;
+        rememberSelection(el);
+        requestAnimationFrame(() => { if (document.activeElement === el && fresh.current) el.select(); });
+      }}
+      onPointerUp={(e) => { if (fresh.current) { e.preventDefault(); e.currentTarget.select(); } }}
+      onBlur={(e) => {
+        focused.current = false;
+        if (composing.current) {
+          composing.current = false;
+          accept(e.currentTarget.value, (digits) => fmtClock(digitsToSec(digits)));
+        } else setText(fmtClock(value));
+      }}
+      onCompositionStart={() => { composing.current = true; fresh.current = false; }}
+      onCompositionEnd={(e) => {
+        if (!composing.current) return;
+        composing.current = false;
+        accept(e.currentTarget.value);
+      }}
       onChange={(e) => {
-        let raw = e.target.value;
-        // The first key after a tap starts a new time (typing after 3:15 doesn't make 31:55); Backspace then clears it.
-        if (fresh.current && text) {
-          if (raw.startsWith(text)) raw = raw.slice(text.length);
-          else if (raw.length < text.length && text.startsWith(raw)) raw = "";
+        let raw = e.currentTarget.value;
+        const event = e.nativeEvent as InputEvent;
+        if (composing.current || event.isComposing) { setText(raw); return; }
+        const sel = selection.current;
+        if (fresh.current && text && sel?.start != null && sel.start === sel.end) {
+          const before = text.slice(0, sel.start), after = text.slice(sel.start);
+          if (event.inputType === "insertText" && typeof event.data === "string" && /^\d$/.test(event.data) && raw === before + event.data + after) raw = event.data;
+          if (event.inputType === "deleteContentBackward" && before && raw === before.slice(0, -1) + after) raw = "";
         }
-        fresh.current = false;
-        const d = clockDigits(raw);
-        setText(fmtDigits(d));
-        onChange(digitsToSec(d));
+        accept(raw);
       }} />
   );
 }
@@ -735,6 +826,9 @@ export function confirmDiscard(dirty: boolean, message = "Discard your unsaved c
 /** Full-screen dialog: fixed to the viewport so it is always visible on a phone. */
 /** `bodyClassName`: e.g. "pinned" — the body fills the screen without scrolling and a child scrolls instead. */
 export function FullScreen({ title, onClose, children, footer, bodyClassName }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; bodyClassName?: string }) {
+  const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
+  // Counts taps on the footer's buttons, so the same error shows again after another try at saving.
+  const [footerTaps, setFooterTaps] = useState(0);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const [isTop, setIsTop] = useState(true);
@@ -756,7 +850,8 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (dialogStack[dialogStack.length - 1] !== entry) return;
-      if (e.key === "Escape") closeRef.current();
+      // Escape closes the dialog unless something inside used it first (a suggestion list closing, a menu).
+      if (e.key === "Escape" && !e.defaultPrevented) closeRef.current();
       // Tab and Shift+Tab go round inside the dialog.
       if (e.key === "Tab" && boxRef.current) {
         const list = focusables(boxRef.current);
@@ -802,16 +897,41 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
         <h2 ref={titleRef} tabIndex={-1}>{title}</h2>
       </header>
       {/* Scrolls on small screens, so it can take focus too (keyboard scrolling). */}
-      <div className={bodyClassName ? `fs-body ${bodyClassName}` : "fs-body"} tabIndex={0} role="region" aria-label={title}>{children}</div>
-      {footer && <footer className="fs-foot">{footer}</footer>}
+      <DialogErrorSlot.Provider value={footer ? { el: errorSlot, taps: footerTaps } : null}>
+        <div className={bodyClassName ? `fs-body ${bodyClassName}` : "fs-body"} tabIndex={0} role="region" aria-label={title}>{children}</div>
+        {/* Errors from the form (ErrorBox) float as a card just above the buttons (their own layer, not in the footer),
+            where they can't be scrolled out of sight, and go after a few seconds. */}
+        {footer && <div className="fs-errors" ref={setErrorSlot} />}
+        {footer && <footer className="fs-foot" onClickCapture={(e) => { if ((e.target as HTMLElement).closest("button")) setFooterTaps((n) => n + 1); }}>{footer}</footer>}
+      </DialogErrorSlot.Provider>
     </div>,
     document.body,
   );
 }
 
+/**
+ * The nearest dialog's place for errors, a layer just above its footer buttons (null outside a dialog, or in one without a
+ * footer): an error at the end of a long scrolled form was out of sight when it appeared. `taps` counts footer button taps.
+ */
+const DialogErrorSlot = createContext<{ el: HTMLElement | null; taps: number } | null>(null);
+/** How long a dialog's error card stays: a few seconds, longer for a long message. */
+const errorMs = (text: string) => Math.min(10000, 5000 + Math.max(0, text.length - 80) * 40);
+
 export function ErrorBox({ error }: { error: string | null }) {
+  const slot = useContext(DialogErrorSlot);
+  const [hidden, setHidden] = useState(false);
+  const taps = slot?.taps ?? 0;
+  // In a dialog the card goes after a few seconds; a new error, or another tap on the buttons, shows it again.
+  useEffect(() => {
+    setHidden(false);
+    if (!slot?.el || !error) return;
+    const t = setTimeout(() => setHidden(true), errorMs(error));
+    return () => clearTimeout(t);
+  }, [error, taps, slot?.el]);
   if (!error) return null;
-  return <div className="error" role="alert">{error}</div>;
+  if (!slot) return <div className="error" role="alert">{error}</div>;
+  if (!slot.el || hidden) return null;
+  return createPortal(<div className="error error-card" role="alert" onClick={() => setHidden(true)}>{error}</div>, slot.el);
 }
 
 export const fmtDate = (iso: string | null | undefined) =>
@@ -914,7 +1034,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water" | "import-brewlink";
+export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water" | "import-brewlink";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);
@@ -976,6 +1096,44 @@ export function useTemp() {
     fmt: (c: number | null | undefined) => (c == null ? "" : unit === "F" ? `${Math.round(cToF(c))}°F` : `${Math.round(c * 10) / 10}°C`),
   };
 }
+/** The person's elevation unit (settings.elevationUnit) and elevations formatted in it. */
+export function useElevation() {
+  const { settings } = useData();
+  const unit: ElevationUnit = settings.elevationUnit ?? "m";
+  return { unit, fmt: (e: Partial<Elevation> | null | undefined) => fmtElevation(e, unit) };
+}
+/** The bags with their elevation bands in the person's unit and band size (settings.elevationBand), for filters and charts. */
+export function useBandedBags(): (Bag & { elevationBands: string[] })[] {
+  const { bags, settings } = useData();
+  const unit: ElevationUnit = settings.elevationUnit ?? "m";
+  return useMemo(() => withElevationBands(bags, unit, settings.elevationBand), [bags, unit, settings.elevationBand]);
+}
+/**
+ * Elevation: a low and an optional high, typed in the person's unit and kept in metres (src/shared/elevation.ts). The boxes
+ * are `${id}Low` (the row's label points at it) and `${id}High`.
+ */
+export function ElevationInput({ id, low, high, onChange }: { id: string; low: number | null; high: number | null; onChange: (low: number | null, high: number | null) => void }) {
+  const { unit } = useElevation();
+  const show = (m: number | null) => (m == null ? null : inUnit(m, unit));
+  const max = inUnit(MAX_ELEVATION_M, unit);
+  // A top below the bottom can't be saved: said here, tied to the top's box (the save's error says it too).
+  const reversed = low != null && high != null && high < low;
+  const topOnly = low == null && high != null;
+  return (
+    <div className="elev-range">
+      {/* Short placeholders: at 320 px each box is about five characters wide. */}
+      <NumInput id={`${id}Low`} aria-label={`Elevation (${unit === "ft" ? "feet" : "metres"}), or the bottom of a range`} value={show(low)} decimals={0} min={0} max={max} placeholder="low"
+        onChange={(n) => onChange(n == null ? null : fromUnit(n, unit), high)} />
+      <span aria-hidden="true">–</span>
+      <NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "metres"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
+        aria-describedby={reversed || topOnly ? `${id}-order` : undefined}
+        onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} />
+      <span className="unit">{unit}</span>
+      {(reversed || topOnly) && <span className="error small elev-error" id={`${id}-order`} role="alert">{reversed ? "The top is below the bottom." : "A single elevation goes in the first box."}</span>}
+    </div>
+  );
+}
+
 /** Temperature field: the database keeps °C; the user types in their unit. */
 export function TempInput({ id, value, onChange }: { id: string; value: number | null; onChange: (c: number | null) => void }) {
   const { limits } = useData();

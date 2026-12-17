@@ -4,6 +4,7 @@
   "name": "Fellow Opus",
   "brand": "Fellow",
   "type": "grinder",
+  "coffeejsonId": "fellow-opus",
   "category": "electric-grinder",
   "details": "Electric conical burr grinder for espresso to cold brew.",
   "units": "",

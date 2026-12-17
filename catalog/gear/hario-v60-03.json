@@ -4,6 +4,7 @@
   "name": "Hario V60 03",
   "brand": "Hario",
   "type": "brewer",
+  "coffeejsonId": "hario-v60",
   "category": "cone-dripper",
   "details": "Larger cone dripper.",
   "variants": [

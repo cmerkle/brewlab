@@ -32,7 +32,10 @@ try {
     await page.getByRole("button", { name: "Add a bag" }).click();
     await page.getByTestId("add-new").click();
     await page.locator("#bf-name").fill("Test Espresso Blend");
-    await page.locator("#bf-roaster").fill("Example Roasters");
+    // Roaster suggests the roasters already used (the demo's Example Roasters).
+    await page.locator("#bf-roaster").pressSequentially("exa");
+    await page.locator("#bf-roaster-suggest").getByRole("option", { name: "Example Roasters" }).click();
+    assert.equal(await page.locator("#bf-roaster").inputValue(), "Example Roasters");
     await page.locator("#bf-origin").selectOption("Brazil");
     await page.locator("#bf-species").selectOption("Arabica");
     await page.getByTestId("bf-make-blend").click();
@@ -45,6 +48,8 @@ try {
     await page.locator("#bf-c1-origin").selectOption("Vietnam");
     await page.locator("#bf-c1-species").selectOption("Robusta (Canephora)");
     await page.locator("#bf-c1-pct").fill("10");
+    // The bag as a whole, from its components, as they're edited.
+    await page.getByTestId("bf-blend-summary").getByText("Origin: Brazil, Vietnam · Species: Arabica, Robusta (Canephora)").waitFor();
     await page.getByTestId("bf-blend-total").getByText("Shares add up to 90%: they must add up to 100%.").waitFor();
     // Saving with shares that don't add up shows the reason and saves nothing.
     await page.getByRole("button", { name: "Save bag" }).click();
@@ -61,10 +66,30 @@ try {
     await page.locator("#bf-c0-pct").fill("70");
     await page.locator("#bf-c2-pct").fill("10");
     await page.locator("#bf-c2-processMethod").selectOption("Washed");
+    await page.fill("#bf-c0-elevationLow", "2000");
+    await page.fill("#bf-c0-elevationHigh", "1800");
+    await page.getByRole("button", { name: "Save bag" }).click();
+    await page.getByRole("alert").filter({ hasText: "The top of the elevation range is below the bottom." }).waitFor();
+    await page.fill("#bf-c0-elevationLow", "");
+    await page.getByRole("button", { name: "Save bag" }).click();
+    await page.getByRole("alert").filter({ hasText: "Enter the bottom of the elevation range too" }).waitFor();
+    await page.fill("#bf-c0-elevationHigh", "");
+    // Variety suggests the Stash's own as you type the part after the last comma (the demo's House Blend has Castillo).
+    await page.locator("#bf-c2-variety").fill("Heirloom, ");
+    await page.locator("#bf-c2-variety").pressSequentially("cas");
+    await page.locator("#bf-c2-variety-suggest").getByRole("option", { name: "Castillo" }).click();
+    assert.equal(await page.locator("#bf-c2-variety").inputValue(), "Heirloom, Castillo");
+    assert.ok(await page.locator("#bf-c2-variety-suggest").isHidden(), "the list closes after a pick");
+    // The common list knows other spellings: "geis" offers Gesha.
+    await page.locator("#bf-c2-variety").fill("Heirloom, Castillo, ");
+    await page.locator("#bf-c2-variety").pressSequentially("geis");
+    await page.locator("#bf-c2-variety-suggest").getByRole("option", { name: "Gesha" }).click();
+    assert.equal(await page.locator("#bf-c2-variety").inputValue(), "Heirloom, Castillo, Gesha");
     await page.getByRole("button", { name: "Save bag" }).click();
     await page.getByText("Bag added to the Stash").waitFor();
     made = (await get("/api/inventory")).find((b) => b.name === "Test Espresso Blend");
     assert.equal(made.components.length, 3);
+    assert.equal(made.components[2].variety, "Heirloom, Castillo, Gesha");
     assert.equal(made.origin, "Brazil, Vietnam, Ethiopia");
     assert.equal(made.species, "Arabica, Robusta (Canephora)");
     await page.getByTestId(`bag-${made.id}`).getByText("Blend · Brazil 70% · Vietnam 20% · Ethiopia 10%").waitFor();
@@ -100,6 +125,22 @@ try {
     await page.goto(`${base}/#/brew/insights/coffee`);
     await page.getByTestId("chart-coffee-species").waitFor();
     await page.getByTestId("chart-coffee-blend").waitFor();
+    // Varieties sits right after Species, then Elevations (eight cards in pairs).
+    const order = await page.locator('[data-testid^="chart-coffee-"]').evaluateAll((els) => els.map((e) => e.dataset.testid.replace("chart-coffee-", "")));
+    assert.deepEqual(order, ["roaster", "origin", "roastLevel", "processMethod", "species", "variety", "elevation", "blend"]);
+    await page.getByLabel("Your coffee charts count").selectOption("stash");
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
+    const origin = page.getByTestId("chart-coffee-origin");
+    await origin.locator(".donut").waitFor();
+    assert.equal(await origin.getByTestId("donut-basis").innerText(), "Slices show shares of category counts.");
+    await origin.getByRole("img", { name: /^Brazil: .* of category counts, .* of bags$/ }).focus();
+    assert.match(await origin.getByTestId("donut-coverage").innerText(), /^Brazil · .* of bags$/);
+    const percentages = await origin.locator(".donut-pct").allTextContents();
+    assert.equal(percentages.reduce((sum, value) => sum + parseInt(value, 10), 0), 100);
+    await origin.getByRole("button", { name: "Table", exact: true }).click();
+    await origin.getByRole("button", { name: "Chart", exact: true }).waitFor();
+    assert.ok((await origin.locator("thead th").allTextContents()).includes("Share of bags"));
+    await page.getByTestId("chart-coffee-roaster").locator(".donut").waitFor();
     const t = page.getByTestId("stash-table");
     await t.locator("summary").click();
     const cols = t.getByRole("group", { name: "Columns to show" });

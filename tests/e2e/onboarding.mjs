@@ -451,7 +451,7 @@ try {
   // and every field matches.
   const LABEL = { turkish: "Turkish", espresso: "Espresso", moka: "Moka pot", aeropress: "AeroPress", pourover: "Pour-over (V60)",
     batch: "Drip coffee maker", immersion: "French press / immersion", coldbrew: "Cold brew", rapid: "Rapid Brewer" };
-  const FIELDS = ["brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "profiles", "grindRanges", "rangeInfo"];
+  const FIELDS = ["brand", "type", "category", "details", "units", "burrs", "variants", "defaultMethod", "profiles", "coffeejsonId", "grindRanges", "rangeInfo"];
   const norm = (v) => Array.isArray(v) ? (v.length ? v.map(norm) : undefined)
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])]).filter(([, x]) => x !== undefined))
     : v === null || v === "" ? undefined : typeof v === "number" ? Math.round(v * 1e9) / 1e9 : v;
@@ -467,6 +467,7 @@ try {
     await p.selectOption("#ge-cat", lib.category);
     await p.fill("#ge-brand", lib.brand ?? "");
     await p.fill("#ge-details", lib.details ?? "");
+    await p.fill("#ge-coffeejson", lib.coffeejsonId ?? "");
     if (lib.type === "grinder") {
       const r = lib.grindRanges, i = lib.rangeInfo;
       await p.selectOption("#ge-units", lib.units ?? "");

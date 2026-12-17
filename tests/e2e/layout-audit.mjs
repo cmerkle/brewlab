@@ -29,9 +29,26 @@ const VIEWPORTS = [
   { name: `${name} landscape`, w: name === "Duo inner Split View" ? 445 : h, h: name === "Duo inner Split View" ? 626 : w, touch: true },
 ]).concat([{ name: "Desktop (mouse)", w: 1280, h: 800, touch: false }]);
 
+// A roaster's bag as a CoffeeJSON link (fictional): one coffee with a long name, two recipes, one the roaster's pick.
+const CJ_BAG = { coffeejson: "1.3", beans: [{ name: "Kiambu Peaberry Extended Fermentation Micro-lot Number Seven", roaster: { name: "Example Roastery" }, origin: { items: [{ country: "KE", region: "Kiambu" }] }, process: ["anaerobic", "natural"], roast_level: "light_medium", roaster_notes: ["blackcurrant", "tomato", "brown sugar"] }],
+  recipes: [{ title: "The roaster's cone recipe for this coffee", recommended: true, coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" } }, { title: "French press", method: "french_press", coffee: { value: 30, unit: "gram" }, water: { value: 500, unit: "gram" } }] };
+const CJ_BAG_LINK = `https://coffeejson.org/r?d=${Buffer.from(JSON.stringify(CJ_BAG)).toString("base64url")}`;
+async function openCjBag(p) {
+  await p.getByRole("button", { name: "Add a bag" }).click();
+  await p.locator('[data-testid="add-coffeejson"]').click();
+  await p.locator("#cj-link").fill(CJ_BAG_LINK);
+  await p.locator('[data-testid="cj-open-link"]').click();
+  await p.locator('[data-testid="cj-beans"]').waitFor();
+}
 const PAGES = [
   { name: "Recipes", hash: "brew/recipes" },
   { name: "Recipes (row expanded)", hash: "brew/recipes", act: async (p) => p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click() },
+  { name: "Recipe share as CoffeeJSON", hash: "brew/recipes", act: async (p) => { const row = p.locator('[data-testid="recipe-1001"]'); await row.locator('[data-testid="recipe-toggle"]').click(); await row.locator(".menu .icon-btn").click(); await p.getByRole("menuitem", { name: "Share as CoffeeJSON…" }).click(); await p.locator('[data-testid="cj-copy-link"], [data-testid="cj-no-link"]').first().waitFor(); } },
+  { name: "Import from CoffeeJSON", hash: "brew/recipes", act: async (p) => { await p.getByRole("button", { name: "New recipe" }).click(); await p.locator('[data-testid="add-coffeejson"]').click(); await p.locator('[data-testid="cj-import"]').waitFor(); } },
+  { name: "Open CoffeeJSON bag", hash: "brew/stash", act: async (p) => { await openCjBag(p); } },
+  { name: "Bag from CoffeeJSON", hash: "brew/stash", act: async (p) => { await openCjBag(p); await p.locator('[data-testid="cj-bean-add"]').click(); await p.locator('[data-testid="bag-form"]').waitFor(); } },
+  { name: "Scan a CoffeeJSON code", hash: "brew/stash", act: async (p) => { await p.getByRole("button", { name: "Add a bag" }).click(); await p.locator('[data-testid="add-coffeejson"]').click(); await p.locator('[data-testid="cj-scan"]').click(); await p.locator('[data-testid="qr-scanner"]').waitFor(); await p.waitForTimeout(800); } },
+  { name: "Bag share as CoffeeJSON", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Share as CoffeeJSON…" }).click(); await p.locator('[data-testid="cj-copy-link"], [data-testid="cj-no-link"]').first().waitFor(); } },
   { name: "Guide", hash: "brew/guide" },
   { name: "Guide comparison", hash: "brew/guide", act: async (p) => p.getByRole("button", { name: "Compare grinders" }).click() },
   { name: "Stash", hash: "brew/stash" },
@@ -415,7 +432,8 @@ async function runSignedIn(v, errs) {
   }
 }
 
-const browser = await ENGINE.launch();
+// Chromium's fake camera (a test pattern) lets the QR scanner show its live view.
+const browser = await ENGINE.launch(ENGINE === chromium ? { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] } : {});
 const report = [];
 let total = 0;
 for (const v of VIEWPORTS.filter((x) => !ONLY || ONLY.test(x.name))) {

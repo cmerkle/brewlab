@@ -527,6 +527,16 @@ button.pour-btn:disabled { opacity: .4; }
 .fs-body > * { max-width: 820px; margin: 0 auto; }
 .fs-foot { border-top: .5px solid var(--line); background: var(--surface); padding: 10px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 .fs-foot > * { max-width: 820px; margin: 0 auto; }
+/* A dialog's errors: a zero-height layer on the footer's top edge; the cards stack upwards from it, floating over the form's end. */
+.fs-errors { position: relative; z-index: 2; height: 0; display: flex; flex-direction: column-reverse; gap: 6px; padding: 0 16px; pointer-events: none; }
+.fs-errors > .error-card {
+  flex: none; width: 100%; max-width: 788px; margin: 0 auto; max-height: 30vh; overflow-y: auto; pointer-events: auto;
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface)); border: .5px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.3); animation: error-in .18s ease-out;
+}
+.fs-errors > .error-card:first-child { margin-bottom: 10px; }
+@keyframes error-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fs-errors > .error-card { animation: none; } }
 .fs-foot > button { display: block; } /* inline-block ignores margin: auto — keep a lone footer button centred */
 /* Footer buttons keep their label on one line; three of them (Save recipe · Log brew · Brew now) share a narrow phone. */
 .fs-foot > .row:has(.wide-word) > button { white-space: nowrap; }
@@ -685,6 +695,8 @@ button.choice span { font-weight: 400; font-size: .85rem; opacity: .8; }
 label.tpl { display: flex; align-items: center; gap: 12px; width: 100%; cursor: pointer; }
 label.tpl input { width: 20px; height: 20px; flex: 0 0 auto; }
 .row-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* Text buttons side by side in a form row (Copy link, Share…) still get a full tap height. */
+.row-actions > button.link { min-height: 44px; padding: 0 4px; }
 
 /* ---------- Discover: your taste, AI provider ---------- */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -775,6 +787,10 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .tag-entry { display: flex; flex-direction: column; min-width: 0; }
 .tag-suggest { list-style: none; margin: 4px 0 0; padding: 4px; border: 0; border-radius: var(--radius); background: var(--surface-2); }
 .tag-suggest[hidden] { display: none; }
+/* A list typed as text (ListTextInput): its suggestions float under the box, so the row keeps its height. */
+.list-entry { position: relative; min-width: 0; }
+.list-entry > input { width: 100%; }
+.list-entry > .tag-suggest { position: absolute; top: 100%; left: 0; right: 0; z-index: 5; box-shadow: 0 8px 24px rgb(0 0 0 / .35); background: var(--surface-2); }
 .tag-suggest li { padding: 10px 12px; min-height: 44px; display: flex; align-items: center; border-radius: calc(var(--radius) - 4px); cursor: pointer; overflow-wrap: anywhere; }
 .tag-suggest li:hover, .tag-suggest li.on { background: var(--fill); }
 
@@ -843,6 +859,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .donut-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .donut-fig { font-weight: 600; white-space: nowrap; }
 .donut-pct { text-align: right; font-variant-numeric: tabular-nums; }
+.donut-coverage { min-height: 1.4em; }
 .barlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .barlist li { display: flex; flex-direction: column; gap: 4px; border-radius: 6px; outline-offset: 2px; }
 .barlist-line { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; }
@@ -963,6 +980,21 @@ div.group > .field > input, div.group > .field > select, div.group > .field > .d
   flex: 1 1 0; width: auto; min-width: 0; margin-left: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: 8px; text-align: right;
 }
 div.group > .field > input { max-width: 260px; }
+div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: auto; }
+/* Elevation: low – high (optional) and the unit, together where a value goes. */
+.elev-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.elev-range > input { flex: 1 1 0; min-width: 0; }
+.elev-range > .unit { color: var(--muted); }
+.elev-range > .elev-error { flex-basis: 100%; text-align: right; margin: 0; } /* a top below the bottom, on its own line */
+.elev-band { gap: 6px; align-items: center; flex: 0 0 auto; }
+.elev-band input { width: 6.5em; text-align: right; }
+.elev-band .unit { color: var(--muted); }
+div.group > .field > .elev-range { flex: 1 1 0; max-width: 260px; margin-left: auto; }
+div.group > .field > .elev-range > input { min-height: 36px; padding: 6px 8px; border-radius: 8px; text-align: right; }
+.elev-range { gap: 4px; }
+/* On the narrowest phones the low–high pair goes under its label, full width. */
+@media (max-width: 359px) { div.group > .field:has(> .elev-range) { flex-wrap: wrap; } div.group > .field > .elev-range { flex-basis: 100%; max-width: none; margin-left: 0; } }
+div.group > .field > .list-entry > input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: 8px; text-align: right; }
 /* Numbers get a compact box; the g/oz switch sits beside the Water label. */
 div.group > .field > input.num, div.group > .field > .with-suffix { flex: 1 1 0; max-width: 128px; }
 div.group > .field > .with-suffix input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: 8px; text-align: right; }
@@ -1236,6 +1268,18 @@ div.group > .field > button.link { margin-left: auto; min-height: 44px; }
 div.group > .field > .row-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 div.group > .field > .row-actions > .date-x { flex: none; width: 36px; min-height: 44px; margin-right: -8px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 1.5rem; line-height: 1; }
 div.group > .field > .row-actions > button.link { min-height: 44px; }
+/* CoffeeJSON: the coffees and recipes in what was opened (CoffeeJson.tsx). */
+.cj-item { display: flex; align-items: center; gap: 12px; padding-top: 10px; padding-bottom: 10px; min-height: 52px; }
+.cj-item-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.cj-item-text .tag { align-self: flex-start; }
+.cj-preview > summary { cursor: pointer; color: var(--accent); font-weight: 500; padding: 4px 0; }
+.cj-preview > pre { max-height: 40vh; overflow: auto; margin: 6px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cj-item > button { flex: 0 0 auto; }
+
+/* QR scanner (QrScanner.tsx): a square camera view, as big as fits, with a frame to aim at. */
+.qr-view { position: relative; width: min(100%, 480px, 60vh); width: min(100%, 480px, 60dvh); aspect-ratio: 1; margin: 0 auto; overflow: hidden; border-radius: 16px; background: #000; }
+.qr-view > video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.qr-frame { position: absolute; inset: 14%; border: 3px solid rgb(255 255 255 / .9); border-radius: 18px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / .35); pointer-events: none; }
 
 /* ---------- A coffee's page (#/brew/stash/bag-<id>) and the bag card's link to it ---------- */
 /* The bag card's name is a link stretched over the card; its buttons, menu, fields and links stay above it. */

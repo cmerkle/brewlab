@@ -6,7 +6,7 @@
 // brew log's facets (src/shared/brewfilter.ts), so "roaster", "origin" … mean the same everywhere.
 // Per-bag gauges cover bags not finished yet, so label sets stay bounded. Nothing here leaves the
 // instance unless you point a scraper at it.
-import { bagVarieties, blendOrSingle, originsOf, processesOf, speciesOf } from "../shared/composition.js";
+import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf } from "../shared/composition.js";
 import fs from "node:fs";
 import type express from "express";
 import { type DB, DB_PATH, deriveStatus } from "./db.js";
@@ -160,7 +160,7 @@ export function collect(db: DB, now = new Date()): Family[] {
     const rows = [...g.entries()];
     const word = f.label.toLowerCase();
     // Sums over a list facet's values can exceed the brew count (a brew with two varieties counts under both).
-    add(`brews_by_${dim}_total`, `Brews by ${word}${["variety", "origin", "process", "species"].includes(f.id) ? " (a blend counts under each)" : ""}.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.n })));
+    add(`brews_by_${dim}_total`, `Brews by ${word}${["variety", "origin", "process", "species", "elevation"].includes(f.id) ? " (a blend counts under each)" : ""}.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.n })));
     add(`coffee_used_by_${dim}_grams_total`, `Coffee brewed by ${word}, in grams.`, "counter", rows.map(([v, e]) => ({ labels: { [dim]: v }, value: e.grams })));
     add(`brew_rating_average_by_${dim}`, `Average brew rating by ${word} (rated brews only).`, "gauge", rows.filter(([, e]) => e.rN).map(([v, e]) => ({ labels: { [dim]: v }, value: e.rSum / e.rN })));
   }
@@ -228,6 +228,7 @@ export function collect(db: DB, now = new Date()): Family[] {
     ["roast_level", "roast level", (b) => just(b.roastLevel)], ["process", "process (a blend counts under each)", processesOf],
     ["species", "species (a blend counts under each)", speciesOf], ["blend", "blend or single origin", (b) => just(blendOrSingle(b))],
     ["variety", "variety (a blend counts under each)", bagVarieties],
+    ["elevation", "elevation band, metres (a blend counts under each)", (b) => elevationBandsOf(b)],
   ];
   for (const [dim, word, values] of bagDims) {
     const m = new Map<string, { label: string; n: number; rSum: number; rN: number }>();

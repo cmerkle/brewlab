@@ -108,6 +108,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the picked recipe's). Brew facts, the advice prompt and the assistant say the time against it (`targetWords`); past the margin it is a
   `fast`/`slow` lean in For next time (`leansOf`, so it counts as something off). Library templates carry `targetSec` only where the recipe's
   own text states a time (a stated range → its middle); assistant recipe drafts and Recommend a brew may suggest one (missing = none).
+  CoffeeJSON's `finish_s` is the target time both ways (owner's choice 2026-12-16; an old *Finish* step without water still goes out as it).
 - **Timing for a different dose** (`timeFactor`/`scaleStepTimes` in `src/shared/brew.ts`, `settings.timeNudge`, Settings →
   Brewing; off by default, 20%): step times × (1 + percent/100)^log2(dose / recipe dose). Brew setup shows a "Timing per 2×
   dose" field whenever the dose differs and the recipe has timed steps (the setting fills it; empty/0 = recipe times; the note's *Use recipe timing* clears it); the value persists with the
@@ -131,8 +132,17 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `useBrewDialogs` (Brew Log and page). Freshness logic is `src/shared/coffee.ts`: `effectiveWindow` = the bag's own
   `restWindow` as is, else its level's (with `restWindows`) widened — never narrowed — to brews rated ≥ `settings.freshness.goodRating`
   when `fromRatings` (off by default; through the whole day of the latest good cup past the window, `Math.floor`, the day the page names) (the Stash card and its rest filter use the same window); `openAge` leaves frozen time out; `openDays` is an
-  open-bag rule of thumb (null = none). Bags also have `variety`, `producer`, `elevation` (free text; `varietiesOf` splits variety
-  for the Variety facets). Finished bags leave the Stash for
+  open-bag rule of thumb (null = none). Bags also have `variety`, `producer` (free text; `varietiesOf` splits variety
+  for the Variety facets) and **elevation as numbers** (`src/shared/elevation.ts`; owner's choices 2026-12-16): `elevationLow` + an
+  optional `elevationHigh`, always metres (REAL; components too), shown and typed in the person's `settings.elevationUnit` (m | ft,
+  `useElevation`, `ElevationInput`). Old text (`elevation` column, components, item files, older clients) is read by `parseElevation`
+  (no unit = metres, feet converted; only a plain number or range with one unit, never a range written top first; a hedge
+  like "around 1,600 m" is read and its wording kept in the notes; the API refuses a top below the bottom or a top without a bottom) — `migrateElevations` at startup/restore, once — and text it can't read goes to the bag's notes,
+  never guessed. A range counts by its middle (`elevationMid`); Insights' Brewing charts and the stash table use it, a blend's cup once
+  per component (`elevationsOf`). Where values are grouped (Stash / Brew Log / Taste filters, Taste's group-by, Your coffee, What you rate
+  highest) elevation is **bands** in the person's unit (`elevationBand`, every `settings.elevationBand`, null = 250 m / 1,000 ft; owner's
+  choice 2026-12-16): pages pass bags through `useBandedBags` (`withElevationBands`); `elevationBandsOf` falls back to metres in the
+  default band (metrics); facets with `order: "band"` and `groupsOf(…, "band")` list them low to high. Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`; an open bag's ⋯ *Mark unopened* (asks first)
   clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A bag card's buttons are Mark opened/finished
   and Thaw… while frozen; its ⋯ menu has Recipes and Brews (the Recipes / Brew Log tab filtered to that bag, `#/brew/recipes/bag-<id>`,
@@ -154,14 +164,18 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   levels and moves a "Tasting notes: …" notes part into tags once. Tags feed `ratedCoffees` as notes.
 - **Species and blends** (`src/shared/composition.ts`; owner's choices 2026-12-16): bags have `species` (vocab list + Custom; blank =
   unknown, never assumed Arabica) and, for a blend, `components` (JSON, two or more, ≤ `MAX_COMPONENTS`): each with name?, origin, process,
-  variety, species, producer, elevation and an optional `pct`. `componentsProblem`: every component needs an origin or a name; shares are
+  variety, species, producer, elevationLow/High and an optional `pct`. `componentsProblem`: every component needs an origin or a name; shares are
   optional, all given = 100 (±0.5), some given < 100 (the rest "not stated"). A single origin has `components` NULL and keeps its own fields
   (one component left becomes them); a blend's own origin/process/variety/species/producer/elevation are `summaryOf` its components (each value
   once), so code reading one value keeps working. Counting code reads the lists (`originsOf`, `processesOf`, `speciesOf`, `bagVarieties`,
   `blendOrSingle`; an origin "Blend (several origins)" counts as a blend): Stash and Brew Log facets (Species, Blend), Insights' Your coffee
   (`byValue`/`coffeeValues`; subtitles count each brew once, "a blend counts under each") and What you rate highest, Taste groups, metrics
   (`bags_by_species_total`, `bags_by_blend_total`, …). Each component's values count once; percentages never weight ratings or grams. The
-  bag editor's *Make it a blend* turns its fields into component cards (the shares line counts every card); the Stash card says
+  bag editor's *Make it a blend* turns its fields into component cards; Variety (bag and component) is `ListTextInput` suggesting `varietySuggestions` =
+  the Stash's own varieties (most used, their spelling) then the vocab's `varieties` (name, aliases, species; aliases find it, `suggestMatches`);
+  roaster/producer/coffee name (bag editor, Discover's Add and Tried) and gear brand/burrs use `ListTextInput single` with `useUsedValues` =
+  `GET /api/suggestions` (`ranked`; visible bags/gear, your own picks/tastings/avoids, the gear library; read-only, so not in `blocked()`); a blend
+  shows `bf-blend-summary` (the `summaryOf` its components) above the cards (the shares line counts every card); the Stash card says
   `blendWords`, the coffee page lists components. The assistant sees and drafts both (shares only when stated; `checkAssistantDrafts`
   drops shares that don't add up, then components that still fail).
 - Deleting a bag keeps linked recipes/brews (name kept, link nulled). Same for gear.
@@ -183,6 +197,39 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   first; Your taste and setup's Discover step) restores the defaults; running setup again doesn't.
 - Discover refresh drops tried, avoided and already-stashed coffees, plus whatever switched-on
   "Do not include" tags match.
+- **Discover candidates** (Refresh → Add candidate, `CandidateForm`) use the bag editor's coffee fields: autofill for coffee/roaster/producer,
+  origin, process, species, variety (suggestions), elevation (`ElevationInput`), tasting notes as tags (stored as text). Candidates, the AI
+  research output (`Candidate` in llm.ts, defaults when left out) and picks carry species/variety/producer/elevationLow/High and a blend's
+  `components` (the bag editor's cards, `BlendFields` in Stash.tsx; `picks.components` JSON, `pickRow`; `coffeeWithComponents` makes the own
+  fields their summary before matching, scoring and saving; one component's fields go on the coffee). Research seeds include queued
+  components; the refresh result lists malformed fields, invalid elevation pairs and shares it leaves out. Board seeds save components.
+  Bag and candidate forms submit both elevation bounds for API validation. Bag seeds preserve a lone component's valid pair together
+  and keep invalid component ranges in notes. *Add to inventory* (`addToInventory`) puts them on the bag.
+- **CoffeeJSON** (docs/COFFEEJSON.md; `src/shared/coffeejson.ts` read/write, `src/server/routes-coffeejson.ts`, `src/web/brew/CoffeeJson.tsx`):
+  opened from the + menu on Recipes and the Stash (*Import from CoffeeJSON…*, `add-coffeejson` → `fireAction("open-coffeejson")`, next to
+  Import from Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.3 written) and ask before departing from it; the one deliberate departure is grind conversion
+  (owner's decision: the format defines none; Brewlab converts, always showing the sender's setting as written and labelling the result as
+  Brewlab's conversion; microns never applied to a dial). `POST /api/coffeejson/read {text, langs, today}` (the device day must be a calendar date, else the server day is used) (links decoded per the format's
+  transport rules, never fetched; the format's failure `kind`s plus `malformed_collection`; MAJOR.MINOR gate, major 1) → `{ beans, recipes,
+  tastings, generator, warnings }`; `CoffeeJsonFlow` lists coffees (bag editor drafts; `existing` = same name+roaster, not finished) and
+  recipes (unsaved `RecipeEditor` drafts linked by `bean_ref`, else the only bean, never a guess). QR codes: `QrScanner` (live camera
+  + photo, jsQR lazy-loaded, camera stopped on close); a hosted code (no `?d=`) is explained, never fetched. Coffee words map via `coffeejson` in
+  catalog/coffee-vocab.json (data, validated); registry ids/aliases/labels from catalog/coffeejson-gear.json (CC0 copy, replace to update;
+  library `coffeejsonId`s must be current ids). Saved recipes/bags keep the element they came from (`coffeejson` column `{raw, base}`, never
+  sent to the client: `fromCoffeeJson`); shares overlay only fields changed since opening (present wins, absent strips), else ride raw.
+  `GET /api/recipes/:id/coffeejson`, `GET /api/inventory/:id/coffeejson?recipes&notes` (each only with `=1`; coffee only: never size, price, purchase/opened
+  dates, ratings, notes). Every share is checked against the format's runtime schema (`catalog/coffeejson-schema.json`, a copy of the test fixture
+  `coffeejson-1.0.schema.json`: replace both together; `shareable` + `src/shared/jsonschema.ts`, a small checker the tests compare with ajv):
+  Invalid carried values are repaired or left out and listed in `leftOut`, keeping step translations aligned. Link and file use the same
+  NFC-normalized document; shares return an error if the checked fresh fallback fails or the schema is missing.
+  Source indexes keep extras on identified steps and blend items as they move. New or ambiguous entries are authored fresh.
+  Older imports without indexes match unique unchanged entries. Notes-only prep and the legacy Finish cue are handled separately.
+  A step's explicit kind stays unless its role changes. All read-only, allowed in the demo. Output must pass the format's schemas (`tests/fixtures/coffeejson`, ajv in
+  tests; carried round trips the runtime schema). mL water → g by density at the recipe's temperature, said; unknown units = missing.
+  Coffees: variety/species/producer/elevation ride on the origin item and `varietals` (species as varietals, owner's choice 2026-12-16: the format
+  has none; `speciesWord` reads them back), a blend's components are the origin's items (`percentage` = share; shares failing `componentsProblem`
+  are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
+  `variant`); NULL = follow the library (`fillGearCoffeeJson`, startup/restore), `""` = none, kept.
 - **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, More → Water): base + volume
   + additives (amount + unit). GH/KH (ppm as CaCO₃) come from additive strengths that are **data**
   (`catalog/water-additives.json`: `ref` = what `amount` `unit` adds to `volume`; salts `calculated`
@@ -198,7 +245,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Insights** (`src/shared/insights.ts` pure functions, `src/web/insights/`): computed in the browser
   from the loaded brews and bags, plus the Use coffee taps (`/api/coffee-uses`). Coffee used (the headline, its running
   total, the Your coffee "grams" scope, and the assistant's `brew_stats` totals) = brews + taps; taps never count as brews
-  (`rankBy`'s `counts`), and the Brews per … chart stays brews only (`brewGrams`). Charts are hand-built SVG/HTML, one hue `--chart-1` (exception, owner's choice 2026-12-16: the Coffee and Gear tabs' ranked charts switch Bars / Donut per section (prefs `insights.coffeeChart`, `insights.gearChart`; `RankChart`/`Donut` in charts.tsx); donut slices take `--cat-1…8` in fixed order (the dataviz reference palette, validated for colour-blind separation on every theme's cards; light mode leans on the legend and Table view), `rankBy`'s folded Other is `--cat-other`, a legend names every slice in text colours and a focused/hovered slice shows in the middle)
+  (`rankBy`'s `counts`), and the Brews per … chart stays brews only (`brewGrams`). Charts are hand-built SVG/HTML, one hue `--chart-1` (exception, owner's choice 2026-12-16: the Coffee and Gear tabs' ranked charts switch Bars / Donut per section (prefs `insights.coffeeChart`, `insights.gearChart`; `RankChart`/`Donut` in charts.tsx); donut slices take `--cat-1…8` in fixed order (the dataviz reference palette, validated for colour-blind separation on every theme's cards; light mode leans on the legend and Table view), `rankBy`'s folded Other is `--cat-other`; where a blend counts in several groups the slices are shares of the memberships (they add to 100%: `sliceValue`/`sliceBasis`, Other by its folded value) and a selected slice or the Table gives the share of brews/bags/coffee (`coverage`; owner's choice 2026-12-17), a legend names every slice in text colours and a focused/hovered slice shows in the middle)
   (from the person's accent via `palette()`: 3:1 on cards and chroma ≥ 0.1 (`chartBase`) — a muted accent is too low-chroma for marks;
   Copper's (the default) hand-tuned light #a85a22 / dark #cf7f3e), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
   `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (Overview: eight half-width cards in pairs — Brews per day + When you brew, Coffee used + Spent on beans, Cost per day + Average rating per day, Brew ratings + Brew ratios; Day/Week/Month sits with the period); an odd gear card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
@@ -332,6 +379,24 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the bug link pre-fills version and device). `settings.updateCheck` (off by default) asks GitHub's
   releases API once a day (cron 03:00 + startup, at most daily); "Check now" always works. Repo from
   `LIBRARY_REPO`; tests point `UPDATE_CHECK_URL` at a local stub. Never send anything about the user.
+- **Independent review (Codex) before a release:** agents ask the owner first whether to run one; it is optional.
+  Done before the release checks, so its fixes get tested with everything else. Steps:
+  1. Make a separate worktree of the release branch (`git worktree add --detach ../brewlab-review <branch>`), so the
+     main checkout, its build and any running instance aren't touched.
+  2. Install its dependencies first (`npm ci`; `tests/e2e`: `npm i && npx playwright install chromium`), because the
+     sandbox may block the network.
+  3. Write a prompt that:
+     - lists every change since the last tag, per branch (`git log <tag>..<branch>`), including branches still waiting;
+     - says review only (no commits, pushes or edits to tracked files);
+     - says to read this file first and treat owner decisions as intended, with challenges asked as questions;
+     - names what to look for: bugs, feature gaps (a field missing somewhere it belongs), UI and consistency on
+       phones first, accessibility, security rules, migrations, old-client payloads, and improvements;
+     - gives the commands to run, with throwaway servers on 127.0.0.1 only and no personal data;
+     - asks for a report outside the repo: findings by severity with `file:line`, steps to reproduce, a fix, and
+       verified or suspected; UX notes by screen; merge risk between branches; questions.
+  4. Run it in the background:
+     `codex exec -C ../brewlab-review --sandbox workspace-write --add-dir <report dir> -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -o <dir>/last.md - < prompt.md`
+  5. Go through the findings with the owner before fixing any (they decide which to take), then remove the worktree.
 - Release: bump `package.json` version, add a `## X.Y.Z` section to CHANGELOG.md, run
   `scripts/upgrade-test.sh` (old tag, or `OLD_IMAGE=ghcr.io/…:<version>` for the published image → this
   checkout on the same volume; checks rows, links, ratings, settings, an uploaded photo, household
@@ -356,7 +421,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, and `aiden.mjs` (server started with `FELLOW_API_URL=http://127.0.0.1:3196/v1`; it runs the Fellow stand-in there). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `aiden.mjs` (server started with `FELLOW_API_URL=http://127.0.0.1:3196/v1`; it runs the Fellow stand-in there), `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
@@ -396,7 +461,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Gear also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water")`, and
   Import from Brewlab JSON… (`add-import`); the Brew Log's + logs a brew directly. Pages handle actions with `useAction(...)`.
   Tests find buttons by aria-label.
-- **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it. Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
+- **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it (also when a phone drops the selection: the first digit typed at a dropped caret starts a new time and Backspace clears it; paste, autofill and full replacements use the whole value, and composition updates the value on commit). Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
 - **Grouped forms** (iOS inset grouped lists): Brew setup, Save to Brew Log, Log a brew / Edit brew, Edit bag, the recipe, gear and water editors are a
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
   stack), except numbers edited together (coffee/water/ratio, dose/water/time, a step's water/time, bag size/price), which
@@ -500,7 +565,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   reached over plain http on the LAN, so it falls back to a selected hidden textarea + `execCommand("copy")` (inside the
   open dialog, since the rest is inert). Never copy with `navigator.clipboard.writeText` directly. `Menu` measures itself when it opens
   (shifts back inside the screen; below if it fits, else above if it fits, else the roomier side scrolling inside itself, or below with the page scrolling when both are under 180px).
-- **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
+- **Dialogs** render via a portal to `<body>` (`FullScreen`); a dialog with a footer shows `ErrorBox` errors as a floating card in `.fs-errors`, a zero-height layer between the body and the footer (never inside the footer), hidden after 5–10 s (`errorMs`), on a tap, and shown again on the next footer button tap (owner's choice 2026-12-17); iOS WebKit confines fixed overlays
   inside a scroller. Opening one moves focus inside (the title, unless a field has autoFocus), Tab wraps
   inside it, everything else under `<body>` is `inert` (`applyInert`; toasts are portalled and marked
   `data-dialog-exempt`), and closing restores focus to the opener. `Menu` ("⋯") is an ARIA menu with

@@ -9,6 +9,7 @@
 // - A coffee is its Stash bag, else its name. A cup with neither has no coffee recorded: it's never counted as a coffee
 //   (`coffeesIn`, `Summary.coffees`), but by coffee it still counts once on its own (`Summary.units`), so cups from
 //   different unrecorded coffees are never averaged together (owner's choice, 2026-12-15).
+import { bandOrder } from "./elevation.js";
 import { fold } from "./filters.js";
 
 export type Weighting = "brew" | "coffee";
@@ -180,8 +181,8 @@ export function distributionOf(cups: TasteBrew[], scale: string): { counts: numb
 
 /* ---------------- 4 / 5 / 10 · groups ---------------- */
 
-/** Cups grouped by a value; a list value (varieties) puts the cup in each of its groups. Groups sorted by cups, most first. */
-export function groupsOf<T extends TasteBrew>(cups: T[], key: (b: T) => string | string[] | null | undefined): { label: string; cups: T[] }[] {
+/** Cups grouped by a value; a list value (varieties) puts the cup in each of its groups. Groups sorted by cups, most first (`band`: elevation bands low to high). */
+export function groupsOf<T extends TasteBrew>(cups: T[], key: (b: T) => string | string[] | null | undefined, order?: string): { label: string; cups: T[] }[] {
   const by = new Map<string, { label: string; cups: T[] }>();
   for (const b of cups) {
     const got = key(b), vals = Array.isArray(got) ? got : [got];
@@ -190,6 +191,7 @@ export function groupsOf<T extends TasteBrew>(cups: T[], key: (b: T) => string |
       e.cups.push(b); by.set(k, e);
     }
   }
+  if (order === "band") return [...by.values()].sort((a, b) => bandOrder(a.label) - bandOrder(b.label));
   return [...by.values()].sort((a, b) => b.cups.length - a.cups.length || a.label.localeCompare(b.label));
 }
 

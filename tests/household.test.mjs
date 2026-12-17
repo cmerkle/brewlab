@@ -251,7 +251,12 @@ test("sharing: the admin chooses what the household shares", async () => {
   assert.equal((await admin("POST", "/api/brews", { doseG: 15, waterG: 250, inventoryId: bag.id })).status, 400, "can't brew from a bag you don't see");
   assert.ok((await sam("GET", "/api/inventory")).body.some((b) => b.id === bag.id));
   assert.ok(!(await sam("GET", "/api/water")).body.some((w) => w.name === "Soft"), "the admin's water is theirs alone");
+  // Suggestions as you type come only from what you can see: Sam's private bag isn't suggested to the admin.
+  assert.ok((await sam("GET", "/api/suggestions")).body.roasters.includes("Hillside"));
+  assert.ok(!(await admin("GET", "/api/suggestions")).body.roasters.includes("Hillside"));
+  assert.ok(!(await admin("GET", "/api/suggestions")).body.coffees.includes("Sam's Huila"));
   await share({ stash: true, water: true });
+  assert.ok((await admin("GET", "/api/suggestions")).body.roasters.includes("Hillside"), "shared: the household's bags");
 
   // Recipes: off, recipe by recipe, or all.
   const mine = (await sam("POST", "/api/recipes", recipe("Sam's Switch"))).body;

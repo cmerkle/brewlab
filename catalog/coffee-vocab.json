@@ -86,7 +86,75 @@
     "Arabica",
     "Robusta (Canephora)",
     "Liberica",
-    "Excelsa"
+    "Excelsa",
+    "Eugenioides",
+    "Stenophylla"
+  ],
+  "varieties": [
+    {"name": "Typica", "species": "Arabica"},
+    {"name": "Bourbon", "species": "Arabica"},
+    {"name": "Red Bourbon", "species": "Arabica"},
+    {"name": "Yellow Bourbon", "species": "Arabica"},
+    {"name": "Pink Bourbon", "species": "Arabica"},
+    {"name": "Caturra", "species": "Arabica"},
+    {"name": "Catuaí", "species": "Arabica"},
+    {"name": "Red Catuaí", "species": "Arabica"},
+    {"name": "Yellow Catuaí", "species": "Arabica"},
+    {"name": "Mundo Novo", "species": "Arabica"},
+    {"name": "Gesha", "aliases": ["Geisha"], "species": "Arabica"},
+    {"name": "Pacas", "species": "Arabica"},
+    {"name": "Villa Sarchi", "aliases": ["Villalobos Sarchi"], "species": "Arabica"},
+    {"name": "Pacamara", "species": "Arabica"},
+    {"name": "Maragogipe", "aliases": ["Maragogype"], "species": "Arabica"},
+    {"name": "SL28", "aliases": ["SL-28", "SL 28"], "species": "Arabica"},
+    {"name": "SL34", "aliases": ["SL-34", "SL 34"], "species": "Arabica"},
+    {"name": "Ruiru 11", "species": "Arabica"},
+    {"name": "Batian", "species": "Arabica"},
+    {"name": "K7", "species": "Arabica"},
+    {"name": "Castillo", "species": "Arabica"},
+    {"name": "Colombia", "aliases": ["Variedad Colombia"], "species": "Arabica"},
+    {"name": "Cenicafé 1", "species": "Arabica"},
+    {"name": "Tabi", "species": "Arabica"},
+    {"name": "Catimor", "species": "Arabica"},
+    {"name": "Sarchimor", "species": "Arabica"},
+    {"name": "Marsellesa", "species": "Arabica"},
+    {"name": "Parainema", "species": "Arabica"},
+    {"name": "Lempira", "species": "Arabica"},
+    {"name": "IHCAFE 90", "species": "Arabica"},
+    {"name": "Costa Rica 95", "species": "Arabica"},
+    {"name": "Obatã", "species": "Arabica"},
+    {"name": "Icatu", "species": "Arabica"},
+    {"name": "Topázio", "species": "Arabica"},
+    {"name": "Arara", "species": "Arabica"},
+    {"name": "Centroamericano", "aliases": ["H1"], "species": "Arabica"},
+    {"name": "Starmaya", "species": "Arabica"},
+    {"name": "Laurina", "aliases": ["Bourbon Pointu"], "species": "Arabica"},
+    {"name": "Mokka", "aliases": ["Mocha", "Moka"], "species": "Arabica"},
+    {"name": "Java", "species": "Arabica"},
+    {"name": "Kent", "species": "Arabica"},
+    {"name": "S795", "aliases": ["S 795"], "species": "Arabica"},
+    {"name": "Jackson", "species": "Arabica"},
+    {"name": "Mibirizi", "species": "Arabica"},
+    {"name": "Sidra", "species": "Arabica"},
+    {"name": "Wush Wush", "species": "Arabica"},
+    {"name": "Ethiopian landrace", "aliases": ["Ethiopian heirloom", "Heirloom", "Landrace"], "species": "Arabica"},
+    {"name": "74110", "species": "Arabica"},
+    {"name": "74112", "species": "Arabica"},
+    {"name": "74158", "species": "Arabica"},
+    {"name": "Kurume", "species": "Arabica"},
+    {"name": "Dega", "species": "Arabica"},
+    {"name": "Wolisho", "species": "Arabica"},
+    {"name": "Typica Mejorado", "species": "Arabica"},
+    {"name": "Blue Mountain", "species": "Arabica"},
+    {"name": "Timor Hybrid", "aliases": ["Híbrido de Timor", "HdT"], "species": "Arabica"},
+    {"name": "Conilon", "aliases": ["Kouillou", "Conillon"], "species": "Robusta (Canephora)"},
+    {"name": "Nganda", "species": "Robusta (Canephora)"},
+    {"name": "Erecta", "species": "Robusta (Canephora)"},
+    {"name": "TR4", "species": "Robusta (Canephora)"},
+    {"name": "TR9", "species": "Robusta (Canephora)"},
+    {"name": "CxR", "species": "Robusta (Canephora)"},
+    {"name": "S274", "aliases": ["S 274"], "species": "Robusta (Canephora)"},
+    {"name": "Barako", "aliases": ["Kapeng barako"], "species": "Liberica"}
   ],
   "processes": [
     "Washed",
@@ -240,5 +308,234 @@
     "syrupy",
     "sweet",
     "clean"
-  ]
+  ],
+  "coffeejson": {
+    "about": "How these words map to CoffeeJSON's vocabularies (https://coffeejson.org, docs/COFFEEJSON.md). roastTo: roast level id -> CoffeeJSON roast_level; roastFrom: the reverse. processes: a process -> CoffeeJSON process values ([] = says nothing CoffeeJSON can state; a process not listed is left out rather than sent as 'other'); decaf marks it decaf. origins: an origin -> ISO 3166-1 country and region (blend = a blend of origins).",
+    "roastTo": {
+      "ultra-light": "light",
+      "light": "light",
+      "medium-light": "light_medium",
+      "medium": "medium",
+      "medium-dark": "medium_dark",
+      "dark": "dark"
+    },
+    "roastFrom": {
+      "light": "light",
+      "light_medium": "medium-light",
+      "medium": "medium",
+      "medium_dark": "medium-dark",
+      "dark": "dark",
+      "extra_dark": "dark"
+    },
+    "processes": {
+      "Washed": [
+        "washed"
+      ],
+      "Natural": [
+        "natural"
+      ],
+      "Honey": [
+        "honey"
+      ],
+      "White honey": [
+        "honey"
+      ],
+      "Yellow honey": [
+        "honey"
+      ],
+      "Red honey": [
+        "honey"
+      ],
+      "Black honey": [
+        "honey"
+      ],
+      "Pulped natural": [
+        "pulped_natural"
+      ],
+      "Wet-hulled": [
+        "wet_hulled"
+      ],
+      "Anaerobic natural": [
+        "anaerobic",
+        "natural"
+      ],
+      "Anaerobic washed": [
+        "anaerobic",
+        "washed"
+      ],
+      "Anaerobic honey": [
+        "anaerobic",
+        "honey"
+      ],
+      "Carbonic maceration": [
+        "carbonic_maceration"
+      ],
+      "Decaf (Swiss Water)": [],
+      "Decaf (Mountain Water)": [],
+      "Decaf (sugarcane / EA)": [],
+      "Decaf (CO₂)": []
+    },
+    "decaf": [
+      "Decaf (Swiss Water)",
+      "Decaf (Mountain Water)",
+      "Decaf (sugarcane / EA)",
+      "Decaf (CO₂)"
+    ],
+    "origins": {
+      "Blend (several origins)": {
+        "blend": true
+      },
+      "Bolivia": {
+        "country": "BO"
+      },
+      "Brazil": {
+        "country": "BR"
+      },
+      "Burundi": {
+        "country": "BI"
+      },
+      "Cameroon": {
+        "country": "CM"
+      },
+      "China (Yunnan)": {
+        "country": "CN",
+        "region": "Yunnan"
+      },
+      "Colombia": {
+        "country": "CO"
+      },
+      "Costa Rica": {
+        "country": "CR"
+      },
+      "Cuba": {
+        "country": "CU"
+      },
+      "DR Congo": {
+        "country": "CD"
+      },
+      "Dominican Republic": {
+        "country": "DO"
+      },
+      "Ecuador": {
+        "country": "EC"
+      },
+      "El Salvador": {
+        "country": "SV"
+      },
+      "Ethiopia": {
+        "country": "ET"
+      },
+      "Guatemala": {
+        "country": "GT"
+      },
+      "Haiti": {
+        "country": "HT"
+      },
+      "Hawaii (Kona)": {
+        "country": "US",
+        "region": "Kona, Hawaii"
+      },
+      "Honduras": {
+        "country": "HN"
+      },
+      "India": {
+        "country": "IN"
+      },
+      "Indonesia": {
+        "country": "ID"
+      },
+      "Indonesia (Bali)": {
+        "country": "ID",
+        "region": "Bali"
+      },
+      "Indonesia (Flores)": {
+        "country": "ID",
+        "region": "Flores"
+      },
+      "Indonesia (Java)": {
+        "country": "ID",
+        "region": "Java"
+      },
+      "Indonesia (Sulawesi)": {
+        "country": "ID",
+        "region": "Sulawesi"
+      },
+      "Indonesia (Sumatra)": {
+        "country": "ID",
+        "region": "Sumatra"
+      },
+      "Jamaica": {
+        "country": "JM"
+      },
+      "Kenya": {
+        "country": "KE"
+      },
+      "Laos": {
+        "country": "LA"
+      },
+      "Malawi": {
+        "country": "MW"
+      },
+      "Mexico": {
+        "country": "MX"
+      },
+      "Myanmar": {
+        "country": "MM"
+      },
+      "Nepal": {
+        "country": "NP"
+      },
+      "Nicaragua": {
+        "country": "NI"
+      },
+      "Panama": {
+        "country": "PA"
+      },
+      "Papua New Guinea": {
+        "country": "PG"
+      },
+      "Peru": {
+        "country": "PE"
+      },
+      "Philippines": {
+        "country": "PH"
+      },
+      "Puerto Rico": {
+        "country": "PR"
+      },
+      "Rwanda": {
+        "country": "RW"
+      },
+      "Taiwan": {
+        "country": "TW"
+      },
+      "Tanzania": {
+        "country": "TZ"
+      },
+      "Thailand": {
+        "country": "TH"
+      },
+      "Timor-Leste": {
+        "country": "TL"
+      },
+      "Uganda": {
+        "country": "UG"
+      },
+      "Venezuela": {
+        "country": "VE"
+      },
+      "Vietnam": {
+        "country": "VN"
+      },
+      "Yemen": {
+        "country": "YE"
+      },
+      "Zambia": {
+        "country": "ZM"
+      },
+      "Zimbabwe": {
+        "country": "ZW"
+      }
+    }
+  }
 }

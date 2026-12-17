@@ -4,6 +4,7 @@
   "name": "Porlex Tall",
   "brand": "Porlex",
   "type": "grinder",
+  "coffeejsonId": "porlex-tall",
   "category": "hand-grinder",
   "details": "Tall hand grinder with ceramic conical burrs; clicks counted from zero.",
   "units": "clicks",

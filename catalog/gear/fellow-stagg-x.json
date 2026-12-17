@@ -4,6 +4,7 @@
   "name": "Fellow Stagg [X]",
   "brand": "Fellow",
   "type": "brewer",
+  "coffeejsonId": "fellow-stagg-x",
   "category": "flat-bottom-dripper",
   "details": "Small double-walled flat-bottom dripper.",
   "defaultMethod": "pourover"

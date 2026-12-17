@@ -28,6 +28,19 @@ try {
   await page.fill("#c-processMethod-custom", "Custom Process");
   await page.selectOption("#c-roastLevel", { label: "Light" });
   await page.fill("#c-price", "25");
+  // The coffee itself, like the bag editor: species, variety (suggestions), producer, elevation; tasting notes as tags; roaster autofill.
+  await page.selectOption("#c-species", "Arabica");
+  await page.locator("#c-variety").fill("Ges");
+  await page.locator("#c-variety-suggest").getByRole("option", { name: /Gesha/ }).first().click();
+  await page.fill("#c-producer", "Example Farm");
+  await page.fill("#c-elevationLow", "1900");
+  await page.fill("#c-elevationHigh", "2100");
+  await page.locator("#c-tastingNotes").fill("jasmine, peach,");
+  await page.locator("#c-tastingNotes").press("Enter");
+  await page.locator("#c-roaster").fill("");
+  await page.locator("#c-roaster").fill("Exam");
+  await page.locator("#c-roaster-suggest").getByRole("option", { name: /Example Roasters/ }).first().waitFor(); // roasters seen before
+  await page.locator("#c-roaster").fill("Example Roasters");
   await page.getByRole("dialog").getByRole("button", { name: "Add candidate", exact: true }).click();
   await page.getByTestId("candidate-form").waitFor({ state: "detached" });
   await page.getByTestId("candidates").getByText("Morning Lot", { exact: false }).waitFor();
@@ -35,10 +48,13 @@ try {
   const saved = board.candidates.filter(c => c.name === "Morning Lot").at(-1);
   assert.equal(saved.origin, "Custom Region"); assert.equal(saved.processMethod, "Custom Process");
   assert.equal(saved.roastLevel, "Light"); assert.equal(saved.priceAmount, 25);
+  assert.deepEqual([saved.species, saved.variety, saved.producer, saved.elevationLow, saved.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
+  assert.match(saved.tastingNotes, /jasmine, peach/);
   const card = page.getByTestId(`candidate-${saved.id}`);
   assert.match(await card.innerText(), /Custom Region/);
   assert.match(await card.innerText(), /Custom Process/);
   assert.match(await card.innerText(), /\$25/);
+  assert.match(await card.innerText(), /Arabica · Gesha · Example Farm · 1,900–2,100 m/);
   assert.equal(await card.getByRole("link", { name: /Roaster page/ }).getAttribute("href"), "https://roaster.example/products/morning");
   await card.getByRole("button", { name: "Edit", exact: true }).click();
   await page.locator("#c-price").fill("27");
@@ -52,6 +68,44 @@ try {
   assert.equal(updated.priceAmount, 27);
   await card.getByRole("button", { name: "Remove" }).click();
   await card.waitFor({ state: "detached" });
+  // A blend: the bag editor's component cards; the board card says the blend, and the candidate keeps its components.
+  await page.getByRole("button", { name: "Add candidate", exact: true }).click();
+  await page.getByTestId("candidate-form").waitFor();
+  await page.locator("#c-name").fill("Two Lands Blend");
+  await page.locator("#c-roaster").fill("Example Roasters");
+  await page.selectOption("#c-origin", "Brazil");
+  await page.getByTestId("c-make-blend").click();
+  assert.equal(await page.locator("#c-c0-origin").inputValue(), "Brazil", "the single origin becomes the first card");
+  await page.selectOption("#c-c1-origin", "Ethiopia");
+  await page.fill("#c-c0-pct", "70");
+  await page.fill("#c-c1-pct", "40");
+  await page.getByTestId("c-blend-total").getByText("they must add up to 100%").waitFor();
+  await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
+  await page.getByRole("alert").filter({ hasText: /add up to 100/ }).waitFor();
+  assert.equal(await page.getByTestId("candidate-form").isVisible(), true, "refused while the shares don't add up");
+  await page.fill("#c-c1-pct", "30");
+  await page.fill("#c-c0-elevationLow", "2000");
+  await page.fill("#c-c0-elevationHigh", "1800");
+  await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
+  await page.getByRole("alert").filter({ hasText: "The top of the elevation range is below the bottom." }).waitFor();
+  await page.fill("#c-c0-elevationLow", "");
+  await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
+  await page.getByRole("alert").filter({ hasText: "Enter the bottom of the elevation range too" }).waitFor();
+  await page.fill("#c-c0-elevationHigh", "");
+  await page.getByTestId("c-blend-summary").getByText(/Brazil, Ethiopia/).waitFor();
+  await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
+  await page.getByTestId("candidate-form").waitFor({ state: "detached" });
+  const blend = (await (await fetch(`${base}/api/discover/board`)).json()).candidates.find((c) => c.name === "Two Lands Blend");
+  assert.deepEqual(blend.components.map((c) => [c.origin, c.pct]), [["Brazil", 70], ["Ethiopia", 30]]);
+  assert.match(await page.getByTestId(`candidate-${blend.id}`).innerText(), /Blend · Brazil 70% · Ethiopia 30%/);
+  // Reopened, it's still a blend; removing a card leaves a single origin with that card's values.
+  await page.getByTestId(`candidate-${blend.id}`).getByRole("button", { name: "Edit", exact: true }).click();
+  assert.equal(await page.locator("#c-c1-origin").inputValue(), "Ethiopia");
+  await page.getByTestId("c-part-remove-0").click();
+  assert.equal(await page.locator("#c-origin").inputValue(), "Ethiopia");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByTestId("candidate-form").waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Add candidate", exact: true }).click();
   await page.getByTestId("candidate-form").waitFor();
   await page.getByRole("button", { name: "Back", exact: true }).click();

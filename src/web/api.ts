@@ -126,6 +126,8 @@ export interface Gear {
   variants: string[] | null;
   grindRanges: GrindRanges | null;
   defaultMethod: Method | null;
+  /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
+  coffeejsonId?: string | null;
   builtin: boolean;
   category: string | null;
   catalogId: string | null;
@@ -144,6 +146,8 @@ export interface Gear {
 
 export interface Recipe {
   id: number;
+  /** Opened from CoffeeJSON (the element it came from is kept for sharing it on). */
+  fromCoffeeJson?: boolean;
   name: string;
   brewerId: string | null;
   brewerName: string | null;
@@ -232,14 +236,18 @@ export interface FollowUp { fromBrewId: number; before: number | null; after: nu
 
 export interface Bag {
   id: number;
+  /** Opened from CoffeeJSON (the element it came from is kept for sharing it on). */
+  fromCoffeeJson?: boolean;
   name: string;
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
-  /** Free text: variety or cultivar, the farm or person who grew it, and elevation. */
+  /** Free text: variety or cultivar, and the farm or person who grew it. */
   variety: string | null;
   producer: string | null;
-  elevation: string | null;
+  /** Elevation in metres: a low and an optional high (src/shared/elevation.ts). */
+  elevationLow: number | null;
+  elevationHigh: number | null;
   /** Arabica, Robusta (Canephora) … or your own words; null = not known. */
   species: string | null;
   /** A blend's components (two or more), else null; the fields above are then their summary (src/shared/composition.ts). */
@@ -273,6 +281,13 @@ export interface Bag {
 }
 
 export interface Pick {
+  /** A blend's components (two or more), carried to the bag when it's added. */
+  components?: import("../shared/composition").Component[] | null;
+  species?: string | null;
+  variety?: string | null;
+  producer?: string | null;
+  elevationLow?: number | null;
+  elevationHigh?: number | null;
   id: number;
   editionId: number;
   rank: number;

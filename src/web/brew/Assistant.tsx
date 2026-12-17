@@ -1,7 +1,7 @@
 import { blendWords } from "../../shared/composition";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, opId, type Bag, type Gear, type Recipe } from "../api";
-import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp } from "../ui";
+import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp, useElevation } from "../ui";
 import { localDay } from "../../shared/filters";
 import type { Method } from "../../shared/grind";
 import { hasUnscaledQuantities, scaleSteps, validateBrewPlan, type Step } from "../../shared/brew";
@@ -57,13 +57,13 @@ const hasValue = (v: unknown) => v != null && v !== "" && !(Array.isArray(v) && 
 const only = (d: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => hasValue(d[k])).map((k) => [k, d[k]]));
 
 /** The fields a change summary names, per kind, with how to show each value. */
-const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "usd" | "time" | "text" | "blend"][]> = {
+const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "usd" | "time" | "text" | "blend" | "elev"][]> = {
   brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
     ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["notes", "Notes", "text"]],
   recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"],
     ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["notes", "Notes", "text"]],
   gear: [["name", "Name"], ["type", "Type"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["defaultMethod", "Grind category"]],
-  bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["variety", "Variety"], ["producer", "Producer"], ["elevation", "Elevation"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
+  bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
     ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "usd"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
   waters: [["name", "Name"], ["volume", "Volume"], ["volumeUnit", "Volume unit"], ["notes", "Notes", "text"]],
 };
@@ -96,7 +96,7 @@ function contextOf(m: Message): string {
 /** `search`: web search is available (provider supports it and the setting is on); `about`: what it was opened from. */
 export function Assistant({ onClose, search = false, about = null }: { onClose: () => void; search?: boolean; about?: AskFocus | null }) {
   const { reload, act, brews, recipes, gear, bags, water, settings } = useData();
-  const temp = useTemp(), brewVocab = useBrewVocab();
+  const temp = useTemp(), elev = useElevation(), brewVocab = useBrewVocab();
   // The last conversation continues (kept on this device for `assistantKeepDays`; 0 = only while open).
   const uid = useMe()?.me.user?.id ?? 1;
   const keepDays = settings.assistantKeepDays ?? 7;
@@ -307,7 +307,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       return { f, ...(d.aidenProfile ? { aiden: d.aidenProfile } : {}) };
     }
     if (kind === "gear") return { f: only(d, ["name", "type", "brand", "details", "units", "burrs", "defaultMethod"]) };
-    if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "variety", "producer", "elevation", "species", "components", "roastLevel", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
+    if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
     return { f: only(d, ["name", "baseId", "volume", "volumeUnit", "notes"]), ...(d.additives?.length ? { lines: d.additives.map((l: any) => ({ ...l, concentrateId: l.concentrateId ?? null })) } : {}) };
   };
 
@@ -324,6 +324,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (Array.isArray(v)) return v.join(", ");
       if (unit === "g") return `${v} g`;
       if (unit === "temp") return temp.fmt(v);
+      if (unit === "elev") return elev.fmt({ elevationLow: v, elevationHigh: null }) ?? "—";
       if (unit === "usd") return `$${Number(v).toFixed(2)}`;
       if (unit === "time") return `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;
       return String(v);
@@ -333,6 +334,22 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (kind === "brews" && f.sliders) for (const s of brewVocab?.sliders ?? []) {
       const a = was.sliders?.[s.id], b = f.sliders[s.id];
       if (b != null && a !== b) lines.push(`${s.label}: ${a == null ? "—" : stepWord(s, a)} → ${stepWord(s, b)}`);
+    }
+    // A blend's components: what changed in each, field by field (the blend line alone reads the same when only, say, a producer moved).
+    if (kind === "bags" && "components" in f && !same(f.components, was.components)) {
+      const before: any[] = was.components ?? [], after: any[] = f.components ?? [];
+      const PART: [string, string, string?][] = [["name", "Name"], ["origin", "Origin"], ["processMethod", "Process"], ["species", "Species"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation top", "elev"], ["pct", "Share"]];
+      if (before.length >= 2 && after.length >= 2) {
+        const i = lines.findIndex((l) => l.startsWith("Blend:"));
+        const detail: string[] = [];
+        for (let n = 0; n < Math.max(before.length, after.length); n++) {
+          const a0 = before[n], b0 = after[n], who = `Component ${n + 1}${(b0 ?? a0)?.origin || (b0 ?? a0)?.name ? ` (${(b0 ?? a0).origin ?? (b0 ?? a0).name})` : ""}`;
+          if (!a0) { detail.push(`${who}: added`); continue; }
+          if (!b0) { detail.push(`${who}: removed`); continue; }
+          for (const [k, label, unit] of PART) if (!same(a0[k] ?? null, b0[k] ?? null)) detail.push(`${who} · ${label}: ${k === "pct" ? (a0[k] == null ? "—" : `${a0[k]}%`) : show(a0[k], unit)} → ${k === "pct" ? (b0[k] == null ? "—" : `${b0[k]}%`) : show(b0[k], unit)}`);
+        }
+        if (detail.length) lines.splice(i >= 0 ? i : lines.length, i >= 0 ? 1 : 0, ...detail);
+      }
     }
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
     else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");

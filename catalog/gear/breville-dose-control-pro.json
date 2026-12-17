@@ -4,6 +4,7 @@
   "name": "Breville Dose Control Pro",
   "brand": "Breville",
   "type": "grinder",
+  "coffeejsonId": "breville-dose-control-pro",
   "category": "electric-grinder",
   "details": "Electric conical grinder with 60 settings (Sage in the UK and Europe).",
   "units": "",

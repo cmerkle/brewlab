@@ -92,6 +92,16 @@ In **Brew setup** the converted setting can also move a little for the brew in f
 
 Missing gear, or have a source for a grind range? Add it to your own Brewlab, then use **Suggest to the library** in its gear editor: Brewlab checks it and opens a ready-to-submit pull request on GitHub. Details in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## CoffeeJSON coffees and recipes
+
+[CoffeeJSON](https://coffeejson.org) is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens a link, a QR code (scanned live with the camera, or from a photo) or a `.json`/`.coffeejson` file from the + menu on Recipes or the Stash → *Import from CoffeeJSON…*.
+
+- **Recipes** open unsaved in the recipe editor, matched to your gear. You get the recipe's own setting when you have the same grinder, Brewlab's conversion when it knows the recipe's grinder (labelled as Brewlab's), and an empty setting (with the size the recipe gives, like "medium-fine") when it can't tell.
+- **Coffees** (a roaster's bag) go to your Stash through the bag editor, and their recipes open linked to the bag.
+- **Sharing:** a recipe's or a bag's ⋯ menu has *Share as CoffeeJSON…* for a link or a file. A bag shares the coffee only (never your bag size, price, dates, ratings or notes), with its recipes if you like. What you opened from CoffeeJSON goes on as it came, with your changes.
+
+Reading links happens on your server; nothing is fetched. Details in [docs/COFFEEJSON.md](docs/COFFEEJSON.md).
+
 ## Water recipes
 
 *More → Water* holds your brewing waters: a base water (distilled, RO, ZeroWater, tap, bottled or your own), how much, and what you add, each with its amount in g, mg, ml, drops, packets, tsp or capsules.

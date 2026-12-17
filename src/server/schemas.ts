@@ -4,7 +4,14 @@ import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
-import { MAX_COMPONENTS } from "../shared/composition.js";
+import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
+
+/** The CoffeeJSON element a recipe or bag was opened from and what it opened as (src/shared/coffeejson.ts `Carried`). */
+const carried = z.object({ raw: z.record(z.string(), z.unknown()), base: z.record(z.string(), z.unknown()) })
+  .refine((c) => JSON.stringify(c).length <= CARRIED_MAX_BYTES, "That CoffeeJSON entry is too big to keep with it.").nullable().optional();
+
+import { MAX_COMPONENTS, componentsProblem, tidyComponents } from "../shared/composition.js";
+import { MAX_ELEVATION_M, strictElevation } from "../shared/elevation.js";
 
 /** Numeric limits — the single source for server validation AND form inputs (served at /api/schema). */
 export const LIMITS = {
@@ -35,7 +42,10 @@ const date = z
   .optional()
   .or(z.literal("").transform(() => null));
 
+const coffeejsonIndex = z.number().int().nonnegative().optional();
+
 export const StepSchema = z.object({
+  coffeejsonIndex,
   label: z.string().max(200),
   detail: str(500),
   targetWaterG: optNum("targetWaterG", "Step target"),
@@ -72,6 +82,8 @@ export const RecipeSchema = z.object({
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
   roastLevel: str(100),
+  /** Opened from CoffeeJSON: kept so sharing it sends what came in (null clears it; absent keeps it). */
+  coffeejson: carried,
   /** When the whole brew should finish, in seconds. */
   targetSec: optNum("totalTimeSec", "Target time"),
 });
@@ -152,19 +164,64 @@ export const WaterSchema = z.object({
   source: z.string().trim().max(2000).refine((u) => u === "" || /^https?:\/\/\S+$/.test(u), "The source must be a link starting with https://").nullable().optional(),
 });
 
-const ComponentSchema = z.object({
-  name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200), elevation: str(100),
+/** Elevation in metres (src/shared/elevation.ts). */
+const elev = z.number().min(0).max(MAX_ELEVATION_M, `Elevation must be at most ${MAX_ELEVATION_M} m.`).nullable().optional();
+/** The coffee itself beyond origin/process, on a Discover candidate and pick (carried into the Stash when added). */
+const coffeeExtras = { species: str(100), variety: str(200), producer: str(200), elevationLow: elev, elevationHigh: elev };
+/** A range's top below its bottom is refused (it used to be saved as the bottom alone, silently). */
+const elevOrder: [(x: { elevationLow?: number | null; elevationHigh?: number | null }) => boolean, { message: string; path: PropertyKey[] }] = [
+  (x) => x.elevationLow == null || x.elevationHigh == null || x.elevationHigh >= x.elevationLow,
+  { message: "The top of the elevation range is below the bottom.", path: ["elevationHigh"] },
+];
+/** A top with no bottom is refused too (clearing the bottom of 1,800–2,000 used to save 2,000 as the elevation, silently). */
+const elevNeedsLow: typeof elevOrder = [
+  (x) => x.elevationHigh == null || x.elevationLow != null,
+  { message: "Enter the bottom of the elevation range too (a single elevation goes in the first box).", path: ["elevationLow"] },
+];
+const ComponentFields = z.object({
+  coffeejsonIndex,
+  name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200),
+  elevationLow: elev, elevationHigh: elev, elevation: str(100),
   pct: z.number().min(0).max(100).nullable().optional(),
 });
+const ComponentSchema = ComponentFields.refine(...elevOrder).refine(...elevNeedsLow);
+
+/** Research can omit any malformed component field without losing the candidate. */
+export function researchComponents(input: unknown, warn: (what: string) => void): z.infer<typeof ComponentSchema>[] | null {
+  if (input == null) return null;
+  if (!Array.isArray(input)) { warn("the malformed blend components"); return null; }
+  const fields = ComponentFields.pick({ name: true, origin: true, processMethod: true, species: true, variety: true, producer: true, pct: true }).shape;
+  const parts = input.flatMap((x, i) => {
+    const label = `component ${i + 1}`;
+    if (!x || typeof x !== "object" || Array.isArray(x)) { warn(label); return []; }
+    const p = Object.fromEntries(Object.entries(fields).flatMap(([key, schema]) => {
+      const value = typeof x[key] === "string" ? x[key].trim() : x[key];
+      const fit = schema.safeParse(value);
+      if (!fit.success) { warn(`${label}'s ${key === "pct" ? "share" : key}`); return []; }
+      return [[key, fit.data]];
+    }));
+    if (!p.name && !p.origin) { warn(`${label} (it needs a name or origin)`); return []; }
+    const elevation = strictElevation(x.elevationLow, x.elevationHigh);
+    if (!elevation) warn(`${label}'s elevation`);
+    return [{ ...p, ...elevation }];
+  });
+  if (parts.length > MAX_COMPONENTS) warn(`components beyond the first ${MAX_COMPONENTS}`);
+  return parts.slice(0, MAX_COMPONENTS);
+}
 
 export const InventorySchema = z.object({
   name: z.string().trim().min(1, "Coffee name is required").max(200),
+  /** Opened from CoffeeJSON: kept so sharing it sends what came in (null clears it; absent keeps it). */
+  coffeejson: carried,
   roaster: str(200),
   origin: str(200),
   processMethod: str(200),
-  /** Variety or cultivar ("Caturra, Castillo"), producer (farm or person) and elevation ("1,900 m"): free text. */
+  /** Variety or cultivar ("Caturra, Castillo") and producer (farm or person): free text. */
   variety: str(200),
   producer: str(200),
+  /** Elevation in metres: a low and an optional high. `elevation` = old free text ("1,900 m"), read into them when no low is sent. */
+  elevationLow: elev,
+  elevationHigh: elev,
   elevation: str(100),
   /** Arabica, Robusta (Canephora) … (catalog/coffee-vocab.json `species`) or your own words. */
   species: str(100),
@@ -186,7 +243,7 @@ export const InventorySchema = z.object({
   photo: z.string().regex(/^\/uploads\/bag-[\w.-]+\.(jpg|png)$/, "Invalid photo reference").nullable().optional(),
   /** Tasting-note tags ("strawberry", "milk chocolate"). */
   tastingNotes: z.array(z.string().trim().min(1).max(60, "A tasting note can be at most 60 characters")).max(40).optional(),
-});
+}).refine(...elevOrder).refine(...elevNeedsLow);
 
 /** Exactly a recommendation's fields. */
 export const RecommendationSchema = z
@@ -200,8 +257,15 @@ export const RecommendationSchema = z
     priceAmount: z.number().nullable().optional(),
     priceText: z.string().max(100).nullable().optional(),
     url: linkUrl,
+    ...coffeeExtras,
+    components: z.array(ComponentSchema).max(MAX_COMPONENTS, `A blend can have at most ${MAX_COMPONENTS} components.`).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine(...elevOrder).refine(...elevNeedsLow).superRefine((x, ctx) => {
+    const parts = tidyComponents(x.components);
+    const problem = parts.length >= 2 ? componentsProblem(parts) : null;
+    if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["components"] });
+  });
 
 const rangeVal = z.number().nullable().optional();
 export const GrindRangesSchema = z
@@ -237,6 +301,9 @@ export const GearSchema = z.object({
   defaultMethod: method,
   /** Brew-profile format a brewer takes ("aiden" = Fellow Aiden), or null. */
   profiles: z.enum(Object.keys(PROFILE_FORMATS) as [string, ...string[]]).nullable().optional(),
+  /** The same model's id in CoffeeJSON's gear registry ("hario-v60"), or null. Omit to keep it. */
+  coffeejsonId: z.preprocess((x) => (typeof x === "string" ? x.trim().toLowerCase() : x),
+    z.union([z.literal(""), z.string().max(100).regex(COFFEEJSON_ID, "The CoffeeJSON id is lowercase words joined by dashes, like hario-v60")]).nullable()).optional(),
   /** Where the grind ranges come from (shown and editable in the gear editor). Omit to keep it. */
   rangeInfo: z
     .object({
@@ -278,12 +345,19 @@ export const CandidateSchema = z.object({
   processMethod: str(200),
   tastingNotes: str(1000),
   roastLevel: str(100),
+  ...coffeeExtras,
   priceAmount: z.number().nullable().optional(),
   priceText: str(100),
   url: linkUrl,
   whyFit: str(2000),
   brewTip: str(1000),
   funkRisk: str(500),
+  /** A blend's components (two or more), like a bag's; they go on to the pick and the bag. */
+  components: z.array(ComponentSchema).max(MAX_COMPONENTS, `A blend can have at most ${MAX_COMPONENTS} components.`).nullable().optional(),
+}).refine(...elevOrder).refine(...elevNeedsLow).superRefine((x, ctx) => {
+  const parts = tidyComponents(x.components);
+  const problem = parts.length >= 2 ? componentsProblem(parts) : null;
+  if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["components"] });
 });
 export type Candidate = z.infer<typeof CandidateSchema>;
 
@@ -292,5 +366,5 @@ export function firstError(e: z.ZodError): string {
   if (!i) return "Invalid input";
   const where = i.path.length ? `${i.path.join(".")}: ` : "";
   // Our messages already name the field; only prefix zod's generic ones.
-  return /must|required|Dates|Link|Rating|Choose|needs|can't|units are/.test(i.message) ? i.message : `${where}${i.message}`;
+  return /must|required|Dates|Link|Rating|Choose|needs|can't|units are|elevation range/.test(i.message) ? i.message : `${where}${i.message}`;
 }

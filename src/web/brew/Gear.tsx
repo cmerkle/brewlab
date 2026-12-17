@@ -5,7 +5,7 @@ import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { copyText, useData, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu } from "../ui";
+import { copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -92,6 +92,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
   const src = item ?? template ?? null;
   const base: GrindRanges | null = src?.grindRanges ?? null;
+  const used = useUsedValues();
   const [f, setF] = useState({
     name: src?.name ?? draft?.name ?? "",
     type: (src?.type ?? (draft ? draft.type ?? "other" : "grinder")) as GearT["type"],
@@ -103,6 +104,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     profiles: (src?.profiles ?? null) as string | null,
     category: (src?.category ?? "") as string,
+    coffeejsonId: src?.coffeejsonId ?? "",
     step: base?.step ?? null as number | null,
     min: base?.min ?? null as number | null,
     max: base?.max ?? null as number | null,
@@ -224,6 +226,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
       variants: f.type === "brewer" ? f.variants.split(",").map((s) => s.trim()).filter(Boolean) : null,
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
+      // Unchanged: left as it is (library gear keeps following the library's id until you set one).
+      ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
       ...(f.type === "grinder"
         ? { rangeInfo: {
             confidence: info.confidence ?? null,
@@ -290,9 +294,14 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
               .map(([c, l]) => <option key={c} value={c}>{l}</option>)}
           </select>
         </Field>
-        <Field label="Brand" htmlFor="ge-brand"><input id="ge-brand" value={f.brand} onChange={(e) => set("brand", e.target.value)} /></Field>
+        <Field label="Brand" htmlFor="ge-brand"><ListTextInput single id="ge-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
         <Field label="Details" htmlFor="ge-details" info={f.type === "grinder" ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
           <textarea id="ge-details" rows={2} value={f.details} onChange={(e) => set("details", e.target.value)} />
+        </Field>
+        <Field label="CoffeeJSON id" htmlFor="ge-coffeejson"
+          info={<>This model's id in CoffeeJSON's gear list (coffeejson.org), like hario-v60, so CoffeeJSON recipes that name it link to it, and recipes you share name it.
+            {f.type === "grinder" ? " For a grinder, only the same grinder with the same dial: a recipe's setting on it is used as it is." : " For a brewer, its family is fine (the size goes as CoffeeJSON's variant)."} Leave empty for none.</>}>
+          <input id="ge-coffeejson" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="none" value={f.coffeejsonId} onChange={(e) => set("coffeejsonId", e.target.value)} />
         </Field>
         </div>
         {f.type === "grinder" && (
@@ -303,7 +312,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
                 <option value="clicks">clicks</option><option value="rotations">rotations</option><option value="">numbered settings</option>
               </select>
             </Field>
-            <Field label="Burrs" htmlFor="ge-burrs"><input id="ge-burrs" value={f.burrs} onChange={(e) => set("burrs", e.target.value)} /></Field>
+            <Field label="Burrs" htmlFor="ge-burrs"><ListTextInput single id="ge-burrs" value={f.burrs} suggestions={asSuggestions(used?.burrs)} onChange={(v) => set("burrs", v)} /></Field>
             <label className="check"><input type="checkbox" checked={f.secondaryEnabled} onChange={(e) => set("secondaryEnabled", e.target.checked)} /> This grinder has a separate secondary adjustment</label>
             {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" info="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
             </div>

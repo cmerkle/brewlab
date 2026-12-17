@@ -4,6 +4,7 @@
   "name": "AeroPress Clear",
   "brand": "AeroPress",
   "type": "brewer",
+  "coffeejsonId": "aeropress",
   "category": "aeropress",
   "details": "AeroPress in clear Tritan.",
   "defaultMethod": "aeropress"

@@ -1,6 +1,8 @@
 // Ratio / scaling maths. Pour steps scale off WATER, never off dose.
 
 export interface Step {
+  /** Index in a carried CoffeeJSON recipe, when this step came from one. */
+  coffeejsonIndex?: number;
   label: string;
   detail?: string | null;
   targetWaterG?: number | null;
