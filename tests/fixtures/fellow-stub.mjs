@@ -38,6 +38,7 @@ export async function startFellowStub({ email = "pat@example.com", password = "c
       if ("id" in (body ?? {})) return send(res, 400, { message: "id not allowed" });
       const id = `p${state.nextProfile++}`;
       state.profiles.set(id, body);
+      if (state.dropCreateResponse) { state.dropCreateResponse = false; req.socket.destroy(); return; }
       return send(res, 200, { ...body, id });
     }
     if (!state.profiles.has(pid)) return send(res, 404, { message: "No such profile" });

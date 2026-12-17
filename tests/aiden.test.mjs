@@ -338,9 +338,38 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     r = await call("POST", `/api/aiden/recipes/${two.id}/send`, { deviceId: "dev-1" });
     assert.equal(r.status, 200, JSON.stringify(r.body));
 
+    // Fellow wrote the profile but did not return the id. A normal retry must never write another copy.
+    const uncertain = (await call("POST", "/api/recipes", { ...singleServe, name: "Uncertain Cup", brewerId: aiden.id, method: "batch", aiden: { profile: { ...profile, title: "Uncertain Cup" } } })).body;
+    const uncertainUrl = `/api/aiden/recipes/${uncertain.id}/send`;
+    const beforeCreate = posts();
+    stub.state.dropCreateResponse = true;
+    r = await call("POST", uncertainUrl);
+    assert.equal(r.status, 409);
+    assert.equal(r.body.recipe.aidenProfile.createPending.deviceId, "dev-1");
+    assert.equal(posts(), beforeCreate + 1);
+    assert.equal((await call("POST", uncertainUrl)).status, 409);
+    assert.equal(posts(), beforeCreate + 1, "no second remote creation");
+    for (const [id, item] of stub.state.profiles) if (item.title === "Uncertain Cup") stub.state.profiles.delete(id);
+    r = await call("POST", uncertainUrl, { retryCreate: true });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.recipe.aidenProfile.createPending, undefined);
+    assert.equal(posts(), beforeCreate + 2);
+
     // Not in exports or backups; disconnecting removes it.
     assert.ok(!JSON.stringify((await call("GET", "/api/export")).body).includes("correct horse"));
-    await call("DELETE", "/api/aiden/account");
+    let releaseConnection, startedConnection;
+    const waiting = new Promise((resolve) => { startedConnection = resolve; });
+    const paused = new Promise((resolve) => { releaseConnection = resolve; });
+    stub.state.holdDevices = () => { startedConnection(); return paused; };
+    const late = call("PUT", "/api/aiden/account", { email: "pat@example.com", password: "correct horse" });
+    try {
+      await Promise.race([waiting, late.then((response) => assert.fail(`Connect finished early: ${response.status}`))]);
+      await call("DELETE", "/api/aiden/account");
+    } finally {
+      stub.state.holdDevices = null;
+      releaseConnection();
+    }
+    assert.equal((await late).status, 409);
     assert.equal(secrets().fellowUsers, undefined);
   } finally { server.close(); db.close(); await stub.close(); }
 });

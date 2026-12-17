@@ -41,6 +41,8 @@ export interface RecipeAiden {
   deviceName?: string | null;
   /** Saved on the Aiden, but Fellow didn't make its brew.link: sending again shares that profile, never a second one. */
   linkPending?: boolean;
+  /** Fellow may have created a profile without returning its id. Check the brewer before trying another create. */
+  createPending?: { deviceId: string; deviceName: string; title: string };
   /**
    * Which profile this is: made new when a profile is added (or added again after being removed), kept through edits.
    * A send stores its result only on the same one, so a send still running when the profile was removed and made

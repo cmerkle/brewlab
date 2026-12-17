@@ -275,11 +275,11 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
     catch (e: any) { setError(e.message); }
     finally { setBusy(null); }
   };
-  const send = async () => {
+  const send = async (retryCreate = false) => {
     setBusy("send"); setError(null);
     try {
       if (dirty || !saved) await save();
-      const out = await api.post<{ recipe: Recipe; deviceName: string }>(`/api/aiden/recipes/${recipe.id}/send`, deviceId ? { deviceId } : {});
+      const out = await api.post<{ recipe: Recipe; deviceName: string }>(`/api/aiden/recipes/${recipe.id}/send`, { ...(deviceId ? { deviceId } : {}), ...(retryCreate ? { retryCreate } : {}) });
       setSaved(out.recipe.aidenProfile ?? null); setDevices(null);
       await reload(["recipes"]);
       toast(`Saved to ${out.deviceName}; brew.link ready`);
@@ -307,13 +307,19 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
       footer={
         <div className="row">
           <button disabled={!!busy || !dirty || problems.length > 0} onClick={onSave}>{busy === "save" ? "Saving…" : "Save"}</button>
-          {!demo && account?.connected && <button className="primary grow" data-testid="aiden-send" disabled={!!busy || problems.length > 0 || !needsLink || (choosing && !deviceId)} onClick={send}>{sendLabel}</button>}
+          {!demo && account?.connected && <button className="primary grow" data-testid="aiden-send" disabled={!!busy || problems.length > 0 || !needsLink || !!saved?.createPending || (choosing && !deviceId)} onClick={() => send()}>{sendLabel}</button>}
           {!demo && account && !account.connected && <button className="primary grow" onClick={() => setConnecting(true)} disabled={connecting}>Connect Fellow for a brew.link</button>}
         </div>
       }>
       <div className="stack form grouped" data-testid="aiden-sheet">
         {saved?.link && <LinkPanel a={saved} recipeName={recipe.name} />}
-        {saved?.linkPending && !saved.link && (
+        {saved?.createPending && (
+          <div className="note stack">
+            <p>Fellow may have saved “{saved.createPending.title}” on {saved.createPending.deviceName}. Check in Fellow’s app and remove any copy there before creating it again.</p>
+            {!demo && account?.connected && <button type="button" className="link" disabled={!!busy || problems.length > 0 || (choosing && !deviceId)} onClick={() => send(true)}>I checked · try again</button>}
+          </div>
+        )}
+        {!saved?.createPending && saved?.linkPending && !saved.link && (
           <p className="note" data-testid="aiden-link-pending">Saved on {saved.deviceName ?? "your Aiden"}, but its brew.link wasn't made. Make the brew.link to finish (it won't add a second profile).</p>
         )}
         {choosing && (

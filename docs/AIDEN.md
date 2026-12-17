@@ -57,6 +57,9 @@ Fellow only makes a brew.link for a profile that's saved on an Aiden, so **Creat
 The link shows at the top of the profile (Copy, Share, Open) and on the recipe. Change the profile and the link is
 marked out of date until **Update brew.link**, which changes the same profile on your Aiden and makes a new link. If you deleted the profile on the Aiden, Update makes it again.
 
+If Fellow loses the response to a new profile, Brewlab remembers which brewer it tried and pauses automatic retries.
+Check that brewer in Fellow’s app. You can use an existing copy there, or remove it before choosing **I checked · try again**.
+
 ## Importing a brew.link
 
 **Import a brew.link** asks for the link, shows the profile, and asks which basket the recipe is for and how much

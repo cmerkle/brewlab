@@ -30,7 +30,7 @@ export function setFellowAccount(uid: number, a: FellowAccount | null) {
 const tokens = new Map<number, { email: string; token: string }>();
 
 async function call(method: string, path: string, opts: { token?: string; body?: unknown } = {}): Promise<{ status: number; json: any }> {
-  let res: Response;
+  let res: Response, text: string;
   try {
     res = await fetch(`${BASE}${path}`, {
       method,
@@ -38,23 +38,23 @@ async function call(method: string, path: string, opts: { token?: string; body?:
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    text = await res.text();
   } catch (e: any) {
     throw new FellowError(e?.name === "TimeoutError" ? "Fellow's service didn't answer in time. Try again in a moment." : "Couldn't reach Fellow's service. Check the server's internet connection.");
   }
-  const text = await res.text();
   let json: any = null;
   try { json = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
   return { status: res.status, json };
 }
 
-async function signIn(uid: number, a: FellowAccount): Promise<string> {
+async function signIn(uid: number, a: FellowAccount, cache = true): Promise<string> {
   const r = await call("POST", "/auth/login", { body: { email: a.email, password: a.password } });
   if (r.status === 429) throw new FellowError("Fellow is limiting sign-ins right now. Try again in a few minutes.", 429);
   if (typeof r.json?.accessToken !== "string") {
     if (r.status >= 500) throw new FellowError("Fellow's service had a problem signing in. Try again later.");
     throw new FellowError("Fellow didn't accept that email and password.", 400);
   }
-  tokens.set(uid, { email: a.email, token: r.json.accessToken });
+  if (cache) tokens.set(uid, { email: a.email, token: r.json.accessToken });
   return r.json.accessToken;
 }
 
@@ -79,8 +79,11 @@ const failed = (what: string, r: { status: number; json: any }) =>
 export interface FellowDevice { id: string; name: string }
 /** The account's Aidens. `account` lets a new email/password be tried before it's saved. */
 export async function fellowDevices(uid: number, account?: FellowAccount, fresh = true): Promise<FellowDevice[]> {
-  if (account && fresh) tokens.delete(uid); // a new account being checked signs in again
-  const r = await asPerson(uid, "GET", "/devices?dataType=real", undefined, account ?? fellowAccount(uid));
+  const path = "/devices?dataType=real";
+  // A connection attempt must not replace the saved account's token while its credentials are being checked.
+  const r = account && fresh
+    ? await call("GET", path, { token: await signIn(uid, account, false) })
+    : await asPerson(uid, "GET", path, undefined, account ?? fellowAccount(uid));
   if (r.status !== 200 || !Array.isArray(r.json)) throw failed("listing your Aidens", r);
   return r.json.filter((d: any) => d && typeof d.id === "string").map((d: any) => ({ id: d.id, name: typeof d.displayName === "string" && d.displayName.trim() ? d.displayName.trim().slice(0, 60) : "Aiden" }));
 }
@@ -95,7 +98,13 @@ export async function fellowDevices(uid: number, account?: FellowAccount, fresh 
  * then the link again) and never adds a second one.
  */
 export async function sendProfile(uid: number, profile: AidenProfile, before: { deviceId?: string | null; deviceProfileId?: string | null } | null,
-  opts: { deviceId?: string | null; linkOnly?: boolean; onSaved?: (s: { deviceId: string; deviceName: string; deviceProfileId: string }) => void } = {}) {
+  opts: {
+    deviceId?: string | null;
+    linkOnly?: boolean;
+    onCreate?: (device: FellowDevice) => void;
+    onCreateRejected?: () => void;
+    onSaved?: (s: { deviceId: string; deviceName: string; deviceProfileId: string }) => void;
+  } = {}) {
   // One account for the whole send, even if the person reconnects another meanwhile.
   const account = fellowAccount(uid);
   if (!account) throw new FellowError("Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
@@ -110,6 +119,14 @@ export async function sendProfile(uid: number, profile: AidenProfile, before: { 
     throw new FellowError(before?.deviceId ? "The Aiden this profile was saved on isn't on your Fellow account any more. Choose which Aiden to send it to." : "You have more than one Aiden. Choose which one to send it to.", 409, { devices });
   }
   const body = cleanAidenProfile(profile);
+  const create = async () => {
+    opts.onCreate?.(device);
+    const r = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles`, body);
+    // An explicit client rejection means there was no write. A timeout, 5xx, or incomplete success may have saved it.
+    if (r.status >= 400 && r.status < 500 && r.status !== 408) opts.onCreateRejected?.();
+    if (r.status >= 400 || typeof r.json?.id !== "string" || !r.json.id) throw failed("saving the profile on your Aiden", r);
+    return r.json.id as string;
+  };
   let pid: string | null = null;
   // Only the link is missing (saved there, unchanged since): it's shared as it is, without writing the profile again.
   const linkOnly = !!opts.linkOnly && !!before?.deviceProfileId && before.deviceId === device.id;
@@ -120,18 +137,12 @@ export async function sendProfile(uid: number, profile: AidenProfile, before: { 
     else if (r.status !== 404) throw failed("updating the profile on your Aiden", r);
     // Deleted on the Aiden since: it's added again below.
   }
-  if (!pid) {
-    const r = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles`, body);
-    if (r.status >= 400 || typeof r.json?.id !== "string") throw failed("saving the profile on your Aiden", r);
-    pid = r.json.id as string;
-  }
+  if (!pid) pid = await create();
   if (!linkOnly) opts.onSaved?.({ deviceId: device.id, deviceName: device.name, deviceProfileId: pid });
   let s = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(pid)}/share`);
   if (linkOnly && s.status === 404) {
     // Deleted on the Aiden since it was saved: it's saved again, then shared.
-    const r = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles`, body);
-    if (r.status >= 400 || typeof r.json?.id !== "string") throw failed("saving the profile on your Aiden", r);
-    pid = r.json.id as string;
+    pid = await create();
     opts.onSaved?.({ deviceId: device.id, deviceName: device.name, deviceProfileId: pid });
     s = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(pid)}/share`);
   }

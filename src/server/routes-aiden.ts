@@ -33,6 +33,7 @@ export function aidenRouter(db: DB) {
   });
 
   /* ---------- your Fellow account (secrets.json, write-only) ---------- */
+  const connecting = new Map<number, symbol>();
   r.get("/aiden/account", (req, res) => {
     const a = fellowAccount(uidOf(req));
     res.json({ connected: !!a, email: a?.email ?? null });
@@ -43,14 +44,23 @@ export function aidenRouter(db: DB) {
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!/^[^\s@]+@[^\s@]+$/.test(email) || email.length > 200) return bad(res, "Enter the email you sign in to Fellow's app with.");
     if (!password || password.length > 200) return bad(res, "Enter your Fellow password.");
+    const uid = uidOf(req);
+    const attempt = Symbol();
+    connecting.set(uid, attempt);
     try {
-      const devices = await fellowDevices(uidOf(req), { email, password });
-      setFellowAccount(uidOf(req), { email, password });
+      const devices = await fellowDevices(uid, { email, password });
+      if (connecting.get(uid) !== attempt || !db.prepare("SELECT 1 FROM users WHERE id=?").get(uid)) {
+        return bad(res, "The Fellow account changed while connecting. Check its current connection first.", 409);
+      }
+      setFellowAccount(uid, { email, password });
       res.json({ connected: true, email, devices });
     } catch (e) { fellowFail(res, e); }
+    finally { if (connecting.get(uid) === attempt) connecting.delete(uid); }
   });
   r.delete("/aiden/account", (req, res) => {
-    setFellowAccount(uidOf(req), null);
+    const uid = uidOf(req);
+    connecting.delete(uid);
+    setFellowAccount(uid, null);
     res.json({ connected: false, email: null });
   });
   r.post("/aiden/account/test", async (req, res) => {
@@ -64,6 +74,8 @@ export function aidenRouter(db: DB) {
    * marked stale, and a profile removed (or a recipe deleted) meanwhile stays removed: nothing is put back.
    */
   const sending = new Set<number>();
+  const checkCreate = (pending: NonNullable<RecipeAiden["createPending"]>) =>
+    `Fellow may have saved “${pending.title}” on ${pending.deviceName}. Check that brewer in Fellow’s app before trying to create it again.`;
   r.post("/aiden/recipes/:id/send", async (req, res) => {
     const uid = uidOf(req);
     const row = ownRecipe(req);
@@ -74,7 +86,10 @@ export function aidenRouter(db: DB) {
     const problems = aidenProblems(a.profile);
     if (problems.length) return bad(res, problems[0]);
     if (sending.has(uid)) return bad(res, "Already sending a profile. Wait for it to finish.", 429);
-    const deviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId.slice(0, 200) : null;
+    if (a.createPending && req.body?.retryCreate !== true) {
+      return res.status(409).json({ error: checkCreate(a.createPending), recipe: recipeOut(row.id) });
+    }
+    const deviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId.slice(0, 200) : a.createPending?.deviceId ?? null;
     if (!a.gen) {
       a.gen = crypto.randomUUID();
       store(row.id, a);
@@ -91,10 +106,20 @@ export function aidenRouter(db: DB) {
       return next;
     };
     let savedOn: string | null = null;
+    let pending: RecipeAiden["createPending"];
     try {
       const out = await sendProfile(uid, a.profile, a, {
         deviceId, linkOnly: !!a.linkPending && !a.stale,
-        onSaved: (s) => { savedOn = s.deviceName; update({ deviceId: s.deviceId, deviceName: s.deviceName, deviceProfileId: s.deviceProfileId, linkPending: true }); },
+        onCreate: (device) => {
+          pending = { deviceId: device.id, deviceName: device.name, title: a.profile.title };
+          update({ createPending: pending });
+        },
+        onCreateRejected: () => { pending = undefined; update({ createPending: undefined }); },
+        onSaved: (s) => {
+          savedOn = s.deviceName;
+          pending = undefined;
+          update({ deviceId: s.deviceId, deviceName: s.deviceName, deviceProfileId: s.deviceProfileId, createPending: undefined, linkPending: true });
+        },
       });
       const stored = update({ link: out.link, deviceId: out.deviceId, deviceName: out.deviceName, deviceProfileId: out.deviceProfileId, sentAt: nowIso(), linkPending: false });
       if (!stored) {
@@ -103,6 +128,7 @@ export function aidenRouter(db: DB) {
       }
       res.json({ recipe: recipeOut(row.id), deviceName: out.deviceName });
     } catch (e) {
+      if (pending) return res.status(409).json({ error: checkCreate(pending), recipe: ownRecipe(req) ? recipeOut(row.id) : null });
       if (savedOn && e instanceof FellowError) return res.status(e.status).json({ error: e.message, recipe: ownRecipe(req) ? recipeOut(row.id) : null });
       fellowFail(res, e);
     }
