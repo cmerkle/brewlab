@@ -53,6 +53,21 @@ function cleanRangeInfo(i: z.infer<typeof GearSchema>["rangeInfo"], ranges: { me
   return out.source || out.note || out.estimated.length || out.confidence ? out : null;
 }
 
+/** Values most used first (ties A–Z), each once in its most-used spelling; case, accents and spacing don't make a new one. */
+export function ranked(values: (string | null | undefined)[]): string[] {
+  const seen = new Map<string, { n: number; spellings: Map<string, number> }>();
+  for (const raw of values) {
+    const v = (raw ?? "").replace(/\s+/g, " ").trim();
+    if (!v) continue;
+    const k = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const e = seen.get(k) ?? { n: 0, spellings: new Map() };
+    e.n++; e.spellings.set(v, (e.spellings.get(v) ?? 0) + 1);
+    seen.set(k, e);
+  }
+  const best = (m: Map<string, number>) => [...m].reduce((x, y) => (y[1] > x[1] ? y : x))[0];
+  return [...seen.values()].map((e) => ({ v: best(e.spellings), n: e.n })).sort((x, y) => y.n - x.n || x.v.localeCompare(y.v)).map((x) => x.v).slice(0, 500);
+}
+
 export function gearRow(r: any) {
   return {
     ...r,
@@ -824,6 +839,31 @@ export function brewRouter(db: DB) {
 
   /* ---------- inventory (Stash) ---------- */
   const ORDER = `CASE WHEN finishedDate IS NOT NULL THEN 2 WHEN openedDate IS NOT NULL THEN 0 ELSE 1 END, COALESCE(openedDate, purchaseDate, createdAt) DESC`;
+  /**
+   * Values already used, for suggestions as you type (ListTextInput): roasters, coffee names and producers from the bags
+   * you can see and your own Discover lists (picks, tried, avoided), gear brands and burrs from the gear you can see and the
+   * gear library. Each list is most used first, in the spelling used most; read-only and scoped like the rows themselves.
+   */
+  r.get("/suggestions", (req, res) => {
+    const uid = uidOf(req);
+    const bags = visibleRows(db, uid, "stash") as any[];
+    const gear = visibleRows(db, uid, "gear") as any[];
+    const own = (table: "picks" | "tastings" | "avoids") => db.prepare(`SELECT name, roaster FROM ${table} WHERE userId = ?`).all(uid) as { name: string; roaster: string | null }[];
+    const discover = [...own("picks"), ...own("tastings"), ...own("avoids")];
+    const producers = bags.flatMap((b) => {
+      const parts = tidyComponents(b.components ? JSON.parse(b.components) : null);
+      return parts.length >= 2 ? parts.map((c) => c.producer) : [b.producer];
+    });
+    const lib = loadCatalog().gear;
+    res.json({
+      roasters: ranked([...bags.map((b) => b.roaster), ...discover.map((d) => d.roaster)]),
+      coffees: ranked([...bags.map((b) => b.name), ...discover.map((d) => d.name)]),
+      producers: ranked(producers),
+      brands: ranked([...gear.map((g) => g.brand), ...lib.map((g) => g.brand)]),
+      burrs: ranked([...gear.map((g) => g.burrs), ...lib.map((g) => g.burrs)]),
+    });
+  });
+
   r.get("/inventory", (req, res) => {
     res.json(visibleRows(db, uidOf(req), "stash", { order: ORDER }).map((x) => inventoryRow(db, x, uidOf(req))));
   });

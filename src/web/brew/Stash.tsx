@@ -1,4 +1,4 @@
-import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, varietySuggestions, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
+import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, varietySuggestions, summaryOf, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { exportItem } from "../ItemsTransfer";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
@@ -6,7 +6,7 @@ import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, opId, type Bag, type Brew } from "../api";
 import { useMe } from "../Auth";
-import { useData, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, fmtRating, confirmDiscard, CardHead } from "../ui";
+import { useData, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, fmtRating, confirmDiscard, CardHead } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
@@ -691,6 +691,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   });
   const initialForm = useRef(JSON.stringify(f));
   const vocab = useVocab();
+  const used = useUsedValues();
   const varieties = useMemo(() => varietySuggestions(stashBags, vocab.varieties), [stashBags, vocab.varieties]);
   const { bags } = useData();
   const usedTags = [...new Set(bags.flatMap((x) => x.tastingNotes))];
@@ -839,9 +840,16 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   // The shares line counts every card on screen (an empty one still needs its share).
   const shown = f.components.map((c) => ({ pct: c.pct }));
   const shares = blend ? pctTotal(shown) : null;
+  const blendSummary = blend ? (() => {
+    const sum = summaryOf(tidyComponents(f.components));
+    return ([["Origin", sum.origin], ["Process", sum.processMethod], ["Species", sum.species], ["Variety", sum.variety]] as const)
+      .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ") || null;
+  })() : null;
   const text = (k: "name" | "roaster" | "origin" | "processMethod" | "roastLevel" | "variety" | "producer" | "elevation", label: string, placeholder?: string) => (
     <Field label={label} htmlFor={`bf-${k}`}>{k === "variety"
       ? <ListTextInput id="bf-variety" value={f.variety} maxLength={200} placeholder={placeholder} suggestions={varieties} onChange={(v) => set("variety", v)} />
+      : k === "roaster" || k === "producer"
+      ? <ListTextInput single id={`bf-${k}`} value={f[k]} maxLength={200} placeholder={placeholder} suggestions={asSuggestions(k === "roaster" ? used?.roasters : used?.producers)} onChange={(v) => set(k, v)} />
       : <input id={`bf-${k}`} value={f[k]} maxLength={k === "elevation" ? 100 : 200} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} />}</Field>
   );
   const dateF = (k: "roastDate" | "purchaseDate" | "openedDate" | "finishedDate", label: string) => (
@@ -920,8 +928,6 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         ) : null}
         <div className="group">
           {text("name", "Name")}{text("roaster", "Roaster")}
-          {!blend && <ChoiceField id="bf-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => set("origin", v)} />}
-          {!blend && <ChoiceField id="bf-processMethod" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => set("processMethod", v)} />}
           <Field label="Roast level" htmlFor="bf-roastLevel">
             <select id="bf-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}>
               <option value="">—</option>
@@ -932,12 +938,17 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         </div>
         {!blend ? <>
           <div className="group">
+            {/* The coffee itself: one card for a single origin; a blend turns it into component cards. */}
+            <ChoiceField id="bf-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => set("origin", v)} />
+            <ChoiceField id="bf-processMethod" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => set("processMethod", v)} />
             <ChoiceField id="bf-species" label="Species" value={f.species} options={vocab.species} onChange={(v) => set("species", v)} />
             {text("variety", "Variety", "e.g. Caturra, Castillo")}{text("producer", "Producer", "Farm or person")}{text("elevation", "Elevation", "e.g. 1,900 m")}
           </div>
           <button type="button" className="blend-add" data-testid="bf-make-blend" onClick={makeBlend}>Make it a blend (several origins)</button>
         </> : <>
           <h3 className="group-title">Blend</h3>
+          {/* What the bag as a whole says (its own fields, saved from the components), updating as they're edited. */}
+          {blendSummary && <p className="hint blend-total" data-testid="bf-blend-summary">{blendSummary}</p>}
           {f.components.map((c, i) => (
             <div key={i} className="group step-edit blend-part" data-testid={`bf-part-${i}`}>
               <div className="step-head"><strong>Component {i + 1}</strong><button type="button" className="link danger" data-testid={`bf-part-remove-${i}`} onClick={() => removePart(i)}>Remove</button></div>
@@ -948,6 +959,8 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
               {([["variety", "Variety", "e.g. Caturra, Castillo", 200], ["producer", "Producer", "Farm or person", 200], ["elevation", "Elevation", "e.g. 1,900 m", 100], ["name", "Name", "Optional", 200]] as const).map(([k, label, ph, max]) => (
                 <Field key={k} label={label} htmlFor={`bf-c${i}-${k}`}>{k === "variety"
                   ? <ListTextInput id={`bf-c${i}-variety`} value={c.variety} maxLength={max} placeholder={ph} suggestions={varieties} onChange={(v) => setPart(i, { variety: v })} />
+                  : k === "producer"
+                  ? <ListTextInput single id={`bf-c${i}-producer`} value={c.producer} maxLength={max} placeholder={ph} suggestions={asSuggestions(used?.producers)} onChange={(v) => setPart(i, { producer: v })} />
                   : <input id={`bf-c${i}-${k}`} value={c[k]} maxLength={max} placeholder={ph} onChange={(e) => setPart(i, { [k]: e.target.value })} />}</Field>
               ))}
             </div>

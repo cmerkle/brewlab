@@ -2,7 +2,7 @@ import { httpUrl } from "../../shared/url";
 import { statedText } from "../../shared/stash";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, useVocab, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
+import { useData, useDemo, useVocab, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -197,6 +197,7 @@ function Tastings() {
   const vocab = useVocab();
   const [list, setList] = useState<Tasting[]>([]);
   const [f, setF] = useState({ name: "", roaster: "", origin: "", processMethod: "", verdict: "", notes: "" });
+  const used = useUsedValues();
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -244,8 +245,8 @@ function Tastings() {
       {adding && <FullScreen title={editing ? "Edit tasting" : "Log a coffee"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to tasting log"}</button></div>}>
         <div className="stack form" data-testid="tasting-form">
         <div className="grid2">
-          <Field label="Coffee" htmlFor="t-name"><input id="t-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label="Roaster" htmlFor="t-roaster"><input id="t-roaster" value={f.roaster} onChange={(e) => setF({ ...f, roaster: e.target.value })} /></Field>
+          <Field label="Coffee" htmlFor="t-name"><ListTextInput single id="t-name" value={f.name} suggestions={asSuggestions(used?.coffees)} onChange={(v) => setF({ ...f, name: v })} /></Field>
+          <Field label="Roaster" htmlFor="t-roaster"><ListTextInput single id="t-roaster" value={f.roaster} suggestions={asSuggestions(used?.roasters)} onChange={(v) => setF({ ...f, roaster: v })} /></Field>
           <ChoiceField id="t-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => setF((x) => ({ ...x, origin: v }))} />
           <ChoiceField id="t-proc" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => setF((x) => ({ ...x, processMethod: v }))} />
         </div>
@@ -266,6 +267,7 @@ function Avoids({ scrollTo }: { scrollTo?: boolean } = {}) {
   const vocab = useVocab();
   const [list, setList] = useState<Avoid[]>([]);
   const [f, setF] = useState({ name: "", roaster: "", origin: "", processMethod: "", reason: "", url: "" });
+  const used = useUsedValues();
   const [err, setErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -323,8 +325,8 @@ function Avoids({ scrollTo }: { scrollTo?: boolean } = {}) {
       {adding && <FullScreen title={editing ? "Edit avoid entry" : "Add to avoid list"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to avoid list"}</button></div>}>
         <div className="stack form" data-testid="avoid-form">
         <div className="grid2">
-          <Field label="Coffee" htmlFor="a-name"><input id="a-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-          <Field label="Roaster" htmlFor="a-roaster"><input id="a-roaster" value={f.roaster} onChange={(e) => setF({ ...f, roaster: e.target.value })} /></Field>
+          <Field label="Coffee" htmlFor="a-name"><ListTextInput single id="a-name" value={f.name} suggestions={asSuggestions(used?.coffees)} onChange={(v) => setF({ ...f, name: v })} /></Field>
+          <Field label="Roaster" htmlFor="a-roaster"><ListTextInput single id="a-roaster" value={f.roaster} suggestions={asSuggestions(used?.roasters)} onChange={(v) => setF({ ...f, roaster: v })} /></Field>
           <ChoiceField id="a-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => setF((x) => ({ ...x, origin: v }))} />
           <ChoiceField id="a-proc" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => setF((x) => ({ ...x, processMethod: v }))} />
         </div>

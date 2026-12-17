@@ -163,7 +163,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`byValue`/`coffeeValues`; subtitles count each brew once, "a blend counts under each") and What you rate highest, Taste groups, metrics
   (`bags_by_species_total`, `bags_by_blend_total`, …). Each component's values count once; percentages never weight ratings or grams. The
   bag editor's *Make it a blend* turns its fields into component cards; Variety (bag and component) is `ListTextInput` suggesting `varietySuggestions` =
-  the Stash's own varieties (most used, their spelling) then the vocab's `varieties` (name, aliases, species; aliases find it, `suggestMatches`) (the shares line counts every card); the Stash card says
+  the Stash's own varieties (most used, their spelling) then the vocab's `varieties` (name, aliases, species; aliases find it, `suggestMatches`);
+  roaster/producer/coffee name (bag editor, Discover's Add and Tried) and gear brand/burrs use `ListTextInput single` with `useUsedValues` =
+  `GET /api/suggestions` (`ranked`; visible bags/gear, your own picks/tastings/avoids, the gear library; read-only, so not in `blocked()`); a blend
+  shows `bf-blend-summary` (the `summaryOf` its components) above the cards (the shares line counts every card); the Stash card says
   `blendWords`, the coffee page lists components. The assistant sees and drafts both (shares only when stated; `checkAssistantDrafts`
   drops shares that don't add up, then components that still fail).
 - Deleting a bag keeps linked recipes/brews (name kept, link nulled). Same for gear.

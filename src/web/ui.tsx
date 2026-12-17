@@ -244,19 +244,30 @@ export function TagTextInput({ id, suggestions = [], taken, onAdd, onBackspaceEm
   );
 }
 
+/** Values already used (`GET /api/suggestions`), for ListTextInput; null until they arrive. Loaded each time a form opens. */
+export type UsedValues = { roasters: string[]; coffees: string[]; producers: string[]; brands: string[]; burrs: string[] };
+export function useUsedValues(): UsedValues | null {
+  const [v, setV] = useState<UsedValues | null>(null);
+  useEffect(() => { let live = true; api.get<UsedValues>("/api/suggestions").then((x) => { if (live) setV(x); }).catch(() => {}); return () => { live = false; }; }, []);
+  return v;
+}
+/** Plain names as suggestions. */
+export const asSuggestions = (names: string[] | null | undefined): Suggestion[] => (names ?? []).map((name) => ({ name }));
+
 /**
- * A text box holding a comma-separated list ("SL28, SL34") with suggestions for the part being typed, below the box like
- * TagTextInput's: tap one, or ↓/↑ then Enter, to complete that part. Anything typed is kept as typed.
+ * A text box with suggestions below it like TagTextInput's: tap one, or ↓/↑ then Enter. By default it holds a
+ * comma-separated list ("SL28, SL34") and a suggestion completes the part being typed; `single` = one value, which a
+ * suggestion replaces. Anything typed is kept as typed.
  */
-export function ListTextInput({ id, value, onChange, suggestions, placeholder, maxLength }: {
-  id: string; value: string; onChange: (v: string) => void; suggestions: Suggestion[]; placeholder?: string; maxLength?: number;
+export function ListTextInput({ id, value, onChange, suggestions, placeholder, maxLength, single }: {
+  id: string; value: string; onChange: (v: string) => void; suggestions: Suggestion[]; placeholder?: string; maxLength?: number; single?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const input = useRef<HTMLInputElement>(null);
-  const cut = Math.max(value.lastIndexOf(","), value.lastIndexOf(";")) + 1;
+  const cut = single ? 0 : Math.max(value.lastIndexOf(","), value.lastIndexOf(";")) + 1;
   const head = value.slice(0, cut), part = value.slice(cut);
-  const matches = open ? suggestMatches(part, suggestions, head.split(/[,;]/)) : [];
+  const matches = open ? suggestMatches(part, suggestions, single ? [] : head.split(/[,;]/)) : [];
   const pick = (m: string) => { onChange((head ? `${head.trimEnd()} ` : "") + m); setOpen(false); setActive(-1); };
   const listId = `${id}-suggest`;
   return (

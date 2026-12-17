@@ -157,6 +157,19 @@ test("variety suggestions: every bag's (blend components too), most used first, 
   for (const x of v.varieties) assert.ok(v.species.includes(x.species), x.name);
 });
 
+test("suggestions as you type: used values most used first, your Discover lists, gear library brands and burrs", async () => {
+  const { ranked } = await import("../dist/server/routes-brew.js");
+  assert.deepEqual(ranked(["Hillside", " hillside ", "Hillside", "Ápex", "Apex", null, "", "Bay"]), ["Hillside", "Ápex", "Bay"]);
+  await call("POST", "/api/inventory", { name: "Suggest Lot", roaster: "Suggest Roasters", producer: "Finca Ejemplo" });
+  await call("POST", "/api/inventory", { name: "Suggest Blend", roaster: "Suggest Roasters", components: [{ origin: "Brazil", producer: "Fazenda Um" }, { origin: "Colombia", producer: "Finca Ejemplo" }] });
+  const s = (await call("GET", "/api/suggestions")).body;
+  assert.ok(s.roasters.includes("Suggest Roasters") && s.coffees.includes("Suggest Lot"));
+  // A blend's producers count per component (not its "Fazenda Um; Finca Ejemplo" summary); used twice ranks above once.
+  assert.ok(!s.producers.some((p) => p.includes(";")));
+  assert.ok(s.producers.indexOf("Finca Ejemplo") >= 0 && s.producers.indexOf("Finca Ejemplo") < s.producers.indexOf("Fazenda Um"));
+  assert.ok(s.brands.includes("Comandante") && s.burrs.length > 0, "the gear library's brands and burrs");
+});
+
 test("Brewlab JSON item files carry species and components", () => {
   assert.ok(FIELDS.bags.includes("species") && FIELDS.bags.includes("components"));
 });

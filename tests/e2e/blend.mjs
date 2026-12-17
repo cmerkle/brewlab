@@ -32,7 +32,10 @@ try {
     await page.getByRole("button", { name: "Add a bag" }).click();
     await page.getByTestId("add-new").click();
     await page.locator("#bf-name").fill("Test Espresso Blend");
-    await page.locator("#bf-roaster").fill("Example Roasters");
+    // Roaster suggests the roasters already used (the demo's Example Roasters).
+    await page.locator("#bf-roaster").pressSequentially("exa");
+    await page.locator("#bf-roaster-suggest").getByRole("option", { name: "Example Roasters" }).click();
+    assert.equal(await page.locator("#bf-roaster").inputValue(), "Example Roasters");
     await page.locator("#bf-origin").selectOption("Brazil");
     await page.locator("#bf-species").selectOption("Arabica");
     await page.getByTestId("bf-make-blend").click();
@@ -45,6 +48,8 @@ try {
     await page.locator("#bf-c1-origin").selectOption("Vietnam");
     await page.locator("#bf-c1-species").selectOption("Robusta (Canephora)");
     await page.locator("#bf-c1-pct").fill("10");
+    // The bag as a whole, from its components, as they're edited.
+    await page.getByTestId("bf-blend-summary").getByText("Origin: Brazil, Vietnam · Species: Arabica, Robusta (Canephora)").waitFor();
     await page.getByTestId("bf-blend-total").getByText("Shares add up to 90%: they must add up to 100%.").waitFor();
     // Saving with shares that don't add up shows the reason and saves nothing.
     await page.getByRole("button", { name: "Save bag" }).click();
