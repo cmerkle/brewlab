@@ -4,6 +4,7 @@
   "name": "1Zpresso K-Pro",
   "brand": "1Zpresso",
   "type": "grinder",
+  "coffeejsonId": "1zpresso-k-pro",
   "category": "hand-grinder",
   "details": "Hand grinder with external numbered dial, 100 clicks per rotation (dial reading = clicks ÷ 10). All-rounder, espresso-capable.",
   "units": "clicks",

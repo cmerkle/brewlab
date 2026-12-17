@@ -1,0 +1,70 @@
+{
+  "coffeejson": "1.0",
+  "beans": [
+    {
+      "name": "Nano Challa",
+      "roaster": { "name": "Example Roastery", "url": "https://example.com", "type": "organization" },
+      "url": "https://example.com/coffees/nano-challa",
+      "images": ["https://example.com/photos/nano-challa-bag.jpg"],
+      "origin": {
+        "type": "single",
+        "items": [
+          {
+            "country": "ET",
+            "region": "Guji",
+            "producers": [{ "name": "Nano Challa cooperative" }],
+            "altitude": { "min": 1900, "max": 2100, "unit": "meter" },
+            "harvest_time": "Oct–Dec 2025"
+          }
+        ]
+      },
+      "process": ["washed"],
+      "drying_method": "raised_bed",
+      "varietals": ["heirloom"],
+      "roast_level": "light_medium",
+      "roast_agtron": 65,
+      "roast_date": "2026-06-20",
+      "production_roaster": "Loring S15 Falcon",
+      "decaf": false,
+      "form": "bean",
+      "preferred_extraction": "filter",
+      "certifications": ["organic", "fair_trade"],
+      "roaster_notes": ["blueberry", "dark chocolate", "floral"],
+      "description": "Our favorite washed Guji lot of the season — floral and juicy, with a long honeyed finish.",
+      "lang": "en"
+    }
+  ],
+  "recipes": [
+    {
+      "title": "Sunday V60",
+      "description": "A relaxed Sunday pour-over — bright, floral, and forgiving.",
+      "method": "pour_over",
+      "brewer": { "id": "hario-v60" },
+      "coffee": { "value": 15, "unit": "gram" },
+      "water": { "value": 250, "unit": "gram" },
+      "ratio": 16.7,
+      "water_temp": { "value": 94, "unit": "celsius" },
+      "grind": {
+        "grinder": { "id": "comandante-c40" },
+        "setting": "22 clicks",
+        "microns_approx": 700,
+        "size": "medium_fine"
+      },
+      "steps": [
+        { "kind": "prep", "instruction": "rinse filter, preheat dripper" },
+        { "kind": "bloom", "at_s": 0, "to_water": { "value": 30, "unit": "gram" }, "instruction": "gentle bloom, swirl" },
+        { "at_s": 30, "to_water": { "value": 150, "unit": "gram" } },
+        { "at_s": 75, "to_water": { "value": 250, "unit": "gram" } }
+      ],
+      "finish_s": 150,
+      "notes": "Aim to finish around 2:30 — if the drawdown runs long, go a step coarser.",
+      "recommended": true,
+      "author": { "name": "Example Roastery", "url": "https://example.com" },
+      "based_on": "https://example.com/brew-guides/sunday-v60",
+      "images": ["https://example.com/photos/sunday-v60-brew.jpg"],
+      "date_published": "2026-06-24",
+      "lang": "en"
+    }
+  ],
+  "generator": { "name": "ExampleBrewApp", "version": "2.3.0", "url": "https://example.com/brewapp" }
+}

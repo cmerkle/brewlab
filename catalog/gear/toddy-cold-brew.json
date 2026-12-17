@@ -4,6 +4,7 @@
   "name": "Toddy Cold Brew System",
   "brand": "Toddy",
   "type": "brewer",
+  "coffeejsonId": "toddy-cold-brew-system",
   "category": "cold-brew-maker",
   "details": "Large-batch cold brew steeper with a felt filter; makes concentrate.",
   "defaultMethod": "coldbrew"

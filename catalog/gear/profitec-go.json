@@ -4,6 +4,7 @@
   "name": "Profitec Go",
   "brand": "Profitec",
   "type": "brewer",
+  "coffeejsonId": "profitec-go",
   "category": "espresso-machine",
   "details": "Single-boiler espresso machine with PID.",
   "defaultMethod": "espresso"

@@ -4,6 +4,7 @@
   "name": "Gaggia Classic Pro",
   "brand": "Gaggia",
   "type": "brewer",
+  "coffeejsonId": "gaggia-classic-pro",
   "category": "espresso-machine",
   "details": "Single-boiler espresso machine.",
   "defaultMethod": "espresso"

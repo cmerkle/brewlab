@@ -1,11 +1,13 @@
+import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, varietySuggestions, summaryOf, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { exportItem } from "../ItemsTransfer";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew } from "../api";
 import { useMe } from "../Auth";
-import { useData, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, fmtRating, confirmDiscard, CardHead } from "../ui";
+import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, fmtRating, confirmDiscard, CardHead } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
@@ -14,6 +16,7 @@ import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { RecipeEditor } from "./Recipes";
 import { RecommendBrew } from "./RecommendBrew";
 import { ScaleDialog, type BrewPlan } from "./ScaleDialog";
+import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 
 const VERDICTS = [
   { id: "loved", label: "Loved" },
@@ -37,12 +40,16 @@ export function Stash({ view }: { view?: string }) {
 }
 
 function StashList({ view }: { view?: string }) {
-  const { bags, loaded, settings, brews } = useData();
+  const { loaded, settings, brews } = useData();
+  const bags = useBandedBags(); // elevation bands in the person's unit for the Elevation filter
   const vocab = useVocab();
   const demo = useDemo();
   // Recommend a brew needs an AI provider for this person; ask once per visit, not per bag.
   const aiReady = useAiReady();
   const [editing, setEditing] = useState<Bag | "new" | null>(null);
+  // CoffeeJSON: open what someone sent (its coffees go to the Stash through the bag editor).
+  const [importing, setImporting] = useState(false);
+  useAction("open-coffeejson", () => setImporting(true));
   const [copying, setCopying] = useState<Bag | null>(null);
   useAction("add-bag", () => setEditing("new"));
   const archive = view === "archive";
@@ -127,6 +134,7 @@ function StashList({ view }: { view?: string }) {
       {sheet && <FilterSheet title={archive ? "Filter the archive" : "Filter your stash"} items={pool} facets={BAG_FACETS} dates={BAG_DATES} filters={filters}
         onChange={setFilters} onClose={() => setSheet(false)} query={matchQ} noun={["bag", "bags"]} />}
       {editing && <BagForm bag={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} />}
       {copying && <BagForm bag={null} copyOf={copying} onClose={() => setCopying(null)} />}
     </div>
   );
@@ -191,6 +199,7 @@ export function stock(b: Bag, brews: Brew[]): { text: string; tone: "warn" } | n
 export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page = false }: { canRecommend: boolean; onEdit: () => void; onDuplicate: () => void; page?: boolean }) {
   const canAsk = useAssistantAvailable();
   const [recommending, setRecommending] = useState(false);
+  const [sharingCj, setSharingCj] = useState(false);
   const [recommendedDraft, setRecommendedDraft] = useState<BrewPlan | null>(null);
   const [recommendedBrew, setRecommendedBrew] = useState<"timer" | "log" | null>(null);
   const { reload, act, toast, limits } = useData();
@@ -271,6 +280,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []),
     { label: "Storage history", onClick: () => setStorage("history") },
     { label: "Export Brewlab JSON…", onClick: () => exportItem("bags", b.id), testId: "export-json" },
+    { label: "Share as CoffeeJSON…", onClick: () => setSharingCj(true), testId: "bag-coffeejson" },
     ...(b.status !== "finished" && canRecommend ? [{ label: "Recommend a brew…", onClick: () => setRecommending(true) }] : []),
     ...(canAsk ? [{ label: "Ask the assistant…", onClick: () => askAssistant({ kind: "bag", id: b.id, label: b.name }) }] : []),
     { label: "Delete", onClick: del, danger: true },
@@ -312,6 +322,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
       {brewing && <ScaleDialog plan={{ ...brewing, inventoryId: brewing.inventoryId ?? b.id }} startAtTimer={recommendedBrew === "timer"} startAtLog={recommendedBrew === "log"} onClose={() => { setRecommendedBrew(null); setBrewing(null); }} />}
       {finishing && <FinishDialog bag={b} onClose={() => setFinishing(false)} />}
       {storage && <StorageDialog bag={b} mode={storage} onClose={() => setStorage(null)} />}
+      {sharingCj && <ShareCoffeeJson bag={b} onClose={() => setSharingCj(false)} />}
     </>
   );
   return { menu, buttons, forms, dialogs, canUse, using, sizing, startUsing, startSizing, setStorage, startFinishing: () => setFinishing(true) };
@@ -355,7 +366,7 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
         <Menu label={`More actions for ${b.name}`} items={actions.menu} />
       </header>
       {age.frozen && <div className="bag-badges"><span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span><span className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</span></div>}
-      <div className="muted">{[b.roaster, b.origin, b.processMethod, b.roastLevel].filter(Boolean).join(" · ")}</div>
+      <div className="muted">{(isBlend(b) ? [b.roaster, blendWords(b), b.roastLevel] : [b.roaster, b.origin, b.processMethod, b.roastLevel]).filter(Boolean).join(" · ")}</div>
       {b.tastingNotes.length > 0 && <ul className="tag-list" aria-label="Tasting notes" data-testid="bag-tags">{b.tastingNotes.map((t) => <li key={t}>{t}</li>)}</ul>}
       {!age.frozen && fresh && window && age.effective != null && <MiniFreshness day={age.effective} rest={window.rest} peakEnd={window.peakEnd} text={fresh.text} />}
       {(age.frozen || low) && (
@@ -649,24 +660,99 @@ function ImagePicker({ id, label, onImage, disabled }: { id: string; label: stri
  * Add / edit a bag. `copyOf` starts a NEW bag from an existing one (bought more than one bag):
  * everything about the coffee is copied; opened/finished dates and the rating start empty.
  */
-export type AssistantBagDraft = { name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; variety?: string | null; producer?: string | null; elevation?: string | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null };
-export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: () => void } & DraftProps) {
+export type FormPart = { coffeejsonIndex?: number; name: string; origin: string; processMethod: string; variety: string; species: string; producer: string; elevationLow: number | null; elevationHigh: number | null; pct: number | null };
+export const EMPTY_PART: FormPart = { name: "", origin: "", processMethod: "", variety: "", species: "", producer: "", elevationLow: null, elevationHigh: null, pct: null };
+export const formPart = (c: Component): FormPart => ({ ...(c.coffeejsonIndex == null ? {} : { coffeejsonIndex: c.coffeejsonIndex }), name: c.name ?? "", origin: c.origin ?? "", processMethod: c.processMethod ?? "", variety: c.variety ?? "", species: c.species ?? "", producer: c.producer ?? "", ...elevOf(c), pct: c.pct ?? null });
+/** Elevation numbers from a bag, component or draft, reading old text ("1,900 m") when there are no numbers, as the server does. */
+const elevOf = (x: { elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null } | null | undefined) => {
+  if (x?.elevationLow != null || x?.elevationHigh != null) return { elevationLow: x.elevationLow ?? null, elevationHigh: x.elevationHigh ?? null };
+  const r = readElevation(x?.elevation);
+  return { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh };
+};
+/** What old elevation text couldn't say as numbers ("Elevation: up to 1,900 m"), for the notes; null when nothing. */
+const elevNote = (x: { elevationLow?: number | null; elevation?: string | null } | null | undefined) => (x?.elevationLow != null ? null : readElevation(x?.elevation).note);
+
+/**
+ * A blend's component cards (the bag editor's and a Discover candidate's): two or more, each with origin, share, process,
+ * species, variety, producer, elevation and an optional name; the summary of what the coffee as a whole says above them
+ * and the shares line below. Removing down to one gives that one back (`onSingle`) to become the single origin's fields.
+ */
+export function BlendFields({ prefix, parts, onChange, onSingle, varieties, producers }: {
+  prefix: string; parts: FormPart[]; onChange: (p: FormPart[]) => void; onSingle: (p: FormPart) => void;
+  varieties: ReturnType<typeof varietySuggestions>; producers: ReturnType<typeof asSuggestions>;
+}) {
+  const vocab = useVocab();
+  const setPart = (i: number, p: Partial<FormPart>) => onChange(parts.map((c, j) => (j === i ? { ...c, ...p } : c)));
+  const removePart = (i: number) => {
+    const rest = parts.filter((_, j) => j !== i);
+    if (rest.length >= 2) return onChange(rest);
+    onSingle(rest[0] ?? EMPTY_PART);
+  };
+  // The shares line counts every card on screen (an empty one still needs its share).
+  const shown = parts.map((c) => ({ pct: c.pct }));
+  const shares = pctTotal(shown);
+  const sum = summaryOf(tidyComponents(parts));
+  const summary = ([["Origin", sum.origin], ["Process", sum.processMethod], ["Species", sum.species], ["Variety", sum.variety]] as const)
+    .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ") || null;
+  const id = (i: number, k: string) => `${prefix}-c${i}-${k}`;
+  return <>
+    <h3 className="group-title">Blend</h3>
+    {/* What the coffee as a whole says (its own fields, saved from the components), updating as they're edited. */}
+    {summary && <p className="hint blend-total" data-testid={`${prefix}-blend-summary`}>{summary}</p>}
+    {parts.map((c, i) => (
+      <div key={i} className="group step-edit blend-part" data-testid={`${prefix}-part-${i}`}>
+        <div className="step-head"><strong>Component {i + 1}</strong><button type="button" className="link danger" data-testid={`${prefix}-part-remove-${i}`} onClick={() => removePart(i)}>Remove</button></div>
+        <ChoiceField id={id(i, "origin")} label="Origin" value={c.origin} options={vocab.origins.filter((o) => !BLEND_ORIGIN.test(o))} onChange={(v) => setPart(i, { origin: v })} />
+        <Field label="Share (%)" htmlFor={id(i, "pct")} info="Optional. When every component has one they must add up to 100%."><NumInput id={id(i, "pct")} value={c.pct} min={0} max={100} decimals={1} onChange={(n) => setPart(i, { pct: n })} /></Field>
+        <ChoiceField id={id(i, "processMethod")} label="Process" value={c.processMethod} options={vocab.processes} onChange={(v) => setPart(i, { processMethod: v })} />
+        <ChoiceField id={id(i, "species")} label="Species" value={c.species} options={vocab.species} onChange={(v) => setPart(i, { species: v })} />
+        <Field label="Variety" htmlFor={id(i, "variety")}><ListTextInput id={id(i, "variety")} value={c.variety} maxLength={200} placeholder="e.g. Caturra, Castillo" suggestions={varieties} onChange={(v) => setPart(i, { variety: v })} /></Field>
+        <Field label="Producer" htmlFor={id(i, "producer")}><ListTextInput single id={id(i, "producer")} value={c.producer} maxLength={200} placeholder="Farm or person" suggestions={producers} onChange={(v) => setPart(i, { producer: v })} /></Field>
+        <Field label="Elevation" htmlFor={id(i, "elevationLow")}><ElevationInput id={id(i, "elevation")} low={c.elevationLow} high={c.elevationHigh} onChange={(lo, hi) => setPart(i, { elevationLow: lo, elevationHigh: hi })} /></Field>
+        <Field label="Name" htmlFor={id(i, "name")}><input id={id(i, "name")} value={c.name} maxLength={200} placeholder="Optional" onChange={(e) => setPart(i, { name: e.target.value })} /></Field>
+      </div>
+    ))}
+    <p className="hint blend-total" data-testid={`${prefix}-blend-total`} role="status">
+      {!shares?.any ? "No shares given (that's fine if the roaster doesn't publish them)."
+        : shares.all ? (Math.abs(shares.total - 100) <= 0.5 ? "Shares add up to 100%." : `Shares add up to ${shares.total}%: they must add up to 100%.`)
+        : `${shares.total}% stated · ${unstatedWords(shown) ?? "nothing left for the rest"}`}
+    </p>
+    {parts.length < MAX_COMPONENTS && <button type="button" className="blend-add" data-testid={`${prefix}-add-part`} onClick={() => onChange([...parts, { ...EMPTY_PART }])}>Add component</button>}
+  </>;
+}
+
+export type AssistantBagDraft = { name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null; species?: string | null; components?: Component[] | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
+export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carried, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
+  bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: (id?: number) => void;
+  /** Where an unsaved `draft` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
+  /** The CoffeeJSON element an opened coffee came from: saved with the bag, so sharing it sends what came in. */ carried?: unknown;
+} & DraftProps) {
   const signin = useMe().me.signin;
-  const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: null } : null);
+  const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: draft.restWindow ?? null } : null);
   const { limits, reload, toast } = useData();
+  // Varieties already in the Stash (archive included), suggested as you type one.
+  const [stashBags, setStashBags] = useState<Bag[]>([]);
+  useEffect(() => { api.get<Bag[]>("/api/inventory").then(setStashBags).catch(() => {}); }, []);
   const [f, setF] = useState({
     name: src?.name ?? "", roaster: src?.roaster ?? "", origin: src?.origin ?? "", processMethod: src?.processMethod ?? "",
-    variety: src?.variety ?? "", producer: src?.producer ?? "", elevation: src?.elevation ?? "",
+    variety: src?.variety ?? "", producer: src?.producer ?? "", ...elevOf(src as any), species: src?.species ?? "",
+    // A blend's components (two or more), as typed; empty = a single origin.
+    components: (src?.components ?? []).map(formPart),
     roastLevel: src?.roastLevel ?? "", roastDate: src?.roastDate ?? "", purchaseDate: src?.purchaseDate ?? "",
     openedDate: bag?.openedDate ?? "", finishedDate: bag?.finishedDate ?? "", amountG: src?.amountG ?? null as number | null,
-    price: src?.price ?? null as number | null, url: src?.url ?? "", rating: bag?.rating ?? null as number | null, notes: src?.notes ?? "",
+    price: src?.price ?? null as number | null, url: src?.url ?? "", rating: bag?.rating ?? null as number | null,
+    notes: [src?.notes, elevNote(src as any)].filter(Boolean).join("\n"),
     photo: src?.photo ?? null as string | null,
     tastingNotes: src?.tastingNotes ?? ([] as string[]),
     restWindow: src?.restWindow ?? null as { rest: number; peakEnd: number } | null,
     ...((resume?.f ?? {}) as {}),
+    // Components from a resumed draft (the assistant's) come in the API's shape.
+    ...(Array.isArray((resume?.f as any)?.components) ? { components: ((resume!.f as any).components as Component[]).map(formPart) } : {}),
   });
   const initialForm = useRef(JSON.stringify(f));
   const vocab = useVocab();
+  const used = useUsedValues();
+  const varieties = useMemo(() => varietySuggestions(stashBags, vocab.varieties), [stashBags, vocab.varieties]);
   const { bags } = useData();
   const usedTags = [...new Set(bags.flatMap((x) => x.tastingNotes))];
   const [error, setError] = useState<string | null>(null);
@@ -698,7 +784,14 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
       if (unchanged("url") && httpUrl(d?.url ?? sourceLink)) n.url = String(d?.url ?? sourceLink);
       if (!d) return n;
       for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel", "roastDate"] as const) if (d[k] && unchanged(k)) n[k] = String(d[k]);
-      for (const k of ["variety", "producer", "elevation"] as const) if (d[k] && unchanged(k)) n[k] = String(d[k]);
+      for (const k of ["variety", "producer"] as const) if (d[k] && unchanged(k)) n[k] = String(d[k]);
+      const old = { elevation: d.elevation == null ? null : String(d.elevation) };
+      const e = elevOf(old), note = elevNote(old);
+      if (unchanged("elevationLow") && unchanged("elevationHigh")) {
+        if (e.elevationLow != null) Object.assign(n, e);
+        // Wording the page used that isn't a plain number ("up to 1,900 m", "around 1,600 m") is kept in the notes.
+        if (note && !n.notes.includes(note)) n.notes = [n.notes, note].filter(Boolean).join("\n");
+      }
       if (d.amountG != null && unchanged("amountG")) n.amountG = Number(d.amountG);
       if (d.price != null && d.priceCurrency === "USD" && unchanged("price")) n.price = Number(d.price);
       if (d.tastingNotes && unchanged("tastingNotes")) n.tastingNotes = [...new Set([...n.tastingNotes, ...splitTags(String(d.tastingNotes))])];
@@ -780,7 +873,11 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
   const left = leftTyped !== undefined ? leftTyped : leftAuto == null ? null : Math.max(0, leftAuto);
   const save = async () => {
     setError(null);
-    const body = { ...f, url: f.url || null, notes: f.notes || null, variety: f.variety.trim() || null, producer: f.producer.trim() || null, elevation: f.elevation.trim() || null };
+    const parts = blend ? tidyComponents(f.components) : [];
+    const partProblem = blend ? componentsProblem(parts) : null;
+    if (partProblem) return setError(partProblem);
+    const body = { ...f, url: f.url || null, notes: f.notes || null, variety: f.variety.trim() || null, producer: f.producer.trim() || null, elevationLow: f.elevationLow, elevationHigh: f.elevationHigh,
+      species: f.species.trim() || null, components: blend ? f.components : null };
     if (leftTyped !== undefined && (leftTyped == null || leftTyped < 0 || f.amountG == null || leftTyped > f.amountG))
       return setError(`Coffee left must be between 0 and the bag size${f.amountG != null ? ` (${f.amountG} g)` : ""}.`);
     try {
@@ -788,17 +885,24 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
         await api.put(`/api/inventory/${bag.id}`, body);
         if (leftTyped !== undefined) await api.post(`/api/inventory/${bag.id}/remaining`, { remainingG: leftTyped });
       }
-      else await api.post("/api/inventory", { ...body, source: "manual" });
+      const saved = bag ? undefined : await api.post<Bag>("/api/inventory", { ...body, source: "manual", ...(carried ? { coffeejson: carried } : {}) });
       await reload(["bags", "recipes"]);
       toast(bag ? "Bag updated" : copyOf ? "Another bag added to the Stash" : "Bag added to the Stash");
-      onSaved?.();
+      onSaved?.(saved?.id ?? bag?.id);
       onClose();
     } catch (e: any) {
       setError(e.message);
     }
   };
-  const text = (k: "name" | "roaster" | "origin" | "processMethod" | "roastLevel" | "variety" | "producer" | "elevation", label: string, placeholder?: string) => (
-    <Field label={label} htmlFor={`bf-${k}`}><input id={`bf-${k}`} value={f[k]} maxLength={k === "elevation" ? 100 : 200} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} /></Field>
+  // Blends: two or more components; removing down to one makes it a single origin again (its fields become the bag's).
+  const blend = f.components.length >= 2;
+  const makeBlend = () => set("components", [{ ...EMPTY_PART, origin: f.origin, processMethod: f.processMethod, variety: f.variety, species: f.species, producer: f.producer, elevationLow: f.elevationLow, elevationHigh: f.elevationHigh }, { ...EMPTY_PART }]);
+  const text = (k: "name" | "roaster" | "origin" | "processMethod" | "roastLevel" | "variety" | "producer", label: string, placeholder?: string) => (
+    <Field label={label} htmlFor={`bf-${k}`}>{k === "variety"
+      ? <ListTextInput id="bf-variety" value={f.variety} maxLength={200} placeholder={placeholder} suggestions={varieties} onChange={(v) => set("variety", v)} />
+      : k === "roaster" || k === "producer"
+      ? <ListTextInput single id={`bf-${k}`} value={f[k]} maxLength={200} placeholder={placeholder} suggestions={asSuggestions(k === "roaster" ? used?.roasters : used?.producers)} onChange={(v) => set(k, v)} />
+      : <input id={`bf-${k}`} value={f[k]} maxLength={200} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} />}</Field>
   );
   const dateF = (k: "roastDate" | "purchaseDate" | "openedDate" | "finishedDate", label: string) => (
     // × clears (always shown, disabled while empty): phones' date pickers often can't empty a date once it's set. Focus goes back to the field only with a
@@ -811,16 +915,16 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
     <FullScreen title={bag ? "Edit bag" : copyOf ? "Add another bag" : "Add a bag"} onClose={close}
       footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={save}>Save bag</button></div>}>
       <div className="stack form grouped" data-testid="bag-form">
-        {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
+        {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : sourceNote ?? "AI-generated draft. Check the details before saving."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
         {copyOf && (
           <p className="note small" data-testid="bag-copy-note">
             A copy of <strong>{copyOf.name}</strong>{copyOf.roaster ? ` (${copyOf.roaster})` : ""} as a new, unopened bag — opened and finished dates and the rating start empty. Change anything that's different, like the roast date, then save.
           </p>
         )}
-        {!bag && !copyOf && demo && (
+        {!bag && !copyOf && demo && !carried && (
           <p className="note small" data-testid="demo-no-import">On your own install you can fill this form from a photo of the bag or the roaster's product link. The online demo leaves those out — type the details instead.</p>
         )}
-        {!bag && !copyOf && !demo && (
+        {!bag && !copyOf && !demo && !carried && (
           <section className="import">
             <CardHead title="Import the details" level={3} info={<>Both only pre-fill the form — check and edit before saving. With AI web search, Fetch can also look up missing details.</>} />
             <ImagePicker id="bf-photo" label="Photo of the bag" disabled={!!busy} onImage={(file) => fromPhoto(file)} />
@@ -876,8 +980,6 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
         ) : null}
         <div className="group">
           {text("name", "Name")}{text("roaster", "Roaster")}
-          <ChoiceField id="bf-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => set("origin", v)} />
-          <ChoiceField id="bf-processMethod" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => set("processMethod", v)} />
           <Field label="Roast level" htmlFor="bf-roastLevel">
             <select id="bf-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}>
               <option value="">—</option>
@@ -886,9 +988,20 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, resume, onEdit, 
             </select>
           </Field>
         </div>
-        <div className="group">
-          {text("variety", "Variety", "e.g. Caturra, Castillo")}{text("producer", "Producer", "Farm or person")}{text("elevation", "Elevation", "e.g. 1,900 m")}
-        </div>
+        {!blend ? <>
+          <div className="group">
+            {/* The coffee itself: one card for a single origin; a blend turns it into component cards. */}
+            <ChoiceField id="bf-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => set("origin", v)} />
+            <ChoiceField id="bf-processMethod" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => set("processMethod", v)} />
+            <ChoiceField id="bf-species" label="Species" value={f.species} options={vocab.species} onChange={(v) => set("species", v)} />
+            {text("variety", "Variety", "e.g. Caturra, Castillo")}{text("producer", "Producer", "Farm or person")}
+            <Field label="Elevation" htmlFor="bf-elevationLow"><ElevationInput id="bf-elevation" low={f.elevationLow} high={f.elevationHigh} onChange={(lo, hi) => setF((x) => ({ ...x, elevationLow: lo, elevationHigh: hi }))} /></Field>
+          </div>
+          <button type="button" className="blend-add" data-testid="bf-make-blend" onClick={makeBlend}>Make it a blend (several origins)</button>
+        </> : <>
+          <BlendFields prefix="bf" parts={f.components} onChange={(c) => set("components", c)} onSingle={(c) => setF((x) => ({ ...x, components: [], origin: c.origin, processMethod: c.processMethod, variety: c.variety, species: c.species, producer: c.producer, elevationLow: c.elevationLow, elevationHigh: c.elevationHigh }))}
+            varieties={varieties} producers={asSuggestions(used?.producers)} />
+        </>}
         <div className="group">
           <TagInput id="bf-tags" label="Tasting notes" tags={f.tastingNotes} onChange={(t) => set("tastingNotes", t)}
             suggestions={[...new Set([...usedTags, ...vocab.tastingNotes])]} placeholder="e.g. strawberry, then Enter" />

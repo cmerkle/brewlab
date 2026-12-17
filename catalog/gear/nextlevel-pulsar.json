@@ -4,6 +4,7 @@
   "name": "NextLevel Pulsar",
   "brand": "NextLevel",
   "type": "brewer",
+  "coffeejsonId": "nextlevel-pulsar",
   "category": "flat-bottom-dripper",
   "details": "No-bypass flat-bottom brewer with a dispersion cap and a flow valve.",
   "defaultMethod": "pourover"

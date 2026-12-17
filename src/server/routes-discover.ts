@@ -1,9 +1,11 @@
 import { httpUrl } from "../shared/url.js";
+import { strictElevation, tidyElevation } from "../shared/elevation.js";
+import { coffeeWithComponents, type Component } from "../shared/composition.js";
 import { statedText } from "../shared/stash.js";
 import { publicResearchUrl } from "./imports.js";
 import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
-import { TastingSchema, AvoidSchema, CandidateSchema, type Candidate, firstError } from "./schemas.js";
+import { TastingSchema, AvoidSchema, CandidateSchema, researchComponents, type Candidate, firstError } from "./schemas.js";
 import { addToInventory } from "./routes-brew.js";
 import { applyMatchingRules, norm, type Dropped } from "./rules.js";
 import { llmConfig, researchSupported, researchCandidates } from "./llm.js";
@@ -15,6 +17,13 @@ import { visibleRows } from "./sharing.js";
 import { tasteSummary, tasteProfileText, scoreCandidate, avoidSuggestions, describe } from "./taste.js";
 
 const PICK_STATUSES = ["new", "saved", "passed", "tried"] as const;
+
+/** A pick as the client sees it: its blend components parsed (null for a single origin or unreadable JSON). */
+export function pickRow<T extends { components?: string | null } | undefined>(p: T): T & { components: Component[] | null } {
+  let components: Component[] | null = null;
+  try { const x = p?.components ? JSON.parse(p.components) : null; components = Array.isArray(x) && x.length >= 2 ? x : null; } catch { /* left as none */ }
+  return { ...(p as any), components };
+}
 
 export function weekLabelFor(d = new Date()) {
   // Monday of the current week, local time.
@@ -76,16 +85,18 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
   // 2–3 ranked picks + one wildcard is the target shape; keep at most 6 total.
   const picks = kept.filter((c) => c.kind !== "wildcard");
   const wild = kept.filter((c) => c.kind === "wildcard");
-  const ordered = [...picks.slice(0, wild.length ? 5 : 6), ...wild.slice(0, 1)];
+  const ordered = [...picks.slice(0, wild.length ? 5 : 6), ...wild.slice(0, 1)].map((c) => coffeeWithComponents(c));
   const editionId = db.transaction(() => {
     const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt, userId) VALUES (?, ?, ?, ?)").run(weekLabel, seasonNote, nowIso(), uid);
     ordered.forEach((c, i) => {
       db.prepare(
-        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
-         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
+        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
+         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
       ).run({ uid,
         editionId: e.lastInsertRowid, rank: i + 1, kind: c.kind ?? "pick", name: c.name, roaster: c.roaster, origin: c.origin ?? null,
         processMethod: c.processMethod ?? null, tastingNotes: c.tastingNotes ?? null, roastLevel: c.roastLevel ?? null,
+        species: c.species || null, variety: c.variety || null, producer: c.producer || null, ...tidyElevation(c.elevationLow, c.elevationHigh),
+        components: c.components ? JSON.stringify(c.components) : null,
         priceAmount: c.priceAmount ?? null, priceText: c.priceText ?? null, url: httpUrl(c.url), whyFit: c.whyFit ?? null,
         brewTip: c.brewTip ?? null, funkRisk: c.funkRisk ?? null,
       });
@@ -108,6 +119,7 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
   let hadQueuedSuggestions = false;
   try {
     let cands = opts.candidates;
+    const warnings: string[] = [];
     let seasonNote: string | null = null;
     let source = opts.trigger === "schedule" ? "Scheduled refresh" : "Manual refresh";
     const queued = (!cands || cands.length === 0)
@@ -127,9 +139,20 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
         avoid: ctx.avoids.map(fmt),
         stash: ctx.stash.filter((s) => s.status !== "finished").map(fmt),
         previous: prev.map(fmt),
-        seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url: await publicResearchUrl(url) }))),
+        seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url, components }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, components, url: await publicResearchUrl(url) }))),
       });
-      cands = out.candidates.map((c) => CandidateSchema.parse(c));
+      cands = out.candidates.map((c) => {
+        const omitted: string[] = [];
+        const components = researchComponents(c.components, (what) => omitted.push(what));
+        const elevation = strictElevation(c.elevationLow, c.elevationHigh);
+        if (!elevation) omitted.push("the elevation");
+        const coffee = { ...c, elevationLow: null, elevationHigh: null, ...elevation, components };
+        const { dropped, components: cleaned } = coffeeWithComponents(coffee, true);
+        if (dropped) omitted.push(dropped);
+        if (omitted.length) warnings.push(`${c.name}: left out ${omitted.join(", ")}.`);
+        // Preserve stated bag-level facts for matching alongside the cleaned component facts.
+        return CandidateSchema.parse({ ...coffee, components: cleaned ?? (dropped ? null : components) });
+      });
       seasonNote = out.seasonNote;
       source += ` (LLM research: ${deps.llmConfig().provider}${queued.length ? "; suggested coffees considered" : ""})`;
     } else if ((!cands || cands.length === 0) && queued.length) {
@@ -166,8 +189,9 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
       result.note += ` Suggestions: ${published} added to the board; ${retained} remain queued.`;
       if (published) result.note += ` Added: ${result.suggestions.filter((s) => s.outcome === "published").map((s) => `${s.name} (${s.roaster})`).join(", ")}.`;
       if (retained) result.note += ` ${result.suggestions.filter((s) => s.outcome === "retained").map((s) => `${s.name} (${s.roaster}): ${s.reason}`).join(" ")}`;
-      setRefresh(db, uid, result.status, result.note);
     }
+    if (warnings.length) result.note += ` ${warnings.join(" ")}`;
+    if (queued.length || warnings.length) setRefresh(db, uid, result.status, result.note);
     return result;
   } catch (e: any) {
     const note = `Refresh failed: ${e?.message ?? e}${hadQueuedSuggestions ? ". Your suggestions remain queued." : ""}`;
@@ -182,7 +206,7 @@ export function discoverRouter(db: DB) {
 
   const editionWithPicks = (e: any) => ({
     ...e,
-    picks: db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id),
+    picks: (db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id) as any[]).map(pickRow),
   });
 
   // A pick, tasting, avoid or candidate is only reachable by its owner.
@@ -219,7 +243,7 @@ export function discoverRouter(db: DB) {
       tasting = db.prepare("SELECT * FROM tastings WHERE id=?").get(info.lastInsertRowid);
     }
     db.prepare("UPDATE picks SET status=? WHERE id=?").run(status, pick.id);
-    res.json({ pick: db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id), tasting });
+    res.json({ pick: pickRow(db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) as any), tasting });
   });
 
   /** Add to inventory: calls addToInventory directly — same database, plain function call. */
@@ -231,9 +255,11 @@ export function discoverRouter(db: DB) {
       const result = addToInventory(db, uidOf(req), {
         name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: statedText(pick.processMethod), tastingNotes: pick.tastingNotes,
         roastLevel: statedText(pick.roastLevel), priceAmount: pick.priceAmount, priceText: pick.priceText, url: httpUrl(pick.url),
+        species: pick.species, variety: pick.variety, producer: pick.producer, elevationLow: pick.elevationLow, elevationHigh: pick.elevationHigh,
+        components: pickRow(pick).components,
       });
       db.prepare("UPDATE picks SET inventoryState='added' WHERE id=?").run(pick.id);
-      res.json({ ...result, pick: db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) });
+      res.json({ ...result, pick: pickRow(db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) as any) });
     } catch (e: any) {
       db.prepare("UPDATE picks SET inventoryState='not_added' WHERE id=?").run(pick.id);
       bad(res, `Couldn't add to inventory: ${e.message}`, 500);

@@ -4,6 +4,7 @@
   "name": "Flair Pro 2",
   "brand": "Flair",
   "type": "brewer",
+  "coffeejsonId": "flair-pro-2",
   "category": "espresso-machine",
   "details": "Manual lever espresso maker.",
   "defaultMethod": "espresso"

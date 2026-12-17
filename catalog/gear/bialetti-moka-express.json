@@ -4,6 +4,7 @@
   "name": "Bialetti Moka Express",
   "brand": "Bialetti",
   "type": "brewer",
+  "coffeejsonId": "bialetti-moka-express",
   "category": "moka-pot",
   "details": "Stovetop moka pot.",
   "defaultMethod": "moka",

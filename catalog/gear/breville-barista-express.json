@@ -4,6 +4,7 @@
   "name": "Breville Barista Express",
   "brand": "Breville",
   "type": "brewer",
+  "coffeejsonId": "breville-barista-express",
   "category": "espresso-machine",
   "details": "Espresso machine — 54mm portafilter (not 58mm).",
   "variants": [

@@ -4,6 +4,7 @@
   "name": "Kingrinder K2",
   "brand": "Kingrinder",
   "type": "grinder",
+  "coffeejsonId": "kingrinder-k2",
   "category": "hand-grinder",
   "details": "Hand grinder with internal adjustment: 40 clicks per rotation, about 18 µm per click, counted from zero. 48 mm stainless steel burr.",
   "units": "clicks",

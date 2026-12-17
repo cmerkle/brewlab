@@ -4,6 +4,7 @@
   "name": "Origami Air",
   "brand": "Origami",
   "type": "brewer",
+  "coffeejsonId": "origami",
   "category": "cone-dripper",
   "details": "Resin dripper; takes cone or wave filters.",
   "variants": [

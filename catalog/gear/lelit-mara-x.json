@@ -4,6 +4,7 @@
   "name": "Lelit Mara X",
   "brand": "Lelit",
   "type": "brewer",
+  "coffeejsonId": "lelit-marax",
   "category": "espresso-machine",
   "details": "Heat-exchanger espresso machine.",
   "defaultMethod": "espresso"

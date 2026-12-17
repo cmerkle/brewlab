@@ -4,6 +4,7 @@
   "name": "Baratza Encore",
   "brand": "Baratza",
   "type": "grinder",
+  "coffeejsonId": "baratza-encore",
   "category": "electric-grinder",
   "details": "Electric conical burr grinder, 40 settings (1 = finest).",
   "units": "",

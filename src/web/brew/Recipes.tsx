@@ -1,4 +1,5 @@
 import { CoffeeField } from "./CoffeeField";
+import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
@@ -36,6 +37,9 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [editing, setEditing] = useState<Recipe | "new" | null>(null);
   useAction("new-recipe", () => setEditing("new"));
+  // CoffeeJSON: open what someone sent (its recipes open as unsaved drafts in the editor; its coffees can go to the Stash).
+  const [importing, setImporting] = useState(false);
+  useAction("open-coffeejson", () => setImporting(true));
   const [library, setLibrary] = useState(false);
   useAction("add-library-recipes", () => setLibrary(true));
 
@@ -76,7 +80,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
       <ActiveFilters facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
       {loaded && visible.length === 0 && bagId != null && !q.trim() && !Object.values(filters.picked).some((v) => v?.length) && <p className="muted" data-testid="no-matches">No recipes use this coffee yet.</p>}
-      {loaded && visible.length === 0 && !(bagId != null && !q.trim() && !Object.values(filters.picked).some((v) => v?.length)) && (recipes.length ? <p className="muted" data-testid="no-matches">No recipes match.</p> : <NoRecipes onNew={() => setEditing("new")} />)}
+      {loaded && visible.length === 0 && !(bagId != null && !q.trim() && !Object.values(filters.picked).some((v) => v?.length)) && (recipes.length ? <p className="muted" data-testid="no-matches">No recipes match.</p> : <NoRecipes onImport={() => setImporting(true)} onNew={() => setEditing("new")} />)}
       {favorites.length > 0 && (
         <section>
           <h2 className="group">★ Favorites</h2>
@@ -98,6 +102,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
       ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
       {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} onEditGrinder={(id) => { setImporting(false); onEditGrinder(id); }} />}
       {library && <LibraryRecipes onClose={() => setLibrary(false)} />}
       {sheet && <FilterSheet title="Filter recipes" items={recipes} facets={RECIPE_FACETS} dates={[]} filters={filters} onChange={setFilters} onClose={() => setSheet(false)} query={matchesQuery} noun={["recipe", "recipes"]} />}
     </div>
@@ -105,7 +110,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
 }
 
 /** No recipes at all (e.g. a new household member who skipped setup): somewhere to start. */
-function NoRecipes({ onNew }: { onNew: () => void }) {
+function NoRecipes({ onNew, onImport }: { onNew: () => void; onImport: () => void }) {
   const { settings } = useData();
   const { me } = useMe();
   const [starters, setStarters] = useState(false);
@@ -118,6 +123,7 @@ function NoRecipes({ onNew }: { onNew: () => void }) {
       <div className="row wrap">
         <button className="primary" onClick={() => setStarters(true)} data-testid="add-starters">Add starter recipes…</button>
         <button onClick={onNew}>New recipe</button>
+        <button onClick={onImport} data-testid="cj-import-open-empty">Import from CoffeeJSON…</button>
       </div>
       {starters && (
         <FullScreen title="Starter recipes" onClose={() => setStarters(false)}>
@@ -153,6 +159,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
     setPref(prefKey, id);
   };
   const [open, setOpen] = useState(startOpen);
+  const [sharingCj, setSharingCj] = useState(false);
   const bag = bags.find((b) => b.id === r.inventoryId);
   const espresso = methodOf(r, gear) === "espresso";
 
@@ -218,6 +225,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
               const more = [
                 ...(!theirs ? [{ label: "Copy recipe", onClick: copy }] : []),
                 ...(canShare ? [{ label: r.shared ? "Stop sharing" : "Share with household", onClick: share, testId: "recipe-share" }] : []),
+                { label: "Share as CoffeeJSON…", onClick: () => setSharingCj(true), testId: "recipe-coffeejson" },
                 ...(canAsk ? [{ label: "Ask the assistant", onClick: () => askAssistant({ kind: "recipe", id: r.id, label: r.name }) }] : []),
                 { label: "Export Brewlab JSON…", onClick: () => exportItem("recipes", r.id), testId: "export-json" },
                 ...(onEdit ? [{ label: "Delete", onClick: del, danger: true }] : []),
@@ -227,13 +235,15 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
           </div>
         </div>
       )}
+      {sharingCj && <ShareCoffeeJson recipe={r} onClose={() => setSharingCj(false)} />}
     </article>
   );
 }
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void } & DraftProps) {
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, sourceNote, carried, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; /** Where an unsaved `initial` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
+  /** The CoffeeJSON element an opened recipe came from: saved with it, so sharing it sends what came in. */ carried?: unknown } & DraftProps) {
   const source = draft ?? recipe ?? initial;
   const { gear, bags, limits, reload, toast, settings } = useData();
   const vocab = useVocab();
@@ -279,7 +289,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const unsavedDraft = draft != null && savedId == null;
   const close = () => {
     if (saving) return;
-    if (onEdit != null || (unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(JSON.stringify(f) !== initialForm.current || (draft != null && timePct !== savedTiming.current)))) onClose();
+    if (onEdit != null || (sourceNote && savedId == null ? confirmDiscard(true, "Discard this recipe? It hasn't been saved.") : unsavedDraft ? confirmDiscard(true, "Discard this recommendation? It hasn't been saved.") : confirmDiscard(JSON.stringify(f) !== initialForm.current || (draft != null && timePct !== savedTiming.current)))) onClose();
   };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   // Coffee, water and ratio work as in Brew setup (the ratio holds), and the steps' water targets follow the water.
@@ -332,7 +342,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     setSaving(true);
     try {
       const body = { ...f, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null,
-        steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })) };
+        steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })), ...(carried && savedId == null ? { coffeejson: carried } : {}) };
       const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, body) : await api.post<Recipe>("/api/recipes", body);
       setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
       await reload(["recipes", "water"]);
@@ -361,7 +371,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
       footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={save} aria-label={saving ? undefined : "Save recipe"}>{saving ? "Saving…" : <>Save<span className="wide-word"> recipe</span></>}</button><button disabled={saving} onClick={() => brewNow("log")} data-testid="recipe-log-brew" aria-label="Log brew">Log<span className="wide-word"> brew</span></button><button className="primary grow" disabled={saving} onClick={() => brewNow()}>Brew now</button></div> : <div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save recipe"}</button></div>}>
       <div className="stack form grouped" data-testid={draft ? "recommended-recipe-editor" : undefined}>
         {aiEdit && <AiDraftNote onDiscard={onDiscard} text={AI_EDIT_NOTE} warnings={warnings} changes={changes} />}
-        {(draft || initial) && <AiDraftNote onDiscard={onDiscard} text={`AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
+        {(draft || initial) && <AiDraftNote onDiscard={onDiscard} text={sourceNote ?? `AI-generated starting point. Review and adjust the recipe before saving${draft || onBrew ? " or brewing" : ""}.`} warnings={warnings} />}
         <div className="group">
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Brewer" htmlFor="re-brewer">

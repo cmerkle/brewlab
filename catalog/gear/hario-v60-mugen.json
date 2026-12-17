@@ -4,6 +4,7 @@
   "name": "Hario V60 Mugen",
   "brand": "Hario",
   "type": "brewer",
+  "coffeejsonId": "hario-v60-mugen",
   "category": "cone-dripper",
   "details": "V60 cone with a single spiral rib for a slower, one-pour brew.",
   "defaultMethod": "pourover"

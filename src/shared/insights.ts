@@ -1,6 +1,7 @@
 // Insights: the numbers behind the dashboard (More → Insights). Pure functions over the brews and
 // bags the app already has, so they're easy to test and the page needs no extra API.
 // Days are local calendar days (the device's time zone).
+import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
 import { coffeesIn } from "./taste.js";
 
 /** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
@@ -29,6 +30,11 @@ export interface InsightBag {
   origin: string | null;
   variety?: string | null;
   processMethod: string | null;
+  species?: string | null;
+  elevationLow?: number | null;
+  elevationHigh?: number | null;
+  elevationBands?: string[];
+  components?: Component[] | null;
   roastLevel: string | null;
   purchaseDate: string | null;
   openedDate: string | null;
@@ -121,21 +127,25 @@ export interface Ranked {
   avgRating: number | null;
   rated: number;
   other?: number;
+  /** The folded groups' combined value before counting each underlying item once. */
+  foldedValue?: number;
 }
 /**
  * Group by a key, largest first — by count, or by the sum of `weight` when given (grams per grinder).
  * Missing keys are left out (and counted in `missing`). Past `limit` rows the tail folds into one
- * "Other" row (with how many groups it holds).
+ * "Other" row (with how many groups it holds). `unique` names what an item stands for when one thing is in several groups
+ * (a blend's brew under each origin): Other then counts each of those once, so it never holds "3 brews" of one brew.
  */
-export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1): { rows: Ranked[]; missing: number; total: number } {
-  type Acc = { label: string; count: number; value: number; sum: number; rated: number };
+export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1, unique?: (x: T) => unknown): { rows: Ranked[]; missing: number; total: number } {
+  type Acc = { label: string; count: number; value: number; sum: number; rated: number; items: T[] };
   const m = new Map<string, Acc>();
   let missing = 0;
   for (const x of items) {
     const raw = key(x)?.trim();
     if (!raw) { missing++; continue; }
     const k = raw.toLowerCase();
-    const e = m.get(k) ?? { label: raw, count: 0, value: 0, sum: 0, rated: 0 };
+    const e = m.get(k) ?? { label: raw, count: 0, value: 0, sum: 0, rated: 0, items: [] };
+    if (unique) e.items.push(x);
     e.count += counts(x); // a Use coffee tap adds grams (weight) but isn't a brew
     e.value += weight ? weight(x) || 0 : 1;
     const rt = rating(x);
@@ -151,8 +161,22 @@ export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, 
   if (all.length <= limit) return { rows: all.map(toRow), missing, total };
   const head = all.slice(0, limit - 1).map(toRow);
   const tail = all.slice(limit - 1);
-  const t = tail.reduce((a, e) => ({ label: "Other", count: a.count + e.count, value: a.value + e.value, sum: a.sum + e.sum, rated: a.rated + e.rated }), { label: "Other", count: 0, value: 0, sum: 0, rated: 0 });
-  return { rows: [...head, { ...toRow(t), other: tail.length }], missing, total };
+  let t: Acc = tail.reduce((a, e) => ({ label: "Other", count: a.count + e.count, value: a.value + e.value, sum: a.sum + e.sum, rated: a.rated + e.rated, items: [] }), { label: "Other", count: 0, value: 0, sum: 0, rated: 0, items: [] } as Acc);
+  const foldedValue = t.value;
+  if (unique) {
+    // Each thing once, however many of the folded groups it was in.
+    const seen = new Set<unknown>();
+    t = { label: "Other", count: 0, value: 0, sum: 0, rated: 0, items: [] };
+    for (const x of tail.flatMap((e) => e.items)) {
+      const id = unique(x);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      t.count += counts(x); t.value += weight ? weight(x) || 0 : 1;
+      const rt = rating(x);
+      if (rt != null) { t.sum += rt; t.rated++; }
+    }
+  }
+  return { rows: [...head, { ...toRow(t), other: tail.length, ...(foldedValue !== t.value ? { foldedValue } : {}) }], missing, total };
 }
 
 /** Average rating per group, best first — only groups with at least `minRated` rated items. */
@@ -234,10 +258,28 @@ export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; 
 }
 
 /** Coffee attributes of a brew, from its Stash bag (brews without a bag have none). */
-export type CoffeeField = "roaster" | "origin" | "roastLevel" | "processMethod";
+export type CoffeeField = "roaster" | "origin" | "roastLevel" | "processMethod" | "species" | "variety" | "elevation" | "blend";
 export const COFFEE_FIELDS: { field: CoffeeField; label: string }[] = [
   { field: "roaster", label: "Roasters" }, { field: "origin", label: "Origins" }, { field: "roastLevel", label: "Roast levels" }, { field: "processMethod", label: "Processes" },
+  { field: "species", label: "Species" }, { field: "variety", label: "Varieties" }, { field: "elevation", label: "Elevations" }, { field: "blend", label: "Blends and single origins" },
 ];
+/** A bag's values for a field: a blend counts under each component's origin, process, species, variety and elevation band (each once). */
+export function coffeeValues(bag: InsightBag | null | undefined, field: CoffeeField): string[] {
+  if (!bag) return [];
+  if (field === "origin") return originsOf(bag);
+  if (field === "processMethod") return processesOf(bag);
+  if (field === "species") return speciesOf(bag);
+  if (field === "variety") return bagVarieties(bag); // "Bourbon, Typica" counts under each; a blend under each component's
+  if (field === "elevation") return elevationBandsOf(bag); // bands in the viewer's unit (withElevationBands)
+  if (field === "blend") { const v = blendOrSingle(bag); return v ? [v] : []; }
+  const v = bag[field]?.trim();
+  return v ? [v] : [];
+}
+/** Items once per value of `field` (`value` set; an item without one is kept once with null, so it's counted as missing). */
+export function byValue<T extends { bag?: InsightBag | null }>(items: T[], field: CoffeeField): (T & { value: string | null; src: T })[] {
+  // `src` is the item itself, so a chart can count a blend's brew once where groups fold together (rankBy's `unique`).
+  return items.flatMap((x): (T & { value: string | null; src: T })[] => { const vs = coffeeValues(x.bag, field); return vs.length ? vs.map((value) => ({ ...x, value, src: x })) : [{ ...x, value: null, src: x }]; });
+}
 export const brewBag = (b: InsightBrew, bags: Map<number, InsightBag>) => (b.inventoryId != null ? bags.get(b.inventoryId) ?? null : null);
 
 /** Round axis ticks: 0 … a clean max (1, 2, 5 × 10ⁿ steps), about `n` of them. */
@@ -317,8 +359,10 @@ export function costTimeline(brews: InsightBrew[], uses: InsightUse[], bags: Map
   };
   for (const br of inRange(brews, r)) add(brewDate(br.brewedAt), gramsOf(br), brewBag(br, bags));
   for (const u of usesInRange(uses, r)) add(new Date(u.usedAt), u.grams, u.inventoryId != null ? bags.get(u.inventoryId) ?? null : null);
+  // The totals come from the unrounded buckets, so Day / Week / Month always give the same total.
+  const total = Math.round(buckets.reduce((a, b) => a + b.cost, 0) * 100) / 100, unpricedG = Math.round(buckets.reduce((a, b) => a + b.unpricedG, 0));
   for (const b of buckets) { b.cost = Math.round(b.cost * 100) / 100; b.grams = Math.round(b.grams * 10) / 10; b.unpricedG = Math.round(b.unpricedG * 10) / 10; }
-  return { buckets, total: Math.round(buckets.reduce((a, b) => a + b.cost, 0) * 100) / 100, unpricedG: Math.round(buckets.reduce((a, b) => a + b.unpricedG, 0)) };
+  return { buckets, total, unpricedG };
 }
 
 /** Bag prices on their purchase day (bags without both are left out, and counted). */

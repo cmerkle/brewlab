@@ -278,10 +278,10 @@ export function App() {
     if (route.section !== "brew") return null;
     switch (route.tab) {
       case "recipes":
-        return <Menu label="New recipe" icon="plus" primary items={[{ label: "New blank recipe", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "From the recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <Menu label="New recipe" icon="plus" primary items={[{ label: "New blank recipe", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "From the recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import from CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       case "stash":
         if (coffeePage != null) return null;
-        return <Menu label="Add a bag" icon="plus" primary items={[{ label: "New coffee…", onClick: () => fireAction("add-bag"), testId: "add-new" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <Menu label="Add a bag" icon="plus" primary items={[{ label: "New coffee…", onClick: () => fireAction("add-bag"), testId: "add-new" }, { label: "Import from CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       case "log":
         if (brewPage != null) return null;
         return <IconButton label="Log a brew manually" icon="plus" primary onClick={() => fireAction("log-brew")} />;

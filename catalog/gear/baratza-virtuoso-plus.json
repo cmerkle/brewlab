@@ -4,6 +4,7 @@
   "name": "Baratza Virtuoso+",
   "brand": "Baratza",
   "type": "grinder",
+  "coffeejsonId": "baratza-virtuoso-plus",
   "category": "electric-grinder",
   "details": "Electric conical burr grinder, 40 settings.",
   "units": "",

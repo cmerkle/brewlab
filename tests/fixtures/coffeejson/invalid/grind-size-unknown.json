@@ -1,0 +1,21 @@
+{
+  "coffeejson": "1.0",
+  "recipes": [
+    {
+      "title": "Weekday V60",
+      "method": "pour_over",
+      "brewer": { "id": "hario-v60" },
+      "coffee": { "value": 15, "unit": "gram" },
+      "water": { "value": 250, "unit": "gram" },
+      "ratio": 16.7,
+      "water_temp": { "value": 93, "unit": "celsius" },
+      "grind": { "size": "chunky" },
+      "steps": [
+        { "at_s": 0, "to_water": { "value": 30, "unit": "gram" }, "instruction": "bloom, swirl gently" },
+        { "at_s": 35, "to_water": { "value": 150, "unit": "gram" } },
+        { "at_s": 80, "to_water": { "value": 250, "unit": "gram" } }
+      ],
+      "finish_s": 150
+    }
+  ]
+}

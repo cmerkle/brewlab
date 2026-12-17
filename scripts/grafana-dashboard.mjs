@@ -88,7 +88,10 @@ const table = (title, targets, o = {}) => base("table", title, o.w ?? 24, o.h ??
 /* =====================================================================================
    Panels
    ===================================================================================== */
-const DIMS = [["roaster", "Roaster"], ["origin", "Origin"], ["roast_level", "Roast level"], ["process", "Process"], ["variety", "Variety"]];
+const DIMS = [["roaster", "Roaster"], ["origin", "Origin"], ["roast_level", "Roast level"], ["process", "Process"], ["variety", "Variety"],
+  ["species", "Species"], ["blend", "Blend or single origin"], ["elevation", "Elevation"]];
+// A blend counts under each of its components' values in these.
+const UNDER_EACH = new Set(["origin", "process", "variety", "species", "elevation"]);
 const GEAR = [["brewer", "Brewer"], ["grinder", "Grinder"], ["method", "Brew method"]];
 const notNone = (l) => `${l}!="none"`;
 
@@ -235,8 +238,9 @@ ranked("Average rating by water", m("brew_rating_average_by_water"), "water", { 
 
 row("Your coffee: what you brew and how you rate it");
 // Five dimensions: three to a row, then two wider ones, so every row is full.
-const dimW = (i) => (i < 3 ? 8 : 12);
-DIMS.forEach(([d, label], i) => ranked(`Brews by ${label.toLowerCase()}`, m(`brews_by_${d}_total`), d, { w: dimW(i), top: 15, ...(d === "variety" ? { description: "A blend counts under each of its varieties." } : {}) }));
+// Three across, and the last row's leftovers share it (8 dims: 3 + 3 + 2).
+const dimW = (i) => { const r = DIMS.length % 3; return i < DIMS.length - r ? 8 : 24 / r; };
+DIMS.forEach(([d, label], i) => ranked(`Brews by ${label.toLowerCase()}`, m(`brews_by_${d}_total`), d, { w: dimW(i), top: 15, ...(UNDER_EACH.has(d) ? { description: `A blend counts under each of its components' ${label.toLowerCase()}${d === "elevation" ? " bands (metres)" : ""}.` } : {}) }));
 DIMS.forEach(([d, label], i) => ranked(`Coffee used by ${label.toLowerCase()}`, m(`coffee_used_by_${d}_grams_total`), d, { w: dimW(i), top: 15, unit: "massg" }));
 DIMS.forEach(([d, label], i) => ranked(`Average brew rating by ${label.toLowerCase()}`, m(`brew_rating_average_by_${d}`), d, { w: dimW(i), top: 15, decimals: 2, max: 5 }));
 ranked("Most-brewed coffees", m("brews_by_coffee_total"), "coffee", { w: 12, h: 12, top: 20 });

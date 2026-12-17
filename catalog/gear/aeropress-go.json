@@ -4,6 +4,7 @@
   "name": "AeroPress Go",
   "brand": "AeroPress",
   "type": "brewer",
+  "coffeejsonId": "aeropress",
   "category": "aeropress",
   "details": "Travel AeroPress that packs into its own mug.",
   "defaultMethod": "aeropress"

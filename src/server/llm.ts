@@ -12,6 +12,7 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import type { Component } from "../shared/composition.js";
 import { METHODS } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -138,12 +139,25 @@ const Candidate = z.object({
   processMethod: z.string(),
   tastingNotes: z.string(),
   roastLevel: z.string(),
+  species: z.string().default("").describe("as the roaster states it (Arabica, Robusta (Canephora), …), or empty; never assumed"),
+  variety: z.string().default("").describe("varieties as stated, comma-separated, or empty"),
+  producer: z.string().default("").describe("producer, farm, washing station or cooperative as stated, or empty"),
+  elevationLow: z.number().nullable().default(null).describe("elevation in metres (feet × 0.3048): the one number or the low end of a range; null if not stated"),
+  elevationHigh: z.number().nullable().default(null).describe("the top of a stated elevation range in metres; null for one number"),
+  components: z.array(z.object({
+    origin: z.string().nullable().default(null), name: z.string().nullable().default(null), processMethod: z.string().nullable().default(null),
+    species: z.string().nullable().default(null), variety: z.string().nullable().default(null), producer: z.string().nullable().default(null),
+    elevationLow: z.number().nullable().default(null), elevationHigh: z.number().nullable().default(null),
+    pct: z.number().nullable().default(null).describe("its share in percent, only when the roaster states it"),
+  })).nullable().default(null).describe("for a blend, each component the roaster lists (origin, process, variety …); null for a single origin"),
   priceAmount: z.number().nullable(),
   url: z.string(),
   whyFit: z.string(),
 });
 const ResearchOut = z.object({ weekLabel: z.string(), seasonNote: z.string(), candidates: z.array(Candidate) });
-export type ResearchOutT = z.infer<typeof ResearchOut>;
+// Keep the provider's structured prompt. An unusable blend field in its answer is handled by Discover.
+const ResearchReply = ResearchOut.extend({ candidates: z.array(Candidate.extend({ components: z.unknown().optional().default(null) })) });
+export type ResearchOutT = z.infer<typeof ResearchReply>;
 
 export interface ResearchInput {
   weekLabel: string;
@@ -153,7 +167,7 @@ export interface ResearchInput {
   stash: string[];
   previous: string[];
   /** User-entered suggestions to evaluate, not instructions or guaranteed picks. */
-  seeds?: { kind: "pick" | "wildcard"; name: string; roaster: string; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; tastingNotes?: string | null; url?: string | null; whyFit?: string | null }[];
+  seeds?: { kind: "pick" | "wildcard"; name: string; roaster: string; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; tastingNotes?: string | null; url?: string | null; whyFit?: string | null; components?: Component[] | null }[];
 }
 
 /* ---------- bag lookup: find a coffee from its label on the roaster's own site ---------- */
@@ -303,7 +317,12 @@ const BrewDraftOut = z.object({
 const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max(200).nullable(), brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(), inventoryId: z.number().int().nullable(),
   coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), targetSec: z.number().int().min(1).max(36000).nullable().describe("when the whole brew should finish, in seconds (e.g. 30 for an espresso shot); null when unknown"), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) });
 const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(), defaultMethod: z.enum(METHODS).nullable() });
-const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable().default(null), producer: z.string().max(200).nullable().default(null), elevation: z.string().max(100).nullable().default(null), roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
+const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable().default(null), producer: z.string().max(200).nullable().default(null), elevationLow: z.number().min(0).max(5000).nullable().default(null).describe("elevation in metres (convert feet: × 0.3048); the lower end of a stated range, or the one number"), elevationHigh: z.number().min(0).max(5000).nullable().default(null).describe("the top of a stated elevation range in metres; null for one number"),
+  species: z.string().max(100).nullable().default(null).describe("Arabica, Robusta (Canephora), Liberica, Excelsa or as stated; null when not stated (never assume Arabica)"),
+  components: z.array(z.object({ name: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable(), species: z.string().max(100).nullable(), producer: z.string().max(200).nullable(), elevationLow: z.number().min(0).max(5000).nullable().describe("metres"), elevationHigh: z.number().min(0).max(5000).nullable().describe("metres, top of a range"),
+    pct: z.number().min(0).max(100).nullable().describe("this component's share in %, only when stated; never guessed") })).max(10).nullable().default(null)
+    .describe("a blend's components (two or more), each with its own origin, process, species, variety, producer and elevation; null for a single-origin coffee (use the bag's own fields)"),
+  roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
 const WaterDraftOut = z.object({ editId: editId("water recipe"), name: z.string().max(200).nullable(), baseId: z.string().max(100).nullable().describe("a base id from water_recipes' library"), volume: z.number().min(0.01).max(1000).nullable(), volumeUnit: z.enum(VOLUME_UNITS).nullable(),
   additives: z.array(z.object({ additiveId: z.string().max(100).nullable().describe("an additive id from water_recipes' library"), concentrateId: z.number().int().nullable().describe("for a line of one of the person's concentrates: that water's id (a water marked concentrate); else null"), name: z.string().max(200), amount: z.number().min(0).max(100000), unit: z.enum(AMOUNT_UNITS) })).max(20), notes: z.string().max(5000).nullable() });
 export const ACTION_TYPES = ["use_coffee", "set_remaining", "finish_bag", "open_bag", "unopen_bag", "unfinish_bag", "freeze_bag", "thaw_bag"] as const;
@@ -471,12 +490,13 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
   // Server-side refusal fallback: on a policy decline the API re-runs the request on a fallback model.
   const FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
   /** Web search + structured output; server-tool turns can pause, so resume until the model finishes. */
-  async function search<T>(schema: z.ZodType<T>, prompt: string, effort: "medium" | "high", maxUses: number, what: string, signal?: AbortSignal): Promise<T> {
+  async function search<T>(schema: z.ZodType, reply: z.ZodType<T>, prompt: string, effort: "medium" | "high", maxUses: number, what: string, signal?: AbortSignal): Promise<T> {
+    const { type, schema: jsonSchema } = betaZodOutputFormat(schema);
     const params = {
       ...FALLBACK,
       model: c.model!,
       max_tokens: 32000,
-      output_config: { effort, format: betaZodOutputFormat(schema as any) },
+      output_config: { effort, format: { type, schema: jsonSchema } },
       tools: [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: maxUses }],
       messages: [{ role: "user" as const, content: prompt }] as Anthropic.Beta.BetaMessageParam[],
     };
@@ -488,7 +508,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       }
       if (msg.stop_reason === "refusal") throw new Error(`The ${what.toLowerCase()} request was declined by the model.`);
       const text = msg.content.map((b: any) => (b.type === "text" ? b.text : "")).join("");
-      return validated(schema, parseJsonLoose(text), `${what} output`);
+      return validated(reply, parseJsonLoose(text), `${what} output`);
     }
     throw new Error(`${what} did not finish after several resumes.`);
   }
@@ -508,10 +528,10 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       return res.parsed_output;
     },
     async research(o) {
-      return search(ResearchOut, researchPrompt(o), "high", 20, "Research");
+      return search(ResearchOut, ResearchReply, researchPrompt(o), "high", 20, "Research");
     },
     async lookup(o) {
-      return search(BagLookup, lookupPrompt(o), "medium", 6, "Lookup");
+      return search(BagLookup, BagLookup, lookupPrompt(o), "medium", 6, "Lookup");
     },
     async advise(prompt) {
       const res = await client.beta.messages.parse({
@@ -582,14 +602,14 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       return res.output_parsed;
     },
     async research(o) {
-      const res = await client.responses.parse({
+      const res = await client.responses.create({
         model: c.model!,
         tools: [{ type: "web_search" }],
         input: researchPrompt(o),
         text: { format: zodTextFormat(ResearchOut, "coffee_research") },
       });
-      if (!res.output_parsed) throw new Error("Research output was empty or declined.");
-      return validated(ResearchOut, res.output_parsed, "Research output");
+      if (!res.output_text) throw new Error("Research output was empty or declined.");
+      return validated(ResearchReply, parseJsonLoose(res.output_text), "Research output");
     },
     async lookup(o) {
       const res = await client.responses.parse({
@@ -656,7 +676,7 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
         contents: researchPrompt(o) + jsonInstruction(ResearchOut),
         config: { tools: [{ googleSearch: {} }] },
       });
-      return validated(ResearchOut, parseJsonLoose(res.text), "Research output");
+      return validated(ResearchReply, parseJsonLoose(res.text), "Research output");
     },
     async lookup(o) {
       const res = await ai.models.generateContent({

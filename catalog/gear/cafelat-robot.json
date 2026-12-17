@@ -4,6 +4,7 @@
   "name": "Cafelat Robot",
   "brand": "Cafelat",
   "type": "brewer",
+  "coffeejsonId": "cafelat-robot",
   "category": "espresso-machine",
   "details": "Manual lever espresso maker.",
   "defaultMethod": "espresso"

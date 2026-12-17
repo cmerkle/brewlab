@@ -4,6 +4,7 @@
   "name": "1Zpresso J-Max",
   "brand": "1Zpresso",
   "type": "grinder",
+  "coffeejsonId": "1zpresso-j-max",
   "category": "hand-grinder",
   "details": "Hand grinder with external adjustment: 90 clicks per rotation (9 numbers × 10 clicks).",
   "units": "clicks",

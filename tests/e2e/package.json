@@ -10,6 +10,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.10.2",
-    "playwright": "1.55.1"
+    "playwright": "1.55.1",
+    "qrcode": "^1.5.4"
   }
 }

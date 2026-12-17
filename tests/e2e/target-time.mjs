@@ -29,6 +29,30 @@ try {
   assert.equal(await page.locator("#re-target").inputValue(), "0:90");
   await page.locator("#re-target").blur();
   assert.equal(await page.locator("#re-target").inputValue(), "1:30", "90 seconds become 1:30");
+  // Pasting over a selected value that shares most of its text keeps the whole replacement.
+  const target = page.locator("#re-target");
+  await target.fill("3:15");
+  await target.blur();
+  await target.click();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.evaluate(() => navigator.clipboard.writeText("13:15"));
+  await page.keyboard.press("Control+v");
+  assert.equal(await target.inputValue(), "13:15", "clipboard paste replaces the whole time");
+  await target.blur();
+  await target.click();
+  await target.fill("3:15");
+  assert.equal(await target.inputValue(), "3:15", "a whole replacement can be shorter");
+  await target.evaluate((input) => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "128");
+    input.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText", isComposing: true, bubbles: true }));
+  });
+  assert.equal(await target.inputValue(), "128", "composition text is left alone while typing");
+  await page.getByTestId("re-target-said").getByText("Finish at 3:15").waitFor();
+  await target.dispatchEvent("compositionend", { data: "128", bubbles: true });
+  assert.equal(await target.inputValue(), "1:28", "composition is parsed at commit");
+  await target.fill("90");
+  await target.blur();
   // After a tap, typing starts a new time (not more digits on the old one), and Backspace clears it.
   await page.locator("#re-target").click();
   await page.keyboard.press("End");
@@ -39,6 +63,13 @@ try {
   await page.keyboard.press("End");
   await page.keyboard.press("Backspace");
   assert.equal(await page.locator("#re-target").inputValue(), "", "Backspace after a tap clears it");
+  // Wherever the caret lands (a phone puts it under the finger), the first key starts a new time.
+  await page.locator("#re-target").fill("3:15");
+  await page.locator("#re-target").blur();
+  await page.locator("#re-target").click();
+  await page.keyboard.press("Home");
+  await page.keyboard.type("9");
+  assert.equal(await page.locator("#re-target").inputValue(), "0:09", "9 typed at the start of 3:15 after a tap");
   await page.locator("#re-target").fill("3:15");
   assert.equal(await page.locator("#re-target").inputValue(), "3:15", "a pasted 3:15 works too");
   assert.equal(await page.locator("#re-target").getAttribute("inputmode"), "numeric", "the number pad");
