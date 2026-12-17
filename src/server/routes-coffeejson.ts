@@ -9,9 +9,10 @@ import { visibleRows, visibleRow, recipeScope } from "./sharing.js";
 import { gearRow, recipeRow, inventoryRow, carriedOf } from "./routes-brew.js";
 import { loadCatalog, gearFromCatalog, loadVocab, loadCoffeeJsonGear, loadCoffeeJsonSchema } from "./catalog.js";
 import { sameCoffee } from "./rules.js";
+import { realDate, validateSchema } from "../shared/jsonschema.js";
 import { VERSION } from "./about.js";
 import {
-  CoffeeJsonError, readCoffeeJson, toCoffeeJson, recipeElement, beanElement, shareable, bagToCoffeeJson, coffeeJsonFileName, isMethod,
+  CoffeeJsonError, readCoffeeJson, nfc, COFFEEJSON_VERSION, recipeElement, beanElement, shareable, bagToCoffeeJson, coffeeJsonFileName, isMethod,
   COFFEEJSON_SHARE, FILE_MAX_BYTES, LINK_MAX_BYTES, bagBase, type BagBase, type Grinder, type CjVocab, type ReadContext,
 } from "../shared/coffeejson.js";
 
@@ -89,6 +90,8 @@ export function coffeeJsonRouter(db: DB) {
     const c = loadCatalog().gear.find((g) => g.type === "grinder" && g.coffeejsonId === id);
     return c ? gearRow(gearFromCatalog(c)) : null;
   };
+  const shareError = (res: Response) => bad(res, "Brewlab couldn't make a valid CoffeeJSON share from the saved details.", 422);
+  const validShare = (schema: object | null, doc: unknown) => schema != null && validateSchema(schema, doc).length === 0;
   const generator = () => ({ name: "Brewlab", version: VERSION });
 
   /**
@@ -102,7 +105,7 @@ export function coffeeJsonRouter(db: DB) {
     const uid = uidOf(req);
     try {
       const registry = registryLookup();
-      const today = typeof req.body?.today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.today) ? req.body.today : todayLocal(); // the device's local day, else the server's
+      const today = realDate(req.body?.today) ? req.body.today : todayLocal(); // the device's local day, else the server's
       const ctx: ReadContext = { gear: myGear(req), libraryGrinder: (id) => libraryGrinder(registry(id)?.id ?? id), registry, langs, vocab: cjVocab(), countryName, today };
       const out = readCoffeeJson(decodeCoffeeJsonInput(input), ctx);
       // The Stash's own rule for the same coffee: name + roaster, among bags not finished.
@@ -141,9 +144,12 @@ export function coffeeJsonRouter(db: DB) {
     const rec = recipeRow(row);
     const gear = gearFor(myGear(req), rec), ctx = { registry: registryLookup() };
     // Checked against the format before it goes out: a bad value carried from the sender's file is left out (and said).
-    const { el, notes } = shareable(loadCoffeeJsonSchema(), "recipes", recipeElement(recipeOut(rec), gear, ctx, carriedOf(row)), () => recipeElement(recipeOut(rec), gear, ctx, null));
-    const doc = { ...toCoffeeJson(recipeOut(rec), gear, generator(), ctx, null), recipes: [el] };
-    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson, leftOut: notes });
+    const schema = loadCoffeeJsonSchema();
+    const checked = shareable(schema, "recipes", recipeElement(recipeOut(rec), gear, ctx, carriedOf(row)), () => recipeElement(recipeOut(rec), gear, ctx, null));
+    if (!checked) return shareError(res);
+    const doc = nfc({ coffeejson: COFFEEJSON_VERSION, generator: generator(), recipes: [checked.el] });
+    if (!validShare(schema, doc)) return shareError(res);
+    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson, leftOut: checked.notes });
   });
 
   /**
@@ -160,23 +166,27 @@ export function coffeeJsonRouter(db: DB) {
     const built = beanElement(bag, cjVocab(), { roasterNotes }, carriedOf(row));
     const leftOut = built.leftOut;
     const checked = shareable(schema, "beans", built.bean, () => beanElement(bag, cjVocab(), { roasterNotes }, null).bean);
+    if (!checked) return shareError(res);
     const bean = checked.el;
     leftOut.push(...checked.notes);
     // Only the person's own recipes go with a bag: a household member's (even shared ones) aren't theirs to send on.
     const rows = db.prepare(`SELECT r.* FROM recipes r WHERE r.inventoryId=? AND r.userId=? ORDER BY r.name`).all(row.id, uid) as any[];
     const gear = myGear(req), registry = registryLookup();
     const withRecipes = req.query.recipes === "1";
-    const recipes = withRecipes ? rows.map((x) => {
+    const recipes = [];
+    if (withRecipes) for (const x of rows) {
       const rec = recipeRow(x), g = gearFor(gear, rec);
       const c = shareable(schema, "recipes", recipeElement(recipeOut(rec), g, { registry }, carriedOf(x)), () => recipeElement(recipeOut(rec), g, { registry }, null));
+      if (!c) return shareError(res);
       leftOut.push(...c.notes);
-      return c.el;
-    }) : [];
+      recipes.push(c.el);
+    }
     // The file as it's saved (pretty-printed, UTF-8) must be one Brewlab can open again: recipes beyond that are left out, and said.
     const fileBytes = (d: unknown) => Buffer.byteLength(JSON.stringify(d, null, 2) + "\n");
     let doc = bagToCoffeeJson(bean, recipes, generator());
     let dropped = 0;
     while (recipes.length && fileBytes(doc) > FILE_MAX_BYTES) { recipes.pop(); dropped++; doc = bagToCoffeeJson(bean, recipes, generator()); }
+    if (!validShare(schema, doc)) return shareError(res);
     if (dropped) leftOut.push(`${dropped === 1 ? "one recipe" : `${dropped} recipes`} (with ${dropped === 1 ? "it" : "them"} the file would be bigger than the ${FILE_MAX_BYTES / 1024} KB a CoffeeJSON file can be in Brewlab)`);
     // Tasting notes are known to be the roaster's only when they came in a CoffeeJSON coffee as its roaster's notes and haven't
     // been changed since; otherwise the share asks (and starts with them off: they might be the person's own).

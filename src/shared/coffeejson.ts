@@ -16,7 +16,7 @@
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
 import { M_PER_FT, MAX_ELEVATION_M, tidyElevation } from "./elevation.js";
-import { pruneToSchema } from "./jsonschema.js";
+import { pruneToSchema, realDate } from "./jsonschema.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumber, type GrinderLike, type Method } from "./grind.js";
 import type { Step } from "./brew.js";
 import { roastLevelOf, type RoastLevelDef } from "./stash.js";
@@ -108,9 +108,6 @@ const texts = (x: unknown, max = 200) => (Array.isArray(x) ? x.map((s) => text(s
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 const webUrl = (x: unknown): string | null => (typeof x === "string" && /^https?:\/\/\S+$/i.test(x.trim()) ? x.trim().slice(0, 500) : null);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** A real calendar day ("2026-02-30" isn't). */
-const realDate = (d: string) => DATE.test(d) && new Date(`${d}T12:00:00Z`).toISOString().slice(0, 10) === d;
-
 /** The number a measurement states: its value, else the middle of its window (worked out), else its one bound (worked out). */
 function point(m: unknown): { n: number; unit: string; derived: string | null } | null {
   if (!isObj(m)) return null;
@@ -216,6 +213,8 @@ export interface RecipeBase {
   grinder: string | null; grindSetting: number | null; steps: string; notes: string;
   /** Absent in bases kept before the target time existed (= none). */
   targetSec?: number | null;
+  /** Source steps read into the notes instead of into the timer. */
+  prepSteps?: number[];
 }
 export function recipeBase(r: {
   name?: string | null; method?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; brewerId?: string | null; brewerName?: string | null;
@@ -225,7 +224,7 @@ export function recipeBase(r: {
     name: (r.name ?? "").trim(), method: r.method ?? null, doseG: r.doseG ?? null, waterG: r.waterG ?? null, tempC: r.tempC ?? null,
     brewer: r.brewerId || (r.brewerName ? `name:${r.brewerName.trim()}` : null), grinder: r.grinderId || (r.grinderName ? `name:${r.grinderName.trim()}` : null),
     grindSetting: r.grindSetting ?? null,
-    steps: JSON.stringify((r.steps ?? []).map((s) => [s.label.trim(), s.detail?.trim() || null, s.targetWaterG ?? null, s.atSec ?? null])),
+    steps: JSON.stringify((r.steps ?? []).map((s) => [s.label.trim(), s.detail?.trim() || null, s.targetWaterG ?? null, s.atSec ?? null, ...(s.coffeejsonIndex == null ? [] : [s.coffeejsonIndex])])),
     notes: (r.notes ?? "").trim(), targetSec: r.targetSec ?? null,
   };
 }
@@ -461,22 +460,24 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   // Steps, in order. A step pours when it has a time and a water target, whatever its kind. Prep before anything is
   // timed or poured goes to the notes (Brewlab's timer starts at the first step).
   const steps: Step[] = [];
-  const before: string[] = [];
+  const before: string[] = [], prepSteps: number[] = [];
   let pours = 0, untimed = 0;
-  const raw = Array.isArray(r.steps) ? r.steps.filter(isObj) : [];
+  const raw = Array.isArray(r.steps) ? r.steps : [];
   const locSteps = loc && Array.isArray(loc.steps) && loc.steps.length === raw.length ? (loc.steps as unknown[]) : null;
   if (loc && Array.isArray(loc.steps) && !locSteps) warnings.push("The translation's steps don't line up with the recipe's, so the steps are in the original language.");
-  const parsed = raw.map((s, i) => {
+  const parsed = raw.flatMap((s, i) => {
+    if (!isObj(s)) return [];
     const l = locSteps && isObj(locSteps[i]) ? (locSteps[i] as Obj) : {};
     const kind = typeof s.kind === "string" ? (own(KIND_LABELS, s.kind) !== undefined ? s.kind : "other") : "pour";
     const at = isNum(s.at_s) && s.at_s >= 0 ? Math.round(s.at_s) : null;
     const to = s.to_water ? grams(s.to_water, `Step ${i + 1} water`, true) : null;
-    return { kind, at, to, pours: at != null && to != null, label: text(l.label, 200) ?? text(s.label, 200), instruction: text(l.instruction, 400) ?? text(s.instruction, 400), dur: s.action_duration_s };
+    return [{ i, kind, at, to, pours: at != null && to != null, label: text(l.label, 200) ?? text(s.label, 200), instruction: text(l.instruction, 400) ?? text(s.instruction, 400), dur: s.action_duration_s }];
   });
   const pourCount = parsed.filter((s) => s.pours && s.kind !== "bloom").length;
   for (const s of parsed) {
     if (!steps.length && s.at == null && s.to == null) {
       const what = s.label ?? KIND_LABELS[s.kind as keyof typeof KIND_LABELS];
+      prepSteps.push(s.i);
       before.push(s.instruction ? `${what}: ${s.instruction}` : what);
       continue;
     }
@@ -488,7 +489,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     const loose = !s.pours && s.to != null ? `to ${s.to} g` : null;
     const detail = [s.instruction, loose, dur].filter(Boolean).join(", ") || null;
     if (s.at == null) untimed++;
-    steps.push({ label, detail, targetWaterG: s.pours ? s.to : null, atSec: s.at });
+    steps.push({ coffeejsonIndex: s.i, label, detail, targetWaterG: s.pours ? s.to : null, atSec: s.at });
   }
   // finish_s ("seconds from brew start to the drawdown / brewer-removal cue — for espresso, the target shot time") is the
   // recipe's target time (owner's choice 2026-12-16; before, Brewlab added a Finish step at it).
@@ -537,7 +538,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     grinderId: pick?.grinderId ?? null, grinderName: pick?.name ?? null, grindSetting: pick?.setting ?? null, steps,
     notes: notes.join("\n\n").slice(0, 5000) || null, coffee: null, inventoryId: null, targetSec: finish,
   };
-  return { draft, statedGrind, grind, warnings, recommended: r.recommended === true, bean: null, carried: keep(r, recipeBase(draft)) };
+  return { draft, statedGrind, grind, warnings, recommended: r.recommended === true, bean: null, carried: keep(r, { ...recipeBase(draft), prepSteps }) };
 }
 
 const canon = (id: string, ctx: ReadContext) => ctx.registry?.(id)?.id ?? id;
@@ -587,7 +588,8 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
   // Origin: one place → the Stash's word for it (country, region) and that item's producers, altitude and varietals in
   // the bag's own fields; several → a blend whose items become its components (src/shared/composition.ts), each with
   // its own share when the shares pass Brewlab's check (else they're only in the notes).
-  const items = isObj(b.origin) && Array.isArray(b.origin.items) ? b.origin.items.filter(isObj) : [];
+  const rawItems = isObj(b.origin) && Array.isArray(b.origin.items) ? b.origin.items : [];
+  const items = rawItems.filter(isObj);
   const blend = (isObj(b.origin) && b.origin.type === "blend") || items.length > 1;
   let origin: string | null = null;
   const placeOf = (it: Obj) => [text(it.region, 100), country(it.country)].filter(Boolean).join(", ") || null;
@@ -642,7 +644,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     const parts = items.map((it) => [isNum(it.percentage) ? `${it.percentage}%` : null, text(it.name, 100), placeOf(it) ? `(${placeOf(it)})` : null].filter(Boolean).join(" ")).filter(Boolean);
     let list = tidyComponents(items.map((it) => {
       const place = placeWord(it), v = splitVarietals(it.varietals);
-      return { name: text(it.name, 200) ?? place.region, origin: place.origin, processMethod: procWord(it.process), ...v,
+      return { coffeejsonIndex: rawItems.indexOf(it), name: text(it.name, 200) ?? place.region, origin: place.origin, processMethod: procWord(it.process), ...v,
         producer: producersOf(it).join(", ").slice(0, 200) || null, ...altitudeOf(it.altitude, ` (${place.origin ?? text(it.name, 100) ?? "a component"})`), pct: isNum(it.percentage) ? it.percentage : null };
     }));
     let sharesOff = false;
@@ -742,16 +744,23 @@ function gearObj(g: GearRef | null, name: string | null, ctx: WriteContext) {
   return { id: "custom", label: g?.name ?? name!, ...(g?.brand ? { brand: g.brand } : {}) };
 }
 
+/** Older imports put finish_s into a final waterless Finish cue. */
+const finishCue = (label: unknown, water: unknown, at: unknown) => typeof label === "string" && /^finish$/i.test(label.trim()) && water == null && at != null;
+const stepKind = (label: string, water: number | null) => water != null && water > 0
+  ? (/^bloom/i.test(label) ? "bloom" : "pour")
+  : KIND_OF.find(([re]) => re.test(label))?.[1] ?? "other";
+
 /** A Brewlab recipe as a CoffeeJSON recipe element, written fresh from its fields. */
 function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   const espresso = r.method === "espresso";
   // A Finish step without water (how Brewlab read finish_s before the target time) still goes out as finish_s when there's no target.
-  const lastFinish = r.steps.length > 1 && /^finish$/i.test(r.steps.at(-1)!.label.trim()) && r.steps.at(-1)!.targetWaterG == null && r.steps.at(-1)!.atSec != null;
+  const last = r.steps.at(-1);
+  const lastFinish = r.steps.length > 1 && last && finishCue(last.label, last.targetWaterG, last.atSec);
   const steps = (lastFinish ? r.steps.slice(0, -1) : r.steps).map((s) => {
     const label = s.label.trim();
     // A step "to 0 g" (a timed prep before the first pour) has no water to reach: it goes out as a cue (to_water must be above 0).
     const water = s.targetWaterG != null && s.targetWaterG > 0 ? s.targetWaterG : null;
-    const kind = water != null ? (/^bloom/i.test(label) ? "bloom" : "pour") : KIND_OF.find(([re]) => re.test(label))?.[1] ?? "other";
+    const kind = stepKind(label, water);
     return {
       ...(kind !== "pour" ? { kind } : {}),
       ...(s.atSec != null ? { at_s: s.atSec } : {}),
@@ -833,42 +842,45 @@ function conformBean(out: Obj) {
 function overlay(out: Obj, fresh: Obj, keys: string[]) {
   for (const k of keys) { if (k in fresh) out[k] = fresh[k]; else delete out[k]; }
 }
-/** Members of a step or origin item that Brewlab writes; anything else in them (windows, durations, harvest, lot, members it doesn't know) rides along. */
-const STEP_KEYS = ["kind", "at_s", "to_water", "instruction", "label"];
-/** Which CoffeeJSON members each of a Brewlab step's fields (by place in `recipeBase`'s [label, detail, water, atSec]) is written to; a pour's kind follows its water. */
-const STEP_FIELD_KEYS: [number, string[]][] = [[0, ["kind", "label"]], [1, ["instruction"]], [2, ["to_water", "kind"]], [3, ["at_s"]]];
+/** Keep a source member only when the match is unique on both sides. */
+function sourceMatch<T>(was: T[], now: T[], current: T, same: (a: T, b: T) => boolean): number {
+  const index = was.findIndex((w) => same(w, current));
+  return index >= 0 && was.filter((w) => same(w, current)).length === 1 && now.filter((n) => same(was[index], n)).length === 1 ? index : -1;
+}
 
-/**
- * The steps to send: `theirs` (as they came, one per `was` step) lined up with `ours` (written fresh, one per `now` step) by
- * the longest run of unchanged steps. Between two matches, as many changed steps as came in are edits of them (only the
- * edited fields' members rewritten); any extra is a new step (Brewlab's), any missing one was removed.
- */
-function mergeSteps(theirs: unknown[], ours: Obj[], was: unknown[][], now: unknown[][]): unknown[] {
-  const key = (x: unknown) => JSON.stringify(x);
-  const n = was.length, m = now.length;
-  const L = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = key(was[i]) === key(now[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const pairs: [number, number][] = [];
-  for (let i = 0, j = 0; i < n && j < m;) {
-    if (key(was[i]) === key(now[j])) { pairs.push([i, j]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
-  }
-  pairs.push([n, m]);
-  const result: unknown[] = [];
-  let pi = 0, pj = 0;
-  for (const [mi, mj] of pairs) {
-    // The gap before this match: edits where both sides have a step, then new steps (or removed ones, which are left out).
-    for (let k = 0; k < mj - pj; k++) {
-      const j = pj + k, i = pi + k;
-      if (i < mi && isObj(theirs[i])) {
-        const st = structuredClone(theirs[i]) as Obj;
-        for (const [f, keys] of STEP_FIELD_KEYS) if (key(was[i]?.[f] ?? null) !== key(now[j]?.[f] ?? null)) overlay(st, ours[j], keys);
-        result.push(st);
-      } else result.push(ours[j]);
+const STEP_FIELD_KEYS = ["label", "instruction", "to_water", "at_s"];
+
+/** Match by source index on new imports. Older carries can safely reuse only unique unchanged steps. */
+function mergeSteps(theirs: unknown[], ours: Obj[], was: unknown[][], now: unknown[][], prep: number[] | undefined, keepPrep: boolean): unknown[] {
+  // Older carries have no source indexes. The leading prep was read into notes and finish_s into a synthetic cue.
+  const prepFromImport = prep != null;
+  const rawIndexes = theirs.flatMap((s, i) => isObj(s) ? [i] : []);
+  if (!prep) {
+    prep = [];
+    while (rawIndexes.length) {
+      const step = theirs[rawIndexes[0]] as Obj;
+      if (step.at_s != null || step.to_water != null) break;
+      prep.push(rawIndexes.shift()!);
     }
-    if (mi < n) result.push(theirs[mi]);
-    pi = mi + 1; pj = mj + 1;
+    const last = was.at(-1);
+    if (rawIndexes.length === was.length - 1 && last && finishCue(last[0], last[2], last[3])) was = was.slice(0, -1);
   }
-  return result;
+  const same = (a: unknown[], b: unknown[]) => prepFromImport
+    ? a[4] != null && a[4] === b[4]
+    : JSON.stringify(a.slice(0, 4)) === JSON.stringify(b.slice(0, 4));
+  const merged = ours.map((fresh, j) => {
+    const i = sourceMatch(was, now, now[j], same);
+    if (i < 0) return fresh;
+    const from = prepFromImport ? was[i][4] as number : rawIndexes.length === was.length ? rawIndexes[i] : -1;
+    if (!isObj(theirs[from])) return fresh;
+    const step = structuredClone(theirs[from]);
+    STEP_FIELD_KEYS.forEach((key, f) => {
+      if (was[i][f] !== now[j][f]) overlay(step, fresh, [key]);
+    });
+    if (stepKind(was[i][0] as string, was[i][2] as number | null) !== stepKind(now[j][0] as string, now[j][2] as number | null)) overlay(step, fresh, ["kind"]);
+    return step;
+  });
+  return [...(keepPrep ? prep.map((i) => theirs[i]).filter(isObj) : []), ...merged];
 }
 /** Which members of a blend's origin item each component field is written to. */
 const COMPONENT_KEYS: [(keyof Component)[], string[]][] = [
@@ -905,13 +917,10 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
   const stepsChanged = now.steps !== was.steps, notesChanged = now.notes !== was.notes;
   const targetChanged = (now.targetSec ?? null) !== (was.targetSec ?? null);
   if (stepsChanged) {
-    // Steps are lined up with the ones that came in (unchanged ones match exactly; an inserted or removed step doesn't
-    // shift the rest): an unchanged step goes back as it came, an edited one has only its edited members rewritten, each
-    // keeping what else the sender said about it (action_duration_s, windows …), and a new one is Brewlab's.
     const wasSteps = JSON.parse(was.steps) as unknown[][], nowSteps = JSON.parse(now.steps) as unknown[][];
-    const theirs = Array.isArray(out.steps) ? out.steps : null, ours = Array.isArray(fresh.steps) ? fresh.steps as Obj[] : null;
-    if (theirs && ours && theirs.length === wasSteps.length && ours.length === nowSteps.length) out.steps = mergeSteps(theirs, ours, wasSteps, nowSteps);
-    else overlay(out, fresh, ["steps"]);
+    const theirs = Array.isArray(out.steps) ? out.steps : [], ours = Array.isArray(fresh.steps) ? fresh.steps as Obj[] : [];
+    const merged = mergeSteps(theirs, ours, wasSteps, nowSteps.slice(0, ours.length), was.prepSteps, !notesChanged);
+    if (merged.length) out.steps = merged; else delete out.steps;
   }
   if (targetChanged || (stepsChanged && now.targetSec == null)) overlay(out, fresh, ["finish_s"]);
   if (notesChanged) overlay(out, fresh, ["notes", "description"]); // the opened notes held the description
@@ -1013,21 +1022,27 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   if (changed("name")) overlay(out, fresh, ["name"]);
   if (changed("roaster")) overlay(out, fresh, ["roaster"]);
   if (changed("url")) overlay(out, fresh, ["url"]);
-  // Origin: an edit rewrites only what changed inside the origin items, so the region, lot, harvest and members Brewlab doesn't read
-  // stay; the whole origin is replaced only when its shape changes (single ↔ blend, components added or removed, no origin).
+  // Only the same component can keep a source lot, harvest and fields Brewlab doesn't read.
   const wasParts: Component[] = was.components ? JSON.parse(was.components) : [];
   const theirOrigin = isObj(out.origin) ? out.origin : null, ourOrigin = isObj(fresh.origin) ? fresh.origin : null;
   const theirItems = theirOrigin && Array.isArray(theirOrigin.items) ? theirOrigin.items : null;
   const ourItems = ourOrigin && Array.isArray(ourOrigin.items) ? ourOrigin.items as Obj[] : null;
   const single = !wasParts.length && parts.length < 2 && theirItems?.length === 1 && isObj(theirItems[0]) && ourItems?.length === 1 ? theirItems[0] as Obj : null;
-  const sameBlend = wasParts.length >= 2 && parts.length === wasParts.length && theirItems?.length === parts.length && ourItems?.length === parts.length;
-  if (sameBlend && changed("components")) {
-    // Each component's edited fields only: a share changed rewrites the percentage, not the producer's role or an altitude in feet.
-    parts.forEach((c, i) => {
-      const w = wasParts[i] as Component | undefined, it = theirItems![i];
-      if (!w || !isObj(it)) return;
-      for (const [fields, keys] of COMPONENT_KEYS) if (fields.some((f) => JSON.stringify(c[f] ?? null) !== JSON.stringify(w[f] ?? null))) overlay(it as Obj, ourItems![i], keys);
-    });
+  if (wasParts.length >= 2 && parts.length >= 2 && theirItems && theirOrigin && ourItems) {
+    if (changed("components")) {
+      const indexed = wasParts.some((c) => c.coffeejsonIndex != null);
+      const same = (a: Component, b: Component) => indexed
+        ? a.coffeejsonIndex != null && a.coffeejsonIndex === b.coffeejsonIndex && a.name === b.name && a.origin === b.origin && a.producer === b.producer
+        : theirItems.length === wasParts.length && JSON.stringify(a) === JSON.stringify(b);
+      theirOrigin.items = parts.map((c, i) => {
+        const from = sourceMatch(wasParts, parts, c, same);
+        const w = wasParts[from], item = theirItems[w?.coffeejsonIndex ?? from];
+        if (!w || !isObj(item)) return ourItems[i];
+        const it = structuredClone(item);
+        for (const [fields, keys] of COMPONENT_KEYS) if (fields.some((f) => c[f] !== w[f])) overlay(it, ourItems[i], keys);
+        return it;
+      });
+    }
   } else if (single && (changed("origin") || changed("producer") || changed("elevation"))) {
     const ours1 = ourItems![0];
     if (changed("origin")) overlay(single, ours1, ["country", "region"]);
@@ -1061,9 +1076,9 @@ export function bagToCoffeeJson(bean: Obj, recipes: Obj[], generator: { name: st
  * a value the sender's file got wrong and Brewlab carried along (a negative duration, Feb 30) is left out and said; if the
  * element still doesn't pass, it's written fresh from Brewlab's own fields (`fresh`), which is said too.
  */
-export function shareable(schema: object | null, kind: "recipes" | "beans", el: Obj, fresh: () => Obj): { el: Obj; notes: string[] } {
-  if (!schema) return { el, notes: [] };
-  const wrap = (x: Obj) => ({ coffeejson: COFFEEJSON_VERSION, [kind]: [x] });
+export function shareable(schema: object | null, kind: "recipes" | "beans", el: Obj, fresh: () => Obj): { el: Obj; notes: string[] } | null {
+  if (!schema) return null;
+  const wrap = (x: Obj) => nfc({ coffeejson: COFFEEJSON_VERSION, [kind]: [x] });
   const where = (p: string) => p.split(".").slice(2).map((k) => (/^\d+$/.test(k) ? `[${Number(k) + 1}]` : `.${k}`)).join("").replace(/^\./, "");
   const name = (x: Obj) => String(x.title ?? x.name ?? (kind === "recipes" ? "a recipe" : "the coffee"));
   let p = pruneToSchema(schema, wrap(el));
@@ -1072,6 +1087,7 @@ export function shareable(schema: object | null, kind: "recipes" | "beans", el: 
     p = pruneToSchema(schema, wrap(fresh()));
     notes.push(`what came in the file ${name(el)} was opened from (it doesn't pass CoffeeJSON's rules, so it's written fresh from your ${kind === "recipes" ? "recipe" : "bag"})`);
   }
+  if (!p.ok) return null;
   if (p.removed.length) notes.push(`${p.removed.map(where).join(", ")} of ${name(el)} (not a value CoffeeJSON allows)`);
   return { el: (p.value as any)[kind][0], notes };
 }

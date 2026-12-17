@@ -10,7 +10,7 @@ const carried = z.object({ raw: z.record(z.string(), z.unknown()), base: z.recor
   .refine((c) => JSON.stringify(c).length <= CARRIED_MAX_BYTES, "That CoffeeJSON entry is too big to keep with it.").nullable().optional();
 
 import { MAX_COMPONENTS, componentsProblem, tidyComponents } from "../shared/composition.js";
-import { MAX_ELEVATION_M } from "../shared/elevation.js";
+import { MAX_ELEVATION_M, strictElevation } from "../shared/elevation.js";
 
 /** Numeric limits — the single source for server validation AND form inputs (served at /api/schema). */
 export const LIMITS = {
@@ -41,7 +41,10 @@ const date = z
   .optional()
   .or(z.literal("").transform(() => null));
 
+const coffeejsonIndex = z.number().int().nonnegative().optional();
+
 export const StepSchema = z.object({
+  coffeejsonIndex,
   label: z.string().max(200),
   detail: str(500),
   targetWaterG: optNum("targetWaterG", "Step target"),
@@ -174,11 +177,36 @@ const elevNeedsLow: typeof elevOrder = [
   (x) => x.elevationHigh == null || x.elevationLow != null,
   { message: "Enter the bottom of the elevation range too (a single elevation goes in the first box).", path: ["elevationLow"] },
 ];
-const ComponentSchema = z.object({
+const ComponentFields = z.object({
+  coffeejsonIndex,
   name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200),
   elevationLow: elev, elevationHigh: elev, elevation: str(100),
   pct: z.number().min(0).max(100).nullable().optional(),
-}).refine(...elevOrder).refine(...elevNeedsLow);
+});
+const ComponentSchema = ComponentFields.refine(...elevOrder).refine(...elevNeedsLow);
+
+/** Research can omit any malformed component field without losing the candidate. */
+export function researchComponents(input: unknown, warn: (what: string) => void): z.infer<typeof ComponentSchema>[] | null {
+  if (input == null) return null;
+  if (!Array.isArray(input)) { warn("the malformed blend components"); return null; }
+  const fields = ComponentFields.pick({ name: true, origin: true, processMethod: true, species: true, variety: true, producer: true, pct: true }).shape;
+  const parts = input.flatMap((x, i) => {
+    const label = `component ${i + 1}`;
+    if (!x || typeof x !== "object" || Array.isArray(x)) { warn(label); return []; }
+    const p = Object.fromEntries(Object.entries(fields).flatMap(([key, schema]) => {
+      const value = typeof x[key] === "string" ? x[key].trim() : x[key];
+      const fit = schema.safeParse(value);
+      if (!fit.success) { warn(`${label}'s ${key === "pct" ? "share" : key}`); return []; }
+      return [[key, fit.data]];
+    }));
+    if (!p.name && !p.origin) { warn(`${label} (it needs a name or origin)`); return []; }
+    const elevation = strictElevation(x.elevationLow, x.elevationHigh);
+    if (!elevation) warn(`${label}'s elevation`);
+    return [{ ...p, ...elevation }];
+  });
+  if (parts.length > MAX_COMPONENTS) warn(`components beyond the first ${MAX_COMPONENTS}`);
+  return parts.slice(0, MAX_COMPONENTS);
+}
 
 export const InventorySchema = z.object({
   name: z.string().trim().min(1, "Coffee name is required").max(200),

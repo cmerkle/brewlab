@@ -201,13 +201,15 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   origin, process, species, variety (suggestions), elevation (`ElevationInput`), tasting notes as tags (stored as text). Candidates, the AI
   research output (`Candidate` in llm.ts, defaults when left out) and picks carry species/variety/producer/elevationLow/High and a blend's
   `components` (the bag editor's cards, `BlendFields` in Stash.tsx; `picks.components` JSON, `pickRow`; `coffeeWithComponents` makes the own
-  fields their summary, and with `lenient` (AI research) drops shares that don't add up, then failing components, never the refresh), and
-  *Add to inventory* (`addToInventory`) puts them on the bag.
+  fields their summary before matching, scoring and saving; one component's fields go on the coffee). Research seeds include queued
+  components; the refresh result lists malformed fields, invalid elevation pairs and shares it leaves out. Board seeds save components.
+  Bag and candidate forms submit both elevation bounds for API validation. Bag seeds preserve a lone component's valid pair together
+  and keep invalid component ranges in notes. *Add to inventory* (`addToInventory`) puts them on the bag.
 - **CoffeeJSON** (docs/COFFEEJSON.md; `src/shared/coffeejson.ts` read/write, `src/server/routes-coffeejson.ts`, `src/web/brew/CoffeeJson.tsx`):
   opened from the + menu on Recipes and the Stash (*Import from CoffeeJSON…*, `add-coffeejson` → `fireAction("open-coffeejson")`, next to
   Import from Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.3 written) and ask before departing from it; the one deliberate departure is grind conversion
   (owner's decision: the format defines none; Brewlab converts, always showing the sender's setting as written and labelling the result as
-  Brewlab's conversion; microns never applied to a dial). `POST /api/coffeejson/read {text, langs}` (links decoded per the format's
+  Brewlab's conversion; microns never applied to a dial). `POST /api/coffeejson/read {text, langs, today}` (the device day must be a calendar date, else the server day is used) (links decoded per the format's
   transport rules, never fetched; the format's failure `kind`s plus `malformed_collection`; MAJOR.MINOR gate, major 1) → `{ beans, recipes,
   tastings, generator, warnings }`; `CoffeeJsonFlow` lists coffees (bag editor drafts; `existing` = same name+roaster, not finished) and
   recipes (unsaved `RecipeEditor` drafts linked by `bean_ref`, else the only bean, never a guess). QR codes: `QrScanner` (live camera
@@ -218,8 +220,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `GET /api/recipes/:id/coffeejson`, `GET /api/inventory/:id/coffeejson?recipes&notes` (each only with `=1`; coffee only: never size, price, purchase/opened
   dates, ratings, notes). Every share is checked against the format's runtime schema (`catalog/coffeejson-schema.json`, a copy of the test fixture
   `coffeejson-1.0.schema.json`: replace both together; `shareable` + `src/shared/jsonschema.ts`, a small checker the tests compare with ajv):
-  a carried value that fails is left out and listed in `leftOut`. A carried share rewrites only edited fields: steps lined up by
-  `mergeSteps` (insertions/removals recognised, an edited step's edited members only), blend items per component field (`COMPONENT_KEYS`). All read-only, allowed in the demo. Output must pass the format's schemas (`tests/fixtures/coffeejson`, ajv in
+  Invalid carried values are repaired or left out and listed in `leftOut`, keeping step translations aligned. Link and file use the same
+  NFC-normalized document; shares return an error if the checked fresh fallback fails or the schema is missing.
+  Source indexes keep extras on identified steps and blend items as they move. New or ambiguous entries are authored fresh.
+  Older imports without indexes match unique unchanged entries. Notes-only prep and the legacy Finish cue are handled separately.
+  A step's explicit kind stays unless its role changes. All read-only, allowed in the demo. Output must pass the format's schemas (`tests/fixtures/coffeejson`, ajv in
   tests; carried round trips the runtime schema). mL water → g by density at the recipe's temperature, said; unknown units = missing.
   Coffees: variety/species/producer/elevation ride on the origin item and `varietals` (species as varietals, owner's choice 2026-12-16: the format
   has none; `speciesWord` reads them back), a blend's components are the origin's items (`percentage` = share; shares failing `componentsProblem`
@@ -411,7 +416,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Gear also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water")`, and
   Import from Brewlab JSON… (`add-import`); the Brew Log's + logs a brew directly. Pages handle actions with `useAction(...)`.
   Tests find buttons by aria-label.
-- **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it (also when a phone drops the selection: the first pure insertion after focus starts a new time, a pure deletion clears it; a whole replaced value is taken as is). Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
+- **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it (also when a phone drops the selection: the first digit typed at a dropped caret starts a new time and Backspace clears it; paste, autofill and full replacements use the whole value, and composition updates the value on commit). Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
 - **Grouped forms** (iOS inset grouped lists): Brew setup, Save to Brew Log, Log a brew / Edit brew, Edit bag, the recipe, gear and water editors are a
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
   stack), except numbers edited together (coffee/water/ratio, dose/water/time, a step's water/time, bag size/price), which

@@ -375,3 +375,57 @@ test("CoffeeJSON altitudes Brewlab can't take as numbers (above 5,000 m, top bel
   assert.deepEqual([Math.round(ok.draft.elevationLow), Math.round(ok.draft.elevationHigh)], [1524, 1829]);
   assert.ok(!ok.warnings.some((w) => /altitude/i.test(w)));
 });
+
+test("research keeps good blend fields, folds a singleton and reports omissions", async () => {
+  const { runRefresh } = await import("../dist/server/routes-discover.js");
+  const queued = { name: "Queued Blend", roaster: "Sample Roasters", components: [{ origin: "Brazil" }, { origin: "Ethiopia" }] };
+  db.prepare("INSERT INTO refresh_candidates (userId, data, createdAt) VALUES (1, ?, CURRENT_TIMESTAMP)").run(JSON.stringify(queued));
+  const result = await runRefresh(db, 1, { trigger: "manual" }, {
+    researchSupported: () => true,
+    llmConfig: () => ({ provider: "fixture" }),
+    researchCandidates: async ({ seeds }) => {
+      assert.deepEqual(seeds.find((s) => s.name === queued.name).components, queued.components);
+      return { seasonNote: "", candidates: [
+        { name: "Research Blend", roaster: queued.roaster, components: [
+          { origin: "Brazil", name: "x".repeat(201), species: "a".repeat(80), pct: 60, elevationLow: 2000, elevationHigh: 1800 },
+          { origin: "Ethiopia", processMethod: false, species: "b".repeat(80), pct: 50, elevationHigh: 2100 },
+          "bad component",
+        ] },
+        { name: "Research Single", roaster: queued.roaster, elevationLow: 1700, elevationHigh: 2400,
+          components: [{ origin: "Kenya", species: "Arabica", producer: "Example Farm", elevationLow: 1900 }] },
+      ] };
+    },
+  });
+  assert.equal(result.status, "published", result.note);
+  assert.match(result.note, /component 1's name.*component 1's elevation.*component 2's processMethod.*component 2's elevation.*component 3.*blend's shares/);
+  assert.deepEqual(result.kept[0].components.map((p) => [p.origin, p.pct, p.elevationLow, p.elevationHigh]), [["Brazil", null, null, null], ["Ethiopia", null, null, null]]);
+  assert.equal(result.kept[0].species.length, 100, "the summary fits the candidate schema");
+  const single = result.kept[1];
+  assert.deepEqual([single.origin, single.species, single.producer, single.elevationLow, single.elevationHigh, single.components], ["Kenya", "Arabica", "Example Farm", 1900, null, null]);
+  const stored = db.prepare("SELECT origin, elevationLow, elevationHigh FROM picks WHERE editionId=? ORDER BY rank").all(result.editionId);
+  assert.deepEqual(stored, [{ origin: "Brazil, Ethiopia", elevationLow: null, elevationHigh: null }, { origin: "Kenya", elevationLow: 1900, elevationHigh: null }]);
+});
+
+test("seeds keep board blends and treat a singleton's elevation as one pair", async () => {
+  const { runSeed } = await import("../dist/server/seed.js");
+  const dir = fs.mkdtempSync(path.join(tmp, "seed-"));
+  const seedDb = openDb(path.join(dir, "seed.db"));
+  const input = [{ origin: "Brazil", elevationLow: 2000, elevationHigh: 1800 }, { origin: "Ethiopia", elevationHigh: 2100 }];
+  fs.writeFileSync(path.join(dir, "assistant-inventory.json"), JSON.stringify({ items: [
+    { id: 1, name: "Seed Single", elevationLow: 1700, elevationHigh: 2400, components: [{ origin: "Kenya", elevationLow: 1900 }] },
+    { id: 2, name: "Seed Blend", components: input },
+  ] }));
+  fs.writeFileSync(path.join(dir, "recommendations-board.json"), JSON.stringify({ latestEdition: {
+    id: 1, weekLabel: "Example Week", picks: [{ id: 1, name: "Seed Pick", components: input }],
+  } }));
+  try {
+    runSeed(seedDb, dir);
+    runSeed(seedDb, dir);
+    assert.deepEqual(seedDb.prepare("SELECT elevationLow, elevationHigh FROM inventory_items WHERE id=1").get(), { elevationLow: 1900, elevationHigh: null });
+    const bag = seedDb.prepare("SELECT components, notes FROM inventory_items WHERE id=2").get();
+    assert.match(bag.notes, /Brazil.*2000 to 1800.*\n.*Ethiopia.*no bottom to 2100/);
+    for (const row of [bag, seedDb.prepare("SELECT components FROM picks WHERE id=1").get()]) {
+      assert.deepEqual(JSON.parse(row.components).map((p) => [p.origin, p.elevationLow, p.elevationHigh]), [["Brazil", null, null], ["Ethiopia", null, null]]);
+    }
+  } finally { seedDb.close(); }
+});

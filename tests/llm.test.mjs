@@ -41,7 +41,8 @@ before(async () => {
       const isResearch = JSON.stringify(json).includes("Research this week");
       const isLookup = JSON.stringify(json).includes("A coffee bag's label says");
       const isRecipe = JSON.stringify(json).includes("Recommend one detailed coffee brewing recipe");
-      const payload = JSON.stringify(isRecipe ? RECIPE : isResearch ? RESEARCH : isLookup ? LOOKUP : LABEL);
+      const research = JSON.stringify(json).includes("Example blend fixture") ? { ...RESEARCH, candidates: [cand({ components: [{ origin: "Brazil", name: false }, { origin: "Kenya" }] })] } : RESEARCH;
+      const payload = JSON.stringify(isRecipe ? RECIPE : isResearch ? research : isLookup ? LOOKUP : LABEL);
       if (req.url.startsWith("/v1/messages")) {
         if (json.stream) return anthropicSSE(res, payload);
         return send({ id: "msg_1", type: "message", role: "assistant", model: json.model, content: [{ type: "text", text: payload }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
@@ -129,6 +130,14 @@ test("gemini: inlineData image + JSON schema; research with Google Search ground
   assert.deepEqual(await researchCandidates(INPUT), RESEARCH);
   const r = last((x) => x.url.includes(":generateContent"));
   assert.deepEqual(r.body.tools, [{ googleSearch: {} }]);
+});
+
+test("research adapters leave malformed blend fields for Discover to omit", async () => {
+  for (const provider of ["anthropic", "openai", "gemini"]) {
+    setEnv({ LLM_PROVIDER: provider, LLM_API_KEY: "test", LLM_MODEL: "example-test", LLM_BASE_URL: provider === "openai" ? `${base}/v1` : base });
+    const out = await researchCandidates({ ...INPUT, palate: "Example blend fixture" });
+    assert.deepEqual(out.candidates[0].components, [{ origin: "Brazil", name: false }, { origin: "Kenya" }]);
+  }
 });
 
 test("openai-compatible: chat completions with image_url; research refuses (no web search)", async () => {

@@ -660,12 +660,12 @@ function ImagePicker({ id, label, onImage, disabled }: { id: string; label: stri
  * Add / edit a bag. `copyOf` starts a NEW bag from an existing one (bought more than one bag):
  * everything about the coffee is copied; opened/finished dates and the rating start empty.
  */
-export type FormPart = { name: string; origin: string; processMethod: string; variety: string; species: string; producer: string; elevationLow: number | null; elevationHigh: number | null; pct: number | null };
+export type FormPart = { coffeejsonIndex?: number; name: string; origin: string; processMethod: string; variety: string; species: string; producer: string; elevationLow: number | null; elevationHigh: number | null; pct: number | null };
 export const EMPTY_PART: FormPart = { name: "", origin: "", processMethod: "", variety: "", species: "", producer: "", elevationLow: null, elevationHigh: null, pct: null };
-export const formPart = (c: Component): FormPart => ({ name: c.name ?? "", origin: c.origin ?? "", processMethod: c.processMethod ?? "", variety: c.variety ?? "", species: c.species ?? "", producer: c.producer ?? "", ...elevOf(c), pct: c.pct ?? null });
+export const formPart = (c: Component): FormPart => ({ ...(c.coffeejsonIndex == null ? {} : { coffeejsonIndex: c.coffeejsonIndex }), name: c.name ?? "", origin: c.origin ?? "", processMethod: c.processMethod ?? "", variety: c.variety ?? "", species: c.species ?? "", producer: c.producer ?? "", ...elevOf(c), pct: c.pct ?? null });
 /** Elevation numbers from a bag, component or draft, reading old text ("1,900 m") when there are no numbers, as the server does. */
 const elevOf = (x: { elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null } | null | undefined) => {
-  if (x?.elevationLow != null) return { elevationLow: x.elevationLow, elevationHigh: x.elevationHigh ?? null };
+  if (x?.elevationLow != null || x?.elevationHigh != null) return { elevationLow: x.elevationLow ?? null, elevationHigh: x.elevationHigh ?? null };
   const r = readElevation(x?.elevation);
   return { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh };
 };
@@ -877,7 +877,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
     const partProblem = blend ? componentsProblem(parts) : null;
     if (partProblem) return setError(partProblem);
     const body = { ...f, url: f.url || null, notes: f.notes || null, variety: f.variety.trim() || null, producer: f.producer.trim() || null, elevationLow: f.elevationLow, elevationHigh: f.elevationHigh,
-      species: f.species.trim() || null, components: blend ? parts : null };
+      species: f.species.trim() || null, components: blend ? f.components : null };
     if (leftTyped !== undefined && (leftTyped == null || leftTyped < 0 || f.amountG == null || leftTyped > f.amountG))
       return setError(`Coffee left must be between 0 and the bag size${f.amountG != null ? ` (${f.amountG} g)` : ""}.`);
     try {

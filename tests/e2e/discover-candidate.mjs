@@ -84,6 +84,14 @@ try {
   await page.getByRole("alert").filter({ hasText: /add up to 100/ }).waitFor();
   assert.equal(await page.getByTestId("candidate-form").isVisible(), true, "refused while the shares don't add up");
   await page.fill("#c-c1-pct", "30");
+  await page.fill("#c-c0-elevationLow", "2000");
+  await page.fill("#c-c0-elevationHigh", "1800");
+  await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
+  await page.getByRole("alert").filter({ hasText: "The top of the elevation range is below the bottom." }).waitFor();
+  await page.fill("#c-c0-elevationLow", "");
+  await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
+  await page.getByRole("alert").filter({ hasText: "Enter the bottom of the elevation range too" }).waitFor();
+  await page.fill("#c-c0-elevationHigh", "");
   await page.getByTestId("c-blend-summary").getByText(/Brazil, Ethiopia/).waitFor();
   await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
   await page.getByTestId("candidate-form").waitFor({ state: "detached" });

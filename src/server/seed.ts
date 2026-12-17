@@ -1,6 +1,6 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
-import { readElevation, tidyElevation } from "../shared/elevation.js";
-import { componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
+import { readElevation, strictElevation, tidyElevation } from "../shared/elevation.js";
+import { coffeeWithComponents, componentsProblem, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -50,6 +50,16 @@ function seedElevation(i: any) {
   if (e.elevationLow != null || !i.elevation) return { ...e, note: null };
   const r = readElevation(String(i.elevation));
   return { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh, note: r.note };
+}
+
+function seedComponents(input: unknown, unread: string[] = []) {
+  if (!Array.isArray(input)) return [];
+  return tidyComponents(input.flatMap((part) => {
+    if (!part || typeof part !== "object" || Array.isArray(part)) return [];
+    const elev = strictElevation(part.elevationLow, part.elevationHigh);
+    if (!elev) unread.push(`Component elevation (${part.origin || part.name || "unnamed"}): ${part.elevationLow ?? "no bottom"} to ${part.elevationHigh ?? "no top"} m.`);
+    return [{ ...part, ...(elev ?? { elevationLow: null, elevationHigh: null }) }];
+  }), unread);
 }
 
 export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
@@ -127,15 +137,14 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     for (const i0 of inv?.items ?? []) {
       // A blend's own fields are its components' summary (src/shared/composition.ts).
       const unread: string[] = []; // elevation text that couldn't be read (or hedged): kept in the bag's notes
-      const parts = tidyComponents(Array.isArray(i0.components) ? i0.components : [], unread);
-      // As the API does: two or more = a blend (its own values their summary); one left = a single origin with its values.
-      const one = parts.length === 1 ? Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)) : {};
-      const i = parts.length >= 2 && !componentsProblem(parts) ? { ...i0, ...summaryOf(parts), components: JSON.stringify(parts) } : { ...i0, ...one, components: null };
-      const { note: elevNote, ...elev } = seedElevation(i);
+      const parts = seedComponents(i0.components, unread);
+      const { note: elevNote, ...baseElevation } = seedElevation(i0);
       if (elevNote) unread.push(elevNote);
+      const i = coffeeWithComponents({ ...i0, ...baseElevation, components: parts.length > 1 && componentsProblem(parts) ? null : parts });
+      const elev = tidyElevation(i.elevationLow, i.elevationHigh);
       upsert(db, "inventory_items", {
         id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null,
-        variety: i.variety ?? null, producer: i.producer ?? null, ...elev, elevation: null, species: i.species ?? null, components: i.components,
+        variety: i.variety ?? null, producer: i.producer ?? null, ...elev, elevation: null, species: i.species ?? null, components: j(i.components),
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
         tastingNotes: JSON.stringify(Array.isArray(i.tastingNotes) ? i.tastingNotes : splitTags(i.tastingNotes)),
@@ -180,11 +189,13 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       for (const e of editions) {
         upsert(db, "board_editions", { id: e.id, weekLabel: e.weekLabel, seasonNote: e.seasonNote ?? null, createdAt: e.createdAt ?? t });
         report.editions++;
-        for (const p of e.picks ?? []) {
+        for (const p0 of e.picks ?? []) {
+          const p = coffeeWithComponents({ ...p0, components: seedComponents(p0.components) }, true);
           upsert(db, "picks", {
             id: p.id, editionId: e.id, rank: p.rank ?? null, kind: p.kind ?? "pick", name: p.name, roaster: p.roaster ?? null,
             origin: p.origin ?? null, processMethod: p.processMethod ?? null, tastingNotes: p.tastingNotes ?? null,
-            roastLevel: p.roastLevel ?? null, priceAmount: p.priceAmount ?? null, priceText: p.priceText ?? null,
+            roastLevel: p.roastLevel ?? null, species: p.species ?? null, variety: p.variety ?? null, producer: p.producer ?? null,
+            ...tidyElevation(p.elevationLow, p.elevationHigh), components: j(p.components), priceAmount: p.priceAmount ?? null, priceText: p.priceText ?? null,
             url: p.url ?? null, whyFit: p.whyFit ?? null, brewTip: p.brewTip ?? null, funkRisk: p.funkRisk ?? null,
             status: p.status ?? "new", inventoryState: p.inventoryState ?? "not_added",
           });

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- CoffeeJSON links and files share the same validated document. If a valid share can't be made, Brewlab explains why.
+- CoffeeJSON re-shares keep durations and harvest details with their original steps and blend components.
+- Discover keeps valid blend details from research, reports what it leaves out, and includes queued blends in research.
+- Bag and Discover forms reject invalid elevation ranges. Demo and other board seeds keep blend components.
+- Pasting into a time field replaces the whole selected time.
+- CoffeeJSON imports use the server's date when the device supplies an invalid day.
 - **Species and blends.** A bag can say its species (Arabica, Robusta (Canephora), Liberica, Excelsa, Eugenioides, Stenophylla or your own). A blend lists its components, each with its own origin, process, species, variety, producer, elevation and, if the roaster says, its share (60% Brazil, 40% Colombia): *Make it a blend* in the bag editor. Shares are optional; when every component has one they must add up to 100%. The Stash card and the coffee page show the components, the Stash and Brew Log can filter by species and by blend or single origin, and Insights has Species and Blends charts. Filters and Insights count a blend under each of its origins, processes, varieties and species (once each; shares don't weight ratings). The assistant knows about both and can fill them in.
 - Variety suggests as you type: the varieties already in your Stash first (in your spelling), then a list of common ones (Gesha, SL28, Castillo, Conilon, …) that also knows other spellings (typing Geisha finds Gesha). Anything typed is kept as typed.
 - Fields you fill in again and again suggest what you've used before as you type: the roaster, coffee name and producer (Edit bag, Discover's Add a coffee and Tried), and a grinder or brewer's brand and burrs (the gear editor, with the gear library's too). Only from what you can see in a household; anything typed is kept as typed.

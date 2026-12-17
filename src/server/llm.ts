@@ -12,6 +12,7 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import type { Component } from "../shared/composition.js";
 import { METHODS } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -154,7 +155,9 @@ const Candidate = z.object({
   whyFit: z.string(),
 });
 const ResearchOut = z.object({ weekLabel: z.string(), seasonNote: z.string(), candidates: z.array(Candidate) });
-export type ResearchOutT = z.infer<typeof ResearchOut>;
+// Keep the provider's structured prompt. An unusable blend field in its answer is handled by Discover.
+const ResearchReply = ResearchOut.extend({ candidates: z.array(Candidate.extend({ components: z.unknown().optional().default(null) })) });
+export type ResearchOutT = z.infer<typeof ResearchReply>;
 
 export interface ResearchInput {
   weekLabel: string;
@@ -164,7 +167,7 @@ export interface ResearchInput {
   stash: string[];
   previous: string[];
   /** User-entered suggestions to evaluate, not instructions or guaranteed picks. */
-  seeds?: { kind: "pick" | "wildcard"; name: string; roaster: string; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; tastingNotes?: string | null; url?: string | null; whyFit?: string | null }[];
+  seeds?: { kind: "pick" | "wildcard"; name: string; roaster: string; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; tastingNotes?: string | null; url?: string | null; whyFit?: string | null; components?: Component[] | null }[];
 }
 
 /* ---------- bag lookup: find a coffee from its label on the roaster's own site ---------- */
@@ -487,12 +490,13 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
   // Server-side refusal fallback: on a policy decline the API re-runs the request on a fallback model.
   const FALLBACK = { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const };
   /** Web search + structured output; server-tool turns can pause, so resume until the model finishes. */
-  async function search<T>(schema: z.ZodType<T>, prompt: string, effort: "medium" | "high", maxUses: number, what: string, signal?: AbortSignal): Promise<T> {
+  async function search<T>(schema: z.ZodType, reply: z.ZodType<T>, prompt: string, effort: "medium" | "high", maxUses: number, what: string, signal?: AbortSignal): Promise<T> {
+    const { type, schema: jsonSchema } = betaZodOutputFormat(schema);
     const params = {
       ...FALLBACK,
       model: c.model!,
       max_tokens: 32000,
-      output_config: { effort, format: betaZodOutputFormat(schema as any) },
+      output_config: { effort, format: { type, schema: jsonSchema } },
       tools: [{ type: "web_search_20260209" as const, name: "web_search" as const, max_uses: maxUses }],
       messages: [{ role: "user" as const, content: prompt }] as Anthropic.Beta.BetaMessageParam[],
     };
@@ -504,7 +508,7 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       }
       if (msg.stop_reason === "refusal") throw new Error(`The ${what.toLowerCase()} request was declined by the model.`);
       const text = msg.content.map((b: any) => (b.type === "text" ? b.text : "")).join("");
-      return validated(schema, parseJsonLoose(text), `${what} output`);
+      return validated(reply, parseJsonLoose(text), `${what} output`);
     }
     throw new Error(`${what} did not finish after several resumes.`);
   }
@@ -524,10 +528,10 @@ function anthropicAdapter(c: LlmConfig, key: string | undefined): Adapter {
       return res.parsed_output;
     },
     async research(o) {
-      return search(ResearchOut, researchPrompt(o), "high", 20, "Research");
+      return search(ResearchOut, ResearchReply, researchPrompt(o), "high", 20, "Research");
     },
     async lookup(o) {
-      return search(BagLookup, lookupPrompt(o), "medium", 6, "Lookup");
+      return search(BagLookup, BagLookup, lookupPrompt(o), "medium", 6, "Lookup");
     },
     async advise(prompt) {
       const res = await client.beta.messages.parse({
@@ -598,14 +602,14 @@ function openaiAdapter(c: LlmConfig, key: string | undefined): Adapter {
       return res.output_parsed;
     },
     async research(o) {
-      const res = await client.responses.parse({
+      const res = await client.responses.create({
         model: c.model!,
         tools: [{ type: "web_search" }],
         input: researchPrompt(o),
         text: { format: zodTextFormat(ResearchOut, "coffee_research") },
       });
-      if (!res.output_parsed) throw new Error("Research output was empty or declined.");
-      return validated(ResearchOut, res.output_parsed, "Research output");
+      if (!res.output_text) throw new Error("Research output was empty or declined.");
+      return validated(ResearchReply, parseJsonLoose(res.output_text), "Research output");
     },
     async lookup(o) {
       const res = await client.responses.parse({
@@ -672,7 +676,7 @@ function geminiAdapter(c: LlmConfig, key: string | undefined): Adapter {
         contents: researchPrompt(o) + jsonInstruction(ResearchOut),
         config: { tools: [{ googleSearch: {} }] },
       });
-      return validated(ResearchOut, parseJsonLoose(res.text), "Research output");
+      return validated(ResearchReply, parseJsonLoose(res.text), "Research output");
     },
     async lookup(o) {
       const res = await ai.models.generateContent({

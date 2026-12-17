@@ -490,38 +490,62 @@ export function NumInput(props: {
 export function TimeInput(props: { value: number | null | undefined; onChange: (n: number | null) => void; min?: number; max?: number; id?: string; "aria-label"?: string; className?: string; placeholder?: string }) {
   const { value, onChange } = props;
   const [text, setText] = useState(fmtClock(value));
-  const focused = useRef(false), fresh = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  const focused = useRef(false), fresh = useRef(false), composing = useRef(false);
+  const selection = useRef<{ start: number | null; end: number | null } | null>(null);
+  const rememberSelection = (el: HTMLInputElement) => { selection.current = { start: el.selectionStart, end: el.selectionEnd }; };
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    const beforeInput = () => rememberSelection(el);
+    el.addEventListener("beforeinput", beforeInput);
+    return () => el.removeEventListener("beforeinput", beforeInput);
+  }, []);
   useEffect(() => { if (!focused.current) setText(fmtClock(value)); }, [value]);
   const n = digitsToSec(clockDigits(text));
   const bad = n != null && ((props.min != null && n < props.min) || (props.max != null && n > props.max));
+  const accept = (raw: string, format = fmtDigits) => {
+    fresh.current = false;
+    const digits = clockDigits(raw);
+    const seconds = digitsToSec(digits);
+    setText(format(digits));
+    onChange(seconds);
+  };
   return (
-    <input id={props.id} className={`num time ${bad ? "invalid" : ""} ${props.className ?? ""}`} type="text" inputMode="numeric" autoComplete="off"
+    <input ref={input} id={props.id} className={`num time ${bad ? "invalid" : ""} ${props.className ?? ""}`} type="text" inputMode="numeric" autoComplete="off"
       aria-label={props["aria-label"]} aria-invalid={bad || undefined} placeholder={props.placeholder ?? "m:ss"} value={text}
       onFocus={(e) => {
         focused.current = true; fresh.current = true;
-        // A tap selects the time, so typing replaces it (a phone puts the caret where the finger was, after focus).
+        // A phone may put the caret where the finger was after focus. Remember what was selected before the edit.
         const el = e.currentTarget;
+        rememberSelection(el);
         requestAnimationFrame(() => { if (document.activeElement === el && fresh.current) el.select(); });
       }}
       onPointerUp={(e) => { if (fresh.current) { e.preventDefault(); e.currentTarget.select(); } }}
-      onBlur={() => { focused.current = false; setText(fmtClock(value)); }}
+      onBlur={(e) => {
+        focused.current = false;
+        if (composing.current) {
+          composing.current = false;
+          accept(e.currentTarget.value, (digits) => fmtClock(digitsToSec(digits)));
+        } else setText(fmtClock(value));
+      }}
+      onCompositionStart={() => { composing.current = true; fresh.current = false; }}
+      onCompositionEnd={(e) => {
+        if (!composing.current) return;
+        composing.current = false;
+        accept(e.currentTarget.value);
+      }}
       onChange={(e) => {
-        let raw = e.target.value;
-        // The first key after a tap starts a new time wherever the caret was, if the phone dropped the selection (typing 9
-        // into 3:15 is 0:09, never 39:15 or 3:159; Backspace clears it). Only a pure insertion or deletion counts as a key:
-        // a value replaced as a whole (the selection kept, a paste, autofill) is taken as it is.
-        if (fresh.current && text) {
-          let i = 0;
-          while (i < text.length && i < raw.length && raw[i] === text[i]) i++;
-          let j = 0;
-          while (j < text.length - i && j < raw.length - i && raw[raw.length - 1 - j] === text[text.length - 1 - j]) j++;
-          if (raw.length > text.length && i + j === text.length) raw = raw.slice(i, raw.length - j); // typed into the old text
-          else if (raw.length < text.length && i + j >= raw.length) raw = ""; // a character of the old text deleted
+        let raw = e.currentTarget.value;
+        const event = e.nativeEvent as InputEvent;
+        if (composing.current || event.isComposing) { setText(raw); return; }
+        const sel = selection.current;
+        if (fresh.current && text && sel?.start != null && sel.start === sel.end) {
+          const before = text.slice(0, sel.start), after = text.slice(sel.start);
+          if (event.inputType === "insertText" && typeof event.data === "string" && /^\d$/.test(event.data) && raw === before + event.data + after) raw = event.data;
+          if (event.inputType === "deleteContentBackward" && before && raw === before.slice(0, -1) + after) raw = "";
         }
-        fresh.current = false;
-        const d = clockDigits(raw);
-        setText(fmtDigits(d));
-        onChange(digitsToSec(d));
+        accept(raw);
       }} />
   );
 }

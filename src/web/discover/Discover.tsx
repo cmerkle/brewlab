@@ -2,7 +2,7 @@ import { httpUrl } from "../../shared/url";
 import { splitTags, statedText } from "../../shared/stash";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readElevation, type Elevation } from "../../shared/elevation";
-import { blendWords, tidyComponents, varietySuggestions, type Component } from "../../shared/composition";
+import { blendWords, varietySuggestions, type Component } from "../../shared/composition";
 import { BlendFields, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
 import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
@@ -483,7 +483,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
     setSaving(true);
     try {
       // A blend's cards as components (a blend's own origin, process … are worked out from them by the server).
-      const body = { ...f, components: f.components.length >= 2 ? tidyComponents(f.components) : null };
+      const body = { ...f, components: f.components.length >= 2 ? f.components : null };
       if (candidate) await api.put(`/api/discover/candidates/${candidate.id}`, { ...candidate, ...body });
       else await api.post("/api/discover/candidates", body);
       await onSaved();

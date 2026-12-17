@@ -15,7 +15,7 @@ const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
 const { loadCatalog } = await import("../dist/server/catalog.js");
 const { decodeCoffeeJsonInput, coffeeJsonLink } = await import("../dist/server/routes-coffeejson.js");
-const { waterDensity, COFFEEJSON_ID, readCoffeeJson, pickLocale, toCoffeeJson, beanElement, bagToCoffeeJson, recipeElement, CoffeeJsonError } = await import("../dist/shared/coffeejson.js");
+const { waterDensity, COFFEEJSON_ID, readCoffeeJson, pickLocale, toCoffeeJson, beanElement, bagToCoffeeJson, recipeBase, recipeElement, CoffeeJsonError } = await import("../dist/shared/coffeejson.js");
 const { registryLookup, cjVocab } = await import("../dist/server/routes-coffeejson.js");
 const { convertSetting } = await import("../dist/shared/grind.js");
 const spec = JSON.parse(fs.readFileSync(new URL("./fixtures/spec-grinders.json", import.meta.url)));
@@ -466,6 +466,32 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     assert.equal(r.body.leftOut.length, 1);
     assert.equal(r.body.notesFromRoaster, false, "notes typed in Brewlab: the share asks (and starts with them off)");
     assert.equal((await call("GET", "/api/inventory/999999/coffeejson")).status, 404);
+
+    const accented = "Cafe\u0301 Cup";
+    const withBadUrl = await call("POST", "/api/coffeejson/read", { text: JSON.stringify({ coffeejson: "1.3", recipes: [
+      { ...docIn.recipes[0], title: accented, based_on: "https://example.test/%zz" },
+    ] }) });
+    const opened = withBadUrl.body.recipes[0];
+    assert.notEqual(opened.draft.name, accented.normalize("NFC"));
+    const saved = (await call("POST", "/api/recipes", { ...opened.draft, inventoryId: bag.id, coffeejson: opened.carried })).body;
+    const urls = [`/api/recipes/${saved.id}/coffeejson`, `/api/inventory/${bag.id}/coffeejson?recipes=1`];
+    for (const url of urls) {
+      const reply = await call("GET", url);
+      assert.equal(reply.status, 200, JSON.stringify(reply.body));
+      const { document, link } = reply.body;
+      assert.ok(runtimeSchema(document));
+      assert.deepEqual(decodeCoffeeJsonInput(link), document);
+      const cup = document.recipes.find((it) => it.title === accented.normalize("NFC"));
+      assert.ok(cup, "title is NFC in the file and link");
+      assert.equal(cup.based_on, undefined);
+    }
+    db.prepare("UPDATE recipes SET name='' WHERE id=?").run(saved.id);
+    for (const url of urls) {
+      const reply = await call("GET", url);
+      assert.equal(reply.status, 422);
+      assert.match(reply.body.error, /couldn't make a valid CoffeeJSON share/);
+      assert.equal(reply.body.document, undefined);
+    }
   } finally { server.close(); db.close(); }
 });
 
@@ -708,8 +734,20 @@ test("a share leaves out a value the sender got wrong that Brewlab carried (a ne
   const sb = shareable(schema, "beans", be, () => beanElement(b.draft, cjVocab(), { roasterNotes: false }, null).bean);
   assert.equal(sb.el.roast_date, undefined);
   valid({ coffeejson: "1.3", generator: gen, beans: [sb.el] }, "the checked bean", true);
-  // Without a schema (the catalog file missing), nothing changes.
-  assert.equal(shareable(null, "recipes", el, () => ({})).el, el);
+  assert.equal(shareable(null, "recipes", el, () => ({})), null);
+  assert.equal(shareable(schema, "recipes", {}, () => ({})), null);
+  const repaired = shareable(schema, "recipes", {
+    ...V60, lang: "!", author: { name: "Example Author" },
+    steps: [{ at_s: 0 }, 12, { at_s: 60 }],
+    localizations: { de: { steps: [false, { label: "Dropped" }, { label: "Last" }] } },
+  }, () => ({}));
+  assert.equal(repaired.el.lang, "und");
+  assert.deepEqual(repaired.el.author, { name: "Example Author" });
+  assert.deepEqual(repaired.el.localizations.de.steps, [{}, { label: "Last" }]);
+  assert.ok(runtimeSchema({ coffeejson: "1.3", recipes: [repaired.el] }));
+  const many = pruneToSchema({ properties: { links: { items: { format: "uri" } } } },
+    { links: Array(200).fill("https://example.test/%zz") }, 0);
+  assert.deepEqual([many.ok, many.removed.length], [true, 200]);
 });
 
 test("without the device's day, a roast date is checked against the server's day (not the latest day anywhere, UTC+14)", async () => {
@@ -724,6 +762,16 @@ test("without the device's day, a roast date is checked against the server's day
     assert.equal(res.status, 200, JSON.stringify(body));
     assert.equal(body.beans[0].draft.roastDate, null);
     assert.match(body.warnings.join(" ") + JSON.stringify(body.beans[0]), /in the future/);
+    for (const today of ["2026-02-30", "2026-99-01", tomorrow]) {
+      const reply = await fetch(`http://127.0.0.1:${server.address().port}/api/coffeejson/read`, { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ today, text: JSON.stringify({ coffeejson: "1.3", beans: [
+          { name: "Tomorrow Lot", roast_date: tomorrow }, { name: "Invalid Month", roast_date: "2026-99-01" },
+        ] }) }) });
+      assert.equal(reply.status, 200);
+      const out = await reply.json();
+      assert.equal(out.beans[0].draft.roastDate, today === tomorrow ? tomorrow : null);
+      assert.equal(out.beans[1].draft.roastDate, null);
+    }
   } finally { server.close(); }
 });
 
@@ -765,4 +813,65 @@ test("a share edits only what was edited: one field of a step, a step inserted, 
   assert.deepEqual(notes.localizations, { de: { name: "Hausmischung" } });
   assert.equal(notes.lang, "en");
   valid(bagToCoffeeJson(notes, [], gen), "a blend with edited notes", true);
+});
+
+test("URI and URI references agree with Ajv on escaped characters, relative paths and authority", () => {
+  for (const format of ["uri", "uri-reference"]) {
+    const ref = ajv.compile({ type: "string", format });
+    for (const s of ["https://example.test/%zz", "https://example.test/%C3%A9", "https://[::1]:8080/a?q=%23#here",
+      "https://[bad]/", "https://example.test/a#b#c", "https://example.test/a\\b",
+      "urn:example:cup", "../cup%20one#step", "//example.test/path", "#local", ""]) {
+      assert.equal(!validateSchema({ type: "string", format }, s).length, ref(s), `${format}: ${s}`);
+    }
+  }
+});
+
+test("CoffeeJSON source steps stay with the edited or moved cue through prep and legacy Finish", () => {
+  const gear = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+  const recipe = { ...V60, steps: [
+    { kind: "prep", instruction: "Rinse the paper", marker: "prep" },
+    { kind: "prep", label: "Wet the grounds", at_s: 0, to_water: { min: 35, max: 45, unit: "gram" }, action_duration_s: 7 },
+    { kind: "stir", label: "Stir", at_s: 20, marker: "first" },
+    { kind: "stir", label: "Stir", at_s: 20, marker: "second" },
+    { kind: "wait", label: "Pause", at_s: 20, marker: "pause" },
+    { at_s: 40, to_water: { value: 250, unit: "gram" } },
+  ] };
+  const x = readCoffeeJson({ coffeejson: "1.3", recipes: [recipe] }, libCtx()).recipes[0];
+  const [pour, , second, pause, last] = x.draft.steps;
+  const inserted = { label: "Prepare cup", detail: null, targetWaterG: null, atSec: 0 };
+  const finish = { label: "Finish", targetWaterG: null, atSec: 200 };
+  const out = recipeElement({ ...x.draft, steps: [inserted, { ...pour, label: "Wet evenly", detail: "Pour gently" }, pause, second, last, finish] }, gear, {}, x.carried);
+  assert.equal(out.finish_s, 200);
+  assert.equal(out.steps.length, 6);
+  assert.deepEqual(out.steps[0], recipe.steps[0]);
+  assert.equal(out.steps[1].action_duration_s, undefined);
+  assert.deepEqual(out.steps[2], { ...recipe.steps[1], label: "Wet evenly", instruction: "Pour gently" });
+  assert.deepEqual(out.steps.slice(3).map((s) => s.marker ?? null), ["pause", "second", null]);
+  const older = (s) => { const { coffeejsonIndex, ...step } = s; return step; };
+  const oldSteps = [...x.draft.steps.map(older), finish];
+  const oldCarry = { raw: recipe, base: recipeBase({ ...x.draft, steps: oldSteps }) };
+  const oldOut = recipeElement({ ...x.draft, steps: [inserted, ...oldSteps] }, gear, {}, oldCarry);
+  assert.equal(oldOut.finish_s, 200);
+  assert.deepEqual(oldOut.steps.slice(0, 3).map((s) => [s.marker, s.action_duration_s]), [["prep", undefined], [undefined, undefined], [undefined, 7]]);
+  assert.equal(oldOut.steps.filter((s) => ["first", "second"].includes(s.marker)).length, 0, "ambiguous older cues are written fresh");
+  const role = recipeElement({ ...x.draft, steps: [{ ...pour, label: "Bloom" }, second, last] }, gear, {}, x.carried);
+  assert.equal(role.steps[1].kind, "bloom");
+  const ambiguous = recipeElement({ ...x.draft, steps: [pour, second, { ...second, label: "New cue" }, last] }, gear, {}, x.carried);
+  assert.deepEqual(ambiguous.steps.slice(2, 4).map((s) => s.marker), [undefined, undefined]);
+});
+
+test("CoffeeJSON blend replacements and removals keep harvests with their original components", () => {
+  const bean = { name: "Three Lots", origin: { type: "blend", items: [
+    { country: "BR", name: "First Lot", harvest_time: "2025", marker: 1 },
+    { country: "CO", name: "Second Lot", harvest_time: "2026", marker: 2 },
+    { country: "ET", name: "Third Lot", harvest_time: "2024", marker: 3 },
+  ] } };
+  const b = readCoffeeJson({ coffeejson: "1.3", beans: [bean] }, libCtx()).beans[0];
+  const [first, , third] = b.draft.components;
+  for (const added of [[], [{ name: "Fourth Lot", origin: "Peru" }]]) {
+    const { origin } = beanElement({ ...b.draft, components: [third, first, ...added] }, cjVocab(), {}, b.carried).bean;
+    assert.equal(origin.items.length, 2 + added.length);
+    assert.deepEqual(origin.items.slice(0, 2), [bean.origin.items[2], bean.origin.items[0]]);
+    if (added.length) assert.deepEqual([origin.items[2].name, origin.items[2].harvest_time, origin.items[2].marker], ["Fourth Lot", undefined, undefined]);
+  }
 });

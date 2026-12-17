@@ -66,6 +66,14 @@ try {
     await page.locator("#bf-c0-pct").fill("70");
     await page.locator("#bf-c2-pct").fill("10");
     await page.locator("#bf-c2-processMethod").selectOption("Washed");
+    await page.fill("#bf-c0-elevationLow", "2000");
+    await page.fill("#bf-c0-elevationHigh", "1800");
+    await page.getByRole("button", { name: "Save bag" }).click();
+    await page.getByRole("alert").filter({ hasText: "The top of the elevation range is below the bottom." }).waitFor();
+    await page.fill("#bf-c0-elevationLow", "");
+    await page.getByRole("button", { name: "Save bag" }).click();
+    await page.getByRole("alert").filter({ hasText: "Enter the bottom of the elevation range too" }).waitFor();
+    await page.fill("#bf-c0-elevationHigh", "");
     // Variety suggests the Stash's own as you type the part after the last comma (the demo's House Blend has Castillo).
     await page.locator("#bf-c2-variety").fill("Heirloom, ");
     await page.locator("#bf-c2-variety").pressSequentially("cas");

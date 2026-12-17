@@ -18,6 +18,8 @@ export function varietiesOf(text: string | null | undefined): string[] {
 }
 
 export type Component = {
+  /** Index in a carried CoffeeJSON origin, when this component came from one. */
+  coffeejsonIndex?: number;
   /** The component as the roaster names it ("Cerrado lot"), optional. */
   name?: string | null;
   origin?: string | null;
@@ -60,7 +62,7 @@ export const isBlend = (b: Composed | null | undefined): boolean => (b?.componen
  */
 export function tidyComponents(list: Component[] | null | undefined, unread?: string[]): Component[] {
   return (list ?? []).map((c) => {
-    const out: Component = {};
+    const out: Component = c.coffeejsonIndex == null ? {} : { coffeejsonIndex: c.coffeejsonIndex };
     for (const k of TEXT_FIELDS) out[k] = clean(c[k]);
     let e = tidyElevation(c.elevationLow, c.elevationHigh);
     const old = clean(c.elevation);
@@ -113,7 +115,7 @@ export function summaryOf(list: Component[]): Required<Pick<Composed, "origin" |
     origin: join(uniq(list.map((c) => c.origin))),
     processMethod: join(uniq(list.map((c) => c.processMethod))),
     variety: join(uniq(list.flatMap((c) => varietiesOf(c.variety)))),
-    species: join(uniq(list.map((c) => c.species))),
+    species: join(uniq(list.map((c) => c.species)), ", ", 100),
     producer: join(uniq(list.map((c) => c.producer)), "; "),
     elevationLow: lo,
     elevationHigh: lo != null && hi != null && hi > lo ? hi : null,
@@ -206,6 +208,11 @@ export function coffeeWithComponents<T extends Composed>(c: T, lenient = false):
     else { dropped = `the blend's components (${componentsProblem(parts)})`; parts = []; }
   }
   if (parts.length >= 2) return { ...c, ...summaryOf(parts), components: parts, dropped };
-  if (parts.length === 1) return { ...c, ...Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)), components: null, dropped };
+  if (parts.length === 1) {
+    const one = parts[0];
+    const fields = Object.fromEntries(TEXT_FIELDS.filter((k) => k !== "name" && one[k] != null).map((k) => [k, one[k]]));
+    const elevation = one.elevationLow == null ? {} : { elevationLow: one.elevationLow, elevationHigh: one.elevationHigh };
+    return { ...c, ...fields, ...elevation, components: null, dropped };
+  }
   return { ...c, components: null, dropped };
 }

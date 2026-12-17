@@ -75,6 +75,12 @@ export function fmtElevation(e: Partial<Elevation> | null | undefined, unit: Ele
 export const elevationMid = (e: Partial<Elevation> | null | undefined): number | null =>
   e?.elevationLow == null ? null : e.elevationHigh != null && e.elevationHigh > e.elevationLow ? (e.elevationLow + e.elevationHigh) / 2 : e.elevationLow;
 
+/** A numeric pair that can be saved as given. Equal endpoints count as a single elevation. */
+export function strictElevation(low: unknown, high: unknown): Elevation | null {
+  const e = tidyElevation(low, high);
+  return e.elevationLow === (low ?? null) && (e.elevationHigh === (high ?? null) || high === low) ? e : null;
+}
+
 /** Low and high checked: numbers within 0–MAX_ELEVATION_M, the high above the low (else dropped); a high without a low becomes the low. */
 export function tidyElevation(low: unknown, high: unknown): Elevation {
   const ok = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= MAX_ELEVATION_M ? x : null);

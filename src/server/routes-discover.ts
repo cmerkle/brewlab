@@ -1,11 +1,11 @@
 import { httpUrl } from "../shared/url.js";
-import { tidyElevation } from "../shared/elevation.js";
+import { strictElevation, tidyElevation } from "../shared/elevation.js";
 import { coffeeWithComponents, type Component } from "../shared/composition.js";
 import { statedText } from "../shared/stash.js";
 import { publicResearchUrl } from "./imports.js";
 import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
-import { TastingSchema, AvoidSchema, CandidateSchema, type Candidate, firstError } from "./schemas.js";
+import { TastingSchema, AvoidSchema, CandidateSchema, researchComponents, type Candidate, firstError } from "./schemas.js";
 import { addToInventory } from "./routes-brew.js";
 import { applyMatchingRules, norm, type Dropped } from "./rules.js";
 import { llmConfig, researchSupported, researchCandidates } from "./llm.js";
@@ -65,7 +65,7 @@ export interface RefreshResult {
 
 /** Apply the matching rules and publish an edition. Ranks: picks first (in given order), wildcard last. */
 export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabel: string, seasonNote: string | null, source: string, opts: { rankByTaste?: boolean } = {}): RefreshResult {
-  let { kept, dropped } = applyMatchingRules(cands, ruleContext(db, uid));
+  let { kept, dropped } = applyMatchingRules(cands.map((c) => coffeeWithComponents(c)), ruleContext(db, uid));
   // Entered candidates (no AI research) are ranked by the taste summary, each with its reason.
   if (opts.rankByTaste) {
     const s = tasteSummary(db, uid);
@@ -88,9 +88,7 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
   const ordered = [...picks.slice(0, wild.length ? 5 : 6), ...wild.slice(0, 1)];
   const editionId = db.transaction(() => {
     const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt, userId) VALUES (?, ?, ?, ?)").run(weekLabel, seasonNote, nowIso(), uid);
-    ordered.forEach((c0, i) => {
-      // A blend's own origin/process/… are its components' summary, as on a bag.
-      const c = coffeeWithComponents(c0);
+    ordered.forEach((c, i) => {
       db.prepare(
         `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
          VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
@@ -121,6 +119,7 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
   let hadQueuedSuggestions = false;
   try {
     let cands = opts.candidates;
+    const warnings: string[] = [];
     let seasonNote: string | null = null;
     let source = opts.trigger === "schedule" ? "Scheduled refresh" : "Manual refresh";
     const queued = (!cands || cands.length === 0)
@@ -140,10 +139,18 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
         avoid: ctx.avoids.map(fmt),
         stash: ctx.stash.filter((s) => s.status !== "finished").map(fmt),
         previous: prev.map(fmt),
-        seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url: await publicResearchUrl(url) }))),
+        seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url, components }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, components, url: await publicResearchUrl(url) }))),
       });
-      // An elevation out of range, or blend components that don't pass the editor's check, are dropped, not fatal.
-      cands = out.candidates.map((c) => CandidateSchema.parse({ ...c, ...tidyElevation(c.elevationLow, c.elevationHigh), components: coffeeWithComponents({ components: c.components }, true).components }));
+      cands = out.candidates.map((c) => {
+        const omitted: string[] = [];
+        const components = researchComponents(c.components, (what) => omitted.push(what));
+        const elevation = strictElevation(c.elevationLow, c.elevationHigh);
+        if (!elevation) omitted.push("the elevation");
+        const { dropped, ...coffee } = coffeeWithComponents({ ...c, elevationLow: null, elevationHigh: null, ...elevation, components }, true);
+        if (dropped) omitted.push(dropped);
+        if (omitted.length) warnings.push(`${c.name}: left out ${omitted.join(", ")}.`);
+        return CandidateSchema.parse(coffee);
+      });
       seasonNote = out.seasonNote;
       source += ` (LLM research: ${deps.llmConfig().provider}${queued.length ? "; suggested coffees considered" : ""})`;
     } else if ((!cands || cands.length === 0) && queued.length) {
@@ -180,8 +187,9 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
       result.note += ` Suggestions: ${published} added to the board; ${retained} remain queued.`;
       if (published) result.note += ` Added: ${result.suggestions.filter((s) => s.outcome === "published").map((s) => `${s.name} (${s.roaster})`).join(", ")}.`;
       if (retained) result.note += ` ${result.suggestions.filter((s) => s.outcome === "retained").map((s) => `${s.name} (${s.roaster}): ${s.reason}`).join(" ")}`;
-      setRefresh(db, uid, result.status, result.note);
     }
+    if (warnings.length) result.note += ` ${warnings.join(" ")}`;
+    if (queued.length || warnings.length) setRefresh(db, uid, result.status, result.note);
     return result;
   } catch (e: any) {
     const note = `Refresh failed: ${e?.message ?? e}${hadQueuedSuggestions ? ". Your suggestions remain queued." : ""}`;
