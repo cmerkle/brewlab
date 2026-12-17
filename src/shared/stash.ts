@@ -106,15 +106,23 @@ export interface RoastLevelDef { id: string; label: string; aliases: string[]; r
 export interface RestWindow { rest: number; peakEnd: number }
 export interface FrozenPeriod { from: string; to: string | null }
 /** Frozen intervals are elapsed instants; roast dates denote local calendar days. */
+/**
+ * An instant as local wall-clock milliseconds: differences between two of these count calendar days, so a span across a
+ * daylight-saving change isn't an hour long or short (otherwise day 45 read as day 46 in the last hour of the evening).
+ */
+export const wallMs = (ms: number) => ms - new Date(ms).getTimezoneOffset() * 60_000;
+
 export function freshnessAge(roastDate: string | null | undefined, periods: FrozenPeriod[] = [], now = new Date()): { chronological: number | null; effective: number | null; frozenDays: number; frozen: boolean } {
-  const at = now.getTime();
   // A roast has a calendar date, not a time zone. Once a freeze is recorded, anchor its
-  // estimated midnight to that event's offset so different household devices agree on its age.
+  // estimated midnight to that event's offset so different household devices agree on its age
+  // (a fixed offset has no daylight saving); otherwise count local calendar days (wallMs).
   const zone = periods[0]?.from.match(/(Z|[+-]\d{2}:\d{2})$/)?.[1] ?? "";
-  const start = roastDate ? new Date(`${roastDate}T00:00:00${zone}`).getTime() : NaN;
+  const w = zone ? (x: number) => x : wallMs;
+  const at = w(now.getTime());
+  const start = roastDate ? w(new Date(`${roastDate}T00:00:00${zone}`).getTime()) : NaN;
   let frozenMs = 0;
   for (const p of periods) {
-    const a = Date.parse(p.from), b = p.to ? Date.parse(p.to) : at;
+    const a = w(Date.parse(p.from)), b = p.to ? w(Date.parse(p.to)) : at;
     if (Number.isFinite(a) && Number.isFinite(b)) frozenMs += Math.max(0, Math.min(b, at) - Math.max(a, Number.isFinite(start) ? start : a));
   }
   const chronological = Number.isFinite(start) && at >= start ? (at - start) / 86400000 : null;

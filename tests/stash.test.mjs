@@ -311,3 +311,20 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     assert.equal((await call("GET", "/api/coffee-uses?who=household")).status, 403, "others' only with Insights sharing on");
   } finally { server.close(); }
 });
+
+test("days off roast and days open count calendar days across a daylight-saving change", async () => {
+  // In a zone with daylight saving (whatever this machine's zone is), the evening and early-morning hours used to be a day off.
+  const { execFileSync } = await import("node:child_process");
+  const script = `
+    const { freshnessAge } = await import(${JSON.stringify(new URL("../dist/shared/stash.js", import.meta.url).href)});
+    const { openAge } = await import(${JSON.stringify(new URL("../dist/shared/coffee.js", import.meta.url).href)});
+    const f = (d, now) => Math.floor(freshnessAge(d, [], new Date(now)).effective);
+    console.log(JSON.stringify([
+      f("2026-10-24", "2026-12-08T23:30:00"),             // clocks went back Oct 25: was 46
+      f("2026-03-20", "2026-04-08T00:30:00"),             // clocks went forward Mar 29: was 18
+      Math.floor(openAge("2026-10-24", [], new Date("2026-12-08T23:30:00"))),
+      Math.floor(freshnessAge("2026-10-24", [{ from: "2026-11-01T12:00:00+01:00", to: "2026-11-11T12:00:00+01:00" }], new Date("2026-12-08T23:30:00+01:00")).effective),
+    ]));`;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, TZ: "Europe/Berlin" } }).toString();
+  assert.deepEqual(JSON.parse(out), [45, 19, 45, 35]);
+});

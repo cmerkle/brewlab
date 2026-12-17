@@ -1,6 +1,6 @@
 // One coffee (a bag) over its life: its age at each brew, how long it has been open, the freshness window
 // stretched by your own ratings, and the events for its timeline. Pure functions (the coffee page and tests).
-import { freshnessAge, restWindowFor, type FrozenPeriod, type RestWindow, type RoastLevelDef, type RestOverrides } from "./stash.js";
+import { freshnessAge, wallMs, restWindowFor, type FrozenPeriod, type RestWindow, type RoastLevelDef, type RestOverrides } from "./stash.js";
 
 /** Settings → Brewing → "Rest and peak window": the open-bag rule of thumb and learning from your ratings. */
 export interface FreshnessSettings {
@@ -16,11 +16,11 @@ export const DEFAULT_FRESHNESS: FreshnessSettings = { openDays: 30, fromRatings:
 const DAY = 86_400_000;
 const localMidnight = (d: string) => new Date(`${d}T00:00:00`).getTime();
 
-/** Milliseconds of the frozen periods that fall between two instants. */
+/** Milliseconds of the frozen periods that fall between two instants (all as wallMs). */
 function frozenBetween(periods: FrozenPeriod[], from: number, to: number): number {
   let ms = 0;
   for (const p of periods) {
-    const a = Date.parse(p.from), b = p.to ? Date.parse(p.to) : to;
+    const a = wallMs(Date.parse(p.from)), b = p.to ? wallMs(Date.parse(p.to)) : to;
     if (Number.isFinite(a) && Number.isFinite(b)) ms += Math.max(0, Math.min(b, to) - Math.max(a, from));
   }
   return ms;
@@ -29,7 +29,8 @@ function frozenBetween(periods: FrozenPeriod[], from: number, to: number): numbe
 /** Days the bag has been open at `at` (frozen time after opening excluded); null if not opened by then. */
 export function openAge(openedDate: string | null | undefined, periods: FrozenPeriod[] = [], at = new Date()): number | null {
   if (!openedDate) return null;
-  const start = localMidnight(openedDate), t = at.getTime();
+  // Local calendar days (wallMs): a span across a daylight-saving change is a whole number of days.
+  const start = wallMs(localMidnight(openedDate)), t = wallMs(at.getTime());
   if (!Number.isFinite(start) || t < start) return null;
   return Math.max(0, (t - start - frozenBetween(periods, start, t)) / DAY);
 }
