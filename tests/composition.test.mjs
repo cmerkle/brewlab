@@ -126,6 +126,10 @@ test("filters, search, Insights and metrics count each component's values once; 
   // Insights: the blend's 5★ counts once toward Ethiopia (with the single's 3★), once toward Brazil and Vietnam.
   const items = brews.map((b) => ({ ...b, bag: b.bag }));
   assert.deepEqual(coffeeValues(blend, "species"), ["Arabica", "Robusta (Canephora)"]);
+  // Varieties (Your coffee's card): each component's, each once; a list splits.
+  assert.deepEqual(coffeeValues({ id: 7, name: "B", components: [{ origin: "Kenya", variety: "SL28, SL34" }, { origin: "Peru", variety: "SL28" }] }, "variety"), ["SL28", "SL34"]);
+  assert.deepEqual(coffeeValues({ id: 8, name: "S", variety: "Bourbon, Typica" }, "variety"), ["Bourbon", "Typica"]);
+  assert.deepEqual(coffeeValues({ id: 9, name: "N" }, "variety"), []);
   const r = rankBy(byValue(items, "origin"), (x) => x.value, (x) => x.rating);
   const eth = r.rows.find((x) => x.label === "Ethiopia");
   assert.equal(eth.count, 2);

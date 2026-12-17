@@ -117,6 +117,9 @@ try {
     await page.goto(`${base}/#/brew/insights/coffee`);
     await page.getByTestId("chart-coffee-species").waitFor();
     await page.getByTestId("chart-coffee-blend").waitFor();
+    // Varieties sits right after Species, then Elevations (eight cards in pairs).
+    const order = await page.locator('[data-testid^="chart-coffee-"]').evaluateAll((els) => els.map((e) => e.dataset.testid.replace("chart-coffee-", "")));
+    assert.deepEqual(order, ["roaster", "origin", "roastLevel", "processMethod", "species", "variety", "elevation", "blend"]);
     const t = page.getByTestId("stash-table");
     await t.locator("summary").click();
     const cols = t.getByRole("group", { name: "Columns to show" });

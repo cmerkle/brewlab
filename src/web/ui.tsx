@@ -788,6 +788,7 @@ export function confirmDiscard(dirty: boolean, message = "Discard your unsaved c
 /** Full-screen dialog: fixed to the viewport so it is always visible on a phone. */
 /** `bodyClassName`: e.g. "pinned" — the body fills the screen without scrolling and a child scrolls instead. */
 export function FullScreen({ title, onClose, children, footer, bodyClassName }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; bodyClassName?: string }) {
+  const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const [isTop, setIsTop] = useState(true);
@@ -855,16 +856,27 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
         <h2 ref={titleRef} tabIndex={-1}>{title}</h2>
       </header>
       {/* Scrolls on small screens, so it can take focus too (keyboard scrolling). */}
-      <div className={bodyClassName ? `fs-body ${bodyClassName}` : "fs-body"} tabIndex={0} role="region" aria-label={title}>{children}</div>
-      {footer && <footer className="fs-foot">{footer}</footer>}
+      <DialogErrorSlot.Provider value={footer ? errorSlot : null}>
+        <div className={bodyClassName ? `fs-body ${bodyClassName}` : "fs-body"} tabIndex={0} role="region" aria-label={title}>{children}</div>
+        {/* Errors from the form (ErrorBox) show here, pinned above the buttons where they can't be scrolled out of sight. */}
+        {footer && <footer className="fs-foot"><div className="fs-errors" ref={setErrorSlot} />{footer}</footer>}
+      </DialogErrorSlot.Provider>
     </div>,
     document.body,
   );
 }
 
+/**
+ * The nearest dialog's place for errors, just above its footer buttons (null outside a dialog, or in one without a footer):
+ * an error at the end of a long scrolled form was out of sight when it appeared.
+ */
+const DialogErrorSlot = createContext<HTMLElement | null>(null);
+
 export function ErrorBox({ error }: { error: string | null }) {
+  const slot = useContext(DialogErrorSlot);
   if (!error) return null;
-  return <div className="error" role="alert">{error}</div>;
+  const box = <div className="error" role="alert">{error}</div>;
+  return slot ? createPortal(box, slot) : box;
 }
 
 export const fmtDate = (iso: string | null | undefined) =>

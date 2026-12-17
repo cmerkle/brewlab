@@ -79,9 +79,9 @@ function delta(now: number | null, prev: number | null, period: Period, f: (n: n
   return d === 0 ? `Same as ${when}` : `${d > 0 ? "▲ +" : "▼ −"}${f(Math.abs(d))} vs ${when}`;
 }
 
-type BestBy = CoffeeField | "coffee" | "variety" | "recipe" | "brewer" | "grinder" | "water";
+type BestBy = CoffeeField | "coffee" | "recipe" | "brewer" | "grinder" | "water";
 const BEST_BY: { field: BestBy; label: string }[] = [
-  { field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, { field: "variety", label: "Varieties" },
+  { field: "coffee", label: "Coffees" }, ...COFFEE_FIELDS, // Varieties is one of them (after Species)
   { field: "recipe", label: "Recipes" }, { field: "brewer", label: "Brewers" }, { field: "grinder", label: "Grinders" }, { field: "water", label: "Waters" },
 ];
 
@@ -344,7 +344,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </div>
       </div>
       <div className="insights-grid">
-        {COFFEE_FIELDS.map((f) => {
+        {COFFEE_FIELDS.map((f, i) => {
           const byGrams = scope === "grams";
           // A blend counts under each of its components' origins, processes and species, so the subtitle counts each brew or bag once.
           const items = byValue(d.coffeeItems, f.field);
@@ -355,7 +355,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag && !x.use).length : 0;
           const what = f.label.replace(/s$/, "");
           return (
-            <ChartCard key={f.field} testId={`chart-coffee-${f.field}`} title={f.label}
+            // An odd card out takes the full width, like the Gear tab's, so the grid has no gap.
+            <ChartCard key={f.field} wide={COFFEE_FIELDS.length % 2 === 1 && i === COFFEE_FIELDS.length - 1} testId={`chart-coffee-${f.field}`} title={f.label}
               sub={(byGrams ? `${grams(Math.round(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · a blend counts under each" : "")}
               table={byGrams ? gramTable(r, what) : rankTable(r, what, fromBrews ? "Brews" : "Bags")}>
               <RankChart kind={coffeeChart} rows={byGrams ? gramRows(r) : rankRows(r, coffeeWord as [string, string])} total={byGrams ? grams(Math.round(r.total)) : String(r.total)} ariaLabel={`${f.label}: share of ${byGrams ? "coffee used" : coffeeWord[1]}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
