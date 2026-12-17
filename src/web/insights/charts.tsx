@@ -2,7 +2,7 @@
 // one hue (--chart-1, validated on both surfaces), bars ≤ 24px with a 4px rounded data end and a
 // square baseline, hairline solid gridlines on round ticks, a hover/focus tooltip on every mark,
 // and a table view for every chart (the card's "Table" toggle) so no value is hover-only.
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { niceTicks } from "../../shared/insights";
 
 /** Width of an element, kept current (the charts draw in real pixels so text never scales). */
@@ -23,6 +23,21 @@ export function useWidth<T extends HTMLElement>() {
   }, []);
   useEffect(() => () => ro.current?.disconnect(), []);
   return [ref, w] as const;
+}
+
+type OpenMark = () => void;
+
+function markProps(label: string, open?: OpenMark) {
+  return {
+    tabIndex: 0, role: open ? "button" : "img", "aria-label": open ? `${label}. Open details` : label,
+    onClick: open ? (e: { currentTarget: HTMLElement | SVGElement }) => {
+      e.currentTarget.focus({ preventScroll: true });
+      open();
+    } : undefined,
+    onKeyDown: open ? (e: KeyboardEvent) => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+    } : undefined,
+  };
 }
 
 const fmt = (n: number) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
@@ -71,7 +86,7 @@ export function rateColor(r: number): string {
 
 export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt, tickFormat }: {
   /** `color`: this column's fill (rating charts); `none`: shown instead of the value for an empty column ("No rated brews"). */
-  data: { label: string; value: number; detail?: string; color?: string; none?: string }[]; unit: [string, string]; height?: number; ariaLabel: string;
+  data: { label: string; value: number; detail?: string; color?: string; none?: string; open?: OpenMark }[]; unit: [string, string]; height?: number; ariaLabel: string;
   /** Minimum room per x label (px): dates need ~56, "5★" far less. */
   labelGap?: number;
   /** A fixed top for the scale (5 for ratings), with a gridline per whole number. */
@@ -121,13 +136,13 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
           )}
           {data.map((d, i) => (i % labelEvery === 0 ? <text key={i} x={xOf(i) + barW / 2} y={height - 6} className="tick" textAnchor="middle">{d.label}</text> : null))}
           {data.map((d, i) => (
-            <rect key={i} x={padL + i * band} y={padT} width={band} height={plotH} className="hit" tabIndex={0} role="img"
-              aria-label={`${d.label}: ${d.none ?? `${fmt(d.value)} ${word(d.value)}`}${d.detail ? `, ${d.detail}` : ""}`}
+            <rect key={i} x={padL + i * band} y={padT} width={band} height={plotH} className="hit"
+              {...markProps(`${d.label}: ${d.none ?? `${fmt(d.value)} ${word(d.value)}`}${d.detail ? `, ${d.detail}` : ""}`, d.open)}
               onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} />
           ))}
         </svg>
       )}
-      {hover != null && W > 0 && (
+      {hover != null && data[hover] && W > 0 && (
         <div className="tip" style={{ left: Math.min(Math.max(xOf(hover) + barW / 2, 60), W - 60), top: Math.min(yOf(data[hover].value), padT + plotH - 4) }} role="status">
           {data[hover].none ?? <><strong>{fmt(data[hover].value)}</strong> {word(data[hover].value)}</>}
           <div className="muted">{data[hover].label}{data[hover].detail ? ` · ${data[hover].detail}` : ""}</div>
@@ -139,7 +154,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
 
 /** Ranked horizontal bars: name and figure on one line, the bar below (works at any width). */
 export function BarList({ rows, max, value, note, empty = "Nothing here yet." }: {
-  rows: { label: string; value: number; figure: string; sub?: string }[]; max?: number; value?: (v: number) => string; note?: ReactNode; empty?: string;
+  rows: RankRow[]; max?: number; value?: (v: number) => string; note?: ReactNode; empty?: string;
 }) {
   const top = max ?? Math.max(0, ...rows.map((r) => r.value));
   if (!rows.length) return <p className="muted small">{empty}</p>;
@@ -147,13 +162,15 @@ export function BarList({ rows, max, value, note, empty = "Nothing here yet." }:
     <>
       <ol className="barlist">
         {rows.map((r) => (
-          <li key={r.label} tabIndex={0} aria-label={`${r.label}: ${r.figure}${r.sub ? `, ${r.sub}` : ""}`}>
+          <li key={r.label}>
+            <div className="barlist-mark" {...markProps(`${r.label}: ${r.figure}${r.sub ? `, ${r.sub}` : ""}`, r.open)}>
             <div className="barlist-line">
               <span className="barlist-name">{r.label}</span>
               <span className="barlist-fig"><strong>{r.figure}</strong></span>
             </div>
             <div className="barlist-track" aria-hidden="true"><span style={{ width: `${top ? Math.max(1.5, (r.value / top) * 100) : 0}%` }} title={value ? value(r.value) : undefined} /></div>
             {r.sub && <div className="barlist-sub muted">{r.sub}</div>}
+            </div>
           </li>
         ))}
       </ol>
@@ -164,7 +181,7 @@ export function BarList({ rows, max, value, note, empty = "Nothing here yet." }:
 
 /** Rows × columns of counts on a one-hue ramp (5 steps; empty cells are the track). */
 /** `labelEvery`: label every nth column with its start (e.g. the hour), spanning n columns, so narrow columns stay readable. */
-export function Heatmap({ rows, cols, labelEvery = 1, grid, unit }: { rows: string[]; cols: string[]; labelEvery?: number; grid: number[][]; unit: [string, string] }) {
+export function Heatmap({ rows, cols, labelEvery = 1, grid, unit, open }: { open?: (row: number, col: number) => OpenMark | undefined; rows: string[]; cols: string[]; labelEvery?: number; grid: number[][]; unit: [string, string] }) {
   const [hover, setHover] = useState<string | null>(null);
   const max = Math.max(0, ...grid.flat());
   const step = (v: number) => (v <= 0 || !max ? 0 : Math.max(1, Math.ceil((v / max) * 5)));
@@ -186,7 +203,7 @@ export function Heatmap({ rows, cols, labelEvery = 1, grid, unit }: { rows: stri
             const v = grid[i][j];
             const id = `${i}-${j}`;
             return (
-              <span key={c} className={`hm-cell s${step(v)}${hover === id ? " hot" : ""}`} tabIndex={0} role="img" aria-label={`${r} ${c}: ${v} ${v === 1 ? unit[0] : unit[1]}`}
+              <span key={c} className={`hm-cell s${step(v)}${hover === id ? " hot" : ""}`} {...markProps(`${r} ${c}: ${v} ${v === 1 ? unit[0] : unit[1]}`, open?.(i, j))}
                 onPointerEnter={() => setHover(id)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(id)} onBlur={() => setHover(null)}>
                 {hover === id && <span className="tip hm-tip" role="status"><strong>{v}</strong> {v === 1 ? unit[0] : unit[1]}<span className="muted"> · {r} {c}</span></span>}
               </span>
@@ -218,7 +235,7 @@ export function StatTile({ label, value, delta, testId }: { label: string; value
  * and a crosshair that snaps to the nearest day (pointer, or ←/→ once focused).
  */
 export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "that day" }: {
-  data: { label: string; value: number; day: number }[]; format: (n: number) => string; ariaLabel: string; height?: number; dayWord?: string;
+  data: { label: string; value: number; day: number; open?: OpenMark }[]; format: (n: number) => string; ariaLabel: string; height?: number; dayWord?: string;
 }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -235,18 +252,26 @@ export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "th
   const area = n ? `${line} L${xOf(n - 1).toFixed(1)},${padT + plotH} L${xOf(0).toFixed(1)},${padT + plotH} Z` : "";
   const labels = Math.max(2, Math.min(6, Math.floor(plotW / 70)));
   const labelIdx = n > 1 ? [...new Set(Array.from({ length: labels }, (_, k) => Math.round((k / (labels - 1)) * (n - 1))))] : [0];
-  const snap = (clientX: number, el: Element) => {
+  const indexAt = (clientX: number, el: Element) => {
     const x = clientX - el.getBoundingClientRect().left;
-    setHover(Math.max(0, Math.min(n - 1, Math.round(((x - padL) / Math.max(1, plotW)) * (n - 1)))));
+    return Math.max(0, Math.min(n - 1, Math.round(((x - padL) / Math.max(1, plotW)) * (n - 1))));
   };
-  const h = hover ?? null;
+  const h = hover != null && hover < n ? hover : null;
+  const canOpen = data.some((d) => d.open);
   return (
     <div className="chart" ref={ref}>
       {W > 0 && n > 0 && (
-        <svg width={W} height={height} role="img" tabIndex={0} aria-label={`${ariaLabel}: ${endLabel} by ${data[n - 1].label}`}
-          onPointerMove={(e) => snap(e.clientX, e.currentTarget)} onPointerDown={(e) => snap(e.clientX, e.currentTarget)} onPointerLeave={() => setHover(null)}
-          onFocus={() => setHover(n - 1)} onBlur={() => setHover(null)}
+        <svg width={W} height={height} role={canOpen ? "button" : "img"} tabIndex={0} aria-label={`${ariaLabel}: ${endLabel} by ${data[n - 1].label}${canOpen ? ". Use arrow keys to choose a day and Enter or Space to open its details" : ""}`}
+          onPointerMove={(e) => setHover(indexAt(e.clientX, e.currentTarget))} onPointerDown={(e) => setHover(indexAt(e.clientX, e.currentTarget))} onPointerLeave={() => setHover(null)}
+          onClick={canOpen ? (e) => {
+            const i = indexAt(e.clientX, e.currentTarget);
+            e.currentTarget.focus({ preventScroll: true });
+            setHover(i);
+            data[i].open?.();
+          } : undefined}
+          onFocus={() => setHover((i) => i ?? n - 1)} onBlur={() => setHover(null)}
           onKeyDown={(e) => {
+            if (canOpen && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); data[h ?? n - 1].open?.(); }
             if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setHover((i) => Math.max(0, Math.min(n - 1, (i ?? n - 1) + (e.key === "ArrowLeft" ? -1 : 1)))); }
           }}>
           {ticks.map((t) => (
@@ -282,7 +307,7 @@ export function LineChart({ data, format, ariaLabel, height = 190, dayWord = "th
  * difference (at least half a star) so small ones stay visible. Under `few` rated cups a row is paler. Every row is
  * focusable with its full reading; the card's table has the signed differences.
  */
-export function DriverList({ rows, overall, few = 3, averageLabel = "your average", unit = "★", ends = ["lower", "higher"] }: { rows: { label: string; avg: number; diff: number; n: number }[]; overall: number; few?: number; averageLabel?: string; unit?: string; ends?: [string, string] }) {
+export function DriverList({ rows, overall, few = 3, averageLabel = "your average", unit = "★", ends = ["lower", "higher"] }: { rows: { label: string; avg: number; diff: number; n: number; open?: OpenMark }[]; overall: number; few?: number; averageLabel?: string; unit?: string; ends?: [string, string] }) {
   const span = Math.max(0.5, ...rows.map((r) => Math.abs(r.diff)));
   const pct = (d: number) => `${(Math.abs(d) / span) * 50}%`;
   const word = (d: number) => Math.abs(d) < 0.05 ? "the same as your average" : `${Math.abs(d).toFixed(1)}${unit} ${d > 0 ? (unit ? "above" : `toward ${ends[1].toLowerCase()} than`) : (unit ? "below" : `toward ${ends[0].toLowerCase()} than`)} ${averageLabel === "your average" ? "your average" : `the average for ${averageLabel}`}`;
@@ -291,13 +316,15 @@ export function DriverList({ rows, overall, few = 3, averageLabel = "your averag
       <div className="drivers-axis muted small" aria-hidden="true"><span>← {ends[0]}</span><span className="drivers-you">{averageLabel} {overall.toFixed(1)}{unit}</span><span>{ends[1]} →</span></div>
       <ol className="drivers">
         {rows.map((r) => (
-          <li key={r.label} tabIndex={0} className={r.n < few ? "few" : undefined}
-            aria-label={`${r.label}: ${r.avg.toFixed(1)}${unit}, ${word(r.diff)}, ${r.n} rated cup${r.n === 1 ? "" : "s"}`}>
+          <li key={r.label}>
+            <div className={`driver-mark${r.n < few ? " few" : ""}`}
+              {...markProps(`${r.label}: ${r.avg.toFixed(1)}${unit}, ${word(r.diff)}, ${r.n} rated cup${r.n === 1 ? "" : "s"}`, r.open)}>
             <span className="driver-name">{r.label}<span className="muted small">{r.n} cup{r.n === 1 ? "" : "s"}</span></span>
             <span className="driver-track" aria-hidden="true">
               {Math.abs(r.diff) >= 0.05 && <span className={`driver-bar ${r.diff > 0 ? "up" : "down"}`} style={{ width: pct(r.diff) }} />}
             </span>
             <span className="driver-fig" aria-hidden="true">{r.avg.toFixed(1)}{unit}</span>
+            </div>
           </li>
         ))}
       </ol>
@@ -334,7 +361,7 @@ export function ScaleAverages({ rows }: { rows: { id: string; label: string; low
 }
 
 /** A ranked row as the bar list and the donut both draw it; `other` = the folded rest ("Other (n)"). */
-export type RankRow = { label: string; value: number; figure: string; sub?: string; other?: boolean; sliceValue?: number; coverage?: string };
+export type RankRow = { label: string; value: number; figure: string; sub?: string; other?: boolean; sliceValue?: number; coverage?: string; open?: OpenMark };
 
 /**
  * Part of the whole as a ring: one categorical colour per slice in fixed order (`--cat-1…8`, validated for colour-blind
@@ -371,9 +398,9 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
         <svg viewBox="0 0 160 160" className="donut" role="group" aria-label={ariaLabel}>
           {slices.map(({ row, i, a0, a1, percent }) => {
             const label = `${row.label}: ${row.figure}, ${percent}${sliceBasis ? ` of ${sliceBasis}` : ""}${row.coverage ? `, ${row.coverage}` : ""}`;
-            const common = { fill: colour(i), stroke: "var(--surface)", strokeWidth: 2, tabIndex: 0, role: "img", "aria-label": label,
+            const common = { fill: colour(i), stroke: "var(--surface)", strokeWidth: 2, ...markProps(label, row.open),
               className: `donut-slice${hover === i ? " on" : ""}`, onMouseEnter: () => setHover(i), onMouseLeave: () => setHover(null),
-              onFocus: () => setHover(i), onBlur: () => setHover(null), onClick: () => setHover(i) } as const;
+              onFocus: () => setHover(i), onBlur: () => setHover(null) } as const;
             // One slice is the whole ring: an arc can't start and end at the same point.
             return a1 - a0 >= Math.PI * 2 - 1e-6
               ? <path key={i} {...common} fillRule="evenodd" d={`M ${C - R} ${C} a ${R} ${R} 0 1 0 ${R * 2} 0 a ${R} ${R} 0 1 0 ${-R * 2} 0 M ${C - r0} ${C} a ${r0} ${r0} 0 1 0 ${r0 * 2} 0 a ${r0} ${r0} 0 1 0 ${-r0 * 2} 0 Z`} />
@@ -384,11 +411,14 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
         </svg>
         <ol className="donut-legend">
           {slices.map(({ row, i, percent }) => (
-            <li key={i} className={hover === i ? "on" : undefined} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(i)}>
+            <li key={i} className={hover === i ? "on" : undefined}>
+              <div className="donut-legend-mark" {...markProps(`${row.label}: ${row.figure}, ${percent}${row.coverage ? `, ${row.coverage}` : ""}`, row.open)}
+                onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}>
               <span className="donut-swatch" style={{ background: colour(i) }} aria-hidden="true" />
               <span className="donut-name">{row.label}</span>
               <span className="donut-fig">{row.figure}</span>
               <span className="donut-pct muted">{percent}</span>
+              </div>
             </li>
           ))}
         </ol>

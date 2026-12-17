@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Insights separates brews you made from cups you drank, including shared brews.
+- Open a chart mark to see its brews or bags. Coffee used and spending also show daily, weekly or monthly columns.
+- Insights and filters group text regardless of capitalization or surrounding spaces and display the most common spelling.
+
 ## 0.18.0
 
 - CoffeeJSON fixes the camera startup and cleanup path, opens the brew log directly when requested and reports recipes beyond its 50-recipe share limit. Re-sharing keeps the source prep steps and blend metadata, and carries edits to the rest window.

@@ -2,10 +2,18 @@
 // bags the app already has, so they're easy to test and the page needs no extra API.
 // Days are local calendar days (the device's time zone).
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
+import { groupText } from "./filters.js";
 import { coffeesIn } from "./taste.js";
 
 /** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
 export const gramsOf = (b: { doseG: number | null; share?: number }) => (b.doseG ?? 0) * (b.share ?? 1);
+
+/** The input is a person's decorated log, or the household log (which already has one row per brew). */
+type BrewParticipation = { userId: number; brewerDrank?: boolean | number; share?: number };
+export const brewsMade = <T extends BrewParticipation>(log: T[], who: number | "household"): T[] =>
+  who === "household" ? log : log.filter((b) => b.userId === who);
+export const cupsDrank = <T extends BrewParticipation>(log: T[], who: number | "household"): T[] =>
+  who === "household" ? log : log.filter((b) => b.userId !== who || (b.brewerDrank !== false && b.brewerDrank !== 0 && b.share !== 0));
 
 export interface InsightBrew {
   brewedAt: string;
@@ -90,33 +98,35 @@ export function autoUnit(r: { from: Date; to: Date }): Unit {
   return days <= 31 ? "day" : days <= 120 ? "week" : "month";
 }
 
-/** `rated` / `ratingSum`: the bucket's rated brews (for its average rating). */
-export interface Bucket { key: string; start: Date; label: string; brews: number; grams: number; rated: number; ratingSum: number }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const bucketStart = (d: Date, u: Unit) => (u === "day" ? startOfDay(d) : u === "week" ? startOfWeek(d) : startOfMonth(d));
 const nextBucket = (d: Date, u: Unit) => (u === "day" ? addDays(d, 1) : u === "week" ? addDays(d, 7) : new Date(d.getFullYear(), d.getMonth() + 1, 1));
 const bucketLabel = (d: Date, u: Unit) => (u === "month" ? `${MONTHS[d.getMonth()]} ${d.getFullYear()}` : `${MONTHS[d.getMonth()]} ${d.getDate()}`);
 
-/** Brews and grams per day / week / month across the range, empty buckets included. */
-export function timeline(brews: InsightBrew[], r: { from: Date; to: Date }, unit: Unit): Bucket[] {
-  const out: Bucket[] = [];
-  const index = new Map<string, Bucket>();
-  for (let d = bucketStart(r.from, unit); d < r.to; d = nextBucket(d, unit)) {
-    const b = { key: dayKey(d), start: d, label: bucketLabel(d, unit), brews: 0, grams: 0, rated: 0, ratingSum: 0 };
-    out.push(b);
-    index.set(b.key, b);
+export function periodBuckets<T>(items: T[], dateOf: (item: T) => Date, r: { from: Date; to: Date }, unit: Unit) {
+  const index = new Map<string, { key: string; start: Date; label: string; items: T[] }>();
+  for (let start = bucketStart(r.from, unit); start < r.to; start = nextBucket(start, unit)) {
+    const key = dayKey(start);
+    index.set(key, { key, start, label: bucketLabel(start, unit), items: [] });
   }
-  for (const br of inRange(brews, r)) {
-    const b = index.get(dayKey(bucketStart(brewDate(br.brewedAt), unit)));
-    if (!b) continue;
-    b.brews++;
-    b.grams += gramsOf(br);
-    if (br.rating != null) { b.rated++; b.ratingSum += br.rating; }
+  for (const item of items) {
+    const date = dateOf(item);
+    if (date >= r.from && date < r.to) index.get(dayKey(bucketStart(date, unit)))?.items.push(item);
   }
-  return out;
+  return [...index.values()];
 }
 
-export interface Ranked {
+/** Brews and grams per day / week / month across the range, empty buckets included. */
+export function timeline<T extends InsightBrew>(brews: T[], r: { from: Date; to: Date }, unit: Unit, weight: (b: T) => number = gramsOf) {
+  return periodBuckets(brews, (b) => brewDate(b.brewedAt), r, unit).map((bucket) => {
+    const ratedItems = bucket.items.filter((b) => b.rating != null);
+    return { ...bucket, brews: bucket.items.length, grams: bucket.items.reduce((sum, b) => sum + weight(b), 0),
+      ratedItems, rated: ratedItems.length, ratingSum: ratedItems.reduce((sum, b) => sum + b.rating!, 0) };
+  });
+}
+
+export interface Ranked<T = unknown> {
+  items: T[];
   label: string;
   /** Items in the group. */
   count: number;
@@ -136,52 +146,44 @@ export interface Ranked {
  * "Other" row (with how many groups it holds). `unique` names what an item stands for when one thing is in several groups
  * (a blend's brew under each origin): Other then counts each of those once, so it never holds "3 brews" of one brew.
  */
-export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1, unique?: (x: T) => unknown): { rows: Ranked[]; missing: number; total: number } {
-  type Acc = { label: string; count: number; value: number; sum: number; rated: number; items: T[] };
-  const m = new Map<string, Acc>();
-  let missing = 0;
-  for (const x of items) {
-    const raw = key(x)?.trim();
-    if (!raw) { missing++; continue; }
-    const k = raw.toLowerCase();
-    const e = m.get(k) ?? { label: raw, count: 0, value: 0, sum: 0, rated: 0, items: [] };
-    if (unique) e.items.push(x);
-    e.count += counts(x); // a Use coffee tap adds grams (weight) but isn't a brew
-    e.value += weight ? weight(x) || 0 : 1;
-    const rt = rating(x);
-    if (rt != null) { e.sum += rt; e.rated++; }
-    m.set(k, e);
-  }
-  const all = [...m.values()].sort((a, b) => b.value - a.value || b.count - a.count || a.label.localeCompare(b.label));
-  const total = all.reduce((a, e) => a + e.value, 0);
-  const toRow = (e: Acc): Ranked => ({
-    label: e.label, count: e.count, value: Math.round(e.value * 10) / 10, share: total ? e.value / total : 0,
-    avgRating: e.rated ? Math.round((e.sum / e.rated) * 10) / 10 : null, rated: e.rated,
+export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1, unique?: (x: T) => unknown): { rows: Ranked<T>[]; missing: number; total: number } {
+  const measure = (label: string, items: T[]) => {
+    const rated = items.map(rating).filter((r): r is number => r != null);
+    return {
+      label, items, count: items.reduce((sum, x) => sum + counts(x), 0),
+      value: weight ? items.reduce((sum, x) => sum + (weight(x) || 0), 0) : items.length,
+      avgRating: rated.length ? Math.round(rated.reduce((sum, r) => sum + r, 0) / rated.length * 10) / 10 : null,
+      rated: rated.length,
+    };
+  };
+  const all = groupText(items, key).map((g) => measure(g.label, g.items))
+    .sort((a, b) => b.value - a.value || b.count - a.count || a.label.localeCompare(b.label));
+  const total = all.reduce((sum, e) => sum + e.value, 0);
+  const missing = items.length - all.reduce((sum, e) => sum + e.items.length, 0);
+  const toRow = (e: (typeof all)[number]): Ranked<T> => ({
+    ...e, value: Math.round(e.value * 10) / 10, share: total ? e.value / total : 0,
   });
   if (all.length <= limit) return { rows: all.map(toRow), missing, total };
   const head = all.slice(0, limit - 1).map(toRow);
   const tail = all.slice(limit - 1);
-  let t: Acc = tail.reduce((a, e) => ({ label: "Other", count: a.count + e.count, value: a.value + e.value, sum: a.sum + e.sum, rated: a.rated + e.rated, items: [] }), { label: "Other", count: 0, value: 0, sum: 0, rated: 0, items: [] } as Acc);
-  const foldedValue = t.value;
+  const foldedValue = tail.reduce((sum, e) => sum + e.value, 0);
+  let folded = tail.flatMap((e) => e.items);
   if (unique) {
-    // Each thing once, however many of the folded groups it was in.
     const seen = new Set<unknown>();
-    t = { label: "Other", count: 0, value: 0, sum: 0, rated: 0, items: [] };
-    for (const x of tail.flatMap((e) => e.items)) {
-      const id = unique(x);
-      if (seen.has(id)) continue;
+    folded = folded.filter((item) => {
+      const id = unique(item);
+      if (seen.has(id)) return false;
       seen.add(id);
-      t.count += counts(x); t.value += weight ? weight(x) || 0 : 1;
-      const rt = rating(x);
-      if (rt != null) { t.sum += rt; t.rated++; }
-    }
+      return true;
+    });
   }
-  return { rows: [...head, { ...toRow(t), other: tail.length, ...(foldedValue !== t.value ? { foldedValue } : {}) }], missing, total };
+  const other = measure("Other", folded);
+  return { rows: [...head, { ...toRow(other), other: tail.length, ...(foldedValue !== other.value ? { foldedValue } : {}) }], missing, total };
 }
 
 /** Average rating per group, best first — only groups with at least `minRated` rated items. */
-export function bestRated<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null, minRated = 2, limit = 8): Ranked[] {
-  return rankBy(items, key, rating, 1000).rows
+export function bestRated<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null, minRated = 2, limit = 8): Ranked<T>[] {
+  return rankBy(items, key, rating, Infinity).rows
     .filter((r) => r.rated >= minRated && r.avgRating != null)
     .sort((a, b) => b.avgRating! - a.avgRating! || b.rated - a.rated)
     .slice(0, limit);
@@ -190,12 +192,12 @@ export function bestRated<T>(items: T[], key: (x: T) => string | null | undefine
 /** When you brew: 7 weekdays (Mon first) × 24 hours. */
 export const HOURS = Array.from({ length: 24 }, (_, h) => `${h}–${h + 1}`);
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-export function weekHours(brews: InsightBrew[]): number[][] {
-  const grid = WEEKDAYS.map(() => HOURS.map(() => 0));
+export function weekHours<T extends InsightBrew>(brews: T[]): T[][][] {
+  const grid = WEEKDAYS.map(() => HOURS.map((): T[] => []));
   for (const b of brews) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(b.brewedAt)) continue; // a date without a time can't be placed
     const d = new Date(b.brewedAt);
-    grid[(d.getDay() + 6) % 7][d.getHours()]++;
+    grid[(d.getDay() + 6) % 7]?.[d.getHours()].push(b);
   }
   return grid;
 }
@@ -205,22 +207,25 @@ export function weekHours(brews: InsightBrew[]): number[][] {
  * Brews per rating: whole stars 1★–5★, or every half star (½★ … 5★) once any rating uses a half,
  * so a log without halves doesn't show five empty columns.
  */
-export function ratingCounts(brews: InsightBrew[]): { label: string; stars: number; count: number }[] {
+export function ratingCounts<T extends InsightBrew>(brews: T[]) {
   const halves = brews.some((b) => b.rating != null && !Number.isInteger(b.rating));
   const steps = halves ? [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5] : [1, 2, 3, 4, 5];
   const label = (s: number) => (s === 0.5 ? "½★" : `${Number.isInteger(s) ? s : s.toFixed(1)}★`);
-  return steps.map((s) => ({ label: label(s), stars: s, count: brews.filter((b) => b.rating === s).length }));
+  return steps.map((s) => {
+    const items = brews.filter((b) => b.rating === s);
+    return { label: label(s), stars: s, count: items.length, items };
+  });
 }
 
 /** Brew ratio (water ÷ coffee) in bins: <1:13, 1:13 … 1:18, ≥1:19, plus espresso-like (< 1:4). */
 export const RATIO_BINS = ["< 1:4", "1:4–12", "1:13", "1:14", "1:15", "1:16", "1:17", "1:18", "≥ 1:19"];
-export function ratioCounts(brews: InsightBrew[]): number[] {
-  const out = RATIO_BINS.map(() => 0);
+export function ratioCounts<T extends InsightBrew>(brews: T[]): T[][] {
+  const out = RATIO_BINS.map((): T[] => []);
   for (const b of brews) {
     if (!b.doseG || !b.waterG) continue;
     const r = b.waterG / b.doseG;
     const i = r < 4 ? 0 : r < 12.5 ? 1 : r >= 18.5 ? 8 : Math.round(r) - 11;
-    out[Math.min(8, Math.max(0, i))]++;
+    out[Math.min(8, Math.max(0, i))].push(b);
   }
   return out;
 }
@@ -238,14 +243,15 @@ export function streak(brews: InsightBrew[], now: Date): number {
 /** `grams` = coffee used: brews plus Use coffee taps; `brewGrams` = brews only. */
 export interface Kpis { brews: number; grams: number; brewGrams: number; avgRating: number | null; avgRatio: number | null; bagsFinished: number; spent: number | null; coffees: number }
 const inDay = (iso: string | null, r: { from: Date; to: Date }) => { if (!iso) return false; const d = brewDate(iso); return d >= r.from && d < r.to; };
-export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; to: Date }, uses: InsightUse[] = []): Kpis {
-  const bs = inRange(brews, r);
+export function kpis(brews: InsightBrew[], bags: InsightBag[], r: { from: Date; to: Date }, uses: InsightUse[] = [], drank = brews): Kpis {
+  const made = inRange(brews, r);
+  const bs = inRange(drank, r);
   const brewGrams = bs.reduce((a, b) => a + gramsOf(b), 0);
   const rated = bs.filter((b) => b.rating != null);
-  const ratios = bs.filter((b) => b.doseG && b.waterG && b.waterG / b.doseG >= 4); // filter-style ratios only
+  const ratios = made.filter((b) => b.doseG && b.waterG && b.waterG / b.doseG >= 4); // filter-style ratios only
   const bought = bags.filter((b) => b.price != null && inDay(b.purchaseDate, r));
   return {
-    brews: bs.length,
+    brews: made.length,
     grams: Math.round(brewGrams + usesInRange(uses, r).reduce((a, u) => a + u.grams, 0)),
     brewGrams: Math.round(brewGrams),
     avgRating: rated.length ? Math.round((rated.reduce((a, b) => a + b.rating!, 0) / rated.length) * 10) / 10 : null,
@@ -294,27 +300,30 @@ export function niceTicks(max: number, n = 4): number[] {
   return out;
 }
 
-export interface CumPoint { key: string; date: Date; label: string; day: number; total: number }
-/**
- * A running total per day across the range: `events` add their value on their day (events outside
- * the range are ignored). The last point is the period's total.
- */
-export function cumulative(events: { date: Date; value: number }[], r: { from: Date; to: Date }): CumPoint[] {
-  const perDay = new Map<string, number>();
-  for (const e of events) if (e.date >= r.from && e.date < r.to) perDay.set(dayKey(e.date), (perDay.get(dayKey(e.date)) ?? 0) + e.value);
-  const out: CumPoint[] = [];
-  let total = 0;
-  for (let d = startOfDay(r.from); d < r.to; d = addDays(d, 1)) {
-    const day = perDay.get(dayKey(d)) ?? 0;
-    total = Math.round((total + day) * 100) / 100;
-    out.push({ key: dayKey(d), date: d, label: `${MONTHS[d.getMonth()]} ${d.getDate()}${d.getFullYear() !== new Date().getFullYear() ? `, ${d.getFullYear()}` : ""}`, day: Math.round(day * 100) / 100, total });
-  }
-  return out;
+/** Dated contributions to coffee used, spending or cost, with the source item for drill-downs. */
+export interface InsightEvent<T> { date: Date; value: number; item: T }
+export type CoffeeUse<T> = { brew: T; use?: never } | { use: InsightUse; brew?: never };
+
+export function eventTimeline<T>(events: InsightEvent<T>[], r: { from: Date; to: Date }, unit: Unit) {
+  return periodBuckets(events, (e) => e.date, r, unit).map(({ items, ...bucket }) => ({
+    ...bucket, value: items.reduce((sum, e) => sum + e.value, 0), items: items.map((e) => e.item),
+  }));
 }
-/** Grams of coffee per brew on the brew's day, and per Use coffee tap on its day. */
-export const gramsEvents = (brews: InsightBrew[], uses: InsightUse[] = []) => [
-  ...brews.filter((b) => b.doseG).map((b) => ({ date: brewDate(b.brewedAt), value: gramsOf(b) })),
-  ...uses.filter((u) => u.grams > 0).map((u) => ({ date: new Date(u.usedAt), value: u.grams })),
+
+/** Running total per day across the range, with the events that contributed that day. */
+export function cumulative<T>(events: InsightEvent<T>[], r: { from: Date; to: Date }) {
+  let total = 0;
+  return eventTimeline(events, r, "day").map(({ start, value, ...day }) => {
+    total += value;
+    return { ...day, date: start, label: `${day.label}${start.getFullYear() !== new Date().getFullYear() ? `, ${start.getFullYear()}` : ""}`,
+      day: Math.round(value * 100) / 100, total: Math.round(total * 100) / 100 };
+  });
+}
+
+/** Grams of coffee per brew and per Use coffee tap, on their local days. */
+export const gramsEvents = <T extends InsightBrew>(brews: T[], uses: InsightUse[] = []): InsightEvent<CoffeeUse<T>>[] => [
+  ...brews.filter((b) => gramsOf(b) > 0).map((b) => ({ date: brewDate(b.brewedAt), value: gramsOf(b), item: { brew: b } })),
+  ...uses.filter((u) => u.grams > 0).map((u) => ({ date: new Date(u.usedAt), value: u.grams, item: { use: u } })),
 ];
 /** What a gram of a bag's coffee cost (price ÷ size), or null without both. */
 export const pricePerGram = (bag: { price: number | null; amountG: number | null } | null | undefined): number | null =>
@@ -341,34 +350,29 @@ export function costPerCup(brews: InsightBrew[], bags: Map<number, InsightBag>):
  * What the coffee you used cost, per day / week / month: your share of each brew's coffee and every Use coffee tap,
  * priced by its bag. Coffee without a price is left out and counted in `unpriced` (grams) per bucket and overall.
  */
-export function costTimeline(brews: InsightBrew[], uses: InsightUse[], bags: Map<number, InsightBag>, r: { from: Date; to: Date }, unit: Unit):
-  { buckets: { key: string; label: string; cost: number; grams: number; unpricedG: number }[]; total: number; unpricedG: number } {
-  const buckets: { key: string; label: string; cost: number; grams: number; unpricedG: number }[] = [];
-  const index = new Map<string, (typeof buckets)[number]>();
-  for (let d = bucketStart(r.from, unit); d < r.to; d = nextBucket(d, unit)) {
-    const b = { key: dayKey(d), label: bucketLabel(d, unit), cost: 0, grams: 0, unpricedG: 0 };
-    buckets.push(b);
-    index.set(b.key, b);
-  }
-  const add = (date: Date, grams: number, bag: InsightBag | null) => {
-    const b = index.get(dayKey(bucketStart(date, unit)));
-    if (!b || grams <= 0) return;
-    const ppg = pricePerGram(bag);
-    if (ppg == null) b.unpricedG += grams;
-    else { b.cost += grams * ppg; b.grams += grams; }
-  };
-  for (const br of inRange(brews, r)) add(brewDate(br.brewedAt), gramsOf(br), brewBag(br, bags));
-  for (const u of usesInRange(uses, r)) add(new Date(u.usedAt), u.grams, u.inventoryId != null ? bags.get(u.inventoryId) ?? null : null);
-  // The totals come from the unrounded buckets, so Day / Week / Month always give the same total.
-  const total = Math.round(buckets.reduce((a, b) => a + b.cost, 0) * 100) / 100, unpricedG = Math.round(buckets.reduce((a, b) => a + b.unpricedG, 0));
-  for (const b of buckets) { b.cost = Math.round(b.cost * 100) / 100; b.grams = Math.round(b.grams * 10) / 10; b.unpricedG = Math.round(b.unpricedG * 10) / 10; }
-  return { buckets, total, unpricedG };
+export function costTimeline<T extends InsightBrew>(brews: T[], uses: InsightUse[], bags: Map<number, InsightBag>, r: { from: Date; to: Date }, unit: Unit) {
+  const buckets = periodBuckets(gramsEvents(brews, uses), (e) => e.date, r, unit).map(({ items, ...bucket }) => {
+    const priced: CoffeeUse<T>[] = [];
+    let cost = 0, grams = 0, unpricedG = 0;
+    for (const { item, value } of items) {
+      const id = item.brew?.inventoryId ?? item.use?.inventoryId;
+      const ppg = pricePerGram(id == null ? null : bags.get(id));
+      if (ppg == null) unpricedG += value;
+      else { cost += value * ppg; grams += value; priced.push(item); }
+    }
+    return { ...bucket, cost, grams, unpricedG, items: priced };
+  });
+  // Sum before rounding so the total stays the same at every grouping.
+  const total = Math.round(buckets.reduce((a, b) => a + b.cost, 0) * 100) / 100;
+  const unpricedG = Math.round(buckets.reduce((a, b) => a + b.unpricedG, 0));
+  return { buckets: buckets.map((b) => ({ ...b, cost: Math.round(b.cost * 100) / 100, grams: Math.round(b.grams * 10) / 10,
+    unpricedG: Math.round(b.unpricedG * 10) / 10 })), total, unpricedG };
 }
 
 /** Bag prices on their purchase day (bags without both are left out, and counted). */
-export function spendEvents(bags: InsightBag[]): { events: { date: Date; value: number }[]; skipped: number } {
+export function spendEvents<T extends InsightBag>(bags: T[]) {
   const ok = bags.filter((b) => b.price != null && b.purchaseDate);
-  return { events: ok.map((b) => ({ date: brewDate(b.purchaseDate!), value: b.price! })), skipped: bags.length - ok.length };
+  return { events: ok.map((b) => ({ date: brewDate(b.purchaseDate!), value: b.price!, item: b })), skipped: bags.length - ok.length };
 }
 
 /** One group in "What moves your ratings": its average, how far that is from yours, and how many rated cups. */
@@ -385,16 +389,12 @@ export function ratingDrivers<T>(items: T[], rating: (x: T) => number | null, di
   if (!rated.length) return { overall: null, rated: 0, dims: [] };
   const overall = rated.reduce((a, x) => a + rating(x)!, 0) / rated.length;
   const out = dims.map((d) => {
-    const g = new Map<string, number[]>();
-    const keys = new Map<string, (string | number)[]>();
-    for (const x of rated) {
-      const got = d.get(x);
-      if (d.order && typeof got === "string" && got.trim() && !keys.has(got.trim())) keys.set(got.trim(), d.order(x));
-      for (const v of new Set((Array.isArray(got) ? got : [got]).map((s) => s?.trim()).filter(Boolean) as string[])) g.set(v, [...(g.get(v) ?? []), rating(x)!]);
-    }
-    const rows = [...g].map(([label, r]) => { const avg = r.reduce((a, c) => a + c, 0) / r.length; return { label, avg, diff: avg - overall, n: r.length }; })
-      .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, limit)
-      .sort(d.order ? (a, b) => cmpKeys(keys.get(a.label) ?? [], keys.get(b.label) ?? []) : (a, b) => b.avg - a.avg || b.n - a.n);
+    const rows = groupText(rated, d.get).map(({ label, items }) => {
+      const avg = items.reduce((sum, x) => sum + rating(x)!, 0) / items.length;
+      return { label, avg, diff: avg - overall, n: items.length, order: d.order?.(items[0]) };
+    }).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).slice(0, limit)
+      .sort(d.order ? (a, b) => cmpKeys(a.order ?? [], b.order ?? []) : (a, b) => b.avg - a.avg || b.n - a.n)
+      .map(({ order, ...row }) => row);
     return { id: d.id, label: d.label, rows };
   }).filter((d) => d.rows.length >= 2);
   return { overall, rated: rated.length, dims: out };
