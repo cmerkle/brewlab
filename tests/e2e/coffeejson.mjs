@@ -172,6 +172,13 @@ try {
   const bagShare = page.getByTestId("cj-share");
   await bagShare.getByTestId("cj-share-recipes").waitFor();
   await bagShare.getByTestId("cj-share-notes").waitFor();
+  // Recipes are opt-in; the roaster's own notes (unchanged from their CoffeeJSON) start ticked.
+  assert.equal(await bagShare.getByTestId("cj-share-recipes").isChecked(), false, "recipes start unticked");
+  await bagShare.getByTestId("cj-share-notes").and(page.locator(":checked")).waitFor();
+  await bagShare.getByTestId("cj-share-recipes").check();
+  await bagShare.getByTestId("cj-share-recipe-list").getByText("Roaster Cone").waitFor();
+  await bagShare.getByTestId("cj-share-preview").locator("summary").click();
+  await bagShare.getByTestId("cj-share-preview").getByText("Roaster Cone").first().waitFor();
   await bagShare.getByTestId("cj-copy-link").waitFor();
   const [bagDl] = await Promise.all([page.waitForEvent("download"), bagShare.getByTestId("cj-save-file").click()]);
   const bagOut = path.join(path.dirname(file), "bag-out.json");
@@ -180,7 +187,7 @@ try {
   assert.deepEqual(shared.beans[0], bean);
   assert.deepEqual(shared.recipes.map((r) => r.title), ["Roaster Cone"]);
   assert.ok(!/19\.5|2026-12-02|private thoughts|4\.5|amountG|price|purchase/.test(JSON.stringify(shared)), "nothing personal");
-  ok("Share as CoffeeJSON on a bag: the coffee as it came, its recipe, nothing personal");
+  ok("Share as CoffeeJSON on a bag: recipes opt-in (listed, previewed), the roaster's notes ticked, the coffee as it came, nothing personal");
   await page.getByRole("button", { name: "Back" }).last().click();
   made.bags = [bag.id];
 
