@@ -4,6 +4,7 @@
   "name": "Kingrinder K6",
   "brand": "Kingrinder",
   "type": "grinder",
+  "coffeejsonId": "kingrinder-k6",
   "category": "hand-grinder",
   "details": "Hand grinder with external adjustment: 60 clicks per rotation, counted anti-clockwise from zero. KINGrinder: don't grind at zero or below 15 clicks.",
   "units": "clicks",

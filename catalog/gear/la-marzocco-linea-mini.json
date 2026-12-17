@@ -4,6 +4,7 @@
   "name": "La Marzocco Linea Mini",
   "brand": "La Marzocco",
   "type": "brewer",
+  "coffeejsonId": "la-marzocco-linea-mini",
   "category": "espresso-machine",
   "details": "Dual-boiler espresso machine.",
   "defaultMethod": "espresso"

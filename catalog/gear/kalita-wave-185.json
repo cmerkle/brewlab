@@ -4,6 +4,7 @@
   "name": "Kalita Wave 185",
   "brand": "Kalita",
   "type": "brewer",
+  "coffeejsonId": "kalita-wave",
   "category": "flat-bottom-dripper",
   "details": "Flat-bottom dripper, 2–4 cups.",
   "defaultMethod": "pourover"

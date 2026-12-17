@@ -4,6 +4,7 @@
   "name": "AeroPress XL",
   "brand": "AeroPress",
   "type": "brewer",
+  "coffeejsonId": "aeropress",
   "category": "aeropress",
   "details": "With flow control cap.",
   "variants": [

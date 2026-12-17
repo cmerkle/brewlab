@@ -1,4 +1,6 @@
 import express, { type Request, type Response } from "express";
+import { coffeeWithComponents, componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
+import { readElevation, tidyElevation } from "../shared/elevation.js";
 import multer from "multer";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -52,6 +54,21 @@ function cleanRangeInfo(i: z.infer<typeof GearSchema>["rangeInfo"], ranges: { me
   return out.source || out.note || out.estimated.length || out.confidence ? out : null;
 }
 
+/** Values most used first (ties A–Z), each once in its most-used spelling; case, accents and spacing don't make a new one. */
+export function ranked(values: (string | null | undefined)[]): string[] {
+  const seen = new Map<string, { n: number; spellings: Map<string, number> }>();
+  for (const raw of values) {
+    const v = (raw ?? "").replace(/\s+/g, " ").trim();
+    if (!v) continue;
+    const k = v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const e = seen.get(k) ?? { n: 0, spellings: new Map() };
+    e.n++; e.spellings.set(v, (e.spellings.get(v) ?? 0) + 1);
+    seen.set(k, e);
+  }
+  const best = (m: Map<string, number>) => [...m].reduce((x, y) => (y[1] > x[1] ? y : x))[0];
+  return [...seen.values()].map((e) => ({ v: best(e.spellings), n: e.n })).sort((x, y) => y.n - x.n || x.v.localeCompare(y.v)).map((x) => x.v).slice(0, 500);
+}
+
 export function gearRow(r: any) {
   return {
     ...r,
@@ -98,7 +115,15 @@ const normalizeJson = (s: string | null) => {
 /** Stored in a TEXT column (older databases), returned as a number. */
 const grindNum = (x: unknown) => toGrindNumber(x);
 
-export function recipeRow(r: any) {
+/** The kept CoffeeJSON element isn't sent with every recipe and bag: only whether there is one. */
+const dropCarried = ({ coffeejson, ...r }: any) => ({ ...r, fromCoffeeJson: coffeejson != null });
+/** A recipe's or bag's kept CoffeeJSON element (null when it has none or it's unreadable). */
+export function carriedOf(row: { coffeejson?: string | null }): { raw: Record<string, unknown>; base: any } | null {
+  try { const c = JSON.parse(row.coffeejson ?? "null"); return c && typeof c.raw === "object" && typeof c.base === "object" ? c : null; } catch { return null; }
+}
+
+export function recipeRow(r0: any) {
+  const r = dropCarried(r0);
   return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared) };
 }
 
@@ -113,7 +138,8 @@ export function brewRow(r: any) {
  * A bag for one person: the bag (shared or not) with their own rating and notes. Without `uid`
  * (metrics), the rating is the household's average and there are no notes.
  */
-export function inventoryRow(db: DB, r: any, uid?: number) {
+export function inventoryRow(db: DB, r0: any, uid?: number) {
+  const r = dropCarried(r0);
   const used = (db.prepare("SELECT COALESCE(SUM(doseG),0) s FROM brews WHERE inventoryId=?").get(r.id) as { s: number }).s;
   const mine = uid == null ? null : (db.prepare("SELECT rating, notes FROM bag_notes WHERE bagId=? AND userId=?").get(r.id, uid) as any);
   const avg = uid == null ? (db.prepare("SELECT AVG(rating) a FROM bag_notes WHERE bagId=? AND rating IS NOT NULL").get(r.id) as { a: number | null }).a : null;
@@ -126,6 +152,7 @@ export function inventoryRow(db: DB, r: any, uid?: number) {
     tastingNotes: parseTags(r.tastingNotes),
     frozenPeriods: parseJ(r.frozenPeriods) ?? [],
     restWindow: parseJ(r.restWindow),
+    components: parseJ(r.components) ?? null,
     status: deriveStatus(r),
     usedG: used,
     unloggedG: r.unloggedG ?? 0,
@@ -191,7 +218,8 @@ export function sweepUploads(db: DB, maxAgeMs = 24 * 3600 * 1000) {
 export type Recommendation = z.infer<typeof RecommendationSchema>;
 
 /** Plain function call shared by the endpoint and the Discover section. */
-export function addToInventory(db: DB, uid: number, rec: Recommendation): { added: boolean; item: any } {
+export function addToInventory(db: DB, uid: number, rec0: Recommendation): { added: boolean; item: any } {
+  const rec = coffeeWithComponents(rec0); // a blend: its components, and its own fields their summary
   const open = visibleRows(db, uid, "stash", { where: "finishedDate IS NULL" });
   const existing = open.find((i) => sameCoffee({ name: rec.name, roaster: rec.roaster }, i));
   if (existing) return { added: false, item: inventoryRow(db, existing, uid) };
@@ -200,12 +228,13 @@ export function addToInventory(db: DB, uid: number, rec: Recommendation): { adde
   const t = nowIso();
   const info = db
     .prepare(
-      `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, purchaseDate, amountG, price, url, notes, tastingNotes, source, status, ownerId, createdAt, updatedAt)
-       VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @purchaseDate, NULL, @price, @url, NULL, @tags, 'Coffee Recommendations', 'unopened', @uid, @t, @t)`,
+      `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, purchaseDate, amountG, price, url, notes, tastingNotes, source, status, ownerId, createdAt, updatedAt)
+       VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @purchaseDate, NULL, @price, @url, NULL, @tags, 'Coffee Recommendations', 'unopened', @uid, @t, @t)`,
     )
     .run({
       name: rec.name, roaster: rec.roaster ?? null, origin: rec.origin ?? null, processMethod: rec.processMethod ?? null,
-      roastLevel: normalizeRoastLevel(rec.roastLevel), purchaseDate: todayLocal(), tags: JSON.stringify(splitTags(rec.tastingNotes)), price: rec.priceAmount ?? null, url: rec.url || null,
+      roastLevel: normalizeRoastLevel(rec.roastLevel), species: rec.species || null, variety: rec.variety || null, producer: rec.producer || null,
+      ...tidyElevation(rec.elevationLow, rec.elevationHigh), components: rec.components ? JSON.stringify(rec.components) : null, purchaseDate: todayLocal(), tags: JSON.stringify(splitTags(rec.tastingNotes)), price: rec.priceAmount ?? null, url: rec.url || null,
       t, uid,
     });
   if (notesParts.length) setBagNotes(db, Number(info.lastInsertRowid), uid, { notes: notesParts.join(" · ") });
@@ -320,6 +349,7 @@ export function brewRouter(db: DB) {
       espressoCapable: null, variants: j(g.variants ?? null),
       grindRanges: j(ranges),
       defaultMethod: g.type === "brewer" ? g.defaultMethod ?? (g.category ? CATEGORY_METHOD[g.category] : null) ?? null : null,
+      coffeejsonId: g.coffeejsonId ?? null,
 
       category: g.category ?? null, updatedAt: t,
       rangeInfo: g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
@@ -338,9 +368,9 @@ export function brewRouter(db: DB) {
       }
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
-         variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, category=COALESCE(@category, category), updatedAt=@updatedAt,
+         variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, category=COALESCE(@category, category), updatedAt=@updatedAt,
          rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
-      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, id });
+      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, id });
       // Keep recorded names in sync while the link exists.
       db.prepare("UPDATE recipes SET brewerName=? WHERE brewerId=?").run(g.name, id);
       db.prepare("UPDATE recipes SET grinderName=? WHERE grinderId=?").run(g.name, id);
@@ -350,8 +380,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=?").get(newId)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, category, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @category, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, coffeejsonId, category, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @coffeejsonId, @category, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
@@ -369,7 +399,7 @@ export function brewRouter(db: DB) {
     res.json({
       gear: c.gear.map((g) => ({
         id: g.id, name: g.name, brand: g.brand, type: g.type, category: g.category, units: g.units ?? null,
-        variants: g.variants ?? null, defaultMethod: g.defaultMethod ?? null,
+        variants: g.variants ?? null, defaultMethod: g.defaultMethod ?? null, coffeejsonId: g.coffeejsonId ?? null,
         hasRanges: Boolean(g.grindRanges && (Object.keys(g.grindRanges.methods).length || g.grindRanges.unsupported?.length)), methods: g.grindRanges ? Object.keys(g.grindRanges.methods) : [],
         confidence: g.rangeInfo?.confidence ?? null, owned: owned.has(g.id),
       })),
@@ -394,8 +424,8 @@ export function brewRouter(db: DB) {
     const same = visibleRows(db, uidOf(req), "gear", { where: "catalogId=?", args: [row.catalogId], cols: "id" }).length;
     const t = nowIso();
     db.prepare(
-      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
-       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
+      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, coffeejsonId, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
+       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @coffeejsonId, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
     ).run({ ...row, id, name: same ? `${row.name} (${same + 1})` : row.name, ownerId: uidOf(req), t });
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
   });
@@ -520,7 +550,10 @@ export function brewRouter(db: DB) {
       const vals = recipeValues(p.data, uidOf(req));
       const dup = identicalExists(vals);
       if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.`, existing: recipeRow(dup) });
-      res.json(insertRecipe(vals));
+      const saved = insertRecipe(vals);
+      if (!p.data.coffeejson) return res.json(saved);
+      db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(JSON.stringify(p.data.coffeejson), saved.id);
+      res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(saved.id)));
     } catch (e: any) {
       bad(res, e.message);
     }
@@ -542,6 +575,7 @@ export function brewRouter(db: DB) {
          tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, notes=@notes,
          favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, roastLevel=@roastLevel, targetSec=@targetSec, updatedAt=@t WHERE id=@id`,
       ).run({ ...vals, id, t: nowIso() });
+      if (p.data.coffeejson !== undefined) db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id)));
     } catch (e: any) {
       bad(res, e.message);
@@ -808,6 +842,31 @@ export function brewRouter(db: DB) {
 
   /* ---------- inventory (Stash) ---------- */
   const ORDER = `CASE WHEN finishedDate IS NOT NULL THEN 2 WHEN openedDate IS NOT NULL THEN 0 ELSE 1 END, COALESCE(openedDate, purchaseDate, createdAt) DESC`;
+  /**
+   * Values already used, for suggestions as you type (ListTextInput): roasters, coffee names and producers from the bags
+   * you can see and your own Discover lists (picks, tried, avoided), gear brands and burrs from the gear you can see and the
+   * gear library. Each list is most used first, in the spelling used most; read-only and scoped like the rows themselves.
+   */
+  r.get("/suggestions", (req, res) => {
+    const uid = uidOf(req);
+    const bags = visibleRows(db, uid, "stash") as any[];
+    const gear = visibleRows(db, uid, "gear") as any[];
+    const own = (table: "picks" | "tastings" | "avoids") => db.prepare(`SELECT name, roaster FROM ${table} WHERE userId = ?`).all(uid) as { name: string; roaster: string | null }[];
+    const discover = [...own("picks"), ...own("tastings"), ...own("avoids")];
+    const producers = bags.flatMap((b) => {
+      const parts = tidyComponents(b.components ? JSON.parse(b.components) : null);
+      return parts.length >= 2 ? parts.map((c) => c.producer) : [b.producer];
+    });
+    const lib = loadCatalog().gear;
+    res.json({
+      roasters: ranked([...bags.map((b) => b.roaster), ...discover.map((d) => d.roaster)]),
+      coffees: ranked([...bags.map((b) => b.name), ...discover.map((d) => d.name)]),
+      producers: ranked(producers),
+      brands: ranked([...gear.map((g) => g.brand), ...lib.map((g) => g.brand)]),
+      burrs: ranked([...gear.map((g) => g.burrs), ...lib.map((g) => g.burrs)]),
+    });
+  });
+
   r.get("/inventory", (req, res) => {
     res.json(visibleRows(db, uidOf(req), "stash", { order: ORDER }).map((x) => inventoryRow(db, x, uidOf(req))));
   });
@@ -920,7 +979,7 @@ export function brewRouter(db: DB) {
           ? "You can search the web. Search only for what the records don't cover and the person wants, such as a coffee's details on its roaster's or seller's page, or a piece of gear's specifications; never search for the household's own data. State facts about a coffee or gear only from a page you found (never from memory), prefer the roaster's or manufacturer's own page, and list every page you used in sources (title and https URL). For a coffee draft from a search, set url to the product page and fill price (USD) and amountG (grams) from it when the page shows them. Do not put links or citations in the answer text: sources lists them. Grinder ranges are still never filled in from search. When search finds nothing reliable, say so and leave the fields empty."
           : "You cannot look anything up online: say so when the records don't cover something, and leave sources empty. For coffee details, the Add a bag form can look a coffee up online when the AI provider supports search.",
         `Write the answer as plain text: short paragraphs, and lists as lines starting with "- ". No Markdown emphasis, headings, tables or links. In the answer text, give temperatures in ${units.temperature} and water in ${units.water}. Today is ${todayLocal()}.`,
-        `Drafts: brews (brew logs), recipes, gear, bags (coffee) and waters (water recipes). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags and waters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")}; origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
+        `Drafts: brews (brew logs), recipes, gear, bags (coffee) and waters (water recipes). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags and waters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")}; species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
         `Brews have scales (where the cup landed between two words, stops 1 to 5, 3 = the middle): ${loadBrewVocab().vocab.sliders.filter((s) => !s.retired).map((s) => `${s.id} = ${s.label} (1 ${s.low}${s.middle ? `, 3 ${s.middle}` : ""}, 5 ${s.high}${s.kind === "dialIn" ? `; aim ${s.target === "high" ? "5" : "3"}` : ""})`).join("; ")}. Lookups show a brew's answers in words. In a brew draft, put what the person says about how the cup brewed or tasted on these scales (for example "a bit sour" = extraction 2, "way too strong" = strength 5) and keep other taste words as tasteTags. For a coffee's dialing in (what to brew next, its best cup, how each setting went against the rating or a scale (outcome: e.g. what made cups sour = extraction), the latest cup against the previous and the best, what changed cup to cup, where recent cups landed) call dial_in; it weighs the cups like the coffee page (Same setup = the latest cup's brewer and grinder, when 4+). For a bag's use (coffee used, cups left, cost per cup, usual recipe) call get_bag.`,
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
         "For a newly devised recipe, provide a plausible elapsed start time in seconds for every step, in nondecreasing order, with 0 for the first step; steps at the same time may share a start time. Explain that suggested times are starting points. When transcribing an existing recipe whose timing is unknown, do not invent the missing time: use null and tell the person which step needs a time. Put pre-timer preparation in the notes rather than as a timed step.",
@@ -1049,6 +1108,13 @@ export function brewRouter(db: DB) {
       const newBags = out.bags.filter((b) => b.editId == null).length;
       if (!d.url && !pages.grounded && d.editId == null && newBags === 1 && out.sources.length === 1) d.url = out.sources[0].url;
       for (const k of ["roastDate", "purchaseDate"] as const) if (!pastDay(d[k])) { d[k] = null; warn(`The ${k === "roastDate" ? "roast" : "purchase"} date wasn't a valid past day, so it was left empty.`); }
+      // A blend's components: two or more that pass the same check as the editor, else left for the editor (shares dropped first when only they are off).
+      if (d.components) {
+        let parts = tidyComponents(d.components);
+        if (parts.length >= 2 && componentsProblem(parts) && !componentsProblem(parts.map((c) => ({ ...c, pct: null })))) { parts = parts.map((c) => ({ ...c, pct: null })); warn("The blend's shares didn't add up, so they were left out."); }
+        if (parts.length < 2 || componentsProblem(parts)) { if (parts.length >= 2) warn(`The blend's components were left out: ${componentsProblem(parts)}`); d.components = null; }
+        else d.components = parts as typeof d.components;
+      }
       return true;
     });
     const wcat = loadWaterCatalog();
@@ -1096,14 +1162,31 @@ export function brewRouter(db: DB) {
     if (d.finishedDate && d.openedDate && d.finishedDate < d.openedDate) throw new Error("Finished date can't be before the opened date.");
     const frozenError = validateFrozenPeriods(d.frozenPeriods ?? [], d.roastDate);
     if (frozenError) throw new Error(frozenError);
+    // A blend's own origin/process/variety/species/producer/elevation are its components' summary; one component left is a single origin.
+    // Elevation: numbers in metres; old text (an older client or items file) is read, and what can't be goes to the notes.
+    const unread: string[] = [];
+    const parts = tidyComponents(d.components, unread);
+    const problem = parts.length >= 2 ? componentsProblem(parts) : null;
+    if (problem) throw new Error(problem);
+    let elev = tidyElevation(d.elevationLow, d.elevationHigh);
+    if (elev.elevationLow == null && d.elevation?.trim()) {
+      const r = readElevation(d.elevation);
+      elev = { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh };
+      if (r.note) unread.push(r.note);
+    }
+    const single = { ...d, ...elev };
+    const own = parts.length >= 2 ? summaryOf(parts) : parts.length === 1 ? { ...single, ...Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)) } : single;
+    const notes = unread.length ? [d.notes, ...unread].filter(Boolean).join("\n") : d.notes ?? null;
     return {
-      name: d.name, roaster: d.roaster ?? null, origin: d.origin ?? null, processMethod: d.processMethod ?? null, roastLevel: normalizeRoastLevel(d.roastLevel),
-      variety: d.variety ?? null, producer: d.producer ?? null, elevation: d.elevation ?? null,
+      name: d.name, roaster: d.roaster ?? null, origin: own.origin ?? null, processMethod: own.processMethod ?? null, roastLevel: normalizeRoastLevel(d.roastLevel),
+      variety: own.variety ?? null, producer: own.producer ?? null, elevationLow: own.elevationLow ?? null, elevationHigh: own.elevationHigh ?? null, species: own.species ?? null,
+      components: parts.length >= 2 ? JSON.stringify(parts) : null,
       tastingNotes: JSON.stringify(cleanTags(d.tastingNotes)),
       roastDate: d.roastDate ?? null, purchaseDate: d.purchaseDate ?? null, openedDate: d.openedDate ?? null, finishedDate: d.finishedDate ?? null,
-      amountG: d.amountG ?? null, price: d.price ?? null, url: d.url ?? null, rating: d.rating ?? null, notes: d.notes ?? null,
+      amountG: d.amountG ?? null, price: d.price ?? null, url: d.url ?? null, rating: d.rating ?? null, notes,
       source: d.source ?? "manual", status: deriveStatus(d), photo: d.photo ?? null,
       frozenPeriods: JSON.stringify(d.frozenPeriods ?? []), restWindow: j(d.restWindow),
+      unread,
     };
   };
   r.post("/inventory", (req, res) => {
@@ -1115,10 +1198,11 @@ export function brewRouter(db: DB) {
       const t = nowIso();
       const info = db
         .prepare(
-          `INSERT INTO inventory_items (name, roaster, origin, processMethod, variety, producer, elevation, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
-           VALUES (@name, @roaster, @origin, @processMethod, @variety, @producer, @elevation, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
+          `INSERT INTO inventory_items (name, roaster, origin, processMethod, variety, producer, elevationLow, elevationHigh, species, components, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
+           VALUES (@name, @roaster, @origin, @processMethod, @variety, @producer, @elevationLow, @elevationHigh, @species, @components, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
         )
         .run({ ...v, ownerId: uidOf(req), t });
+      if (p.data.coffeejson) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(JSON.stringify(p.data.coffeejson), info.lastInsertRowid);
       // The rating and notes are the person adding it's own.
       setBagNotes(db, Number(info.lastInsertRowid), uidOf(req), { rating: v.rating, notes: v.notes });
       res.json(inventoryRow(db, db.prepare("SELECT * FROM inventory_items WHERE id=?").get(info.lastInsertRowid), uidOf(req)));
@@ -1130,19 +1214,25 @@ export function brewRouter(db: DB) {
     const id = Number(req.params.id);
     const ex = visibleRow(db, uidOf(req), "stash", id);
     if (!ex) return bad(res, "Bag not found", 404);
-    const p = InventorySchema.safeParse({ ...ex, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), ...req.body });
+    const p = InventorySchema.safeParse({ ...ex, coffeejson: undefined, tastingNotes: parseTags(ex.tastingNotes), frozenPeriods: parseJ(ex.frozenPeriods) ?? [], restWindow: parseJ(ex.restWindow), components: parseJ(ex.components), ...req.body,
+      // An older client edits elevation as text: its text replaces the numbers (empty clears them).
+      ...("elevation" in (req.body ?? {}) && !("elevationLow" in req.body) ? { elevationLow: null, elevationHigh: null } : {}) });
     if (!p.success) return bad(res, firstError(p.error));
     // A new photo must be one this person may open (keeping the bag's own is always fine).
     if (p.data.photo && p.data.photo !== ex.photo && !mayUsePhoto(db, uidOf(req), p.data.photo)) return bad(res, photoRefused, 403);
     try {
       const v = invValues(p.data);
       db.prepare(
-        `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, variety=@variety, producer=@producer, elevation=@elevation, roastLevel=@roastLevel, roastDate=@roastDate,
+        `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, variety=@variety, producer=@producer, elevationLow=@elevationLow, elevationHigh=@elevationHigh, elevation=NULL, species=@species, components=@components, roastLevel=@roastLevel, roastDate=@roastDate,
          purchaseDate=@purchaseDate, openedDate=@openedDate, finishedDate=@finishedDate, amountG=@amountG, price=@price, url=@url, rating=NULL,
          notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, frozenPeriods=@frozenPeriods, restWindow=@restWindow, updatedAt=@t WHERE id=@id`,
       ).run({ ...v, id, t: nowIso() });
+      if (p.data.coffeejson !== undefined) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       const b = req.body ?? {};
-      setBagNotes(db, id, uidOf(req), { rating: "rating" in b ? v.rating : undefined, notes: "notes" in b ? v.notes : undefined });
+      // Old elevation text that couldn't be read goes to the person's own notes, even when the request didn't send notes.
+      const mine = (db.prepare("SELECT notes FROM bag_notes WHERE bagId=? AND userId=?").get(id, uidOf(req)) as { notes: string | null } | undefined)?.notes ?? null;
+      const notes = "notes" in b ? v.notes : v.unread.length ? [mine, ...v.unread].filter(Boolean).join("\n") : undefined;
+      setBagNotes(db, id, uidOf(req), { rating: "rating" in b ? v.rating : undefined, notes });
       if (ex.photo && ex.photo !== v.photo) removeUpload(db, ex.photo);
       res.json(inventoryRow(db, db.prepare("SELECT * FROM inventory_items WHERE id=?").get(id), uidOf(req)));
     } catch (e: any) {

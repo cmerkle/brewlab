@@ -4,6 +4,7 @@
   "name": "Flair 58",
   "brand": "Flair",
   "type": "brewer",
+  "coffeejsonId": "flair-58",
   "category": "espresso-machine",
   "details": "Manual lever espresso maker with a 58 mm basket and electric preheat.",
   "defaultMethod": "espresso"

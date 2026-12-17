@@ -2,9 +2,9 @@
 AGENTS.md
 
 # Dependencies & build output
-node_modules/
+/node_modules
 dist/
-tests/e2e/node_modules/
+/tests/e2e/node_modules
 
 # Local data — never commit databases or uploaded photos
 data/
@@ -25,6 +25,7 @@ uploads/
 *.log
 .dev-data.pid
 tests/e2e/results.json
+/tests/e2e/core.*
 test-results/
 playwright-report/
 coverage/

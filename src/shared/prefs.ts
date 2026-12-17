@@ -28,17 +28,19 @@ const pad = (s: string) => ` ${s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ
 export interface CoffeeLike {
   name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null;
   roastLevel?: string | null; tastingNotes?: string | null; notes?: string | null;
+  components?: readonly { origin?: string | null; processMethod?: string | null }[] | null;
 }
 
 /** What each section looks at in a coffee. */
 export function sectionText(c: CoffeeLike, s: PrefSection): string {
+  const components = (field: "origin" | "processMethod") => c.components?.map((part) => part[field]).filter(Boolean).join(" ") ?? "";
   switch (s) {
     case "roasters": return `${c.roaster ?? ""}`;
-    case "origins": return `${c.origin ?? ""} ${c.name ?? ""}`;
-    case "processes": return `${c.processMethod ?? ""} ${c.name ?? ""} ${c.tastingNotes ?? ""} ${c.notes ?? ""}`;
+    case "origins": return `${c.origin ?? ""} ${components("origin")} ${c.name ?? ""}`;
+    case "processes": return `${c.processMethod ?? ""} ${components("processMethod")} ${c.name ?? ""} ${c.tastingNotes ?? ""} ${c.notes ?? ""}`;
     case "roasts": return `${c.roastLevel ? `${c.roastLevel} roast` : ""} ${c.name ?? ""} ${c.notes ?? ""}`;
     // Process too: infusions are often described there ("cinnamon co-ferment").
-    case "notes": return `${c.tastingNotes ?? ""} ${c.notes ?? ""} ${c.name ?? ""} ${c.processMethod ?? ""}`;
+    case "notes": return `${c.tastingNotes ?? ""} ${c.notes ?? ""} ${c.name ?? ""} ${c.processMethod ?? ""} ${components("processMethod")}`;
   }
 }
 

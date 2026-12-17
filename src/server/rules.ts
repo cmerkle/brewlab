@@ -27,7 +27,7 @@ export function sameCoffee(a: { name: string; roaster?: string | null }, b: { na
 // settings.prefs (src/shared/prefs.ts). Each section looks at its own fields of a coffee.
 
 /** Why a candidate is left out by a "Do not include" tag ("tasting notes: cinnamon-forward coffees (“cinnamon”)"), or null. */
-export function profileViolation(c: Pick<Candidate, "name" | "processMethod" | "tastingNotes" | "funkRisk"> & { roaster?: string | null; origin?: string | null; roastLevel?: string | null }, prefs?: Prefs): string | null {
+export function profileViolation(c: Pick<Candidate, "name" | "processMethod" | "tastingNotes" | "funkRisk" | "components"> & { roaster?: string | null; origin?: string | null; roastLevel?: string | null }, prefs?: Prefs): string | null {
   if (!prefs) return null;
   const hit = matchList(c, prefs, "exclude");
   if (hit) return `${SECTION_LABELS[hit.section].toLowerCase()}: ${hit.tag.label.toLowerCase()} (“${hit.word}”)`;

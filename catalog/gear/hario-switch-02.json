@@ -4,6 +4,7 @@
   "name": "Hario Switch 02",
   "brand": "Hario",
   "type": "brewer",
+  "coffeejsonId": "hario-switch",
   "category": "hybrid-dripper",
   "details": "Immersion / percolation hybrid with a valve; 1–4 cups.",
   "variants": [

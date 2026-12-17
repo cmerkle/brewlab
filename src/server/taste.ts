@@ -8,6 +8,7 @@ import type { Candidate } from "./schemas.js";
 import { sameCoffee } from "./rules.js";
 import { getSettings, type Settings } from "./settings.js";
 import { PREF_SECTIONS, SECTION_LABELS, activeTags, matchList, tagHit, sectionText, type PrefList, type PrefSection, type Prefs } from "../shared/prefs.js";
+import { coffeeWithComponents } from "../shared/composition.js";
 import { parseTags } from "./bags.js";
 
 const VERDICT_SCORE: Record<string, number> = { loved: 5, liked: 4, not_for_me: 2, disliked: 1 };
@@ -175,7 +176,8 @@ export function tasteProfileText(s: TasteSummary, settings: Settings): string {
 
 /** Without an AI provider: score an entered candidate against the summary and your preferences, with a reason. */
 export function scoreCandidate(c: Candidate, s: TasteSummary, prefs?: Prefs): { score: number; reason: string | null } {
-  const feats = featuresOf(c);
+  const composed = coffeeWithComponents(c);
+  const feats = featuresOf({ ...c, origin: composed.origin ?? c.origin, processMethod: composed.processMethod ?? c.processMethod });
   const hits = [...s.likes, ...s.dislikes].filter((a) => feats.some((f) => f.kind === a.kind && f.name === a.name));
   let score = hits.reduce((t, a) => t + (a.avg - 3) * Math.min(a.n, 3), 0);
   const p = prefs ? matchList(c, prefs, "prefer") : null;

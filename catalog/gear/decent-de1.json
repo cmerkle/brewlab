@@ -4,6 +4,7 @@
   "name": "Decent DE1",
   "brand": "Decent",
   "type": "brewer",
+  "coffeejsonId": "decent-de1",
   "category": "espresso-machine",
   "details": "Profiling espresso machine controlled from a tablet.",
   "defaultMethod": "espresso"

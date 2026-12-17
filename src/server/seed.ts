@@ -1,4 +1,6 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { readElevation, strictElevation, tidyElevation } from "../shared/elevation.js";
+import { coffeeWithComponents, componentsProblem, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -42,6 +44,24 @@ export interface SeedReport {
 }
 
 /** Import a seed directory (default seed-data/; the demo uses demo/). Idempotent: upsert by id. */
+/** A seed bag's elevation as metres: its numbers, else old text read; `note` = text to keep (unreadable, or a hedge). */
+function seedElevation(i: any) {
+  const e = tidyElevation(i.elevationLow, i.elevationHigh);
+  if (e.elevationLow != null || !i.elevation) return { ...e, note: null };
+  const r = readElevation(String(i.elevation));
+  return { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh, note: r.note };
+}
+
+function seedComponents(input: unknown, unread: string[] = []) {
+  if (!Array.isArray(input)) return [];
+  return tidyComponents(input.flatMap((part) => {
+    if (!part || typeof part !== "object" || Array.isArray(part)) return [];
+    const elev = strictElevation(part.elevationLow, part.elevationHigh);
+    if (!elev) unread.push(`Component elevation (${part.origin || part.name || "unnamed"}): ${part.elevationLow ?? "no bottom"} to ${part.elevationHigh ?? "no top"} m.`);
+    return [{ ...part, ...(elev ?? { elevationLow: null, elevationHigh: null }) }];
+  }), unread);
+}
+
 export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
   const t = nowIso();
   const report: SeedReport = { water: 0, gear: 0, starterRecipes: 0, recipes: 0, brews: 0, inventory: 0, editions: 0, picks: 0, tastings: 0, avoids: 0 };
@@ -114,14 +134,21 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
 
     // Inventory first so recipe/brew links resolve.
     const inv = readSeed<{ items: any[] }>("assistant-inventory.json", dir);
-    for (const i of inv?.items ?? []) {
+    for (const i0 of inv?.items ?? []) {
+      // A blend's own fields are its components' summary (src/shared/composition.ts).
+      const unread: string[] = []; // elevation text that couldn't be read (or hedged): kept in the bag's notes
+      const parts = seedComponents(i0.components, unread);
+      const { note: elevNote, ...baseElevation } = seedElevation(i0);
+      if (elevNote) unread.push(elevNote);
+      const i = coffeeWithComponents({ ...i0, ...baseElevation, components: parts.length > 1 && componentsProblem(parts) ? null : parts });
+      const elev = tidyElevation(i.elevationLow, i.elevationHigh);
       upsert(db, "inventory_items", {
         id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null,
-        variety: i.variety ?? null, producer: i.producer ?? null, elevation: i.elevation ?? null,
+        variety: i.variety ?? null, producer: i.producer ?? null, ...elev, elevation: null, species: i.species ?? null, components: j(i.components),
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
         tastingNotes: JSON.stringify(Array.isArray(i.tastingNotes) ? i.tastingNotes : splitTags(i.tastingNotes)),
-        price: i.price ?? null, url: i.url ?? null, rating: i.rating ?? null, notes: i.notes ?? null,
+        price: i.price ?? null, url: i.url ?? null, rating: i.rating ?? null, notes: [i.notes, ...unread].filter(Boolean).join("\n") || null,
         source: i.source ?? "manual", status: deriveStatus(i), createdAt: i.createdAt ?? t, updatedAt: i.updatedAt ?? t,
       });
       report.inventory++;
@@ -162,11 +189,13 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       for (const e of editions) {
         upsert(db, "board_editions", { id: e.id, weekLabel: e.weekLabel, seasonNote: e.seasonNote ?? null, createdAt: e.createdAt ?? t });
         report.editions++;
-        for (const p of e.picks ?? []) {
+        for (const p0 of e.picks ?? []) {
+          const p = coffeeWithComponents({ ...p0, components: seedComponents(p0.components) }, true);
           upsert(db, "picks", {
             id: p.id, editionId: e.id, rank: p.rank ?? null, kind: p.kind ?? "pick", name: p.name, roaster: p.roaster ?? null,
             origin: p.origin ?? null, processMethod: p.processMethod ?? null, tastingNotes: p.tastingNotes ?? null,
-            roastLevel: p.roastLevel ?? null, priceAmount: p.priceAmount ?? null, priceText: p.priceText ?? null,
+            roastLevel: p.roastLevel ?? null, species: p.species ?? null, variety: p.variety ?? null, producer: p.producer ?? null,
+            ...tidyElevation(p.elevationLow, p.elevationHigh), components: j(p.components), priceAmount: p.priceAmount ?? null, priceText: p.priceText ?? null,
             url: p.url ?? null, whyFit: p.whyFit ?? null, brewTip: p.brewTip ?? null, funkRisk: p.funkRisk ?? null,
             status: p.status ?? "new", inventoryState: p.inventoryState ?? "not_added",
           });
@@ -368,6 +397,23 @@ export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; f
  *  - Same version, no source recorded yet (installs from before sources were stored) and the
  *    ranges equal the library's → record the library's source.
  */
+/**
+ * Library gear gets the library's CoffeeJSON id (catalog `coffeejsonId`) while it has none (NULL), so ids added to
+ * the library later reach installed gear too. Clearing the field in the gear editor saves "" (none), which stays.
+ */
+export function fillGearCoffeeJson(db: DB): string[] {
+  const out: string[] = [];
+  db.transaction(() => {
+    for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE catalogId IS NOT NULL AND coffeejsonId IS NULL").all() as { id: string; catalogId: string }[]) {
+      const cj = catalogGear(g.catalogId)?.coffeejsonId;
+      if (!cj) continue;
+      db.prepare("UPDATE gear_items SET coffeejsonId=? WHERE id=?").run(cj, g.id);
+      out.push(g.id);
+    }
+  })();
+  return out;
+}
+
 export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string[] } {
   const rows = db.prepare("SELECT id, units, grindRanges, rangeInfo, catalogId, catalogVersion FROM gear_items WHERE type='grinder' AND catalogId IS NOT NULL").all() as any[];
   const out = { updated: [] as string[], merged: [] as string[] };

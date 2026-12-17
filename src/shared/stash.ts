@@ -1,4 +1,7 @@
 // Stash sorting, search and filters (pure functions, shared so they can be unit-tested).
+export { varietiesOf } from "./composition.js";
+import { elevationMid, inUnit } from "./elevation.js";
+import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
 import { fold, ratingValue, type DateDef, type FacetDef } from "./filters.js";
 
 export interface SortableBag {
@@ -10,7 +13,11 @@ export interface SortableBag {
   /** Free text (optional so older callers and tests needn't pass them). */
   variety?: string | null;
   producer?: string | null;
-  elevation?: string | null;
+  elevationLow?: number | null;
+  elevationHigh?: number | null;
+  elevationBands?: string[];
+  species?: string | null;
+  components?: Component[] | null;
   roastLevel: string | null;
   notes: string | null;
   roastDate: string | null;
@@ -42,6 +49,8 @@ export const BAG_SORTS = {
   lastBrewed: { label: "Last brewed", kind: "date", dir: "desc" },
   rating: { label: "Rating", kind: "number", dir: "desc" },
   price: { label: "Price", kind: "number", dir: "asc" },
+  // The middle of a range; a blend's own elevation spans its components (summaryOf), so its middle.
+  elevation: { label: "Elevation", kind: "number", dir: "desc" },
   remainingG: { label: "Coffee left", kind: "number", dir: "desc" },
 } as const;
 export type BagSort = keyof typeof BAG_SORTS;
@@ -62,8 +71,8 @@ export function sortBags<T extends SortableBag>(bags: T[], by: BagSort, dir: Sor
   const kind = BAG_SORTS[by].kind;
   return [...bags].sort((a, b) => {
     if (kind === "status") return sign * natural(a, b) || 0;
-    const va = (a as any)[by] as string | number | null;
-    const vb = (b as any)[by] as string | number | null;
+    const va = (by === "elevation" ? elevationMid(a) : (a as any)[by]) as string | number | null;
+    const vb = (by === "elevation" ? elevationMid(b) : (b as any)[by]) as string | number | null;
     const ma = va == null || va === "", mb = vb == null || vb === "";
     if (ma || mb) return ma && mb ? natural(a, b) : ma ? 1 : -1;
     const c = kind === "text" ? fold(String(va)).localeCompare(fold(String(vb))) : kind === "number" ? Number(va) - Number(vb) : String(va).localeCompare(String(vb));
@@ -72,17 +81,25 @@ export function sortBags<T extends SortableBag>(bags: T[], by: BagSort, dir: Sor
 }
 
 /**
- * Every word must match somewhere: name, roaster, origin, process, variety, producer, roast level, notes, any date
+ * Every word must match somewhere: name, roaster, origin, process, variety, producer, roast level, notes, elevation (m or ft, or its band), any date
  * (2026-11-04, "Nov 4, 2026", "november"), the rating ("4", "4★", "4 stars") or the price ("18", "$18").
  */
+/** A bag's elevations as search words: each end in metres and in feet, with and without the thousands comma ("1900 1,900 6234 6,234"). */
+function elevationWords(b: SortableBag): string[] {
+  const ends = [b.elevationLow, b.elevationHigh, ...(b.components ?? []).flatMap((c) => [c.elevationLow, c.elevationHigh])].filter((x): x is number => x != null);
+  return ends.flatMap((m) => [inUnit(m, "m"), inUnit(m, "ft")]).flatMap((n) => [String(n), n.toLocaleString("en-US")]);
+}
+
 export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) => string = (d) => d): boolean {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const dates = [b.roastDate, b.purchaseDate, b.openedDate, b.finishedDate].filter(Boolean) as string[];
   const monthNames = dates.map((d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "long" }));
   const hay = fold([
-    b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.elevation, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
+    b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
+    ...(b.components ?? []).flatMap((c) => [c.name, c.origin, c.processMethod, c.variety, c.species, c.producer]), (b.components?.length ?? 0) >= 2 ? "blend" : "",
     ...dates, ...dates.map(fmtDate), ...monthNames,
+    ...elevationWords(b), ...((b as { elevationBands?: string[] }).elevationBands ?? []),
     b.rating != null ? `${b.rating} ${b.rating}★ ${b.rating} stars` : "",
     b.price != null ? `${b.price} $${b.price}` : "",
   ].filter(Boolean).join(" \u0000 "));
@@ -96,19 +113,26 @@ export interface RoastLevelDef { id: string; label: string; aliases: string[]; r
 export interface RestWindow { rest: number; peakEnd: number }
 export interface FrozenPeriod { from: string; to: string | null }
 /** Frozen intervals are elapsed instants; roast dates denote local calendar days. */
+/**
+ * An instant as local wall-clock milliseconds: differences between two of these count calendar days, so a span across a
+ * daylight-saving change isn't an hour long or short (otherwise day 45 read as day 46 in the last hour of the evening).
+ */
+export const wallMs = (ms: number) => ms - new Date(ms).getTimezoneOffset() * 60_000;
+
 export function freshnessAge(roastDate: string | null | undefined, periods: FrozenPeriod[] = [], now = new Date()): { chronological: number | null; effective: number | null; frozenDays: number; frozen: boolean } {
-  const at = now.getTime();
-  // A roast has a calendar date, not a time zone. Once a freeze is recorded, anchor its
-  // estimated midnight to that event's offset so different household devices agree on its age.
-  const zone = periods[0]?.from.match(/(Z|[+-]\d{2}:\d{2})$/)?.[1] ?? "";
-  const start = roastDate ? new Date(`${roastDate}T00:00:00${zone}`).getTime() : NaN;
+  // A roast has a calendar date, not a time zone: its age is counted in local calendar days, like days open (coffee.ts).
+  // (It used to be anchored to the first freeze's fixed offset, which put the two counts a day apart across a clock change.)
+  // Two clocks, kept apart: the age is calendar days (wall time, so a daylight-saving change doesn't make a day 23 or 25
+  // hours), and time in the freezer is how long it really was there (instants), clipped to roast → now.
+  const nowMs = now.getTime(), startMs = roastDate ? new Date(`${roastDate}T00:00:00`).getTime() : NaN;
+  const at = wallMs(nowMs), start = wallMs(startMs);
   let frozenMs = 0;
   for (const p of periods) {
-    const a = Date.parse(p.from), b = p.to ? Date.parse(p.to) : at;
-    if (Number.isFinite(a) && Number.isFinite(b)) frozenMs += Math.max(0, Math.min(b, at) - Math.max(a, Number.isFinite(start) ? start : a));
+    const a = Date.parse(p.from), b = p.to ? Date.parse(p.to) : nowMs;
+    if (Number.isFinite(a) && Number.isFinite(b)) frozenMs += Math.max(0, Math.min(b, nowMs) - Math.max(a, Number.isFinite(startMs) ? startMs : a));
   }
   const chronological = Number.isFinite(start) && at >= start ? (at - start) / 86400000 : null;
-  return { chronological, effective: chronological == null ? null : Math.max(0, chronological - frozenMs / 86400000), frozenDays: frozenMs / 86400000, frozen: periods.some((p) => Date.parse(p.from) <= at && (!p.to || Date.parse(p.to) > at)) };
+  return { chronological, effective: chronological == null ? null : Math.max(0, chronological - frozenMs / 86400000), frozenDays: frozenMs / 86400000, frozen: periods.some((p) => Date.parse(p.from) <= nowMs && (!p.to || Date.parse(p.to) > nowMs)) };
 }
 
 export function validateFrozenPeriods(periods: FrozenPeriod[], roastDate?: string | null, now = Date.now()): string | null {
@@ -170,15 +194,6 @@ export function statedText(v: string | null | undefined): string | null {
   return t && !UNSTATED.test(t) ? t : null;
 }
 
-/** A bag's varieties as a list: "Caturra, Castillo & Colombia" → ["Caturra", "Castillo", "Colombia"] (case kept). */
-export function varietiesOf(text: string | null | undefined): string[] {
-  const out: string[] = [];
-  for (const t of (text ?? "").split(/,|;|\/|&|\+|\band\b|\n/i)) {
-    const v = t.trim().replace(/\.$/, "");
-    if (v && v.length <= 60 && !out.some((o) => fold(o) === fold(v))) out.push(v);
-  }
-  return out.slice(0, 20);
-}
 
 /** Split "strawberry, citrus · milk chocolate and honey" into tags. */
 export function splitTags(text: string | null | undefined): string[] {
@@ -213,10 +228,14 @@ export const BAG_FACETS: readonly FacetDef<FilterableBag>[] = [
   { id: "status", label: "Status", get: (b) => [STATUS_LABELS[b.status] ?? b.status, ...(freshnessAge(b.roastDate, b.frozenPeriods).frozen ? ["Frozen"] : [])] },
   { id: "rest", label: "Rest window", get: (b) => (b.rest ? REST_STATE_LABELS[b.rest] : null) },
   { id: "roaster", label: "Roaster", get: (b) => b.roaster },
-  { id: "origin", label: "Origin", get: (b) => b.origin },
+  // A blend counts under each of its components' origins, processes, varieties and species (src/shared/composition.ts).
+  { id: "origin", label: "Origin", get: (b) => originsOf(b) },
+  { id: "blend", label: "Blend", get: (b) => blendOrSingle(b) },
   { id: "roastLevel", label: "Roast level", get: (b) => b.roastLevel },
-  { id: "process", label: "Process", get: (b) => b.processMethod },
-  { id: "variety", label: "Variety", get: (b) => varietiesOf(b.variety) },
+  { id: "process", label: "Process", get: (b) => processesOf(b) },
+  { id: "species", label: "Species", get: (b) => speciesOf(b) },
+  { id: "variety", label: "Variety", get: (b) => bagVarieties(b) },
+  { id: "elevation", label: "Elevation", get: (b) => elevationBandsOf(b), order: "band" },
   { id: "notes", label: "Tasting notes", get: (b) => b.tastingNotes ?? [] },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
 ];

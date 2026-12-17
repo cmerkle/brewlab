@@ -4,6 +4,7 @@
   "name": "Timemore Chestnut C2",
   "brand": "Timemore",
   "type": "grinder",
+  "coffeejsonId": "timemore-chestnut-c2",
   "category": "hand-grinder",
   "details": "Hand grinder; clicks counted from the start point (dial turned fully clockwise). Timemore advises not to grind at the finest 0–6 clicks.",
   "units": "clicks",

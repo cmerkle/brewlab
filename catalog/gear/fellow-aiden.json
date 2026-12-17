@@ -4,6 +4,7 @@
   "name": "Fellow Aiden",
   "brand": "Fellow",
   "type": "brewer",
+  "coffeejsonId": "fellow-aiden",
   "category": "batch-brewer",
   "details": "Programmable batch brewer (temperature, bloom, pulses).",
   "variants": [

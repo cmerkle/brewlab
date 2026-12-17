@@ -4,6 +4,7 @@
   "name": "April Brewer",
   "brand": "April",
   "type": "brewer",
+  "coffeejsonId": "april",
   "category": "flat-bottom-dripper",
   "details": "Flat-bottom dripper.",
   "defaultMethod": "pourover"

@@ -4,14 +4,16 @@
 // local days. The search is separate (each list has its own), but option counts include it.
 
 /** Lower-case, accents folded ("Café" → "cafe"). */
+import { bandOrder } from "./elevation.js";
+
 export const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 export interface FacetDef<T> {
   id: string;
   label: string;
   get: (x: T) => string | string[] | null | undefined;
-  /** Option order: most items first (default), or by the number in the value (ratings: 5★ … ½★, then the rest). */
-  order?: "count" | "number";
+  /** Option order: most items first (default), by the number in the value (ratings: 5★ … ½★, then the rest), or bands low to high ("1,500–1,749 m"). */
+  order?: "count" | "number" | "band";
 }
 export interface DateDef<T> { id: string; label: string; get: (x: T) => string | null | undefined }
 
@@ -79,6 +81,7 @@ export function facetOptions<T>(items: T[], facets: readonly FacetDef<T>[], date
   for (const v of f.picked[facetId] ?? []) if (!m.has(fold(v))) m.set(fold(v), { value: v, count: 0 });
   const picked = new Set((f.picked[facetId] ?? []).map(fold));
   const out = [...m.values()].filter((o) => o.count > 0 || picked.has(fold(o.value)));
+  if (def.order === "band") return out.sort((a, b) => bandOrder(a.value) - bandOrder(b.value) || a.value.localeCompare(b.value));
   if (def.order === "number") return out.sort((a, b) => (parseFloat(b.value) || 0) - (parseFloat(a.value) || 0) || a.value.localeCompare(b.value));
   return out.sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }
@@ -98,6 +101,24 @@ export function setRange(f: Filters, dateId: string, from: string | null | undef
  * Suggestions while typing: the ones where a word starts with what you typed (best first), none for an
  * empty box. Our own list, not a <datalist> (iOS pops a datalist's whole list open on an empty, focused box).
  */
+/** A suggestion: its name, and other spellings that find it ("Geisha" finds Gesha). */
+export type Suggestion = { name: string; aliases?: string[] };
+
+/**
+ * Suggestions for what's being typed, like tagMatches, but an alias finds its name too; names (or aliases) already
+ * `taken` and an exact match are left out. The order given breaks ties.
+ */
+export function suggestMatches(text: string, suggestions: Suggestion[], taken: string[], limit = 6): string[] {
+  const q = fold(text.trim());
+  if (!q) return [];
+  const have = new Set(taken.map((t) => fold(t.trim())).filter(Boolean));
+  const scoreOf = (w: string) => { const f = fold(w); return f.startsWith(q) ? 2 : f.split(/[\s\-/(]+/).some((x) => x.startsWith(q)) ? 1 : 0; };
+  return suggestions
+    .filter((s) => ![s.name, ...(s.aliases ?? [])].some((w) => have.has(fold(w)) || fold(w) === q))
+    .map((s) => ({ s: s.name, k: Math.max(...[s.name, ...(s.aliases ?? [])].map(scoreOf)) }))
+    .filter((x) => x.k > 0).sort((a, b) => b.k - a.k).slice(0, limit).map((x) => x.s);
+}
+
 export function tagMatches(text: string, suggestions: string[], taken: string[], limit = 6): string[] {
   const q = fold(text.trim());
   if (!q) return [];

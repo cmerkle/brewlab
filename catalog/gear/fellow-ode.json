@@ -4,6 +4,7 @@
   "name": "Fellow Ode (Gen 1)",
   "brand": "Fellow",
   "type": "grinder",
+  "coffeejsonId": "fellow-ode",
   "category": "electric-grinder",
   "details": "Electric flat-burr filter grinder (the first Ode); settings 1–11 with sub-steps.",
   "units": "",

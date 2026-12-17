@@ -4,6 +4,7 @@
   "name": "Weber Workshops EG-1",
   "brand": "Weber Workshops",
   "type": "grinder",
+  "coffeejsonId": "weber-eg-1",
   "category": "electric-grinder",
   "details": "Single-dose electric grinder with 80 mm flat burrs and a stepless adjustment. Settings count from the burr lock position, which differs per grinder: find yours, then add the chart number.",
   "units": "",

@@ -135,10 +135,10 @@ test("bags: tasting-note tags, roast level matched on save, old notes tidied int
   const { tidyBags } = await import("../dist/server/bags.js");
   // A bag from before tags: tasting notes inside the notes, a loosely written roast level
   db.prepare("INSERT INTO inventory_items (name, roastLevel, notes, source, status, createdAt, updatedAt) VALUES ('Old bag', 'light-medium', 'From the shop · Tasting notes: Peach, Jasmine, black tea', 'manual', 'unopened', 'x', 'x')").run();
-  assert.deepEqual(tidyBags(db), { roast: 1, tags: 1 });
+  assert.deepEqual(tidyBags(db), { roast: 1, tags: 1, elevation: 0 });
   const old = db.prepare("SELECT * FROM inventory_items WHERE name='Old bag'").get();
   assert.deepEqual([old.roastLevel, old.notes, JSON.parse(old.tastingNotes)], ["Medium-light", "From the shop", ["peach", "jasmine", "black tea"]]);
-  assert.deepEqual(tidyBags(db), { roast: 0, tags: 0 }); // idempotent
+  assert.deepEqual(tidyBags(db), { roast: 0, tags: 0, elevation: 0 }); // idempotent
 
   const { app } = createApp(db);
   const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
@@ -310,4 +310,25 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     assert.deepEqual([uses.length, uses.every((u) => u.inventoryId === null)], [3, true]);
     assert.equal((await call("GET", "/api/coffee-uses?who=household")).status, 403, "others' only with Insights sharing on");
   } finally { server.close(); }
+});
+
+test("days off roast and days open count calendar days across a daylight-saving change", async () => {
+  // In a zone with daylight saving (whatever this machine's zone is), the evening and early-morning hours used to be a day off.
+  const { execFileSync } = await import("node:child_process");
+  const script = `
+    const { freshnessAge } = await import(${JSON.stringify(new URL("../dist/shared/stash.js", import.meta.url).href)});
+    const { openAge } = await import(${JSON.stringify(new URL("../dist/shared/coffee.js", import.meta.url).href)});
+    const f = (d, now) => Math.floor(freshnessAge(d, [], new Date(now)).effective);
+    console.log(JSON.stringify([
+      f("2026-10-24", "2026-12-08T23:30:00"),             // clocks went back Oct 25: was 46
+      f("2026-03-20", "2026-04-08T00:30:00"),             // clocks went forward Mar 29: was 18
+      Math.floor(openAge("2026-10-24", [], new Date("2026-12-08T23:30:00"))),
+      Math.floor(freshnessAge("2026-10-24", [{ from: "2026-11-01T12:00:00+01:00", to: "2026-11-11T12:00:00+01:00" }], new Date("2026-12-08T23:30:00+01:00")).effective),
+      // Frozen across the spring change: really 47 hours in the freezer (not 48), taken off calendar days, in both counts.
+      Math.round(freshnessAge("2026-03-20", [{ from: "2026-03-28T12:00:00+01:00", to: "2026-03-30T12:00:00+02:00" }], new Date("2026-04-08T23:30:00+02:00")).frozenDays * 24),
+      Math.floor(freshnessAge("2026-03-20", [{ from: "2026-03-28T12:00:00+01:00", to: "2026-03-30T12:00:00+02:00" }], new Date("2026-04-08T23:30:00+02:00")).effective),
+      Math.floor(openAge("2026-03-20", [{ from: "2026-03-28T12:00:00+01:00", to: "2026-03-30T12:00:00+02:00" }], new Date("2026-04-08T23:30:00+02:00"))),
+    ]));`;
+  const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, TZ: "Europe/Berlin" } }).toString();
+  assert.deepEqual(JSON.parse(out), [45, 19, 45, 35, 47, 18, 18]);
 });

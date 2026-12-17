@@ -311,9 +311,12 @@ try {
   await card.getByTestId("recipe-brew").click();
   await page.getByTestId("ask-setup").click();
   assert.match(await page.getByTestId("assistant-about").innerText(), /Brew setup/);
+  // A kept conversation may already hold replies: wait for one more, not for "a" reply (two would break a strict locator).
+  const repliesBefore = await page.locator(".assistant-message.assistant").count(), sentBefore = bodies.length;
   await page.locator("#assistant-message").fill("Should I grind finer?");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await page.locator(".assistant-message.assistant").waitFor();
+  await page.waitForFunction((n) => document.querySelectorAll(".assistant-message.assistant").length > n, repliesBefore);
+  assert.ok(bodies.length > sentBefore, "the question was sent");
   const setupFocus = bodies.at(-1).focus;
   assert.equal(setupFocus.kind, "setup"); assert.ok(setupFocus.setup.doseG > 0, "what's on screen goes with it");
   await closeAssistant();

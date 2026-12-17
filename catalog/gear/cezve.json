@@ -4,6 +4,7 @@
   "name": "Cezve (ibrik)",
   "brand": null,
   "type": "brewer",
+  "coffeejsonId": "cezve",
   "category": "cezve",
   "details": "Small long-handled pot for Turkish coffee: powder-fine coffee simmered with water (and often sugar), served unfiltered.",
   "defaultMethod": "turkish"

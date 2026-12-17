@@ -31,7 +31,8 @@ const call = async (method, url, body) => {
 test("target words: short, on target (within the margin, a % of the target), over; formatting and scaling", () => {
   assert.equal(DEFAULT_TARGET_MARGIN_PCT, 10);
   assert.equal(marginSec(30), 3, "10% of a 0:30 shot");
-  assert.equal(marginSec(195), 19.5, "10% of a 3:15 pour-over");
+  assert.equal(marginSec(195), 20, "10% of a 3:15 pour-over, to the whole second: ±20 s, as Settings says");
+  assert.deepEqual(againstTarget(215, 195), { state: "in", diff: 20 }, "3:35 against 3:15 is on target");
   assert.deepEqual(againstTarget(22, 30), { state: "short", diff: -8 });
   assert.deepEqual(againstTarget(27, 30), { state: "in", diff: -3 });
   assert.deepEqual(againstTarget(33.4, 30), { state: "in", diff: 3 });

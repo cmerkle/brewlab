@@ -3,7 +3,7 @@ import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
 import { api, type Bag, type Brew } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput } from "../ui";
+import { useData, useBandedBags, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
@@ -24,7 +24,8 @@ import { StepRecordFields } from "./StepRecord";
 import { AdviceCard, BrewTagFields, SliderFields, SliderDots } from "./Advice";
 
 export function BrewLog({ bagId = null }: { bagId?: number | null }) {
-  const { brews: myBrews, bags, loaded, settings } = useData();
+  const { brews: myBrews, loaded, settings } = useData();
+  const bags = useBandedBags(); // elevation bands in the person's unit for the Elevation filter
   const { me } = useMe();
   // With Insights sharing on, you can look at someone else's log (read-only; Re-brew makes it yours).
   const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];

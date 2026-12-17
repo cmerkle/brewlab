@@ -50,7 +50,7 @@ export function ChartCard({ title, sub, table, children, wide, action, controls,
       {asTable ? (
         <div className="table-wrap" tabIndex={0} role="region" aria-label={`${title}: table`}>
           <table className="data-table">
-            <thead><tr>{table.head.map((h, i) => <th key={i} className={i ? "num" : ""}>{h}</th>)}</tr></thead>
+            <thead><tr>{table.head.map((h, i) => <th key={i} scope="col" className={i ? "num" : ""}>{h}</th>)}</tr></thead>
             <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j ? "num" : ""}>{typeof c === "number" ? fmt(c) : c}</td>)}</tr>)}</tbody>
           </table>
         </div>
@@ -334,7 +334,7 @@ export function ScaleAverages({ rows }: { rows: { id: string; label: string; low
 }
 
 /** A ranked row as the bar list and the donut both draw it; `other` = the folded rest ("Other (n)"). */
-export type RankRow = { label: string; value: number; figure: string; sub?: string; other?: boolean };
+export type RankRow = { label: string; value: number; figure: string; sub?: string; other?: boolean; sliceValue?: number; coverage?: string };
 
 /**
  * Part of the whole as a ring: one categorical colour per slice in fixed order (`--cat-1…8`, validated for colour-blind
@@ -342,11 +342,12 @@ export type RankRow = { label: string; value: number; figure: string; sub?: stri
  * The legend names every slice in the text colours (the swatch carries identity), and hovering or focusing a slice
  * (or its legend row) shows it in the middle; otherwise the middle shows the total.
  */
-export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabel }: {
-  rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string;
+export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabel, sliceBasis }: {
+  rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string; sliceBasis?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const sum = rows.reduce((a, r) => a + Math.max(0, r.value), 0);
+  const sliceWeight = (r: RankRow) => Math.max(0, r.sliceValue ?? r.value);
+  const sum = rows.reduce((a, r) => a + sliceWeight(r), 0);
   if (!rows.length || !sum) return <p className="muted small">{empty}</p>;
   const R = 76, r0 = 50, C = 80;
   const colour = (i: number) => (rows[i].other ? "var(--cat-other)" : `var(--cat-${(i % 8) + 1})`);
@@ -357,48 +358,53 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
   };
   let at = 0;
   const slices = rows.map((row, i) => {
-    const a0 = at, a1 = at + (Math.max(0, row.value) / sum) * Math.PI * 2;
-    at = a1;
-    return { row, i, a0, a1, share: row.value / sum };
+    const from = at / sum;
+    at += sliceWeight(row);
+    const to = at / sum;
+    // Round the boundaries so the displayed shares still add to 100%.
+    return { row, i, a0: from * Math.PI * 2, a1: to * Math.PI * 2, percent: `${Math.round(to * 100) - Math.round(from * 100)}%` };
   });
-  const pctOf = (x: number) => `${Math.round(x * 100)}%`;
   const h = hover != null ? slices[hover] : null;
   return (
     <>
       <div className="donut-wrap">
         <svg viewBox="0 0 160 160" className="donut" role="group" aria-label={ariaLabel}>
-          {slices.map(({ row, i, a0, a1, share }) => {
-            const label = `${row.label}: ${row.figure}, ${pctOf(share)}`;
+          {slices.map(({ row, i, a0, a1, percent }) => {
+            const label = `${row.label}: ${row.figure}, ${percent}${sliceBasis ? ` of ${sliceBasis}` : ""}${row.coverage ? `, ${row.coverage}` : ""}`;
             const common = { fill: colour(i), stroke: "var(--surface)", strokeWidth: 2, tabIndex: 0, role: "img", "aria-label": label,
               className: `donut-slice${hover === i ? " on" : ""}`, onMouseEnter: () => setHover(i), onMouseLeave: () => setHover(null),
-              onFocus: () => setHover(i), onBlur: () => setHover(null) } as const;
+              onFocus: () => setHover(i), onBlur: () => setHover(null), onClick: () => setHover(i) } as const;
             // One slice is the whole ring: an arc can't start and end at the same point.
             return a1 - a0 >= Math.PI * 2 - 1e-6
               ? <path key={i} {...common} fillRule="evenodd" d={`M ${C - R} ${C} a ${R} ${R} 0 1 0 ${R * 2} 0 a ${R} ${R} 0 1 0 ${-R * 2} 0 M ${C - r0} ${C} a ${r0} ${r0} 0 1 0 ${r0 * 2} 0 a ${r0} ${r0} 0 1 0 ${-r0 * 2} 0 Z`} />
               : <path key={i} {...common} d={arc(a0, a1)} />;
           })}
-          <text x={C} y={h ? C - 4 : C + 1} textAnchor="middle" className="donut-mid">{h ? pctOf(h.share) : total}</text>
+          <text x={C} y={h ? C - 4 : C + 1} textAnchor="middle" className="donut-mid">{h ? h.percent : total}</text>
           {h && <text x={C} y={C + 13} textAnchor="middle" className="donut-mid-sub">{h.row.figure}</text>}
         </svg>
         <ol className="donut-legend">
-          {slices.map(({ row, i, share }) => (
-            <li key={i} className={hover === i ? "on" : undefined} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+          {slices.map(({ row, i, percent }) => (
+            <li key={i} className={hover === i ? "on" : undefined} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(i)}>
               <span className="donut-swatch" style={{ background: colour(i) }} aria-hidden="true" />
               <span className="donut-name">{row.label}</span>
               <span className="donut-fig">{row.figure}</span>
-              <span className="donut-pct muted">{pctOf(share)}</span>
+              <span className="donut-pct muted">{percent}</span>
             </li>
           ))}
         </ol>
       </div>
+      {sliceBasis && <p className="muted small" data-testid="donut-basis">Slices show shares of {sliceBasis}.</p>}
+      {sliceBasis && <p className="muted small donut-coverage" role="status" data-testid="donut-coverage">
+        {h?.row.coverage && `${h.row.label} · ${h.row.figure} · ${h.row.coverage}`}
+      </p>}
       {note && <p className="muted small">{note}</p>}
     </>
   );
 }
 
 /** Bars or a donut of the same ranked rows (Insights' Coffee and Gear sections switch between them). */
-export function RankChart({ kind, rows, total, note, empty, ariaLabel }: {
-  kind: "bars" | "donut"; rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string;
+export function RankChart({ kind, rows, total, note, empty, ariaLabel, sliceBasis }: {
+  kind: "bars" | "donut"; rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string; sliceBasis?: string;
 }) {
-  return kind === "donut" ? <Donut rows={rows} total={total} note={note} empty={empty} ariaLabel={ariaLabel} /> : <BarList rows={rows} note={note} empty={empty} />;
+  return kind === "donut" ? <Donut rows={rows} total={total} note={note} empty={empty} ariaLabel={ariaLabel} sliceBasis={sliceBasis} /> : <BarList rows={rows} note={note} empty={empty} />;
 }

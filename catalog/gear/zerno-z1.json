@@ -4,6 +4,7 @@
   "name": "Zerno Z1",
   "brand": "Zerno",
   "type": "grinder",
+  "coffeejsonId": "zerno-z1",
   "category": "electric-grinder",
   "details": "Single-dose electric grinder with a stepless micrometer adjustment. No grind chart in the library yet — type your setting.",
   "units": "",
