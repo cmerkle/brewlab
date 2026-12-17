@@ -323,6 +323,24 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the bug link pre-fills version and device). `settings.updateCheck` (off by default) asks GitHub's
   releases API once a day (cron 03:00 + startup, at most daily); "Check now" always works. Repo from
   `LIBRARY_REPO`; tests point `UPDATE_CHECK_URL` at a local stub. Never send anything about the user.
+- **Independent review (Codex) before a release:** agents ask the owner first whether to run one; it is optional.
+  Done before the release checks, so its fixes get tested with everything else. Steps:
+  1. Make a separate worktree of the release branch (`git worktree add --detach ../brewlab-review <branch>`), so the
+     main checkout, its build and any running instance aren't touched.
+  2. Install its dependencies first (`npm ci`; `tests/e2e`: `npm i && npx playwright install chromium`), because the
+     sandbox may block the network.
+  3. Write a prompt that:
+     - lists every change since the last tag, per branch (`git log <tag>..<branch>`), including branches still waiting;
+     - says review only (no commits, pushes or edits to tracked files);
+     - says to read this file first and treat owner decisions as intended, with challenges asked as questions;
+     - names what to look for: bugs, feature gaps (a field missing somewhere it belongs), UI and consistency on
+       phones first, accessibility, security rules, migrations, old-client payloads, and improvements;
+     - gives the commands to run, with throwaway servers on 127.0.0.1 only and no personal data;
+     - asks for a report outside the repo: findings by severity with `file:line`, steps to reproduce, a fix, and
+       verified or suspected; UX notes by screen; merge risk between branches; questions.
+  4. Run it in the background:
+     `codex exec -C ../brewlab-review --sandbox workspace-write --add-dir <report dir> -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -o <dir>/last.md - < prompt.md`
+  5. Go through the findings with the owner before fixing any (they decide which to take), then remove the worktree.
 - Release: bump `package.json` version, add a `## X.Y.Z` section to CHANGELOG.md, run
   `scripts/upgrade-test.sh` (old tag, or `OLD_IMAGE=ghcr.io/…:<version>` for the published image → this
   checkout on the same volume; checks rows, links, ratings, settings, an uploaded photo, household
