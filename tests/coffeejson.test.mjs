@@ -448,6 +448,19 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     assert.equal(r.body.recipeCount, 1);
     assert.deepEqual(r.body.recipeNames, ["Bag Cup"]);
     assert.equal(r.body.notesFromRoaster, true, "notes as they came in the roaster's CoffeeJSON: known to be theirs");
+    await call("PUT", `/api/inventory/${bag.id}`, { restWindow: { rest: 10, peakEnd: 40 } });
+    assert.deepEqual((await call("GET", `/api/inventory/${bag.id}/coffeejson`)).body.document.beans[0].rest_days, { min: 10, max: 40 });
+    await call("PUT", `/api/inventory/${bag.id}`, { restWindow: null });
+    assert.equal((await call("GET", `/api/inventory/${bag.id}/coffeejson`)).body.document.beans[0].rest_days, undefined);
+    const insert = db.prepare("INSERT INTO recipes (name, doseG, waterG, steps, inventoryId, userId, createdAt, updatedAt) VALUES (?, 15, 250, '[]', ?, 1, 't', 't')");
+    for (let i = 0; i < 50; i++) insert.run(`Fixture Cup ${i}`, bag.id);
+    const capped = (await call("GET", `/api/inventory/${bag.id}/coffeejson?recipes=1`)).body;
+    assert.equal(capped.recipeCount, 51);
+    assert.equal(capped.recipeNames.length, 50);
+    assert.equal(capped.recipesLeftOut.length, 1);
+    const reopened = await call("POST", "/api/coffeejson/read", { text: JSON.stringify(capped.document) });
+    assert.equal(reopened.body.recipes.length, 50);
+    assert.deepEqual(reopened.body.warnings, []);
     // Tasting notes are only sent when asked for (notes=1), like the share's own tick box; absent or 0 leaves them out.
     for (const q of ["", "?notes=0"]) assert.equal((await call("GET", `/api/inventory/${bag.id}/coffeejson${q}`)).body.document.beans[0].roaster_notes, undefined, q || "no notes parameter");
     r = await call("GET", `/api/inventory/${bag.id}/coffeejson?notes=0`);
@@ -847,6 +860,11 @@ test("CoffeeJSON source steps stay with the edited or moved cue through prep and
   assert.equal(out.steps[1].action_duration_s, undefined);
   assert.deepEqual(out.steps[2], { ...recipe.steps[1], label: "Wet evenly", instruction: "Pour gently" });
   assert.deepEqual(out.steps.slice(3).map((s) => s.marker ?? null), ["pause", "second", null]);
+  const withNotes = recipeElement({ ...x.draft, steps: [{ ...pour, atSec: 10 }, pause, last], notes: `${x.draft.notes}\n\nUse a carafe.` }, gear, {}, x.carried);
+  assert.deepEqual(withNotes.steps[0], recipe.steps[0]);
+  assert.equal(withNotes.steps[1].at_s, 10);
+  assert.match(withNotes.notes, /Use a carafe/);
+  assert.doesNotMatch(withNotes.notes, /Rinse the paper/);
   const older = (s) => { const { coffeejsonIndex, ...step } = s; return step; };
   const oldSteps = [...x.draft.steps.map(older), finish];
   const oldCarry = { raw: recipe, base: recipeBase({ ...x.draft, steps: oldSteps }) };
@@ -862,12 +880,20 @@ test("CoffeeJSON source steps stay with the edited or moved cue through prep and
 
 test("CoffeeJSON blend replacements and removals keep harvests with their original components", () => {
   const bean = { name: "Three Lots", origin: { type: "blend", items: [
-    { country: "BR", name: "First Lot", harvest_time: "2025", marker: 1 },
+    { country: "BR", name: "First Lot", harvest_time: "2025", marker: 1, altitude: { value: 3500, unit: "foot" }, process: ["washed"] },
     { country: "CO", name: "Second Lot", harvest_time: "2026", marker: 2 },
     { country: "ET", name: "Third Lot", harvest_time: "2024", marker: 3 },
   ] } };
   const b = readCoffeeJson({ coffeejson: "1.3", beans: [bean] }, libCtx()).beans[0];
   const [first, , third] = b.draft.components;
+  const { bean: edited, leftOut } = beanElement({
+    ...b.draft, components: [{ ...first, name: "Corrected Lot", producer: "Example Farm", processMethod: "Custom process" }, third],
+  }, cjVocab(), {}, b.carried);
+  assert.deepEqual(edited.origin.items[0], {
+    country: "BR", name: "Corrected Lot", harvest_time: "2025", marker: 1,
+    altitude: { value: 3500, unit: "foot" }, producers: [{ name: "Example Farm" }],
+  });
+  assert.match(leftOut.join(" "), /component 1.*Custom process/);
   for (const added of [[], [{ name: "Fourth Lot", origin: "Peru" }]]) {
     const { origin } = beanElement({ ...b.draft, components: [third, first, ...added] }, cjVocab(), {}, b.carried).bean;
     assert.equal(origin.items.length, 2 + added.length);

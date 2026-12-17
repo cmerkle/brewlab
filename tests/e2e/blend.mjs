@@ -128,6 +128,19 @@ try {
     // Varieties sits right after Species, then Elevations (eight cards in pairs).
     const order = await page.locator('[data-testid^="chart-coffee-"]').evaluateAll((els) => els.map((e) => e.dataset.testid.replace("chart-coffee-", "")));
     assert.deepEqual(order, ["roaster", "origin", "roastLevel", "processMethod", "species", "variety", "elevation", "blend"]);
+    await page.getByLabel("Your coffee charts count").selectOption("stash");
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
+    const origin = page.getByTestId("chart-coffee-origin");
+    await origin.locator(".donut").waitFor();
+    assert.equal(await origin.getByTestId("donut-basis").innerText(), "Slices show shares of category counts.");
+    await origin.getByRole("img", { name: /^Brazil: .* of category counts, .* of bags$/ }).focus();
+    assert.match(await origin.getByTestId("donut-coverage").innerText(), /^Brazil · .* of bags$/);
+    const percentages = await origin.locator(".donut-pct").allTextContents();
+    assert.equal(percentages.reduce((sum, value) => sum + parseInt(value, 10), 0), 100);
+    await origin.getByRole("button", { name: "Table", exact: true }).click();
+    await origin.getByRole("button", { name: "Chart", exact: true }).waitFor();
+    assert.ok((await origin.locator("thead th").allTextContents()).includes("Share of bags"));
+    await page.getByTestId("chart-coffee-roaster").locator(".donut").waitFor();
     const t = page.getByTestId("stash-table");
     await t.locator("summary").click();
     const cols = t.getByRole("group", { name: "Columns to show" });

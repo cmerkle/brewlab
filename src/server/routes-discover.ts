@@ -65,7 +65,7 @@ export interface RefreshResult {
 
 /** Apply the matching rules and publish an edition. Ranks: picks first (in given order), wildcard last. */
 export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabel: string, seasonNote: string | null, source: string, opts: { rankByTaste?: boolean } = {}): RefreshResult {
-  let { kept, dropped } = applyMatchingRules(cands.map((c) => coffeeWithComponents(c)), ruleContext(db, uid));
+  let { kept, dropped } = applyMatchingRules(cands, ruleContext(db, uid));
   // Entered candidates (no AI research) are ranked by the taste summary, each with its reason.
   if (opts.rankByTaste) {
     const s = tasteSummary(db, uid);
@@ -85,7 +85,7 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
   // 2–3 ranked picks + one wildcard is the target shape; keep at most 6 total.
   const picks = kept.filter((c) => c.kind !== "wildcard");
   const wild = kept.filter((c) => c.kind === "wildcard");
-  const ordered = [...picks.slice(0, wild.length ? 5 : 6), ...wild.slice(0, 1)];
+  const ordered = [...picks.slice(0, wild.length ? 5 : 6), ...wild.slice(0, 1)].map((c) => coffeeWithComponents(c));
   const editionId = db.transaction(() => {
     const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt, userId) VALUES (?, ?, ?, ?)").run(weekLabel, seasonNote, nowIso(), uid);
     ordered.forEach((c, i) => {
@@ -146,10 +146,12 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
         const components = researchComponents(c.components, (what) => omitted.push(what));
         const elevation = strictElevation(c.elevationLow, c.elevationHigh);
         if (!elevation) omitted.push("the elevation");
-        const { dropped, ...coffee } = coffeeWithComponents({ ...c, elevationLow: null, elevationHigh: null, ...elevation, components }, true);
+        const coffee = { ...c, elevationLow: null, elevationHigh: null, ...elevation, components };
+        const { dropped, components: cleaned } = coffeeWithComponents(coffee, true);
         if (dropped) omitted.push(dropped);
         if (omitted.length) warnings.push(`${c.name}: left out ${omitted.join(", ")}.`);
-        return CandidateSchema.parse(coffee);
+        // Preserve stated bag-level facts for matching alongside the cleaned component facts.
+        return CandidateSchema.parse({ ...coffee, components: cleaned ?? (dropped ? null : components) });
       });
       seasonNote = out.seasonNote;
       source += ` (LLM research: ${deps.llmConfig().provider}${queued.length ? "; suggested coffees considered" : ""})`;

@@ -139,11 +139,11 @@ written in Brewlab are written fresh, and the share sheet says which it is.
 - **A recipe:** ⋯ → *Share as CoffeeJSON…* (`GET /api/recipes/:id/coffeejson`).
 - **A bag:** ⋯ → *Share as CoffeeJSON…* (`GET /api/inventory/:id/coffeejson?recipes=1&notes=1`). It sends the
   coffee only, never the bag's size, price, the dates you bought or opened it, ratings or notes. Options: include
-  your own recipes for it (up to 20, linked to it by being in the same file; a household member's aren't sent), and whether its tasting notes are the
+  your own recipes for it (up to 50 and within the 512 KB file limit, linked to it by being in the same file; a household member's aren't sent), and whether its tasting notes are the
   roaster's (sent as `roaster_notes`; off leaves them out). What CoffeeJSON can't say (a custom origin or
   process, a roast level it lacks) is listed under "Not included".
   Variety and species go out as `varietals` (species after the varieties); producer as a `producers` entry and
-  elevation as `altitude` on the origin's item (in metres: `value`, or `min`/`max` for a range). A blend goes out as `origin.type: "blend"` with an item per
+  elevation as `altitude` on the origin's item (in metres: `value`, or `min`/`max` for a range). A saved rest window goes out as `rest_days`. A blend goes out as `origin.type: "blend"` with an item per
   component (country/region from the Stash's origin, else the origin as its region; its own process, varietals,
   producer, altitude, and `percentage` when the share is given), and no bean-level `process`.
 

@@ -5,7 +5,10 @@ import { FullScreen } from "../ui";
 
 type Decode = (data: Uint8ClampedArray, width: number, height: number, opts?: { inversionAttempts?: string }) => { data: string } | null;
 let decoder: Promise<Decode> | null = null;
-const loadDecoder = () => (decoder ??= import("jsqr").then((m) => m.default as unknown as Decode));
+const loadDecoder = () => (decoder ??= import("jsqr").then((m) => m.default as unknown as Decode).catch((err) => {
+  decoder = null;
+  throw err;
+}));
 
 /** The code in an image, drawn onto `canvas` with its longer side at most `max` pixels; null when there's none. */
 function decodeImage(src: CanvasImageSource, w: number, h: number, decode: Decode, canvas: HTMLCanvasElement, max: number): string | null {
@@ -20,7 +23,7 @@ function decodeImage(src: CanvasImageSource, w: number, h: number, decode: Decod
   return decode(ctx.getImageData(0, 0, cw, ch).data, cw, ch, { inversionAttempts: "attemptBoth" })?.data ?? null;
 }
 
-type Status = "starting" | "live" | "denied" | "nocamera" | "insecure" | "error";
+type Status = "starting" | "live" | "denied" | "nocamera" | "insecure" | "error" | "decoder-error";
 const MESSAGES: Record<Status, string> = {
   starting: "Starting the camera…",
   live: "Point the camera at the code. It reads as soon as the code is in view.",
@@ -28,6 +31,7 @@ const MESSAGES: Record<Status, string> = {
   nocamera: "No camera was found. Choose a photo of the code instead.",
   insecure: "The camera only works when Brewlab is opened over https. Choose a photo of the code instead.",
   error: "The camera couldn't start. Choose a photo of the code instead.",
+  "decoder-error": "Brewlab couldn't load the QR reader. Reload Brewlab to scan again, or open a CoffeeJSON link or file.",
 };
 
 /** A full-screen scanner: the camera live (back camera on phones), with a photo as the way in when there's no camera. */
@@ -47,10 +51,10 @@ export function QrScanner({ title = "Scan a QR code", hint, onCode, onClose }: {
     const canvas = document.createElement("canvas");
     (async () => {
       try {
-        const [decode, s] = await Promise.all([
-          loadDecoder(),
-          navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } }),
-        ]);
+        const decode = await loadDecoder().catch(() => null);
+        if (stopped) return;
+        if (!decode) { setStatus("decoder-error"); return; }
+        const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
         stream = s;
         if (stopped || !video.current) { stop(); return; }
         const v = video.current;
@@ -81,8 +85,9 @@ export function QrScanner({ title = "Scan a QR code", hint, onCode, onClose }: {
   const fromPhoto = async (f: File | undefined) => {
     if (!f) return;
     setNote(null);
+    const decode = await loadDecoder().catch(() => null);
+    if (!decode) { setStatus("decoder-error"); return; }
     try {
-      const decode = await loadDecoder();
       const bmp = await createImageBitmap(f);
       const text = decodeImage(bmp, bmp.width, bmp.height, decode, document.createElement("canvas"), 1600);
       bmp.close();
@@ -105,9 +110,9 @@ export function QrScanner({ title = "Scan a QR code", hint, onCode, onClose }: {
           </div>
         )}
         <p className="muted small" role="status" data-testid="qr-status">{MESSAGES[status]}{hint && status === "live" ? ` ${hint}` : ""}</p>
-        <div className="row">
+        {status !== "decoder-error" && <div className="row">
           <button type="button" className={showVideo ? "" : "primary"} onClick={() => photo.current?.click()}>Choose a photo of the code…</button>
-        </div>
+        </div>}
         <input ref={photo} type="file" accept="image/*" hidden onChange={(e) => fromPhoto(e.target.files?.[0])} data-testid="qr-photo" aria-label="Photo of a QR code" />
         {note && <p className="note" role="alert">{note}</p>}
       </div>

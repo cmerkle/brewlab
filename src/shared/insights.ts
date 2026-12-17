@@ -127,6 +127,8 @@ export interface Ranked {
   avgRating: number | null;
   rated: number;
   other?: number;
+  /** The folded groups' combined value before counting each underlying item once. */
+  foldedValue?: number;
 }
 /**
  * Group by a key, largest first — by count, or by the sum of `weight` when given (grams per grinder).
@@ -160,6 +162,7 @@ export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, 
   const head = all.slice(0, limit - 1).map(toRow);
   const tail = all.slice(limit - 1);
   let t: Acc = tail.reduce((a, e) => ({ label: "Other", count: a.count + e.count, value: a.value + e.value, sum: a.sum + e.sum, rated: a.rated + e.rated, items: [] }), { label: "Other", count: 0, value: 0, sum: 0, rated: 0, items: [] } as Acc);
+  const foldedValue = t.value;
   if (unique) {
     // Each thing once, however many of the folded groups it was in.
     const seen = new Set<unknown>();
@@ -173,7 +176,7 @@ export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, 
       if (rt != null) { t.sum += rt; t.rated++; }
     }
   }
-  return { rows: [...head, { ...toRow(t), other: tail.length }], missing, total };
+  return { rows: [...head, { ...toRow(t), other: tail.length, ...(foldedValue !== t.value ? { foldedValue } : {}) }], missing, total };
 }
 
 /** Average rating per group, best first — only groups with at least `minRated` rated items. */

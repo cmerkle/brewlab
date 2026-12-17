@@ -45,7 +45,7 @@ const blank = path.join(dir, "blank.y4m");
   fs.writeFileSync(blank, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...f])); }
 const launch = async (file) => {
   const b = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${file}`] });
-  const c = await b.newContext({ ...devices["iPhone SE"] });
+  const c = await b.newContext({ ...devices["iPhone SE"], serviceWorkers: "block" });
   await c.grantPermissions(["camera"], { origin: base });
   const p = await c.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
@@ -111,6 +111,24 @@ try {
   await page.getByRole("button", { name: "Back" }).last().click();
   await page.getByTestId("qr-scanner").waitFor({ state: "detached" });
   ok("Back closes the scanner");
+
+  await page.route("**/assets/jsQR-*.js", (route) => route.abort());
+  await page.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
+    window.cameraRequests = 0;
+    const openCamera = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (...args) => {
+      window.cameraRequests++;
+      return openCamera(...args);
+    };
+  });
+  sheet = await openSheet();
+  await sheet.getByTestId("cj-scan").click();
+  await page.getByText(/couldn't load the QR reader/).waitFor();
+  assert.equal(await page.getByRole("button", { name: /Choose a photo/ }).count(), 0);
+  await page.getByRole("button", { name: "Back" }).last().click();
+  assert.equal(await page.evaluate(() => window.cameraRequests), 0);
+  ok("a failed decoder load does not open the camera");
 
   assert.deepEqual(errors, []);
   ok("no page errors");

@@ -103,6 +103,16 @@ try {
   ok("Share as CoffeeJSON saves the file: as it came, with the converted grind as your setting");
   await page.getByRole("button", { name: "Back" }).last().click();
 
+  await page.getByRole("button", { name: "New recipe" }).click();
+  await page.getByTestId("add-coffeejson").click();
+  await page.getByTestId("cj-import").getByLabel("Link").fill(link);
+  await page.getByTestId("cj-open-link").click();
+  await page.getByTestId("recipe-log-brew").click();
+  await page.getByRole("heading", { name: "Save to Brew Log" }).waitFor();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await page.getByRole("dialog").waitFor({ state: "detached" });
+  ok("Log brew on an imported recipe opens the log without a timer");
+
   // A file with two recipes: pick one.
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByTestId("add-coffeejson").click();

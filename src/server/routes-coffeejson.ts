@@ -13,7 +13,7 @@ import { realDate, validateSchema } from "../shared/jsonschema.js";
 import { VERSION } from "./about.js";
 import {
   CoffeeJsonError, readCoffeeJson, nfc, COFFEEJSON_VERSION, recipeElement, beanElement, shareable, bagToCoffeeJson, coffeeJsonFileName, isMethod,
-  COFFEEJSON_SHARE, FILE_MAX_BYTES, LINK_MAX_BYTES, bagBase, type BagBase, type Grinder, type CjVocab, type ReadContext,
+  COFFEEJSON_SHARE, FILE_MAX_BYTES, LINK_MAX_BYTES, MAX_DOCUMENT_RECIPES, bagBase, type BagBase, type Grinder, type CjVocab, type ReadContext,
 } from "../shared/coffeejson.js";
 
 /** ASCII whitespace (the format removes it from a payload: links get wrapped by mail and chat apps). */
@@ -174,7 +174,7 @@ export function coffeeJsonRouter(db: DB) {
     const gear = myGear(req), registry = registryLookup();
     const withRecipes = req.query.recipes === "1";
     const recipes = [];
-    if (withRecipes) for (const x of rows) {
+    if (withRecipes) for (const x of rows.slice(0, MAX_DOCUMENT_RECIPES)) {
       const rec = recipeRow(x), g = gearFor(gear, rec);
       const c = shareable(schema, "recipes", recipeElement(recipeOut(rec), g, { registry }, carriedOf(x)), () => recipeElement(recipeOut(rec), g, { registry }, null));
       if (!c) return shareError(res);
@@ -184,6 +184,7 @@ export function coffeeJsonRouter(db: DB) {
     // The file as it's saved (pretty-printed, UTF-8) must be one Brewlab can open again: recipes beyond that are left out, and said.
     const fileBytes = (d: unknown) => Buffer.byteLength(JSON.stringify(d, null, 2) + "\n");
     let doc = bagToCoffeeJson(bean, recipes, generator());
+    if (withRecipes && rows.length > MAX_DOCUMENT_RECIPES) leftOut.push(`recipes beyond the first ${MAX_DOCUMENT_RECIPES} (the limit for a CoffeeJSON file in Brewlab)`);
     let dropped = 0;
     while (recipes.length && fileBytes(doc) > FILE_MAX_BYTES) { recipes.pop(); dropped++; doc = bagToCoffeeJson(bean, recipes, generator()); }
     if (!validShare(schema, doc)) return shareError(res);

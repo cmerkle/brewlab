@@ -860,6 +860,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .donut-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .donut-fig { font-weight: 600; white-space: nowrap; }
 .donut-pct { text-align: right; font-variant-numeric: tabular-nums; }
+.donut-coverage { min-height: 1.4em; }
 .barlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .barlist li { display: flex; flex-direction: column; gap: 4px; border-radius: 6px; outline-offset: 2px; }
 .barlist-line { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; }

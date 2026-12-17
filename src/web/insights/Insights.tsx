@@ -160,14 +160,14 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
 
   const rankRows = (r: { rows: Ranked[] }, word: [string, string]) =>
     r.rows.map((x) => ({ other: !!x.other, label: x.other ? `Other (${x.other})` : x.label, value: x.count, figure: `${x.count} ${x.count === 1 ? word[0] : word[1]}`, sub: [pct(x.share), x.avgRating != null ? `${x.avgRating}★` : null].filter(Boolean).join(" · ") }));
-  const rankTable = (r: { rows: Ranked[] }, what: string, count: string) =>
-    ({ head: [what, count, "Share", "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, x.count, pct(x.share), x.avgRating ?? "—"]) });
+  const rankTable = (r: { rows: Ranked[] }, what: string, count: string, share = "Share") =>
+    ({ head: [what, count, share, "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, x.count, pct(x.share), x.avgRating ?? "—"]) });
   // Gear by grams: the figure is the coffee, the brew count moves to the secondary text.
   const gramRows = (r: { rows: Ranked[] }) =>
     r.rows.map((x) => ({ other: !!x.other, label: x.other ? `Other (${x.other})` : x.label, value: x.value, figure: grams(Math.round(x.value)),
       sub: [pct(x.share), `${x.count} brew${x.count === 1 ? "" : "s"}`, x.avgRating != null ? `${x.avgRating}★` : null].filter(Boolean).join(" · ") }));
-  const gramTable = (r: { rows: Ranked[] }, what: string) =>
-    ({ head: [what, "Coffee (g)", "Share", "Brews", "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, Math.round(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
+  const gramTable = (r: { rows: Ranked[] }, what: string, share = "Share") =>
+    ({ head: [what, "Coffee (g)", share, "Brews", "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, Math.round(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
 
 
   if (!loaded) return <p className="muted">Loading…</p>;
@@ -355,14 +355,21 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           // With a blend counted under each value, a share is of the brews (or bags, or grams), not of the memberships: 1 of
           // 2 brews had Ethiopia in it = 50%, and the shares add up to more than 100% (the card's subtitle says why).
           const r = split && onceTotal > 0 ? { ...r0, rows: r0.rows.map((x) => ({ ...x, share: (byGrams ? x.value : x.count) / onceTotal })) } : r0;
+          const shareUnit = byGrams ? "coffee used" : coffeeWord[1];
+          const chartRows = byGrams ? gramRows(r) : rankRows(r, coffeeWord as [string, string]);
+          const rows = split ? chartRows.map((row, i) => ({
+            ...row, sliceValue: r.rows[i].foldedValue, coverage: `${pct(r.rows[i].share)} of ${shareUnit}`,
+          })) : chartRows;
+          const sliceBasis = split ? (byGrams ? "grams counted in each group" : "category counts") : undefined;
+          const shareHeading = split ? `Share of ${shareUnit}` : "Share";
           const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag && !x.use).length : 0;
           const what = f.label.replace(/s$/, "");
           return (
             // An odd card out takes the full width, like the Gear tab's, so the grid has no gap.
             <ChartCard key={f.field} wide={COFFEE_FIELDS.length % 2 === 1 && i === COFFEE_FIELDS.length - 1} testId={`chart-coffee-${f.field}`} title={f.label}
-              sub={(byGrams ? `${grams(Math.round(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · a blend counts under each, so shares add up to more than 100%" : "")}
-              table={byGrams ? gramTable(r, what) : rankTable(r, what, fromBrews ? "Brews" : "Bags")}>
-              <RankChart kind={coffeeChart} rows={byGrams ? gramRows(r) : rankRows(r, coffeeWord as [string, string])} total={byGrams ? grams(Math.round(onceTotal)) : String(onceTotal)} of={split ? onceTotal : undefined} ariaLabel={`${f.label}: share of ${byGrams ? "coffee used" : coffeeWord[1]}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
+              sub={(byGrams ? `${grams(Math.round(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · each coffee can count in several groups" : "")}
+              table={byGrams ? gramTable(r, what, shareHeading) : rankTable(r, what, fromBrews ? "Brews" : "Bags", shareHeading)}>
+              <RankChart kind={coffeeChart} rows={rows} sliceBasis={sliceBasis} total={byGrams ? grams(Math.round(onceTotal)) : String(onceTotal)} ariaLabel={`${f.label}: share of ${coffeeChart === "donut" ? sliceBasis ?? shareUnit : shareUnit}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
                 note={noBag ? `${noBag} brew${noBag === 1 ? " wasn't" : "s weren't"} from a Stash bag.` : r.missing ? `${r.missing} without one recorded.` : undefined} />
             </ChartCard>
           );

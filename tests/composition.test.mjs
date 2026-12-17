@@ -355,6 +355,7 @@ test("a folded Other counts a blend's brew once, however many of its origins fol
   const other = r.rows.find((x) => x.label === "Other");
   // Origins 8 and 9 (3 and 2 brews) and the blend's three: 6 brews, not 8.
   assert.equal(other.count, 6);
+  assert.equal(other.foldedValue, 8, "donut geometry uses the category counts while the table deduplicates the brews");
   assert.equal(other.rated, 6);
   assert.equal(other.avgRating, Math.round(((3 + 2) * 4 + 5) / 6 * 10) / 10);
 });
@@ -428,4 +429,32 @@ test("seeds keep board blends and treat a singleton's elevation as one pair", as
       assert.deepEqual(JSON.parse(row.components).map((p) => [p.origin, p.elevationLow, p.elevationHigh]), [["Brazil", null, null], ["Ethiopia", null, null]]);
     }
   } finally { seedDb.close(); }
+});
+
+test("Discover excludes a blend using both its stated process and its components", async () => {
+  const { emptyPrefs } = await import("../dist/shared/prefs.js");
+  const { runRefresh } = await import("../dist/server/routes-discover.js");
+  const prefs = emptyPrefs();
+  prefs.processes.exclude.push({ id: "decaf", label: "Decaf", on: true });
+  const settings = (await call("GET", "/api/setup")).body.settings;
+  await call("PUT", "/api/settings", { prefs });
+  const blend = { roaster: "Sample Roasters", kind: "pick", components: [{ origin: "Brazil" }, { origin: "Colombia" }] };
+  const candidates = [
+    { ...blend, name: "Decaf at blend level", processMethod: "Swiss Water Decaf" },
+    { ...blend, name: "Decaf component", components: [{ origin: "Brazil" }, { origin: "Colombia", processMethod: "Swiss Water Decaf" }] },
+  ];
+  try {
+    const manual = await call("POST", "/api/discover/refresh", { candidates });
+    assert.equal(manual.body.status, "nothing_to_publish");
+    assert.equal(manual.body.dropped.filter((x) => /decaf/i.test(x.reason)).length, 2);
+    const researched = await runRefresh(db, 1, { trigger: "manual" }, {
+      researchSupported: () => true,
+      researchCandidates: async () => ({ candidates, seasonNote: "", weekLabel: "Fixture" }),
+      llmConfig: () => ({ provider: "fixture" }),
+    });
+    assert.equal(researched.status, "nothing_to_publish");
+    assert.equal(researched.dropped.filter((x) => /decaf/i.test(x.reason)).length, 2);
+  } finally {
+    await call("PUT", "/api/settings", { prefs: settings.prefs });
+  }
 });

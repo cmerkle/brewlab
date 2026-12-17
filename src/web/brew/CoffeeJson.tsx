@@ -45,7 +45,7 @@ export function CoffeeJsonFlow({ onClose, onEditGrinder }: { onClose: () => void
   const [openRecipe, setOpenRecipe] = useState<number | null>(null);
   const [addBean, setAddBean] = useState<number | null>(null);
   const [added, setAdded] = useState<Record<number, { id: number; name: string }>>({});
-  const [brewing, setBrewing] = useState<BrewPlan | null>(null);
+  const [brewing, setBrewing] = useState<{ plan: BrewPlan; log: boolean } | null>(null);
 
   const { bags } = useData();
   const opened = doc && openRecipe != null ? doc.recipes[openRecipe] : null;
@@ -55,7 +55,7 @@ export function CoffeeJsonFlow({ onClose, onEditGrinder }: { onClose: () => void
   const openedDraft = opened ? importedDraft(opened, bagFor(opened)) : null;
   const bean = doc && addBean != null ? doc.beans[addBean] : null;
 
-  if (brewing) return <ScaleDialog plan={brewing} onClose={onClose} onEditGrinder={onEditGrinder ? (id) => { onClose(); onEditGrinder(id); } : undefined} />;
+  if (brewing) return <ScaleDialog plan={brewing.plan} startAtLog={brewing.log} onClose={onClose} onEditGrinder={onEditGrinder ? (id) => { onClose(); onEditGrinder(id); } : undefined} />;
   return (
     <>
       {!direct && <OpenCoffeeJson doc={doc} added={added} onClose={onClose} onBack={() => setDoc(null)}
@@ -65,7 +65,7 @@ export function CoffeeJsonFlow({ onClose, onEditGrinder }: { onClose: () => void
         <RecipeEditor recipe={null} initial={openedDraft.initial} carried={opened.carried}
           warnings={[...openedDraft.warnings, ...(opened.bean != null && !bagFor(opened) ? [`It's for ${doc!.beans[opened.bean].draft.name}: add that coffee to your Stash from the list first to link this recipe to its bag.`] : [])]}
           sourceNote="Opened from CoffeeJSON. Check it, then save it or brew it."
-          onBrew={setBrewing} onClose={() => { if (direct) onClose(); else setOpenRecipe(null); }} />
+          onBrew={(plan, mode) => setBrewing({ plan, log: mode === "log" })} onClose={() => { if (direct) onClose(); else setOpenRecipe(null); }} />
       )}
       {bean && (
         <BagForm bag={null} draft={{ ...bean.draft, purchaseDate: null, amountG: null, price: null }} carried={bean.carried}
@@ -254,7 +254,7 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
             {!!out.recipeCount && <label className="check"><input type="checkbox" checked={withRecipes} onChange={(e) => setWithRecipes(e.target.checked)} data-testid="cj-share-recipes" /> Include {out.recipeCount === 1 ? "its recipe" : `its ${out.recipeCount} recipes`}</label>}
             {!!out.recipeCount && withRecipes && <p className="muted small" data-testid="cj-share-recipe-list">
               {ready ? <>{out.recipeNames?.join(", ")}: each with its steps, gear by name and grind{out.recipesWithNotes?.length ? <>, and the notes of {out.recipesWithNotes.join(", ")}</> : ""}.
-                {!!out.recipesLeftOut?.length && <> Left out (the file would be too big): {out.recipesLeftOut.join(", ")}.</>}</> : "Updating…"}</p>}
+                {!!out.recipesLeftOut?.length && <> Left out: {out.recipesLeftOut.join(", ")}.</>}</> : "Updating…"}</p>}
             {out.hasNotes && <label className="check"><input type="checkbox" checked={roasterNotes} onChange={(e) => { notesTouched.current = true; setRoasterNotes(e.target.checked); }} data-testid="cj-share-notes" /> Send the tasting notes as the roaster's
               <span className="muted small"> ({out.notesFromRoaster ? "they came from the roaster's CoffeeJSON" : "leave this off if they're your own"})</span></label>}
           </div>
