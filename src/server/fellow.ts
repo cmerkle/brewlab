@@ -5,7 +5,7 @@
 // Each person's Fellow email and password live in secrets.json ("fellowUsers", by user id; 0600, outside the
 // database, so never in exports or backups) and are never sent back to the browser. Sign-in tokens stay in memory.
 import { readSection, writeSection } from "./secrets.js";
-import { cleanAidenProfile, brewLinkId, brewLinkUrl, type AidenProfile } from "../shared/aiden.js";
+import { cleanAidenProfile, readAidenProfile, brewLinkId, brewLinkUrl, type AidenProfile } from "../shared/aiden.js";
 
 const BASE = (process.env.FELLOW_API_URL || "https://l8qtmnc692.execute-api.us-west-2.amazonaws.com/v1").replace(/\/$/, "");
 const UA = process.env.FELLOW_USER_AGENT || "Brewlab (self-hosted coffee app)";
@@ -13,7 +13,8 @@ const TIMEOUT_MS = 15_000;
 
 export interface FellowAccount { email: string; password: string }
 export class FellowError extends Error {
-  constructor(message: string, public status = 502) { super(message); }
+  /** `extra` goes to the browser with the message (e.g. the Aidens to choose from). */
+  constructor(message: string, public status = 502, public extra?: Record<string, unknown>) { super(message); }
 }
 
 export const fellowAccount = (uid: number): FellowAccount | null => readSection<Record<string, FellowAccount>>("fellowUsers")?.[String(uid)] ?? null;
@@ -87,11 +88,22 @@ export async function fellowDevices(uid: number, account?: FellowAccount): Promi
 /**
  * Saves the profile on the person's Aiden (updating the one it was saved as before, if it's still there) and asks
  * Fellow for its brew.link. Making a link needs the profile on an Aiden: that's how Fellow shares profiles.
+ *
+ * Which Aiden: the one asked for (`deviceId`), else the one it was saved on, else the only one; with several and no
+ * choice it stops (409, with the Aidens to choose from) before anything is saved. `onSaved` runs as soon as the
+ * profile is on the Aiden, before the link is asked for, so a link that fails is retried on that profile (a PATCH,
+ * then the link again) and never adds a second one.
  */
-export async function sendProfile(uid: number, profile: AidenProfile, before?: { deviceId?: string | null; deviceProfileId?: string | null }) {
+export async function sendProfile(uid: number, profile: AidenProfile, before: { deviceId?: string | null; deviceProfileId?: string | null } | null,
+  opts: { deviceId?: string | null; onSaved?: (s: { deviceId: string; deviceName: string; deviceProfileId: string }) => void } = {}) {
   const devices = await fellowDevices(uid);
   if (!devices.length) throw new FellowError("There's no Aiden on your Fellow account yet. Set it up in Fellow's app first.", 400);
-  const device = devices.find((d) => d.id === before?.deviceId) ?? devices[0];
+  const asked = opts.deviceId ? devices.find((d) => d.id === opts.deviceId) : undefined;
+  if (opts.deviceId && !asked) throw new FellowError("That Aiden isn't on your Fellow account any more. Choose another.", 409, { devices });
+  const device = asked ?? devices.find((d) => d.id === before?.deviceId) ?? (devices.length === 1 ? devices[0] : undefined);
+  if (!device) {
+    throw new FellowError(before?.deviceId ? "The Aiden this profile was saved on isn't on your Fellow account any more. Choose which Aiden to send it to." : "You have more than one Aiden. Choose which one to send it to.", 409, { devices });
+  }
   const body = cleanAidenProfile(profile);
   let pid: string | null = null;
   if (before?.deviceProfileId && before.deviceId === device.id) {
@@ -105,10 +117,14 @@ export async function sendProfile(uid: number, profile: AidenProfile, before?: {
     if (r.status >= 400 || typeof r.json?.id !== "string") throw failed("saving the profile on your Aiden", r);
     pid = r.json.id as string;
   }
+  opts.onSaved?.({ deviceId: device.id, deviceName: device.name, deviceProfileId: pid });
   const s = await asPerson(uid, "POST", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(pid)}/share`);
   // Only a brew.link address is kept (as https://brew.link/p/<id>), whatever else the service answers.
   const id = typeof s.json?.link === "string" && /^https?:\/\/(www\.)?brew\.link\//i.test(s.json.link.trim()) ? brewLinkId(s.json.link) : null;
-  if (s.status >= 400 || !id) throw failed("making a brew.link", s);
+  if (s.status >= 400 || !id) {
+    const e = failed("making a brew.link", s);
+    throw new FellowError(`The profile is saved on ${device.name}, but its brew.link wasn't made: ${e.message} Sending again makes the link for that profile (it won't add a second one).`, e.status);
+  }
   const link = brewLinkUrl(id);
   return { link, deviceId: device.id, deviceName: device.name, deviceProfileId: pid };
 }
@@ -120,5 +136,8 @@ export async function sharedProfile(uid: number, id: string): Promise<{ profile:
   if (r.status === 404) throw new FellowError("Fellow doesn't know that brew.link. Check it and try again.", 404);
   if ((r.status === 401 || r.status === 403) && !fellowAccount(uid)) throw new FellowError("Fellow wants a signed-in account to read brew.links. Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
   if (r.status !== 200 || !r.json || typeof r.json !== "object") throw failed("reading that brew.link", r);
-  return { profile: cleanAidenProfile(r.json), link: brewLinkUrl(id) };
+  // Read strictly, before anything is filled in: an unknown profile type or a switch that isn't true/false is refused.
+  const read = readAidenProfile(r.json);
+  if (read.problem != null) throw new FellowError(`Brewlab can't import that profile. ${read.problem}`, 422);
+  return { profile: read.profile, link: brewLinkUrl(id) };
 }

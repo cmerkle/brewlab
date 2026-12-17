@@ -1,0 +1,45 @@
+// A recipe's Fellow Aiden profile as stored (recipes.aidenProfile): reading it, the rules for saving one, and storing
+// it. Shared by the profile's own route (routes-aiden.ts) and the recipe routes, so a recipe and its profile can be
+// saved in one transaction (an import, the assistant, the recipe editor) and never half.
+import { type DB, nowIso } from "./db.js";
+import { visibleRow } from "./sharing.js";
+import { AIDEN_PROFILES, aidenProblems, readAidenProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
+
+export const aidenOf = (row: { aidenProfile?: string | null } | undefined): RecipeAiden | null => {
+  try { return row?.aidenProfile ? JSON.parse(row.aidenProfile) : null; } catch { return null; }
+};
+export const storeAiden = (db: DB, id: number, a: RecipeAiden | null) =>
+  db.prepare("UPDATE recipes SET aidenProfile=?, updatedAt=? WHERE id=?").run(a ? JSON.stringify(a) : null, nowIso(), id);
+
+/** A brewer you can see that takes Aiden profiles. */
+export const takesAiden = (db: DB, uid: number, brewerId: string | null | undefined) =>
+  !!brewerId && visibleRow<{ type: string; profiles: string | null }>(db, uid, "gear", brewerId)?.profiles === AIDEN_PROFILES;
+
+export const NOT_AN_AIDEN = "This recipe's brewer doesn't take Aiden profiles. Pick your Aiden as the recipe's brewer first (a profile it already has can still be removed).";
+
+/**
+ * The profile a save asks for (`{ profile, link?, fromRecipe? }`, or null to remove it), checked: a profile only for a
+ * recipe whose brewer takes them, read strictly (readAidenProfile) and within the Aiden's limits. A changed profile
+ * keeps its link and Aiden (Send updates them); an imported brew.link comes with its link (only a brew.link address).
+ */
+export function nextAiden(db: DB, uid: number, brewerId: string | null, before: RecipeAiden | null, body: unknown): { value: RecipeAiden | null; error: null } | { value: null; error: string } {
+  if (body === null) return { value: null, error: null };
+  const b = (body ?? {}) as { profile?: unknown; link?: unknown; fromRecipe?: unknown };
+  if (!takesAiden(db, uid, brewerId)) return { value: null, error: NOT_AN_AIDEN };
+  const read = readAidenProfile(b.profile);
+  if (read.problem != null) return { value: null, error: `The Aiden profile can't be saved: ${read.problem}` };
+  const profile = read.profile;
+  const problems = aidenProblems(profile);
+  if (problems.length) return { value: null, error: problems[0] };
+  const fromRecipe = typeof b.fromRecipe === "string" ? b.fromRecipe.slice(0, 5000) : null;
+  const id = typeof b.link === "string" ? brewLinkId(b.link) : null;
+  const imported = id ? brewLinkUrl(id) : null;
+  const changed = !before || JSON.stringify(before.profile) !== JSON.stringify(profile);
+  return {
+    value: {
+      ...(before ?? {}), profile, fromRecipe: fromRecipe ?? before?.fromRecipe ?? null,
+      ...(imported && !before?.link ? { link: imported, stale: false } : changed && before?.link ? { stale: true } : {}),
+    } as RecipeAiden,
+    error: null,
+  };
+}

@@ -277,8 +277,20 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (gear column + catalog field, `PROFILE_FORMATS`; brewers only; a gear-editor select; `fillGearProfiles` fills
   library-linked brewers once). A recipe keeps `aidenProfile` (`RecipeAiden`: Fellow's fields only via `cleanAidenProfile`,
   `link`, `deviceId`/`deviceProfileId` (stripped from others' recipes), `fromRecipe` = `recipeFingerprint` when filled,
-  `stale` once a linked profile changes). `profileFromRecipe` maps a recipe (bloom = first step named bloom or ≤ half the
-  water; pulses = later steps, average gap; snapped to `AIDEN_LIMITS`); `recipeFromProfile` goes back for imports.
+  `stale` once a linked profile changes, `linkPending` = on the Aiden but no link yet, `deviceName`). Anything from outside
+  (browser, brew.link, assistant) is read by `readAidenProfile` first: raw types as they are (no "false" → on, no missing
+  switch → off), only `AIDEN_PROFILE_TYPES` (0, hot; cold brew refused). `aidenFromRecipe` maps a recipe and says what it
+  changed (`notes`, shown in the sheet): `aidenSteps` = pours are steps whose water target rises (stir/wait/Finish/prep are
+  cues, left out and named); bloom = first pour named bloom or ≤ half the water when more pours follow; pulses = the
+  rest, average gap; snapped to `AIDEN_LIMITS` (pulses 1–60 s apart, Fellow's documented range), each move said.
+  `recipeFingerprint` includes whether a step is named a bloom. `recipeFromProfile(p, dose, basket)` goes back for imports
+  (Import asks which basket; also in Recipes' + menu, `import-brewlink`). Pulses off: `basketTemp` (the first pulse
+  temperature) is the basket's brew temperature, editable and in Copy settings; °F options show a decimal.
+  A profile only goes with a recipe whose brewer takes them (`takesAiden`, src/server/aiden-store.ts; at save and send;
+  removing always works, and Edit recipe keeps a Remove row after the brewer changes). Recipe POST/PUT take `aiden`
+  (`{profile, link?, fromRecipe?}` | null) saved in the same transaction (`nextAiden`): import, the editor and the
+  assistant's Apply never leave a recipe without its profile. Items files carry gear `profiles` and a recipe's `aiden`
+  (settings only; dropped when its brewer isn't linked, retried without it when refused).
   Never changes a profile or recipe by itself (*Refill from the recipe* is a button). Entry points: the recipe ⋯ menu and
   Edit recipe's *Aiden profile* row (status + open, filled from the editor's on-screen values; its × (remove) is applied by Save
   recipe, `PUT … {profile: null}`, and never touches the device). The assistant: recipe drafts carry `aidenProfile`
@@ -287,11 +299,14 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   else moved; else cleared with a warning). The prompt gets `aidenLimitsText()` only when the person has such a brewer; the
   snapshot marks `takesAidenProfiles` gear and recipes with a profile, and `get_recipe` returns the profile with
   `hasBrewLink`/`brewLinkOutOfDate` (never device ids). In the app it rides beside the form (`changes()` → `aiden`, the
-  editor's `aidenDraft` prop / `resume.aiden`), shown in the editor's row and saved after the recipe; a change draft's
-  summary says "Aiden profile: added/replaced" and Apply PUTs only the profile when nothing else changed. The assistant
+  editor's `aidenDraft` prop / `resume.aiden`), shown in the editor's row and saved with the recipe (`aiden`); a change draft's
+  summary says "Aiden profile: added/replaced" and Apply saves it with the recipe, or PUTs only the profile when nothing else changed. The assistant
   never sends or makes brew.links. Sending (`POST
-  /api/aiden/recipes/:id/send`, own recipes, one per person at a time) PATCHes the same device profile (404 → create),
-  then shares; only a `brew.link` address is kept from the answer (rewritten as `https://brew.link/p/<id>`, else refused). Copy recipe carries the profile's settings (and `fromRecipe`), never its link or device ids. Fellow has no public API: the client talks to the app's private
+  /api/aiden/recipes/:id/send`, own recipes, one per person at a time; `deviceId` picks the Aiden: asked for, else the one
+  it's on, else the only one, else 409 with `devices` before anything is saved) PATCHes the same device profile (404 →
+  create), records it at once (`onSaved` → `linkPending`, so a failed share is retried on that profile, never a second
+  one), then shares; each store re-reads the recipe: a profile edited meanwhile is `stale`, one removed (or a recipe
+  deleted) meanwhile stays removed (409 saying where the device copy is); only a `brew.link` address is kept from the answer (rewritten as `https://brew.link/p/<id>`, else refused). Copy recipe carries the profile's settings (and `fromRecipe`), never its link or device ids. Fellow has no public API: the client talks to the app's private
   service (`FELLOW_API_URL`), with an honest User-Agent, sign-in again on 401/403, 15 s timeout; never copy GPL code
   from the fellow-aiden library. The account (per person) lives in secrets.json `fellowUsers`, tried before it's saved,
   write-only (`GET /api/aiden/account` → email only), removed with the person; never in exports, backups or logs.

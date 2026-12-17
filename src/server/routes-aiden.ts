@@ -4,40 +4,30 @@ import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
 import { uidOf } from "./auth.js";
 import { recipeRow } from "./routes-brew.js";
-import { aidenProblems, cleanAidenProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
+import { aidenOf, storeAiden, nextAiden, takesAiden, NOT_AN_AIDEN } from "./aiden-store.js";
+import { aidenProblems, brewLinkId, type RecipeAiden } from "../shared/aiden.js";
 import { FellowError, fellowAccount, setFellowAccount, fellowDevices, sendProfile, sharedProfile } from "./fellow.js";
 
 export function aidenRouter(db: DB) {
   const r = express.Router();
   const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
   const fellowFail = (res: Response, e: unknown) => {
-    if (e instanceof FellowError) return bad(res, e.message, e.status);
+    if (e instanceof FellowError) return res.status(e.status).json({ error: e.message, ...(e.extra ?? {}) });
     console.error("[aiden]", e instanceof Error ? `${e.name}: ${e.message}` : "unexpected error"); // never the request (it may hold the account)
     return bad(res, "Something went wrong talking to Fellow's service.", 502);
   };
   /** Your own recipe (only its owner saves or sends its profile). */
   const ownRecipe = (req: express.Request) => db.prepare("SELECT * FROM recipes WHERE id=? AND userId=?").get(Number(req.params.id), uidOf(req)) as any;
-  const aidenOf = (row: any): RecipeAiden | null => { try { return row.aidenProfile ? JSON.parse(row.aidenProfile) : null; } catch { return null; } };
-  const store = (id: number, a: RecipeAiden | null) => db.prepare("UPDATE recipes SET aidenProfile=?, updatedAt=? WHERE id=?").run(a ? JSON.stringify(a) : null, nowIso(), id);
+  const store = (id: number, a: RecipeAiden | null) => storeAiden(db, id, a);
   const recipeOut = (id: number) => recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id));
 
-  /** Save a recipe's Aiden profile (nothing is sent). A changed profile keeps its link and Aiden: Send updates them. */
+  /** Save a recipe's Aiden profile (nothing is sent), or remove it (`profile: null`; always allowed). See nextAiden. */
   r.put("/recipes/:id/aiden", (req, res) => {
     const row = ownRecipe(req);
     if (!row) return bad(res, "Recipe not found", 404);
-    if (req.body?.profile === null) { store(row.id, null); return res.json(recipeOut(row.id)); }
-    const profile = cleanAidenProfile(req.body?.profile);
-    const problems = aidenProblems(profile);
-    if (problems.length) return bad(res, problems[0]);
-    const fromRecipe = typeof req.body?.fromRecipe === "string" ? req.body.fromRecipe.slice(0, 5000) : null;
-    const before = aidenOf(row);
-    // An imported brew.link comes with its link (only a brew.link address is kept).
-    const imported = typeof req.body?.link === "string" && brewLinkId(req.body.link) ? brewLinkUrl(brewLinkId(req.body.link)!) : null;
-    const changed = !before || JSON.stringify(before.profile) !== JSON.stringify(profile);
-    store(row.id, {
-      ...(before ?? {}), profile, fromRecipe: fromRecipe ?? before?.fromRecipe ?? null,
-      ...(imported && !before?.link ? { link: imported, stale: false } : changed && before?.link ? { stale: true } : {}),
-    } as RecipeAiden);
+    const next = nextAiden(db, uidOf(req), row.brewerId, aidenOf(row), req.body?.profile === null ? null : req.body);
+    if (next.error != null) return bad(res, next.error);
+    store(row.id, next.value);
     res.json(recipeOut(row.id));
   });
 
@@ -66,7 +56,12 @@ export function aidenRouter(db: DB) {
     try { res.json({ devices: await fellowDevices(uidOf(req)) }); } catch (e) { fellowFail(res, e); }
   });
 
-  /** Send a recipe's saved profile to your Aiden and get its brew.link (one at a time per person). */
+  /**
+   * Send a recipe's saved profile to your Aiden and get its brew.link (one at a time per person; `deviceId` picks the
+   * Aiden when there are several). What's stored follows the recipe as it is now, read again at each step: the profile
+   * on the Aiden is recorded as soon as it's there (`linkPending` until the link comes), a profile edited meanwhile is
+   * marked stale, and a profile removed (or a recipe deleted) meanwhile stays removed: nothing is put back.
+   */
   const sending = new Set<number>();
   r.post("/aiden/recipes/:id/send", async (req, res) => {
     const uid = uidOf(req);
@@ -74,18 +69,38 @@ export function aidenRouter(db: DB) {
     if (!row) return bad(res, "Recipe not found", 404);
     const a = aidenOf(row);
     if (!a?.profile) return bad(res, "Save the Aiden profile first.");
+    if (!takesAiden(db, uid, row.brewerId)) return bad(res, NOT_AN_AIDEN);
     const problems = aidenProblems(a.profile);
     if (problems.length) return bad(res, problems[0]);
     if (sending.has(uid)) return bad(res, "Already sending a profile. Wait for it to finish.", 429);
+    const deviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId.slice(0, 200) : null;
     sending.add(uid);
+    const sentAs = JSON.stringify(a.profile);
+    /** The recipe's profile now, with `patch` on it; null (and nothing stored) when the recipe or its profile is gone. */
+    const update = (patch: Partial<RecipeAiden>): RecipeAiden | null => {
+      const now = aidenOf(ownRecipe(req));
+      if (!now?.profile) return null;
+      const { stale: _s, ...rest } = now;
+      const next = { ...rest, ...patch, ...(JSON.stringify(now.profile) !== sentAs ? { stale: true } : {}) } as RecipeAiden;
+      store(row.id, next);
+      return next;
+    };
+    let savedOn: string | null = null;
     try {
-      const out = await sendProfile(uid, a.profile, a);
-      // Read again: the profile may have been edited while Fellow answered; only the link and device are new.
-      const now = aidenOf(ownRecipe(req)) ?? a;
-      const { stale: _s, ...rest } = now as RecipeAiden & { stale?: boolean };
-      store(row.id, { ...rest, link: out.link, deviceId: out.deviceId, deviceProfileId: out.deviceProfileId, sentAt: nowIso(), ...(JSON.stringify(now.profile) !== JSON.stringify(a.profile) ? { stale: true } : {}) } as RecipeAiden);
+      const out = await sendProfile(uid, a.profile, a, {
+        deviceId,
+        onSaved: (s) => { savedOn = s.deviceName; update({ deviceId: s.deviceId, deviceName: s.deviceName, deviceProfileId: s.deviceProfileId, linkPending: true }); },
+      });
+      const stored = update({ link: out.link, deviceId: out.deviceId, deviceName: out.deviceName, deviceProfileId: out.deviceProfileId, sentAt: nowIso(), linkPending: false });
+      if (!stored) {
+        const gone = !ownRecipe(req);
+        return res.status(409).json({ error: `${gone ? "The recipe was deleted" : "The profile was removed"} while it was being sent, so Brewlab kept it that way. It's on ${out.deviceName} as "${a.profile.title}" (${out.link}); remove it there in Fellow's app if you don't want it.` });
+      }
       res.json({ recipe: recipeOut(row.id), deviceName: out.deviceName });
-    } catch (e) { fellowFail(res, e); }
+    } catch (e) {
+      if (savedOn && e instanceof FellowError) return res.status(e.status).json({ error: e.message, recipe: ownRecipe(req) ? recipeOut(row.id) : null });
+      fellowFail(res, e);
+    }
     finally { sending.delete(uid); }
   });
 

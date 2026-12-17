@@ -914,7 +914,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water";
+export type PageAction = "new-recipe" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water" | "import-brewlink";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);

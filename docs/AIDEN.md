@@ -11,7 +11,7 @@ your own brewer **Brew profiles: Fellow Aiden** in the gear editor. After that:
 - **A recipe for the Aiden** has **Aiden profile…** in its ⋯ menu, and an **Aiden profile** row under Brewer in Edit
   recipe (your own recipes; one shared with you can't be changed, so copy it first). The row shows where the profile
   is (Set up…, Saved, brew.link ready, Changed: update) and opens it; a new recipe needs saving first.
-- **Recipes** shows **Import a brew.link** next to the Aiden's heading.
+- **Recipes** has **Import a brew.link…** in its **+** menu, and next to the Aiden's heading.
 - **Settings → Brewing → Fellow Aiden** is where you connect your Fellow account, check the connection, import a
   brew.link or disconnect.
 
@@ -23,13 +23,16 @@ your own brewer **Brew profiles: Fellow Aiden** in the gear editor. After that:
 |---|---|
 | Name | Title (accents and symbols the Aiden can't show are simplified; at most 50 characters) |
 | Coffee : water | Ratio (the Aiden takes 1:14 to 1:20 in half steps; the nearest is used) |
-| A first step named *bloom*, or one using at most half the water | Bloom: water as a multiple of the coffee (1–3×) for the time until the next step |
-| The steps after it | Pulses, as many as there are steps (up to 10), with their average gap (5–60 s) |
+| The pours: steps whose water target goes up | The bloom and the pulses (other steps, such as a stir, a wait or a Finish cue, aren't something the Aiden does and are left out) |
+| A first pour named *bloom*, or one using at most half the water, with more pours after it | Bloom: water as a multiple of the coffee (1–3×) for the time until the next pour |
+| The pours after it | Pulses, as many as there are pours (up to 10), with their average gap (1–60 s) |
 | Temperature | The bloom and every pulse (50–99 °C) |
 
 The Aiden runs a bloom and evenly spaced pulses and splits the water itself, so uneven pours or written-out
-techniques can't be carried over exactly: check the profile before you save it. The single-serve and batch baskets
-each have their own pulses; both start the same.
+techniques can't be carried over exactly. The profile lists what it left out and every value it moved to fit the
+Aiden (a ratio rounded to a half step, a temperature above 99 °C, uneven pours spaced evenly): check it before you save.
+The single-serve and batch baskets each have their own pulses; both start the same. With a basket's pulses off, its
+**Brew temperature** is the one the Aiden pours at.
 
 **Save** keeps the profile with the recipe. If you later change the recipe, the profile says so and offers **Refill
 from the recipe**; it never changes by itself.
@@ -46,18 +49,21 @@ Only the recipe forgets it: a profile already on your Aiden stays there, and its
 Fellow only makes a brew.link for a profile that's saved on an Aiden, so **Create brew.link** needs your Fellow account
 (the email and password you use in Fellow's app). It:
 
-1. saves the profile to the Aiden on your account (it stays there, like a profile you made in Fellow's app),
-2. asks Fellow for its brew.link and keeps it with the recipe.
+1. saves the profile to the Aiden on your account (it stays there, like a profile you made in Fellow's app); with more
+   than one Aiden on the account it asks which, and the profile says which Aiden it's on,
+2. asks Fellow for its brew.link and keeps it with the recipe. If that step fails, the profile is already on the Aiden:
+   **Make brew.link** tries the link again for that profile (it never adds a second one).
 
 The link shows at the top of the profile (Copy, Share, Open) and on the recipe. Change the profile and the link is
 marked out of date until **Update brew.link**, which changes the same profile on your Aiden and makes a new link. If you deleted the profile on the Aiden, Update makes it again.
 
 ## Importing a brew.link
 
-**Import a brew.link** asks for the link, shows the profile, and asks how much coffee you use (the Aiden works from
-the ratio, so a recipe needs a dose to show grams; about 20 g fills the single-serve basket). **Make a recipe** opens
-the recipe editor with a bloom step and one step per pulse; save it and the profile and its link are kept with it.
-Importing works without a Fellow account.
+**Import a brew.link** asks for the link, shows the profile, and asks which basket the recipe is for and how much
+coffee you use (the Aiden works from the ratio, so a recipe needs a dose to show grams). **Make a recipe** opens
+the recipe editor with a bloom step and one step per pulse of that basket; save it and the profile and its link are
+saved with it. Importing works without a Fellow account. Brewlab takes hot brew profiles; a link to a kind it doesn't
+know (such as a cold brew profile) is refused with a reason rather than guessed.
 
 ## With the assistant
 

@@ -374,8 +374,10 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
         const steps: Step[] = f.steps ?? (stepsFollowWater(f, was) ? scaleSteps(was.steps, was.waterG, f.waterG) : was.steps ?? []);
         const body = { ...was, ...f, coffee: (f.coffee ?? was.coffee) || null, notes: (f.notes ?? was.notes) || null, steps: steps.map((s) => ({ ...s, detail: s.detail || null })) };
         // Only a profile: the recipe itself isn't saved again.
-        if (Object.keys(start.f).length) await api.put(`/api/recipes/${was.id}`, body);
-        if (start.aiden) await api.put(`/api/recipes/${was.id}/aiden`, { profile: start.aiden, fromRecipe: recipeFingerprint(body) });
+        // The profile goes with the recipe in one save (never the recipe without it).
+        const aiden = start.aiden ? { profile: start.aiden, fromRecipe: recipeFingerprint(body) } : undefined;
+        if (Object.keys(start.f).length) await api.put(`/api/recipes/${was.id}`, { ...body, ...(aiden ? { aiden } : {}) });
+        else if (aiden) await api.put(`/api/recipes/${was.id}/aiden`, aiden);
       } else if (kind === "gear") await api.put(`/api/gear/${was.id}`, { ...was, ...f });
       else {
         // As in the water editor: a library base brings its own hardness, so a custom base's name and numbers go.

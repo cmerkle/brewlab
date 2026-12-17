@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
 import { AuthGate, AccountMenu, useMe } from "./Auth";
+import { useAidenBrewers } from "./brew/AidenProfile";
 import { DataProvider, BackButton, IconButton, Menu, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo } from "./ui";
 import { Setup } from "./Setup";
 import type { ReactNode } from "react";
@@ -278,7 +279,7 @@ export function App() {
     if (route.section !== "brew") return null;
     switch (route.tab) {
       case "recipes":
-        return <Menu label="New recipe" icon="plus" primary items={[{ label: "New blank recipe", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "From the recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <RecipesAddMenu />;
       case "stash":
         if (coffeePage != null) return null;
         return <Menu label="Add a bag" icon="plus" primary items={[{ label: "New coffee…", onClick: () => fireAction("add-bag"), testId: "add-new" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
@@ -361,6 +362,13 @@ export function App() {
  * (your own key, or the household's when it's shared with you). Checked again on navigation and focus,
  * so connecting a provider in Settings shows it without a reload.
  */
+/** Recipes' "+": new, from the library, Import from Brewlab JSON, and Import a brew.link while you have an Aiden. */
+function RecipesAddMenu() {
+  const aiden = useAidenBrewers().length > 0;
+  return <Menu label="New recipe" icon="plus" primary items={[{ label: "New blank recipe", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "From the recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" },
+    ...(aiden ? [{ label: "Import a brew.link…", onClick: () => fireAction("import-brewlink"), testId: "add-brewlink" }] : [])]} />;
+}
+
 function AssistantButton() {
   const { settings } = useData();
   const demo = useDemo();

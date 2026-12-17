@@ -57,6 +57,50 @@ test("a profile becomes a recipe whose steps end at the full water", () => {
   assert.match(A.aidenProfileText(p), /Ratio 1:16\nBloom: 3× coffee, 45 s, 94°C/);
 });
 
+test("only pours become pulses: cues are left out and said; values moved to fit are said", () => {
+  // Bloom, one pour, a stir and a Finish cue: one pulse after the bloom (not three, 60 s apart).
+  const r = { name: "Stir and finish", doseG: 20, waterG: 320, tempC: 94, steps: [
+    { atSec: 0, label: "Bloom to 40g", targetWaterG: 40 }, { atSec: 45, label: "Pour to 320g", targetWaterG: 320 },
+    { atSec: 65, label: "Stir", targetWaterG: null }, { atSec: 180, label: "Finish", targetWaterG: null }] };
+  const { profile: p, notes } = A.aidenFromRecipe(r);
+  assert.deepEqual([p.bloomEnabled, p.bloomRatio, p.bloomDuration, p.ssPulsesNumber], [true, 2, 45, 1]);
+  assert.ok(notes.some((n) => /Left out.*Stir at 1:05, Finish at 3:00/.test(n)), notes.join(" | "));
+  // A prep cue before the bloom isn't the bloom.
+  const prep = A.aidenFromRecipe({ ...r, steps: [{ atSec: 0, label: "Rinse the filter", targetWaterG: null }, ...r.steps.map((s) => ({ ...s, atSec: s.atSec + 10 }))] }).profile;
+  assert.deepEqual([prep.bloomEnabled, prep.bloomDuration, prep.ssPulsesNumber], [true, 45, 1]);
+  // A step holding the same water (a wait at 320 g) is a cue too.
+  assert.equal(A.aidenFromRecipe({ ...r, steps: [...r.steps.slice(0, 2), { atSec: 90, label: "Hold", targetWaterG: 320 }] }).profile.ssPulsesNumber, 1);
+  // Moved to fit: said.
+  const hot = A.aidenFromRecipe({ ...singleServe, waterG: 304, tempC: 100 }).notes;
+  assert.ok(hot.some((n) => /Temperature 100°C → 99°C/.test(n)), hot.join(" | "));
+  assert.ok(hot.some((n) => /Ratio 1:15.2 → 1:15/.test(n)), hot.join(" | "));
+  assert.deepEqual(A.aidenFromRecipe(singleServe).notes, [], "nothing to say for a recipe that fits");
+  // Renaming a step to (or from) a bloom changes what the profile is made from.
+  assert.notEqual(A.recipeFingerprint(r), A.recipeFingerprint({ ...r, steps: r.steps.map((s, i) => (i === 0 ? { ...s, label: "First pour" } : s)) }));
+});
+
+test("profiles from outside are read strictly: types as they are, only hot profiles; pulses 1 s apart; pulses off still brew at a temperature", () => {
+  const p = A.profileFromRecipe(singleServe);
+  assert.equal(A.readAidenProfile(p).problem, null);
+  assert.match(A.readAidenProfile({ ...p, profileType: 7 }).problem, /can't take \(type 7/);
+  assert.match(A.readAidenProfile({ ...p, bloomEnabled: "false" }).problem, /bloomEnabled must be true or false/);
+  const { ssPulsesEnabled: _x, ...noSwitch } = p;
+  assert.match(A.readAidenProfile(noSwitch).problem, /ssPulsesEnabled/);
+  assert.match(A.readAidenProfile({ ...p, ratio: "16" }).problem, /ratio must be a number/);
+  const { profileType: _t, ...noType } = p;
+  assert.match(A.readAidenProfile(noType).problem, /not stated/);
+  assert.equal(A.checkAidenProfile(noType, "x").problem, null, "the assistant may leave the type out (a hot one)");
+  assert.match(A.checkAidenProfile({ ...p, bloomEnabled: "true" }, "x").problem, /bloomEnabled/);
+  assert.deepEqual(A.aidenProblems({ ...p, ssPulsesInterval: 1, batchPulsesInterval: 1 }), [], "Fellow documents 1 s");
+  const off = { ...p, ssPulsesEnabled: false, ssPulseTemperatures: [92, 92] };
+  assert.equal(A.basketTemp(off, "ss"), 92);
+  assert.match(A.aidenProfileText(off), /Single-serve: pulses off, brews at 92°C/);
+  // The import follows the basket asked for.
+  const batch = A.recipeFromProfile({ ...p, batchPulsesNumber: 4, batchPulsesInterval: 30, batchPulseTemperatures: [94, 94, 94, 94] }, 60, "batch");
+  assert.deepEqual(batch.steps.map((s) => [s.atSec, s.targetWaterG]), [[0, 180], [45, 375], [75, 570], [105, 765], [135, 960]]);
+  assert.deepEqual(A.recipeFromProfile(off, 20, "ss").steps.map((s) => [s.label, s.detail]), [["Bloom to 60g", "94°C for 45s"], ["Pour to 320g", "92°C"]]);
+});
+
 test("the demo blocks only what calls Fellow", () => {
   assert.ok(blocked("POST", "/api/aiden/recipes/3/send"));
   assert.ok(blocked("PUT", "/api/aiden/account"));
@@ -167,9 +211,93 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     assert.equal(saved.aidenProfile.link, "https://brew.link/p/s2x", "an imported recipe keeps the link it came from");
     assert.equal((await call("PUT", `/api/recipes/${copy.id}/aiden`, { profile: r.body.profile, link: "https://evil.example/p/x" })).body.aidenProfile.link, "https://brew.link/p/s2x");
 
+    // A profile only for a recipe whose brewer takes them (removing one always works).
+    const v60 = (await call("POST", "/api/gear", { name: "Cone", type: "brewer", defaultMethod: "pourover" })).body;
+    const pour = (await call("POST", "/api/recipes", { ...singleServe, name: "Cone cup", brewerId: v60.id, method: "pourover" })).body;
+    r = await call("PUT", `/api/recipes/${pour.id}/aiden`, { profile });
+    assert.equal(r.status, 400); assert.match(r.body.error, /doesn't take Aiden profiles/);
+    // A recipe moved off its Aiden keeps its profile (removable), but it can't be sent.
+    await call("PUT", `/api/recipes/${copy.id}`, { ...A.recipeFromProfile(profile), name: copy.name, brewerId: v60.id, method: "batch" });
+    r = await call("POST", `/api/aiden/recipes/${copy.id}/send`);
+    assert.equal(r.status, 400); assert.match(r.body.error, /doesn't take Aiden profiles/);
+    assert.equal((await call("PUT", `/api/recipes/${copy.id}/aiden`, { profile: null })).body.aidenProfile, null);
+
+    // A recipe and its profile are saved together, or not at all.
+    const bad = await call("POST", "/api/recipes", { ...singleServe, name: "With a bad profile", brewerId: aiden.id, method: "batch", aiden: { profile: { ...profile, ratio: 30 } } });
+    assert.equal(bad.status, 400);
+    assert.ok(!(await call("GET", "/api/recipes")).body.some((x) => x.name === "With a bad profile"), "no recipe without its profile");
+    const both = await call("POST", "/api/recipes", { ...singleServe, name: "With its profile", brewerId: aiden.id, method: "batch", aiden: { profile, link: "https://brew.link/p/s2x" } });
+    assert.equal(both.status, 200, JSON.stringify(both.body));
+    assert.deepEqual([both.body.aidenProfile.profile.ratio, both.body.aidenProfile.link], [16, "https://brew.link/p/s2x"]);
+    const put = await call("PUT", `/api/recipes/${both.body.id}`, { ...singleServe, name: "With its profile", brewerId: aiden.id, method: "batch", aiden: null });
+    assert.equal(put.body.aidenProfile, null, "removed in the same save");
+
+    // A brew.link of a kind Brewlab can't take (a cold brew's type), or with switches that aren't true/false, is refused.
+    stub.state.sharedRaw.set("cold1", { ...profile, profileType: 7, bloomEnabled: "false" });
+    r = await call("GET", "/api/aiden/shared?link=cold1");
+    assert.equal(r.status, 422); assert.match(r.body.error, /type 7/);
+
+    // The link fails after the profile is on the Aiden: recorded as saved there; sending again only makes the link.
+    const fresh = (await call("POST", "/api/recipes", { ...singleServe, name: "Retry cup", brewerId: aiden.id, method: "batch", aiden: { profile: { ...profile, title: "Retry cup" } } })).body;
+    const posts = () => stub.state.requests.filter((q) => q.method === "POST" && /\/profiles$/.test(q.path)).length;
+    const before = posts();
+    stub.state.shareStatus = 500;
+    r = await call("POST", `/api/aiden/recipes/${fresh.id}/send`);
+    assert.equal(r.status, 502); assert.match(r.body.error, /saved on Kitchen Aiden, but its brew\.link wasn't made/);
+    assert.equal(r.body.recipe.aidenProfile.linkPending, true);
+    assert.ok(r.body.recipe.aidenProfile.deviceProfileId);
+    stub.state.shareStatus = null;
+    r = await call("POST", `/api/aiden/recipes/${fresh.id}/send`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(posts(), before + 1, "one profile on the Aiden, not two");
+    assert.equal(r.body.recipe.aidenProfile.linkPending, false);
+    assert.ok(r.body.recipe.aidenProfile.link);
+    assert.equal(r.body.recipe.aidenProfile.deviceName, "Kitchen Aiden");
+
+    // Removed while it was being sent: it stays removed.
+    let release; stub.state.holdShare = new Promise((ok) => { release = ok; });
+    const sending = call("POST", `/api/aiden/recipes/${fresh.id}/send`).catch((e) => e);
+    // Removed while Fellow answers.
+    await new Promise((ok) => setTimeout(ok, 150));
+    await call("PUT", `/api/recipes/${fresh.id}/aiden`, { profile: null });
+    release(); stub.state.holdShare = null;
+    r = await sending;
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.error, /removed while it was being sent/);
+    assert.equal((await call("GET", "/api/recipes")).body.find((x) => x.id === fresh.id).aidenProfile, null, "not put back");
+
+    // Several Aidens: the choice is asked for before anything is saved.
+    stub.state.devices.push({ id: "dev-2", displayName: "Office Aiden" });
+    const two = (await call("POST", "/api/recipes", { ...singleServe, name: "Two Aidens", brewerId: aiden.id, method: "batch", aiden: { profile: { ...profile, title: "Two Aidens" } } })).body;
+    const n0 = posts();
+    r = await call("POST", `/api/aiden/recipes/${two.id}/send`);
+    assert.equal(r.status, 409); assert.deepEqual(r.body.devices.map((d) => d.name), ["Kitchen Aiden", "Office Aiden"]);
+    assert.equal(posts(), n0, "nothing sent yet");
+    r = await call("POST", `/api/aiden/recipes/${two.id}/send`, { deviceId: "dev-2" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.deviceName, r.body.recipe.aidenProfile.deviceId], ["Office Aiden", "dev-2"]);
+    r = await call("POST", `/api/aiden/recipes/${two.id}/send`);
+    assert.equal(r.status, 200, "then it goes to the Aiden it's on");
+    stub.state.devices.pop();
+
     // Not in exports or backups; disconnecting removes it.
     assert.ok(!JSON.stringify((await call("GET", "/api/export")).body).includes("correct horse"));
     await call("DELETE", "/api/aiden/account");
     assert.equal(secrets().fellowUsers, undefined);
   } finally { server.close(); db.close(); await stub.close(); }
+});
+
+test("items files: gear says it takes Aiden profiles; a recipe's profile travels as settings only, and only with its brewer", async () => {
+  const { buildItemsFile, bodyFor, emptyIdMap, FIELDS } = await import("../dist/shared/items.js");
+  assert.ok(FIELDS.gear.includes("profiles"));
+  const profile = A.profileFromRecipe(singleServe);
+  const data = { gear: [{ id: "g1", name: "Aiden", type: "brewer", profiles: "aiden" }], waters: [], bags: [],
+    recipes: [{ id: 5, name: "R", brewerId: "g1", doseG: 20, waterG: 320, steps: [], aidenProfile: { profile, link: "https://brew.link/p/ab12", deviceId: "dev-1", deviceProfileId: "p0" } }] };
+  const file = buildItemsFile(data, { gear: "all", waters: "all", bags: "all", recipes: "all" }, { personal: false });
+  assert.equal(file.gear[0].profiles, "aiden");
+  assert.deepEqual(file.recipes[0].aiden, { profile }, "no link, no device ids");
+  assert.ok(!JSON.stringify(file).includes("dev-1"));
+  const ids = emptyIdMap();
+  assert.equal(bodyFor("recipes", file.recipes[0], ids).aiden, undefined, "brewer not imported: no profile");
+  ids.gear.set("g1", "g9");
+  assert.deepEqual(bodyFor("recipes", file.recipes[0], ids).aiden, { profile });
 });

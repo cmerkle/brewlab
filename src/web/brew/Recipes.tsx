@@ -41,6 +41,8 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   useAction("new-recipe", () => setEditing("new"));
   const [library, setLibrary] = useState(false);
   useAction("add-library-recipes", () => setLibrary(true));
+  const [importing, setImporting] = useState(false);
+  useAction("import-brewlink", () => setImporting(true));
 
   const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
@@ -69,7 +71,6 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   }, [visible]);
 
   const aidenBrewers = useAidenBrewers();
-  const [importing, setImporting] = useState(false);
   const card = (r: Recipe, underBrewer = false) => <RecipeCard key={r.id} r={r} underBrewer={underBrewer} onBrew={(p) => setBrewing(p)} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
   return (
     <div className="stack">
@@ -251,7 +252,7 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, initialNote, aidenDraft, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; initialNote?: string; aidenDraft?: AidenProfile | null } & DraftProps) {
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, initialNote, aidenDraft, aidenLink, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; initialNote?: string; aidenDraft?: AidenProfile | null; /** The brew.link the pending profile came from (an import). */ aidenLink?: string | null } & DraftProps) {
   const source = draft ?? recipe ?? initial;
   const { gear, bags, limits, reload, toast, settings, recipes: allRecipes } = useData();
   const vocab = useVocab();
@@ -357,15 +358,15 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     try {
       const body = { ...f, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null,
         steps: finalSteps.map((s) => ({ ...s, detail: s.detail || null })) };
-      const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, body) : await api.post<Recipe>("/api/recipes", body);
+      // The profile goes with the recipe in the same save (never a recipe without the profile it came with).
+      const aiden = pendingAiden && takesAidenProfile(f, aidenBrewers)
+        ? { aiden: { profile: pendingAiden, ...(aidenLink ? { link: aidenLink } : { fromRecipe: recipeFingerprint({ ...body, doseG: body.doseG ?? 0, waterG: body.waterG ?? 0 }) }) } }
+        : removeAiden ? { aiden: null } : {};
+      const saved = savedId != null ? await api.put<Recipe>(`/api/recipes/${savedId}`, { ...body, ...aiden }) : await api.post<Recipe>("/api/recipes", { ...body, ...aiden });
       setSavedId(saved.id); initialForm.current = JSON.stringify(f); savedTiming.current = timePct;
-      if (removeAiden) { await api.put(`/api/recipes/${saved.id}/aiden`, { profile: null }); setRemoveAiden(false); }
-      if (pendingAiden && takesAidenProfile(f, aidenBrewers)) {
-        await api.put(`/api/recipes/${saved.id}/aiden`, { profile: pendingAiden, fromRecipe: recipeFingerprint(saved) });
-        setPendingAiden(null);
-      }
+      if ("aiden" in aiden) { setRemoveAiden(false); setPendingAiden(null); }
       await reload(["recipes", "water"]);
-      toast("Recipe saved");
+      toast("aiden" in aiden && aiden.aiden ? "Recipe saved with its Aiden profile" : "Recipe saved");
       onSaved?.(saved.id);
       // A recommendation stays open after saving, so Brew now is still one tap away.
       if (!draft && !(initial && onBrew)) onClose();
@@ -400,15 +401,28 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
-          {takesAidenProfile(f, aidenBrewers) && !draft && (() => {
+          {!draft && (() => {
             // The latest copy (the sheet saves the profile on its own), with what's on screen for filling it in.
             const saved = recipe ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : null;
             const a = saved?.aidenProfile;
+            if (!takesAidenProfile(f, aidenBrewers)) {
+              // Another brewer: a profile it already has can still be removed (it's kept until then, with its link).
+              if (!a) return null;
+              return (
+                <Field label="Aiden profile" htmlFor="re-aiden"
+                  hint={removeAiden ? `Removed when you save the recipe${a.deviceProfileId ? ". It stays on your Aiden, and its brew.link keeps working" : ""}.` : "This brewer doesn't take Aiden profiles, so the profile can't be changed or sent. Pick your Aiden again, or remove it."}>
+                  <span className="row-actions">
+                    {removeAiden ? <button type="button" id="re-aiden" className="link" data-testid="re-aiden-undo" onClick={() => setRemoveAiden(false)}>Undo remove</button>
+                      : <button type="button" id="re-aiden" className="link" data-testid="re-aiden-remove" onClick={() => setRemoveAiden(true)}>Remove</button>}
+                  </span>
+                </Field>
+              );
+            }
             if (pendingAiden) return (
               <Field label="Aiden profile" htmlFor="re-aiden-pending"
                 hint={<span data-testid="re-aiden-suggested" className="pre-line">{aidenProfileText(pendingAiden).replace(/(\d+(?:\.\d)?)°C/g, (_m, c) => temp.fmt(Number(c)))}{"\n"}Saved with the recipe{a ? `, replacing its current profile${a.link ? " (then Update brew.link)" : ""}` : ""}.</span>}>
                 <span className="row-actions">
-                  <span id="re-aiden-pending" className="muted">From the assistant</span>
+                  <span id="re-aiden-pending" className="muted">{aidenLink ? "From the brew.link" : "From the assistant"}</span>
                   <button type="button" className="date-x" data-testid="re-aiden-drop" aria-label="Leave out the suggested Aiden profile" title="Leave out" onClick={() => setPendingAiden(null)}>×</button>
                 </span>
               </Field>

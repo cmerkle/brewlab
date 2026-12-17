@@ -4,10 +4,10 @@
 // private service (src/server/fellow.ts); saving a profile and "Copy settings" work without it.
 import { useEffect, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
-import { copyText, useData, useDemo, useTemp, FullScreen, Field, NumInput, TimeInput, CardHead, confirmDiscard } from "../ui";
+import { copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, NumInput, TimeInput, CardHead, confirmDiscard } from "../ui";
 import {
-  AIDEN_PROFILES, AIDEN_LIMITS, aidenProblems, profileFromRecipe, recipeFingerprint, resizeTemps, recipeFromProfile, aidenProfileText,
-  type AidenProfile, type RecipeAiden,
+  AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, aidenProblems, aidenFromRecipe, recipeFingerprint, resizeTemps, recipeFromProfile, aidenProfileText, basketTemp,
+  type AidenProfile, type AidenBasket, type RecipeAiden,
 } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
 import { RecipeEditor } from "./Recipes";
@@ -25,6 +25,16 @@ const steps = (r: { min: number; max: number; step: number }) => {
   return out;
 };
 const TEMPS = steps(AIDEN_LIMITS.temperature);
+/** A temperature choice: in °F with a decimal, so neighbouring half degrees (°C) never read the same. */
+function useTempOption() {
+  const temp = useTemp();
+  return (c: number) => (temp.unit === "F" ? `${Math.round(cToF(c) * 10) / 10}°F` : temp.fmt(c));
+}
+/** Profile text (°C inside) in the person's unit. */
+function useProfileWords() {
+  const opt = useTempOption();
+  return (text: string) => text.replace(/(\d+(?:\.\d)?)°C/g, (_m, c) => opt(Number(c)));
+}
 const clamp = (n: number | null, r: { min: number; max: number }, d: number) => Math.min(r.max, Math.max(r.min, Math.round(n ?? d)));
 
 type Account = { connected: boolean; email: string | null };
@@ -112,7 +122,7 @@ export function FellowAccountCard() {
 
 /** One basket's pulses (single-serve or batch). */
 function PulseGroup({ k, title, p, set, idPrefix }: { k: "ss" | "batch"; title: string; p: AidenProfile; set: (patch: Partial<AidenProfile>) => void; idPrefix: string }) {
-  const temp = useTemp();
+  const opt = useTempOption();
   const on = p[`${k}PulsesEnabled`], n = p[`${k}PulsesNumber`], temps = p[`${k}PulseTemperatures`];
   return (
     <>
@@ -123,6 +133,14 @@ function PulseGroup({ k, title, p, set, idPrefix }: { k: "ss" | "batch"; title: 
             {[true, false].map((v) => <button key={String(v)} type="button" className={on === v ? "on" : ""} aria-pressed={on === v} onClick={() => set({ [`${k}PulsesEnabled`]: v } as Partial<AidenProfile>)}>{v ? "On" : "Off"}</button>)}
           </div>
         </Field>
+        {!on && (
+          // Pulses off: the basket still brews at one temperature (kept as the first pulse's).
+          <Field label="Brew temperature" htmlFor={`${idPrefix}-${k}-temp`} hint="With pulses off the Aiden pours the water in one go, at this temperature.">
+            <select id={`${idPrefix}-${k}-temp`} value={basketTemp(p, k)} onChange={(e) => set({ [`${k}PulseTemperatures`]: temps.map(() => Number(e.target.value)) } as Partial<AidenProfile>)}>
+              {TEMPS.map((v) => <option key={v} value={v}>{opt(v)}</option>)}
+            </select>
+          </Field>
+        )}
         {on && <>
           <div className="cols">
             <Field label="How many" htmlFor={`${idPrefix}-${k}-n`}>
@@ -138,7 +156,7 @@ function PulseGroup({ k, title, p, set, idPrefix }: { k: "ss" | "batch"; title: 
           {temps.map((t, i) => (
             <Field key={i} label={`Pulse ${i + 1}`} htmlFor={`${idPrefix}-${k}-t${i}`}>
               <select id={`${idPrefix}-${k}-t${i}`} value={t} onChange={(e) => set({ [`${k}PulseTemperatures`]: temps.map((x, j) => (j === i ? Number(e.target.value) : x)) } as Partial<AidenProfile>)}>
-                {TEMPS.map((v) => <option key={v} value={v}>{temp.fmt(v)}</option>)}
+                {TEMPS.map((v) => <option key={v} value={v}>{opt(v)}</option>)}
               </select>
             </Field>
           ))}
@@ -150,7 +168,7 @@ function PulseGroup({ k, title, p, set, idPrefix }: { k: "ss" | "batch"; title: 
 
 /** The profile's fields as an inset grouped form. */
 function ProfileForm({ p, set, idPrefix }: { p: AidenProfile; set: (patch: Partial<AidenProfile>) => void; idPrefix: string }) {
-  const temp = useTemp();
+  const opt = useTempOption();
   return (
     <>
       <div className="group">
@@ -184,7 +202,7 @@ function ProfileForm({ p, set, idPrefix }: { p: AidenProfile; set: (patch: Parti
           </div>
           <Field label="Temperature" htmlFor={`${idPrefix}-btemp`}>
             <select id={`${idPrefix}-btemp`} value={p.bloomTemperature} onChange={(e) => set({ bloomTemperature: Number(e.target.value) })}>
-              {TEMPS.map((v) => <option key={v} value={v}>{temp.fmt(v)}</option>)}
+              {TEMPS.map((v) => <option key={v} value={v}>{opt(v)}</option>)}
             </select>
           </Field>
         </>}
@@ -212,8 +230,9 @@ function LinkPanel({ a, recipeName }: { a: RecipeAiden; recipeName: string }) {
         <a className="button" href={link} target="_blank" rel="noreferrer">Open</a>
       </div>
       <p className="hint">
-        {a.stale ? "You've changed the profile since this link was made. Update it to send the changes to your Aiden and get a new link."
-          : a.deviceProfileId ? `Also saved on your Aiden as "${a.profile.title}". Opening the link on a phone with Fellow's app adds it to any Aiden.`
+        {a.linkPending ? `The profile was saved on ${a.deviceName ?? "your Aiden"}, but its new link wasn't made. Make the brew.link to finish (it won't add a second profile).`
+          : a.stale ? "You've changed the profile since this link was made. Update it to send the changes to your Aiden and get a new link."
+          : a.deviceProfileId ? `Also saved on ${a.deviceName ? `your Aiden "${a.deviceName}"` : "your Aiden"} as "${a.profile.title}". Opening the link on a phone with Fellow's app adds it to any Aiden.`
           : "The link this recipe was imported from. Opening it on a phone with Fellow's app adds the profile to an Aiden."}
       </p>
     </section>
@@ -224,8 +243,16 @@ function LinkPanel({ a, recipeName }: { a: RecipeAiden; recipeName: string }) {
 export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose: () => void }) {
   const { reload, toast } = useData();
   const { account, setAccount, demo } = useFellowAccount();
+  const temp = useTemp();
+  const words = useProfileWords();
+  const fill = () => aidenFromRecipe(recipe, (c) => temp.fmt(c));
   const [saved, setSaved] = useState<RecipeAiden | null>(recipe.aidenProfile ?? null);
-  const [p, setP] = useState<AidenProfile>(() => recipe.aidenProfile?.profile ?? profileFromRecipe(recipe));
+  const [p, setP] = useState<AidenProfile>(() => recipe.aidenProfile?.profile ?? fill().profile);
+  // What filling it from the recipe changed or left out, shown until it's saved.
+  const [fillNotes, setFillNotes] = useState<string[]>(() => (recipe.aidenProfile ? [] : fill().notes));
+  // Several Aidens (or the one it was on is gone): which to send to.
+  const [devices, setDevices] = useState<{ id: string; name: string }[] | null>(null);
+  const [deviceId, setDeviceId] = useState<string>("");
   const [busy, setBusy] = useState<null | "save" | "send">(null);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -239,7 +266,7 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
 
   const save = async () => {
     const r = await api.put<Recipe>(`/api/recipes/${recipe.id}/aiden`, { profile: p, fromRecipe: saved?.fromRecipe && !refilled ? undefined : fp });
-    setSaved(r.aidenProfile ?? null); setRefilled(false);
+    setSaved(r.aidenProfile ?? null); setRefilled(false); setFillNotes([]);
     return r;
   };
   const onSave = async () => {
@@ -252,35 +279,53 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
     setBusy("send"); setError(null);
     try {
       if (dirty || !saved) await save();
-      const out = await api.post<{ recipe: Recipe; deviceName: string }>(`/api/aiden/recipes/${recipe.id}/send`);
-      setSaved(out.recipe.aidenProfile ?? null);
+      const out = await api.post<{ recipe: Recipe; deviceName: string }>(`/api/aiden/recipes/${recipe.id}/send`, deviceId ? { deviceId } : {});
+      setSaved(out.recipe.aidenProfile ?? null); setDevices(null);
       await reload(["recipes"]);
       toast(`Saved to ${out.deviceName}; brew.link ready`);
     } catch (e: any) {
       setError(e.message);
       if (e instanceof ApiError && /Connect your Fellow account/.test(e.message)) setConnecting(true);
+      // Choose an Aiden: nothing was sent yet.
+      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body?.devices)) { setDevices(e.body.devices); setDeviceId(""); }
+      // Saved on the Aiden, but no link yet: show that (sending again only makes the link).
+      if (e instanceof ApiError && e.body?.recipe) { setSaved(e.body.recipe.aidenProfile ?? null); reload(["recipes"]); }
     } finally { setBusy(null); }
   };
   // If the browser won't copy, the text is shown selected so it can be copied by hand.
   const [settingsText, setSettingsText] = useState<string | null>(null);
   const copySettings = async () => {
-    const text = aidenProfileText(p);
+    const text = words(aidenProfileText(p));
     if (await copyText(text)) { toast("Settings copied"); setSettingsText(null); } else setSettingsText(text);
   };
-  const needsLink = !saved?.link || saved.stale || dirty || !saved.deviceProfileId;
-  const sendLabel = busy === "send" ? "Sending to your Aiden…" : saved?.deviceProfileId ? "Update brew.link" : "Create brew.link";
+  const needsLink = !saved?.link || saved.stale || saved.linkPending || dirty || !saved.deviceProfileId;
+  const sendLabel = busy === "send" ? "Sending to your Aiden…" : saved?.linkPending && !dirty ? "Make brew.link" : saved?.deviceProfileId ? "Update brew.link" : "Create brew.link";
+  const choosing = !!devices && devices.length > 0;
 
   return (
     <FullScreen title="Aiden profile" onClose={close}
       footer={
         <div className="row">
           <button disabled={!!busy || !dirty || problems.length > 0} onClick={onSave}>{busy === "save" ? "Saving…" : "Save"}</button>
-          {!demo && account?.connected && <button className="primary grow" data-testid="aiden-send" disabled={!!busy || problems.length > 0 || !needsLink} onClick={send}>{sendLabel}</button>}
+          {!demo && account?.connected && <button className="primary grow" data-testid="aiden-send" disabled={!!busy || problems.length > 0 || !needsLink || (choosing && !deviceId)} onClick={send}>{sendLabel}</button>}
           {!demo && account && !account.connected && <button className="primary grow" onClick={() => setConnecting(true)} disabled={connecting}>Connect Fellow for a brew.link</button>}
         </div>
       }>
       <div className="stack form grouped" data-testid="aiden-sheet">
         {saved?.link && <LinkPanel a={saved} recipeName={recipe.name} />}
+        {saved?.linkPending && !saved.link && (
+          <p className="note" data-testid="aiden-link-pending">Saved on {saved.deviceName ?? "your Aiden"}, but its brew.link wasn't made. Make the brew.link to finish (it won't add a second profile).</p>
+        )}
+        {choosing && (
+          <div className="group">
+            <Field label="Send to" htmlFor="ap-device" hint="The Aiden the profile is saved on. Its brew.link works on any Aiden.">
+              <select id="ap-device" data-testid="aiden-device" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
+                <option value="">Choose an Aiden…</option>
+                {devices!.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </Field>
+          </div>
+        )}
         {connecting && account && !account.connected && (
           <div className="group">
             <ConnectFellow idPrefix="ap" onConnected={(a) => { setAccount(a); setConnecting(false); toast(`Connected${a.devices[0] ? ` to ${a.devices[0].name}` : ""}`); }} />
@@ -290,10 +335,16 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
         {recipeChanged && (
           <p className="note" data-testid="aiden-recipe-changed">
             The recipe has changed since this profile was filled from it.{" "}
-            <button type="button" className="link" onClick={() => { setP({ ...profileFromRecipe(recipe), title: p.title }); setRefilled(true); }}>Refill from the recipe</button>
+            <button type="button" className="link" onClick={() => { const f = fill(); setP({ ...f.profile, title: p.title }); setFillNotes(f.notes); setRefilled(true); }}>Refill from the recipe</button>
           </p>
         )}
         {!saved && <p className="hint">Filled in from the recipe: the Aiden knows a bloom and evenly spaced pulses, and splits the water itself. Adjust anything, then save or make a brew.link.</p>}
+        {fillNotes.length > 0 && (
+          <div className="note" data-testid="aiden-fill-notes">
+            <p>To fit the Aiden:</p>
+            <ul>{fillNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+          </div>
+        )}
         <ProfileForm p={p} set={set} idPrefix="ap" />
         {problems.length > 0 && <p className="error" role="alert">{problems[0]}</p>}
         {error && <p className="error" role="alert" data-testid="aiden-error">{error}</p>}
@@ -311,10 +362,11 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
 
 /** Paste a brew.link → see the profile → make it a recipe (the Recipe editor, then the profile is kept with it). */
 export function ImportBrewLink({ onClose }: { onClose: () => void }) {
-  const { reload, toast } = useData();
   const brewers = useAidenBrewers();
-  const temp = useTemp();
+  const words = useProfileWords();
   const [link, setLink] = useState("");
+  // Which basket the recipe is for: its steps follow that basket's pulses.
+  const [basket, setBasket] = useState<AidenBasket>("ss");
   const [found, setFound] = useState<{ profile: AidenProfile; link: string } | null>(null);
   const [dose, setDose] = useState<number | null>(20);
   const [busy, setBusy] = useState(false);
@@ -327,15 +379,13 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
     finally { setBusy(false); }
   };
   if (editing && found) {
-    const r = recipeFromProfile(found.profile, dose ?? 20);
+    const r = recipeFromProfile(found.profile, dose ?? 20, basket);
+    // The profile (and the link it came from) is saved with the recipe, in the same save.
     return (
-      <RecipeEditor recipe={null} initial={{ ...r, brewerId: brewers[0]?.id ?? null, method: "batch", notes: `Fellow Aiden profile from ${found.link}` }}
-        initialNote={`From a brew.link. The steps follow the profile (the Aiden times and splits the pulses itself); check the coffee amount, then save.`}
-        onClose={onClose}
-        onSaved={async (id) => {
-          try { await api.put(`/api/recipes/${id}/aiden`, { profile: found.profile, link: found.link }); await reload(["recipes"]); toast("Recipe saved with its Aiden profile"); }
-          catch (e: any) { toast(`Recipe saved, but its Aiden profile wasn't: ${e.message}`, "err"); }
-        }} />
+      <RecipeEditor recipe={null} initial={{ ...r, brewerId: brewers[0]?.id ?? null, method: "batch", notes: `Fellow Aiden profile from ${found.link} (${BASKETS[basket].toLowerCase()} basket)` }}
+        initialNote={`From a brew.link. The steps follow the profile's ${BASKETS[basket].toLowerCase()} basket (the Aiden times and splits the pulses itself); check the coffee amount, then save.`}
+        aidenDraft={found.profile} aidenLink={found.link}
+        onClose={onClose} />
     );
   }
   const p = found?.profile;
@@ -355,10 +405,15 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
           <>
             <section className="card stack" data-testid="aiden-import-found">
               <h3>{p.title}</h3>
-              <p className="pre-line small">{aidenProfileText(p).split("\n").slice(1).join("\n").replace(/(\d+(?:\.\d)?)°C/g, (_m, c) => temp.fmt(Number(c)))}</p>
+              <p className="pre-line small">{words(aidenProfileText(p).split("\n").slice(1).join("\n"))}</p>
             </section>
             <div className="group">
-              <Field label="Coffee (g)" htmlFor="ai-dose" hint="For the recipe's numbers; the Aiden weighs nothing and uses the ratio. About 20 g for the single-serve basket.">
+              <Field label="Basket" htmlFor="ai-basket" hint="The recipe's steps follow this basket's pulses.">
+                <div className="seg" role="group" aria-label="Basket" id="ai-basket">
+                  {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`ai-basket-${k}`} onClick={() => setBasket(k)}>{BASKETS[k]}</button>)}
+                </div>
+              </Field>
+              <Field label="Coffee (g)" htmlFor="ai-dose" hint="For the recipe's numbers; the Aiden weighs nothing and uses the ratio.">
                 <NumInput id="ai-dose" value={dose} onChange={setDose} decimals={1} min={1} max={200} />
               </Field>
             </div>

@@ -3,6 +3,7 @@
 // unofficial API); the same checks run in the browser and on the server, so a profile the form lets
 // you save is one the Aiden takes.
 import type { Step } from "./brew.js";
+import { fmtClock } from "./clock.js";
 
 /** The gear field (`profiles`) that marks a brewer as taking these profiles; set in the gear library's data. */
 export const AIDEN_PROFILES = "aiden";
@@ -36,6 +37,10 @@ export interface RecipeAiden {
   deviceProfileId?: string | null;
   deviceId?: string | null;
   sentAt?: string | null;
+  /** The Aiden's name when it was saved there (shown as where the profile lives). */
+  deviceName?: string | null;
+  /** Saved on the Aiden, but Fellow didn't make its brew.link: sending again shares that profile, never a second one. */
+  linkPending?: boolean;
   /** The recipe's own numbers when the profile was last filled from it (to notice the recipe changed since). */
   fromRecipe?: string | null;
   /** The profile changed after the link was made: Send again to update the Aiden and the link. */
@@ -50,7 +55,8 @@ export const AIDEN_LIMITS = {
   bloomDuration: { min: 1, max: 120, step: 1 },
   temperature: { min: 50, max: 99, step: 0.5 },
   pulses: { min: 1, max: 10, step: 1 },
-  interval: { min: 5, max: 60, step: 1 },
+  // Fellow's help documents pulses down to 1 s apart (single-serve; batch from firmware 1.4.16).
+  interval: { min: 1, max: 60, step: 1 },
 } satisfies Record<string, Range | number>;
 
 /** Characters Fellow accepts in a title. */
@@ -94,7 +100,31 @@ export function aidenProblems(p: AidenProfile): string[] {
   return out;
 }
 
-/** Only the profile's own fields, in Fellow's order (anything else, such as ids from a shared link, dropped). */
+/** Profile types Brewlab takes: 0 = a hot brew (the shape above). Others (cold brew) aren't understood, so they're refused. */
+export const AIDEN_PROFILE_TYPES = [0];
+const BOOL_KEYS = ["bloomEnabled", "ssPulsesEnabled", "batchPulsesEnabled"] as const;
+const NUM_KEYS = ["ratio", "bloomRatio", "bloomDuration", "bloomTemperature", "ssPulsesNumber", "ssPulsesInterval", "batchPulsesNumber", "batchPulsesInterval"] as const;
+const LIST_KEYS = ["ssPulseTemperatures", "batchPulseTemperatures"] as const;
+
+/**
+ * A profile from outside (a browser, a brew.link, the assistant), checked before anything is filled in or dropped:
+ * every field present with its own type (no "false" read as on, no missing switch read as off, no "94" read as 94),
+ * and a profile type Brewlab takes. `typeOptional`: an assistant's suggestion may leave the type out (it's a hot one).
+ */
+export function readAidenProfile(x: unknown, opts: { typeOptional?: boolean } = {}): { profile: AidenProfile; problem: null } | { profile: null; problem: string } {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return { profile: null, problem: "It wasn't a profile." };
+  const o = x as Record<string, unknown>;
+  const type = o.profileType === undefined && opts.typeOptional ? 0 : o.profileType;
+  if (typeof type !== "number" || !AIDEN_PROFILE_TYPES.includes(type))
+    return { profile: null, problem: `It's a kind of profile Brewlab can't take (type ${JSON.stringify(type ?? null)}${type === undefined ? ", not stated" : ""}; perhaps a cold brew). Only hot brew profiles are supported.` };
+  if (typeof o.title !== "string") return { profile: null, problem: "Its title is missing." };
+  for (const k of BOOL_KEYS) if (typeof o[k] !== "boolean") return { profile: null, problem: `${k} must be true or false.` };
+  for (const k of NUM_KEYS) if (typeof o[k] !== "number" || !Number.isFinite(o[k])) return { profile: null, problem: `${k} must be a number.` };
+  for (const k of LIST_KEYS) if (!Array.isArray(o[k]) || !(o[k] as unknown[]).every((t) => typeof t === "number" && Number.isFinite(t))) return { profile: null, problem: `${k} must be a list of numbers.` };
+  return { profile: cleanAidenProfile(o), problem: null };
+}
+
+/** Only the profile's own fields, in Fellow's order (anything else, such as ids from a shared link, dropped). Run readAidenProfile first on anything from outside. */
 export function cleanAidenProfile(x: any): AidenProfile {
   return {
     profileType: 0, title: String(x?.title ?? ""), ratio: Number(x?.ratio),
@@ -108,53 +138,102 @@ export function cleanAidenProfile(x: any): AidenProfile {
 
 /** The recipe numbers a profile is filled from (compared later to notice the recipe changed). */
 export interface ProfileSource { name: string; doseG: number; waterG: number; tempC: number | null; steps: Step[] }
+/** What the profile is made from: the numbers, each step's time and water, and whether it's named a bloom (that decides the bloom). */
 export const recipeFingerprint = (r: ProfileSource) =>
-  JSON.stringify([r.doseG, r.waterG, r.tempC, r.steps.map((s) => [s.atSec ?? null, s.targetWaterG ?? null])]);
+  JSON.stringify([r.doseG, r.waterG, r.tempC, r.steps.map((s) => [s.atSec ?? null, s.targetWaterG ?? null, BLOOM.test(s.label ?? "")])]);
+
+const BLOOM = /bloom/i;
 
 /**
- * A starting profile from a recipe. The Aiden knows a bloom and evenly spaced pulses (it splits the water
- * itself), so: ratio = water ÷ coffee; a first step whose water is under half the total (or named bloom) is the
- * bloom (its water ÷ coffee, and the time until the next step); the steps after it are the pulses, as far apart as
- * they are on average; every temperature is the recipe's. Each value is snapped onto the Aiden's steps and limits.
+ * How a recipe's steps read to the Aiden, which only knows a bloom and evenly spaced pulses (it splits the water itself):
+ * the pours are the steps whose water target goes up; everything else (a stir, a wait, a Finish cue, a prep step) is a
+ * cue the Aiden doesn't do. The first pour is the bloom when it's named one, or is at most half the water, and more pours follow.
  */
-export function profileFromRecipe(r: ProfileSource): AidenProfile {
-  const L = AIDEN_LIMITS;
-  const temp = snap(r.tempC ?? 94, L.temperature);
-  const steps = [...r.steps].filter((s) => s.atSec != null || s.targetWaterG != null);
-  const first = steps[0];
-  const isBloom = !!first && (/bloom/i.test(first.label) || (first.targetWaterG != null && r.waterG > 0 && first.targetWaterG <= r.waterG / 2)) && steps.length > 1;
-  const bloomWater = isBloom && first.targetWaterG != null ? first.targetWaterG : r.doseG * 2;
-  const bloomTime = isBloom && first.atSec != null && steps[1].atSec != null ? steps[1].atSec - first.atSec : 30;
-  const pulses = isBloom ? steps.slice(1) : steps;
+export function aidenSteps(r: ProfileSource) {
+  const pours: Step[] = [], cues: Step[] = [];
+  let top = 0;
+  for (const s of r.steps) {
+    if (s.targetWaterG != null && s.targetWaterG > top) { pours.push(s); top = s.targetWaterG; }
+    else cues.push(s);
+  }
+  const first = pours[0];
+  const bloom = !!first && pours.length > 1 && (BLOOM.test(first.label ?? "") || (r.waterG > 0 && first.targetWaterG! <= r.waterG / 2)) ? first : null;
+  return { bloom, pulses: bloom ? pours.slice(1) : pours, cues };
+}
+
+/**
+ * A starting profile from a recipe, and what was changed or left out to make it (in words, shown before it's saved or
+ * sent). Ratio = water ÷ coffee; the bloom (see aidenSteps) = its water ÷ coffee, for the time until the next pour; the
+ * pulses = the pours after it, as far apart as they are on average; every temperature is the recipe's. Each value is
+ * snapped onto the Aiden's steps and limits, and a value that moved is said.
+ */
+export function aidenFromRecipe(r: ProfileSource, fmtTemp: (c: number) => string = (c) => `${c}°C`): { profile: AidenProfile; notes: string[] } {
+  const L = AIDEN_LIMITS, notes: string[] = [];
+  const fit = (v: number, rng: Range, say: (from: string, to: string) => string, show = (x: number) => String(Math.round(x * 10) / 10)) => {
+    const out = snap(v, rng);
+    if (Math.abs(out - v) > 1e-9 && show(out) !== show(v)) notes.push(say(show(v), show(out)));
+    return out;
+  };
+  const temp = r.tempC == null ? 94 : fit(r.tempC, L.temperature, (a, b) => `Temperature ${a} → ${b} (the Aiden takes ${fmtTemp(L.temperature.min)}–${fmtTemp(L.temperature.max)} in half degrees).`, (c) => fmtTemp(Math.round(c * 10) / 10));
+  if (r.tempC == null) notes.push(`The recipe has no temperature, so it's ${fmtTemp(temp)}.`);
+  const { bloom, pulses, cues } = aidenSteps(r);
+  const timed = (s: Step) => `${s.label?.trim() || "a step"}${s.atSec != null ? ` at ${fmtClock(s.atSec)}` : ""}`;
+  if (cues.length) notes.push(`Left out (not a pour the Aiden makes): ${cues.map(timed).join(", ")}.`);
+  const none = !bloom && !pulses.length;
+  if (none) notes.push("The recipe has no water targets to follow, so this is a 2× bloom for 30 s and two pulses 25 s apart. Check them.");
+  const bloomWater = bloom ? bloom.targetWaterG! : r.doseG * 2;
+  const next = bloom ? pulses[0] : null;
+  let bloomTime = 30;
+  if (bloom) {
+    if (bloom.atSec != null && next?.atSec != null && next.atSec > bloom.atSec) bloomTime = next.atSec - bloom.atSec;
+    else notes.push("The bloom has no time to the next pour, so it's 30 s.");
+  }
   const starts = pulses.map((s) => s.atSec).filter((t): t is number => t != null);
   const gaps = starts.slice(1).map((t, i) => t - starts[i]).filter((g) => g > 0);
-  const interval = gaps.length ? gaps.reduce((a, g) => a + g, 0) / gaps.length : 25;
-  const n = snap(pulses.length || 2, L.pulses);
-  const pulseSet = { n, interval: snap(interval, L.interval), temps: Array.from({ length: n }, () => temp) };
+  const avg = gaps.length ? gaps.reduce((a, g) => a + g, 0) / gaps.length : 25;
+  if (gaps.length > 1 && Math.max(...gaps) - Math.min(...gaps) > 5) notes.push(`The pours are ${gaps.map((g) => `${Math.round(g)} s`).join(", ")} apart; the Aiden spaces pulses evenly, so they're ${Math.round(snap(avg, L.interval))} s apart.`);
+  const count = pulses.length || 2;
+  const n = fit(count, L.pulses, (a, b) => `${a} pours → ${b} pulses (the Aiden does at most ${L.pulses.max}).`);
+  const interval = fit(avg, L.interval, (a, b) => `Pulses ${a} s apart → ${b} s (the Aiden takes ${L.interval.min}–${L.interval.max} s).`);
+  const temps = Array.from({ length: n }, () => temp);
+  const ratio = r.doseG > 0 ? fit(r.waterG / r.doseG, L.ratio, (a, b) => `Ratio 1:${a} → 1:${b} (the Aiden takes 1:${L.ratio.min}–1:${L.ratio.max} in halves).`) : 16;
+  const bloomRatio = r.doseG > 0 ? fit(bloomWater / r.doseG, L.bloomRatio, (a, b) => `Bloom water ${a}× → ${b}× the coffee (the Aiden takes ${L.bloomRatio.min}–${L.bloomRatio.max}× in halves).`) : 2;
   return {
-    profileType: 0,
-    title: aidenTitle(r.name),
-    ratio: snap(r.doseG > 0 ? r.waterG / r.doseG : 16, L.ratio),
-    bloomEnabled: isBloom || steps.length === 0,
-    bloomRatio: snap(r.doseG > 0 ? bloomWater / r.doseG : 2, L.bloomRatio),
-    bloomDuration: snap(bloomTime, L.bloomDuration),
-    bloomTemperature: temp,
-    ssPulsesEnabled: true, ssPulsesNumber: pulseSet.n, ssPulsesInterval: pulseSet.interval, ssPulseTemperatures: pulseSet.temps,
-    batchPulsesEnabled: true, batchPulsesNumber: pulseSet.n, batchPulsesInterval: pulseSet.interval, batchPulseTemperatures: [...pulseSet.temps],
+    profile: {
+      profileType: 0,
+      title: aidenTitle(r.name),
+      ratio,
+      bloomEnabled: !!bloom || none,
+      bloomRatio,
+      bloomDuration: fit(bloomTime, L.bloomDuration, (a, b) => `Bloom ${a} s → ${b} s (the Aiden takes ${L.bloomDuration.min}–${L.bloomDuration.max} s).`),
+      bloomTemperature: temp,
+      ssPulsesEnabled: true, ssPulsesNumber: n, ssPulsesInterval: interval, ssPulseTemperatures: temps,
+      batchPulsesEnabled: true, batchPulsesNumber: n, batchPulsesInterval: interval, batchPulseTemperatures: [...temps],
+    },
+    notes,
   };
 }
+export const profileFromRecipe = (r: ProfileSource) => aidenFromRecipe(r).profile;
 
 /** Pulse count changed: keep the temperatures there are, and give new pulses the last one (or the bloom's). */
 export function resizeTemps(temps: number[], n: number, fallback: number): number[] {
   return Array.from({ length: n }, (_, i) => temps[i] ?? temps[temps.length - 1] ?? fallback);
 }
 
+export type AidenBasket = "ss" | "batch";
+export const BASKETS: Record<AidenBasket, string> = { ss: "Single-serve", batch: "Batch" };
 /**
- * A recipe from a profile (importing a brew.link): coffee `doseG` (single-serve by default), water from the ratio,
- * a bloom step, then one step per single-serve pulse sharing the rest of the water evenly. The Aiden does the timing;
- * the steps are there so the recipe reads like the profile and the timer follows it.
+ * A basket's brew temperature when its pulses are off: the Aiden still brews at a temperature, and the profile keeps
+ * it as the first pulse's (Fellow's app asks for one brew temperature with the advanced phases off).
  */
-export function recipeFromProfile(p: AidenProfile, doseG = 20): { name: string; doseG: number; waterG: number; tempC: number; steps: Step[] } {
+export const basketTemp = (p: AidenProfile, k: AidenBasket) => p[`${k}PulseTemperatures`][0] ?? p.bloomTemperature;
+
+/**
+ * A recipe from a profile (importing a brew.link) for one basket: coffee `doseG`, water from the ratio, a bloom step,
+ * then one step per pulse of that basket sharing the rest of the water evenly (one pour when its pulses are off). The
+ * Aiden does the timing; the steps are there so the recipe reads like the profile and the timer follows it.
+ */
+export function recipeFromProfile(p: AidenProfile, doseG = 20, basket: AidenBasket = "ss"): { name: string; doseG: number; waterG: number; tempC: number; steps: Step[] } {
   const waterG = Math.round(doseG * p.ratio);
   const steps: Step[] = [];
   let at = 0, poured = 0;
@@ -163,14 +242,16 @@ export function recipeFromProfile(p: AidenProfile, doseG = 20): { name: string; 
     steps.push({ atSec: 0, label: `Bloom to ${poured}g`, targetWaterG: poured, detail: `${p.bloomTemperature}°C for ${p.bloomDuration}s` });
     at = p.bloomDuration;
   }
-  const n = p.ssPulsesEnabled ? p.ssPulsesNumber : 1;
+  const on = p[`${basket}PulsesEnabled`];
+  const n = on ? p[`${basket}PulsesNumber`] : 1;
+  const temps = p[`${basket}PulseTemperatures`];
   for (let i = 0; i < n; i++) {
     const target = i === n - 1 ? waterG : Math.round(poured + ((waterG - poured) * (i + 1)) / n);
-    const t = p.ssPulseTemperatures[i] ?? p.bloomTemperature;
+    const t = (on ? temps[i] : undefined) ?? basketTemp(p, basket);
     steps.push({ atSec: at, label: n === 1 ? `Pour to ${target}g` : `Pulse ${i + 1} to ${target}g`, targetWaterG: target, detail: `${t}°C` });
-    at += p.ssPulsesInterval;
+    at += p[`${basket}PulsesInterval`];
   }
-  return { name: p.title, doseG, waterG, tempC: p.bloomEnabled ? p.bloomTemperature : p.ssPulseTemperatures[0] ?? 94, steps };
+  return { name: p.title, doseG, waterG, tempC: p.bloomEnabled ? p.bloomTemperature : basketTemp(p, basket), steps };
 }
 
 /** The id in a brew.link ("https://brew.link/p/ws98", or the bare id); null if it isn't one. */
@@ -184,7 +265,7 @@ export const brewLinkUrl = (id: string) => `https://brew.link/p/${id}`;
 /** The profile as text, for typing into Fellow's app by hand. */
 export function aidenProfileText(p: AidenProfile): string {
   const set = (k: "ss" | "batch", label: string) =>
-    p[`${k}PulsesEnabled`] ? `${label}: ${p[`${k}PulsesNumber`]} pulses, ${p[`${k}PulsesInterval`]} s apart, ${p[`${k}PulseTemperatures`].map((t) => `${t}°C`).join(", ")}` : `${label}: pulses off`;
+    p[`${k}PulsesEnabled`] ? `${label}: ${p[`${k}PulsesNumber`]} pulses, ${p[`${k}PulsesInterval`]} s apart, ${p[`${k}PulseTemperatures`].map((t) => `${t}°C`).join(", ")}` : `${label}: pulses off, brews at ${basketTemp(p, k)}°C`;
   return [
     p.title, `Ratio 1:${p.ratio}`,
     p.bloomEnabled ? `Bloom: ${p.bloomRatio}× coffee, ${p.bloomDuration} s, ${p.bloomTemperature}°C` : "Bloom: off",
@@ -207,8 +288,9 @@ export function aidenLimitsText(): string {
  * to its pulse count. Values outside the limits are not moved: they are reported.
  */
 export function checkAidenProfile(x: unknown, fallbackTitle: string): { profile: AidenProfile; problem: null } | { profile: null; problem: string } {
-  if (!x || typeof x !== "object") return { profile: null, problem: "It wasn't a profile." };
-  const p = cleanAidenProfile(x);
+  const r = readAidenProfile(x, { typeOptional: true });
+  if (r.problem != null) return r;
+  const p = r.profile;
   p.title = aidenTitle(p.title.trim() || fallbackTitle);
   for (const k of ["ss", "batch"] as const) {
     const n = p[`${k}PulsesNumber`];

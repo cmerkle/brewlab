@@ -30,6 +30,7 @@ import { getSettings } from "./settings.js";
 import type { AdviceChange } from "../shared/suggest.js";
 import { makeSuggestion, suggestionFor, pendingFor } from "./advice.js";
 import { AIDEN_PROFILES, PROFILE_FORMATS, aidenLimitsText, checkAidenProfile } from "../shared/aiden.js";
+import { aidenOf, nextAiden, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -522,6 +523,17 @@ export function brewRouter(db: DB) {
     return recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid));
   };
 
+  /**
+   * A recipe save may carry its Aiden profile (`aiden`: `{ profile, link?, fromRecipe? }`, or null to remove it; left
+   * out = unchanged), checked first and stored in the same transaction, so the recipe is never saved without the
+   * profile it came with (an imported brew.link, the assistant's suggestion, the editor's pending profile).
+   */
+  const withAiden = (body: any, uid: number, brewerId: string | null, before: any) => {
+    if (body?.aiden === undefined) return null;
+    const next = nextAiden(db, uid, brewerId, aidenOf(before), body.aiden);
+    if (next.error != null) throw new Error(next.error);
+    return { value: next.value };
+  };
   r.post("/recipes", (req, res) => {
     const p = RecipeSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
@@ -529,7 +541,13 @@ export function brewRouter(db: DB) {
       const vals = recipeValues(p.data, uidOf(req));
       const dup = identicalExists(vals);
       if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.`, existing: recipeRow(dup) });
-      res.json(insertRecipe(vals));
+      const aiden = withAiden(req.body, uidOf(req), vals.brewerId, null);
+      res.json(db.transaction(() => {
+        const row = insertRecipe(vals);
+        if (!aiden?.value) return row;
+        storeAiden(db, row.id, aiden.value);
+        return recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(row.id));
+      })());
     } catch (e: any) {
       bad(res, e.message);
     }
@@ -546,11 +564,15 @@ export function brewRouter(db: DB) {
       const vals = recipeValues(p.data, uidOf(req));
       const dup = identicalExists(vals, id);
       if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.` });
+      const aiden = withAiden(req.body, uidOf(req), vals.brewerId, db.prepare("SELECT aidenProfile FROM recipes WHERE id=?").get(id));
+      db.transaction(() => {
       db.prepare(
         `UPDATE recipes SET name=@name, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee, doseG=@doseG, waterG=@waterG,
          tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, notes=@notes,
          favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, roastLevel=@roastLevel, targetSec=@targetSec, updatedAt=@t WHERE id=@id`,
       ).run({ ...vals, id, t: nowIso() });
+      if (aiden) storeAiden(db, id, aiden.value);
+      })();
       res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id)));
     } catch (e: any) {
       bad(res, e.message);

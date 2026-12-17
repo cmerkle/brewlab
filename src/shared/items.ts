@@ -19,7 +19,7 @@ export interface ItemsFile { format: typeof ITEMS_FORMAT; version: number; app?:
 
 /** What travels for each kind: the fields its editor saves, plus the id (to relink) and, for gear, its library id. */
 export const FIELDS: Record<ItemKind, string[]> = {
-  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category"],
+  gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category", "profiles"],
   waters: ["id", "catalogId", "name", "baseId", "baseName", "baseGh", "baseKh", "volume", "volumeUnit", "additives", "concentrate", "notes", "source"],
   bags: ["id", "name", "roaster", "origin", "processMethod", "variety", "producer", "elevation", "species", "components", "roastLevel", "roastDate", "restWindow", "amountG", "url", "tastingNotes"],
   recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel", "targetSec"],
@@ -41,6 +41,8 @@ export function buildItemsFile(data: Record<ItemKind, Row[]>, chosen: Record<Ite
       // A water's lines carry only what its editor saves (a library additive's strength comes from the library).
       if (k === "waters") o.additives = (r.additives ?? []).map((l: Row) => pick(l, ["additiveId", "concentrateId", "name", "amount", "unit", "gh", "kh"]));
       if (k === "recipes") o.steps = (r.steps ?? []).map((s: Row) => pick(s, ["label", "detail", "targetWaterG", "atSec"]));
+      // Its Aiden profile as settings only: the brew.link and the Aiden it's saved on stay with this install's account.
+      if (k === "recipes" && r.aidenProfile?.profile) o.aiden = { profile: r.aidenProfile.profile };
       return o;
     });
   }
@@ -114,6 +116,8 @@ export function bodyFor(kind: ItemKind, item: Row, ids: IdMap): Row {
     b.inventoryId = look(ids.bags, item.inventoryId);
     // An unlinked grinder keeps its setting only with its name (the setting means nothing on another grinder).
     if (b.grinderId == null && item.grinderId != null && !b.grinderName) b.grindSetting = null;
+    // An Aiden profile only rides with a brewer it links to.
+    if (b.brewerId == null) delete b.aiden;
   }
   return b;
 }
@@ -139,7 +143,14 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
         const lib = p.item.catalogId ? await call<{ id: string }>("POST", "/api/gear/from-catalog", { catalogId: p.item.catalogId }).catch(() => null) : null;
         saved = lib ? await call("PUT", `/api/gear/${lib.id}`, body) : await call("POST", "/api/gear", body);
       } else {
-        saved = await call("POST", p.kind === "waters" ? "/api/water" : p.kind === "bags" ? "/api/inventory" : "/api/recipes", body);
+        const url = p.kind === "waters" ? "/api/water" : p.kind === "bags" ? "/api/inventory" : "/api/recipes";
+        try { saved = await call("POST", url, body); }
+        catch (e) {
+          // The brewer it links to here doesn't take Aiden profiles (or the profile isn't one this version takes): the recipe without it.
+          if (!(p.kind === "recipes" && body.aiden)) throw e;
+          const { aiden: _a, ...rest } = body;
+          saved = await call("POST", url, rest);
+        }
       }
       if (p.item.id != null) ids[p.kind].set(String(p.item.id), saved.id);
       out.push({ label: p.label, kind: p.kind, ok: true });

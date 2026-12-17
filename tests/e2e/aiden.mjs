@@ -81,7 +81,7 @@ try {
   await page.getByTestId("aiden-send").click();
   const panel = page.getByTestId("aiden-link");
   await panel.waitFor();
-  ok(/brew\.link\/p\/s1x/.test(await panel.innerText()) && /Also saved on your Aiden as "Holiday Batch"/.test(await panel.innerText()), "the brew.link shows, and says it's on the Aiden too");
+  ok(/brew\.link\/p\/s1x/.test(await panel.innerText()) && /Also saved on your Aiden "Kitchen Aiden" as "Holiday Batch"/.test(await panel.innerText()), "the brew.link shows, and says it's on the Aiden too");
   ok(stub.state.profiles.get("p0")?.ratio === 16, "the profile went to the Aiden");
   // Copy works over plain http on the local network too, where browsers have no clipboard API (the fallback).
   await page.evaluate(() => {
@@ -121,6 +121,7 @@ try {
   await page.getByRole("button", { name: "Look it up" }).click();
   await page.getByTestId("aiden-import-found").waitFor();
   ok(/Holiday Batch/.test(await page.getByTestId("aiden-import-found").innerText()), "a brew.link shows its profile");
+  ok(await page.getByTestId("ai-basket-ss").getAttribute("aria-pressed") === "true" && await page.getByTestId("ai-basket-batch").isVisible(), "the import asks which basket the recipe is for");
   await page.getByRole("button", { name: "Make a recipe" }).click();
   await page.locator("#re-name").waitFor();
   ok((await page.inputValue("#re-name")) === "Holiday Batch" && (await page.inputValue("#re-brewer")) === aiden.id, "it opens as a new recipe on the Aiden");
@@ -181,7 +182,7 @@ try {
   await suggested.waitFor();
   ok(/Ratio 1:16\.5/.test(await suggested.innerText()) && /Saved with the recipe/.test(await suggested.innerText()), "the editor shows the suggested profile in its row");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await page.getByText("Recipe saved", { exact: true }).last().waitFor();
+  await page.getByText("Recipe saved with its Aiden profile", { exact: true }).last().waitFor();
   let made;
   for (let i = 0; i < 50 && !made?.aidenProfile; i++) { made = (await request("GET", "recipes")).find((x) => x.name === "Assistant Batch"); if (!made?.aidenProfile) await page.waitForTimeout(100); }
   ok(made?.aidenProfile?.profile.ratio === 16.5 && made.aidenProfile.profile.batchPulsesNumber === 3 && !made.aidenProfile.link, "Save recipe saves the profile with it (no brew.link until asked)");
@@ -194,6 +195,25 @@ try {
   const applied = (await request("GET", "recipes")).find((x) => x.id === recipe.id);
   ok(applied.aidenProfile?.profile.title === "Holiday Batch" && applied.name === recipe.name && applied.waterG === recipe.waterG, "Apply saves just the profile; the recipe is unchanged");
   await page.getByRole("button", { name: "Back" }).first().click();
+
+  // Recipes' + menu imports a brew.link whenever there's an Aiden (not only under a recipe for one).
+  await page.goto(`${base}/#/brew/recipes`);
+  await page.getByRole("button", { name: "New recipe" }).click();
+  await page.getByTestId("add-brewlink").click();
+  await page.locator("#ai-link").waitFor();
+  ok(true, "Recipes' + menu opens Import a brew.link");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.locator("#ai-link").waitFor({ state: "detached" });
+
+  // Filling a profile from a recipe with a cue says what was left out.
+  const cued = await request("POST", "recipes", { name: "Cued batch", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 320, tempC: 94,
+    steps: [{ atSec: 0, label: "Bloom to 40g", targetWaterG: 40, detail: null }, { atSec: 45, label: "Pour to 320g", targetWaterG: 320, detail: null }, { atSec: 65, label: "Stir", targetWaterG: null, detail: null }] });
+  card = await openRecipe(cued.id);
+  await card.getByRole("button", { name: "More actions for Cued batch" }).click();
+  await page.getByTestId("recipe-aiden").click();
+  await page.getByTestId("aiden-fill-notes").waitFor();
+  ok(/Left out.*Stir at 1:05/.test(await page.getByTestId("aiden-fill-notes").innerText()), "the profile sheet says which steps aren't pours the Aiden makes");
+  await page.getByRole("button", { name: "Back" }).last().click();
 
   // The gear editor shows (and keeps) the field.
   await page.goto(`${base}/#/brew/gear`);
