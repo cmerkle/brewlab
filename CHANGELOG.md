@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
 
 - CoffeeJSON fixes the camera startup and cleanup path, opens the brew log directly when requested and reports recipes beyond its 50-recipe share limit. Re-sharing keeps the source prep steps and blend metadata, and carries edits to the rest window.
 - Discover checks exclusions against both the blend and its components.
