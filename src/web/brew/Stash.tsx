@@ -1,4 +1,4 @@
-import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
+import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, varietySuggestions, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { exportItem } from "../ItemsTransfer";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
@@ -6,7 +6,7 @@ import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, opId, type Bag, type Brew } from "../api";
 import { useMe } from "../Auth";
-import { useData, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, fmtRating, confirmDiscard, CardHead } from "../ui";
+import { useData, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, fmtRating, confirmDiscard, CardHead } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
@@ -671,6 +671,9 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   const signin = useMe().me.signin;
   const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: draft.restWindow ?? null } : null);
   const { limits, reload, toast } = useData();
+  // Varieties already in the Stash (archive included), suggested as you type one.
+  const [stashBags, setStashBags] = useState<Bag[]>([]);
+  useEffect(() => { api.get<Bag[]>("/api/inventory").then(setStashBags).catch(() => {}); }, []);
   const [f, setF] = useState({
     name: src?.name ?? "", roaster: src?.roaster ?? "", origin: src?.origin ?? "", processMethod: src?.processMethod ?? "",
     variety: src?.variety ?? "", producer: src?.producer ?? "", elevation: src?.elevation ?? "", species: src?.species ?? "",
@@ -688,6 +691,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   });
   const initialForm = useRef(JSON.stringify(f));
   const vocab = useVocab();
+  const varieties = useMemo(() => varietySuggestions(stashBags, vocab.varieties), [stashBags, vocab.varieties]);
   const { bags } = useData();
   const usedTags = [...new Set(bags.flatMap((x) => x.tastingNotes))];
   const [error, setError] = useState<string | null>(null);
@@ -836,7 +840,9 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   const shown = f.components.map((c) => ({ pct: c.pct }));
   const shares = blend ? pctTotal(shown) : null;
   const text = (k: "name" | "roaster" | "origin" | "processMethod" | "roastLevel" | "variety" | "producer" | "elevation", label: string, placeholder?: string) => (
-    <Field label={label} htmlFor={`bf-${k}`}><input id={`bf-${k}`} value={f[k]} maxLength={k === "elevation" ? 100 : 200} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} /></Field>
+    <Field label={label} htmlFor={`bf-${k}`}>{k === "variety"
+      ? <ListTextInput id="bf-variety" value={f.variety} maxLength={200} placeholder={placeholder} suggestions={varieties} onChange={(v) => set("variety", v)} />
+      : <input id={`bf-${k}`} value={f[k]} maxLength={k === "elevation" ? 100 : 200} placeholder={placeholder} onChange={(e) => set(k, e.target.value)} />}</Field>
   );
   const dateF = (k: "roastDate" | "purchaseDate" | "openedDate" | "finishedDate", label: string) => (
     // × clears (always shown, disabled while empty): phones' date pickers often can't empty a date once it's set. Focus goes back to the field only with a
@@ -940,7 +946,9 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
               <ChoiceField id={`bf-c${i}-processMethod`} label="Process" value={c.processMethod} options={vocab.processes} onChange={(v) => setPart(i, { processMethod: v })} />
               <ChoiceField id={`bf-c${i}-species`} label="Species" value={c.species} options={vocab.species} onChange={(v) => setPart(i, { species: v })} />
               {([["variety", "Variety", "e.g. Caturra, Castillo", 200], ["producer", "Producer", "Farm or person", 200], ["elevation", "Elevation", "e.g. 1,900 m", 100], ["name", "Name", "Optional", 200]] as const).map(([k, label, ph, max]) => (
-                <Field key={k} label={label} htmlFor={`bf-c${i}-${k}`}><input id={`bf-c${i}-${k}`} value={c[k]} maxLength={max} placeholder={ph} onChange={(e) => setPart(i, { [k]: e.target.value })} /></Field>
+                <Field key={k} label={label} htmlFor={`bf-c${i}-${k}`}>{k === "variety"
+                  ? <ListTextInput id={`bf-c${i}-variety`} value={c.variety} maxLength={max} placeholder={ph} suggestions={varieties} onChange={(v) => setPart(i, { variety: v })} />
+                  : <input id={`bf-c${i}-${k}`} value={c[k]} maxLength={max} placeholder={ph} onChange={(e) => setPart(i, { [k]: e.target.value })} />}</Field>
               ))}
             </div>
           ))}

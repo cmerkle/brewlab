@@ -98,6 +98,24 @@ export function setRange(f: Filters, dateId: string, from: string | null | undef
  * Suggestions while typing: the ones where a word starts with what you typed (best first), none for an
  * empty box. Our own list, not a <datalist> (iOS pops a datalist's whole list open on an empty, focused box).
  */
+/** A suggestion: its name, and other spellings that find it ("Geisha" finds Gesha). */
+export type Suggestion = { name: string; aliases?: string[] };
+
+/**
+ * Suggestions for what's being typed, like tagMatches, but an alias finds its name too; names (or aliases) already
+ * `taken` and an exact match are left out. The order given breaks ties.
+ */
+export function suggestMatches(text: string, suggestions: Suggestion[], taken: string[], limit = 6): string[] {
+  const q = fold(text.trim());
+  if (!q) return [];
+  const have = new Set(taken.map((t) => fold(t.trim())).filter(Boolean));
+  const scoreOf = (w: string) => { const f = fold(w); return f.startsWith(q) ? 2 : f.split(/[\s\-/(]+/).some((x) => x.startsWith(q)) ? 1 : 0; };
+  return suggestions
+    .filter((s) => ![s.name, ...(s.aliases ?? [])].some((w) => have.has(fold(w)) || fold(w) === q))
+    .map((s) => ({ s: s.name, k: Math.max(...[s.name, ...(s.aliases ?? [])].map(scoreOf)) }))
+    .filter((x) => x.k > 0).sort((a, b) => b.k - a.k).slice(0, limit).map((x) => x.s);
+}
+
 export function tagMatches(text: string, suggestions: string[], taken: string[], limit = 6): string[] {
   const q = fold(text.trim());
   if (!q) return [];

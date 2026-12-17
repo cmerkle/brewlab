@@ -39,8 +39,8 @@ const BLEND = [
   { origin: "Vietnam", processMethod: "Natural", species: "Robusta (Canephora)", pct: 10 },
 ];
 
-test("species are data: the four from the coffee words file", () => {
-  assert.deepEqual(loadVocab().vocab.species, ["Arabica", "Robusta (Canephora)", "Liberica", "Excelsa"]);
+test("species are data: the list from the coffee words file", () => {
+  assert.deepEqual(loadVocab().vocab.species, ["Arabica", "Robusta (Canephora)", "Liberica", "Excelsa", "Eugenioides", "Stenophylla"]);
 });
 
 test("components: tidied, checked (shares optional, all = 100, some < 100), summarised once per value", () => {
@@ -132,6 +132,29 @@ test("filters, search, Insights and metrics count each component's values once; 
   assert.match(m, /bags_by_species_total\{species="Robusta \(Canephora\)"\} 1\b/);
   assert.match(m, /bags_by_blend_total\{blend="Blend"\} \d/);
   assert.match(m, /bags_by_origin_total\{origin="Vietnam"\} 1\b/);
+});
+
+test("variety suggestions: every bag's (blend components too), most used first, in the spelling used most", async () => {
+  const bags = [
+    { variety: "Gesha, Caturra" }, { variety: "gesha" }, { variety: "Gesha" },
+    { variety: "Mixed", components: [{ origin: "Brazil", variety: "Catuaí" }, { origin: "Colombia", variety: "Caturra; Castillo" }] },
+    { variety: null },
+  ];
+  assert.deepEqual(C.varietySuggestions(bags).map((x) => x.name), ["Gesha", "Caturra", "Castillo", "Catuaí"]);
+  assert.deepEqual(C.varietySuggestions([]), []);
+  // The common list comes after: a bag's own spelling of a listed variety stands for it, and every spelling finds it.
+  const common = [{ name: "Gesha", aliases: ["Geisha"], species: "Arabica" }, { name: "Bourbon", aliases: [], species: "Arabica" }, { name: "Conilon", aliases: ["Kouillou"], species: "Robusta (Canephora)" }];
+  const mixed = C.varietySuggestions([{ variety: "Geisha" }], common);
+  assert.deepEqual(mixed, [{ name: "Geisha", aliases: ["Gesha"] }, { name: "Bourbon", aliases: [] }, { name: "Conilon", aliases: ["Kouillou"] }]);
+  const F = await import("../dist/shared/filters.js");
+  assert.deepEqual(F.suggestMatches("ges", mixed, []), ["Geisha"]); // their spelling, found by the listed one
+  assert.deepEqual(F.suggestMatches("kou", mixed, []), ["Conilon"]);
+  assert.deepEqual(F.suggestMatches("geisha", mixed, []), []); // typed in full: nothing to complete
+  assert.deepEqual(F.suggestMatches("b", mixed, ["SL28", "bourbon "]), []); // already in the list
+  // The vocab's own list: names unique across spellings, each with one of the species.
+  const v = JSON.parse(fs.readFileSync(new URL("../catalog/coffee-vocab.json", import.meta.url)));
+  assert.ok(v.varieties.length >= 40);
+  for (const x of v.varieties) assert.ok(v.species.includes(x.species), x.name);
 });
 
 test("Brewlab JSON item files carry species and components", () => {

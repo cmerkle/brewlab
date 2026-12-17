@@ -502,6 +502,8 @@ const VocabSchema = z.object({
   }).refine((l) => l.rest < l.peakEnd, "rest must be before peakEnd")).min(1),
   /** Coffee species for bags (Arabica, Robusta …); Custom lets you type another. */
   species: z.array(z.string().min(1)).default([]),
+  /** Common varieties, suggested as you type one (with the bag's own): other spellings in `aliases`, the species it belongs to. */
+  varieties: z.array(z.object({ name: z.string().min(1), aliases: z.array(z.string().min(1)).default([]), species: z.string().min(1) })).default([]),
   processes: z.array(z.string().min(1)),
   origins: z.array(z.string().min(1)),
   tastingNotes: z.array(z.string().min(1)),
@@ -518,6 +520,15 @@ const VocabSchema = z.object({
     ])),
   }).optional(),
 }).superRefine((v, ctx) => {
+  const names = new Set<string>();
+  v.varieties.forEach((x, i) => {
+    if (!v.species.includes(x.species)) ctx.addIssue({ code: "custom", path: ["varieties", i, "species"], message: "not one of the species" });
+    for (const n of [x.name, ...x.aliases]) {
+      const k = n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+      if (names.has(k)) ctx.addIssue({ code: "custom", path: ["varieties", i], message: `"${n}" is listed twice` });
+      names.add(k);
+    }
+  });
   const cj = v.coffeejson;
   if (!cj) return;
   const ids = new Set(v.roastLevels.map((l) => l.id));
@@ -553,7 +564,7 @@ export function loadCoffeeJsonGear(dir = CATALOG_DIR) {
   return out;
 }
 let vocabCache: { vocab: CoffeeVocab; error: string | null } | null = null;
-const EMPTY_VOCAB: CoffeeVocab = { version: 1, roastLevels: [], species: [], processes: [], origins: [], tastingNotes: [] };
+const EMPTY_VOCAB: CoffeeVocab = { version: 1, roastLevels: [], species: [], varieties: [], processes: [], origins: [], tastingNotes: [] };
 export function loadVocab(dir = CATALOG_DIR, fresh = false): { vocab: CoffeeVocab; error: string | null } {
   if (vocabCache && !fresh && dir === CATALOG_DIR) return vocabCache;
   let out: { vocab: CoffeeVocab; error: string | null };

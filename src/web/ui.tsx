@@ -10,7 +10,7 @@ import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
 import { clockDigits, digitsToSec, fmtClock, fmtDigits, parseClock } from "../shared/clock";
 export { fmtClock, parseClock };
 import { DEFAULT_FRESHNESS, type FreshnessSettings } from "../shared/coffee";
-import { tagMatches } from "../shared/filters";
+import { tagMatches, suggestMatches, type Suggestion } from "../shared/filters";
 import { DEFAULT_APPEARANCE, palette, themeVars, type Appearance } from "../shared/theme";
 
 /* ------------------------------ App data ------------------------------ */
@@ -148,8 +148,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /* ------------------------------ coffee words (catalog/coffee-vocab.json) ------------------------------ */
 
-export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; processes: string[]; origins: string[]; tastingNotes: string[] }
-const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], processes: [], origins: [], tastingNotes: [] };
+export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; varieties: (Suggestion & { species: string })[]; processes: string[]; origins: string[]; tastingNotes: string[] }
+const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], varieties: [], processes: [], origins: [], tastingNotes: [] };
 /**
  * Data that's the same for the whole session (coffee and brew words, the water library), loaded once and shared.
  * A failed load (signed out for a moment, the network gone while the app was in the background) is retried by
@@ -238,6 +238,46 @@ export function TagTextInput({ id, suggestions = [], taken, onAdd, onBackspaceEm
             onPointerDown={(e) => { picking.current = true; e.preventDefault(); }} onMouseDown={(e) => e.preventDefault()}
             onPointerCancel={() => { picking.current = false; }} onPointerLeave={() => { picking.current = false; }}
             onClick={() => { picking.current = false; add(m); input.current?.focus(); }}>{m}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * A text box holding a comma-separated list ("SL28, SL34") with suggestions for the part being typed, below the box like
+ * TagTextInput's: tap one, or ↓/↑ then Enter, to complete that part. Anything typed is kept as typed.
+ */
+export function ListTextInput({ id, value, onChange, suggestions, placeholder, maxLength }: {
+  id: string; value: string; onChange: (v: string) => void; suggestions: Suggestion[]; placeholder?: string; maxLength?: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const input = useRef<HTMLInputElement>(null);
+  const cut = Math.max(value.lastIndexOf(","), value.lastIndexOf(";")) + 1;
+  const head = value.slice(0, cut), part = value.slice(cut);
+  const matches = open ? suggestMatches(part, suggestions, head.split(/[,;]/)) : [];
+  const pick = (m: string) => { onChange((head ? `${head.trimEnd()} ` : "") + m); setOpen(false); setActive(-1); };
+  const listId = `${id}-suggest`;
+  return (
+    <div className="list-entry">
+      <input ref={input} id={id} value={value} placeholder={placeholder} maxLength={maxLength} autoComplete="off"
+        role="combobox" aria-autocomplete="list" aria-expanded={matches.length > 0} aria-controls={listId}
+        aria-activedescendant={active >= 0 && matches[active] ? `${listId}-${active}` : undefined}
+        onChange={(e) => { onChange(e.target.value); setOpen(true); setActive(-1); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && active >= 0 && matches[active]) { e.preventDefault(); pick(matches[active]); }
+          else if (e.key === "ArrowDown" && matches.length) { e.preventDefault(); setActive((a) => (a + 1) % matches.length); }
+          else if (e.key === "ArrowUp" && matches.length) { e.preventDefault(); setActive((a) => (a <= 0 ? matches.length - 1 : a - 1)); }
+          else if (e.key === "Escape" && matches.length) { e.preventDefault(); setOpen(false); setActive(-1); }
+        }}
+        onBlur={() => { setOpen(false); setActive(-1); }} />
+      <ul id={listId} role="listbox" className="tag-suggest" aria-label="Suggestions" hidden={!matches.length}>
+        {matches.map((m, i) => (
+          // Pointer/mouse-down keep the focus in the box, so the blur doesn't close the list before the click.
+          <li key={m} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={i === active ? "on" : ""}
+            onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { pick(m); input.current?.focus(); }}>{m}</li>
         ))}
       </ul>
     </div>

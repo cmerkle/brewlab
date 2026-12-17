@@ -4,7 +4,7 @@
 // Discover's taste matching) keeps working; code that counts values (filters, Insights, metrics) reads the lists here,
 // where each component's values count once and percentages never weight anything.
 
-import { fold as foldWord } from "./filters.js";
+import { fold as foldWord, type Suggestion } from "./filters.js";
 const fold = (s: string) => foldWord(s.trim());
 /** A bag's varieties as a list: "Caturra, Castillo & Colombia" → ["Caturra", "Castillo", "Colombia"] (case kept). */
 export function varietiesOf(text: string | null | undefined): string[] {
@@ -129,4 +129,29 @@ export function blendWords(b: Composed | null | undefined): string | null {
 export function unstatedWords(list: Component[]): string | null {
   const p = pctTotal(list);
   return p.any && !p.all && p.total < 100 ? `${fmtPct(Math.round((100 - p.total) * 10) / 10)} not stated` : null;
+}
+
+/**
+ * Varieties to suggest as you type one: the ones in these bags (blend components included) first, the most-used first, each
+ * in the spelling used most (ties: the first seen; accents and case don't make a new variety), then the common ones from
+ * catalog/coffee-vocab.json not already there. A bag's spelling of a listed variety ("Geisha") stands for it, and every
+ * spelling of it finds it.
+ */
+export function varietySuggestions(bags: Composed[], common: Suggestion[] = []): Suggestion[] {
+  const seen = new Map<string, { n: number; spellings: Map<string, number> }>();
+  for (const b of bags) for (const v of bagVarieties(b)) {
+    const k = foldWord(v);
+    const e = seen.get(k) ?? { n: 0, spellings: new Map() };
+    e.n++; e.spellings.set(v, (e.spellings.get(v) ?? 0) + 1);
+    seen.set(k, e);
+  }
+  const listed = (k: string) => common.find((c) => [c.name, ...(c.aliases ?? [])].some((w) => foldWord(w) === k));
+  const best = (m: Map<string, number>) => [...m].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+  const own = [...seen].map(([k, e]) => ({ name: best(e.spellings), n: e.n, c: listed(k) }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  const used = new Set(own.flatMap((o) => (o.c ? [o.c] : [])));
+  return [
+    ...own.map((o) => ({ name: o.name, aliases: o.c ? [o.c.name, ...(o.c.aliases ?? [])].filter((w) => w !== o.name) : [] })),
+    ...common.filter((c) => !used.has(c) && !seen.has(foldWord(c.name))).map((c) => ({ name: c.name, aliases: c.aliases ?? [] })),
+  ];
 }

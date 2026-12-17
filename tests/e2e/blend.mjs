@@ -61,10 +61,22 @@ try {
     await page.locator("#bf-c0-pct").fill("70");
     await page.locator("#bf-c2-pct").fill("10");
     await page.locator("#bf-c2-processMethod").selectOption("Washed");
+    // Variety suggests the Stash's own as you type the part after the last comma (the demo's House Blend has Castillo).
+    await page.locator("#bf-c2-variety").fill("Heirloom, ");
+    await page.locator("#bf-c2-variety").pressSequentially("cas");
+    await page.locator("#bf-c2-variety-suggest").getByRole("option", { name: "Castillo" }).click();
+    assert.equal(await page.locator("#bf-c2-variety").inputValue(), "Heirloom, Castillo");
+    assert.ok(await page.locator("#bf-c2-variety-suggest").isHidden(), "the list closes after a pick");
+    // The common list knows other spellings: "geis" offers Gesha.
+    await page.locator("#bf-c2-variety").fill("Heirloom, Castillo, ");
+    await page.locator("#bf-c2-variety").pressSequentially("geis");
+    await page.locator("#bf-c2-variety-suggest").getByRole("option", { name: "Gesha" }).click();
+    assert.equal(await page.locator("#bf-c2-variety").inputValue(), "Heirloom, Castillo, Gesha");
     await page.getByRole("button", { name: "Save bag" }).click();
     await page.getByText("Bag added to the Stash").waitFor();
     made = (await get("/api/inventory")).find((b) => b.name === "Test Espresso Blend");
     assert.equal(made.components.length, 3);
+    assert.equal(made.components[2].variety, "Heirloom, Castillo, Gesha");
     assert.equal(made.origin, "Brazil, Vietnam, Ethiopia");
     assert.equal(made.species, "Arabica, Robusta (Canephora)");
     await page.getByTestId(`bag-${made.id}`).getByText("Blend · Brazil 70% · Vietnam 20% · Ethiopia 10%").waitFor();
