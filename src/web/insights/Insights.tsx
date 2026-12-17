@@ -269,7 +269,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
 
         <ChartCard testId="chart-cost" title={`Cost of your coffee per ${unit}`}
           sub={`The coffee you used, priced by its bag · ${cents(costTl.total)} in ${PERIODS[p].label.toLowerCase()}`}
-          table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.cost || b.unpricedG).map((b) => [b.label, cents(b.cost), b.grams, b.unpricedG || "—"]) }}>
+          table={{ head: [unit[0].toUpperCase() + unit.slice(1), "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.grams || b.unpricedG).map((b) => [b.label, cents(b.cost), b.grams, b.unpricedG || "—"]) }}>
           <ColumnChart data={costTl.buckets.map((b) => ({ label: b.label, value: b.cost, detail: b.grams ? `${b.grams} g${b.unpricedG ? `, ${b.unpricedG} g without a price` : ""}` : b.unpricedG ? `${b.unpricedG} g without a price` : undefined }))}
             unit={["", ""]} format={cents} tickFormat={(n) => money(n)} ariaLabel={`Cost of your coffee per ${unit}`} height={190} />
           <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} />
@@ -348,18 +348,21 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const byGrams = scope === "grams";
           // A blend counts under each of its components' origins, processes and species, so the subtitle counts each brew or bag once.
           const items = byValue(d.coffeeItems, f.field);
-          const r = rankBy(items, (x) => x.value, (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1));
+          const r0 = rankBy(items, (x) => x.value, (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1));
           const once = d.coffeeItems.filter((x) => coffeeValues(x.bag, f.field).length);
           const onceTotal = byGrams ? once.reduce((a, x) => a + (x.doseG || 0), 0) : once.filter((x) => !x.use).length + (fromBrews ? 0 : once.filter((x) => x.use).length);
           const split = once.some((x) => coffeeValues(x.bag, f.field).length > 1);
+          // With a blend counted under each value, a share is of the brews (or bags, or grams), not of the memberships: 1 of
+          // 2 brews had Ethiopia in it = 50%, and the shares add up to more than 100% (the card's subtitle says why).
+          const r = split && onceTotal > 0 ? { ...r0, rows: r0.rows.map((x) => ({ ...x, share: (byGrams ? x.value : x.count) / onceTotal })) } : r0;
           const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag && !x.use).length : 0;
           const what = f.label.replace(/s$/, "");
           return (
             // An odd card out takes the full width, like the Gear tab's, so the grid has no gap.
             <ChartCard key={f.field} wide={COFFEE_FIELDS.length % 2 === 1 && i === COFFEE_FIELDS.length - 1} testId={`chart-coffee-${f.field}`} title={f.label}
-              sub={(byGrams ? `${grams(Math.round(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · a blend counts under each" : "")}
+              sub={(byGrams ? `${grams(Math.round(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · a blend counts under each, so shares add up to more than 100%" : "")}
               table={byGrams ? gramTable(r, what) : rankTable(r, what, fromBrews ? "Brews" : "Bags")}>
-              <RankChart kind={coffeeChart} rows={byGrams ? gramRows(r) : rankRows(r, coffeeWord as [string, string])} total={byGrams ? grams(Math.round(r.total)) : String(r.total)} ariaLabel={`${f.label}: share of ${byGrams ? "coffee used" : coffeeWord[1]}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
+              <RankChart kind={coffeeChart} rows={byGrams ? gramRows(r) : rankRows(r, coffeeWord as [string, string])} total={byGrams ? grams(Math.round(onceTotal)) : String(onceTotal)} of={split ? onceTotal : undefined} ariaLabel={`${f.label}: share of ${byGrams ? "coffee used" : coffeeWord[1]}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
                 note={noBag ? `${noBag} brew${noBag === 1 ? " wasn't" : "s weren't"} from a Stash bag.` : r.missing ? `${r.missing} without one recorded.` : undefined} />
             </ChartCard>
           );

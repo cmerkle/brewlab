@@ -9,26 +9,51 @@ export const MAX_ELEVATION_M = 5000;
 
 export type Elevation = { elevationLow: number | null; elevationHigh: number | null };
 
-const toNum = (s: string) => Number(s.replace(/[,\s]/g, "").replace(/\.(?=\d{3}\b)/g, ""));
+// A number: plain digits, or digits grouped in threes by "," "." or a space ("1,900", "1.900", "1 900"), optionally with a
+// short decimal part ("1900.5"). "1,8" (a European decimal of km, say) isn't a number here: it's left for the notes.
+const NUM = String.raw`(\d{1,3}(?:[,.\s]\d{3})+|\d+)(?:\.(\d{1,2}))?`;
+const UNIT = String.raw`(m|meters?|metres?|masl|m\.?\s?a\.?\s?s\.?\s?l\.?|msnm|ft|feet|foot)`;
+const SEP = String.raw`(?:–|—|-|to|a|y|and|al)`;
+// The whole text must be one number or a range, units on either end or both (the same unit); a few words of "about" may come first.
+const WHOLE = new RegExp(String.raw`^(about|approx(?:imately|\.)?|around|ca\.?|c\.|circa|~|±)?\s*${NUM}\s*${UNIT}?\.?(?:\s*${SEP}\s*${NUM}\s*${UNIT}?\.?)?$`, "i");
+const toNum = (int: string, dec?: string) => Number(int.replace(/[,.\s]/g, "") + (dec ? `.${dec}` : ""));
+const isFt = (u?: string) => !!u && /^f/i.test(u);
 
 /**
- * Elevation text as metres: "1,900 m", "1800-2000 masl", "1.800–2.000 msnm", "5,000 ft", "about 1900" (no unit = metres).
- * null when there's no number or it isn't a sensible elevation (above MAX_ELEVATION_M, or a high below the low).
+ * Elevation text as metres: "1,900 m", "1800-2000 masl", "1.800–2.000 msnm", "5,000 ft–6,000 ft", "1900" (no unit = metres).
+ * `exact` is false when the text hedged ("about 1,900 m"): the number is read, and the text is worth keeping as written.
+ * null when the text is anything else ("up to 1900 m", "1,8 km", "2 lots at 1900 m", "-120 m", "high"), above MAX_ELEVATION_M,
+ * or a range whose ends name different units: such text is never guessed at (callers put it in the notes).
  */
-export function parseElevation(text: string | null | undefined): { low: number; high: number | null } | null {
-  const t = (text ?? "").trim();
+export function parseElevation(text: string | null | undefined): { low: number; high: number | null; exact: boolean } | null {
+  const t = (text ?? "").trim().replace(/\s+/g, " ");
   if (!t) return null;
-  const m = /(\d[\d,.\s]*\d|\d)\s*(?:(?:–|—|-|to|a|y)\s*(\d[\d,.\s]*\d|\d))?\s*(m\b|meters?|metres?|masl|m\.?\s?a\.?\s?s\.?\s?l\.?|msnm|ft\b|feet|foot)?/i.exec(t);
+  const m = WHOLE.exec(t);
   if (!m) return null;
-  const ft = !!m[3] && /^f/i.test(m[3]);
+  const [, hedge, i1, d1, u1, i2, d2, u2] = m;
+  if (u1 && u2 && isFt(u1) !== isFt(u2)) return null;
+  const ft = isFt(u2 ?? u1);
   const conv = (x: number) => (ft ? x * M_PER_FT : x);
-  let low = conv(toNum(m[1]));
-  let high = m[2] ? conv(toNum(m[2])) : null;
+  let low = conv(toNum(i1, d1));
+  let high = i2 ? conv(toNum(i2, d2)) : null;
   if (!Number.isFinite(low) || (high != null && !Number.isFinite(high))) return null;
   if (high != null && high < low) [low, high] = [high, low];
   if (high != null && high === low) high = null;
-  if (low < 0 || (high ?? low) > MAX_ELEVATION_M) return null;
-  return { low, high };
+  if ((high ?? low) > MAX_ELEVATION_M) return null;
+  return { low, high, exact: !hedge };
+}
+
+/**
+ * Old elevation text as numbers, plus what to keep in the notes: the text itself when it couldn't be read, or was read
+ * from a hedge ("about 1,900 m"). `where` names a blend's component ("Elevation (Kenya): …").
+ */
+export function readElevation(text: string | null | undefined, where?: string | null): Elevation & { note: string | null } {
+  const t = (text ?? "").trim();
+  const p = parseElevation(t);
+  const e = p ? tidyElevation(p.low, p.high) : { elevationLow: null, elevationHigh: null };
+  const label = `Elevation${where ? ` (${where})` : ""}`;
+  const note = !t ? null : !p || e.elevationLow == null ? `${label}: ${t}` : !p.exact ? `${label} as written: ${t}` : null;
+  return { ...e, note };
 }
 
 /** Metres in the person's unit (feet to the nearest foot, metres to the nearest metre). */
@@ -41,7 +66,8 @@ export function fmtElevation(e: Partial<Elevation> | null | undefined, unit: Ele
   if (e?.elevationLow == null) return null;
   const n = (m: number) => inUnit(m, unit).toLocaleString("en-US");
   const high = e.elevationHigh != null && e.elevationHigh > e.elevationLow ? e.elevationHigh : null;
-  return `${n(e.elevationLow)}${high != null ? `–${n(high)}` : ""} ${unit}`;
+  // Ends that round to the same figure show once ("1,900 m", not "1,900–1,900 m"); the stored numbers keep their precision.
+  return `${n(e.elevationLow)}${high != null && n(high) !== n(e.elevationLow) ? `–${n(high)}` : ""} ${unit}`;
 }
 
 /** The middle of a range, or the one number: what charts plot. */
@@ -69,3 +95,5 @@ export function elevationBand(m: number, unit: ElevationUnit = "m", size?: numbe
 }
 /** A band label's first number (commas dropped), for ordering; NaN for anything else. */
 export const bandStart = (label: string) => Number((/^[\d,]+/.exec(label)?.[0] ?? "").replace(/,/g, "") || NaN);
+/** For sorting bands low to high: the 0 band first, anything that isn't a band last. */
+export const bandOrder = (label: string) => { const n = bandStart(label); return Number.isFinite(n) ? n : Infinity; };

@@ -229,7 +229,7 @@ export function TagTextInput({ id, suggestions = [], taken, onAdd, onBackspaceEm
           if (e.key === "Enter") { e.preventDefault(); add(active >= 0 && matches[active] ? matches[active] : text); }
           else if (e.key === "ArrowDown" && matches.length) { e.preventDefault(); setActive((a) => (a + 1) % matches.length); }
           else if (e.key === "ArrowUp" && matches.length) { e.preventDefault(); setActive((a) => (a <= 0 ? matches.length - 1 : a - 1)); }
-          else if (e.key === "Escape" && matches.length) { e.preventDefault(); setText(""); setActive(-1); }
+          else if (e.key === "Escape" && matches.length) { e.preventDefault(); e.stopPropagation(); setText(""); setActive(-1); }
           else if (e.key === "Backspace" && !text) onBackspaceEmpty?.();
         }}
         onFocus={() => { picking.current = false; }} onBlur={() => { if (!picking.current) add(text); }} />
@@ -282,7 +282,7 @@ export function ListTextInput({ id, value, onChange, suggestions, placeholder, m
           if (e.key === "Enter" && active >= 0 && matches[active]) { e.preventDefault(); pick(matches[active]); }
           else if (e.key === "ArrowDown" && matches.length) { e.preventDefault(); setActive((a) => (a + 1) % matches.length); }
           else if (e.key === "ArrowUp" && matches.length) { e.preventDefault(); setActive((a) => (a <= 0 ? matches.length - 1 : a - 1)); }
-          else if (e.key === "Escape" && matches.length) { e.preventDefault(); setOpen(false); setActive(-1); }
+          else if (e.key === "Escape" && matches.length) { e.preventDefault(); e.stopPropagation(); setOpen(false); setActive(-1); }
         }}
         onBlur={() => { setOpen(false); setActive(-1); }} />
       <ul id={listId} role="listbox" className="tag-suggest" aria-label="Suggestions" hidden={!matches.length}>
@@ -431,6 +431,7 @@ export function NumInput(props: {
   id?: string;
   placeholder?: string;
   "aria-label"?: string;
+  "aria-describedby"?: string;
   className?: string;
   /** Also accept fractions like "1/3" (kept exact), and show such values that way. */
   fractions?: boolean;
@@ -457,6 +458,7 @@ export function NumInput(props: {
       inputMode="decimal"
       autoComplete="off"
       aria-label={props["aria-label"]}
+      aria-describedby={props["aria-describedby"]}
       aria-invalid={outOfRange || undefined}
       placeholder={props.placeholder}
       readOnly={props.readOnly}
@@ -810,7 +812,8 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
       if (dialogStack[dialogStack.length - 1] !== entry) return;
-      if (e.key === "Escape") closeRef.current();
+      // Escape closes the dialog unless something inside used it first (a suggestion list closing, a menu).
+      if (e.key === "Escape" && !e.defaultPrevented) closeRef.current();
       // Tab and Shift+Tab go round inside the dialog.
       if (e.key === "Tab" && boxRef.current) {
         const list = focusables(boxRef.current);
@@ -1063,10 +1066,11 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
   const max = inUnit(MAX_ELEVATION_M, unit);
   return (
     <div className="elev-range">
-      <NumInput id={`${id}Low`} value={show(low)} decimals={0} min={0} max={max} placeholder={unit === "ft" ? "e.g. 6,000" : "e.g. 1,900"}
+      {/* Short placeholders: at 320 px each box is about five characters wide. */}
+      <NumInput id={`${id}Low`} aria-label={`Elevation (${unit === "ft" ? "feet" : "metres"}), or the bottom of a range`} value={show(low)} decimals={0} min={0} max={max} placeholder="low"
         onChange={(n) => onChange(n == null ? null : fromUnit(n, unit), high)} />
       <span aria-hidden="true">–</span>
-      <NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit})`} value={show(high)} decimals={0} min={0} max={max} placeholder="optional"
+      <NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "metres"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
         onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} />
       <span className="unit">{unit}</span>
     </div>

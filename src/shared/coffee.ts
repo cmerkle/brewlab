@@ -16,11 +16,11 @@ export const DEFAULT_FRESHNESS: FreshnessSettings = { openDays: 30, fromRatings:
 const DAY = 86_400_000;
 const localMidnight = (d: string) => new Date(`${d}T00:00:00`).getTime();
 
-/** Milliseconds of the frozen periods that fall between two instants (all as wallMs). */
+/** Milliseconds of the frozen periods that fall between two instants (real time: how long the bag was really frozen). */
 function frozenBetween(periods: FrozenPeriod[], from: number, to: number): number {
   let ms = 0;
   for (const p of periods) {
-    const a = wallMs(Date.parse(p.from)), b = p.to ? wallMs(Date.parse(p.to)) : to;
+    const a = Date.parse(p.from), b = p.to ? Date.parse(p.to) : to;
     if (Number.isFinite(a) && Number.isFinite(b)) ms += Math.max(0, Math.min(b, to) - Math.max(a, from));
   }
   return ms;
@@ -29,10 +29,12 @@ function frozenBetween(periods: FrozenPeriod[], from: number, to: number): numbe
 /** Days the bag has been open at `at` (frozen time after opening excluded); null if not opened by then. */
 export function openAge(openedDate: string | null | undefined, periods: FrozenPeriod[] = [], at = new Date()): number | null {
   if (!openedDate) return null;
-  // Local calendar days (wallMs): a span across a daylight-saving change is a whole number of days.
-  const start = wallMs(localMidnight(openedDate)), t = wallMs(at.getTime());
+  // Local calendar days (wallMs: a span across a daylight-saving change is a whole number of days), less the time really
+  // spent frozen (instants), the same two clocks as freshnessAge.
+  const startMs = localMidnight(openedDate), atMs = at.getTime();
+  const start = wallMs(startMs), t = wallMs(atMs);
   if (!Number.isFinite(start) || t < start) return null;
-  return Math.max(0, (t - start - frozenBetween(periods, start, t)) / DAY);
+  return Math.max(0, (t - start - frozenBetween(periods, startMs, atMs)) / DAY);
 }
 
 export interface BagLife {
@@ -138,7 +140,8 @@ export function bagStats(
   const doses = brews.map((b) => b.doseG).filter((d) => d > 0).sort((a, b) => a - b);
   const usualDose = doses.length ? (doses.length % 2 ? doses[(doses.length - 1) / 2] : (doses[doses.length / 2 - 1] + doses[doses.length / 2]) / 2) : null;
   const cupsLeft = usualDose && bag.status !== "finished" && bag.remainingG != null && bag.remainingG > 0 ? Math.floor(bag.remainingG / usualDose) : null;
-  const costPerCup = usualDose && bag.price != null && bag.price > 0 && bag.amountG ? (bag.price / bag.amountG) * usualDose : null;
+  // A price of 0 is a free bag (0 a cup), as in Insights' pricePerGram; no price (null) is unknown.
+  const costPerCup = usualDose && bag.price != null && bag.price >= 0 && bag.amountG ? (bag.price / bag.amountG) * usualDose : null;
   const lastBrewed = brews.reduce<string | null>((m, b) => (!m || b.brewedAt > m ? b.brewedAt : m), null);
   const counts = new Map<string, number>();
   for (const b of brews) if (b.recipeName) counts.set(b.recipeName, (counts.get(b.recipeName) ?? 0) + 1);

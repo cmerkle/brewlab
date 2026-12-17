@@ -18,8 +18,8 @@ export function scaleTarget(t: number | null | undefined, factor: number): numbe
 }
 
 export type TargetState = "short" | "in" | "long";
-/** Seconds either side of the target that count as on target: `pct` % of it. */
-export const marginSec = (target: number, pct = DEFAULT_TARGET_MARGIN_PCT) => (Math.max(0, target) * Math.max(0, pct)) / 100;
+/** Seconds either side of the target that count as on target: `pct` % of it, to the nearest whole second (times are whole seconds; 10% of 3:15 is ±20 s, as Settings says). */
+export const marginSec = (target: number, pct = DEFAULT_TARGET_MARGIN_PCT) => Math.round((Math.max(0, target) * Math.max(0, pct)) / 100);
 
 /** Where a time fell against the target: `diff` = seconds after it (negative = before); within `pct` % of it either side is "in". */
 export function againstTarget(sec: number, target: number, pct = DEFAULT_TARGET_MARGIN_PCT): { state: TargetState; diff: number } {

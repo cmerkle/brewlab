@@ -5,7 +5,7 @@
 // where each component's values count once and percentages never weight anything.
 
 import { fold as foldWord, type Suggestion } from "./filters.js";
-import { parseElevation, tidyElevation, elevationMid, elevationBand, type ElevationUnit } from "./elevation.js";
+import { readElevation, tidyElevation, elevationMid, elevationBand, type ElevationUnit } from "./elevation.js";
 const fold = (s: string) => foldWord(s.trim());
 /** A bag's varieties as a list: "Caturra, Castillo & Colombia" → ["Caturra", "Castillo", "Colombia"] (case kept). */
 export function varietiesOf(text: string | null | undefined): string[] {
@@ -65,9 +65,9 @@ export function tidyComponents(list: Component[] | null | undefined, unread?: st
     let e = tidyElevation(c.elevationLow, c.elevationHigh);
     const old = clean(c.elevation);
     if (e.elevationLow == null && old) {
-      const p = parseElevation(old);
-      if (p) e = tidyElevation(p.low, p.high);
-      else unread?.push(`Elevation${out.origin || out.name ? ` (${out.origin ?? out.name})` : ""}: ${old}`);
+      const r = readElevation(old, out.origin ?? out.name);
+      e = { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh };
+      if (r.note) unread?.push(r.note);
     }
     out.elevationLow = e.elevationLow; out.elevationHigh = e.elevationHigh;
     out.pct = typeof c.pct === "number" && Number.isFinite(c.pct) ? Math.round(c.pct * 10) / 10 : null;

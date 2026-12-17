@@ -7,6 +7,7 @@ import { api, type Bag, type Recipe } from "../api";
 import { copyText, ErrorBox, Field, FullScreen, useData } from "../ui";
 import type { ImportedDocument, ImportedRecipe } from "../../shared/coffeejson";
 import { FILE_MAX_BYTES } from "../../shared/coffeejson";
+import { localDay } from "../../shared/filters";
 import { RecipeEditor } from "./Recipes";
 import { BagForm } from "./Stash";
 import { ScaleDialog, type BrewPlan } from "./ScaleDialog";
@@ -45,8 +46,11 @@ export function CoffeeJsonFlow({ onClose, onEditGrinder }: { onClose: () => void
   const [added, setAdded] = useState<Record<number, { id: number; name: string }>>({});
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
 
+  const { bags } = useData();
   const opened = doc && openRecipe != null ? doc.recipes[openRecipe] : null;
-  const bagFor = (x: ImportedRecipe) => (x.bean != null ? doc?.beans[x.bean].existing ?? added[x.bean] ?? null : null);
+  // The bag added from this file wins over a bag you already had by that name ("Add another bag"), under its name as saved.
+  const savedBag = (b: { id: number; name: string }) => ({ id: b.id, name: bags.find((x) => x.id === b.id)?.name ?? b.name });
+  const bagFor = (x: ImportedRecipe) => (x.bean == null ? null : added[x.bean] ? savedBag(added[x.bean]) : doc?.beans[x.bean].existing ?? null);
   const openedDraft = opened ? importedDraft(opened, bagFor(opened)) : null;
   const bean = doc && addBean != null ? doc.beans[addBean] : null;
 
@@ -81,10 +85,11 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
   const [error, setError] = useState<string | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const [scanning, setScanning] = useState(false);
+  const { bags } = useData();
 
   const read = async (text: string) => {
     setBusy(true); setError(null);
-    try { onRead(await api.post<ImportedDocument>("/api/coffeejson/read", { text, langs: [...(navigator.languages ?? [navigator.language])].slice(0, 10) })); }
+    try { onRead(await api.post<ImportedDocument>("/api/coffeejson/read", { text, langs: [...(navigator.languages ?? [navigator.language])].slice(0, 10), today: localDay(new Date().toISOString()) })); }
     catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
   };
@@ -126,13 +131,14 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
             <h3 className="group-title">{doc.beans.length === 1 ? "Coffee" : `Coffees (${doc.beans.length})`}</h3>
             <div className="group" role="group" aria-label="Coffees" data-testid="cj-beans">
               {doc.beans.map((b, i) => {
-                const have = b.existing ?? added[i] ?? null;
+                const mine = added[i] ? { id: added[i].id, name: bags.find((x) => x.id === added[i].id)?.name ?? added[i].name } : null;
+                const have = mine ?? b.existing ?? null;
                 return (
                   <div key={i} className="cj-item" data-testid="cj-bean">
                     <div className="cj-item-text">
                       <strong>{b.draft.name}</strong>
                       <span className="muted small">{[b.draft.roaster, b.draft.origin, b.draft.processMethod, b.draft.roastLevel].filter(Boolean).join(" · ")}</span>
-                      {have && <span className="small" data-testid="cj-bean-have">✓ In your Stash{have.name !== b.draft.name ? ` as ${have.name}` : ""}</span>}
+                      {have && <span className="small" data-testid="cj-bean-have">✓ {mine ? "Added to" : "In"} your Stash{have.name !== b.draft.name ? ` as ${have.name}` : ""}{doc.recipes.some((x) => x.bean === i) ? "; its recipes link to this bag" : ""}</span>}
                     </div>
                     <button type="button" className={have ? "" : "primary"} data-testid="cj-bean-add" onClick={() => onAddBean(i)}>{have ? "Add another bag…" : "Add to Stash…"}</button>
                   </div>
@@ -187,7 +193,8 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
   );
 }
 
-type ShareOut = { document: unknown; filename: string; link: string | null; fromCoffeeJson?: boolean; leftOut?: string[]; recipeCount?: number; hasNotes?: boolean };
+type ShareOut = { document: unknown; filename: string; link: string | null; fromCoffeeJson?: boolean; leftOut?: string[]; recipeCount?: number; hasNotes?: boolean;
+  notesFromRoaster?: boolean; recipeNames?: string[]; recipesWithNotes?: string[] };
 
 /** Share a recipe, or a bag (optionally with its recipes), as CoffeeJSON: copy or share its link, or save the file. */
 export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag?: Bag; onClose: () => void }) {
@@ -196,14 +203,21 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
   const [outUrl, setOutUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [manual, setManual] = useState<string | null>(null);
-  const [withRecipes, setWithRecipes] = useState(true);
-  const [roasterNotes, setRoasterNotes] = useState(true);
+  // Both start off (owner's choice 2026-12-17): your own tasting tags mustn't go out as the roaster's, and recipes (with their
+  // notes) go only when asked for. Notes that came from the roaster in CoffeeJSON, unchanged, start on.
+  const [withRecipes, setWithRecipes] = useState(false);
+  const [roasterNotes, setRoasterNotes] = useState(false);
+  const notesTouched = useRef(false);
   const title = recipe?.name ?? bag?.name ?? "";
   const url = recipe ? `/api/recipes/${recipe.id}/coffeejson` : `/api/inventory/${bag!.id}/coffeejson?recipes=${withRecipes ? 1 : 0}&notes=${roasterNotes ? 1 : 0}`;
   useEffect(() => {
     let live = true;
     setManual(null);
-    api.get<ShareOut>(url).then((o) => { if (live) { setOut(o); setOutUrl(url); } }, (e) => live && setError(e.message));
+    api.get<ShareOut>(url).then((o) => {
+      if (!live) return;
+      setOut(o); setOutUrl(url);
+      if (o.notesFromRoaster && !notesTouched.current) { notesTouched.current = true; setRoasterNotes(true); }
+    }, (e) => live && setError(e.message));
     return () => { live = false; };
   }, [url]);
   // After an option changes, the old document must not go out: sharing waits for the one with the new options.
@@ -237,7 +251,10 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
         {bag && out && (out.recipeCount || out.hasNotes) ? (
           <div className="group">
             {!!out.recipeCount && <label className="check"><input type="checkbox" checked={withRecipes} onChange={(e) => setWithRecipes(e.target.checked)} data-testid="cj-share-recipes" /> Include {out.recipeCount === 1 ? "its recipe" : `its ${out.recipeCount} recipes`}</label>}
-            {out.hasNotes && <label className="check"><input type="checkbox" checked={roasterNotes} onChange={(e) => setRoasterNotes(e.target.checked)} data-testid="cj-share-notes" /> The tasting notes are the roaster's (they go as the roaster's notes)</label>}
+            {!!out.recipeCount && withRecipes && <p className="muted small" data-testid="cj-share-recipe-list">
+              {out.recipeNames?.join(", ")}: each with its steps, gear by name and grind{out.recipesWithNotes?.length ? <>, and the notes of {out.recipesWithNotes.join(", ")}</> : ""}.</p>}
+            {out.hasNotes && <label className="check"><input type="checkbox" checked={roasterNotes} onChange={(e) => { notesTouched.current = true; setRoasterNotes(e.target.checked); }} data-testid="cj-share-notes" /> Send the tasting notes as the roaster's
+              <span className="muted small"> ({out.notesFromRoaster ? "they came from the roaster's CoffeeJSON" : "leave this off if they're your own"})</span></label>}
           </div>
         ) : null}
         {!out && !error && <p className="muted">Preparing…</p>}
@@ -257,6 +274,11 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
             </Field>
           </div>
           {!!out.leftOut?.length && <p className="muted small" data-testid="cj-left-out">Not included: {out.leftOut.join("; ")}.</p>}
+          {/* Exactly what goes out, before it's sent. */}
+          <details className="cj-preview" data-testid="cj-share-preview">
+            <summary>See what's in it</summary>
+            <pre tabIndex={0} aria-label="What will be shared">{json}</pre>
+          </details>
         </>)}
         <ErrorBox error={error} />
       </div>

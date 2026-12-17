@@ -9,7 +9,7 @@
 // - A coffee is its Stash bag, else its name. A cup with neither has no coffee recorded: it's never counted as a coffee
 //   (`coffeesIn`, `Summary.coffees`), but by coffee it still counts once on its own (`Summary.units`), so cups from
 //   different unrecorded coffees are never averaged together (owner's choice, 2026-12-15).
-import { bandStart } from "./elevation.js";
+import { bandOrder } from "./elevation.js";
 import { fold } from "./filters.js";
 
 export type Weighting = "brew" | "coffee";
@@ -191,7 +191,7 @@ export function groupsOf<T extends TasteBrew>(cups: T[], key: (b: T) => string |
       e.cups.push(b); by.set(k, e);
     }
   }
-  if (order === "band") return [...by.values()].sort((a, b) => (bandStart(a.label) || Infinity) - (bandStart(b.label) || Infinity));
+  if (order === "band") return [...by.values()].sort((a, b) => bandOrder(a.label) - bandOrder(b.label));
   return [...by.values()].sort((a, b) => b.cups.length - a.cups.length || a.label.localeCompare(b.label));
 }
 

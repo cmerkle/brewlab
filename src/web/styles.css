@@ -983,6 +983,8 @@ div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: a
 div.group > .field > .elev-range { flex: 1 1 0; max-width: 260px; margin-left: auto; }
 div.group > .field > .elev-range > input { min-height: 36px; padding: 6px 8px; border-radius: 8px; text-align: right; }
 .elev-range { gap: 4px; }
+/* On the narrowest phones the low–high pair goes under its label, full width. */
+@media (max-width: 359px) { div.group > .field:has(> .elev-range) { flex-wrap: wrap; } div.group > .field > .elev-range { flex-basis: 100%; max-width: none; margin-left: 0; } }
 div.group > .field > .list-entry > input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: 8px; text-align: right; }
 /* Numbers get a compact box; the g/oz switch sits beside the Water label. */
 div.group > .field > input.num, div.group > .field > .with-suffix { flex: 1 1 0; max-width: 128px; }
@@ -1248,6 +1250,8 @@ html.repaint .shell > main { will-change: transform; }
 .cj-item { display: flex; align-items: center; gap: 12px; padding-top: 10px; padding-bottom: 10px; min-height: 52px; }
 .cj-item-text { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .cj-item-text .tag { align-self: flex-start; }
+.cj-preview > summary { cursor: pointer; color: var(--accent); font-weight: 500; padding: 4px 0; }
+.cj-preview > pre { max-height: 40vh; overflow: auto; margin: 6px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .cj-item > button { flex: 0 0 auto; }
 
 div.group > .field > button.link { margin-left: auto; min-height: 44px; }

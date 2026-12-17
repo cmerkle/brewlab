@@ -340,8 +340,10 @@ export function costTimeline(brews: InsightBrew[], uses: InsightUse[], bags: Map
   };
   for (const br of inRange(brews, r)) add(brewDate(br.brewedAt), gramsOf(br), brewBag(br, bags));
   for (const u of usesInRange(uses, r)) add(new Date(u.usedAt), u.grams, u.inventoryId != null ? bags.get(u.inventoryId) ?? null : null);
+  // The totals come from the unrounded buckets, so Day / Week / Month always give the same total.
+  const total = Math.round(buckets.reduce((a, b) => a + b.cost, 0) * 100) / 100, unpricedG = Math.round(buckets.reduce((a, b) => a + b.unpricedG, 0));
   for (const b of buckets) { b.cost = Math.round(b.cost * 100) / 100; b.grams = Math.round(b.grams * 10) / 10; b.unpricedG = Math.round(b.unpricedG * 10) / 10; }
-  return { buckets, total: Math.round(buckets.reduce((a, b) => a + b.cost, 0) * 100) / 100, unpricedG: Math.round(buckets.reduce((a, b) => a + b.unpricedG, 0)) };
+  return { buckets, total, unpricedG };
 }
 
 /** Bag prices on their purchase day (bags without both are left out, and counted). */

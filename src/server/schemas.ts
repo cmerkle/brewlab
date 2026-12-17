@@ -164,11 +164,16 @@ export const WaterSchema = z.object({
 const elev = z.number().min(0).max(MAX_ELEVATION_M, `Elevation must be at most ${MAX_ELEVATION_M} m.`).nullable().optional();
 /** The coffee itself beyond origin/process, on a Discover candidate and pick (carried into the Stash when added). */
 const coffeeExtras = { species: str(100), variety: str(200), producer: str(200), elevationLow: elev, elevationHigh: elev };
+/** A range's top below its bottom is refused (it used to be saved as the bottom alone, silently). */
+const elevOrder: [(x: { elevationLow?: number | null; elevationHigh?: number | null }) => boolean, { message: string; path: PropertyKey[] }] = [
+  (x) => x.elevationLow == null || x.elevationHigh == null || x.elevationHigh >= x.elevationLow,
+  { message: "The top of the elevation range is below the bottom.", path: ["elevationHigh"] },
+];
 const ComponentSchema = z.object({
   name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200),
   elevationLow: elev, elevationHigh: elev, elevation: str(100),
   pct: z.number().min(0).max(100).nullable().optional(),
-});
+}).refine(...elevOrder);
 
 export const InventorySchema = z.object({
   name: z.string().trim().min(1, "Coffee name is required").max(200),
@@ -204,7 +209,7 @@ export const InventorySchema = z.object({
   photo: z.string().regex(/^\/uploads\/bag-[\w.-]+\.(jpg|png)$/, "Invalid photo reference").nullable().optional(),
   /** Tasting-note tags ("strawberry", "milk chocolate"). */
   tastingNotes: z.array(z.string().trim().min(1).max(60, "A tasting note can be at most 60 characters")).max(40).optional(),
-});
+}).refine(...elevOrder);
 
 /** Exactly a recommendation's fields. */
 export const RecommendationSchema = z
@@ -220,7 +225,8 @@ export const RecommendationSchema = z
     url: linkUrl,
     ...coffeeExtras,
   })
-  .strict();
+  .strict()
+  .refine(...elevOrder);
 
 const rangeVal = z.number().nullable().optional();
 export const GrindRangesSchema = z
@@ -305,7 +311,7 @@ export const CandidateSchema = z.object({
   whyFit: str(2000),
   brewTip: str(1000),
   funkRisk: str(500),
-});
+}).refine(...elevOrder);
 export type Candidate = z.infer<typeof CandidateSchema>;
 
 export function firstError(e: z.ZodError): string {

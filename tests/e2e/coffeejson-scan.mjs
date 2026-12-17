@@ -37,12 +37,22 @@ function qrVideo(text, file) {
 
 const video = path.join(dir, "code.y4m");
 qrVideo(docLink(bag), video);
-const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${video}`] });
-const context = await browser.newContext({ ...devices["iPhone SE"] });
-await context.grantPermissions(["camera"], { origin: base });
-const page = await context.newPage();
+// The photo checks get a camera that sees no code (a separate browser): with the code in view, the live scan would read it
+// and close the scanner before a photo could be picked.
+const blank = path.join(dir, "blank.y4m");
+{ const W = 640, H = 480, Y = Buffer.alloc(W * H, 120), UV = Buffer.alloc((W / 2) * (H / 2) * 2, 128), f = [];
+  for (let i = 0; i < 10; i++) f.push(Buffer.from("FRAME\n"), Y, UV);
+  fs.writeFileSync(blank, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg\n`), ...f])); }
+const launch = async (file) => {
+  const b = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-video-capture=${file}`] });
+  const c = await b.newContext({ ...devices["iPhone SE"] });
+  await c.grantPermissions(["camera"], { origin: base });
+  const p = await c.newPage();
+  p.on("pageerror", (e) => errors.push(e.message));
+  return { b, p };
+};
 const errors = [];
-page.on("pageerror", (e) => errors.push(e.message));
+let { b: browser, p: page } = await launch(video);
 const openSheet = async () => {
   await page.goto("about:blank"); // a fresh load: going to the same #hash wouldn't close the sheet left open before
   await page.goto(`${base}/#/brew/stash`);
@@ -63,7 +73,9 @@ try {
   assert.equal(await page.evaluate(() => [...document.querySelectorAll("video")].some((v) => v.srcObject && v.srcObject.active)), false);
   ok("live scan: the camera reads the code, the coffee and its recipe are listed, and the camera turns off");
 
-  // A photo of a code.
+  // A photo of a code (from here on, the camera sees no code).
+  await browser.close();
+  ({ b: browser, p: page } = await launch(blank));
   sheet = await openSheet();
   await sheet.getByTestId("cj-scan").click();
   const png = path.join(dir, "code.png");

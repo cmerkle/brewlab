@@ -4,7 +4,7 @@
 // local days. The search is separate (each list has its own), but option counts include it.
 
 /** Lower-case, accents folded ("Café" → "cafe"). */
-import { bandStart } from "./elevation.js";
+import { bandOrder } from "./elevation.js";
 
 export const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
@@ -81,7 +81,7 @@ export function facetOptions<T>(items: T[], facets: readonly FacetDef<T>[], date
   for (const v of f.picked[facetId] ?? []) if (!m.has(fold(v))) m.set(fold(v), { value: v, count: 0 });
   const picked = new Set((f.picked[facetId] ?? []).map(fold));
   const out = [...m.values()].filter((o) => o.count > 0 || picked.has(fold(o.value)));
-  if (def.order === "band") return out.sort((a, b) => (bandStart(a.value) || Infinity) - (bandStart(b.value) || Infinity) || a.value.localeCompare(b.value));
+  if (def.order === "band") return out.sort((a, b) => bandOrder(a.value) - bandOrder(b.value) || a.value.localeCompare(b.value));
   if (def.order === "number") return out.sort((a, b) => (parseFloat(b.value) || 0) - (parseFloat(a.value) || 0) || a.value.localeCompare(b.value));
   return out.sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
 }

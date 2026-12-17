@@ -333,12 +333,17 @@ function ElevationBandField({ onSave }: { onSave: (n: number | null) => void }) 
   const { settings } = useData();
   const unit = settings.elevationUnit ?? "m";
   const [v, setV] = useState<number | null>(settings.elevationBand);
-  const save = () => { const n = v != null && v >= 10 ? Math.round(v) : null; if (n !== settings.elevationBand) onSave(n); };
+  // The setting takes 10–10,000 (in the person's unit): anything else is said here and not saved.
+  const bad = v != null && (v < 10 || v > 10000);
+  const save = () => { if (bad) return; const n = v != null ? Math.round(v) : null; if (n !== settings.elevationBand) onSave(n); };
   return (
-    <div className="pref-row" onBlur={save}>
-      <label htmlFor="pref-elevation-band">Group elevations every</label>
-      <span className="row elev-band"><NumInput id="pref-elevation-band" value={v} onChange={setV} placeholder={String(DEFAULT_BAND[unit])} /><span className="unit">{unit}</span></span>
-    </div>
+    <>
+      <div className="pref-row" onBlur={save}>
+        <label htmlFor="pref-elevation-band">Group elevations every</label>
+        <span className="row elev-band"><NumInput id="pref-elevation-band" value={v} onChange={setV} placeholder={String(DEFAULT_BAND[unit])} decimals={0} min={10} max={10000} aria-describedby={bad ? "pref-elevation-band-error" : undefined} /><span className="unit">{unit}</span></span>
+      </div>
+      {bad && <p className="error small" role="alert" id="pref-elevation-band-error">Pick a size from 10 to 10,000 {unit}; empty = every {DEFAULT_BAND[unit].toLocaleString("en-US")} {unit}.</p>}
+    </>
   );
 }
 

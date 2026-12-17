@@ -1,6 +1,6 @@
 // Stash sorting, search and filters (pure functions, shared so they can be unit-tested).
 export { varietiesOf } from "./composition.js";
-import { elevationMid } from "./elevation.js";
+import { elevationMid, inUnit } from "./elevation.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
 import { fold, ratingValue, type DateDef, type FacetDef } from "./filters.js";
 
@@ -81,9 +81,15 @@ export function sortBags<T extends SortableBag>(bags: T[], by: BagSort, dir: Sor
 }
 
 /**
- * Every word must match somewhere: name, roaster, origin, process, variety, producer, roast level, notes, any date
+ * Every word must match somewhere: name, roaster, origin, process, variety, producer, roast level, notes, elevation (m or ft, or its band), any date
  * (2026-11-04, "Nov 4, 2026", "november"), the rating ("4", "4★", "4 stars") or the price ("18", "$18").
  */
+/** A bag's elevations as search words: each end in metres and in feet, with and without the thousands comma ("1900 1,900 6234 6,234"). */
+function elevationWords(b: SortableBag): string[] {
+  const ends = [b.elevationLow, b.elevationHigh, ...(b.components ?? []).flatMap((c) => [c.elevationLow, c.elevationHigh])].filter((x): x is number => x != null);
+  return ends.flatMap((m) => [inUnit(m, "m"), inUnit(m, "ft")]).flatMap((n) => [String(n), n.toLocaleString("en-US")]);
+}
+
 export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) => string = (d) => d): boolean {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
@@ -93,6 +99,7 @@ export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) =
     b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
     ...(b.components ?? []).flatMap((c) => [c.name, c.origin, c.processMethod, c.variety, c.species, c.producer]), (b.components?.length ?? 0) >= 2 ? "blend" : "",
     ...dates, ...dates.map(fmtDate), ...monthNames,
+    ...elevationWords(b), ...((b as { elevationBands?: string[] }).elevationBands ?? []),
     b.rating != null ? `${b.rating} ${b.rating}★ ${b.rating} stars` : "",
     b.price != null ? `${b.price} $${b.price}` : "",
   ].filter(Boolean).join(" \u0000 "));
@@ -113,20 +120,19 @@ export interface FrozenPeriod { from: string; to: string | null }
 export const wallMs = (ms: number) => ms - new Date(ms).getTimezoneOffset() * 60_000;
 
 export function freshnessAge(roastDate: string | null | undefined, periods: FrozenPeriod[] = [], now = new Date()): { chronological: number | null; effective: number | null; frozenDays: number; frozen: boolean } {
-  // A roast has a calendar date, not a time zone. Once a freeze is recorded, anchor its
-  // estimated midnight to that event's offset so different household devices agree on its age
-  // (a fixed offset has no daylight saving); otherwise count local calendar days (wallMs).
-  const zone = periods[0]?.from.match(/(Z|[+-]\d{2}:\d{2})$/)?.[1] ?? "";
-  const w = zone ? (x: number) => x : wallMs;
-  const at = w(now.getTime());
-  const start = roastDate ? w(new Date(`${roastDate}T00:00:00${zone}`).getTime()) : NaN;
+  // A roast has a calendar date, not a time zone: its age is counted in local calendar days, like days open (coffee.ts).
+  // (It used to be anchored to the first freeze's fixed offset, which put the two counts a day apart across a clock change.)
+  // Two clocks, kept apart: the age is calendar days (wall time, so a daylight-saving change doesn't make a day 23 or 25
+  // hours), and time in the freezer is how long it really was there (instants), clipped to roast → now.
+  const nowMs = now.getTime(), startMs = roastDate ? new Date(`${roastDate}T00:00:00`).getTime() : NaN;
+  const at = wallMs(nowMs), start = wallMs(startMs);
   let frozenMs = 0;
   for (const p of periods) {
-    const a = w(Date.parse(p.from)), b = p.to ? w(Date.parse(p.to)) : at;
-    if (Number.isFinite(a) && Number.isFinite(b)) frozenMs += Math.max(0, Math.min(b, at) - Math.max(a, Number.isFinite(start) ? start : a));
+    const a = Date.parse(p.from), b = p.to ? Date.parse(p.to) : nowMs;
+    if (Number.isFinite(a) && Number.isFinite(b)) frozenMs += Math.max(0, Math.min(b, nowMs) - Math.max(a, Number.isFinite(startMs) ? startMs : a));
   }
   const chronological = Number.isFinite(start) && at >= start ? (at - start) / 86400000 : null;
-  return { chronological, effective: chronological == null ? null : Math.max(0, chronological - frozenMs / 86400000), frozenDays: frozenMs / 86400000, frozen: periods.some((p) => Date.parse(p.from) <= at && (!p.to || Date.parse(p.to) > at)) };
+  return { chronological, effective: chronological == null ? null : Math.max(0, chronological - frozenMs / 86400000), frozenDays: frozenMs / 86400000, frozen: periods.some((p) => Date.parse(p.from) <= nowMs && (!p.to || Date.parse(p.to) > nowMs)) };
 }
 
 export function validateFrozenPeriods(periods: FrozenPeriod[], roastDate?: string | null, now = Date.now()): string | null {

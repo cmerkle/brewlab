@@ -342,8 +342,11 @@ export type RankRow = { label: string; value: number; figure: string; sub?: stri
  * The legend names every slice in the text colours (the swatch carries identity), and hovering or focusing a slice
  * (or its legend row) shows it in the middle; otherwise the middle shows the total.
  */
-export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabel }: {
+export function Donut({ rows, total, of, note, empty = "Nothing here yet.", ariaLabel }: {
   rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string;
+  /** Percentages of this instead of the slices' sum: when one item counts under several slices (a blend under each origin),
+   *  each slice's share of the brews or bags (so they can add up to more than 100%); the ring still divides by the slices. */
+  of?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const sum = rows.reduce((a, r) => a + Math.max(0, r.value), 0);
@@ -359,7 +362,7 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
   const slices = rows.map((row, i) => {
     const a0 = at, a1 = at + (Math.max(0, row.value) / sum) * Math.PI * 2;
     at = a1;
-    return { row, i, a0, a1, share: row.value / sum };
+    return { row, i, a0, a1, share: row.value / (of && of > 0 ? of : sum) };
   });
   const pctOf = (x: number) => `${Math.round(x * 100)}%`;
   const h = hover != null ? slices[hover] : null;
@@ -397,8 +400,8 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
 }
 
 /** Bars or a donut of the same ranked rows (Insights' Coffee and Gear sections switch between them). */
-export function RankChart({ kind, rows, total, note, empty, ariaLabel }: {
-  kind: "bars" | "donut"; rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string;
+export function RankChart({ kind, rows, total, of, note, empty, ariaLabel }: {
+  kind: "bars" | "donut"; rows: RankRow[]; total: string; of?: number; note?: ReactNode; empty?: string; ariaLabel: string;
 }) {
-  return kind === "donut" ? <Donut rows={rows} total={total} note={note} empty={empty} ariaLabel={ariaLabel} /> : <BarList rows={rows} note={note} empty={empty} />;
+  return kind === "donut" ? <Donut rows={rows} total={total} of={of} note={note} empty={empty} ariaLabel={ariaLabel} /> : <BarList rows={rows} note={note} empty={empty} />;
 }

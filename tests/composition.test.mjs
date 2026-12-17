@@ -190,6 +190,16 @@ test("elevation: text read as metres (ranges, feet, no unit = metres), shown in 
   assert.deepEqual(p("5,000 ft"), [1524, null]);
   assert.deepEqual(p("about 1900"), [1900, null], "no unit: metres");
   assert.deepEqual([p("high up"), p(""), p("12000 m")], [null, null, null]);
+  // Only a number or a range, in m or ft (on one end or both); anything else is never guessed at (it goes to the notes).
+  assert.deepEqual(p("5,000 ft–6,000 ft"), [1524, 1829], "a unit on both ends");
+  assert.deepEqual(p("1,800 m to 2,000 m"), [1800, 2000]);
+  assert.deepEqual([p("up to 1900 m"), p("1,8 km"), p("2 lots at 1900 m"), p("-120 m"), p("1800 m–6000 ft")], [null, null, null, null, null], "one end, km, other numbers, negative, mixed units");
+  assert.equal(E.parseElevation("1,900 m").exact, true);
+  assert.equal(E.parseElevation("approx. 1,900 m").exact, false, "a hedge is read, and flagged");
+  assert.deepEqual(E.readElevation("about 1900 m"), { elevationLow: 1900, elevationHigh: null, note: "Elevation as written: about 1900 m" });
+  assert.deepEqual(E.readElevation("up to 1900 m", "Kenya"), { elevationLow: null, elevationHigh: null, note: "Elevation (Kenya): up to 1900 m" });
+  assert.equal(E.readElevation("1,900 m").note, null);
+  assert.equal(E.fmtElevation({ elevationLow: 1900.2, elevationHigh: 1900.4 }), "1,900 m", "ends that round alike show once");
   assert.equal(E.fmtElevation({ elevationLow: 1800, elevationHigh: 2000 }), "1,800–2,000 m");
   assert.equal(E.fmtElevation({ elevationLow: 6000 * E.M_PER_FT, elevationHigh: null }, "ft"), "6,000 ft", "feet typed come back as typed");
   assert.deepEqual(E.tidyElevation(null, 1500), { elevationLow: 1500, elevationHigh: null }, "a high alone is the low");
@@ -203,6 +213,12 @@ test("elevation: text read as metres (ranges, feet, no unit = metres), shown in 
   r = await call("POST", "/api/inventory", { name: "Elev Unread", elevation: "very high", notes: "Mine." });
   assert.equal(r.body.elevationLow, null);
   assert.equal(r.body.notes, "Mine.\nElevation: very high");
+  r = await call("POST", "/api/inventory", { name: "Elev Hedge", elevation: "around 1,600 m" });
+  assert.deepEqual([r.body.elevationLow, r.body.notes], [1600, "Elevation as written: around 1,600 m"], "a hedge: read, and kept as written");
+  // A range the wrong way round is refused, not saved as its bottom alone.
+  r = await call("POST", "/api/inventory", { name: "Elev Reversed", elevationLow: 1900, elevationHigh: 1800 });
+  assert.equal(r.status, 400); assert.match(r.body.error, /top of the elevation range is below the bottom/);
+  assert.equal((await call("POST", "/api/inventory", { name: "Elev Reversed Part", components: [{ origin: "Kenya", elevationLow: 2000, elevationHigh: 1500 }, { origin: "Peru" }] })).status, 400);
   assert.equal((await call("POST", "/api/inventory", { name: "Too high", elevationLow: 9000 })).status, 400);
   const num = (await call("POST", "/api/inventory", { name: "Elev Edit", elevationLow: 1200 })).body;
   assert.equal((await call("PUT", `/api/inventory/${num.id}`, { elevation: "1,500-1,700 m" })).body.elevationHigh, 1700, "text from an older client replaces the numbers");
@@ -214,10 +230,18 @@ test("elevation: text read as metres (ranges, feet, no unit = metres), shown in 
     .run(JSON.stringify([{ origin: "Brazil", elevation: "1,100 m" }, { origin: "Peru", elevation: "on a hill" }])).lastInsertRowid);
   assert.equal(tidyBags(db).elevation, 1);
   const row = db.prepare("SELECT elevation, elevationLow, elevationHigh, components FROM inventory_items WHERE id=?").get(id);
-  assert.deepEqual([row.elevation, row.elevationLow, row.elevationHigh], [null, 1700, 1900]);
+  // A blend's own elevation is its components' summary, worked out again once their text is numbers.
+  assert.deepEqual([row.elevation, row.elevationLow, row.elevationHigh], [null, 1100, null]);
   assert.deepEqual(JSON.parse(row.components).map((c) => c.elevationLow), [1100, null]);
   assert.equal(db.prepare("SELECT notes FROM bag_notes WHERE bagId=?").get(id).notes, "Elevation (Peru): on a hill", "the unreadable one in the owner's notes");
   assert.equal(tidyBags(db).elevation, 0, "once");
+
+  // Notes still on the bag (an older install) and the owner's own notes are both kept: neither is dropped.
+  const { moveBagNotes } = await import("../dist/server/bags.js");
+  const old = Number(db.prepare("INSERT INTO inventory_items (name, elevation, notes, status, createdAt, updatedAt, ownerId) VALUES ('Old Notes', 'High on the ridge', 'old note', 'unopened', 'x', 'x', 1)").run().lastInsertRowid);
+  db.prepare("INSERT INTO bag_notes (bagId, userId, notes) VALUES (?, 1, 'current note')").run(old);
+  tidyBags(db); moveBagNotes(db);
+  assert.equal(db.prepare("SELECT notes FROM bag_notes WHERE bagId=?").get(old).notes, "current note\nold note\nElevation: High on the ridge");
 
   // The unit is each person's setting.
   assert.equal((await call("GET", "/api/setup")).body.settings.elevationUnit, "m");
@@ -250,6 +274,15 @@ test("elevation bands: in the person's unit and band size, ordered low to high; 
   assert.deepEqual(sortBags(bags.map((b) => ({ ...b, ...(b.components ? C.summaryOf(b.components) : {}), status: "open" })), "elevation", "desc").map((b) => b.name), ["A", "D", "B", "C"],
     "highest first by the middle (D's components span 1,100–2,100 m: 1,600), no elevation last");
   assert.deepEqual(sortBags(bags.map((b) => ({ ...b, status: "open" })), "elevation", "asc").map((b) => b.name).at(-1), "C", "missing stays last either way");
+  // The sea-level band (0–249 m) sorts first, not last as if missing.
+  const low = C.withElevationBands([{ id: 11, name: "Low", elevationLow: 100 }, { id: 12, name: "Mid", elevationLow: 600 }, { id: 13, name: "Mid2", elevationLow: 300 }], "m");
+  assert.deepEqual(facetOptions(low, BAG_FACETS, [], "elevation", { picked: {}, dates: {} }, () => true).map((o) => o.value), ["0–249 m", "250–499 m", "500–749 m"]);
+  // Search finds a numeric elevation, in metres or feet, and a band.
+  const { bagMatches } = await import("../dist/shared/stash.js");
+  assert.ok(bagMatches({ name: "Hill", elevationLow: 1900 }, "1900") && bagMatches({ name: "Hill", elevationLow: 1900 }, "1,900"), "metres");
+  assert.ok(bagMatches({ name: "Hill", elevationLow: 1828.8 }, "6000"), "feet");
+  assert.ok(bagMatches(bags[0], "1,500–1,999"), "its band");
+  assert.ok(!bagMatches({ name: "Hill", elevationLow: 1900 }, "2100"));
   assert.equal((await call("PUT", "/api/settings", { elevationBand: 5 })).status, 400);
   assert.equal((await call("PUT", "/api/settings", { elevationBand: 300 })).status, 200);
   await call("PUT", "/api/settings", { elevationBand: null });
@@ -269,6 +302,7 @@ test("Discover: a candidate's species, variety, producer and elevation go to its
   assert.deepEqual([bag.species, bag.variety, bag.producer, bag.elevationLow, bag.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
 });
 
-test("Brewlab JSON item files carry species and components", () => {
+test("Brewlab JSON item files carry species and components, and gear its CoffeeJSON id", () => {
   assert.ok(FIELDS.bags.includes("species") && FIELDS.bags.includes("components"));
+  assert.ok(FIELDS.gear.includes("coffeejsonId"));
 });

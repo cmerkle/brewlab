@@ -1,5 +1,5 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
-import { parseElevation, tidyElevation } from "../shared/elevation.js";
+import { readElevation, tidyElevation } from "../shared/elevation.js";
 import { componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
 import fs from "node:fs";
@@ -44,12 +44,12 @@ export interface SeedReport {
 }
 
 /** Import a seed directory (default seed-data/; the demo uses demo/). Idempotent: upsert by id. */
-/** A seed bag's elevation as metres: its numbers, else old text read (what can't be read is left for tidyBags to note). */
+/** A seed bag's elevation as metres: its numbers, else old text read; `note` = text to keep (unreadable, or a hedge). */
 function seedElevation(i: any) {
   const e = tidyElevation(i.elevationLow, i.elevationHigh);
-  if (e.elevationLow != null || !i.elevation) return { ...e, elevation: null };
-  const p = parseElevation(i.elevation);
-  return p ? { ...tidyElevation(p.low, p.high), elevation: null } : { ...e, elevation: String(i.elevation) };
+  if (e.elevationLow != null || !i.elevation) return { ...e, note: null };
+  const r = readElevation(String(i.elevation));
+  return { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh, note: r.note };
 }
 
 export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
@@ -126,15 +126,18 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     const inv = readSeed<{ items: any[] }>("assistant-inventory.json", dir);
     for (const i0 of inv?.items ?? []) {
       // A blend's own fields are its components' summary (src/shared/composition.ts).
-      const parts = tidyComponents(Array.isArray(i0.components) ? i0.components : []);
+      const unread: string[] = []; // elevation text that couldn't be read (or hedged): kept in the bag's notes
+      const parts = tidyComponents(Array.isArray(i0.components) ? i0.components : [], unread);
       const i = parts.length >= 2 && !componentsProblem(parts) ? { ...i0, ...summaryOf(parts), components: JSON.stringify(parts) } : { ...i0, components: null };
+      const { note: elevNote, ...elev } = seedElevation(i);
+      if (elevNote) unread.push(elevNote);
       upsert(db, "inventory_items", {
         id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null,
-        variety: i.variety ?? null, producer: i.producer ?? null, ...seedElevation(i), species: i.species ?? null, components: i.components,
+        variety: i.variety ?? null, producer: i.producer ?? null, ...elev, elevation: null, species: i.species ?? null, components: i.components,
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
         tastingNotes: JSON.stringify(Array.isArray(i.tastingNotes) ? i.tastingNotes : splitTags(i.tastingNotes)),
-        price: i.price ?? null, url: i.url ?? null, rating: i.rating ?? null, notes: i.notes ?? null,
+        price: i.price ?? null, url: i.url ?? null, rating: i.rating ?? null, notes: [i.notes, ...unread].filter(Boolean).join("\n") || null,
         source: i.source ?? "manual", status: deriveStatus(i), createdAt: i.createdAt ?? t, updatedAt: i.updatedAt ?? t,
       });
       report.inventory++;

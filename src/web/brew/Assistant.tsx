@@ -333,6 +333,22 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       const a = was.sliders?.[s.id], b = f.sliders[s.id];
       if (b != null && a !== b) lines.push(`${s.label}: ${a == null ? "—" : stepWord(s, a)} → ${stepWord(s, b)}`);
     }
+    // A blend's components: what changed in each, field by field (the blend line alone reads the same when only, say, a producer moved).
+    if (kind === "bags" && "components" in f && !same(f.components, was.components)) {
+      const before: any[] = was.components ?? [], after: any[] = f.components ?? [];
+      const PART: [string, string, string?][] = [["name", "Name"], ["origin", "Origin"], ["processMethod", "Process"], ["species", "Species"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation top", "elev"], ["pct", "Share"]];
+      if (before.length >= 2 && after.length >= 2) {
+        const i = lines.findIndex((l) => l.startsWith("Blend:"));
+        const detail: string[] = [];
+        for (let n = 0; n < Math.max(before.length, after.length); n++) {
+          const a0 = before[n], b0 = after[n], who = `Component ${n + 1}${(b0 ?? a0)?.origin || (b0 ?? a0)?.name ? ` (${(b0 ?? a0).origin ?? (b0 ?? a0).name})` : ""}`;
+          if (!a0) { detail.push(`${who}: added`); continue; }
+          if (!b0) { detail.push(`${who}: removed`); continue; }
+          for (const [k, label, unit] of PART) if (!same(a0[k] ?? null, b0[k] ?? null)) detail.push(`${who} · ${label}: ${k === "pct" ? (a0[k] == null ? "—" : `${a0[k]}%`) : show(a0[k], unit)} → ${k === "pct" ? (b0[k] == null ? "—" : `${b0[k]}%`) : show(b0[k], unit)}`);
+        }
+        if (detail.length) lines.splice(i >= 0 ? i : lines.length, i >= 0 ? 1 : 0, ...detail);
+      }
+    }
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
     else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");
     if (kind === "waters" && start.lines) lines.push(`Minerals: ${was.lines?.length ?? was.additives?.length ?? 0} replaced with ${start.lines.length}`);

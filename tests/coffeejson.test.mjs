@@ -446,6 +446,8 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     for (const personal of ["250, \"unit\"", "21", "2026-12-01", "my own notes", "4.5"]) assert.ok(!text.includes(personal) || personal === "250, \"unit\"", personal);
     assert.ok(!/purchase|price|amountG|rating|my own notes/.test(text));
     assert.equal(r.body.recipeCount, 1);
+    assert.deepEqual(r.body.recipeNames, ["Bag Cup"]);
+    assert.equal(r.body.notesFromRoaster, true, "notes as they came in the roaster's CoffeeJSON: known to be theirs");
     // Tasting notes that aren't the roaster's are left out (and so are the translations of them).
     r = await call("GET", `/api/inventory/${bag.id}/coffeejson?notes=0`);
     assert.equal(r.body.document.beans[0].roaster_notes, undefined);
@@ -458,8 +460,10 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     const typed = (await call("POST", "/api/inventory", { name: "Mystery Lot", origin: "Atlantis", processMethod: "Thermal shock", roastLevel: "Dark", tastingNotes: ["smoke"] })).body;
     r = await call("GET", `/api/inventory/${typed.id}/coffeejson`);
     valid(r.body.document, "a typed bag");
-    assert.deepEqual(r.body.document.beans[0], { name: "Mystery Lot", roast_level: "dark", roaster_notes: ["smoke"] });
-    assert.equal(r.body.leftOut.length, 2);
+    // An origin CoffeeJSON has no country for goes as the item's region (the format allows it); the process can't be said.
+    assert.deepEqual(r.body.document.beans[0], { name: "Mystery Lot", origin: { type: "single", items: [{ region: "Atlantis" }] }, roast_level: "dark", roaster_notes: ["smoke"] });
+    assert.equal(r.body.leftOut.length, 1);
+    assert.equal(r.body.notesFromRoaster, false, "notes typed in Brewlab: the share asks (and starts with them off)");
     assert.equal((await call("GET", "/api/inventory/999999/coffeejson")).status, 404);
   } finally { server.close(); db.close(); }
 });
@@ -579,4 +583,78 @@ test("blends and species: origin items ↔ components (shares, processes, variet
   const fresh = beanElement(edited, cjVocab(), { roasterNotes: true }, b.carried).bean;
   assert.deepEqual(fresh.origin.items.map((it) => it.percentage), [75, 25]);
   valid(bagToCoffeeJson(fresh, [], gen), "an opened blend, changed", true);
+});
+
+/* ---------------- review fixes (2026-12-17) ---------------- */
+
+test("an edited coffee shares again with only what changed rewritten: the lot, region, harvest and unknown members stay; old values can't come back", () => {
+  const gen = { name: "Brewlab", version: "0.0.0" };
+  const bean = { name: "Kiambu AA", roaster: { name: "Example Roastery" }, process: ["natural"],
+    origin: { type: "single", items: [{ country: "KE", region: "Kiambu", name: "Gatomboya", harvest_time: "2026", varietals: ["SL28"], altitude: { value: 1800, unit: "meter" }, future_member: { k: 1 } }] } };
+  const b = readCoffeeJson({ coffeejson: "1.3", beans: [bean] }, libCtx()).beans[0];
+  const share = (draft) => beanElement({ ...b.draft, ...draft }, cjVocab(), { roasterNotes: true }, b.carried).bean;
+  // Only the elevation changed: the item keeps everything else.
+  const elev = share({ elevationLow: 1900, elevationHigh: 2000 });
+  const it = elev.origin.items[0];
+  assert.deepEqual([it.country, it.region, it.name, it.harvest_time, it.varietals, it.future_member], ["KE", "Kiambu", "Gatomboya", "2026", ["SL28"], { k: 1 }]);
+  assert.deepEqual(it.altitude, { min: 1900, max: 2000, unit: "meter" });
+  valid(bagToCoffeeJson(elev, [], gen), "an elevation edit", true);
+  // Variety and process changed: written at the bean, taken out of the item, so reading it again gives only the new ones.
+  const vp = share({ variety: "Bourbon", processMethod: "Washed" });
+  assert.deepEqual([vp.varietals, vp.process, vp.origin.items[0].varietals, vp.origin.items[0].process], [["Bourbon"], ["washed"], undefined, undefined]);
+  assert.equal(vp.origin.items[0].name, "Gatomboya");
+  const again = readCoffeeJson({ coffeejson: "1.3", beans: [vp] }, libCtx()).beans[0].draft;
+  assert.deepEqual([again.variety, again.processMethod], ["Bourbon", "Washed"]);
+});
+
+test("an edited recipe step keeps what else the sender said about it (durations); a zero-gram step goes out as a cue", () => {
+  const gen = { name: "Brewlab", version: "0.0.0" }, ctx = { registry: registryLookup() };
+  const gear = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+  const r = { title: "Timed", coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" },
+    steps: [{ kind: "bloom", at_s: 0, to_water: { value: 40, unit: "gram" }, action_duration_s: 10 }, { at_s: 45, to_water: { value: 250, unit: "gram" }, action_duration_s: 20 }] };
+  const x = readCoffeeJson({ coffeejson: "1.3", recipes: [r] }, libCtx()).recipes[0];
+  const steps = x.draft.steps.map((s, i) => (i === 1 ? { ...s, atSec: 50 } : s));
+  const out = toCoffeeJson({ ...x.draft, steps }, gear, gen, ctx, x.carried).recipes[0];
+  assert.deepEqual(out.steps[0], r.steps[0], "untouched step: as it came");
+  assert.deepEqual([out.steps[1].at_s, out.steps[1].action_duration_s], [50, 20], "edited step: the time changed, its duration kept");
+  // A timed step to 0 g (a prep cue before the first pour) is valid CoffeeJSON: no to_water (it must be above 0).
+  const zero = toCoffeeJson({ name: "Zero", method: "pourover", doseG: 15, waterG: 250, tempC: 94, grindSetting: null, notes: null,
+    steps: [{ label: "Rinse", detail: null, targetWaterG: 0, atSec: 0 }, { label: "Pour", detail: null, targetWaterG: 250, atSec: 30 }] }, gear, gen, ctx);
+  assert.equal(zero.recipes[0].steps[0].to_water, undefined);
+  valid(zero, "a recipe with a 0 g step");
+});
+
+test("brewers by family: the sender's size picks yours; several and no size says which was picked", () => {
+  const gear = [{ id: "a", name: "V60 01", type: "brewer", coffeejsonId: "hario-v60", variants: ["01"] }, { id: "b", name: "V60 02", type: "brewer", coffeejsonId: "hario-v60", variants: ["02"] }];
+  const read = (variant) => readCoffeeJson({ coffeejson: "1.3", recipes: [{ title: "Cone", brewer: { id: "hario-v60", ...(variant ? { variant } : {}) }, coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" } }] }, { ...libCtx(), gear }).recipes[0];
+  assert.equal(read("02").draft.brewerId, "b");
+  assert.ok(!read("02").warnings.some((w) => /Brewer:/.test(w)));
+  const none = read(null);
+  assert.equal(none.draft.brewerId, "a");
+  assert.ok(none.warnings.some((w) => /you have 2 of these/.test(w)), none.warnings.join(" | "));
+});
+
+test("a coffee's producer and elevation go out without a CoffeeJSON country; notes left out keep the translated name", () => {
+  const base = { name: "No Origin", roaster: "Example Roastery", origin: null, processMethod: null, roastLevel: null, roastDate: null, url: null, tastingNotes: [] };
+  const a = beanElement({ ...base, producer: "Example Farm", elevationLow: 1500 }, cjVocab(), { roasterNotes: true }).bean;
+  assert.deepEqual(a.origin, { type: "single", items: [{ producers: [{ name: "Example Farm" }], altitude: { value: 1500, unit: "meter" } }] });
+  const c = beanElement({ ...base, origin: "Highland Valley" }, cjVocab(), { roasterNotes: true });
+  assert.deepEqual(c.bean.origin.items[0].region, "Highland Valley", "an origin CoffeeJSON can't name a country for: its region");
+  const gen = { name: "Brewlab", version: "0.0.0" };
+  valid(bagToCoffeeJson(a, [], gen), "producer and elevation alone");
+  const loc = readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "Lot", lang: "en", roaster_notes: ["plum"], localizations: { fr: { name: "Lot FR", roaster_notes: ["prune"] } } }] }, libCtx()).beans[0];
+  const off = beanElement(loc.draft, cjVocab(), { roasterNotes: false }, loc.carried).bean;
+  assert.deepEqual(off.localizations, { fr: { name: "Lot FR" } });
+  assert.equal(off.roaster_notes, undefined);
+});
+
+test("roast dates: a real calendar day, not after the person's own today", () => {
+  const read = (d, today) => readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "D", roast_date: d }] }, { ...libCtx(), today }).beans[0];
+  assert.equal(read("2026-12-17", "2026-12-17").draft.roastDate, "2026-12-17");
+  const tomorrow = read("2026-12-18", "2026-12-17");
+  assert.equal(tomorrow.draft.roastDate, null);
+  assert.ok(tomorrow.warnings.some((w) => /in the future/.test(w)));
+  const bad = read("2026-02-30", "2026-12-17");
+  assert.equal(bad.draft.roastDate, null);
+  assert.ok(bad.warnings.some((w) => /isn't a date/.test(w)));
 });

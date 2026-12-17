@@ -324,7 +324,11 @@ test("days off roast and days open count calendar days across a daylight-saving 
       f("2026-03-20", "2026-04-08T00:30:00"),             // clocks went forward Mar 29: was 18
       Math.floor(openAge("2026-10-24", [], new Date("2026-12-08T23:30:00"))),
       Math.floor(freshnessAge("2026-10-24", [{ from: "2026-11-01T12:00:00+01:00", to: "2026-11-11T12:00:00+01:00" }], new Date("2026-12-08T23:30:00+01:00")).effective),
+      // Frozen across the spring change: really 47 hours in the freezer (not 48), taken off calendar days, in both counts.
+      Math.round(freshnessAge("2026-03-20", [{ from: "2026-03-28T12:00:00+01:00", to: "2026-03-30T12:00:00+02:00" }], new Date("2026-04-08T23:30:00+02:00")).frozenDays * 24),
+      Math.floor(freshnessAge("2026-03-20", [{ from: "2026-03-28T12:00:00+01:00", to: "2026-03-30T12:00:00+02:00" }], new Date("2026-04-08T23:30:00+02:00")).effective),
+      Math.floor(openAge("2026-03-20", [{ from: "2026-03-28T12:00:00+01:00", to: "2026-03-30T12:00:00+02:00" }], new Date("2026-04-08T23:30:00+02:00"))),
     ]));`;
   const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, TZ: "Europe/Berlin" } }).toString();
-  assert.deepEqual(JSON.parse(out), [45, 19, 45, 35]);
+  assert.deepEqual(JSON.parse(out), [45, 19, 45, 35, 47, 18, 18]);
 });

@@ -1,6 +1,6 @@
 import express, { type Request, type Response } from "express";
 import { componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
-import { parseElevation, tidyElevation } from "../shared/elevation.js";
+import { readElevation, tidyElevation } from "../shared/elevation.js";
 import multer from "multer";
 import fs from "node:fs";
 import crypto from "node:crypto";
@@ -1169,8 +1169,9 @@ export function brewRouter(db: DB) {
     if (problem) throw new Error(problem);
     let elev = tidyElevation(d.elevationLow, d.elevationHigh);
     if (elev.elevationLow == null && d.elevation?.trim()) {
-      const p = parseElevation(d.elevation);
-      if (p) elev = tidyElevation(p.low, p.high); else unread.push(`Elevation: ${d.elevation.trim()}`);
+      const r = readElevation(d.elevation);
+      elev = { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh };
+      if (r.note) unread.push(r.note);
     }
     const single = { ...d, ...elev };
     const own = parts.length >= 2 ? summaryOf(parts) : parts.length === 1 ? { ...single, ...Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)) } : single;

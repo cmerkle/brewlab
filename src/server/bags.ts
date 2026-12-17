@@ -2,8 +2,8 @@
 import type { DB } from "./db.js";
 import { loadVocab } from "./catalog.js";
 import { roastLevelOf, splitTags } from "../shared/stash.js";
-import { parseElevation, tidyElevation } from "../shared/elevation.js";
-import { tidyComponents } from "../shared/composition.js";
+import { readElevation, tidyElevation } from "../shared/elevation.js";
+import { summaryOf, tidyComponents } from "../shared/composition.js";
 
 /** "light-medium" → "Medium-light"; text that isn't a known level is kept as written. */
 export function normalizeRoastLevel(text: string | null | undefined): string | null {
@@ -72,17 +72,22 @@ export function migrateElevations(db: DB): number {
   const rows = db.prepare("SELECT id, ownerId, elevation, components, notes FROM inventory_items WHERE (elevation IS NOT NULL AND TRIM(elevation) <> '') OR components LIKE '%\"elevation\":\"%'").all() as any[];
   if (!rows.length) return 0;
   const up = db.prepare("UPDATE inventory_items SET elevation=NULL, elevationLow=COALESCE(elevationLow, ?), elevationHigh=CASE WHEN elevationLow IS NULL THEN ? ELSE elevationHigh END, components=? WHERE id=?");
+  // A blend's own elevation is its components' summary: worked out again once their text is numbers.
+  const summary = db.prepare("UPDATE inventory_items SET elevationLow=?, elevationHigh=? WHERE id=?");
   db.transaction(() => {
     for (const r of rows) {
       const unread: string[] = [];
       let e = tidyElevation(null, null);
       if (r.elevation?.trim()) {
-        const p = parseElevation(r.elevation);
-        if (p) e = tidyElevation(p.low, p.high); else unread.push(`Elevation: ${r.elevation.trim()}`);
+        const read = readElevation(r.elevation);
+        e = { elevationLow: read.elevationLow, elevationHigh: read.elevationHigh };
+        if (read.note) unread.push(read.note);
       }
       let comps: string | null = r.components;
-      try { if (r.components) comps = JSON.stringify(tidyComponents(JSON.parse(r.components), unread)); } catch { /* not JSON: left as it is */ }
+      let parts: ReturnType<typeof tidyComponents> | null = null;
+      try { if (r.components) { parts = tidyComponents(JSON.parse(r.components), unread); comps = JSON.stringify(parts); } } catch { /* not JSON: left as it is */ }
       up.run(e.elevationLow, e.elevationHigh, comps, r.id);
+      if (parts && parts.length >= 2) { const s = summaryOf(parts); summary.run(s.elevationLow, s.elevationHigh, r.id); }
       // Notes still on the bag (an install from before each person's own notes) move to the owner next (moveBagNotes): join them.
       if (unread.length && r.notes != null) db.prepare("UPDATE inventory_items SET notes=? WHERE id=?").run([r.notes, ...unread].join("\n"), r.id);
       else if (unread.length) {
@@ -104,7 +109,9 @@ export function moveBagNotes(db: DB): number {
   const rows = db.prepare("SELECT id, ownerId, rating, notes FROM inventory_items WHERE rating IS NOT NULL OR notes IS NOT NULL").all() as any[];
   if (!rows.length) return 0;
   const put = db.prepare(`INSERT INTO bag_notes (bagId, userId, rating, notes) VALUES (?, ?, ?, ?)
-    ON CONFLICT(bagId, userId) DO UPDATE SET rating=COALESCE(bag_notes.rating, excluded.rating), notes=COALESCE(bag_notes.notes, excluded.notes)`);
+    ON CONFLICT(bagId, userId) DO UPDATE SET rating=COALESCE(bag_notes.rating, excluded.rating),
+      notes=CASE WHEN bag_notes.notes IS NULL THEN excluded.notes WHEN excluded.notes IS NULL OR instr(bag_notes.notes, excluded.notes) > 0 THEN bag_notes.notes
+        ELSE bag_notes.notes || char(10) || excluded.notes END`); // both kept: the bag's own notes are never dropped
   db.transaction(() => {
     for (const r of rows) {
       const owner = db.prepare("SELECT 1 FROM users WHERE id=?").get(r.ownerId) ? r.ownerId : 1;
