@@ -803,6 +803,8 @@ export function confirmDiscard(dirty: boolean, message = "Discard your unsaved c
 /** `bodyClassName`: e.g. "pinned" — the body fills the screen without scrolling and a child scrolls instead. */
 export function FullScreen({ title, onClose, children, footer, bodyClassName }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; bodyClassName?: string }) {
   const [errorSlot, setErrorSlot] = useState<HTMLElement | null>(null);
+  // Counts taps on the footer's buttons, so the same error shows again after another try at saving.
+  const [footerTaps, setFooterTaps] = useState(0);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const [isTop, setIsTop] = useState(true);
@@ -871,10 +873,12 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
         <h2 ref={titleRef} tabIndex={-1}>{title}</h2>
       </header>
       {/* Scrolls on small screens, so it can take focus too (keyboard scrolling). */}
-      <DialogErrorSlot.Provider value={footer ? errorSlot : null}>
+      <DialogErrorSlot.Provider value={footer ? { el: errorSlot, taps: footerTaps } : null}>
         <div className={bodyClassName ? `fs-body ${bodyClassName}` : "fs-body"} tabIndex={0} role="region" aria-label={title}>{children}</div>
-        {/* Errors from the form (ErrorBox) show here, pinned above the buttons where they can't be scrolled out of sight. */}
-        {footer && <footer className="fs-foot"><div className="fs-errors" ref={setErrorSlot} />{footer}</footer>}
+        {/* Errors from the form (ErrorBox) float as a card just above the buttons (their own layer, not in the footer),
+            where they can't be scrolled out of sight, and go after a few seconds. */}
+        {footer && <div className="fs-errors" ref={setErrorSlot} />}
+        {footer && <footer className="fs-foot" onClickCapture={(e) => { if ((e.target as HTMLElement).closest("button")) setFooterTaps((n) => n + 1); }}>{footer}</footer>}
       </DialogErrorSlot.Provider>
     </div>,
     document.body,
@@ -882,16 +886,28 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
 }
 
 /**
- * The nearest dialog's place for errors, just above its footer buttons (null outside a dialog, or in one without a footer):
- * an error at the end of a long scrolled form was out of sight when it appeared.
+ * The nearest dialog's place for errors, a layer just above its footer buttons (null outside a dialog, or in one without a
+ * footer): an error at the end of a long scrolled form was out of sight when it appeared. `taps` counts footer button taps.
  */
-const DialogErrorSlot = createContext<HTMLElement | null>(null);
+const DialogErrorSlot = createContext<{ el: HTMLElement | null; taps: number } | null>(null);
+/** How long a dialog's error card stays: a few seconds, longer for a long message. */
+const errorMs = (text: string) => Math.min(10000, 5000 + Math.max(0, text.length - 80) * 40);
 
 export function ErrorBox({ error }: { error: string | null }) {
   const slot = useContext(DialogErrorSlot);
+  const [hidden, setHidden] = useState(false);
+  const taps = slot?.taps ?? 0;
+  // In a dialog the card goes after a few seconds; a new error, or another tap on the buttons, shows it again.
+  useEffect(() => {
+    setHidden(false);
+    if (!slot?.el || !error) return;
+    const t = setTimeout(() => setHidden(true), errorMs(error));
+    return () => clearTimeout(t);
+  }, [error, taps, slot?.el]);
   if (!error) return null;
-  const box = <div className="error" role="alert">{error}</div>;
-  return slot ? createPortal(box, slot) : box;
+  if (!slot) return <div className="error" role="alert">{error}</div>;
+  if (!slot.el || hidden) return null;
+  return createPortal(<div className="error error-card" role="alert" onClick={() => setHidden(true)}>{error}</div>, slot.el);
 }
 
 export const fmtDate = (iso: string | null | undefined) =>

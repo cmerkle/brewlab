@@ -511,7 +511,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Tests: `tests/household.test.mjs`, `tests/sso.test.mjs`, `tests/email.test.mjs`, e2e `tests/e2e/household.mjs` (with
   `smtp-sink.mjs`)
   (on demo data, sign-in off; it turns it off again).
-- **Dialogs** render via a portal to `<body>` (`FullScreen`): iOS WebKit confines fixed overlays
+- **Dialogs** render via a portal to `<body>` (`FullScreen`); a dialog with a footer shows `ErrorBox` errors as a floating card in `.fs-errors`, a zero-height layer between the body and the footer (never inside the footer), hidden after 5–10 s (`errorMs`), on a tap, and shown again on the next footer button tap (owner's choice 2026-12-17); iOS WebKit confines fixed overlays
   inside a scroller. Opening one moves focus inside (the title, unless a field has autoFocus), Tab wraps
   inside it, everything else under `<body>` is `inert` (`applyInert`; toasts are portalled and marked
   `data-dialog-exempt`), and closing restores focus to the opener. `Menu` ("⋯") is an ARIA menu with

@@ -528,10 +528,16 @@ button.pour-btn:disabled { opacity: .4; }
 .fs-body > * { max-width: 820px; margin: 0 auto; }
 .fs-foot { border-top: .5px solid var(--line); background: var(--surface); padding: 10px 16px; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 .fs-foot > * { max-width: 820px; margin: 0 auto; }
-.fs-foot > .fs-errors:empty { display: none; }
-.fs-foot > .fs-errors { max-height: 30vh; overflow-y: auto; margin-bottom: 10px; }
-.fs-foot > .fs-errors > .error { margin: 0; }
-.fs-foot > .fs-errors > .error + .error { margin-top: 6px; }
+/* A dialog's errors: a zero-height layer on the footer's top edge; the cards stack upwards from it, floating over the form's end. */
+.fs-errors { position: relative; z-index: 2; height: 0; display: flex; flex-direction: column-reverse; gap: 6px; padding: 0 16px; pointer-events: none; }
+.fs-errors > .error-card {
+  flex: none; width: 100%; max-width: 788px; margin: 0 auto; max-height: 30vh; overflow-y: auto; pointer-events: auto;
+  background: color-mix(in srgb, var(--danger) 14%, var(--surface)); border: .5px solid color-mix(in srgb, var(--danger) 35%, var(--line));
+  border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.3); animation: error-in .18s ease-out;
+}
+.fs-errors > .error-card:first-child { margin-bottom: 10px; }
+@keyframes error-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .fs-errors > .error-card { animation: none; } }
 .fs-foot > button { display: block; } /* inline-block ignores margin: auto — keep a lone footer button centred */
 /* Footer buttons keep their label on one line; three of them (Save recipe · Log brew · Brew now) share a narrow phone. */
 .fs-foot > .row:has(.wide-word) > button { white-space: nowrap; }
