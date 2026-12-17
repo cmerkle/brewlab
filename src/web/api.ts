@@ -185,6 +185,8 @@ export interface Recipe {
 
 export interface Brew {
   id: number;
+  /** The person who made the brew, even when viewing another person's log. */
+  userId: number;
   recipeId: number | null;
   recipeName: string | null;
   brewerId: string | null;

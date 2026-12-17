@@ -2,15 +2,14 @@
 // The two tabs share their filters (the Brew Log's facets; Overview, Coffee and Gear don't use them) and one weighting
 // toggle: averages count each cup, or each coffee once (scatters, distributions, the compass and correlations always
 // count cups). The page's period applies as everywhere. The arithmetic is src/shared/taste.ts.
-import { SliderDots } from "../brew/Advice";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type { Brew, Bag, Gear } from "../api";
-import { useData, useBandedBags, usePref, useTemp, useElevation, fmtDate, fmtRating, FullScreen } from "../ui";
+import { useData, useBandedBags, usePref, useTemp, useElevation, fmtRating } from "../ui";
 import { elevationsOf } from "../../shared/composition";
 import { fmtElevation } from "../../shared/elevation";
 import { ChartCard, StatTile, useWidth, rateColor } from "./charts";
 import { useBrewVocab } from "../brew/Advice";
-import { useBrewDialogs } from "../brew/BrewLog";
+import type { Drill } from "./Drill";
 import { Scatter, mmss } from "../brew/DialIn";
 import { BREW_FACETS, filterBrews, withBags, type BrewItem, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, activeCount, type Filters, type DateDef } from "../../shared/filters";
@@ -23,9 +22,6 @@ import * as T from "../../shared/taste";
 import { DIST_STEPS } from "../../shared/theme";
 
 type Item = BrewItem<Brew>;
-/** `scales`: the scales the mark is about; each cup in the list shows its answer on them, and the list their averages. */
-type Drill = { title: string; sub?: string; cups: Item[]; chart?: ReactNode; scales?: SliderDef[] };
-
 /** The section's filters: the Brew Log's, less rating and the free-typed tags (they'd decide the outcome). Dates: the page's period. */
 const FACETS = BREW_FACETS.filter((f) => !["rating", "tasted", "went"].includes(f.id)) as unknown as typeof BREW_FACETS;
 const NO_DATES: readonly DateDef<Item>[] = [];
@@ -43,7 +39,7 @@ const FEW = 3;
 const isFew = (s: { n: number; units: number }, w: T.Weighting) => (w === "coffee" ? s.units : s.n) < FEW;
 
 export type TasteView = "taste" | "brewing";
-export function TasteSection({ brews, viewing, view }: { brews: Brew[]; viewing?: { whose: string | null; selfId: number }; view: TasteView }) {
+export function TasteSection({ brews, view, onDrill, onOpen }: { brews: Brew[]; view: TasteView; onDrill: (d: Drill) => void; onOpen: (b: Brew) => void }) {
   const { gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (filters, group-by)
   const vocab = useBrewVocab();
@@ -52,8 +48,6 @@ export function TasteSection({ brews, viewing, view }: { brews: Brew[]; viewing?
   const [weighting, setWeighting] = usePref<T.Weighting>("insights.tasteWeight", "brew");
   const w: T.Weighting = weighting === "coffee" ? "coffee" : "brew";
   const [sheet, setSheet] = useState(false);
-  const [drill, setDrill] = useState<Drill | null>(null);
-  const dialogs = useBrewDialogs(viewing);
   // Shared by the findings and the taste profile, and by the heatmap's column links and One scale across groups.
   const [cmp, setCmp] = usePref<T.Comparison>("insights.tasteCompare", "high-rest");
   const comparison: T.Comparison = T.COMPARISONS.some((x) => x.id === cmp) ? cmp : "high-rest";
@@ -69,15 +63,7 @@ export function TasteSection({ brews, viewing, view }: { brews: Brew[]; viewing?
   const brewers = new Set(cups.map((b) => b.brewerName).filter(Boolean)).size, grinders = new Set(cups.map((b) => b.grinderName).filter(Boolean)).size;
   const answered = cups.filter((b) => scales.some((s) => T.answerOf(b, s.id) != null)).length;
 
-  // Opening a cup from the list: close the list first (its history entry goes back), then open the brew.
-  const openCup = (b: Item) => {
-    setDrill(null);
-    let done = false;
-    const go = () => { if (done) return; done = true; window.removeEventListener("popstate", go); dialogs.open(b); };
-    window.addEventListener("popstate", go);
-    window.setTimeout(go, 400);
-  };
-  const ctx: Ctx = { cups, scales, w, gear, bags, onDrill: setDrill, onOpen: (b) => dialogs.open(b as Item), comparison, setComparison: setCmp,
+  const ctx: Ctx = { cups, scales, w, gear, bags, onDrill, onOpen, comparison, setComparison: setCmp,
     breakBy, setBreakBy, breakScale, setBreakScale,
     showScale: (by, scale) => {
       setBreakBy(by); setBreakScale(scale);
@@ -89,7 +75,7 @@ export function TasteSection({ brews, viewing, view }: { brews: Brew[]; viewing?
       <div className="insight-section-head">
         <div>
           <h2 className="insight-section">{view === "taste" ? "How your cups taste" : "How you brew"}</h2>
-          <div className="muted small">{view === "taste" ? "How your cups land on the scales and what goes with a good one." : "Your settings against how cups turned out."} These filters apply to the Taste and Brewing tabs.</div>
+          <div className="muted small">{view === "taste" ? "Scale answers and ratings for the cups you drank." : "Brew settings and outcomes for the cups you drank."} These filters apply to the Taste and Brewing tabs.</div>
         </div>
         <div className="row wrap taste-controls">
           <div className="seg" role="group" aria-label="Averages count">
@@ -138,8 +124,6 @@ export function TasteSection({ brews, viewing, view }: { brews: Brew[]; viewing?
       )}
       {sheet && <FilterSheet title="Filter this section" items={items} facets={FACETS} dates={NO_DATES} filters={filters ?? NO_FILTERS} onChange={setFilters}
         onClose={() => setSheet(false)} query={() => true} noun={["cup", "cups"]} />}
-      {drill && <DrillSheet d={drill} onClose={() => setDrill(null)} onOpen={openCup} />}
-      {dialogs.dialogs}
     </section>
   );
 }
@@ -150,46 +134,6 @@ interface Ctx {
   breakBy: string; setBreakBy: (v: string) => void; breakScale: string; setBreakScale: (v: string) => void;
   /** Open One scale across groups on this grouping and scale (the heatmap's column headings). */
   showScale: (by: string, scale: string) => void;
-}
-
-/** The cups behind a mark, newest first; each opens its brew. */
-function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => void; onOpen: (b: Item) => void }) {
-  const list = [...d.cups].sort((a, b) => b.brewedAt.localeCompare(a.brewedAt));
-  return (
-    <FullScreen title={d.title} onClose={onClose}>
-      <div className="stack" data-testid="taste-drill">
-        {d.sub && <p className="muted small">{d.sub}</p>}
-        <p className="muted small">{nWord({ n: list.length, coffees: T.coffeesIn(list) })}</p>
-        {d.scales?.length ? (
-          <p className="small" data-testid="drill-scale-avg">
-            {d.scales.map((def, i) => {
-              const v = list.map((b) => T.answerOf(b, def.id)).filter((x): x is number => x != null);
-              const m = v.length ? v.reduce((a, x) => a + x, 0) / v.length : null;
-              return <span key={def.id}>{i ? " · " : ""}{def.label}: <strong>{m != null ? m.toFixed(1) : "—"}</strong>{m != null ? ` across these cups (${stepWord(def, Math.round(m))})` : ""}</span>;
-            })}
-          </p>
-        ) : null}
-        {d.chart}
-        <ul className="taste-cups">
-          {list.map((b) => (
-            <li key={b.id}>
-              <button type="button" className="taste-cup" onClick={() => onOpen(b)}>
-                <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}</span>
-                  {d.scales?.length ? (
-                    <span className="taste-cup-scale" data-testid="drill-scale">
-                      <SliderDots values={b.sliders ?? undefined} defs={d.scales} />
-                      {d.scales.filter((def) => T.answerOf(b, def.id) == null).map((def) => <span key={def.id} className="muted small">{def.label}: not answered</span>)}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="taste-cup-rating">{b.rating != null ? `${fmtRating(b.rating)}★` : <span className="muted small">not rated</span>}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </FullScreen>
-  );
 }
 
 /* ---------------- shared pieces ---------------- */

@@ -838,7 +838,8 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
 
   useEffect(() => {
     ensurePopListener();
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = document.activeElement;
+    const opener = active instanceof HTMLElement || active instanceof SVGElement ? active : null;
     const entry: DialogEntry = { id: nextDialogId++, close: () => closeRef.current(), el: boxRef.current };
     entryRef.current = entry;
     dialogStack.push(entry);
