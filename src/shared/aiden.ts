@@ -41,6 +41,12 @@ export interface RecipeAiden {
   deviceName?: string | null;
   /** Saved on the Aiden, but Fellow didn't make its brew.link: sending again shares that profile, never a second one. */
   linkPending?: boolean;
+  /**
+   * Which profile this is: made new when a profile is added (or added again after being removed), kept through edits.
+   * A send stores its result only on the same one, so a send still running when the profile was removed and made
+   * again can't attach the old profile's Aiden or link to the new one.
+   */
+  gen?: string;
   /** The recipe's own numbers when the profile was last filled from it (to notice the recipe changed since). */
   fromRecipe?: string | null;
   /** The profile changed after the link was made: Send again to update the Aiden and the link. */
@@ -191,7 +197,10 @@ export function aidenFromRecipe(r: ProfileSource, fmtTemp: (c: number) => string
   const starts = pulses.map((s) => s.atSec).filter((t): t is number => t != null);
   const gaps = starts.slice(1).map((t, i) => t - starts[i]).filter((g) => g > 0);
   const avg = gaps.length ? gaps.reduce((a, g) => a + g, 0) / gaps.length : 25;
-  if (gaps.length > 1 && Math.max(...gaps) - Math.min(...gaps) > 5) notes.push(`The pours are ${gaps.map((g) => `${Math.round(g)} s`).join(", ")} apart; the Aiden spaces pulses evenly, so they're ${Math.round(snap(avg, L.interval))} s apart.`);
+  // Any pour that won't keep its time is said: uneven gaps (even a few seconds), and a wait before the first pour without a bloom.
+  const even = Math.round(snap(avg, L.interval));
+  if (gaps.length > 1 && gaps.some((g) => Math.abs(g - even) >= 1)) notes.push(`The pours are ${gaps.map((g) => `${Math.round(g)} s`).join(", ")} apart; the Aiden spaces pulses evenly, so they're ${even} s apart.`);
+  if (!bloom && pulses[0]?.atSec != null && pulses[0].atSec > 0) notes.push(`The first pour is at ${fmtClock(pulses[0].atSec)}; the Aiden starts its first pulse straight away (it has no wait before it).`);
   const count = pulses.length || 2;
   const n = fit(count, L.pulses, (a, b) => `${a} pours → ${b} pulses (the Aiden does at most ${L.pulses.max}).`);
   const interval = fit(avg, L.interval, (a, b) => `Pulses ${a} s apart → ${b} s (the Aiden takes ${L.interval.min}–${L.interval.max} s).`);
@@ -294,6 +303,9 @@ export function checkAidenProfile(x: unknown, fallbackTitle: string): { profile:
   p.title = aidenTitle(p.title.trim() || fallbackTitle);
   for (const k of ["ss", "batch"] as const) {
     const n = p[`${k}PulsesNumber`];
+    // Every temperature given is checked, extras too: one out of range is refused, not trimmed away unseen.
+    const bad = p[`${k}PulseTemperatures`].find((t) => typeof t !== "number" || t < AIDEN_LIMITS.temperature.min || t > AIDEN_LIMITS.temperature.max);
+    if (bad !== undefined) return { profile: null, problem: `A ${BASKETS[k].toLowerCase()} pulse temperature (${bad}) is outside the Aiden's ${AIDEN_LIMITS.temperature.min}–${AIDEN_LIMITS.temperature.max}°C.` };
     if (Number.isInteger(n) && n >= AIDEN_LIMITS.pulses.min && n <= AIDEN_LIMITS.pulses.max) p[`${k}PulseTemperatures`] = resizeTemps(p[`${k}PulseTemperatures`], n, p.bloomTemperature);
   }
   const problems = aidenProblems(p);

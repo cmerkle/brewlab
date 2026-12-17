@@ -1,6 +1,7 @@
 // A recipe's Fellow Aiden profile as stored (recipes.aidenProfile): reading it, the rules for saving one, and storing
 // it. Shared by the profile's own route (routes-aiden.ts) and the recipe routes, so a recipe and its profile can be
 // saved in one transaction (an import, the assistant, the recipe editor) and never half.
+import crypto from "node:crypto";
 import { type DB, nowIso } from "./db.js";
 import { visibleRow } from "./sharing.js";
 import { AIDEN_PROFILES, aidenProblems, readAidenProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
@@ -38,7 +39,10 @@ export function nextAiden(db: DB, uid: number, brewerId: string | null, before: 
   return {
     value: {
       ...(before ?? {}), profile, fromRecipe: fromRecipe ?? before?.fromRecipe ?? null,
-      ...(imported && !before?.link ? { link: imported, stale: false } : changed && before?.link ? { stale: true } : {}),
+      // A new profile is a new one (its own gen); an edit keeps the profile's.
+      gen: before?.gen ?? crypto.randomUUID(),
+      // Changed since it was put on the Aiden (linked, or saved there waiting for its link): the next send updates it there.
+      ...(imported && !before?.link ? { link: imported, stale: false } : changed && (before?.link || before?.linkPending) ? { stale: true } : {}),
     } as RecipeAiden,
     error: null,
   };

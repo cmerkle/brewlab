@@ -531,7 +531,8 @@ export function brewRouter(db: DB) {
   const withAiden = (body: any, uid: number, brewerId: string | null, before: any) => {
     if (body?.aiden === undefined) return null;
     const next = nextAiden(db, uid, brewerId, aidenOf(before), body.aiden);
-    if (next.error != null) throw new Error(next.error);
+    // Marked as the profile's problem (`field: "aiden"`), so an import can save the recipe without it and say why.
+    if (next.error != null) throw Object.assign(new Error(next.error), { field: "aiden" });
     return { value: next.value };
   };
   r.post("/recipes", (req, res) => {
@@ -549,6 +550,7 @@ export function brewRouter(db: DB) {
         return recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(row.id));
       })());
     } catch (e: any) {
+      if (e?.field === "aiden") return res.status(400).json({ error: e.message, field: "aiden" });
       bad(res, e.message);
     }
   });
@@ -575,6 +577,7 @@ export function brewRouter(db: DB) {
       })();
       res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id)));
     } catch (e: any) {
+      if (e?.field === "aiden") return res.status(400).json({ error: e.message, field: "aiden" });
       bad(res, e.message);
     }
   });

@@ -76,10 +76,10 @@ export function aidenRouter(db: DB) {
     const deviceId = typeof req.body?.deviceId === "string" ? req.body.deviceId.slice(0, 200) : null;
     sending.add(uid);
     const sentAs = JSON.stringify(a.profile);
-    /** The recipe's profile now, with `patch` on it; null (and nothing stored) when the recipe or its profile is gone. */
+    /** The recipe's profile now, with `patch` on it; null (and nothing stored) when the recipe or its profile is gone, or was made again. */
     const update = (patch: Partial<RecipeAiden>): RecipeAiden | null => {
       const now = aidenOf(ownRecipe(req));
-      if (!now?.profile) return null;
+      if (!now?.profile || now.gen !== a.gen) return null;
       const { stale: _s, ...rest } = now;
       const next = { ...rest, ...patch, ...(JSON.stringify(now.profile) !== sentAs ? { stale: true } : {}) } as RecipeAiden;
       store(row.id, next);
@@ -88,13 +88,13 @@ export function aidenRouter(db: DB) {
     let savedOn: string | null = null;
     try {
       const out = await sendProfile(uid, a.profile, a, {
-        deviceId,
+        deviceId, linkOnly: !!a.linkPending && !a.stale,
         onSaved: (s) => { savedOn = s.deviceName; update({ deviceId: s.deviceId, deviceName: s.deviceName, deviceProfileId: s.deviceProfileId, linkPending: true }); },
       });
       const stored = update({ link: out.link, deviceId: out.deviceId, deviceName: out.deviceName, deviceProfileId: out.deviceProfileId, sentAt: nowIso(), linkPending: false });
       if (!stored) {
         const gone = !ownRecipe(req);
-        return res.status(409).json({ error: `${gone ? "The recipe was deleted" : "The profile was removed"} while it was being sent, so Brewlab kept it that way. It's on ${out.deviceName} as "${a.profile.title}" (${out.link}); remove it there in Fellow's app if you don't want it.` });
+        return res.status(409).json({ error: `${gone ? "The recipe was deleted" : "The profile was removed or replaced"} while it was being sent, so Brewlab kept it that way. It's on ${out.deviceName} as "${a.profile.title}" (${out.link}); remove it there in Fellow's app if you don't want it.` });
       }
       res.json({ recipe: recipeOut(row.id), deviceName: out.deviceName });
     } catch (e) {

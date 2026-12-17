@@ -78,8 +78,8 @@ const failed = (what: string, r: { status: number; json: any }) =>
 
 export interface FellowDevice { id: string; name: string }
 /** The account's Aidens. `account` lets a new email/password be tried before it's saved. */
-export async function fellowDevices(uid: number, account?: FellowAccount): Promise<FellowDevice[]> {
-  if (account) tokens.delete(uid);
+export async function fellowDevices(uid: number, account?: FellowAccount, fresh = true): Promise<FellowDevice[]> {
+  if (account && fresh) tokens.delete(uid); // a new account being checked signs in again
   const r = await asPerson(uid, "GET", "/devices?dataType=real", undefined, account ?? fellowAccount(uid));
   if (r.status !== 200 || !Array.isArray(r.json)) throw failed("listing your Aidens", r);
   return r.json.filter((d: any) => d && typeof d.id === "string").map((d: any) => ({ id: d.id, name: typeof d.displayName === "string" && d.displayName.trim() ? d.displayName.trim().slice(0, 60) : "Aiden" }));
@@ -95,30 +95,46 @@ export async function fellowDevices(uid: number, account?: FellowAccount): Promi
  * then the link again) and never adds a second one.
  */
 export async function sendProfile(uid: number, profile: AidenProfile, before: { deviceId?: string | null; deviceProfileId?: string | null } | null,
-  opts: { deviceId?: string | null; onSaved?: (s: { deviceId: string; deviceName: string; deviceProfileId: string }) => void } = {}) {
-  const devices = await fellowDevices(uid);
+  opts: { deviceId?: string | null; linkOnly?: boolean; onSaved?: (s: { deviceId: string; deviceName: string; deviceProfileId: string }) => void } = {}) {
+  // One account for the whole send, even if the person reconnects another meanwhile.
+  const account = fellowAccount(uid);
+  if (!account) throw new FellowError("Connect your Fellow account first (Settings → Brewing → Fellow Aiden).", 400);
+  const as = (method: string, path: string, body?: unknown) => asPerson(uid, method, path, body, account);
+  const devices = await fellowDevices(uid, account, false);
   if (!devices.length) throw new FellowError("There's no Aiden on your Fellow account yet. Set it up in Fellow's app first.", 400);
   const asked = opts.deviceId ? devices.find((d) => d.id === opts.deviceId) : undefined;
   if (opts.deviceId && !asked) throw new FellowError("That Aiden isn't on your Fellow account any more. Choose another.", 409, { devices });
-  const device = asked ?? devices.find((d) => d.id === before?.deviceId) ?? (devices.length === 1 ? devices[0] : undefined);
+  // The only Aiden is picked by itself only on a first send: a profile whose Aiden is gone asks, even if one other is left.
+  const device = asked ?? devices.find((d) => d.id === before?.deviceId) ?? (devices.length === 1 && !before?.deviceId ? devices[0] : undefined);
   if (!device) {
     throw new FellowError(before?.deviceId ? "The Aiden this profile was saved on isn't on your Fellow account any more. Choose which Aiden to send it to." : "You have more than one Aiden. Choose which one to send it to.", 409, { devices });
   }
   const body = cleanAidenProfile(profile);
   let pid: string | null = null;
-  if (before?.deviceProfileId && before.deviceId === device.id) {
-    const r = await asPerson(uid, "PATCH", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(before.deviceProfileId)}`, body);
+  // Only the link is missing (saved there, unchanged since): it's shared as it is, without writing the profile again.
+  const linkOnly = !!opts.linkOnly && !!before?.deviceProfileId && before.deviceId === device.id;
+  if (linkOnly) pid = before!.deviceProfileId!;
+  else if (before?.deviceProfileId && before.deviceId === device.id) {
+    const r = await as("PATCH", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(before.deviceProfileId)}`, body);
     if (r.status < 400) pid = before.deviceProfileId;
     else if (r.status !== 404) throw failed("updating the profile on your Aiden", r);
     // Deleted on the Aiden since: it's added again below.
   }
   if (!pid) {
-    const r = await asPerson(uid, "POST", `/devices/${encodeURIComponent(device.id)}/profiles`, body);
+    const r = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles`, body);
     if (r.status >= 400 || typeof r.json?.id !== "string") throw failed("saving the profile on your Aiden", r);
     pid = r.json.id as string;
   }
-  opts.onSaved?.({ deviceId: device.id, deviceName: device.name, deviceProfileId: pid });
-  const s = await asPerson(uid, "POST", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(pid)}/share`);
+  if (!linkOnly) opts.onSaved?.({ deviceId: device.id, deviceName: device.name, deviceProfileId: pid });
+  let s = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(pid)}/share`);
+  if (linkOnly && s.status === 404) {
+    // Deleted on the Aiden since it was saved: it's saved again, then shared.
+    const r = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles`, body);
+    if (r.status >= 400 || typeof r.json?.id !== "string") throw failed("saving the profile on your Aiden", r);
+    pid = r.json.id as string;
+    opts.onSaved?.({ deviceId: device.id, deviceName: device.name, deviceProfileId: pid });
+    s = await as("POST", `/devices/${encodeURIComponent(device.id)}/profiles/${encodeURIComponent(pid)}/share`);
+  }
   // Only a brew.link address is kept (as https://brew.link/p/<id>), whatever else the service answers.
   const id = typeof s.json?.link === "string" && /^https?:\/\/(www\.)?brew\.link\//i.test(s.json.link.trim()) ? brewLinkId(s.json.link) : null;
   if (s.status >= 400 || !id) {

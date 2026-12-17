@@ -247,9 +247,12 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     assert.equal(r.body.recipe.aidenProfile.linkPending, true);
     assert.ok(r.body.recipe.aidenProfile.deviceProfileId);
     stub.state.shareStatus = null;
+    const patches = () => stub.state.requests.filter((q) => q.method === "PATCH").length;
+    const p0 = patches();
     r = await call("POST", `/api/aiden/recipes/${fresh.id}/send`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(posts(), before + 1, "one profile on the Aiden, not two");
+    assert.equal(patches(), p0, "only the link was missing: shared as it is, the profile not written again");
     assert.equal(r.body.recipe.aidenProfile.linkPending, false);
     assert.ok(r.body.recipe.aidenProfile.link);
     assert.equal(r.body.recipe.aidenProfile.deviceName, "Kitchen Aiden");
@@ -262,8 +265,21 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     await call("PUT", `/api/recipes/${fresh.id}/aiden`, { profile: null });
     release(); stub.state.holdShare = null;
     r = await sending;
-    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.error, /removed while it was being sent/);
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.error, /removed or replaced while it was being sent/);
     assert.equal((await call("GET", "/api/recipes")).body.find((x) => x.id === fresh.id).aidenProfile, null, "not put back");
+
+    // Removed and made again while the old one was being sent: the new profile isn't given the old one's Aiden or link.
+    await call("PUT", `/api/recipes/${fresh.id}/aiden`, { profile: { ...profile, title: "Retry cup" } });
+    stub.state.holdShare = new Promise((ok) => { release = ok; });
+    const again = call("POST", `/api/aiden/recipes/${fresh.id}/send`).catch((e) => e);
+    await new Promise((ok) => setTimeout(ok, 150));
+    await call("PUT", `/api/recipes/${fresh.id}/aiden`, { profile: null });
+    await call("PUT", `/api/recipes/${fresh.id}/aiden`, { profile: { ...profile, title: "Retry cup 2" } });
+    release(); stub.state.holdShare = null;
+    r = await again;
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.match(r.body.error, /removed or replaced/);
+    const remade = (await call("GET", "/api/recipes")).body.find((x) => x.id === fresh.id).aidenProfile;
+    assert.deepEqual([remade.profile.title, remade.link ?? null, remade.deviceProfileId ?? null, remade.linkPending ?? null], ["Retry cup 2", null, null, null]);
 
     // Several Aidens: the choice is asked for before anything is saved.
     stub.state.devices.push({ id: "dev-2", displayName: "Office Aiden" });
@@ -278,6 +294,14 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     r = await call("POST", `/api/aiden/recipes/${two.id}/send`);
     assert.equal(r.status, 200, "then it goes to the Aiden it's on");
     stub.state.devices.pop();
+    // Its Aiden gone, with one other left: asked, not sent to the other one silently.
+    await call("PUT", `/api/recipes/${two.id}/aiden`, { profile: { ...profile, title: "Two Aidens", bloomDuration: 45 } });
+    const n1 = posts();
+    r = await call("POST", `/api/aiden/recipes/${two.id}/send`);
+    assert.equal(r.status, 409, JSON.stringify(r.body)); assert.deepEqual(r.body.devices.map((d) => d.name), ["Kitchen Aiden"]);
+    assert.equal(posts(), n1, "nothing sent");
+    r = await call("POST", `/api/aiden/recipes/${two.id}/send`, { deviceId: "dev-1" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
 
     // Not in exports or backups; disconnecting removes it.
     assert.ok(!JSON.stringify((await call("GET", "/api/export")).body).includes("correct horse"));
@@ -300,4 +324,55 @@ test("items files: gear says it takes Aiden profiles; a recipe's profile travels
   assert.equal(bodyFor("recipes", file.recipes[0], ids).aiden, undefined, "brewer not imported: no profile");
   ids.gear.set("g1", "g9");
   assert.deepEqual(bodyFor("recipes", file.recipes[0], ids).aiden, { profile });
+});
+
+test("what the Aiden can't keep is said: a wait before the first pour, gaps a few seconds uneven; extra pulse temperatures are checked", () => {
+  // The first pour is more than half the water, so it's a pulse, not a bloom.
+  const pours = (starts) => ({ name: "Timed", doseG: 20, waterG: 320, tempC: 94, steps: starts.map((at, i) => ({ atSec: at, label: `Pour ${i + 1}`, targetWaterG: i === starts.length - 1 ? 320 : 170 + Math.round(150 * i / (starts.length - 1)) })) });
+  const delayed = A.aidenFromRecipe(pours([45, 75, 105])).notes;
+  assert.ok(delayed.some((n) => /first pour is at 0:45/.test(n)), delayed.join(" | "));
+  const uneven = A.aidenFromRecipe(pours([0, 30, 60, 93])).notes;
+  assert.ok(uneven.some((n) => /30 s, 30 s, 33 s apart/.test(n)), uneven.join(" | "));
+  assert.deepEqual(A.aidenFromRecipe(pours([0, 30, 60])).notes, [], "even, from the start: nothing to say");
+  // The assistant's profile: a temperature beyond the pulses is still checked (refused when out of range, not trimmed unseen).
+  const p = A.profileFromRecipe(singleServe);
+  const extra = A.checkAidenProfile({ ...p, ssPulseTemperatures: [...p.ssPulseTemperatures, 120] }, "X");
+  assert.equal(extra.profile, null); assert.match(extra.problem, /single-serve pulse temperature \(120\)/);
+  const fine = A.checkAidenProfile({ ...p, ssPulseTemperatures: [...p.ssPulseTemperatures, 93] }, "X");
+  assert.equal(fine.profile.ssPulseTemperatures.length, p.ssPulsesNumber, "a good extra is trimmed to the pulses");
+});
+
+test("items import: a recipe whose Aiden profile can't be taken here is saved without it, and the result says why; other errors still fail it", async () => {
+  const { runImport } = await import("../dist/shared/items.js");
+  const profile = A.profileFromRecipe(singleServe);
+  const item = { kind: "recipes", label: "R", item: { id: 5, name: "R", brewerId: null, doseG: 20, waterG: 320, steps: [], aiden: { profile } }, existingId: null };
+  const plan = (brewerId) => [{ kind: "gear", label: "Aiden", item: { id: "g1", name: "Aiden", type: "brewer" }, existingId: "g9" }, { ...item, item: { ...item.item, brewerId } }];
+  const calls = [];
+  const callWith = (err) => async (method, url, body) => {
+    calls.push(body);
+    if (body.aiden) throw Object.assign(new Error(err.error), { body: err });
+    return { id: 77 };
+  };
+  let out = await runImport(plan("g1"), new Set(), callWith({ error: "This recipe's brewer doesn't take Aiden profiles.", field: "aiden" }));
+  assert.deepEqual(out.map((o) => [o.ok, o.note]), [[true, "saved without its Aiden profile (This recipe's brewer doesn't take Aiden profiles)"]]);
+  assert.equal(calls.at(-1).aiden, undefined);
+  out = await runImport(plan("g1"), new Set(), callWith({ error: "Name is required" }));
+  assert.deepEqual(out.map((o) => [o.ok, o.error]), [[false, "Name is required"]], "not the profile's problem: the recipe isn't saved without it");
+});
+
+test("a restore keeps a brewer's \"none\" for brew profiles; only gear from an export without the field is filled from the library", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-aiden-restore-"));
+  const db = openDb(path.join(dir, "r.db"));
+  const { app } = createApp(db);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const t = "2026-01-01T00:00:00.000Z";
+    const g = (id, extra) => ({ id, name: id, type: "brewer", catalogId: "fellow-aiden", defaultMethod: "batch", ownerId: 1, createdAt: t, updatedAt: t, ...extra });
+    const ex = { app: "brewlab", gear_items: [g("chose-none", { profiles: null }), g("old-export", {})], users: [{ id: 1, name: "Admin" }] };
+    const r = await fetch(`${base}/api/setup/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ex) });
+    assert.equal(r.status, 200, await r.text());
+    const rows = Object.fromEntries(db.prepare("SELECT id, profiles FROM gear_items").all().map((x) => [x.id, x.profiles]));
+    assert.deepEqual(rows, { "chose-none": null, "old-export": "aiden" });
+  } finally { server.close(); db.close(); }
 });

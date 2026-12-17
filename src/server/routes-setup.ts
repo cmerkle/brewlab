@@ -236,7 +236,8 @@ export function setupRouter(db: DB) {
       tidyBags(db); // … and from before roast-level lists and tasting-note tags
       moveBagNotes(db); // … and from before each person had their own bag rating and notes
       migrateEspressoCapable(db); // … and from before per-method "can do"
-      fillGearProfiles(db, true); // … and from before brewers said which take brew profiles
+      // … and from before brewers said which take brew profiles: only rows without the field (an explicit null is "none").
+      fillGearProfiles(db, true, new Set((Array.isArray(ex.gear_items) ? ex.gear_items : []).filter((g: any) => g && typeof g === "object" && !("profiles" in g)).map((g: any) => String(g.id))));
       setOnboarded(db, true);
       res.json({ ok: true, counts });
     } catch (e: any) {

@@ -428,13 +428,16 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
 /**
  * Brewers installed from the library before it said which take brew profiles (gear.profiles) get the library's
  * value — once (meta.gearProfilesFilled), so choosing "none" in the gear editor afterwards sticks. A restore
- * (`restored`) brings in gear from an older export, so it fills again.
+ * (`restored`) fills only `only`: the brewers whose exported row had no `profiles` at all (an export from before
+ * it); a row that says `profiles: null` is someone's "none" and stays none.
  */
-export function fillGearProfiles(db: DB, restored = false): string[] {
+export function fillGearProfiles(db: DB, restored = false, only?: Set<string>): string[] {
   if (!restored && db.prepare("SELECT 1 FROM meta WHERE key='gearProfilesFilled'").get()) return [];
+  if (restored && only && !only.size) return [];
   const out: string[] = [];
   db.transaction(() => {
     for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE type='brewer' AND catalogId IS NOT NULL AND profiles IS NULL").all() as { id: string; catalogId: string }[]) {
+      if (only && !only.has(g.id)) continue;
       const p = catalogGear(g.catalogId)?.profiles;
       if (!p) continue;
       db.prepare("UPDATE gear_items SET profiles=? WHERE id=?").run(p, g.id);

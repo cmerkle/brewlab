@@ -122,7 +122,8 @@ export function bodyFor(kind: ItemKind, item: Row, ids: IdMap): Row {
   return b;
 }
 
-export interface ImportOutcome { label: string; kind: ItemKind; ok: boolean; error?: string }
+/** `note`: saved, but with something left out (a recipe's Aiden profile this install can't take), and why. */
+export interface ImportOutcome { label: string; kind: ItemKind; ok: boolean; error?: string; note?: string }
 type Call = <T = any>(method: "POST" | "PUT", url: string, body: unknown) => Promise<T>;
 
 /**
@@ -136,6 +137,7 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
   const out: ImportOutcome[] = [];
   for (const p of plan) {
     if (p.existingId != null || skip.has(p)) continue;
+    let note: string | undefined;
     try {
       const body = bodyFor(p.kind, p.item, ids);
       let saved: { id: number | string };
@@ -145,15 +147,17 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
       } else {
         const url = p.kind === "waters" ? "/api/water" : p.kind === "bags" ? "/api/inventory" : "/api/recipes";
         try { saved = await call("POST", url, body); }
-        catch (e) {
-          // The brewer it links to here doesn't take Aiden profiles (or the profile isn't one this version takes): the recipe without it.
-          if (!(p.kind === "recipes" && body.aiden)) throw e;
+        catch (e: any) {
+          // Only the profile's own problem (the brewer it links to here doesn't take Aiden profiles, or the profile isn't one
+          // this version takes): the recipe is saved without it, and the result says so. Anything else fails the recipe.
+          if (!(p.kind === "recipes" && body.aiden && (e?.body?.field === "aiden" || e?.field === "aiden"))) throw e;
           const { aiden: _a, ...rest } = body;
           saved = await call("POST", url, rest);
+          note = `saved without its Aiden profile (${String(e?.message ?? e).replace(/\.$/, "")})`;
         }
       }
       if (p.item.id != null) ids[p.kind].set(String(p.item.id), saved.id);
-      out.push({ label: p.label, kind: p.kind, ok: true });
+      out.push({ label: p.label, kind: p.kind, ok: true, ...(note ? { note } : {}) });
     } catch (e: any) {
       out.push({ label: p.label, kind: p.kind, ok: false, error: e?.message ?? String(e) });
     }

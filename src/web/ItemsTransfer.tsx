@@ -139,11 +139,12 @@ function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }
   };
 
   if (done) {
-    const ok = done.filter((o) => o.ok).length, bad = done.filter((o) => !o.ok);
+    const ok = done.filter((o) => o.ok).length, bad = done.filter((o) => !o.ok), noted = done.filter((o) => o.ok && o.note);
     return (
       <FullScreen title="Import items" onClose={onClose} footer={<div className="row"><button className="primary grow" onClick={onClose} data-testid="items-done">Done</button></div>}>
         <div className="stack" data-testid="items-result">
           <p><strong>{ok} item{ok === 1 ? "" : "s"} added.</strong>{plan.length - fresh.length ? ` ${plan.length - fresh.length} you already had ${plan.length - fresh.length === 1 ? "was" : "were"} left as they are.` : ""}</p>
+          {noted.length > 0 && <ul className="small" data-testid="items-notes">{noted.map((o, i) => <li key={i}><strong>{o.label}</strong>: {o.note}.</li>)}</ul>}
           {bad.length > 0 && <>
             <p className="error">{bad.length} couldn't be added:</p>
             <ul className="small">{bad.map((o, i) => <li key={i}><strong>{o.label}</strong> ({ITEM_LABELS[o.kind].toLowerCase()}): {o.error}</li>)}</ul>
