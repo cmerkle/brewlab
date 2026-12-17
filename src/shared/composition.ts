@@ -190,3 +190,22 @@ export const elevationBandsOf = (b: (Composed & { elevationBands?: string[] }) |
 /** Bags with their `elevationBands` in the viewer's unit and band size (for the facets and charts that group by elevation). */
 export const withElevationBands = <T extends Composed>(bags: T[], unit: ElevationUnit, size?: number | null): (T & { elevationBands: string[] })[] =>
   bags.map((b) => ({ ...b, elevationBands: elevationBandsOf({ ...b, elevationBands: undefined }, unit, size) }));
+
+/**
+ * A coffee's own fields with its components (a Discover candidate or pick going on to a bag): two or more that pass
+ * `componentsProblem` make a blend whose own origin/process/variety/species/producer/elevation are their summary; one left
+ * is a single origin with that component's values; none = the fields as they are. `lenient` (AI research, which must never
+ * fail a whole refresh) drops shares that don't add up, then components that still fail, saying so in `dropped`.
+ */
+export function coffeeWithComponents<T extends Composed>(c: T, lenient = false): T & { components: Component[] | null; dropped?: string } {
+  let parts = tidyComponents(c.components ?? null);
+  let dropped: string | undefined;
+  if (lenient && parts.length >= 2 && componentsProblem(parts)) {
+    const noShares = parts.map((p) => ({ ...p, pct: null }));
+    if (!componentsProblem(noShares)) { dropped = "the blend's shares (they didn't add up)"; parts = noShares; }
+    else { dropped = `the blend's components (${componentsProblem(parts)})`; parts = []; }
+  }
+  if (parts.length >= 2) return { ...c, ...summaryOf(parts), components: parts, dropped };
+  if (parts.length === 1) return { ...c, ...Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)), components: null, dropped };
+  return { ...c, components: null, dropped };
+}

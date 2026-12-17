@@ -68,6 +68,36 @@ try {
   assert.equal(updated.priceAmount, 27);
   await card.getByRole("button", { name: "Remove" }).click();
   await card.waitFor({ state: "detached" });
+  // A blend: the bag editor's component cards; the board card says the blend, and the candidate keeps its components.
+  await page.getByRole("button", { name: "Add candidate", exact: true }).click();
+  await page.getByTestId("candidate-form").waitFor();
+  await page.locator("#c-name").fill("Two Lands Blend");
+  await page.locator("#c-roaster").fill("Example Roasters");
+  await page.selectOption("#c-origin", "Brazil");
+  await page.getByTestId("c-make-blend").click();
+  assert.equal(await page.locator("#c-c0-origin").inputValue(), "Brazil", "the single origin becomes the first card");
+  await page.selectOption("#c-c1-origin", "Ethiopia");
+  await page.fill("#c-c0-pct", "70");
+  await page.fill("#c-c1-pct", "40");
+  await page.getByTestId("c-blend-total").getByText("they must add up to 100%").waitFor();
+  await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
+  await page.getByRole("alert").filter({ hasText: /add up to 100/ }).waitFor();
+  assert.equal(await page.getByTestId("candidate-form").isVisible(), true, "refused while the shares don't add up");
+  await page.fill("#c-c1-pct", "30");
+  await page.getByTestId("c-blend-summary").getByText(/Brazil, Ethiopia/).waitFor();
+  await page.getByRole("button", { name: "Add candidate", exact: true }).last().click();
+  await page.getByTestId("candidate-form").waitFor({ state: "detached" });
+  const blend = (await (await fetch(`${base}/api/discover/board`)).json()).candidates.find((c) => c.name === "Two Lands Blend");
+  assert.deepEqual(blend.components.map((c) => [c.origin, c.pct]), [["Brazil", 70], ["Ethiopia", 30]]);
+  assert.match(await page.getByTestId(`candidate-${blend.id}`).innerText(), /Blend · Brazil 70% · Ethiopia 30%/);
+  // Reopened, it's still a blend; removing a card leaves a single origin with that card's values.
+  await page.getByTestId(`candidate-${blend.id}`).getByRole("button", { name: "Edit", exact: true }).click();
+  assert.equal(await page.locator("#c-c1-origin").inputValue(), "Ethiopia");
+  await page.getByTestId("c-part-remove-0").click();
+  assert.equal(await page.locator("#c-origin").inputValue(), "Ethiopia");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByTestId("candidate-form").waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Add candidate", exact: true }).click();
   await page.getByTestId("candidate-form").waitFor();
   await page.getByRole("button", { name: "Back", exact: true }).click();

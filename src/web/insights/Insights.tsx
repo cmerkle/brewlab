@@ -348,7 +348,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const byGrams = scope === "grams";
           // A blend counts under each of its components' origins, processes and species, so the subtitle counts each brew or bag once.
           const items = byValue(d.coffeeItems, f.field);
-          const r0 = rankBy(items, (x) => x.value, (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1));
+          const r0 = rankBy(items, (x) => x.value, (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1), (x) => x.src);
           const once = d.coffeeItems.filter((x) => coffeeValues(x.bag, f.field).length);
           const onceTotal = byGrams ? once.reduce((a, x) => a + (x.doseG || 0), 0) : once.filter((x) => !x.use).length + (fromBrews ? 0 : once.filter((x) => x.use).length);
           const split = once.some((x) => coffeeValues(x.bag, f.field).length > 1);

@@ -563,6 +563,16 @@ export function loadCoffeeJsonGear(dir = CATALOG_DIR) {
   if (dir === CATALOG_DIR) cjGearCache = out;
   return out;
 }
+/* CoffeeJSON's runtime JSON Schema (catalog/coffeejson-schema.json, from coffeejson.org; update by replacing the file): shares are checked against it. */
+let cjSchemaCache: object | null | undefined;
+export function loadCoffeeJsonSchema(dir = CATALOG_DIR): object | null {
+  if (cjSchemaCache !== undefined && dir === CATALOG_DIR) return cjSchemaCache;
+  let out: object | null = null;
+  try { out = JSON.parse(fs.readFileSync(path.join(dir, "coffeejson-schema.json"), "utf8")); }
+  catch (e: any) { console.warn(`[catalog] coffeejson-schema.json: ${e.message}`); }
+  if (dir === CATALOG_DIR) cjSchemaCache = out;
+  return out;
+}
 let vocabCache: { vocab: CoffeeVocab; error: string | null } | null = null;
 const EMPTY_VOCAB: CoffeeVocab = { version: 1, roastLevels: [], species: [], varieties: [], processes: [], origins: [], tastingNotes: [] };
 export function loadVocab(dir = CATALOG_DIR, fresh = false): { vocab: CoffeeVocab; error: string | null } {

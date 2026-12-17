@@ -1,5 +1,5 @@
 import express, { type Request, type Response } from "express";
-import { componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
+import { coffeeWithComponents, componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
 import { readElevation, tidyElevation } from "../shared/elevation.js";
 import multer from "multer";
 import fs from "node:fs";
@@ -218,7 +218,8 @@ export function sweepUploads(db: DB, maxAgeMs = 24 * 3600 * 1000) {
 export type Recommendation = z.infer<typeof RecommendationSchema>;
 
 /** Plain function call shared by the endpoint and the Discover section. */
-export function addToInventory(db: DB, uid: number, rec: Recommendation): { added: boolean; item: any } {
+export function addToInventory(db: DB, uid: number, rec0: Recommendation): { added: boolean; item: any } {
+  const rec = coffeeWithComponents(rec0); // a blend: its components, and its own fields their summary
   const open = visibleRows(db, uid, "stash", { where: "finishedDate IS NULL" });
   const existing = open.find((i) => sameCoffee({ name: rec.name, roaster: rec.roaster }, i));
   if (existing) return { added: false, item: inventoryRow(db, existing, uid) };
@@ -227,13 +228,13 @@ export function addToInventory(db: DB, uid: number, rec: Recommendation): { adde
   const t = nowIso();
   const info = db
     .prepare(
-      `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, species, variety, producer, elevationLow, elevationHigh, purchaseDate, amountG, price, url, notes, tastingNotes, source, status, ownerId, createdAt, updatedAt)
-       VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @purchaseDate, NULL, @price, @url, NULL, @tags, 'Coffee Recommendations', 'unopened', @uid, @t, @t)`,
+      `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, purchaseDate, amountG, price, url, notes, tastingNotes, source, status, ownerId, createdAt, updatedAt)
+       VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @purchaseDate, NULL, @price, @url, NULL, @tags, 'Coffee Recommendations', 'unopened', @uid, @t, @t)`,
     )
     .run({
       name: rec.name, roaster: rec.roaster ?? null, origin: rec.origin ?? null, processMethod: rec.processMethod ?? null,
       roastLevel: normalizeRoastLevel(rec.roastLevel), species: rec.species || null, variety: rec.variety || null, producer: rec.producer || null,
-      ...tidyElevation(rec.elevationLow, rec.elevationHigh), purchaseDate: todayLocal(), tags: JSON.stringify(splitTags(rec.tastingNotes)), price: rec.priceAmount ?? null, url: rec.url || null,
+      ...tidyElevation(rec.elevationLow, rec.elevationHigh), components: rec.components ? JSON.stringify(rec.components) : null, purchaseDate: todayLocal(), tags: JSON.stringify(splitTags(rec.tastingNotes)), price: rec.priceAmount ?? null, url: rec.url || null,
       t, uid,
     });
   if (notesParts.length) setBagNotes(db, Number(info.lastInsertRowid), uid, { notes: notesParts.join(" · ") });
@@ -1185,6 +1186,7 @@ export function brewRouter(db: DB) {
       amountG: d.amountG ?? null, price: d.price ?? null, url: d.url ?? null, rating: d.rating ?? null, notes,
       source: d.source ?? "manual", status: deriveStatus(d), photo: d.photo ?? null,
       frozenPeriods: JSON.stringify(d.frozenPeriods ?? []), restWindow: j(d.restWindow),
+      unread,
     };
   };
   r.post("/inventory", (req, res) => {
@@ -1227,7 +1229,10 @@ export function brewRouter(db: DB) {
       ).run({ ...v, id, t: nowIso() });
       if (p.data.coffeejson !== undefined) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       const b = req.body ?? {};
-      setBagNotes(db, id, uidOf(req), { rating: "rating" in b ? v.rating : undefined, notes: "notes" in b ? v.notes : undefined });
+      // Old elevation text that couldn't be read goes to the person's own notes, even when the request didn't send notes.
+      const mine = (db.prepare("SELECT notes FROM bag_notes WHERE bagId=? AND userId=?").get(id, uidOf(req)) as { notes: string | null } | undefined)?.notes ?? null;
+      const notes = "notes" in b ? v.notes : v.unread.length ? [mine, ...v.unread].filter(Boolean).join("\n") : undefined;
+      setBagNotes(db, id, uidOf(req), { rating: "rating" in b ? v.rating : undefined, notes });
       if (ex.photo && ex.photo !== v.photo) removeUpload(db, ex.photo);
       res.json(inventoryRow(db, db.prepare("SELECT * FROM inventory_items WHERE id=?").get(id), uidOf(req)));
     } catch (e: any) {

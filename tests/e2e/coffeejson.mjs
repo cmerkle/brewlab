@@ -191,6 +191,27 @@ try {
   await page.getByRole("button", { name: "Back" }).last().click();
   made.bags = [bag.id];
 
+  // The same file again: the coffee is already in the Stash, so it offers "Add another bag…"; a recipe opened after that
+  // links to the new bag, not the one you had.
+  await page.getByRole("button", { name: "Add a bag" }).click();
+  await page.getByTestId("add-coffeejson").click();
+  await page.getByTestId("cj-import").locator("#cj-file").setInputFiles(bagFile);
+  await beanRow.getByTestId("cj-bean-add").getByText("Add another bag…").waitFor();
+  await beanRow.getByTestId("cj-bean-add").click();
+  await form.waitFor();
+  await page.getByRole("button", { name: "Save bag" }).click();
+  await form.waitFor({ state: "detached" });
+  const second = (await request("GET", "inventory")).filter((b) => b.name === "Kiambu Test Lot").find((b) => b.id !== bag.id);
+  assert.ok(second, "a second bag");
+  made.bags.push(second.id);
+  await page.getByTestId("cj-pick-row").filter({ hasText: "Roaster Press" }).getByTestId("cj-pick").click();
+  await page.waitForFunction((id) => document.querySelector("#re-bag")?.value === String(id), second.id);
+  await page.getByRole("button", { name: "Back" }).last().click();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.getByTestId("cj-import").waitFor({ state: "detached" }).catch(async () => { await page.getByRole("button", { name: "Back" }).last().click(); await page.getByTestId("cj-import").waitFor({ state: "detached" }); });
+  ok("Add another bag: a recipe opened afterwards links to the new bag");
+
   // A blend: its items open as component cards (shares, species from the varietals), save, and share back as they came.
   const blendBean = { name: "Two Lands Test", roaster: { name: "Example Roastery" }, origin: { type: "blend", items: [
     { country: "BR", percentage: 70, process: ["natural"], varietals: ["Yellow Catuaí"] }, { country: "VN", percentage: 30, process: ["washed"], varietals: ["Robusta"] }] } };

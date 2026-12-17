@@ -435,7 +435,7 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
 
     // Share the bag: the coffee as it came, its recipe in the same file; no size, price, dates bought or notes.
     await call("PUT", `/api/inventory/${bag.id}`, { rating: 4.5, notes: "my own notes" });
-    r = await call("GET", `/api/inventory/${bag.id}/coffeejson?recipes=1`);
+    r = await call("GET", `/api/inventory/${bag.id}/coffeejson?recipes=1&notes=1`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const out = r.body.document;
     valid(out, "a bag share", true);
@@ -448,7 +448,8 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     assert.equal(r.body.recipeCount, 1);
     assert.deepEqual(r.body.recipeNames, ["Bag Cup"]);
     assert.equal(r.body.notesFromRoaster, true, "notes as they came in the roaster's CoffeeJSON: known to be theirs");
-    // Tasting notes that aren't the roaster's are left out (and so are the translations of them).
+    // Tasting notes are only sent when asked for (notes=1), like the share's own tick box; absent or 0 leaves them out.
+    for (const q of ["", "?notes=0"]) assert.equal((await call("GET", `/api/inventory/${bag.id}/coffeejson${q}`)).body.document.beans[0].roaster_notes, undefined, q || "no notes parameter");
     r = await call("GET", `/api/inventory/${bag.id}/coffeejson?notes=0`);
     assert.equal(r.body.document.beans[0].roaster_notes, undefined);
     assert.equal(r.body.document.recipes, undefined);
@@ -458,7 +459,7 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     assert.equal((await call("GET", `/api/inventory/${bag.id}/coffeejson`)).body.document.beans[0].roast_level, "medium");
     // A bag typed in by hand: written from its fields; what CoffeeJSON can't say is listed.
     const typed = (await call("POST", "/api/inventory", { name: "Mystery Lot", origin: "Atlantis", processMethod: "Thermal shock", roastLevel: "Dark", tastingNotes: ["smoke"] })).body;
-    r = await call("GET", `/api/inventory/${typed.id}/coffeejson`);
+    r = await call("GET", `/api/inventory/${typed.id}/coffeejson?notes=1`);
     valid(r.body.document, "a typed bag");
     // An origin CoffeeJSON has no country for goes as the item's region (the format allows it); the process can't be said.
     assert.deepEqual(r.body.document.beans[0], { name: "Mystery Lot", origin: { type: "single", items: [{ region: "Atlantis" }] }, roast_level: "dark", roaster_notes: ["smoke"] });
@@ -657,4 +658,111 @@ test("roast dates: a real calendar day, not after the person's own today", () =>
   const bad = read("2026-02-30", "2026-12-17");
   assert.equal(bad.draft.roastDate, null);
   assert.ok(bad.warnings.some((w) => /isn't a date/.test(w)));
+});
+
+/* ---------------- shares are checked against the format before they go out (Brewlab's own small checker, no schema library at run time) ---------------- */
+
+const { validateSchema, pruneToSchema } = await import("../dist/shared/jsonschema.js");
+const { shareable } = await import("../dist/shared/coffeejson.js");
+const { loadCoffeeJsonSchema } = await import("../dist/server/catalog.js");
+
+test("catalog/coffeejson-schema.json is the format's runtime schema, and Brewlab's checker agrees with ajv on every fixture", () => {
+  const schema = loadCoffeeJsonSchema();
+  assert.deepEqual(schema, cjFile("coffeejson-1.0.schema.json"), "the catalog copy matches the test fixture: replace both together");
+  const dirs = ["valid", "invalid"];
+  let n = 0;
+  for (const d of dirs) for (const f of fs.readdirSync(new URL(`${d}/`, CJ))) {
+    if (!f.endsWith(".json")) continue;
+    let doc;
+    try { doc = JSON.parse(fs.readFileSync(new URL(`${d}/${f}`, CJ), "utf8").replace(/^\uFEFF/, "")); } catch { continue; }
+    assert.equal(validateSchema(schema, doc).length === 0, runtimeSchema(doc), `${d}/${f}: Brewlab ${validateSchema(schema, doc).map((e) => e.path.join(".") + " " + e.message).join("; ") || "passes"}, ajv ${ajv.errorsText(runtimeSchema.errors)}`);
+    n++;
+  }
+  assert.ok(n > 40, `checked ${n} fixtures`);
+  // Pruning takes out the failing value, not its neighbours.
+  const bad = { coffeejson: "1.3", recipes: [{ ...V60, steps: [{ at_s: 0, to_water: { value: 250, unit: "gram" }, action_duration_s: -5 }] }] };
+  const p = pruneToSchema(schema, bad);
+  assert.equal(p.ok, true);
+  assert.deepEqual(p.removed, ["recipes.0.steps.0.action_duration_s"]);
+  assert.deepEqual(p.value.recipes[0].steps[0], { at_s: 0, to_water: { value: 250, unit: "gram" } });
+});
+
+test("a share leaves out a value the sender got wrong that Brewlab carried (a negative duration, a roast date that isn't a day) and says so", () => {
+  const schema = loadCoffeeJsonSchema();
+  const gen = { name: "Brewlab", version: "0.0.0" };
+  const gear = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+  const r = { ...V60, steps: [{ at_s: 0, to_water: { value: 40, unit: "gram" } }, { at_s: 45, to_water: { value: 250, unit: "gram" }, action_duration_s: -5 }] };
+  const x = readCoffeeJson({ coffeejson: "1.3", recipes: [r] }, libCtx()).recipes[0];
+  const el = recipeElement(x.draft, gear, {}, x.carried);
+  assert.equal(runtimeSchema({ coffeejson: "1.3", recipes: [el] }), false, "carried as it came, it would fail");
+  const s = shareable(schema, "recipes", el, () => recipeElement(x.draft, gear, {}, null));
+  valid({ coffeejson: "1.3", generator: gen, recipes: [s.el] }, "the checked share", true);
+  assert.equal(s.el.steps[1].action_duration_s, undefined);
+  assert.deepEqual(s.el.steps[1].to_water, { value: 250, unit: "gram" }, "the rest of the step stays");
+  assert.match(s.notes.join(" "), /steps\[2\]\.action_duration_s of Morning Cone/);
+  // A bean whose carried roast date is Feb 30: left out of the share (it was refused on reading too).
+  const bean = { name: "Ridge Lot", roaster: { name: "Example Roasters" }, roast_date: "2026-02-30", origin: { items: [{ country: "KE" }] } };
+  const b = readCoffeeJson({ coffeejson: "1.3", beans: [bean] }, { ...libCtx(), today: "2026-12-01" }).beans[0];
+  assert.equal(b.draft.roastDate, null);
+  const be = beanElement(b.draft, cjVocab(), { roasterNotes: false }, b.carried).bean;
+  const sb = shareable(schema, "beans", be, () => beanElement(b.draft, cjVocab(), { roasterNotes: false }, null).bean);
+  assert.equal(sb.el.roast_date, undefined);
+  valid({ coffeejson: "1.3", generator: gen, beans: [sb.el] }, "the checked bean", true);
+  // Without a schema (the catalog file missing), nothing changes.
+  assert.equal(shareable(null, "recipes", el, () => ({})).el, el);
+});
+
+test("without the device's day, a roast date is checked against the server's day (not the latest day anywhere, UTC+14)", async () => {
+  const { app } = createApp(openDb(path.join(tmp, "today.db")));
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  try {
+    const d = new Date(Date.now() + 864e5); // tomorrow here: in the future for the server, though it may be today in UTC+14
+    const tomorrow = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/coffeejson/read`, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: JSON.stringify({ coffeejson: "1.3", beans: [{ name: "Tomorrow Lot", roast_date: tomorrow }] }), langs: ["en"] }) });
+    const body = await res.json();
+    assert.equal(res.status, 200, JSON.stringify(body));
+    assert.equal(body.beans[0].draft.roastDate, null);
+    assert.match(body.warnings.join(" ") + JSON.stringify(body.beans[0]), /in the future/);
+  } finally { server.close(); }
+});
+
+test("a share edits only what was edited: one field of a step, a step inserted, one share of a blend, the notes but not the name's translation", () => {
+  const gen = { name: "Brewlab", version: "0.0.0" }, ctx = { registry: registryLookup() };
+  const gear = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+  const r = { title: "Windows", coffee: { value: 15, unit: "gram" }, water: { value: 250, unit: "gram" },
+    steps: [{ kind: "bloom", at_s: 0, to_water: { min: 35, max: 45, unit: "gram" }, action_duration_s: 10, instruction: "swirl" },
+      { at_s: 45, to_water: { value: 150, unit: "gram" } }, { at_s: 90, to_water: { value: 250, unit: "gram" }, action_duration_s: 20 }] };
+  const x = readCoffeeJson({ coffeejson: "1.3", recipes: [r] }, libCtx()).recipes[0];
+  // Only the bloom's wording: its water window and duration stay.
+  const worded = toCoffeeJson({ ...x.draft, steps: x.draft.steps.map((s, i) => (i === 0 ? { ...s, detail: "swirl gently" } : s)) }, gear, gen, ctx, x.carried).recipes[0];
+  assert.deepEqual(worded.steps[0], { ...r.steps[0], instruction: "swirl gently" });
+  // A step inserted in the middle: the ones around it come back as they were (the last keeps its duration), the new one is Brewlab's.
+  const steps = [...x.draft.steps.slice(0, 2), { label: "Stir", detail: null, targetWaterG: null, atSec: 70 }, x.draft.steps[2]];
+  const ins = toCoffeeJson({ ...x.draft, steps }, gear, gen, ctx, x.carried).recipes[0];
+  assert.equal(ins.steps.length, 4);
+  assert.deepEqual([ins.steps[0], ins.steps[1], ins.steps[3]], r.steps);
+  assert.deepEqual(ins.steps[2], { kind: "stir", at_s: 70 });
+  // A step removed: the rest as they were.
+  const rem = toCoffeeJson({ ...x.draft, steps: [x.draft.steps[0], x.draft.steps[2]] }, gear, gen, ctx, x.carried).recipes[0];
+  assert.deepEqual(rem.steps, [r.steps[0], r.steps[2]]);
+  valid({ coffeejson: "1.3", recipes: [ins] }, "a recipe with a step inserted", true);
+
+  // A blend: one component's share changed rewrites only its percentage (the producer's role, the altitude in feet stay).
+  const bean = { name: "House Blend", roaster: { name: "Example Roastery" }, roaster_notes: ["cocoa"], lang: "en", localizations: { de: { name: "Hausmischung", roaster_notes: ["Kakao"] } },
+    origin: { type: "blend", items: [
+      { country: "BR", percentage: 60, producers: [{ name: "Example Farm", role: "farm" }], altitude: { value: 3600, unit: "foot" } },
+      { country: "ET", percentage: 40, varietals: ["Heirloom"] }] } };
+  const b = readCoffeeJson({ coffeejson: "1.3", beans: [bean] }, libCtx()).beans[0];
+  assert.equal(b.draft.components.length, 2, JSON.stringify(b.warnings));
+  const comps = b.draft.components.map((c, i) => ({ ...c, pct: i === 0 ? 70 : 30 }));
+  const out = beanElement({ ...b.draft, components: comps }, cjVocab(), { roasterNotes: true }, b.carried).bean;
+  assert.deepEqual(out.origin.items[0], { ...bean.origin.items[0], percentage: 70 });
+  assert.deepEqual(out.origin.items[1], { ...bean.origin.items[1], percentage: 30 });
+  // Tasting notes edited: the translated notes go, the translated name stays (it still matches).
+  const notes = beanElement({ ...b.draft, tastingNotes: ["cocoa", "plum"] }, cjVocab(), { roasterNotes: true }, b.carried).bean;
+  assert.deepEqual(notes.roaster_notes, ["cocoa", "plum"]);
+  assert.deepEqual(notes.localizations, { de: { name: "Hausmischung" } });
+  assert.equal(notes.lang, "en");
+  valid(bagToCoffeeJson(notes, [], gen), "a blend with edited notes", true);
 });

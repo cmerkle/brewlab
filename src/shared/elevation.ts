@@ -23,7 +23,7 @@ const isFt = (u?: string) => !!u && /^f/i.test(u);
  * Elevation text as metres: "1,900 m", "1800-2000 masl", "1.800–2.000 msnm", "5,000 ft–6,000 ft", "1900" (no unit = metres).
  * `exact` is false when the text hedged ("about 1,900 m"): the number is read, and the text is worth keeping as written.
  * null when the text is anything else ("up to 1900 m", "1,8 km", "2 lots at 1900 m", "-120 m", "high"), above MAX_ELEVATION_M,
- * or a range whose ends name different units: such text is never guessed at (callers put it in the notes).
+ * a range written top first ("2000–1800 m"), or a range whose ends name different units: such text is never guessed at (callers put it in the notes).
  */
 export function parseElevation(text: string | null | undefined): { low: number; high: number | null; exact: boolean } | null {
   const t = (text ?? "").trim().replace(/\s+/g, " ");
@@ -34,10 +34,11 @@ export function parseElevation(text: string | null | undefined): { low: number; 
   if (u1 && u2 && isFt(u1) !== isFt(u2)) return null;
   const ft = isFt(u2 ?? u1);
   const conv = (x: number) => (ft ? x * M_PER_FT : x);
-  let low = conv(toNum(i1, d1));
+  const low = conv(toNum(i1, d1));
   let high = i2 ? conv(toNum(i2, d2)) : null;
   if (!Number.isFinite(low) || (high != null && !Number.isFinite(high))) return null;
-  if (high != null && high < low) [low, high] = [high, low];
+  // A range written top first ("2000–1800 m") isn't guessed at, as numbers in that order are refused.
+  if (high != null && high < low) return null;
   if (high != null && high === low) high = null;
   if ((high ?? low) > MAX_ELEVATION_M) return null;
   return { low, high, exact: !hedge };

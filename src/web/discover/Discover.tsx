@@ -1,8 +1,9 @@
 import { httpUrl } from "../../shared/url";
 import { splitTags, statedText } from "../../shared/stash";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { parseElevation, type Elevation } from "../../shared/elevation";
-import { varietySuggestions } from "../../shared/composition";
+import { readElevation, type Elevation } from "../../shared/elevation";
+import { blendWords, tidyComponents, varietySuggestions, type Component } from "../../shared/composition";
+import { BlendFields, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
 import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
 import { Taste } from "./Taste";
@@ -110,8 +111,8 @@ const stated = statedText;
 const roastText = (v: string | null | undefined) => { const r = stated(v); return r && !/roast/i.test(r) ? `${r} roast` : r; };
 
 /** Species, variety, producer and elevation in one line ("Arabica · Gesha · Example Farm · 1,900–2,100 m"), or null. */
-const coffeeLine = (c: { species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null }, fmt: (e: Elevation) => string | null) =>
-  [c.species, c.variety, c.producer, fmt({ elevationLow: c.elevationLow ?? null, elevationHigh: c.elevationHigh ?? null })].filter(Boolean).join(" · ") || null;
+const coffeeLine = (c: { species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null }, fmt: (e: Elevation) => string | null) =>
+  [blendWords(c), c.species, c.variety, c.producer, fmt({ elevationLow: c.elevationLow ?? null, elevationHigh: c.elevationHigh ?? null })].filter(Boolean).join(" · ") || null;
 
 function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact?: boolean }) {
   const elev = useElevation();
@@ -351,6 +352,8 @@ const EMPTY_CAND = {
   kind: "pick", name: "", roaster: "", origin: "", processMethod: "", tastingNotes: "", roastLevel: "",
   species: "", variety: "", producer: "", elevationLow: null as number | null, elevationHigh: null as number | null,
   priceAmount: null as number | null, url: "", whyFit: "",
+  /** A blend's component cards, as typed (the bag editor's); empty = a single origin. */
+  components: [] as FormPart[],
 };
 
 function Refresh({ board, reload }: { board: Board; reload: () => void }) {
@@ -429,7 +432,8 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
   const { bags } = useData();
   const varieties = useMemo(() => varietySuggestions(bags, vocab.varieties), [bags, vocab.varieties]);
   const noteSuggestions = useMemo(() => [...new Set([...bags.flatMap((b) => b.tastingNotes ?? []), ...vocab.tastingNotes])], [bags, vocab.tastingNotes]);
-  const [f, setF] = useState(() => candidate ? { ...EMPTY_CAND, ...Object.fromEntries(Object.keys(EMPTY_CAND).map((k) => [k, candidate[k] ?? (EMPTY_CAND as any)[k]])) } as typeof EMPTY_CAND : EMPTY_CAND);
+  const [f, setF] = useState(() => candidate ? { ...EMPTY_CAND, ...Object.fromEntries(Object.keys(EMPTY_CAND).map((k) => [k, candidate[k] ?? (EMPTY_CAND as any)[k]])),
+    components: Array.isArray(candidate.components) ? (candidate.components as Component[]).map(formPart) : [] } as typeof EMPTY_CAND : EMPTY_CAND);
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = (k: keyof typeof EMPTY_CAND, v: any) => setF((x) => ({ ...x, [k]: v }));
@@ -456,14 +460,17 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
         const n = { ...x }, d = r.found ? r.draft : undefined;
         for (const k of ["name", "roaster", "origin", "processMethod", "tastingNotes", "roastLevel", "species", "variety", "producer"] as const)
           if (d?.[k] != null && x[k] === before[k]) n[k] = String(d[k]);
-        // The importer gives elevation as the page's text ("1,900 masl"): read as metres, like the bag editor.
-        const e = d?.elevation != null ? parseElevation(String(d.elevation)) : null;
-        if (e && x.elevationLow === before.elevationLow && x.elevationHigh === before.elevationHigh) { n.elevationLow = e.low; n.elevationHigh = e.high; }
+        // The importer gives elevation as the page's text ("1,900 masl"): read as metres, like the bag editor (only a plain number).
+        const e = d?.elevation != null ? readElevation(String(d.elevation)) : null;
+        if (e?.elevationLow != null && x.elevationLow === before.elevationLow && x.elevationHigh === before.elevationHigh) { n.elevationLow = e.elevationLow; n.elevationHigh = e.elevationHigh; }
         if (d?.priceCurrency === "USD" && d.price != null && x.priceAmount === before.priceAmount) n.priceAmount = d.price;
         if (x.url === before.url && httpUrl(d?.url ?? requestedLink)) n.url = d?.url ?? requestedLink;
         return n;
       });
-      setLinkMsg({ ok: r.found, text: r.message, aiFields: r.aiFields });
+      // A candidate has no notes: wording the page used for elevation that isn't a plain number is shown, not lost silently.
+      const elevWords = r.found && r.draft?.elevation != null ? readElevation(String(r.draft.elevation)) : null;
+      const elevLine = elevWords?.note ? ` The page says the elevation is "${String(r.draft!.elevation).trim()}"${elevWords.elevationLow != null ? ", filled in as a number" : ", which isn't a plain number, so it isn't filled in"}.` : "";
+      setLinkMsg({ ok: r.found, text: r.message + elevLine, aiFields: r.aiFields });
     } catch (e: any) {
       setLinkMsg({ ok: false, text: e.message });
     } finally {
@@ -475,8 +482,10 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
     setErr(null);
     setSaving(true);
     try {
-      if (candidate) await api.put(`/api/discover/candidates/${candidate.id}`, { ...candidate, ...f });
-      else await api.post("/api/discover/candidates", f);
+      // A blend's cards as components (a blend's own origin, process … are worked out from them by the server).
+      const body = { ...f, components: f.components.length >= 2 ? tidyComponents(f.components) : null };
+      if (candidate) await api.put(`/api/discover/candidates/${candidate.id}`, { ...candidate, ...body });
+      else await api.post("/api/discover/candidates", body);
       await onSaved();
     } catch (e: any) {
       setErr(e.message);
@@ -505,8 +514,10 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
           <Field label="Roaster" htmlFor="c-roaster"><ListTextInput single id="c-roaster" value={f.roaster} maxLength={200} suggestions={asSuggestions(used?.roasters)} onChange={(v) => set("roaster", v)} /></Field>
           <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">—</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel}</option>}</select></Field>
         </div>
-        {/* The coffee itself, like the bag editor's card: carried to the board pick and into the Stash when it's added. */}
-        <div className="group">
+        {/* The coffee itself, like the bag editor's card (a blend's component cards too): carried to the board pick and into the Stash when it's added. */}
+        {f.components.length >= 2 ? <BlendFields prefix="c" parts={f.components} onChange={(c) => set("components", c)} varieties={varieties} producers={asSuggestions(used?.producers)}
+          onSingle={(c) => setF((x) => ({ ...x, components: [], origin: c.origin, processMethod: c.processMethod, variety: c.variety, species: c.species, producer: c.producer, elevationLow: c.elevationLow, elevationHigh: c.elevationHigh }))} />
+        : <><div className="group">
           <ChoiceField id="c-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => set("origin", v)} />
           <ChoiceField id="c-processMethod" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => set("processMethod", v)} />
           <ChoiceField id="c-species" label="Species" value={f.species} options={vocab.species} onChange={(v) => set("species", v)} />
@@ -514,6 +525,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
           <Field label="Producer" htmlFor="c-producer"><ListTextInput single id="c-producer" value={f.producer} maxLength={200} placeholder="Farm or person" suggestions={asSuggestions(used?.producers)} onChange={(v) => set("producer", v)} /></Field>
           <Field label="Elevation" htmlFor="c-elevationLow"><ElevationInput id="c-elevation" low={f.elevationLow} high={f.elevationHigh} onChange={(lo, hi) => setF((x) => ({ ...x, elevationLow: lo, elevationHigh: hi }))} /></Field>
         </div>
+        <button type="button" className="blend-add" data-testid="c-make-blend" onClick={() => set("components", [{ ...EMPTY_PART, origin: f.origin, processMethod: f.processMethod, variety: f.variety, species: f.species, producer: f.producer, elevationLow: f.elevationLow, elevationHigh: f.elevationHigh }, { ...EMPTY_PART }])}>Make it a blend (several origins)</button></>}
         <div className="group">
           <TagInput id="c-tastingNotes" label="Tasting notes" tags={splitTags(f.tastingNotes)} onChange={(t) => set("tastingNotes", t.join(", "))}
             suggestions={noteSuggestions} placeholder="e.g. strawberry, then Enter" />

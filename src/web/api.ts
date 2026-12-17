@@ -276,6 +276,8 @@ export interface Bag {
 }
 
 export interface Pick {
+  /** A blend's components (two or more), carried to the bag when it's added. */
+  components?: import("../shared/composition").Component[] | null;
   species?: string | null;
   variety?: string | null;
   producer?: string | null;

@@ -354,6 +354,8 @@ function migrate(db: DB) {
   // Discover picks carry the coffee's species, variety, producer and elevation (metres) into the Stash.
   for (const c of ["species", "variety", "producer"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} TEXT`);
   for (const c of ["elevationLow", "elevationHigh"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} REAL`);
+  // …and a blend's components (JSON, like inventory_items.components).
+  if (!has("picks", "components")) db.exec("ALTER TABLE picks ADD COLUMN components TEXT");
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");

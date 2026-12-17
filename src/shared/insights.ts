@@ -131,17 +131,19 @@ export interface Ranked {
 /**
  * Group by a key, largest first — by count, or by the sum of `weight` when given (grams per grinder).
  * Missing keys are left out (and counted in `missing`). Past `limit` rows the tail folds into one
- * "Other" row (with how many groups it holds).
+ * "Other" row (with how many groups it holds). `unique` names what an item stands for when one thing is in several groups
+ * (a blend's brew under each origin): Other then counts each of those once, so it never holds "3 brews" of one brew.
  */
-export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1): { rows: Ranked[]; missing: number; total: number } {
-  type Acc = { label: string; count: number; value: number; sum: number; rated: number };
+export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1, unique?: (x: T) => unknown): { rows: Ranked[]; missing: number; total: number } {
+  type Acc = { label: string; count: number; value: number; sum: number; rated: number; items: T[] };
   const m = new Map<string, Acc>();
   let missing = 0;
   for (const x of items) {
     const raw = key(x)?.trim();
     if (!raw) { missing++; continue; }
     const k = raw.toLowerCase();
-    const e = m.get(k) ?? { label: raw, count: 0, value: 0, sum: 0, rated: 0 };
+    const e = m.get(k) ?? { label: raw, count: 0, value: 0, sum: 0, rated: 0, items: [] };
+    if (unique) e.items.push(x);
     e.count += counts(x); // a Use coffee tap adds grams (weight) but isn't a brew
     e.value += weight ? weight(x) || 0 : 1;
     const rt = rating(x);
@@ -157,7 +159,20 @@ export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, 
   if (all.length <= limit) return { rows: all.map(toRow), missing, total };
   const head = all.slice(0, limit - 1).map(toRow);
   const tail = all.slice(limit - 1);
-  const t = tail.reduce((a, e) => ({ label: "Other", count: a.count + e.count, value: a.value + e.value, sum: a.sum + e.sum, rated: a.rated + e.rated }), { label: "Other", count: 0, value: 0, sum: 0, rated: 0 });
+  let t: Acc = tail.reduce((a, e) => ({ label: "Other", count: a.count + e.count, value: a.value + e.value, sum: a.sum + e.sum, rated: a.rated + e.rated, items: [] }), { label: "Other", count: 0, value: 0, sum: 0, rated: 0, items: [] } as Acc);
+  if (unique) {
+    // Each thing once, however many of the folded groups it was in.
+    const seen = new Set<unknown>();
+    t = { label: "Other", count: 0, value: 0, sum: 0, rated: 0, items: [] };
+    for (const x of tail.flatMap((e) => e.items)) {
+      const id = unique(x);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      t.count += counts(x); t.value += weight ? weight(x) || 0 : 1;
+      const rt = rating(x);
+      if (rt != null) { t.sum += rt; t.rated++; }
+    }
+  }
   return { rows: [...head, { ...toRow(t), other: tail.length }], missing, total };
 }
 
@@ -258,8 +273,9 @@ export function coffeeValues(bag: InsightBag | null | undefined, field: CoffeeFi
   return v ? [v] : [];
 }
 /** Items once per value of `field` (`value` set; an item without one is kept once with null, so it's counted as missing). */
-export function byValue<T extends { bag?: InsightBag | null }>(items: T[], field: CoffeeField): (T & { value: string | null })[] {
-  return items.flatMap((x): (T & { value: string | null })[] => { const vs = coffeeValues(x.bag, field); return vs.length ? vs.map((value) => ({ ...x, value })) : [{ ...x, value: null }]; });
+export function byValue<T extends { bag?: InsightBag | null }>(items: T[], field: CoffeeField): (T & { value: string | null; src: T })[] {
+  // `src` is the item itself, so a chart can count a blend's brew once where groups fold together (rankBy's `unique`).
+  return items.flatMap((x): (T & { value: string | null; src: T })[] => { const vs = coffeeValues(x.bag, field); return vs.length ? vs.map((value) => ({ ...x, value, src: x })) : [{ ...x, value: null, src: x }]; });
 }
 export const brewBag = (b: InsightBrew, bags: Map<number, InsightBag>) => (b.inventoryId != null ? bags.get(b.inventoryId) ?? null : null);
 

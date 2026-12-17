@@ -3,15 +3,15 @@
 // sharing returns the document and its link. Nothing here calls out, so the online demo can use them too.
 import express, { type Request, type Response } from "express";
 import zlib from "node:zlib";
-import type { DB } from "./db.js";
+import { type DB, todayLocal } from "./db.js";
 import { uidOf } from "./auth.js";
 import { visibleRows, visibleRow, recipeScope } from "./sharing.js";
 import { gearRow, recipeRow, inventoryRow, carriedOf } from "./routes-brew.js";
-import { loadCatalog, gearFromCatalog, loadVocab, loadCoffeeJsonGear } from "./catalog.js";
+import { loadCatalog, gearFromCatalog, loadVocab, loadCoffeeJsonGear, loadCoffeeJsonSchema } from "./catalog.js";
 import { sameCoffee } from "./rules.js";
 import { VERSION } from "./about.js";
 import {
-  CoffeeJsonError, readCoffeeJson, toCoffeeJson, recipeElement, beanElement, bagToCoffeeJson, coffeeJsonFileName, isMethod,
+  CoffeeJsonError, readCoffeeJson, toCoffeeJson, recipeElement, beanElement, shareable, bagToCoffeeJson, coffeeJsonFileName, isMethod,
   COFFEEJSON_SHARE, FILE_MAX_BYTES, LINK_MAX_BYTES, bagBase, type BagBase, type Grinder, type CjVocab, type ReadContext,
 } from "../shared/coffeejson.js";
 
@@ -102,7 +102,7 @@ export function coffeeJsonRouter(db: DB) {
     const uid = uidOf(req);
     try {
       const registry = registryLookup();
-      const today = typeof req.body?.today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.today) ? req.body.today : null; // the device's local day
+      const today = typeof req.body?.today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.today) ? req.body.today : todayLocal(); // the device's local day, else the server's
       const ctx: ReadContext = { gear: myGear(req), libraryGrinder: (id) => libraryGrinder(registry(id)?.id ?? id), registry, langs, vocab: cjVocab(), countryName, today };
       const out = readCoffeeJson(decodeCoffeeJsonInput(input), ctx);
       // The Stash's own rule for the same coffee: name + roaster, among bags not finished.
@@ -139,25 +139,39 @@ export function coffeeJsonRouter(db: DB) {
     const row = db.prepare(`SELECT r.* FROM recipes r WHERE r.id=? AND ${sc.sql}`).get(Number(req.params.id), ...sc.args) as any;
     if (!row) return bad(res, "Recipe not found", 404);
     const rec = recipeRow(row);
-    const doc = toCoffeeJson(recipeOut(rec), gearFor(myGear(req), rec), generator(), { registry: registryLookup() }, carriedOf(row));
-    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson });
+    const gear = gearFor(myGear(req), rec), ctx = { registry: registryLookup() };
+    // Checked against the format before it goes out: a bad value carried from the sender's file is left out (and said).
+    const { el, notes } = shareable(loadCoffeeJsonSchema(), "recipes", recipeElement(recipeOut(rec), gear, ctx, carriedOf(row)), () => recipeElement(recipeOut(rec), gear, ctx, null));
+    const doc = { ...toCoffeeJson(recipeOut(rec), gear, generator(), ctx, null), recipes: [el] };
+    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson, leftOut: notes });
   });
 
   /**
    * A bag you can see, as a CoffeeJSON coffee: never its size, price, dates you bought or opened it, ratings or notes.
-   * `?recipes=1` adds your recipes for it (linked by being in the same file); `?notes=0` leaves its tasting notes out
-   * (they're sent as the roaster's).
+   * `?recipes=1` adds your recipes for it (linked by being in the same file); `?notes=1` sends its tasting notes as the
+   * roaster's (only when asked: they might be the person's own).
    */
   r.get("/inventory/:id/coffeejson", (req, res) => {
     const uid = uidOf(req);
     const row = visibleRow(db, uid, "stash", Number(req.params.id));
     if (!row) return bad(res, "Bag not found", 404);
     const bag = inventoryRow(db, row, uid);
-    const { bean, leftOut } = beanElement(bag, cjVocab(), { roasterNotes: req.query.notes !== "0" }, carriedOf(row));
+    const roasterNotes = req.query.notes === "1", schema = loadCoffeeJsonSchema();
+    const built = beanElement(bag, cjVocab(), { roasterNotes }, carriedOf(row));
+    const leftOut = built.leftOut;
+    const checked = shareable(schema, "beans", built.bean, () => beanElement(bag, cjVocab(), { roasterNotes }, null).bean);
+    const bean = checked.el;
+    leftOut.push(...checked.notes);
     // Only the person's own recipes go with a bag: a household member's (even shared ones) aren't theirs to send on.
     const rows = db.prepare(`SELECT r.* FROM recipes r WHERE r.inventoryId=? AND r.userId=? ORDER BY r.name`).all(row.id, uid) as any[];
     const gear = myGear(req), registry = registryLookup();
-    const recipes = req.query.recipes === "1" ? rows.slice(0, 20).map((x) => { const rec = recipeRow(x); return recipeElement(recipeOut(rec), gearFor(gear, rec), { registry }, carriedOf(x)); }) : [];
+    const withRecipes = req.query.recipes === "1";
+    const recipes = withRecipes ? rows.map((x) => {
+      const rec = recipeRow(x), g = gearFor(gear, rec);
+      const c = shareable(schema, "recipes", recipeElement(recipeOut(rec), g, { registry }, carriedOf(x)), () => recipeElement(recipeOut(rec), g, { registry }, null));
+      leftOut.push(...c.notes);
+      return c.el;
+    }) : [];
     // The file as it's saved (pretty-printed, UTF-8) must be one Brewlab can open again: recipes beyond that are left out, and said.
     const fileBytes = (d: unknown) => Buffer.byteLength(JSON.stringify(d, null, 2) + "\n");
     let doc = bagToCoffeeJson(bean, recipes, generator());
@@ -168,9 +182,11 @@ export function coffeeJsonRouter(db: DB) {
     // been changed since; otherwise the share asks (and starts with them off: they might be the person's own).
     const carried = carriedOf(row);
     const notesFromRoaster = !!carried && Array.isArray((carried.raw as any)?.roaster_notes) && (carried.base as BagBase).tastingNotes === bagBase(bag).tastingNotes;
-    const shown = rows.slice(0, 20);
-    res.json({ document: doc, filename: coffeeJsonFileName(bag.name), link: coffeeJsonLink(doc), leftOut, recipeCount: shown.length, fromCoffeeJson: bag.fromCoffeeJson,
-      hasNotes: bag.tastingNotes.length > 0, notesFromRoaster, recipeNames: shown.map((x) => x.name), recipesWithNotes: shown.filter((x) => x.notes?.trim()).map((x) => x.name) });
+    // The names say what's in the file: with recipes, the ones that fit (and the ones left out); without, the ones there are.
+    const included = withRecipes ? rows.slice(0, recipes.length) : rows;
+    res.json({ document: doc, filename: coffeeJsonFileName(bag.name), link: coffeeJsonLink(doc), leftOut, recipeCount: rows.length, fromCoffeeJson: bag.fromCoffeeJson,
+      hasNotes: bag.tastingNotes.length > 0, notesFromRoaster, recipeNames: included.map((x) => x.name), recipesLeftOut: withRecipes ? rows.slice(recipes.length).map((x) => x.name) : [],
+      recipesWithNotes: included.filter((x) => x.notes?.trim()).map((x) => x.name) });
   });
   return r;
 }

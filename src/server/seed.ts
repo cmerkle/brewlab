@@ -128,7 +128,9 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       // A blend's own fields are its components' summary (src/shared/composition.ts).
       const unread: string[] = []; // elevation text that couldn't be read (or hedged): kept in the bag's notes
       const parts = tidyComponents(Array.isArray(i0.components) ? i0.components : [], unread);
-      const i = parts.length >= 2 && !componentsProblem(parts) ? { ...i0, ...summaryOf(parts), components: JSON.stringify(parts) } : { ...i0, components: null };
+      // As the API does: two or more = a blend (its own values their summary); one left = a single origin with its values.
+      const one = parts.length === 1 ? Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)) : {};
+      const i = parts.length >= 2 && !componentsProblem(parts) ? { ...i0, ...summaryOf(parts), components: JSON.stringify(parts) } : { ...i0, ...one, components: null };
       const { note: elevNote, ...elev } = seedElevation(i);
       if (elevNote) unread.push(elevNote);
       upsert(db, "inventory_items", {

@@ -4,7 +4,7 @@ import { exportItem } from "../ItemsTransfer";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { parseElevation } from "../../shared/elevation";
+import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew } from "../api";
 import { useMe } from "../Auth";
 import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, fmtRating, confirmDiscard, CardHead } from "../ui";
@@ -660,15 +660,66 @@ function ImagePicker({ id, label, onImage, disabled }: { id: string; label: stri
  * Add / edit a bag. `copyOf` starts a NEW bag from an existing one (bought more than one bag):
  * everything about the coffee is copied; opened/finished dates and the rating start empty.
  */
-type FormPart = { name: string; origin: string; processMethod: string; variety: string; species: string; producer: string; elevationLow: number | null; elevationHigh: number | null; pct: number | null };
-const EMPTY_PART: FormPart = { name: "", origin: "", processMethod: "", variety: "", species: "", producer: "", elevationLow: null, elevationHigh: null, pct: null };
-const formPart = (c: Component): FormPart => ({ name: c.name ?? "", origin: c.origin ?? "", processMethod: c.processMethod ?? "", variety: c.variety ?? "", species: c.species ?? "", producer: c.producer ?? "", ...elevOf(c), pct: c.pct ?? null });
-/** Elevation numbers from a bag, component or draft, reading old text ("1,900 m") when there are no numbers. */
+export type FormPart = { name: string; origin: string; processMethod: string; variety: string; species: string; producer: string; elevationLow: number | null; elevationHigh: number | null; pct: number | null };
+export const EMPTY_PART: FormPart = { name: "", origin: "", processMethod: "", variety: "", species: "", producer: "", elevationLow: null, elevationHigh: null, pct: null };
+export const formPart = (c: Component): FormPart => ({ name: c.name ?? "", origin: c.origin ?? "", processMethod: c.processMethod ?? "", variety: c.variety ?? "", species: c.species ?? "", producer: c.producer ?? "", ...elevOf(c), pct: c.pct ?? null });
+/** Elevation numbers from a bag, component or draft, reading old text ("1,900 m") when there are no numbers, as the server does. */
 const elevOf = (x: { elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null } | null | undefined) => {
   if (x?.elevationLow != null) return { elevationLow: x.elevationLow, elevationHigh: x.elevationHigh ?? null };
-  const p = parseElevation(x?.elevation);
-  return { elevationLow: p?.low ?? null, elevationHigh: p?.high ?? null };
+  const r = readElevation(x?.elevation);
+  return { elevationLow: r.elevationLow, elevationHigh: r.elevationHigh };
 };
+/** What old elevation text couldn't say as numbers ("Elevation: up to 1,900 m"), for the notes; null when nothing. */
+const elevNote = (x: { elevationLow?: number | null; elevation?: string | null } | null | undefined) => (x?.elevationLow != null ? null : readElevation(x?.elevation).note);
+
+/**
+ * A blend's component cards (the bag editor's and a Discover candidate's): two or more, each with origin, share, process,
+ * species, variety, producer, elevation and an optional name; the summary of what the coffee as a whole says above them
+ * and the shares line below. Removing down to one gives that one back (`onSingle`) to become the single origin's fields.
+ */
+export function BlendFields({ prefix, parts, onChange, onSingle, varieties, producers }: {
+  prefix: string; parts: FormPart[]; onChange: (p: FormPart[]) => void; onSingle: (p: FormPart) => void;
+  varieties: ReturnType<typeof varietySuggestions>; producers: ReturnType<typeof asSuggestions>;
+}) {
+  const vocab = useVocab();
+  const setPart = (i: number, p: Partial<FormPart>) => onChange(parts.map((c, j) => (j === i ? { ...c, ...p } : c)));
+  const removePart = (i: number) => {
+    const rest = parts.filter((_, j) => j !== i);
+    if (rest.length >= 2) return onChange(rest);
+    onSingle(rest[0] ?? EMPTY_PART);
+  };
+  // The shares line counts every card on screen (an empty one still needs its share).
+  const shown = parts.map((c) => ({ pct: c.pct }));
+  const shares = pctTotal(shown);
+  const sum = summaryOf(tidyComponents(parts));
+  const summary = ([["Origin", sum.origin], ["Process", sum.processMethod], ["Species", sum.species], ["Variety", sum.variety]] as const)
+    .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ") || null;
+  const id = (i: number, k: string) => `${prefix}-c${i}-${k}`;
+  return <>
+    <h3 className="group-title">Blend</h3>
+    {/* What the coffee as a whole says (its own fields, saved from the components), updating as they're edited. */}
+    {summary && <p className="hint blend-total" data-testid={`${prefix}-blend-summary`}>{summary}</p>}
+    {parts.map((c, i) => (
+      <div key={i} className="group step-edit blend-part" data-testid={`${prefix}-part-${i}`}>
+        <div className="step-head"><strong>Component {i + 1}</strong><button type="button" className="link danger" data-testid={`${prefix}-part-remove-${i}`} onClick={() => removePart(i)}>Remove</button></div>
+        <ChoiceField id={id(i, "origin")} label="Origin" value={c.origin} options={vocab.origins.filter((o) => !BLEND_ORIGIN.test(o))} onChange={(v) => setPart(i, { origin: v })} />
+        <Field label="Share (%)" htmlFor={id(i, "pct")} info="Optional. When every component has one they must add up to 100%."><NumInput id={id(i, "pct")} value={c.pct} min={0} max={100} decimals={1} onChange={(n) => setPart(i, { pct: n })} /></Field>
+        <ChoiceField id={id(i, "processMethod")} label="Process" value={c.processMethod} options={vocab.processes} onChange={(v) => setPart(i, { processMethod: v })} />
+        <ChoiceField id={id(i, "species")} label="Species" value={c.species} options={vocab.species} onChange={(v) => setPart(i, { species: v })} />
+        <Field label="Variety" htmlFor={id(i, "variety")}><ListTextInput id={id(i, "variety")} value={c.variety} maxLength={200} placeholder="e.g. Caturra, Castillo" suggestions={varieties} onChange={(v) => setPart(i, { variety: v })} /></Field>
+        <Field label="Producer" htmlFor={id(i, "producer")}><ListTextInput single id={id(i, "producer")} value={c.producer} maxLength={200} placeholder="Farm or person" suggestions={producers} onChange={(v) => setPart(i, { producer: v })} /></Field>
+        <Field label="Elevation" htmlFor={id(i, "elevationLow")}><ElevationInput id={id(i, "elevation")} low={c.elevationLow} high={c.elevationHigh} onChange={(lo, hi) => setPart(i, { elevationLow: lo, elevationHigh: hi })} /></Field>
+        <Field label="Name" htmlFor={id(i, "name")}><input id={id(i, "name")} value={c.name} maxLength={200} placeholder="Optional" onChange={(e) => setPart(i, { name: e.target.value })} /></Field>
+      </div>
+    ))}
+    <p className="hint blend-total" data-testid={`${prefix}-blend-total`} role="status">
+      {!shares?.any ? "No shares given (that's fine if the roaster doesn't publish them)."
+        : shares.all ? (Math.abs(shares.total - 100) <= 0.5 ? "Shares add up to 100%." : `Shares add up to ${shares.total}%: they must add up to 100%.`)
+        : `${shares.total}% stated · ${unstatedWords(shown) ?? "nothing left for the rest"}`}
+    </p>
+    {parts.length < MAX_COMPONENTS && <button type="button" className="blend-add" data-testid={`${prefix}-add-part`} onClick={() => onChange([...parts, { ...EMPTY_PART }])}>Add component</button>}
+  </>;
+}
 
 export type AssistantBagDraft = { name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null; species?: string | null; components?: Component[] | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
 export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carried, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
@@ -689,7 +740,8 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
     components: (src?.components ?? []).map(formPart),
     roastLevel: src?.roastLevel ?? "", roastDate: src?.roastDate ?? "", purchaseDate: src?.purchaseDate ?? "",
     openedDate: bag?.openedDate ?? "", finishedDate: bag?.finishedDate ?? "", amountG: src?.amountG ?? null as number | null,
-    price: src?.price ?? null as number | null, url: src?.url ?? "", rating: bag?.rating ?? null as number | null, notes: src?.notes ?? "",
+    price: src?.price ?? null as number | null, url: src?.url ?? "", rating: bag?.rating ?? null as number | null,
+    notes: [src?.notes, elevNote(src as any)].filter(Boolean).join("\n"),
     photo: src?.photo ?? null as string | null,
     tastingNotes: src?.tastingNotes ?? ([] as string[]),
     restWindow: src?.restWindow ?? null as { rest: number; peakEnd: number } | null,
@@ -733,8 +785,13 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
       if (!d) return n;
       for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel", "roastDate"] as const) if (d[k] && unchanged(k)) n[k] = String(d[k]);
       for (const k of ["variety", "producer"] as const) if (d[k] && unchanged(k)) n[k] = String(d[k]);
-      const e = elevOf({ elevation: d.elevation == null ? null : String(d.elevation) });
-      if (e.elevationLow != null && unchanged("elevationLow") && unchanged("elevationHigh")) Object.assign(n, e);
+      const old = { elevation: d.elevation == null ? null : String(d.elevation) };
+      const e = elevOf(old), note = elevNote(old);
+      if (unchanged("elevationLow") && unchanged("elevationHigh")) {
+        if (e.elevationLow != null) Object.assign(n, e);
+        // Wording the page used that isn't a plain number ("up to 1,900 m", "around 1,600 m") is kept in the notes.
+        if (note && !n.notes.includes(note)) n.notes = [n.notes, note].filter(Boolean).join("\n");
+      }
       if (d.amountG != null && unchanged("amountG")) n.amountG = Number(d.amountG);
       if (d.price != null && d.priceCurrency === "USD" && unchanged("price")) n.price = Number(d.price);
       if (d.tastingNotes && unchanged("tastingNotes")) n.tastingNotes = [...new Set([...n.tastingNotes, ...splitTags(String(d.tastingNotes))])];
@@ -839,22 +896,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   };
   // Blends: two or more components; removing down to one makes it a single origin again (its fields become the bag's).
   const blend = f.components.length >= 2;
-  const setPart = (i: number, p: Partial<FormPart>) => set("components", f.components.map((c, j) => (j === i ? { ...c, ...p } : c)));
   const makeBlend = () => set("components", [{ ...EMPTY_PART, origin: f.origin, processMethod: f.processMethod, variety: f.variety, species: f.species, producer: f.producer, elevationLow: f.elevationLow, elevationHigh: f.elevationHigh }, { ...EMPTY_PART }]);
-  const removePart = (i: number) => {
-    const rest = f.components.filter((_, j) => j !== i);
-    if (rest.length >= 2) return set("components", rest);
-    const c = rest[0] ?? EMPTY_PART;
-    setF((x) => ({ ...x, components: [], origin: c.origin, processMethod: c.processMethod, variety: c.variety, species: c.species, producer: c.producer, elevationLow: c.elevationLow, elevationHigh: c.elevationHigh }));
-  };
-  // The shares line counts every card on screen (an empty one still needs its share).
-  const shown = f.components.map((c) => ({ pct: c.pct }));
-  const shares = blend ? pctTotal(shown) : null;
-  const blendSummary = blend ? (() => {
-    const sum = summaryOf(tidyComponents(f.components));
-    return ([["Origin", sum.origin], ["Process", sum.processMethod], ["Species", sum.species], ["Variety", sum.variety]] as const)
-      .filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ") || null;
-  })() : null;
   const text = (k: "name" | "roaster" | "origin" | "processMethod" | "roastLevel" | "variety" | "producer", label: string, placeholder?: string) => (
     <Field label={label} htmlFor={`bf-${k}`}>{k === "variety"
       ? <ListTextInput id="bf-variety" value={f.variety} maxLength={200} placeholder={placeholder} suggestions={varieties} onChange={(v) => set("variety", v)} />
@@ -957,31 +999,8 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           </div>
           <button type="button" className="blend-add" data-testid="bf-make-blend" onClick={makeBlend}>Make it a blend (several origins)</button>
         </> : <>
-          <h3 className="group-title">Blend</h3>
-          {/* What the bag as a whole says (its own fields, saved from the components), updating as they're edited. */}
-          {blendSummary && <p className="hint blend-total" data-testid="bf-blend-summary">{blendSummary}</p>}
-          {f.components.map((c, i) => (
-            <div key={i} className="group step-edit blend-part" data-testid={`bf-part-${i}`}>
-              <div className="step-head"><strong>Component {i + 1}</strong><button type="button" className="link danger" data-testid={`bf-part-remove-${i}`} onClick={() => removePart(i)}>Remove</button></div>
-              <ChoiceField id={`bf-c${i}-origin`} label="Origin" value={c.origin} options={vocab.origins.filter((o) => !BLEND_ORIGIN.test(o))} onChange={(v) => setPart(i, { origin: v })} />
-              <Field label="Share (%)" htmlFor={`bf-c${i}-pct`} info="Optional. When every component has one they must add up to 100%."><NumInput id={`bf-c${i}-pct`} value={c.pct} min={0} max={100} decimals={1} onChange={(n) => setPart(i, { pct: n })} /></Field>
-              <ChoiceField id={`bf-c${i}-processMethod`} label="Process" value={c.processMethod} options={vocab.processes} onChange={(v) => setPart(i, { processMethod: v })} />
-              <ChoiceField id={`bf-c${i}-species`} label="Species" value={c.species} options={vocab.species} onChange={(v) => setPart(i, { species: v })} />
-              {([["variety", "Variety", "e.g. Caturra, Castillo", 200], ["producer", "Producer", "Farm or person", 200], ["name", "Name", "Optional", 200]] as const).map(([k, label, ph, max]) => (
-                <Field key={k} label={label} htmlFor={`bf-c${i}-${k}`}>{k === "variety"
-                  ? <ListTextInput id={`bf-c${i}-variety`} value={c.variety} maxLength={max} placeholder={ph} suggestions={varieties} onChange={(v) => setPart(i, { variety: v })} />
-                  : k === "producer"
-                  ? <ListTextInput single id={`bf-c${i}-producer`} value={c.producer} maxLength={max} placeholder={ph} suggestions={asSuggestions(used?.producers)} onChange={(v) => setPart(i, { producer: v })} />
-                  : <input id={`bf-c${i}-${k}`} value={c[k]} maxLength={max} placeholder={ph} onChange={(e) => setPart(i, { [k]: e.target.value })} />}</Field>
-              )).flatMap((el, j) => (j === 2 ? [<Field key="elev" label="Elevation" htmlFor={`bf-c${i}-elevationLow`}><ElevationInput id={`bf-c${i}-elevation`} low={c.elevationLow} high={c.elevationHigh} onChange={(lo, hi) => setPart(i, { elevationLow: lo, elevationHigh: hi })} /></Field>, el] : [el]))}
-            </div>
-          ))}
-          <p className="hint blend-total" data-testid="bf-blend-total" role="status">
-            {!shares?.any ? "No shares given (that's fine if the roaster doesn't publish them)."
-              : shares.all ? (Math.abs(shares.total - 100) <= 0.5 ? "Shares add up to 100%." : `Shares add up to ${shares.total}%: they must add up to 100%.`)
-              : `${shares.total}% stated · ${unstatedWords(shown) ?? "nothing left for the rest"}`}
-          </p>
-          {f.components.length < MAX_COMPONENTS && <button type="button" className="blend-add" data-testid="bf-add-part" onClick={() => set("components", [...f.components, { ...EMPTY_PART }])}>Add component</button>}
+          <BlendFields prefix="bf" parts={f.components} onChange={(c) => set("components", c)} onSingle={(c) => setF((x) => ({ ...x, components: [], origin: c.origin, processMethod: c.processMethod, variety: c.variety, species: c.species, producer: c.producer, elevationLow: c.elevationLow, elevationHigh: c.elevationHigh }))}
+            varieties={varieties} producers={asSuggestions(used?.producers)} />
         </>}
         <div className="group">
           <TagInput id="bf-tags" label="Tasting notes" tags={f.tastingNotes} onChange={(t) => set("tastingNotes", t)}

@@ -69,7 +69,10 @@ export function tidyBags(db: DB): { roast: number; tags: number; elevation: numb
  * ("Elevation: high"), never lost; the text is then cleared, so this runs once per bag.
  */
 export function migrateElevations(db: DB): number {
-  const rows = db.prepare("SELECT id, ownerId, elevation, components, notes FROM inventory_items WHERE (elevation IS NOT NULL AND TRIM(elevation) <> '') OR components LIKE '%\"elevation\":\"%'").all() as any[];
+  // Components are looked at as JSON (however it was written, compact or pretty-printed), not as text.
+  const oldParts = (c: string | null) => { try { const x = c ? JSON.parse(c) : null; return Array.isArray(x) && x.some((p) => p && typeof p === "object" && "elevation" in p); } catch { return false; } };
+  const rows = (db.prepare("SELECT id, ownerId, elevation, components, notes FROM inventory_items WHERE (elevation IS NOT NULL AND TRIM(elevation) <> '') OR components IS NOT NULL").all() as any[])
+    .filter((r) => r.elevation?.trim() || oldParts(r.components));
   if (!rows.length) return 0;
   const up = db.prepare("UPDATE inventory_items SET elevation=NULL, elevationLow=COALESCE(elevationLow, ?), elevationHigh=CASE WHEN elevationLow IS NULL THEN ? ELSE elevationHigh END, components=? WHERE id=?");
   // A blend's own elevation is its components' summary: worked out again once their text is numbers.

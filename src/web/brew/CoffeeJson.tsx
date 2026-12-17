@@ -20,7 +20,8 @@ export function importedDraft(x: ImportedRecipe, bag?: { id: number; name: strin
   const grindLine = pick?.how === "same" ? `Grind: ${x.statedGrind}, as the recipe says.`
     : pick?.how === "converted" ? `Grind: Brewlab's conversion for your ${pick.name} from the recipe's ${x.statedGrind} (not the recipe's own number${pick.note ? `; ${pick.note}` : ""}). Switching grinders converts it again.`
     : null;
-  const inventoryId = x.draft.inventoryId ?? bag?.id ?? null;
+  // The bag the import flow resolved (a bag just added from the list wins over the match the reader found), else the reader's.
+  const inventoryId = bag?.id ?? x.draft.inventoryId ?? null;
   return {
     // The editor takes empty numbers for an unsaved recipe (it asks for them before saving).
     initial: { ...x.draft, inventoryId, coffee: inventoryId != null ? null : x.draft.coffee, steps: x.draft.steps.map((s) => ({ ...s, detail: s.detail ?? "" })) } as unknown as Partial<Recipe>,
@@ -194,7 +195,7 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
 }
 
 type ShareOut = { document: unknown; filename: string; link: string | null; fromCoffeeJson?: boolean; leftOut?: string[]; recipeCount?: number; hasNotes?: boolean;
-  notesFromRoaster?: boolean; recipeNames?: string[]; recipesWithNotes?: string[] };
+  notesFromRoaster?: boolean; recipeNames?: string[]; recipesLeftOut?: string[]; recipesWithNotes?: string[] };
 
 /** Share a recipe, or a bag (optionally with its recipes), as CoffeeJSON: copy or share its link, or save the file. */
 export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag?: Bag; onClose: () => void }) {
@@ -212,7 +213,7 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
   const url = recipe ? `/api/recipes/${recipe.id}/coffeejson` : `/api/inventory/${bag!.id}/coffeejson?recipes=${withRecipes ? 1 : 0}&notes=${roasterNotes ? 1 : 0}`;
   useEffect(() => {
     let live = true;
-    setManual(null);
+    setManual(null); setError(null);
     api.get<ShareOut>(url).then((o) => {
       if (!live) return;
       setOut(o); setOutUrl(url);
@@ -252,7 +253,8 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
           <div className="group">
             {!!out.recipeCount && <label className="check"><input type="checkbox" checked={withRecipes} onChange={(e) => setWithRecipes(e.target.checked)} data-testid="cj-share-recipes" /> Include {out.recipeCount === 1 ? "its recipe" : `its ${out.recipeCount} recipes`}</label>}
             {!!out.recipeCount && withRecipes && <p className="muted small" data-testid="cj-share-recipe-list">
-              {out.recipeNames?.join(", ")}: each with its steps, gear by name and grind{out.recipesWithNotes?.length ? <>, and the notes of {out.recipesWithNotes.join(", ")}</> : ""}.</p>}
+              {ready ? <>{out.recipeNames?.join(", ")}: each with its steps, gear by name and grind{out.recipesWithNotes?.length ? <>, and the notes of {out.recipesWithNotes.join(", ")}</> : ""}.
+                {!!out.recipesLeftOut?.length && <> Left out (the file would be too big): {out.recipesLeftOut.join(", ")}.</>}</> : "Updating…"}</p>}
             {out.hasNotes && <label className="check"><input type="checkbox" checked={roasterNotes} onChange={(e) => { notesTouched.current = true; setRoasterNotes(e.target.checked); }} data-testid="cj-share-notes" /> Send the tasting notes as the roaster's
               <span className="muted small"> ({out.notesFromRoaster ? "they came from the roaster's CoffeeJSON" : "leave this off if they're your own"})</span></label>}
           </div>
@@ -274,11 +276,11 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
             </Field>
           </div>
           {!!out.leftOut?.length && <p className="muted small" data-testid="cj-left-out">Not included: {out.leftOut.join("; ")}.</p>}
-          {/* Exactly what goes out, before it's sent. */}
-          <details className="cj-preview" data-testid="cj-share-preview">
+          {/* Exactly what goes out, before it's sent (only once it matches the options picked). */}
+          {ready && <details className="cj-preview" data-testid="cj-share-preview">
             <summary>See what's in it</summary>
             <pre tabIndex={0} aria-label="What will be shared">{json}</pre>
-          </details>
+          </details>}
         </>)}
         <ErrorBox error={error} />
       </div>

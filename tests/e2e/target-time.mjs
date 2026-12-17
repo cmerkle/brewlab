@@ -39,6 +39,13 @@ try {
   await page.keyboard.press("End");
   await page.keyboard.press("Backspace");
   assert.equal(await page.locator("#re-target").inputValue(), "", "Backspace after a tap clears it");
+  // Wherever the caret lands (a phone puts it under the finger), the first key starts a new time.
+  await page.locator("#re-target").fill("3:15");
+  await page.locator("#re-target").blur();
+  await page.locator("#re-target").click();
+  await page.keyboard.press("Home");
+  await page.keyboard.type("9");
+  assert.equal(await page.locator("#re-target").inputValue(), "0:09", "9 typed at the start of 3:15 after a tap");
   await page.locator("#re-target").fill("3:15");
   assert.equal(await page.locator("#re-target").inputValue(), "3:15", "a pasted 3:15 works too");
   assert.equal(await page.locator("#re-target").getAttribute("inputmode"), "numeric", "the number pad");

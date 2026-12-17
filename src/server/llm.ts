@@ -143,6 +143,12 @@ const Candidate = z.object({
   producer: z.string().default("").describe("producer, farm, washing station or cooperative as stated, or empty"),
   elevationLow: z.number().nullable().default(null).describe("elevation in metres (feet × 0.3048): the one number or the low end of a range; null if not stated"),
   elevationHigh: z.number().nullable().default(null).describe("the top of a stated elevation range in metres; null for one number"),
+  components: z.array(z.object({
+    origin: z.string().nullable().default(null), name: z.string().nullable().default(null), processMethod: z.string().nullable().default(null),
+    species: z.string().nullable().default(null), variety: z.string().nullable().default(null), producer: z.string().nullable().default(null),
+    elevationLow: z.number().nullable().default(null), elevationHigh: z.number().nullable().default(null),
+    pct: z.number().nullable().default(null).describe("its share in percent, only when the roaster states it"),
+  })).nullable().default(null).describe("for a blend, each component the roaster lists (origin, process, variety …); null for a single origin"),
   priceAmount: z.number().nullable(),
   url: z.string(),
   whyFit: z.string(),

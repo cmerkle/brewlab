@@ -9,7 +9,7 @@ import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
 const carried = z.object({ raw: z.record(z.string(), z.unknown()), base: z.record(z.string(), z.unknown()) })
   .refine((c) => JSON.stringify(c).length <= CARRIED_MAX_BYTES, "That CoffeeJSON entry is too big to keep with it.").nullable().optional();
 
-import { MAX_COMPONENTS } from "../shared/composition.js";
+import { MAX_COMPONENTS, componentsProblem, tidyComponents } from "../shared/composition.js";
 import { MAX_ELEVATION_M } from "../shared/elevation.js";
 
 /** Numeric limits — the single source for server validation AND form inputs (served at /api/schema). */
@@ -169,11 +169,16 @@ const elevOrder: [(x: { elevationLow?: number | null; elevationHigh?: number | n
   (x) => x.elevationLow == null || x.elevationHigh == null || x.elevationHigh >= x.elevationLow,
   { message: "The top of the elevation range is below the bottom.", path: ["elevationHigh"] },
 ];
+/** A top with no bottom is refused too (clearing the bottom of 1,800–2,000 used to save 2,000 as the elevation, silently). */
+const elevNeedsLow: typeof elevOrder = [
+  (x) => x.elevationHigh == null || x.elevationLow != null,
+  { message: "Enter the bottom of the elevation range too (a single elevation goes in the first box).", path: ["elevationLow"] },
+];
 const ComponentSchema = z.object({
   name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200),
   elevationLow: elev, elevationHigh: elev, elevation: str(100),
   pct: z.number().min(0).max(100).nullable().optional(),
-}).refine(...elevOrder);
+}).refine(...elevOrder).refine(...elevNeedsLow);
 
 export const InventorySchema = z.object({
   name: z.string().trim().min(1, "Coffee name is required").max(200),
@@ -209,7 +214,7 @@ export const InventorySchema = z.object({
   photo: z.string().regex(/^\/uploads\/bag-[\w.-]+\.(jpg|png)$/, "Invalid photo reference").nullable().optional(),
   /** Tasting-note tags ("strawberry", "milk chocolate"). */
   tastingNotes: z.array(z.string().trim().min(1).max(60, "A tasting note can be at most 60 characters")).max(40).optional(),
-}).refine(...elevOrder);
+}).refine(...elevOrder).refine(...elevNeedsLow);
 
 /** Exactly a recommendation's fields. */
 export const RecommendationSchema = z
@@ -224,9 +229,14 @@ export const RecommendationSchema = z
     priceText: z.string().max(100).nullable().optional(),
     url: linkUrl,
     ...coffeeExtras,
+    components: z.array(ComponentSchema).max(MAX_COMPONENTS, `A blend can have at most ${MAX_COMPONENTS} components.`).nullable().optional(),
   })
   .strict()
-  .refine(...elevOrder);
+  .refine(...elevOrder).refine(...elevNeedsLow).superRefine((x, ctx) => {
+    const parts = tidyComponents(x.components);
+    const problem = parts.length >= 2 ? componentsProblem(parts) : null;
+    if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["components"] });
+  });
 
 const rangeVal = z.number().nullable().optional();
 export const GrindRangesSchema = z
@@ -311,7 +321,13 @@ export const CandidateSchema = z.object({
   whyFit: str(2000),
   brewTip: str(1000),
   funkRisk: str(500),
-}).refine(...elevOrder);
+  /** A blend's components (two or more), like a bag's; they go on to the pick and the bag. */
+  components: z.array(ComponentSchema).max(MAX_COMPONENTS, `A blend can have at most ${MAX_COMPONENTS} components.`).nullable().optional(),
+}).refine(...elevOrder).refine(...elevNeedsLow).superRefine((x, ctx) => {
+  const parts = tidyComponents(x.components);
+  const problem = parts.length >= 2 ? componentsProblem(parts) : null;
+  if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["components"] });
+});
 export type Candidate = z.infer<typeof CandidateSchema>;
 
 export function firstError(e: z.ZodError): string {
@@ -319,5 +335,5 @@ export function firstError(e: z.ZodError): string {
   if (!i) return "Invalid input";
   const where = i.path.length ? `${i.path.join(".")}: ` : "";
   // Our messages already name the field; only prefix zod's generic ones.
-  return /must|required|Dates|Link|Rating|Choose|needs|can't|units are/.test(i.message) ? i.message : `${where}${i.message}`;
+  return /must|required|Dates|Link|Rating|Choose|needs|can't|units are|elevation range/.test(i.message) ? i.message : `${where}${i.message}`;
 }

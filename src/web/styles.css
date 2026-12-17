@@ -690,6 +690,8 @@ button.choice span { font-weight: 400; font-size: .85rem; opacity: .8; }
 label.tpl { display: flex; align-items: center; gap: 12px; width: 100%; cursor: pointer; }
 label.tpl input { width: 20px; height: 20px; flex: 0 0 auto; }
 .row-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* Text buttons side by side in a form row (Copy link, Share…) still get a full tap height. */
+.row-actions > button.link { min-height: 44px; padding: 0 4px; }
 
 /* ---------- Discover: your taste, AI provider ---------- */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
@@ -974,9 +976,10 @@ div.group > .field > input, div.group > .field > select, div.group > .field > .d
 div.group > .field > input { max-width: 260px; }
 div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: auto; }
 /* Elevation: low – high (optional) and the unit, together where a value goes. */
-.elev-range { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.elev-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .elev-range > input { flex: 1 1 0; min-width: 0; }
 .elev-range > .unit { color: var(--muted); }
+.elev-range > .elev-error { flex-basis: 100%; text-align: right; margin: 0; } /* a top below the bottom, on its own line */
 .elev-band { gap: 6px; align-items: center; flex: 0 0 auto; }
 .elev-band input { width: 6.5em; text-align: right; }
 .elev-band .unit { color: var(--muted); }

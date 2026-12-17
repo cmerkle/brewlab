@@ -1,5 +1,6 @@
 import { httpUrl } from "../shared/url.js";
 import { tidyElevation } from "../shared/elevation.js";
+import { coffeeWithComponents, type Component } from "../shared/composition.js";
 import { statedText } from "../shared/stash.js";
 import { publicResearchUrl } from "./imports.js";
 import express, { type Response } from "express";
@@ -16,6 +17,13 @@ import { visibleRows } from "./sharing.js";
 import { tasteSummary, tasteProfileText, scoreCandidate, avoidSuggestions, describe } from "./taste.js";
 
 const PICK_STATUSES = ["new", "saved", "passed", "tried"] as const;
+
+/** A pick as the client sees it: its blend components parsed (null for a single origin or unreadable JSON). */
+export function pickRow<T extends { components?: string | null } | undefined>(p: T): T & { components: Component[] | null } {
+  let components: Component[] | null = null;
+  try { const x = p?.components ? JSON.parse(p.components) : null; components = Array.isArray(x) && x.length >= 2 ? x : null; } catch { /* left as none */ }
+  return { ...(p as any), components };
+}
 
 export function weekLabelFor(d = new Date()) {
   // Monday of the current week, local time.
@@ -80,14 +88,17 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
   const ordered = [...picks.slice(0, wild.length ? 5 : 6), ...wild.slice(0, 1)];
   const editionId = db.transaction(() => {
     const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt, userId) VALUES (?, ?, ?, ?)").run(weekLabel, seasonNote, nowIso(), uid);
-    ordered.forEach((c, i) => {
+    ordered.forEach((c0, i) => {
+      // A blend's own origin/process/… are its components' summary, as on a bag.
+      const c = coffeeWithComponents(c0);
       db.prepare(
-        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
-         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
+        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
+         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
       ).run({ uid,
         editionId: e.lastInsertRowid, rank: i + 1, kind: c.kind ?? "pick", name: c.name, roaster: c.roaster, origin: c.origin ?? null,
         processMethod: c.processMethod ?? null, tastingNotes: c.tastingNotes ?? null, roastLevel: c.roastLevel ?? null,
         species: c.species || null, variety: c.variety || null, producer: c.producer || null, ...tidyElevation(c.elevationLow, c.elevationHigh),
+        components: c.components ? JSON.stringify(c.components) : null,
         priceAmount: c.priceAmount ?? null, priceText: c.priceText ?? null, url: httpUrl(c.url), whyFit: c.whyFit ?? null,
         brewTip: c.brewTip ?? null, funkRisk: c.funkRisk ?? null,
       });
@@ -131,7 +142,8 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
         previous: prev.map(fmt),
         seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url: await publicResearchUrl(url) }))),
       });
-      cands = out.candidates.map((c) => CandidateSchema.parse({ ...c, ...tidyElevation(c.elevationLow, c.elevationHigh) })); // an elevation out of range is dropped, not fatal
+      // An elevation out of range, or blend components that don't pass the editor's check, are dropped, not fatal.
+      cands = out.candidates.map((c) => CandidateSchema.parse({ ...c, ...tidyElevation(c.elevationLow, c.elevationHigh), components: coffeeWithComponents({ components: c.components }, true).components }));
       seasonNote = out.seasonNote;
       source += ` (LLM research: ${deps.llmConfig().provider}${queued.length ? "; suggested coffees considered" : ""})`;
     } else if ((!cands || cands.length === 0) && queued.length) {
@@ -184,7 +196,7 @@ export function discoverRouter(db: DB) {
 
   const editionWithPicks = (e: any) => ({
     ...e,
-    picks: db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id),
+    picks: (db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id) as any[]).map(pickRow),
   });
 
   // A pick, tasting, avoid or candidate is only reachable by its owner.
@@ -221,7 +233,7 @@ export function discoverRouter(db: DB) {
       tasting = db.prepare("SELECT * FROM tastings WHERE id=?").get(info.lastInsertRowid);
     }
     db.prepare("UPDATE picks SET status=? WHERE id=?").run(status, pick.id);
-    res.json({ pick: db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id), tasting });
+    res.json({ pick: pickRow(db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) as any), tasting });
   });
 
   /** Add to inventory: calls addToInventory directly — same database, plain function call. */
@@ -234,9 +246,10 @@ export function discoverRouter(db: DB) {
         name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: statedText(pick.processMethod), tastingNotes: pick.tastingNotes,
         roastLevel: statedText(pick.roastLevel), priceAmount: pick.priceAmount, priceText: pick.priceText, url: httpUrl(pick.url),
         species: pick.species, variety: pick.variety, producer: pick.producer, elevationLow: pick.elevationLow, elevationHigh: pick.elevationHigh,
+        components: pickRow(pick).components,
       });
       db.prepare("UPDATE picks SET inventoryState='added' WHERE id=?").run(pick.id);
-      res.json({ ...result, pick: db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) });
+      res.json({ ...result, pick: pickRow(db.prepare("SELECT * FROM picks WHERE id=?").get(pick.id) as any) });
     } catch (e: any) {
       db.prepare("UPDATE picks SET inventoryState='not_added' WHERE id=?").run(pick.id);
       bad(res, `Couldn't add to inventory: ${e.message}`, 500);

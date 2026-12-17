@@ -186,7 +186,9 @@ test("elevation: text read as metres (ranges, feet, no unit = metres), shown in 
   const p = (t) => { const r = E.parseElevation(t); return r && [Math.round(r.low), r.high == null ? null : Math.round(r.high)]; };
   assert.deepEqual(p("1,900 m"), [1900, null]);
   assert.deepEqual(p("1800-2000 masl"), [1800, 2000]);
-  assert.deepEqual(p("2.000 – 1.800 msnm"), [1800, 2000], "dots as thousands; a range either way round");
+  assert.deepEqual(p("1.800 – 2.000 msnm"), [1800, 2000], "dots as thousands");
+  assert.equal(p("2000–1800 m"), null, "a range written top first isn't guessed at (numbers that way round are refused too)");
+  assert.deepEqual(E.readElevation("2000–1800 m"), { elevationLow: null, elevationHigh: null, note: "Elevation: 2000–1800 m" });
   assert.deepEqual(p("5,000 ft"), [1524, null]);
   assert.deepEqual(p("about 1900"), [1900, null], "no unit: metres");
   assert.deepEqual([p("high up"), p(""), p("12000 m")], [null, null, null]);
@@ -223,6 +225,13 @@ test("elevation: text read as metres (ranges, feet, no unit = metres), shown in 
   const num = (await call("POST", "/api/inventory", { name: "Elev Edit", elevationLow: 1200 })).body;
   assert.equal((await call("PUT", `/api/inventory/${num.id}`, { elevation: "1,500-1,700 m" })).body.elevationHigh, 1700, "text from an older client replaces the numbers");
   assert.equal((await call("PUT", `/api/inventory/${num.id}`, { name: "Elev Edit 2" })).body.elevationLow, 1500, "a PUT without elevation keeps it");
+  // Clearing only the bottom of a range is refused (it used to save the top as the elevation).
+  r = await call("PUT", `/api/inventory/${num.id}`, { elevationLow: null, elevationHigh: 1700 });
+  assert.equal(r.status, 400); assert.match(r.body.error, /bottom of the elevation range/);
+  // Old text an older client sends on an edit that can't be read goes to the person's notes, after what's there.
+  await call("PUT", `/api/inventory/${num.id}`, { notes: "Mine." });
+  r = await call("PUT", `/api/inventory/${num.id}`, { elevation: "very high" });
+  assert.deepEqual([r.status, r.body.notes, r.body.elevationLow], [200, "Mine.\nElevation: very high", null]);
 
   // An install from before: text in the old column (and in components) becomes numbers at startup, once.
   const { tidyBags } = await import("../dist/server/bags.js");
@@ -235,6 +244,12 @@ test("elevation: text read as metres (ranges, feet, no unit = metres), shown in 
   assert.deepEqual(JSON.parse(row.components).map((c) => c.elevationLow), [1100, null]);
   assert.equal(db.prepare("SELECT notes FROM bag_notes WHERE bagId=?").get(id).notes, "Elevation (Peru): on a hill", "the unreadable one in the owner's notes");
   assert.equal(tidyBags(db).elevation, 0, "once");
+  // Components written pretty-printed (a hand-edited restore) are found too: they're read as JSON, not searched as text.
+  const pretty = Number(db.prepare("INSERT INTO inventory_items (name, components, status, createdAt, updatedAt, ownerId) VALUES ('Pretty Lot', ?, 'unopened', 'x', 'x', 1)")
+    .run(JSON.stringify([{ origin: "Kenya", elevation: "1,700 m" }, { origin: "Peru", elevation: "1,900 m" }], null, 2)).lastInsertRowid);
+  assert.equal(tidyBags(db).elevation, 1);
+  assert.deepEqual(JSON.parse(db.prepare("SELECT components FROM inventory_items WHERE id=?").get(pretty).components).map((c) => [c.elevationLow, "elevation" in c]), [[1700, false], [1900, false]]);
+  assert.equal(tidyBags(db).elevation, 0, "and only once");
 
   // Notes still on the bag (an older install) and the owner's own notes are both kept: neither is dropped.
   const { moveBagNotes } = await import("../dist/server/bags.js");
@@ -302,7 +317,61 @@ test("Discover: a candidate's species, variety, producer and elevation go to its
   assert.deepEqual([bag.species, bag.variety, bag.producer, bag.elevationLow, bag.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
 });
 
+test("Discover: a blend candidate's components go to its pick and into the Stash; ones that don't add up are refused", async () => {
+  const parts = [{ origin: "Brazil", processMethod: "Natural", pct: 60, elevationLow: 1100 }, { origin: "Ethiopia", processMethod: "Washed", variety: "Heirloom", pct: 40 }];
+  assert.equal((await call("POST", "/api/discover/candidates", { name: "Bad Blend", roaster: "Example Roasters", components: [{ origin: "Brazil", pct: 70 }, { origin: "Peru", pct: 70 }] })).status, 400);
+  const c = await call("POST", "/api/discover/candidates", { name: "Candidate Blend", roaster: "Example Roasters", components: parts });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  const r = await call("POST", "/api/discover/refresh", {});
+  assert.ok(r.status < 300, JSON.stringify(r.body));
+  const ed = (await call("GET", "/api/discover/board")).body;
+  const pick = ed.latestEdition.picks.find((p) => p.name === "Candidate Blend");
+  const row = db.prepare("SELECT * FROM picks WHERE name='Candidate Blend' ORDER BY id DESC").get();
+  assert.deepEqual(JSON.parse(row.components).map((x) => [x.origin, x.pct]), [["Brazil", 60], ["Ethiopia", 40]]);
+  assert.equal(row.origin, "Brazil, Ethiopia", "a blend's own origin is its components' summary, as on a bag");
+  assert.equal(pick.components.length, 2, "the board sends the components parsed");
+  const bag = (await call("POST", `/api/discover/picks/${row.id}/add-to-inventory`, {})).body.item;
+  assert.deepEqual(bag.components.map((x) => [x.origin, x.processMethod, x.pct]), [["Brazil", "Natural", 60], ["Ethiopia", "Washed", 40]]);
+  assert.deepEqual([bag.processMethod, bag.variety, bag.elevationLow], ["Natural, Washed", "Heirloom", 1100]);
+  // AI research's blends: shares that don't add up are dropped, never failing the refresh.
+  const { coffeeWithComponents } = C;
+  const lenient = coffeeWithComponents({ components: [{ origin: "Brazil", pct: 70 }, { origin: "Peru", pct: 70 }] }, true);
+  assert.deepEqual([lenient.components.map((x) => x.pct), /shares/.test(lenient.dropped)], [[null, null], true]);
+  assert.equal(coffeeWithComponents({ components: [{ pct: 50 }, { pct: 50 }] }, true).components, null, "components with no origin or name can't be kept");
+});
+
 test("Brewlab JSON item files carry species and components, and gear its CoffeeJSON id", () => {
   assert.ok(FIELDS.bags.includes("species") && FIELDS.bags.includes("components"));
   assert.ok(FIELDS.gear.includes("coffeejsonId"));
+});
+
+test("a folded Other counts a blend's brew once, however many of its origins fold into it", () => {
+  // Nine single origins and one brew of a blend of three small ones: the blend's origins all fold into Other.
+  const bags = Array.from({ length: 9 }, (_, i) => ({ id: i + 1, origin: `Origin ${i + 1}` }));
+  const blend = { id: 99, origin: "Blend", components: JSON.stringify([{ origin: "Tiny A" }, { origin: "Tiny B" }, { origin: "Tiny C" }]) };
+  const items = [...bags.flatMap((b, i) => Array.from({ length: 10 - i }, () => ({ bag: b, rating: 4, doseG: 15 }))), { bag: { ...blend, components: JSON.parse(blend.components) }, rating: 5, doseG: 15 }];
+  const byOrigin = byValue(items, "origin");
+  const r = rankBy(byOrigin, (x) => x.value, (x) => x.rating, 8, undefined, () => 1, (x) => x.src);
+  const other = r.rows.find((x) => x.label === "Other");
+  // Origins 8 and 9 (3 and 2 brews) and the blend's three: 6 brews, not 8.
+  assert.equal(other.count, 6);
+  assert.equal(other.rated, 6);
+  assert.equal(other.avgRating, Math.round(((3 + 2) * 4 + 5) / 6 * 10) / 10);
+});
+
+test("CoffeeJSON altitudes Brewlab can't take as numbers (above 5,000 m, top below bottom) go to the notes with a warning", async () => {
+  const { readCoffeeJson } = await import("../dist/shared/coffeejson.js");
+  const { registryLookup, cjVocab } = await import("../dist/server/routes-coffeejson.js");
+  const ctx = { gear: [], libraryGrinder: () => null, registry: registryLookup(), vocab: cjVocab(), langs: ["en"], countryName: (c) => c };
+  const read = (altitude) => readCoffeeJson({ coffeejson: "1.3", beans: [{ name: "Alt Lot", origin: { type: "single", items: [{ country: "KE", altitude }] } }] }, ctx).beans[0];
+  const high = read({ value: 7000, unit: "meter" });
+  assert.equal(high.draft.elevationLow, null);
+  assert.ok(high.warnings.some((w) => /altitude/i.test(w) && /outside 0/.test(w)), high.warnings.join(" | "));
+  assert.match(high.draft.notes ?? "", /Altitude/);
+  const rev = read({ min: 2000, max: 1800, unit: "meter" });
+  assert.equal(rev.draft.elevationLow, null);
+  assert.ok(rev.warnings.some((w) => /top is below its bottom/.test(w)), rev.warnings.join(" | "));
+  const ok = read({ min: 5000, max: 6000, unit: "foot" });
+  assert.deepEqual([Math.round(ok.draft.elevationLow), Math.round(ok.draft.elevationHigh)], [1524, 1829]);
+  assert.ok(!ok.warnings.some((w) => /altitude/i.test(w)));
 });

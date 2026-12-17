@@ -497,14 +497,26 @@ export function TimeInput(props: { value: number | null | undefined; onChange: (
   return (
     <input id={props.id} className={`num time ${bad ? "invalid" : ""} ${props.className ?? ""}`} type="text" inputMode="numeric" autoComplete="off"
       aria-label={props["aria-label"]} aria-invalid={bad || undefined} placeholder={props.placeholder ?? "m:ss"} value={text}
-      onFocus={() => { focused.current = true; fresh.current = true; }}
+      onFocus={(e) => {
+        focused.current = true; fresh.current = true;
+        // A tap selects the time, so typing replaces it (a phone puts the caret where the finger was, after focus).
+        const el = e.currentTarget;
+        requestAnimationFrame(() => { if (document.activeElement === el && fresh.current) el.select(); });
+      }}
+      onPointerUp={(e) => { if (fresh.current) { e.preventDefault(); e.currentTarget.select(); } }}
       onBlur={() => { focused.current = false; setText(fmtClock(value)); }}
       onChange={(e) => {
         let raw = e.target.value;
-        // The first key after a tap starts a new time (typing after 3:15 doesn't make 31:55); Backspace then clears it.
+        // The first key after a tap starts a new time wherever the caret was, if the phone dropped the selection (typing 9
+        // into 3:15 is 0:09, never 39:15 or 3:159; Backspace clears it). Only a pure insertion or deletion counts as a key:
+        // a value replaced as a whole (the selection kept, a paste, autofill) is taken as it is.
         if (fresh.current && text) {
-          if (raw.startsWith(text)) raw = raw.slice(text.length);
-          else if (raw.length < text.length && text.startsWith(raw)) raw = "";
+          let i = 0;
+          while (i < text.length && i < raw.length && raw[i] === text[i]) i++;
+          let j = 0;
+          while (j < text.length - i && j < raw.length - i && raw[raw.length - 1 - j] === text[text.length - 1 - j]) j++;
+          if (raw.length > text.length && i + j === text.length) raw = raw.slice(i, raw.length - j); // typed into the old text
+          else if (raw.length < text.length && i + j >= raw.length) raw = ""; // a character of the old text deleted
         }
         fresh.current = false;
         const d = clockDigits(raw);
@@ -1064,6 +1076,9 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
   const { unit } = useElevation();
   const show = (m: number | null) => (m == null ? null : inUnit(m, unit));
   const max = inUnit(MAX_ELEVATION_M, unit);
+  // A top below the bottom can't be saved: said here, tied to the top's box (the save's error says it too).
+  const reversed = low != null && high != null && high < low;
+  const topOnly = low == null && high != null;
   return (
     <div className="elev-range">
       {/* Short placeholders: at 320 px each box is about five characters wide. */}
@@ -1071,8 +1086,10 @@ export function ElevationInput({ id, low, high, onChange }: { id: string; low: n
         onChange={(n) => onChange(n == null ? null : fromUnit(n, unit), high)} />
       <span aria-hidden="true">–</span>
       <NumInput id={`${id}High`} aria-label={`Elevation, top of the range (optional, ${unit === "ft" ? "feet" : "metres"})`} value={show(high)} decimals={0} min={0} max={max} placeholder="high"
+        aria-describedby={reversed || topOnly ? `${id}-order` : undefined}
         onChange={(n) => onChange(low, n == null ? null : fromUnit(n, unit))} />
       <span className="unit">{unit}</span>
+      {(reversed || topOnly) && <span className="error small elev-error" id={`${id}-order`} role="alert">{reversed ? "The top is below the bottom." : "A single elevation goes in the first box."}</span>}
     </div>
   );
 }
