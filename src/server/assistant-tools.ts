@@ -27,7 +27,7 @@ import { tasteSummary, describe } from "./taste.js";
 import { freshnessAge } from "../shared/stash.js";
 import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
-import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, gramsOf, type Period } from "../shared/insights.js";
+import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDate, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
 import { httpUrl } from "../shared/url.js";
 import { blendWords } from "../shared/composition.js";
@@ -269,28 +269,42 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "brew_stats",
-      description: "Insights over a period: brews, grams (totals.grams = coffee used, brews plus Use coffee taps; brewGrams = brews only), average rating and ratio, bags finished, spend, and the brews grouped by coffee, roaster, origin, process, roast level, brewer, grinder, recipe or method (count, grams, average rating), plus the best-rated groups.",
+      description: "Insights over a period: brews made, coffee drunk (the person’s share), Use coffee taps, average rating for cups drunk, average ratio for brews made, bags finished and spend. Coffee groups give counts of brews made, grams drunk or taken with Use coffee, and ratings of cups drunk. Gear and recipe groups use brews made and their full doses. Best-rated groups use cups drunk.",
       input: z.object({ period: z.enum(Object.keys(PERIODS) as [Period, ...Period[]]).default("30d"), from: day.optional().describe("overrides period"), to: day.optional().describe("inclusive; alone: the period ending that day"),
         groupBy: z.enum(["coffee", "roaster", "origin", "processMethod", "roastLevel", "brewer", "grinder", "recipe", "method"]).default("coffee") }),
       run: (a) => {
         const brews = allBrews(), all = bags(), byId = new Map(all.map((b: any) => [b.id, b]));
-        const first = brews.length ? new Date(brews[brews.length - 1].brewedAt) : null;
+        const uses = db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as InsightUse[];
+        const first = [...brews.map((b) => brewDate(b.brewedAt)), ...uses.map((u) => new Date(u.usedAt))]
+          .reduce<Date | null>((min, date) => min == null || date < min ? date : min, null);
         // from (+ to, else through today); to alone: the period ending that day; neither: the period ending today.
         const r = a.from ? { from: new Date(`${a.from}T00:00:00`), to: a.to ? nextLocalMidnight(a.to) : periodRange("7d", new Date()).to }
           : periodRange(a.period, a.to ? new Date(`${a.to}T12:00:00`) : new Date(), first);
-        const inR = inRange(brews, r);
-        const key = (b: any): string | null => {
-          if (a.groupBy === "coffee") return b.coffee;
-          if (a.groupBy === "brewer") return b.brewerName;
-          if (a.groupBy === "grinder") return b.grinderName;
-          if (a.groupBy === "recipe") return b.recipeName;
-          if (a.groupBy === "method") return b.method;
-          return (brewBag(b, byId as any) as any)?.[a.groupBy] ?? null;
-        };
+        const made = brewsMade(brews, uid), drank = cupsDrank(brews, uid);
+        const drankSet = new Set(drank);
+        const by = a.groupBy;
+        const gearGroup = by === "brewer" || by === "grinder" || by === "recipe" || by === "method";
+        const keyOf = (b: any) => by === "method" ? b.method : by === "coffee" ? b.coffee : b[`${by}Name`];
+        const rows = inRange(gearGroup ? made : brews, r).map((b) => ({
+          bag: brewBag(b, byId as any),
+          key: keyOf(b) as string | null,
+          count: b.userId === uid ? 1 : 0,
+          grams: gearGroup ? b.doseG ?? 0 : drankSet.has(b) ? gramsOf(b) : 0,
+          rating: drankSet.has(b) ? b.rating as number | null : null,
+        }));
+        const taps = gearGroup ? [] : usesInRange(uses, r).map((u) => {
+          const bag = u.inventoryId == null ? null : byId.get(u.inventoryId) ?? null;
+          return { bag, key: bag?.name ?? null, count: 0, grams: u.grams, rating: null };
+        });
+        const sources = [...rows, ...taps];
+        const items = gearGroup || by === "coffee" ? sources.map((x) => ({ ...x, value: x.key, src: x })) : byValue(sources, by);
+        const rated = inRange(drank, r).filter((b) => b.rating != null).map((b) => ({ bag: brewBag(b, byId as any), key: keyOf(b) as string | null, rating: b.rating as number }));
+        const ratedItems = gearGroup || by === "coffee" ? rated.map((x) => ({ ...x, value: x.key })) : byValue(rated, by);
         const day = (d: Date) => localDayOf(d.toISOString());
-        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: kpis(brews, all as any, r, db.prepare("SELECT inventoryId, grams, usedAt FROM coffee_uses WHERE userId=?").all(uid) as any[]),
-          groupedBy: a.groupBy, groups: rankBy(inR, key, (b: any) => b.rating, 15, gramsOf).rows.map(({ share, ...x }) => ({ ...x, grams: x.value, value: undefined })),
-          bestRated: bestRated(inR, key, (b: any) => b.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };
+        return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: kpis(made, all as any, r, uses, drank),
+          groupedBy: by, groups: rankBy(items, (x) => x.value, (x) => x.rating, 15, (x) => x.grams, (x) => x.count, (x) => x.src)
+            .rows.map(({ label, count, value, avgRating, rated, other }) => ({ label, count, grams: value, avgRating, rated, other })),
+          bestRated: bestRated(ratedItems, (x) => x.value, (x) => x.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };
       },
     },
     {

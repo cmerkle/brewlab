@@ -212,7 +212,7 @@ try {
     await trend.waitFor();
     assert.match(await trend.textContent(), /Average rating per (day|week|month)/);
     await trend.locator("rect.hit").last().focus();
-    assert.match(await trend.locator(".tip").textContent(), /★|No rated brews/, "every column has a tooltip");
+    assert.match(await trend.locator(".tip").textContent(), /★|No rated cups/, "every column has a tooltip");
   });
 
   await step("the compass is drawn when its words load late, and after a resize (a fold)", async () => {

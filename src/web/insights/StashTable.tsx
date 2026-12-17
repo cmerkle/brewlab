@@ -8,6 +8,7 @@ import type { Bag, Brew } from "../api";
 import { fmtDate, useData, usePref, useVocab } from "../ui";
 import { bagStats, effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, restState, REST_STATE_LABELS } from "../../shared/stash";
+import { groupText, textKey } from "../../shared/filters";
 import type { InsightUse } from "../../shared/insights";
 import { MiniFreshness, freshness } from "../brew/Stash";
 
@@ -32,7 +33,7 @@ export function passes(col: Col, f: ColFilter | undefined, r: Row): boolean {
     const d = day(v);
     return d != null && (!f.from || d >= f.from) && (!f.to || d <= f.to);
   }
-  return !f.values?.length || f.values.includes(v == null ? NONE : String(v));
+  return !f.values?.length || f.values.some((k) => textKey(k) === textKey(v == null ? NONE : String(v)));
 }
 const active = (col: Col, f: ColFilter | undefined) => !!f && (col.num ? f.min != null || f.max != null : col.date ? !!(f.from || f.to) : !!f.values?.length);
 /** `fresh`: the Stash card's freshness bar (a bag not finished or frozen, with a roast date and a window). */
@@ -213,17 +214,21 @@ function FilterPanel({ col, rows, value, onChange, onClose }: { col: Col; rows: 
       </div>
     );
   } else {
-    const counts = new Map<string, number>();
-    for (const r of rows) { const v = col.get(r).v; const k = v == null ? NONE : String(v); counts.set(k, (counts.get(k) ?? 0) + 1); }
+    const groups = groupText(rows, (r) => String(col.get(r).v ?? NONE));
     const picked = value?.values ?? [];
-    const opts = [...counts].sort((a, b) => (a[0] === NONE ? 1 : b[0] === NONE ? -1 : a[0].localeCompare(b[0]))).filter(([k]) => !q || k.toLowerCase().includes(q.toLowerCase()));
-    const flip = (k: string) => { const next = picked.includes(k) ? picked.filter((x) => x !== k) : [...picked, k]; onChange(next.length ? { values: next } : null); };
+    const has = (key: string) => picked.some((x) => textKey(x) === key);
+    const opts = groups.sort((a, b) => (a.label === NONE ? 1 : b.label === NONE ? -1 : a.label.localeCompare(b.label)))
+      .filter((g) => !q || g.key.includes(textKey(q)));
+    const flip = (key: string, label: string) => {
+      const next = has(key) ? picked.filter((x) => textKey(x) !== key) : [...picked, label];
+      onChange(next.length ? { values: next } : null);
+    };
     body = (
       <>
-        {counts.size > 8 && <input type="search" className="filter-search" placeholder={`Search ${col.label.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Search ${col.label}`} />}
+        {groups.length > 8 && <input type="search" className="filter-search" placeholder={`Search ${col.label.toLowerCase()}`} value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Search ${col.label}`} />}
         <div className="filter-values" role="group" aria-label={`${col.label} values`}>
-          {opts.map(([k, n]) => (
-            <label key={k} className="toggle-row small"><input type="checkbox" checked={picked.includes(k)} onChange={() => flip(k)} /><span>{k} <span className="muted">{n}</span></span></label>
+          {opts.map(({ key, label, items }) => (
+            <label key={key} className="toggle-row small"><input type="checkbox" checked={has(key)} onChange={() => flip(key, label)} /><span>{label} <span className="muted">{items.length}</span></span></label>
           ))}
         </div>
       </>

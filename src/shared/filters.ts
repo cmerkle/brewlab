@@ -24,7 +24,32 @@ export interface Filters {
 }
 export const NO_FILTERS: Filters = { picked: {}, dates: {} };
 
-export const same = (a: string, b: string) => fold(a) === fold(b);
+export const textKey = (s: string) => s.trim().toLowerCase();
+const facetKey = (s: string) => fold(s.trim());
+export const same = (a: string, b: string) => facetKey(a) === facetKey(b);
+
+export function groupText<T>(items: T[], read: (x: T) => string | string[] | null | undefined, normalize = textKey) {
+  const groups = new Map<string, { spellings: Map<string, number>; items: T[] }>();
+  for (const item of items) {
+    const raw = read(item);
+    const seen = new Set<string>();
+    for (const value of Array.isArray(raw) ? raw : [raw]) {
+      const spelling = value?.trim();
+      if (!spelling) continue;
+      const key = normalize(spelling);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const group = groups.get(key) ?? { spellings: new Map<string, number>(), items: [] as T[] };
+      group.items.push(item);
+      group.spellings.set(spelling, (group.spellings.get(spelling) ?? 0) + 1);
+      groups.set(key, group);
+    }
+  }
+  return [...groups].map(([key, group]) => ({
+    key, items: group.items,
+    label: [...group.spellings].reduce((a, b) => b[1] > a[1] ? b : a)[0],
+  }));
+}
 /** YYYY-MM-DD in local time (a plain date stays as it is). */
 export const localDay = (iso: string) => {
   if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
@@ -68,19 +93,13 @@ export function matchesFilters<T>(x: T, facets: readonly FacetDef<T>[], dates: r
  */
 export function facetOptions<T>(items: T[], facets: readonly FacetDef<T>[], dates: readonly DateDef<T>[], facetId: string, f: Filters, query: (x: T) => boolean): { value: string; count: number }[] {
   const def = facets.find((x) => x.id === facetId)!;
-  const m = new Map<string, { value: string; count: number }>();
-  for (const x of items) {
-    const ok = matchesFilters(x, facets, dates, f, facetId) && query(x);
-    for (const v of new Set(values(def.get(x)))) {
-      const key = fold(v);
-      const e = m.get(key) ?? { value: v, count: 0 };
-      if (ok) e.count++;
-      m.set(key, e);
-    }
-  }
-  for (const v of f.picked[facetId] ?? []) if (!m.has(fold(v))) m.set(fold(v), { value: v, count: 0 });
-  const picked = new Set((f.picked[facetId] ?? []).map(fold));
-  const out = [...m.values()].filter((o) => o.count > 0 || picked.has(fold(o.value)));
+  const matching = items.filter((x) => matchesFilters(x, facets, dates, f, facetId) && query(x));
+  const picked = new Map((f.picked[facetId] ?? []).map((v) => [facetKey(v), v.trim()]));
+  const matches = groupText(matching, def.get, facetKey);
+  const out = matches.map((g) => ({ value: g.label, count: g.items.length }));
+  for (const g of matches) picked.delete(g.key);
+  for (const g of groupText(items, def.get, facetKey)) if (picked.delete(g.key)) out.push({ value: g.label, count: 0 });
+  for (const value of picked.values()) out.push({ value, count: 0 });
   if (def.order === "band") return out.sort((a, b) => bandOrder(a.value) - bandOrder(b.value) || a.value.localeCompare(b.value));
   if (def.order === "number") return out.sort((a, b) => (parseFloat(b.value) || 0) - (parseFloat(a.value) || 0) || a.value.localeCompare(b.value));
   return out.sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));

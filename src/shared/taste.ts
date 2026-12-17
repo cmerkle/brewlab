@@ -10,7 +10,7 @@
 //   (`coffeesIn`, `Summary.coffees`), but by coffee it still counts once on its own (`Summary.units`), so cups from
 //   different unrecorded coffees are never averaged together (owner's choice, 2026-12-15).
 import { bandOrder } from "./elevation.js";
-import { fold } from "./filters.js";
+import { fold, groupText } from "./filters.js";
 
 export type Weighting = "brew" | "coffee";
 /** What a taste chart reads from a brew. `sliders` are the viewer's own answers (the brew log already swaps in a drinker's). */
@@ -183,16 +183,9 @@ export function distributionOf(cups: TasteBrew[], scale: string): { counts: numb
 
 /** Cups grouped by a value; a list value (varieties) puts the cup in each of its groups. Groups sorted by cups, most first (`band`: elevation bands low to high). */
 export function groupsOf<T extends TasteBrew>(cups: T[], key: (b: T) => string | string[] | null | undefined, order?: string): { label: string; cups: T[] }[] {
-  const by = new Map<string, { label: string; cups: T[] }>();
-  for (const b of cups) {
-    const got = key(b), vals = Array.isArray(got) ? got : [got];
-    for (const v of new Set(vals.map((x) => (x ?? "").trim()).filter(Boolean))) {
-      const k = fold(v), e = by.get(k) ?? { label: v, cups: [] };
-      e.cups.push(b); by.set(k, e);
-    }
-  }
-  if (order === "band") return [...by.values()].sort((a, b) => bandOrder(a.label) - bandOrder(b.label));
-  return [...by.values()].sort((a, b) => b.cups.length - a.cups.length || a.label.localeCompare(b.label));
+  const groups = groupText(cups, key, fold).map(({ label, items }) => ({ label, cups: items }));
+  if (order === "band") return groups.sort((a, b) => bandOrder(a.label) - bandOrder(b.label));
+  return groups.sort((a, b) => b.cups.length - a.cups.length || a.label.localeCompare(b.label));
 }
 
 /* ---------------- 6 · settings against each coffee's average ---------------- */

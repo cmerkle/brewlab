@@ -50,17 +50,17 @@ test("rankBy: largest first, case-insensitive, missing left out, the tail folds 
 
 test("week × hour grid, ratings, ratio bins, streak", () => {
   const grid = I.weekHours([brew({ brewedAt: at(2026, 11, 23, 7) }), brew({ brewedAt: at(2026, 11, 23, 8) }), brew({ brewedAt: at(2026, 11, 29, 22) }), brew({ brewedAt: "2026-11-20" })]);
-  assert.equal(grid[0][7], 1, "Monday 7–8");
-  assert.equal(grid[0][8], 1, "Monday 8–9");
-  assert.equal(grid[6][22], 1, "Sunday 22–23");
+  assert.equal(grid[0][7].length, 1, "Monday 7–8");
+  assert.equal(grid[0][8].length, 1, "Monday 8–9");
+  assert.equal(grid[6][22].length, 1, "Sunday 22–23");
   assert.equal(grid[0].length, 24, "hourly");
-  assert.equal(grid.flat().reduce((a, b) => a + b, 0), 3, "a date without a time isn't placed");
+  assert.equal(grid.flat(2).length, 3, "a date without a time isn't placed");
   assert.deepEqual(I.ratingCounts([brew({ rating: 5 }), brew({ rating: 5 }), brew({ rating: 2 })]).map((c) => c.count), [0, 1, 0, 0, 2]);
   const halves = I.ratingCounts([brew({ rating: 3.5 }), brew({ rating: 4 }), brew({ rating: 0.5 })]);
   assert.deepEqual(halves.map((c) => c.label), ["½★", "1★", "1.5★", "2★", "2.5★", "3★", "3.5★", "4★", "4.5★", "5★"], "half stars get their own columns once used");
   assert.deepEqual([halves[0].count, halves[6].count, halves[7].count], [1, 1, 1]);
   const bins = I.ratioCounts([brew({ doseG: 18, waterG: 36 }), brew({ doseG: 15, waterG: 250 }), brew({ doseG: 20, waterG: 320 }), brew({ doseG: 15, waterG: 300 }), brew({ doseG: null })]);
-  assert.deepEqual(bins, [1, 0, 0, 0, 0, 1, 1, 0, 1]); // 1:2, 1:16, 1:16.7 → 1:17, 1:20
+  assert.deepEqual(bins.map((b) => b.length), [1, 0, 0, 0, 0, 1, 1, 0, 1]); // 1:2, 1:16, 1:16.7 → 1:17, 1:20
   const days = [24, 23, 22, 20].map((d) => brew({ brewedAt: at(2026, 11, d) }));
   assert.equal(I.streak(days, now), 3);
   assert.equal(I.streak(days.slice(1), now), 2, "nothing today yet: the streak runs to yesterday");
@@ -164,4 +164,87 @@ test("cost of your coffee: a cup is your share priced by its bag; taps count per
   assert.equal(t.total, 2.88);
   assert.deepEqual([t.buckets.at(-1).unpricedG, t.buckets[4].unpricedG, t.unpricedG], [20, 15, 35], "no size, no bag, an untagged tap");
   assert.equal(I.pricePerGram({ price: 10, amountG: 0 }), null);
+});
+
+test("made and drank follow the person whose log was loaded, even when every row has mine false", () => {
+  const shared = brew({ userId: 1, mine: false, rating: 4, share: 0.5 });
+  const madeForOthers = brew({ userId: 2, mine: false, brewerDrank: false, share: 0 });
+  const ownCup = brew({ userId: 2, mine: false, brewerDrank: true, rating: 5, share: 1 });
+  const legacy = brew({ userId: 2, mine: false });
+  const log = [shared, madeForOthers, ownCup, legacy];
+  assert.deepEqual(I.brewsMade(log, 2), [madeForOthers, ownCup, legacy]);
+  assert.deepEqual(I.cupsDrank(log, 2), [shared, ownCup, legacy]);
+  assert.deepEqual(I.cupsDrank([brew({ userId: 2, brewerDrank: 0 })], 2), []);
+  const household = log.map((b) => ({ ...b, share: 1 }));
+  assert.deepEqual(I.brewsMade(household, "household"), household);
+  assert.deepEqual(I.cupsDrank(household, "household"), household);
+  const k = I.kpis(I.brewsMade(log, 2), [], I.periodRange("7d", now),
+    [{ usedAt: at(2026, 11, 24), grams: 5 }], I.cupsDrank(log, 2));
+  assert.deepEqual([k.brews, k.grams, k.avgRating], [3, 43, 4.5]);
+});
+
+test("origins group by trimmed case, use the common spelling and keep structured blend membership", async () => {
+  const { facetOptions, matchesFilters, NO_FILTERS } = await import("../dist/shared/filters.js");
+  const { groupsOf } = await import("../dist/shared/taste.js");
+  const items = [
+    { id: 1, bag: { origin: " ETHIOPIA " } },
+    { id: 2, bag: { origin: "Ethiopia" } },
+    { id: 3, bag: { origin: "Kenya, Ethiopia", components: [{ origin: "Kenya" }, { origin: "Ethiopia" }, { origin: " ethiopia " }] } },
+    { id: 4, bag: { origin: "Brazil, Costa Rica" } },
+  ];
+  const expanded = I.byValue(items, "origin");
+  const rank = I.rankBy(expanded, (x) => x.value);
+  assert.deepEqual(rank.rows.map((row) => [row.label, row.count, row.items.map((x) => x.src.id)]),
+    [["Ethiopia", 3, [1, 2, 3]], ["Brazil, Costa Rica", 1, [4]], ["Kenya", 1, [3]]]);
+  const origin = (x) => I.coffeeValues(x.bag, "origin");
+  const facet = { id: "origin", get: origin };
+  assert.deepEqual(facetOptions(items, [facet], [], "origin", NO_FILTERS, () => true),
+    rank.rows.map((r) => ({ value: r.label, count: r.count })));
+  assert.ok(matchesFilters(items[1], [facet], [], { picked: { origin: [" ETHIOPIA "] }, dates: {} }));
+  const tags = { id: "tags", get: (x) => x };
+  assert.deepEqual(facetOptions([[" Umami ", "umami"], ["umami"], ["umami"]], [tags], [], "tags", NO_FILTERS, () => true),
+    [{ value: "umami", count: 3 }]);
+  assert.deepEqual(groupsOf(items, origin).map((g) => [g.label, g.cups.length]), rank.rows.map((r) => [r.label, r.count]));
+});
+
+test("folded drill items repeat neither multi-origin brews nor Use coffee taps", () => {
+  const items = [
+    { id: 1, bag: { components: [{ origin: "Kenya" }, { origin: "Peru" }] }, grams: 24 },
+    { id: 2, bag: { components: [{ origin: "Kenya" }, { origin: "Peru" }] }, grams: 6, use: true },
+    { id: 3, bag: { origin: "Ethiopia" }, grams: 40 },
+  ];
+  const ranked = I.rankBy(I.byValue(items, "origin"), (x) => x.value, () => null, 2, (x) => x.grams, (x) => x.use ? 0 : 1, (x) => x.src);
+  const other = ranked.rows.at(-1);
+  assert.equal(other.other, 2);
+  assert.equal(other.foldedValue, 60);
+  assert.deepEqual(other.items.map((x) => x.src.id), [1, 2]);
+  assert.equal(other.count, other.items.filter((x) => !x.use).length);
+  assert.equal(other.value, other.items.reduce((sum, x) => sum + x.grams, 0));
+});
+
+test("Overview marks retain the exact members used in their summaries", () => {
+  const r = I.periodRange("7d", now);
+  const rated = brew({ brewedAt: at(2026, 11, 24, 8), inventoryId: 1, doseG: 20, waterG: 320, rating: 4, share: 0.5 });
+  const unpriced = brew({ brewedAt: at(2026, 11, 24, 8), inventoryId: 2 });
+  const outside = brew({ brewedAt: at(2026, 11, 17, 8), inventoryId: 1, rating: 4 });
+  const brews = [rated, unpriced, outside];
+  const uses = [{ usedAt: at(2026, 11, 24, 8), inventoryId: 1, grams: 6 }];
+  const priced = { id: 1, price: 20, amountG: 200, purchaseDate: "2026-11-24" };
+  for (const unit of ["day", "week", "month"]) {
+    const bucket = I.timeline(brews, r, unit).at(-1);
+    assert.equal(bucket.brews, bucket.items.length);
+    assert.deepEqual(bucket.items, [rated, unpriced]);
+    assert.deepEqual(bucket.ratedItems, [rated]);
+    assert.equal(bucket.rated, bucket.ratedItems.length);
+    const cost = I.costTimeline(brews, uses, new Map([[1, priced]]), r, unit).buckets.at(-1);
+    assert.deepEqual(cost.items, [{ brew: rated }, { use: uses[0] }]);
+    assert.equal(cost.cost, 1.6);
+    assert.deepEqual(I.eventTimeline(I.spendEvents([priced]).events, r, unit).at(-1).items, [priced]);
+  }
+  assert.deepEqual(I.weekHours(I.inRange(brews, r))[1][8], [rated, unpriced]);
+  assert.deepEqual(I.ratioCounts(I.inRange(brews, r))[6 - 1], [rated]);
+  const stars = I.ratingCounts(I.inRange(brews, r)).find((x) => x.stars === 4);
+  assert.equal(stars.count, stars.items.length);
+  assert.deepEqual(stars.items, [rated]);
+  assert.deepEqual(I.cumulative(I.gramsEvents(brews, uses), r).at(-1).items, [{ brew: rated }, { brew: unpriced }, { use: uses[0] }]);
 });
