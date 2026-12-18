@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Insights: the change in average rating no longer shows a long tail of decimals (−0.3★, not −0.30000000000000004★).
+
 ## 0.19.0
 
 - **Insights counts brews you made apart from cups you drank.** A brew someone else made for you (you're ticked under *Who drank this?*) counts toward your coffee used, cost, ratings, Your coffee, What you rate highest and the Taste and Brewing tabs, but not toward your Brews per day, When you brew, brew ratios or the Gear and recipes charts. The household view still counts each brew once, and the assistant's brew stats count the same way.

@@ -76,7 +76,8 @@ const grams = (g: number) => (g >= 1000 ? `${(g / 1000).toLocaleString(undefined
 /** "+3 vs the previous 30 days" (neutral: more brewing isn't good or bad). */
 function delta(now: number | null, prev: number | null, period: Period, f: (n: number) => string = String, step = 0.1): string | null {
   if (now == null || prev == null || !PERIODS[period].days) return null;
-  const d = Math.round((now - prev) / step) * step;
+  // Rounded to the step's decimals: a plain round × step leaves float dust (3 × 0.1 = 0.30000000000000004).
+  const d = Number((Math.round((now - prev) / step) * step).toFixed(Math.max(0, Math.ceil(-Math.log10(step)))));
   const when = `the previous ${PERIODS[period].label}`;
   return d === 0 ? `Same as ${when}` : `${d > 0 ? "▲ +" : "▼ −"}${f(Math.abs(d))} vs ${when}`;
 }
