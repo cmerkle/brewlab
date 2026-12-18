@@ -12,8 +12,8 @@ least 8 characters). You become the household's **admin**, everything already in
 and you stay signed in on that device.
 
 Once sign-in is on, your picture (or your initial) sits at the top right. Tap it for **Your profile
-and picture**, **Household**, **Settings** and **Sign out**. Sign out is also at the top of
-More.
+and picture**, **Household**, **Settings** and **Sign out**. If your screen has a **More** tab,
+you can sign out there too.
 
 Settings is in tabs: **Brewing**, **AI & Discover**, **Account**, **Household**, **Data** and
 **App**. For someone who isn't an admin, Household shows who's in it and what's shared, read-only,
@@ -92,8 +92,9 @@ the others it was for. The brew goes in each of their logs too, marked *Alex mad
 where they add their own rating and notes (only the brewer edits the dose, grind and so on).
 
 - The coffee comes out of the bag once.
-- In each person's Insights it counts as their share: 20 g for two people is 10 g each. The
-  Household view counts each brew once, at its full dose.
+- In Insights, one brew counts toward **Brews made** for the brewer. **Coffee used** counts each
+  drinker's share: 20 g for two people is 10 g each. A drinker's own rating counts toward their
+  **Average rating**. The Household view counts each brew once, at its full dose.
 - Each drinker's rating feeds their own Discover taste.
 - **Made it for someone else?** Untick yourself. The brew stays in your log as one you made (marked
   *Made for Sam*), without a rating, scales or tasting notes of yours, and the coffee counts toward

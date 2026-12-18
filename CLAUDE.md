@@ -447,9 +447,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   owner's choices 2026-12-15): Save to Brew Log and Edit brew can correct each step's start (s) and grams; the last pour (`lastPourGroup`:
   the trailing steps sharing the last target) is the water, both ways (`withWater` from `baseWater`; read-only while water is locked);
   an earlier step moves the steps following it. A brew logged without the timer (Log brew, or Log a brew with a recipe) gets the
-  recipe's steps (`plannedTimeline`, `entered: true`), saved only when something differs. Shown on the brew page (Planned / As brewed),
-  the Brew Log card (`timelineDiffs`: grams off the plan, a start `STEP_LATE_SEC`+ off where the gap changed), Compare's Steps row, the
-  advice prompt and the assistant (`timelineLines` in get_brew `stepsAsBrewed`, `offPlan` in brew briefs).
+  recipe's steps (`plannedTimeline`, `entered: true`), saved only when something differs. The brew page shows one step list with
+  the recorded starts, pours and differences from the plan. The Time card falls back to `timeline.finishSec` when the brew has
+  no separate duration. The Brew Log card counts changes with `timelineSummary`, while Dialing in's Compare view lists
+  individual changes with `timelineDiffs`. These also feed the advice prompt and the assistant (`timelineLines` in get_brew
+  `stepsAsBrewed`, `offPlan` in brew briefs).
 - **Brew timer:** the dialog body is `pinned` (FullScreen `bodyClassName`): the large clock, current step with its progress bar
   and next step stay on screen. The step list scrolls and follows the active step (`StepList follow`).
 - **Service worker** (`src/web/public/sw.js`): pages network-first (offline: the cached `/`), `/assets/` cache-first,
