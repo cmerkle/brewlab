@@ -410,15 +410,17 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Layout model:** `html.tabbar` (App.tsx, from NOT `(hover: hover) and (pointer: fine) and
   (min-width: 900px)`) → full-height flex column, `<main>` scrolls, tab bar in normal flow at the
   bottom (never `position: fixed` — iOS PWAs mis-place fixed bars after fold/rotate). Desktop keeps
-  the top nav. iOS 26 standalone bug (WebKit 301108): in `(display-mode: standalone)` the shell uses
+  the top nav. Both show as many tabs as fit, the rest in More (see **More**). iOS 26 standalone bug (WebKit 301108): in `(display-mode: standalone)` the shell uses
   `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. While the on-screen keyboard is up (a text field focused and the visible area 120px+ shorter than before typing: `useKeyboardHidesTabBar`) `html.keyboard` hides the tab bar, which iOS would otherwise slide up above the keyboard. The tab bar ignores
   side safe-area insets and caps the bottom inset at 34px. After a resize (fold, rotate) `useRelayoutOnResize` forces a layout and gives `<main>` its own layer for
   one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen. Print (`@media print`, end of styles.css) undoes the shell so the document flows (Safari's Print/PDF only takes the document's own height), hides bars and buttons, and keeps cards whole; `beforeprint`/`afterprint` (ui.tsx) switch to the light colours while printing.
-- **More** (`#/more`, `More` in More.tsx) lists the pages that aren't in the main bar plus the ratio calculator and Settings
-  (`#/more/settings/<tab>`, `Settings`), which holds every preference card in tabs (Brewing, AI & Discover, Account,
-  Household, Data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs
-  (Gear, Water, Guide, Insights; the bar's order is Recipes, Stash, Log, Gear, Water, Guide, Insights, Discover); on desktop `MainNav` measures a hidden copy of every tab and moves
-  `OVERFLOW` tabs into More, Insights first, then Guide, only when the top bar has no room. A tab in More gets ‹ More. Sub-pages show `<BackButton label="More" />`.
+- **More** (`#/more`, `More` in More.tsx) and the main tabs (owner's choice 2026-12-18): the tabs, in order, are Recipes, Stash, Log,
+  Gear, Water, Insights, Discover (when on), Guide, Ratio Calculator (`#/brew/ratio`, the calculator as a page; Brew setup still opens
+  it as a dialog) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing, AI & Discover, Account,
+  Household, Data, App). On every device `MainNav` (App.tsx) keeps that order and moves the last tabs that don't fit into More, which
+  then comes last; when everything fits there's no More tab. Desktop measures a hidden copy of every tab; the touch tab bar gives each
+  tab `--tab-min` (styles.css: 60px, 76px from 600px wide, 96px in short landscape), so a phone shows about five and More. The More
+  page lists the tabs in More (`inMore`), in order, plus who's signed in. A tab in More gets ‹ More. Sub-pages show `<BackButton label="More" />`.
 - **Title-bar actions** are rendered by App.tsx from the route (`headerActions()`), never
   registered by pages. "+" on Recipes, Stash, Gear and Water is a menu (`Menu icon="plus"`): New … (testid `add-new`;
   Gear also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water")`, and
@@ -464,6 +466,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   first-paint background); an inline script in index.html sets `data-theme`
   and `theme-color` before the first paint (`applyTheme` after a change). Don't use `prefers-color-scheme` in app CSS.
   README screenshots are all dark (`tests/e2e/screenshots.mjs`).
+  Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (styles.css "Foundations"); small
+  capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
+  card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
+  cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
+  favourite star; `--accent-soft` + `--accent-text`, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
 - **Library recipes** (`templatesByBrewer` in catalog.ts: `compatibleTemplates` per owned brewer, so two V60s each get theirs;
   `GET /api/setup/templates[?brewerId=]`, `POST /api/recipes/from-templates` `{ items: [{id, brewerId}] }` or the older `{ ids }`; never twice
   per name + brewer): one picker, `RecipesStep` (Setup.tsx), in setup's Starter recipes (all ticked), Recipes' + → *From the recipe library…*

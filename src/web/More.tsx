@@ -7,7 +7,6 @@ import { api } from "./api";
 import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, fmtRating } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
-import { RatioCalculator } from "./brew/RatioCalculator";
 import { PrefsForm } from "./Setup";
 import { HouseholdSettings, AccountSettings } from "./Household";
 import { useIsAdmin, useMe, signOut, Avatar, type Me } from "./Auth";
@@ -25,22 +24,27 @@ interface Backups { dir: string; keep: number; keepDefault: number; custom: bool
 
 const standalone = () => window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true;
 
+/** Every main tab, in the bar's order, as More lists it when the bar has no room for it. */
 const PAGES = [
+  { id: "recipes", href: "#/brew/recipes", label: "Recipes", icon: I.cup },
+  { id: "stash", href: "#/brew/stash", label: "Stash", icon: I.bag },
+  { id: "log", href: "#/brew/log", label: "Brew Log", icon: I.log },
   { id: "gear", href: "#/brew/gear", label: "Gear", icon: I.gear },
   { id: "water", href: "#/brew/water", label: "Water", icon: I.drop },
-  { id: "guide", href: "#/brew/guide", label: "Grind guide & converter", icon: I.ruler },
-  { calc: true, label: "Ratio calculator", icon: I.calc },
   { id: "insights", href: "#/brew/insights", label: "Insights", icon: I.chart },
-  { href: "#/more/settings", label: "Settings", icon: I.sliders },
+  { id: "discover", href: "#/discover/board", label: "Discover", icon: I.compass },
+  { id: "guide", href: "#/brew/guide", label: "Grind guide & converter", icon: I.ruler },
+  { id: "ratio", href: "#/brew/ratio", label: "Ratio calculator", icon: I.calc },
+  { id: "settings", href: "#/more/settings", label: "Settings", icon: I.sliders },
 ] as const;
 
 /**
- * More: the pages that aren't in the main bar (`inMore`, from App: on touch screens Guide, Gear,
- * Water and Insights; on desktop whichever the top bar had no room for), plus the calculator and Settings.
+ * More: the tabs the main bar has no room for (`inMore`, from App's MainNav, on every device), in the bar's order,
+ * plus who's signed in.
  */
 export function More({ inMore }: { inMore: string[] }) {
-  const [calc, setCalc] = useState(false);
   const { me } = useMe();
+  const pages = PAGES.filter((x) => inMore.includes(x.id));
   return (
     <div className="stack">
       {me.signin && me.user && (
@@ -53,15 +57,15 @@ export function More({ inMore }: { inMore: string[] }) {
           <button className="small-btn" onClick={signOut} data-testid="more-sign-out">Sign out</button>
         </section>
       )}
-      <section className="card" data-testid="more-pages">
-        <ul className="link-list">
-          {PAGES.filter((x) => !("id" in x) || inMore.includes(x.id)).map((x) => {
-            const inner = <><span className="link-text"><span className="link-ico"><Icon d={x.icon} /></span>{x.label}</span> <span className="muted">›</span></>;
-            return <li key={x.label}>{"calc" in x ? <button className="link-row" onClick={() => setCalc(true)}>{inner}</button> : <a href={x.href}>{inner}</a>}</li>;
-          })}
-        </ul>
-      </section>
-      {calc && <RatioCalculator onClose={() => setCalc(false)} />}
+      {pages.length > 0 && (
+        <section className="card" data-testid="more-pages">
+          <ul className="link-list">
+            {pages.map((x) => (
+              <li key={x.id}><a href={x.href}><span className="link-text"><span className="link-ico"><Icon d={x.icon} /></span>{x.label}</span> <span className="muted">›</span></a></li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

@@ -20,7 +20,7 @@ const TILE_ICONS = {
   bag: "M7 3h10l3 7v11H4V10l3-7ZM4 10h16M9 15h6",
 } as const;
 
-type Metric = {
+export type Metric = {
   key: keyof typeof TILE_ICONS;
   label: string;
   value: string;

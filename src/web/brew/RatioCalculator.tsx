@@ -93,11 +93,23 @@ export function RatioFields({ held, idPrefix, waterLabel = "Water", note, childr
 }
 
 export function RatioCalculator({ onClose, initial }: { onClose: () => void; initial?: { doseG: number | null; waterG: number | null } }) {
+  return (
+    <FullScreen title="Ratio calculator" onClose={onClose}>
+      <RatioCalculatorBody initial={initial} />
+    </FullScreen>
+  );
+}
+
+/** The Ratio Calculator tab (#/brew/ratio): the same calculator as a page. */
+export function RatioCalculatorPage() {
+  return <RatioCalculatorBody />;
+}
+
+function RatioCalculatorBody({ initial }: { initial?: { doseG: number | null; waterG: number | null } }) {
   const { settings } = useData();
   const held = useHeldRatio(initial ? initial.doseG : 20, initial ? initial.waterG : 320, settings.defaultRatio);
   const { dose, water } = held;
   return (
-    <FullScreen title="Ratio calculator" onClose={onClose}>
       <div className="stack grouped ratio-calculator">
         <div className="group">
           <RatioFields held={held} idPrefix="rc" />
@@ -108,6 +120,5 @@ export function RatioCalculator({ onClose, initial }: { onClose: () => void; ini
           { key: "ratio", label: "Ratio", value: fmtRatio(dose && water ? water / dose : null) },
         ]} />
       </div>
-    </FullScreen>
   );
 }

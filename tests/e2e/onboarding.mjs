@@ -250,11 +250,12 @@ try {
   const logged = (await (await fetch(`${BASE}/api/brews`)).json())[0];
   check(logged.grindSetting === 25.5 && Math.round(logged.tempC * 10) / 10 === 95, `brew logged with grind ${logged.grindSetting} and ${logged.tempC} °C (203 °F)`);
 
-  // The calculator is in More (and Brew setup), not the Recipes title bar.
+  // The calculator is a tab (in More on a phone) and in Brew setup, not the Recipes title bar.
   await p.goto(`${BASE}/#/brew/recipes`);
   check(!(await p.locator('.head-actions button[aria-label="Ratio calculator"]').count()), "no calculator in the Recipes title bar");
   await p.goto(`${BASE}/#/more`);
   await p.getByTestId("more-pages").getByText("Ratio calculator").click();
+  check(p.url().endsWith("#/brew/ratio"), "More → Ratio calculator opens its page");
   await calcHolds("from More");
 
   // Settings: run setup again keeps data — and Discover's taste tags (resetting them is a separate button)
@@ -263,30 +264,42 @@ try {
   await fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ prefs: before }) });
   await p.goto(`${BASE}/#/more`);
   await p.getByTestId("more-pages").waitFor();
-  const morePages = await p.getByTestId("more-pages").locator("li").allInnerTexts();
-  const moreNames = morePages.map((t) => t.replace(/\s*›\s*$/, "").trim());
-  check(JSON.stringify(moreNames) === JSON.stringify(["Gear", "Water", "Grind guide & converter", "Ratio calculator", "Insights", "Settings"]),
-    `on a phone, More lists the pages not in the tab bar: ${moreNames.join(", ")}`);
+  // The tabs keep one order; the last ones that don't fit the bar are in More, each tab in exactly one place (every device).
+  const ORDER = ["Recipes", "Stash", "Log", "Gear", "Water", "Insights", "Discover", "Guide", "Ratio", "Settings"];
+  const MORE_NAMES = { "Brew Log": "Log", "Grind guide & converter": "Guide", "Ratio calculator": "Ratio" };
+  const navState = async (pg) => {
+    const bar = (await pg.locator("nav.nav > a").allInnerTexts()).map((t) => t.trim());
+    const list = (await pg.getByTestId("more-pages").count()) ? (await pg.getByTestId("more-pages").locator("li").allInnerTexts()).map((t) => t.replace(/\s*›\s*$/, "").trim()).map((t) => MORE_NAMES[t] ?? t) : [];
+    return { bar, list };
+  };
+  const inOrder = ({ bar, list }) => {
+    const tabs = bar.filter((t) => t !== "More");
+    const all = [...tabs, ...list];
+    const expected = ORDER.filter((t) => all.includes(t));
+    return JSON.stringify(all) === JSON.stringify(expected) && expected.length >= ORDER.length - 1 && (list.length ? bar.at(-1) === "More" : !bar.includes("More"));
+  };
+  {
+    const st = await navState(p);
+    check(inOrder(st) && st.bar.length >= 5 && st.bar.length <= 7 && st.list.length > 0,
+      `on a phone, the bar shows what fits and More lists the rest, in order: bar ${st.bar.join(", ")} · More ${st.list.join(", ")}`);
+  }
   {
     const dctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const d = await dctx.newPage();
     await d.goto(`${BASE}/#/more`);
-    await d.getByTestId("more-pages").waitFor();
-    const names = (await d.getByTestId("more-pages").locator("li").allInnerTexts()).map((t) => t.replace(/\s*›\s*$/, "").trim());
-    check(JSON.stringify(names) === JSON.stringify(["Ratio calculator", "Settings"]), `on desktop (Guide, Gear, Water, Insights in the top nav), More lists: ${names.join(", ")}`);
-    // A narrower desktop window: tabs that don't fit the top bar move into More, Insights first.
+    await d.locator("nav.nav > a").first().waitFor();
+    await d.waitForTimeout(200);
+    const wide = await navState(d);
+    check(inOrder(wide) && !wide.list.length && !wide.bar.includes("More"), `on a wide desktop every tab is in the top bar, no More: ${wide.bar.join(", ")}`);
+    // A narrower desktop window: the last tabs move into More.
     for (const w of [1000, 920]) {
       await d.setViewportSize({ width: w, height: 800 });
       await d.waitForTimeout(200);
-      const inBar = await d.locator("nav.nav > a").allInnerTexts();
-      const inMore = (await d.getByTestId("more-pages").locator("li").allInnerTexts()).map((t) => t.replace(/\s*›\s*$/, "").trim());
+      const st = await navState(d);
       const fits = await d.locator("nav.nav").evaluate((n) => n.scrollWidth <= n.clientWidth);
-      const tabs = [["Guide", "Grind guide & converter"], ["Gear", "Gear"], ["Water", "Water"], ["Insights", "Insights"]];
-      const once = tabs.every(([bar, more]) => inBar.includes(bar) !== inMore.includes(more));
-      check(fits && once && !inBar.includes("Insights") && inMore.includes("Insights"),
-        `${w}px desktop: bar ${inBar.join(", ")} · More ${inMore.join(", ")} (each tab in one place, bar fits)`);
+      check(fits && inOrder(st) && st.list.includes("Settings"), `${w}px desktop: bar ${st.bar.join(", ")} · More ${st.list.join(", ")} (each tab in one place, in order, bar fits)`);
     }
-    await d.goto(`${BASE}/#/brew/insights`);
+    await d.goto(`${BASE}/#/brew/ratio`);
     await d.getByRole("button", { name: "Back to More" }).waitFor({ timeout: 3000 }).then(() => check(true, "a tab moved into More gets ‹ More on desktop"), () => check(false, "a tab moved into More gets ‹ More on desktop"));
     await dctx.close();
   }

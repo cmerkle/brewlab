@@ -73,6 +73,8 @@ const PAGES = [
   { name: "Insights", hash: "brew/insights" },
   { name: "Insights coffee", hash: "brew/insights/coffee" },
   { name: "Insights origin drill", hash: "brew/insights/coffee", dialog: true, act: async (p) => {
+    // The demo's brews can be older than the default 30 days: look at all of them.
+    await p.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
     await p.getByTestId("chart-coffee-origin").getByRole("button", { name: /Open details/ }).first().click();
     await p.getByTestId("insights-drill").waitFor();
   } },
@@ -125,7 +127,8 @@ const PAGES = [
     await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click();
     await p.locator('[data-testid="next-time"]').waitFor();
   } },
-  { name: "dialog: Ratio calculator", hash: "more", dialog: true, act: async (p) => p.getByRole("button", { name: /Ratio calculator/ }).click() },
+  { name: "Ratio calculator", hash: "brew/ratio" },
+  { name: "dialog: Ratio calculator", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ratio calculator" }).click(); await p.locator("#rc-dose").waitFor(); } },
   { name: "dialog: Recipe editor", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click(); await p.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click(); } },
   { name: "dialog: Recommend a brew", hash: "brew/stash", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /^More actions for/ }).first().click(); await p.getByRole("menuitem", { name: "Recommend a brew…" }).click(); await p.getByTestId("recommend-brew-form").waitFor(); } },
   { name: "dialog: Brewlab assistant", hash: "more", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /Brewlab assistant/ }).click(); await p.getByTestId("assistant").waitFor(); } },

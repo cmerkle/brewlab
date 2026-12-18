@@ -231,10 +231,12 @@ html.tabbar .nav {
   -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
   /* Side safe areas are deliberately ignored: camera cutouts sit at the top/side, not along the
      bottom edge, and padding both sides by e.g. the folded Duo's right-hand inset squeezed the tabs. */
-  padding: 6px 8px max(6px, min(env(safe-area-inset-bottom), 34px));
+  padding: 6px 4px max(6px, min(env(safe-area-inset-bottom), 34px));
+  /* The room each tab needs: MainNav (App.tsx) fits as many as the width allows and moves the rest into More. */
+  --tab-min: 60px;
 }
 /* On wide screens (unfolded Duo, tablets) keep the tabs together in the middle. */
-@media (min-width: 600px) { html.tabbar .nav { justify-content: center; } html.tabbar .nav a { max-width: 110px; } }
+@media (min-width: 600px) { html.tabbar .nav { justify-content: center; --tab-min: 76px; } html.tabbar .nav a { max-width: 110px; } }
 html.tabbar .nav a { flex: 1 1 0; flex-direction: column; gap: 2px; padding: 2px 2px; border-radius: 12px; font-size: .66rem; font-weight: 500; min-width: 0; background: none; color: var(--muted); }
 html.tabbar .nav .ico { width: 52px; height: 28px; }
 html.tabbar .nav a.on { color: var(--accent-text); }
@@ -623,6 +625,7 @@ details.card summary { cursor: pointer; font-weight: 600; }
   html.tabbar .top { padding-top: 6px; padding-bottom: 2px; }
   html.tabbar .pagebar h1 { font-size: 1.25rem; }
   html.tabbar .icon-action, html.tabbar .avatar-btn .avatar { width: 34px !important; height: 34px !important; min-height: 34px; }
+  html.tabbar .nav { --tab-min: 96px; }
   html.tabbar .nav a { flex-direction: row; justify-content: center; gap: 4px; padding: 2px; font-size: .74rem; }
   html.tabbar .nav .ico { width: 34px; height: 26px; }
   html.tabbar .nav svg { width: 18px; height: 18px; }
@@ -1801,3 +1804,64 @@ html.tabbar.keyboard .nav { display: none; }
 
 .insight-card [role="button"] { cursor: pointer; }
 .insight-card :is(.donut-legend-mark, .barlist-mark, .hm-cell):focus-visible { outline: 2px solid var(--accent); }
+
+/* ---------- Foundations (UI polish phase 2): one type scale, fewer capitals, card tiers, the accent for selection ----------
+   Type scale: page title 34/700, detail title 30–36/700, featured stat 40/600, stat 28/600, section heading 20/600,
+   card title 17/600, body 16/400, secondary 13–14/400, metric label 12–13/500. A label and its value aren't both bold.
+   Small capitals only for metric-card labels and month/date group headings. Card tiers: plain (--surface: lists, settings,
+   charts), raised (--surface-2: nested or selected), featured (accent gradient: page headers and metric cards only). */
+:root {
+  --fs-page-title: 2.125rem; --fs-detail-title: clamp(1.875rem, 1.6rem + 1.2vw, 2.25rem); --fs-featured: 2.5rem; --fs-stat: 1.75rem;
+  --fs-section: 1.25rem; --fs-card-title: 1.0625rem; --fs-body: 1rem; --fs-secondary: .875rem; --fs-small: .8125rem; --fs-label: .75rem;
+  --radius-prominent: 22px; --radius-support: 14px; --section-gap: 24px;
+}
+.pagebar h1 { font-size: var(--fs-page-title); font-weight: 700; }
+html.tabbar .top.scrolled .pagebar h1 { font-size: 1.15rem; }
+.display { font-size: var(--fs-detail-title); font-weight: 700; }
+h2 { font-size: var(--fs-section); font-weight: 600; }
+h3, .card-head h2, .card-head h3, .card > header h3 { font-size: var(--fs-card-title); font-weight: 600; }
+.sub, .num-tile .num-sub { font-size: var(--fs-secondary); }
+/* Section headings and quiet-row labels: sentence case, quiet. */
+.eyebrow, h3.eyebrow, .dial-in .eyebrow, .grouped > .group-title, dl.rows dt, .recipe .switcher > label, .group-head, h2.group {
+  font-size: var(--fs-small); font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted);
+}
+.eyebrow.quiet { letter-spacing: 0; font-weight: 500; }
+/* Kept in small capitals: month groups and the Brew Log's date block (.entry-date keeps its own). */
+.log-month-head.eyebrow { font-size: var(--fs-label); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+/* Metric cards: small-caps label, rounded stat, quiet unit. */
+.tile-head { font-size: var(--fs-label); font-weight: 500; letter-spacing: .06em; }
+.num-tile .num { font-size: var(--fs-stat); font-weight: 600; }
+.num-tile .num small { font-size: .9rem; font-weight: 500; }
+.num-tile.featured .num, .num-featured { font-family: var(--rounded-font); font-size: var(--fs-featured); font-weight: 600; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.tile-recipe .num { font-size: 1.2rem; }
+/* Card tiers. */
+.card.raised, .card .card { background: var(--surface-2); border-radius: var(--radius-support); }
+.card.featured { background: var(--card-gradient); }
+:root[data-theme="dark"] .card, :root[data-theme="dark"] .num-tile { box-shadow: none; }
+.coffee-page { gap: var(--section-gap); }
+/* Selection in the person's accent: segmented controls, tabs, switches, checkboxes, the favourite star. Static text stays neutral. */
+.seg button.on, .seg.dial-tabs button.on { background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
+.nav a.on, .tabs a.on, .tabs button.on, .tabs.small button.on { background: var(--accent-soft); color: var(--accent-text); }
+html.tabbar .nav a.on { background: none; color: var(--accent-text); }
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); background-image: none; }
+:root[data-theme="dark"] input[type="checkbox"]:checked { background-image: none; }
+input[type="checkbox"]:checked::after {
+  content: ""; width: 14px; height: 14px; background: var(--accent-ink);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3L13 4.5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3L13 4.5' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+input[type="radio"]:checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 5px, transparent 5.5px); }
+div.group > :is(label.check, .check-info) input[type="checkbox"]:checked { background: var(--accent); }
+div.group > :is(label.check, .check-info) input[type="checkbox"]::after,
+div.group > :is(label.check, .check-info) input[type="checkbox"]:checked::after { width: 27px; height: 27px; background: #fff; -webkit-mask: none; mask: none; }
+.star.on { color: var(--accent-text); }
+/* Dialing in (phase 2): Next cup is the featured card, Best so far a raised card with metric cards, Latest change a quiet row. */
+.dial-next { background: var(--card-gradient); border-radius: var(--radius-prominent); padding: 16px; gap: 8px; }
+.dial-next-head { font-size: var(--fs-section); font-weight: 600; line-height: 1.2; }
+.dial-next > p:not(.muted) { font-size: var(--fs-secondary); }
+.dial-next-warn { background: none; padding: 0; border-radius: 0; color: var(--warn); display: flex; gap: 6px; align-items: flex-start; }
+.dial-next-warn > svg { flex: none; margin-top: 2px; }
+.dial-best { background: var(--surface-2); border-radius: var(--radius-prominent); padding: 16px; gap: 12px; }
+.dial-best-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.dial-best .num-tile { background: var(--surface); --range-surface: var(--surface); }
+.dial-latest > .eyebrow { margin: 0 0 4px; }

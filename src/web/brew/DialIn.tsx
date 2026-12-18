@@ -16,7 +16,7 @@ import { agesAt, type BagLife } from "../../shared/coffee";
 import { dialToValue, valueToDial, fmtGrind } from "../../shared/grind";
 import { adviseFromRules, stepWord, type SliderDef } from "../../shared/suggest";
 import { timelineDiffs } from "../../shared/timeline";
-import { MetricCards } from "../cards";
+import { MetricCards, grindMetric, type Metric } from "../cards";
 import { useBrewVocab, SliderDots } from "./Advice";
 
 type Tab = "best" | "settings" | "compare" | "compass" | "progress";
@@ -118,26 +118,27 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
   const b = best.brew;
   const day = agesAt(bag, new Date(b.brewedAt)).day;
   const steps = dialSteps(brews, fmt).filter((s) => s.changes.length).slice(-1);
-  const tiles: [string, string | null][] = [
-    ["Grind", b.grindSetting != null ? fmt.grind(b, b.grindSetting) : null],
-    ["Water", b.tempC != null ? fmt.temp(b.tempC) : null],
-    ["Ratio", ratioOf(b) != null ? `1:${ratioOf(b)}` : null],
-    ["Dose", `${Math.round(b.doseG * 10) / 10} g`],
-    ["Off roast", day != null ? `day ${Math.floor(day)}` : null],
-    ["Recipe", b.recipeName],
+  const tc = b.tempC != null ? fmt.temp(b.tempC) : null;
+  const ratio = ratioOf(b);
+  const tiles: Metric[] = [
+    ...(b.grindSetting != null ? [{ key: "grind" as const, label: "Grind", ...grindMetric(fmt.grind(b, b.grindSetting)), sub: null }] : []),
+    ...(tc ? [{ key: "temp" as const, label: "Temp", value: tc.replace(/\s*°[CF]$/, ""), unit: tc.match(/°[CF]$/)?.[0] }] : []),
+    ...(ratio != null ? [{ key: "ratio" as const, label: "Ratio", value: `1:${ratio}` }] : []),
+    { key: "dose", label: "Dose", value: String(Math.round(b.doseG * 10) / 10), unit: "g" },
+    ...(day != null ? [{ key: "time" as const, label: "Off roast", value: String(Math.floor(day)), unit: Math.floor(day) === 1 ? "day" : "days" }] : []),
   ];
+  const how = [b.recipeName, b.brewerName, b.grinderName, b.waterName].filter(Boolean).join(" · ");
   return (
     <div className="stack" data-testid="dial-best">
       <NextCupCard bag={bag} brews={brews} gear={gear} fmt={fmt} dialogs={dialogs} bestId={b.id} />
       <div className="dial-best">
         <div className="dial-best-head">
           <span className="eyebrow">{best.same > 1 ? "Best so far" : "Your top cup"}</span>
-          <span><strong>{fmtRating(b.rating!)}★</strong> <span className="muted small">{best.same > 1 ? `· ${best.same} cups made this way, ${best.avg.toFixed(1)}★ on average` : `· ${fmtDate(b.brewedAt)}`}</span></span>
+          <span className="num-featured" data-testid="dial-best-rating">{fmtRating(b.rating!)}★</span>
+          <span className="muted small">{best.same > 1 ? `${best.same} cups made this way, ${best.avg.toFixed(1)}★ on average` : fmtDate(b.brewedAt)}</span>
         </div>
-        <div className="dial-tiles">
-          {tiles.filter(([, v]) => v).map(([k, v]) => <div key={k} className={`dial-tile${k === "Recipe" ? " wide" : ""}`}><span className="muted small">{k}</span><strong>{v}</strong></div>)}
-        </div>
-        <p className="muted small">{[b.grinderName, b.brewerName, b.waterName].filter(Boolean).join(" · ")}</p>
+        <MetricCards label="Best cup's settings" className="dial-summary dial-best-tiles" tiles={tiles} />
+        {how && <p className="muted small">{how}</p>}
         <SliderDots values={b.sliders} compact />
         <div className="row wrap">
           <button className="primary" onClick={() => dialogs.rebrew(b)} data-testid="dial-brew-best">Brew it this way</button>
@@ -145,7 +146,7 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
         </div>
       </div>
       {steps.length > 0 && (
-        <div>
+        <div className="dial-latest">
           <h4 className="eyebrow">Latest change</h4>
           <ol className="dial-steps">{steps.map((s) => <StepRow key={s.n} s={s} fmt={fmt} onOpen={() => dialogs.open(s.brew)} />)}</ol>
           <button className="link small" onClick={onAll}>Every cup in order</button>
@@ -254,7 +255,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
         {next.comparable ? `From ${next.pool} cups with the same brewer and grinder as your latest.` : `From all ${next.pool} rated cups.`}
         {one && next.kind !== "repeat" && next.kind !== "same" ? " The change is a rule of thumb from For next time, not a measurement." : ""}
       </p>
-      {next.multi.length > 0 && <p className="dial-next-warn small" data-testid="dial-next-multi">Your latest cup changed {next.multi.length} things at once ({next.multi.map((c) => c.field === "temp" ? "temperature" : c.field === "water" ? "water recipe" : c.field).join(", ")}), so it's hard to tell which one made the difference.</p>}
+      {next.multi.length > 0 && <p className="dial-next-warn small" data-testid="dial-next-multi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4ZM12 10v4.5M12 17.5h.01" /></svg> Your latest cup changed {next.multi.length} things at once ({next.multi.map((c) => c.field === "temp" ? "temperature" : c.field === "water" ? "water recipe" : c.field).join(", ")}), so it's hard to tell which one made the difference.</p>}
       <div className="row wrap">
         {t && t.id !== bestId && <button className="primary" onClick={() => dialogs.rebrew(t)} data-testid="dial-next-brew">Brew it this way</button>}
         {next.kind === "adjust" && <button onClick={() => dialogs.rebrew(L)} data-testid="dial-next-brew">Start from your latest</button>}
