@@ -4,7 +4,7 @@ import { httpUrl } from "../../shared/url";
 import { exportItem } from "../ItemsTransfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useShared, Menu } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -26,7 +26,13 @@ export function HardnessLine({ h, className = "small" }: { h: Hardness; classNam
   );
 }
 
-const linesText = (lines: WaterLine[]) => (lines.length ? lines.map((l) => `${fmtAmount(l)} ${l.name}`).join(" · ") : "nothing added");
+function AdditiveRows({ lines }: { lines: WaterLine[] }) {
+  return lines.length ? (
+    <ul className="plain water-additives muted small">
+      {lines.map((l, i) => <li key={i}><span>{l.name}</span><span>{fmtAmount(l)}</span></li>)}
+    </ul>
+  ) : <p className="muted small">Nothing added</p>;
+}
 
 /** A water recipe picker for recipes, brew setup and the brew log. Keeps a removed water's name. */
 export function WaterSelect({ id, value, onChange, keptName, label = "Water recipe" }: {
@@ -54,7 +60,7 @@ export function Water() {
 
   return (
     <div className="stack">
-      <div className="inline-info"><span>Pick one on a recipe or when you brew.</span><Info about="water recipes">Water recipes: a base water, how much, and what you add. Insights → What you rate highest compares how each water rated. Hardness (GH) and alkalinity (KH) are in ppm as CaCO₃.</Info></div>
+      <div className="inline-info"><span className="eyebrow">Water recipes</span><Info about="water recipes">Pick a water recipe when you brew, or set one on a recipe. Water recipes specify a base water, volume and additives. Insights → What you rate highest compares how each water rated. Hardness (GH) and alkalinity (KH) are in ppm as CaCO₃.</Info></div>
       {loaded && water.length === 0 && (
         <section className="card">
           <p>No water recipes yet.</p>
@@ -71,14 +77,18 @@ export function Water() {
             <h3>{w.name}</h3>
             {w.concentrate ? <span className="tag">concentrate</span> : w.catalogId && <span className="tag">library</span>}
           </header>
-          <div className="muted">{fmtVolume(w.volume, w.volumeUnit)} {w.baseName ?? "water"} + {linesText(w.additives)}</div>
-          {w.concentrate && <div className="small muted">The stock itself (add it by the gram to other waters):</div>}
-          <HardnessLine h={w.hardness} />
-          {!w.concentrate && <div className="small muted" data-testid="water-usage">
-            {w.usage.recipes ? `${w.usage.recipes} recipe${w.usage.recipes === 1 ? "" : "s"} · ` : ""}
-            {w.usage.brews} brew{w.usage.brews === 1 ? "" : "s"}
-            {w.usage.avgRating != null ? ` · avg ${w.usage.avgRating.toFixed(1)}★` : ""}
-          </div>}
+          <dl className="rows">
+            <div><dt>Base</dt><dd>{fmtVolume(w.volume, w.volumeUnit)} {w.baseName ?? "water"}</dd></div>
+            <div className="water-additive-group"><dt>Additives</dt><dd><AdditiveRows lines={w.additives} /></dd></div>
+            <div><dt>Minerals</dt><dd><HardnessLine h={w.hardness} /></dd></div>
+            {!w.concentrate && <div data-testid="water-usage">
+              <dt>Used in</dt>
+              <dd>{w.usage.recipes ? `${w.usage.recipes} recipe${w.usage.recipes === 1 ? "" : "s"} · ` : ""}
+                {w.usage.brews} brew{w.usage.brews === 1 ? "" : "s"}
+                {w.usage.avgRating != null ? ` · avg ${w.usage.avgRating.toFixed(1)}★` : ""}</dd>
+            </div>}
+          </dl>
+          {w.concentrate && <div className="small muted">Add by the gram to other waters.</div>}
           <div className="row wrap card-actions">
             <button onClick={() => setEditing(w)}>Edit</button>
             {httpUrl(w.source) && <a className="small" href={httpUrl(w.source)!} target="_blank" rel="noreferrer">Source</a>}
@@ -120,7 +130,8 @@ function AddWater({ onClose, onCustom }: { onClose: () => void; onCustom: () => 
               <h3>{t.name}</h3>
               {t.owned && <span className="tag">added</span>}
             </header>
-            <div className="muted">{fmtVolume(t.volume, t.volumeUnit)} {t.baseName} + {linesText(t.lines)}</div>
+            <div className="muted">{fmtVolume(t.volume, t.volumeUnit)} {t.baseName}</div>
+            <AdditiveRows lines={t.lines} />
             <HardnessLine h={t.hardness} />
             {t.notes && <div className="small muted">{t.notes}</div>}
             <div className="row wrap card-actions">
@@ -233,6 +244,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
     if (ok) onClose();
   };
 
+  const concentrateHelp = useInfo("Concentrate", "A concentrate is a stock solution you add by the gram to other waters.");
   return (
     <FullScreen title={water ? "Edit water" : "New water"} onClose={onClose}
       footer={<div className="row">{water && <button className="danger" onClick={remove}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save water"}</button></div>}>
@@ -240,13 +252,15 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the amounts before saving; strengths come from Brewlab's library."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
         <div className="group">
         <Field label="Name" htmlFor="wr-name"><input id="wr-name" value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="e.g. Soft & bright" /></Field>
-        <label className="check">
+        <div className="check-info">
+          <label htmlFor="wr-concentrate">Concentrate</label>
+          {concentrateHelp.button}
           <input type="checkbox" id="wr-concentrate" checked={f.concentrate} onChange={(e) => set("concentrate", e.target.checked)} />
-          <span>This is a concentrate: a stock solution you add by the gram to other waters</span>
-        </label>
+          {concentrateHelp.panel}
+        </div>
         </div>
         <div className="group">
-          <Field label="Base water" htmlFor="wr-base">
+          <Field label="Base water" htmlFor="wr-base" info={base?.info}>
             <select id="wr-base" value={f.baseId ?? ""} onChange={(e) => { baseTouched.current = true; set("baseId", e.target.value || null); }}>
               {cat?.bases.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               <option value="">Other…</option>

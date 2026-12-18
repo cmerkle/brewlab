@@ -394,7 +394,10 @@ export function gearFromCatalog(c: CatalogGearT) {
 
 const ppm = z.number().min(0).max(100000).nullable();
 const httpsUrl = z.string().regex(/^https:\/\/\S+$/, "must be a link starting with https://");
-const WaterBaseSchema = z.object({ id: z.string().regex(/^[a-z0-9-]+$/), name: z.string().min(1), gh: ppm, kh: ppm, note: z.string().optional() });
+const WaterBaseSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/), name: z.string().min(1), gh: ppm, kh: ppm,
+  note: z.string().optional(), info: z.string().optional(),
+});
 const AdditiveSchema = z
   .object({
     id: z.string().regex(/^[a-z0-9-]+$/),

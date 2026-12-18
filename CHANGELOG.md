@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.20.0
+
+A new look across the app: every screen uses the same cards, with less text.
+
+- **Cards everywhere.** A brew's and a coffee's page open with a header card and the key numbers as metric cards (icon, label, number). Lists (Stash, recipes, Brew Log, gear, water) use plain cards; the card at the top of a page and number cards have a soft gradient. Section headings are quieter, and your accent colour now marks what's selected: tabs, segmented choices, switches, checkboxes and the favourite star (star ratings stay gold).
+- **Tabs fit the screen.** The tabs, in order, are Recipes, Stash, Brew Log, Gear, Water, Insights, Discover, Guide, Ratio Calculator and Settings. Ratio Calculator and Settings are tabs of their own now. Any tab that doesn't fit moves into More. A tab in More, including Discover and its subtabs, highlights More and has a Back button. Opening the keyboard leaves the tab order in place.
+- **Stash cards are calmer.** Each card shows the coffee, one line of origin, process and roast, a freshness bar with one label, a bar of what's left and one row of tasting notes. **Brew** asks which recipe (the ones linked to that coffee first, then the ones you use with it most) and opens Brew setup with it. Mark finished and Use coffee are in the card's ⋯ menu; a finished or frozen bag leads with Back to stash or Thaw…. Purchase details, notes and the rest are on the coffee page.
+- **Freshness bars in colour:** resting goes from amber to green, the peak window is green, and past the peak fades to red.
+- **The coffee page** starts with freshness and what's left, then Dialing in, the numbers, brews and recipes, with the details last. Tap the bag photo for a large view.
+- **Recipes** show their numbers as small chips (dose → water, ratio, grind, temperature, target time) and when you last brewed each one, with its average rating.
+- **Brew Log** entries keep Re-brew (and Rate) as buttons; Edit is in each entry's ⋯ menu.
+- **Dialing in:** Next cup is the featured card; Best so far shows the rating large and its grind, temperature, ratio, dose, brew time and days off roast as cards.
+- **Insights.** Brews made, Coffee used and Average rating lead the Overview, each with a small trend line. Rows of number cards line up. Taste's findings are short lines ("Top cups lean clean: 4.5 vs 3.6"), with the sample counts and rules under ⓘ. Brewing shows grind first, then temperature, ratio, dose and brew time. Days off roast and elevation move to the Coffee tab, where they can be plotted against scale answers even for cups without a star rating. Donut comes first in the Donut / Bars switch.
+- **Discover → Taste:** what you rate highly or low is a row of chips (Citrus 4.5★, Ethiopia 4.4★).
+- The brew timer has a larger clock and a progress bar for the current step. After brewing, the brew page shows the recorded start and pour for each step and highlights changes from the plan.
+- Gear and water cards keep their buttons along the bottom. Water cards list the amount of each additive separately, and the water editor puts background information about distilled water under ⓘ.
+- Brew setup opened from a Stash card's recipe picker comes back to the picker (with its search) after a reload, such as folding an iPhone Duo.
+- Printing a brew's page prints its step instructions in full, without buttons.
+- An older brew with its finish time only in the timer's record shows that time again.
+- Insights: the change in average rating no longer shows a long tail of decimals (−0.3★, not −0.30000000000000004★).
+
 ## 0.19.0
 
 - **Insights counts brews you made apart from cups you drank.** A brew someone else made for you (you're ticked under *Who drank this?*) counts toward your coffee used, cost, ratings, Your coffee, What you rate highest and the Taste and Brewing tabs, but not toward your Brews per day, When you brew, brew ratios or the Gear and recipes charts. The household view still counts each brew once, and the assistant's brew stats count the same way.

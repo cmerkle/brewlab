@@ -75,7 +75,9 @@ try {
     await page.getByTestId(`brew-${id}`).getByTestId("brew-details-open").click();
     await page.getByTestId(`brew-page-${id}`).waitFor();
     assert.match(await page.getByTestId("brew-page-title").textContent(), new RegExp(bag.name));
-    await page.getByTestId("brew-page-coffee").getByText(/Day \d+ off roast/).waitFor();
+    const freshness = page.getByTestId("brew-page-coffee");
+    await freshness.getByRole("img", { name: /Brewed on day \d+ off roast/ }).waitFor();
+    await freshness.getByText(/^Day \d+( · open \d+ days?)?$/).waitFor();
     await page.getByTestId("brew-rate").click();
     await page.getByTestId("bd-sliders").getByTestId("scale-sweetness").getByRole("button", { name: "sweet", exact: true }).click();
     await page.getByTestId("save-rating").click();

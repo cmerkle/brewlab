@@ -49,9 +49,15 @@ doesn't stop: the copies are in that machine's memory, so a second machine or an
    ```
 4. Check it: `curl https://<name>.fly.dev/api/health` → `{"ok":true,"demo":true,…}`.
 
-To update after a release, run `fly deploy -c deploy/fly/fly.toml --ha=false` again. It pulls the
-new `latest` image; visitors' copies start fresh after a deploy. `fly logs` shows the template being
-built at startup.
+To update after a release, wait for its container image to publish, then deploy that version.
+Replace `<version>` with the release number, without the leading `v`.
+
+```bash
+fly deploy -c deploy/fly/fly.toml --ha=false --image ghcr.io/cmerkle/brewlab:<version>
+```
+
+Check that `/api/health` reports the expected version and `"demo":true`. Visitors' copies start
+fresh after a deploy. `fly logs` shows the template being built at startup.
 
 ## Run it anywhere else
 

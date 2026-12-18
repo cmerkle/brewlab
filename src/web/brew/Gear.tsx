@@ -4,7 +4,7 @@ import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu } from "../ui";
+import { copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -41,27 +41,29 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
         if (t.id === "other" && items.length === 0) return null;
         return (
           <section key={t.id}>
-            <h2 className="group">{t.label}</h2>
+            <h2 className="group eyebrow">{t.label}</h2>
             {items.length === 0 && <p className="muted">None yet.</p>}
-            <div className="cards">
+            <div className="cards gear-cards">
               {items.map((g) => {
                 const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
+                const ranges = Object.keys(g.grindRanges?.methods ?? {}).length;
+                const confidence = g.rangeInfo?.confidence ?? g.library?.confidence;
                 return (
                   <article key={g.id} className="card" data-testid={`gear-${g.id}`}>
-                    <header><h3>{g.name}</h3>{g.brand && <span className="muted">{g.brand}</span>}</header>
-                    {g.details && <p className="muted">{g.details}</p>}
-                    {g.type === "grinder" && (
-                      <div className="muted small">
-                        {g.units ? `Units: ${g.units}` : "Units: numbered settings"}{g.burrs ? ` · ${g.burrs}` : ""}
-                        {g.grindRanges?.unsupported?.length ? ` · can't do ${g.grindRanges.unsupported.map((m) => METHOD_LABELS[m]).join(", ")}` : ""}
-                        {" · "}
-                        {g.grindRanges && Object.keys(g.grindRanges.methods ?? {}).length
-                          ? `${Object.keys(g.grindRanges.methods).length} method ranges${g.library?.confidence ? ` (library: ${g.library.confidence})` : ""}`
-                          : "no conversion data yet"}
-                      </div>
-                    )}
-                    {g.variants && g.variants.length > 0 && <div className="muted small">Variants: {g.variants.join(", ")}</div>}
-                    {used > 0 && <div className="muted small">Used by {used} recipe{used > 1 ? "s" : ""}</div>}
+                    <header><h3>{g.name}</h3>{g.brand && <span className="eyebrow">{g.brand}</span>}</header>
+                    {g.details && <p className="small muted gear-description" title={g.details}>{g.details}</p>}
+                    {(g.type === "grinder" || !!g.variants?.length || used > 0) && <dl className="rows">
+                      {g.type === "grinder" && <>
+                        <div><dt>Units</dt><dd>{g.units || "Numbered settings"}</dd></div>
+                        {g.burrs && <div><dt>Burrs</dt><dd>{g.burrs}</dd></div>}
+                        {g.grindRanges?.unsupported?.length ? <div><dt>Unsupported</dt><dd>{g.grindRanges.unsupported.map((m) => METHOD_LABELS[m]).join(", ")}</dd></div> : null}
+                        <div><dt>Conversion</dt><dd>{ranges
+                          ? `${ranges} ${ranges === 1 ? "range" : "ranges"}${confidence ? ` · ${confidence}` : ""}`
+                          : "No conversion data yet"}</dd></div>
+                      </>}
+                      {!!g.variants?.length && <div><dt>Variants</dt><dd>{g.variants.join(", ")}</dd></div>}
+                      {used > 0 && <div><dt>Used by</dt><dd>{used} recipe{used > 1 ? "s" : ""}</dd></div>}
+                    </dl>}
                     <div className="row card-actions"><button onClick={() => setEditing(g)}>Edit</button>
                       <Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} /></div>
                   </article>
@@ -86,6 +88,8 @@ export type AssistantGearDraft = { name: string | null; type: GearT["type"] | nu
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
  */
 export function GearEditor({ item, template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
+  const rangeHelp = useInfo("grind ranges", item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer
+    ? <p data-testid="library-same">Same as the gear library's entry.</p> : null);
   const { reload, toast, recipes, act } = useData();
   const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
@@ -280,7 +284,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
               <option value="grinder">Grinder</option><option value="brewer">Brewer</option>{f.type === "other" && <option value="other">Other</option>}
             </select>
           </Field>
-        <Field label="Kind" htmlFor="ge-cat" hint="Lets Brewlab suggest recipes that fit it.">
+        <Field label="Kind" htmlFor="ge-cat" info="Lets Brewlab suggest recipes that fit it.">
           <select id="ge-cat" value={f.category} onChange={(e) => {
             const c = e.target.value;
             // The kind suggests the grind category, unless one was chosen by hand.
@@ -314,9 +318,12 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
             <label className="check"><input type="checkbox" checked={f.secondaryEnabled} onChange={(e) => set("secondaryEnabled", e.target.checked)} /> This grinder has a separate secondary adjustment</label>
             {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" info="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
             </div>
-            <h3 className="group-title">Grind ranges</h3>
+            <div className="group-title inline-info">
+              <h3>Grind ranges</h3>
+              {rangeHelp.button}
+              {rangeHelp.panel}
+            </div>
             <div className="panel stack-sm">
-            {item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer && <p className="hint" data-testid="library-same">Same as the gear library's entry.</p>}
             {item?.library?.hasRanges && (item.library.rangesDiffer || item.library.unitsDiffer) && (
               <div className="note small" data-testid="library-ranges">
                 {item.library.unitsDiffer ? <div className="stack">

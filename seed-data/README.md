@@ -17,7 +17,7 @@ services:
 
 Files placed in this `seed-data/` folder only reach the app if you build the image yourself (`docker compose up -d --build`).
 
-The seed is imported **only on the very first start** of an empty install. After that, the database holds everything and the files are ignored. Importing is idempotent: rows are matched by `id`, so nothing is duplicated. A seeded install counts as set up, so the first-run setup is skipped; you can run it later from More → Settings → Run setup again.
+The seed is imported **only on the very first start** of an empty install. After that, the database holds everything and the files are ignored. Importing is idempotent: rows are matched by `id`, so nothing is duplicated. A seeded install counts as set up, so the first-run setup is skipped; you can run it later from Settings → Data → Run setup again.
 
 ## Files
 
@@ -39,7 +39,7 @@ All files are optional.
   ```json
   { "palateNotes": "Bright, fruity filter coffee; no dark roasts.", "avoidRules": ["cinnamon", "dark-roast"] }
   ```
-  `avoidRules` are ids of built-in "Do not include" tags to switch on (Discover → Your taste): `cinnamon`, `coferment`, `funk`, `decaf`, `dark-roast`, `blends`, `robusta`, `smoky`.
+  `avoidRules` are ids of built-in "Do not include" tags to switch on (Discover → Taste): `cinnamon`, `coferment`, `funk`, `decaf`, `dark-roast`, `blends`, `robusta`, `smoky`.
 - **`water.json`**: water recipes, from the library by id or written out in full. Recipes and brews link to them with `waterId`.
   ```json
   { "water": [{ "id": 1, "library": "lotus-rao-perger" }, { "id": 2, "name": "My soft water", "baseId": "distilled", "volume": 1, "volumeUnit": "L", "additives": [{ "additiveId": "epsom-salt", "name": "Epsom salt", "amount": 0.1, "unit": "g" }] }] }

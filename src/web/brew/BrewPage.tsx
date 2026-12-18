@@ -1,15 +1,15 @@
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
-import { fmtG } from "../../shared/brew";
 import { useMemo } from "react";
 import { api, type Brew } from "../api";
 import { useData, useVocab, Stars, Menu, fmtDate, fmtTime, fmtRating } from "../ui";
+import { METHOD_LABELS } from "../../shared/grind";
 import { useMe } from "../Auth";
-import { NAV_ICONS } from "../icons";
+import { BrewNumbers, BrewSteps, FreshnessBar } from "../cards";
 import { agesAt, effectiveWindow } from "../../shared/coffee";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { AdviceCard, SliderDots } from "./Advice";
-import { BrewFacts, dateBits, peopleLine, nameList as list, useBrewDialogs } from "./BrewLog";
+import { dateBits, peopleLine, nameList as list, useBrewDialogs } from "./BrewLog";
 
 const days = (n: number) => `${Math.floor(n)} day${Math.floor(n) === 1 ? "" : "s"}`;
 
@@ -42,7 +42,8 @@ function BrewView({ b }: { b: Brew }) {
     if (!bag) return null;
     const at = agesAt(bag, new Date(b.brewedAt));
     const win = effectiveWindow(bag, brews, vocab.roastLevels, settings.restWindows, settings.freshness);
-    const state = at.day == null || !win ? null : at.day < win.rest ? "resting" : at.day <= win.peakEnd ? "in its peak window" : "past its peak window";
+    const day = at.day == null ? null : Math.floor(at.day);
+    const state = day == null || !win ? null : day < win.rest ? "Resting" : day <= win.peakEnd ? "In its peak window" : "Past its peak window";
     return { ...at, win, state };
   }, [bag, b.brewedAt, brews, vocab, settings.restWindows, settings.freshness]);
 
@@ -60,103 +61,75 @@ function BrewView({ b }: { b: Brew }) {
       } },
   ];
   const title = b.coffee ?? b.recipeName ?? "Brew";
-  const tl = b.timeline;
-  // Planned / poured grams (the timer's − / +): a Water column once any step was adjusted.
-  const grams = !!tl?.steps.some((s) => s.pouredG != null);
+  // Just you drank it: the hero's stars already say it all.
+  const others = household && !(people.length === 1 && people[0].you);
   return (
     <div className="stack coffee-page brew-page" data-testid={`brew-page-${b.id}`}>
       <section className="card coffee-hero brew-hero">
         <div className="coffee-title">
-          <div className="row" style={{ gap: 12, alignItems: "center", minWidth: 0 }}>
+          <div className="row hero-name">
             {bag?.photo && <img className="entry-thumb" src={bag.photo} alt="" />}
-            <div className="stack tight" style={{ minWidth: 0 }}>
+            <div className="stack tight">
               <span className="eyebrow">{when.weekday} {fmtDate(b.brewedAt)} · {when.time}</span>
-              <h2 data-testid="brew-page-title">{bag ? <a href={`#/brew/stash/bag-${bag.id}`}>{title}</a> : title}</h2>
-              {bag?.roaster && <span className="muted small">{bag.roaster}</span>}
+              <h2 className="display" data-testid="brew-page-title">{bag ? <a href={`#/brew/stash/bag-${bag.id}`}>{title}</a> : title}</h2>
+              {bag?.roaster && <span className="eyebrow quiet">{bag.roaster}</span>}
             </div>
           </div>
           <Menu label={`More actions for this brew`} items={menu} />
         </div>
         <div className="brew-rated">
           {b.rating != null ? <Stars value={b.rating} /> : <span className="muted small">Not rated yet</span>}
-          {b.coffee && b.recipeName && <span className="chip">{b.recipeName}</span>}
-          {b.waterName && <span className="chip water-chip"><span className="sr-only">Water: </span><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d={NAV_ICONS.drop} fill="currentColor" /></svg>{b.waterName}</span>}
         </div>
-        {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && <p className="small">{peopleLine(b, me.user?.id)}</p>}
+        {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && <p className="small muted">{peopleLine(b, me.user?.id)}</p>}
         <div className="row wrap">
           <button onClick={() => dialogs.rebrew(b)} data-testid="brew-rebrew">Re-brew</button>
           <button className={b.rating == null ? "primary" : undefined} onClick={() => dialogs.view(b)} data-testid="brew-rate">{b.rating == null ? "Rate…" : "Rating & notes"}</button>
+          {canAsk && <button type="button" className="link small" data-testid="ask-brew" onClick={ask}>Ask the assistant</button>}
         </div>
-        {canAsk && <button type="button" className="link small" style={{ alignSelf: "flex-start" }} data-testid="ask-brew" onClick={ask}>Ask the assistant about this brew</button>}
       </section>
 
+      <BrewNumbers b={b} />
+
       {(b.notes || b.tasteTags?.length || b.processTags?.length || Object.keys(b.sliders ?? {}).length > 0) && (
-        <section className="card stack tight" data-testid="brew-page-cup">
-          <h3>{b.brewedBy ? "Your cup" : "The cup"}</h3>
+        <section className="card stack brew-section" data-testid="brew-page-cup">
+          <h3 className="eyebrow">{b.brewedBy ? "Your cup" : "The cup"}</h3>
           {b.notes && <p className="entry-notes">{b.notes}</p>}
           <SliderDots values={b.sliders} />
-          {b.tasteTags?.length > 0 && <p className="small"><span className="muted">Tasted</span> {b.tasteTags.join(", ")}</p>}
-          {b.processTags?.length > 0 && <p className="small"><span className="muted">How it went</span> {b.processTags.join(", ")}</p>}
+          {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
+          {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
         </section>
       )}
 
-      {household && people.length > 0 && (
-        <section className="card stack tight" data-testid="brew-page-others">
-          <h3>Who drank it</h3>
-          <ul className="plain stack tight">
+      {others && (
+        <section className="card stack brew-section" data-testid="brew-page-others">
+          <h3 className="eyebrow">Who drank it</h3>
+          <ul className="plain rows">
             {people.map((d) => (
-              <li key={d.id} className="small">
-                <strong>{d.you ? `${d.name} (you)` : d.name}</strong>
-                {d.drank === false ? <span className="muted"> · made it for {list(people.slice(1).map((x) => (x.you ? "you" : x.name)))}, didn't drink it</span>
-                  : <>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : <span className="muted"> · not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</>}
+              <li key={d.id}>
+                <span>{d.you ? `${d.name} (you)` : d.name}</span>
+                {d.drank === false ? <span className="muted small">made it for {list(people.slice(1).map((x) => (x.you ? "you" : x.name)))}, didn't drink it</span>
+                  : <span className="nobr">{d.rating != null ? `${fmtRating(d.rating)}★` : <span className="muted small">not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? <span className="muted small"> · {d.tasteTags.join(", ")}</span> : null}</span>}
               </li>
             ))}
           </ul>
-          {people.length === 1 && <p className="muted small" data-testid="brew-just-you">Just you. Edit the brew to add who else drank it.</p>}
         </section>
       )}
 
-      <section className="card stack tight">
-        <h3>The brew</h3>
-        <BrewFacts brew={b} stepsOpen />
-      </section>
-
-      {tl && tl.steps.length > 0 && (
-        <section className="card stack tight" data-testid="brew-page-timeline">
-          <h3>Steps as brewed</h3>
-          {tl.entered && <p className="small muted" data-testid="timeline-entered">Entered after brewing, not timed.</p>}
-          <table className="plain-table small">
-            {/* Time over grams in each cell, so it fits a phone: Planned, then As brewed with what differed. */}
-            <thead><tr><th scope="col">Step</th><th scope="col">Planned</th><th scope="col">As brewed</th></tr></thead>
-            <tbody>
-              {tl.steps.map((s, i) => {
-                const off = Math.round(s.startSec - s.plannedSec);
-                const planned = s.plannedG ?? b.steps?.[i]?.targetWaterG ?? null;
-                const dg = s.pouredG != null && planned != null ? s.pouredG - planned : 0;
-                return (
-                  <tr key={i}>
-                    <td>{b.steps?.[i]?.label || `Step ${i + 1}`}</td>
-                    <td><span className="nobr">{fmtTime(s.plannedSec)}</span>{planned != null && <><br /><span className="nobr">{fmtG(planned)} g</span></>}</td>
-                    <td>
-                      <span className="nobr">{fmtTime(s.startSec)}{Math.abs(off) >= 2 && <span className="muted"> {off > 0 ? "+" : "−"}{Math.abs(off)} s</span>}</span>
-                      {planned != null && <><br /><span className="nobr" data-testid={grams ? "timeline-water" : undefined}>{fmtG(s.pouredG ?? planned)} g{Math.abs(dg) >= 0.05 && <span className="muted"> {dg > 0 ? "+" : "−"}{fmtG(Math.abs(dg))} g</span>}</span></>}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {tl.finishSec != null && <p className="small">Finished at {fmtTime(tl.finishSec)}.</p>}
-        </section>
-      )}
+      <BrewGear b={b} />
+      <BrewSteps b={b} />
 
       {bag && that && (that.day != null || that.open != null) && (
-        <section className="card stack tight" data-testid="brew-page-coffee">
-          <h3>The coffee that day</h3>
-          <p className="small">
-            {[that.day != null ? `Day ${Math.floor(that.day)} off roast` : null, that.open != null ? `open ${days(that.open)}` : null].filter(Boolean).join(", ")}
-            {that.state ? `: ${that.state}` : ""}{that.win ? <span className="muted"> (days {that.win.rest}–{that.win.peakEnd}, Brewlab's estimate)</span> : null}.
-          </p>
+        <section className="card stack brew-section" data-testid="brew-page-coffee">
+          <div className="row between wrap">
+            <h3 className="eyebrow">The coffee that day</h3>
+            {that.state && <span className="muted small">{that.state}</span>}
+          </div>
+          {that.win && <FreshnessBar day={that.day} rest={that.win.rest} peakEnd={that.win.peakEnd}
+            label={`${that.day != null ? `Brewed on day ${Math.floor(that.day)} off roast. ` : ""}Peak window: days ${that.win.rest}–${that.win.peakEnd}, Brewlab's estimate.`} />}
+          <p className="muted small">{[
+            that.day != null ? `Day ${Math.floor(that.day)}` : null,
+            that.open != null ? `${that.day == null ? "Open" : "open"} ${days(that.open)}` : null,
+          ].filter(Boolean).join(" · ")}</p>
           <a className="small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a>
         </section>
       )}
@@ -164,5 +137,37 @@ function BrewView({ b }: { b: Brew }) {
       {own && <AdviceCard brew={b} offerAsk={settings.brewAdvice.enabled} />}
       {dialogs.dialogs}
     </div>
+  );
+}
+
+/** Tags as quiet chips under a small label. */
+function TagRow({ label, tags }: { label: string; tags: string[] }) {
+  return (
+    <div className="tag-row">
+      <span className="eyebrow quiet">{label}</span>
+      <div className="row wrap" style={{ gap: 6 }}>{tags.map((t) => <span key={t} className="tag-pill">{t}</span>)}</div>
+    </div>
+  );
+}
+
+/** What it was brewed with: brewer, grinder, water and recipe as quiet rows. */
+function BrewGear({ b }: { b: Brew }) {
+  const { gear } = useData();
+  const grinder = gear.find((g) => g.id === b.grinderId)?.name ?? b.grinderName;
+  // The method only when it isn't the brewer's usual one (a Switch used for immersion), so an AeroPress isn't "AeroPress · AeroPress".
+  const usual = gear.find((g) => g.id === b.brewerId)?.defaultMethod;
+  const rows: [string, string | null, string | null][] = [
+    ["Brewer", b.brewerName, b.method && b.method !== usual ? METHOD_LABELS[b.method] : null],
+    ["Recipe", b.recipeName, null],
+    ...(b.grindSetting == null ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
+  ];
+  const shown = rows.filter(([, v]) => v);
+  if (!shown.length) return null;
+  return (
+    <section className="card brew-section" aria-label="Brewed with">
+      <dl className="rows">
+        {shown.map(([k, v, note]) => <div key={k}><dt>{k}</dt><dd>{v}{note && <span className="muted"> · {note}</span>}</dd></div>)}
+      </dl>
+    </section>
   );
 }

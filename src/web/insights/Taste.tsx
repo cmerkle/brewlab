@@ -4,10 +4,11 @@
 // count cups). The page's period applies as everywhere. The arithmetic is src/shared/taste.ts.
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type { Brew, Bag, Gear } from "../api";
-import { useData, useBandedBags, usePref, useTemp, useElevation, fmtRating } from "../ui";
+import { useData, useBandedBags, usePref, useTemp, useElevation, fmtRating, Info } from "../ui";
 import { elevationsOf } from "../../shared/composition";
 import { fmtElevation } from "../../shared/elevation";
-import { ChartCard, StatTile, useWidth, rateColor } from "./charts";
+import { ChartCard, useWidth, rateColor } from "./charts";
+import { MetricCards } from "../cards";
 import { useBrewVocab } from "../brew/Advice";
 import type { Drill } from "./Drill";
 import { Scatter, mmss } from "../brew/DialIn";
@@ -39,6 +40,22 @@ const FEW = 3;
 const isFew = (s: { n: number; units: number }, w: T.Weighting) => (w === "coffee" ? s.units : s.n) < FEW;
 
 export type TasteView = "taste" | "brewing";
+
+/** The Coffee tab's chart of the coffee's own numbers (days off roast, elevation) against how cups turned out: the period's cups, no Taste filters. */
+export function CoffeeSettings({ brews, onDrill, onOpen }: { brews: Brew[]; onDrill: (d: Drill) => void; onOpen: (b: Brew) => void }) {
+  const { gear } = useData();
+  const bags = useBandedBags();
+  const vocab = useBrewVocab();
+  const scales: SliderDef[] = useMemo(() => (vocab?.sliders ?? []).filter((s) => !s.retired), [vocab]);
+  const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as unknown as FilterBag])), [bags]);
+  const cups = useMemo(() => withBags(brews, bagMap), [brews, bagMap]);
+  // Any outcome will do: a rating or an answer to a scale (the card picks which).
+  if (!vocab || !cups.some((b) => b.rating != null || scales.some((x) => T.answerOf(b, x.id) != null))) return null;
+  const none = () => {};
+  const ctx: Ctx = { cups, scales, w: "brew", gear, bags, onDrill, onOpen, comparison: "high-rest", setComparison: none,
+    breakBy: "process", setBreakBy: none, breakScale: "extraction", setBreakScale: none, showScale: none };
+  return <SettingsVsOutcome c={ctx} kind="coffee" />;
+}
 export function TasteSection({ brews, view, onDrill, onOpen }: { brews: Brew[]; view: TasteView; onDrill: (d: Drill) => void; onOpen: (b: Brew) => void }) {
   const { gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (filters, group-by)
@@ -87,17 +104,21 @@ export function TasteSection({ brews, view, onDrill, onOpen }: { brews: Brew[]; 
         </div>
       </div>
       <ActiveFilters facets={FACETS} dates={NO_DATES} filters={filters ?? NO_FILTERS} onChange={setFilters} />
-      <div className="card stat-row taste-stats" data-testid="taste-stats">
-        <StatTile label="Cups" value={String(cups.length)} />
-        <StatTile label="Coffees" value={String(coffees)} delta={unknown ? `+ ${plural(unknown, "cup")} with no coffee recorded` : null} testId="taste-coffees" />
-        <StatTile label="Average rating" value={avgRating != null ? `${avgRating.toFixed(2)}★` : "—"} />
-        <StatTile label="With scale answers" value={String(answered)} />
+      {/* The same metric cards as Overview's headline numbers. */}
+      <MetricCards label="Taste totals" className="taste-stats" testId="taste-stats" tiles={[
+        { key: "cup", label: "Cups", value: String(cups.length) },
+        { key: "dose", label: "Coffees", value: String(coffees), testId: "taste-coffees", sub: unknown ? `+ ${plural(unknown, "cup")} with no coffee recorded` : null },
+        { key: "rating", label: "Average rating", value: avgRating != null ? `${avgRating.toFixed(2)}★` : "—" },
+        { key: "scales", label: "With scale answers", value: String(answered) },
+      ]} />
+      <div className="muted small inline-info" data-testid="taste-mix">
+        <span>Averages: {unitWord(w)}.</span>
+        <Info about="how these are counted">
+          {w === "coffee" ? `A coffee's cups are averaged first${unknown ? "; a cup with no coffee recorded counts on its own" : ""}. ` : ""}The switch changes averages only: scatters, the spread of answers, the compass and correlations always count each cup.
+          {coffees > 1 || brewers > 1 || grinders > 1 ? ` These ${cups.length} cups span ${[coffees > 1 && `${coffees} coffees`, brewers > 1 && `${brewers} brewers`, grinders > 1 && `${grinders} grinders`].filter(Boolean).join(", ")}, so a difference may come from any of them: filter to narrow it down.` : ""}
+          {" "}These show what goes together, not what causes what.
+        </Info>
       </div>
-      <p className="muted small" data-testid="taste-mix">
-        Averages: {unitWord(w)}{w === "coffee" ? ` (a coffee's cups are averaged first${unknown ? "; a cup with no coffee recorded counts on its own" : ""})` : ""}. The switch changes averages only: scatters, the spread of answers, the compass and correlations always count each cup.
-        {coffees > 1 || brewers > 1 || grinders > 1 ? ` These ${cups.length} cups span ${[coffees > 1 && `${coffees} coffees`, brewers > 1 && `${brewers} brewers`, grinders > 1 && `${grinders} grinders`].filter(Boolean).join(", ")}, so a difference may come from any of them: filter to narrow it down.` : ""}
-        {" "}These show what goes together, not what causes what.
-      </p>
       {!vocab ? <p className="muted small">Loading…</p> : !rated.length && !answered ? (
         <p className="muted card">{cups.length ? "Rate your cups and answer How it brewed / Flavour, and these fill in." : activeCount(filters ?? NO_FILTERS) ? "No cups match these filters in this period." : "No cups in this period."}</p>
       ) : view === "brewing" ? (
@@ -217,8 +238,8 @@ function TwoProfiles({ c, a, b, aLabel, bLabel, testId }: { c: Ctx; a: Item[]; b
                 onA={() => c.onDrill({ title: `${def.label}: ${aLabel}`, cups: a.filter((x) => T.answerOf(x, def.id) != null), scales: [def] })}
                 onB={() => c.onDrill({ title: `${def.label}: ${bLabel}`, cups: b.filter((x) => T.answerOf(x, def.id) != null), scales: [def] })} />
               <div className="muted small taste-figs">
-                <span><i className="tp-key b" aria-hidden="true" />{f2(sb.mean)} ({nWord(sb)})</span>
-                <span><i className="tp-key a" aria-hidden="true" />{f2(sa.mean)} ({nWord(sa)})</span>
+                <span><i className="tp-key b" aria-hidden="true" /><span title={nWord(sb)}>{f2(sb.mean)}</span><span className="sr-only"> ({nWord(sb)})</span></span>
+                <span><i className="tp-key a" aria-hidden="true" /><span title={nWord(sa)}>{f2(sa.mean)}</span><span className="sr-only"> ({nWord(sa)})</span></span>
                 <b className="tp-diff" data-testid="tp-diff" title={`${aLabel} against ${bLabel}`}>{diffWord(def, d)}</b>
               </div>
             </li>
@@ -291,19 +312,20 @@ const tile = (color: string, strength: number) => ({ background: `color-mix(in o
 
 /** How each comparison names its groups in a sentence. */
 const GROUP_WORDS: Record<T.Comparison, [string, string]> = {
-  "high-rest": [`Cups you rated ${T.HIGH_RATED}★ or more`, `those rated lower`],
-  quarters: ["Your top-quarter cups", "your bottom-quarter cups"],
-  "high-all": [`Cups you rated ${T.HIGH_RATED}★ or more`, "all these cups"],
+  "high-rest": [`${T.HIGH_RATED}★+ cups`, "the rest"],
+  quarters: ["Top cups", "bottom-quarter cups"],
+  "high-all": [`${T.HIGH_RATED}★+ cups`, "all these cups"],
 };
 const RULE = `A difference is listed only when it's at least ${T.FINDING.diff} of a stop, from ${T.FINDING.cups}+ answers and ${T.FINDING.coffees}+ coffees on each side, and points the same way whether each cup or each coffee counts; a pair of scales only from a rank correlation of ${T.FINDING.rho} over ${T.FINDING.pairs}+ cups.`;
 
-function FindingsCard({ testId, title, items, empty, rule }: { testId: string; title: string; items: ReactNode[]; empty: string; rule: string }) {
+function FindingsCard({ testId, title, items, empty, rule, details = [] }: { testId: string; title: string; items: ReactNode[]; empty: string; rule: string; details?: string[] }) {
   return (
-    // Text, not a chart: no Table view.
+    // Text, not a chart: no Table view. How it's worked out sits behind the ⓘ.
     <section className="card insight-card wide taste-findings-card" data-testid={testId}>
-      <header className="insight-head"><div className="insight-title"><h3>{title}</h3><div className="muted small">Worked out from these cups by fixed rules; tendencies, not causes</div></div></header>
+      <header className="insight-head"><div className="insight-title inline-info"><h3>{title}</h3>
+        <Info about={title}>Worked out from these cups by fixed rules: tendencies, not causes. {rule}
+          {details.length > 0 && <ul className="finding-details" data-testid="finding-details">{details.map((d, i) => <li key={i}>{d}</li>)}</ul>}</Info></div></header>
       {items.length ? <ul className="taste-findings">{items.map((x, i) => <li key={i}>{x}</li>)}</ul> : <p className="muted small" data-testid="findings-none">{empty}</p>}
-      <p className="muted small insight-foot">{rule}</p>
     </section>
   );
 }
@@ -312,18 +334,21 @@ function TasteFindings({ c }: { c: Ctx }) {
   const g = T.comparisonOf(c.cups, c.comparison);
   const ids = c.scales.map((s) => s.id), def = (id: string) => c.scales.find((s) => s.id === id)!;
   const [aw, bw] = GROUP_WORDS[c.comparison];
+  const details: string[] = [];
   const items: ReactNode[] = [
     ...T.scaleFindings(g, ids, c.w).map((f) => {
       const d = def(f.scale), word = (f.diff > 0 ? d.high : d.low).toLowerCase();
-      return <span data-testid="finding">{aw} lean toward <b>{word}</b>: {f.a.mean!.toFixed(1)} on {d.label} against {f.b.mean!.toFixed(1)} for {bw} ({nWord(f.a)} vs {nWord(f.b)}).</span>;
+      details.push(`${aw} on ${d.label}: ${f.a.mean!.toFixed(1)} (${nWord(f.a)}) against ${f.b.mean!.toFixed(1)} for ${bw} (${nWord(f.b)}).`);
+      return <span data-testid="finding">{aw} lean <b>{word}</b>: {f.a.mean!.toFixed(1)} vs {f.b.mean!.toFixed(1)}<span className="sr-only"> on {d.label} for {bw} ({nWord(f.a)} vs {nWord(f.b)})</span></span>;
     }),
     ...T.pairFindings(c.cups, ids).map((f) => {
       const x = def(f.x), y = def(f.y);
-      return <span data-testid="finding">Cups further toward <b>{x.high.toLowerCase()}</b> tend to be {f.r > 0 ? "further toward" : "less"} <b>{y.high.toLowerCase()}</b> too (rank correlation {sr(f.r)} over {f.n} cups).</span>;
+      details.push(`${x.high} and ${y.high.toLowerCase()}: rank correlation ${sr(f.r)} over ${f.n} cups.`);
+      return <span data-testid="finding">{x.high} cups tend to be {f.r > 0 ? "" : "less "}<b>{y.high.toLowerCase()}</b><span className="sr-only"> (rank correlation {sr(f.r)} over {f.n} cups)</span></span>;
     }),
   ];
   const label = T.COMPARISONS.find((x) => x.id === c.comparison)!.label;
-  return <FindingsCard testId="taste-findings" title="What stands out" items={items} rule={`Comparing ${label.toLowerCase()} (change it in Your taste profile). ${RULE}`}
+  return <FindingsCard testId="taste-findings" title="What stands out" items={items} details={details} rule={`Comparing ${label.toLowerCase()} (change it in Your taste profile). ${RULE}`}
     empty={!g.ok ? `Nothing to compare yet: ${g.why}` : "Nothing stands out by these rules in these cups — differences are small or rest on too few cups or coffees."} />;
 }
 
@@ -545,7 +570,9 @@ function ScaleByGroup({ c }: { c: Ctx }) {
 
 /* ---------------- 6 · settings against an outcome ---------------- */
 
-type Setting = { id: string; label: string; unit: string; x: (b: Item) => number | null; show: (v: number) => string; cups: Item[]; offDial: number };
+type Setting = { id: string; label: string; unit: string; x: (b: Item) => number | null; show: (v: number) => string; cups: Item[]; offDial: number; coffee?: boolean };
+/** Brewing shows what you set when brewing; the coffee's own numbers (days off roast, elevation) are on the Coffee tab (owner's choice 2026-12-18). */
+type SettingKind = "brew" | "coffee";
 /** The settings a cup records, as numbers: temperature, ratio, dose, brew time, days off roast, then grind (one per grinder and method, on its dial's linear scale). */
 function useSettings(cups: Item[], gear: Gear[], bags: Bag[]): Setting[] {
   const temp = useTemp(), elevUnit = useElevation().unit;
@@ -566,7 +593,7 @@ function useSettings(cups: Item[], gear: Gear[], bags: Bag[]): Setting[] {
     out.push({ id: "ratio", label: "Ratio", unit: "water per gram", x: (b) => ratioOf(b), show: (v) => `1:${v}`, cups, offDial: 0 });
     out.push({ id: "dose", label: "Dose", unit: "", x: (b) => b.doseG ?? null, show: (v) => `${Math.round(v * 10) / 10} g`, cups, offDial: 0 });
     out.push({ id: "time", label: "Brew time", unit: "", x: (b) => b.totalTimeSec ?? null, show: mmss, cups, offDial: 0 });
-    out.push({ id: "age", label: "Days off roast", unit: "frozen days left out", x: day, show: (v) => `day ${v}`, cups, offDial: 0 });
+    out.push({ id: "age", label: "Days off roast", unit: "frozen days left out", x: day, show: (v) => `day ${v}`, cups, offDial: 0, coffee: true });
     // Elevation (the coffee's, middle of a range): a blend's cup counts once per component that has one (owner's choice 2026-12-16).
     const ELEV = Symbol("elevation");
     const byElev = cups.flatMap((b) => {
@@ -575,7 +602,7 @@ function useSettings(cups: Item[], gear: Gear[], bags: Bag[]): Setting[] {
     });
     const blendCups = byElev.length > new Set(byElev.map((b) => b.id)).size;
     if (byElev.length) out.push({ id: "elevation", label: "Elevation", unit: blendCups ? "a blend counts once per component" : "", x: (b) => (b as any)[ELEV] ?? null,
-      show: (v) => fmtElevation({ elevationLow: v, elevationHigh: null }, elevUnit) ?? "", cups: byElev, offDial: 0 });
+      show: (v) => fmtElevation({ elevationLow: v, elevationHigh: null }, elevUnit) ?? "", cups: byElev, offDial: 0, coffee: true });
     // Grind last, one per grinder and method, the most-used first.
     return [...out, ...grinds.sort((a, b) => b.cups.length - a.cups.length)];
   }, [cups, gear, bags, temp, elevUnit]);
@@ -601,7 +628,7 @@ function pointsOf(s: Setting, value: (b: Item) => number | null) {
 const settingName = (s: Setting) => (s.label === "Grind" ? `Grind · ${s.unit}` : s.label);
 
 function SettingFindings({ c }: { c: Ctx }) {
-  const settings = useSettings(c.cups, c.gear, c.bags);
+  const settings = useSettings(c.cups, c.gear, c.bags).filter((x) => !x.coffee);
   const name = (s: Setting) => (s.label === "Grind" ? `the grind setting on ${s.unit}` : s.label.toLowerCase());
   const items = T.settingFindings(c.cups, settings).map((f) => {
     const s = settings.find((x) => x.id === f.setting)!;
@@ -612,8 +639,8 @@ function SettingFindings({ c }: { c: Ctx }) {
     empty="No setting stands out by these rules in these cups." />;
 }
 
-function SettingsVsOutcome({ c }: { c: Ctx }) {
-  const settings = useSettings(c.cups, c.gear, c.bags);
+function SettingsVsOutcome({ c, kind = "brew" }: { c: Ctx; kind?: SettingKind }) {
+  const settings = useSettings(c.cups, c.gear, c.bags).filter((x) => !!x.coffee === (kind === "coffee"));
   const o = useOutcome("insights.tasteOutcome", c.scales);
   const [centred, setCentred] = usePref<boolean>("insights.tasteCentred", false);
   const dev = useMemo(() => T.centredBy(c.cups, o.outcome.id), [c.cups, o.outcome.id]);
@@ -632,7 +659,8 @@ function SettingsVsOutcome({ c }: { c: Ctx }) {
   const sayDev = (v: number) => (Math.abs(v) < 0.05 ? "its coffee's average" : `${v > 0 ? "+" : "−"}${Math.abs(v).toFixed(1)}${unit} ${o.outcome.scale ? `toward ${(v > 0 ? o.outcome.high : o.outcome.low).toLowerCase()}` : v > 0 ? "above" : "below"} its coffee's average`);
   const withAnswer = c.cups.filter((b) => T.answerOf(b, o.outcome.id) != null).length;
   return (
-    <ChartCard wide testId="taste-settings" title="Settings and how cups turned out" sub="Each setting against the rating or a scale, a dot per cup (per cup, whatever the weighting)"
+    <ChartCard wide testId={kind === "coffee" ? "coffee-settings" : "taste-settings"} title={kind === "coffee" ? "The coffee and how cups turned out" : "Settings and how cups turned out"}
+      sub={kind === "coffee" ? "Days off roast and elevation against the rating or a scale, a dot per cup" : "Each setting against the rating or a scale, a dot per cup (per cup, whatever the weighting)"}
       controls={<>
         <Pick label="Outcome" value={o.outcome.id} onChange={o.setId} options={o.outcomes.map((x) => ({ id: x.id, label: x.label }))} testId="taste-outcome" />
         <label className="check small taste-centred"><input type="checkbox" checked={!!centred} onChange={(e) => setCentred(e.target.checked)} data-testid="taste-centred" /> Against each coffee's average</label>
@@ -640,18 +668,8 @@ function SettingsVsOutcome({ c }: { c: Ctx }) {
       table={{ head: ["Setting", "Values", "Cups"], rows: all.map((s) => [settingName(s), `${s.show(Math.min(...s.points.map((p) => p.x)))} – ${s.show(Math.max(...s.points.map((p) => p.x)))}`, s.points.length]) }}>
       <p className="muted small" data-testid="taste-settings-n">
         {withAnswer} cup{withAnswer === 1 ? "" : "s"} {o.outcome.scale ? `answered ${o.outcome.label}` : "rated"}{o.outcome.scale && c.cups.length > withAnswer ? `; ${c.cups.length - withAnswer} without an answer left out` : ""}.
-        {centred ? ` Each dot is the cup against the average of its coffee's cups in this view (${plural(baseCoffees, "coffee")}), so the coffee itself drops out; the filters and the period set those averages, so changing them moves the baselines.${leftOut ? ` ${plural(leftOut, "cup")} left out: the only cup of its coffee here, or no coffee recorded.` : ""}` : " Across different coffees a pattern can come from the coffees: try Against each coffee's average, or filter to one coffee."}
+        {centred ? ` Each dot is the cup against the average of its coffee's cups in this view (${plural(baseCoffees, "coffee")}), so the coffee itself drops out; ${kind === "coffee" ? "the period sets" : "the filters and the period set"} those averages, so changing ${kind === "coffee" ? "it moves" : "them moves"} the baselines.${leftOut ? ` ${plural(leftOut, "cup")} left out: the only cup of its coffee here, or no coffee recorded.` : ""}` : kind === "coffee" ? " Across different coffees a pattern can come from the coffees themselves: try Against each coffee's average." : " Across different coffees a pattern can come from the coffees: try Against each coffee's average, or filter to one coffee."}
       </p>
-      {charts.length ? (
-        <div className="taste-panels">
-          {charts.map((s) => (
-            <Panel key={s.id} title={s.label === "Grind" ? <>Grind <span className="muted small">{s.unit}</span></> : s.label} testId="taste-scatter"
-              foot={`${s.points.length} cups · ${T.coffeesIn(s.points.map((p) => p.brew))} coffees${s.unit && s.label !== "Grind" ? ` · ${s.unit}` : ""}${s.offDial ? ` · ${s.offDial} off this grinder's dial left out` : ""}`}>
-              <Scatter mono id={s.id} points={s.points} groups={s.groups} show={s.show} outcome={o.outcome} say={centred ? sayDev : o.say} yAxis={yAxis} onOpen={c.onOpen} />
-            </Panel>
-          ))}
-        </div>
-      ) : <p className="muted small">Not enough variety in these cups' settings to compare yet.</p>}
       {grinds.length > 0 && (
         <div className="taste-grind" data-testid="taste-grind">
           <div className="taste-grind-head">
@@ -669,7 +687,17 @@ function SettingsVsOutcome({ c }: { c: Ctx }) {
           </div>
         </div>
       )}
-      <p className="muted small insight-foot">The grey line follows the average outcome along each setting (by value, or in groups of cups where there are many). Grind is per grinder and grind category, on its own dial, never mixed. Tap a dot to open its cup.</p>
+      {charts.length ? (
+        <div className="taste-panels taste-panels-even">
+          {charts.map((s) => (
+            <Panel key={s.id} title={s.label === "Grind" ? <>Grind <span className="muted small">{s.unit}</span></> : s.label} testId="taste-scatter"
+              foot={`${s.points.length} cups · ${T.coffeesIn(s.points.map((p) => p.brew))} coffees${s.unit && s.label !== "Grind" ? ` · ${s.unit}` : ""}${s.offDial ? ` · ${s.offDial} off this grinder's dial left out` : ""}`}>
+              <Scatter mono id={s.id} points={s.points} groups={s.groups} show={s.show} outcome={o.outcome} say={centred ? sayDev : o.say} yAxis={yAxis} onOpen={c.onOpen} />
+            </Panel>
+          ))}
+        </div>
+      ) : !grinds.length && <p className="muted small">Not enough variety in these cups' {kind === "coffee" ? "days off roast or elevations" : "settings"} to compare yet.</p>}
+      <p className="muted small insight-foot">The grey line follows the average outcome along each {kind === "coffee" ? "chart" : "setting"} (by value, or in groups of cups where there are many).{kind === "coffee" ? "" : " Grind is per grinder and grind category, on its own dial, never mixed."} Tap a dot to open its cup.</p>
     </ChartCard>
   );
 }
@@ -701,7 +729,7 @@ function CorrLegend({ lo = "one rises as the other falls", hi = "rise together",
 }
 
 function SettingCorrelations({ c }: { c: Ctx }) {
-  const settings = useSettings(c.cups, c.gear, c.bags);
+  const settings = useSettings(c.cups, c.gear, c.bags).filter((x) => !x.coffee); // the coffee's own numbers are on the Coffee tab
   const grinds = settings.filter((s) => s.id.startsWith("grind-"));
   const [grindPick, setGrind] = useState<string>("none");
   const rows = settings.filter((s) => !s.id.startsWith("grind-") || s.id === grindPick);

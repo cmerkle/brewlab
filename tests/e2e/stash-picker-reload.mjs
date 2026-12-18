@@ -1,0 +1,21 @@
+// Stash → Brew → search → pick a recipe → reload (an iPhone Duo fold) → Back returns to the picker with its search; Back again closes it.
+import { chromium } from "playwright";
+import assert from "node:assert";
+const B = process.env.BASE;
+const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 390, height: 844 } });
+await p.goto(`${B}/#/brew/stash`);
+await p.getByRole("button", { name: "Brew", exact: true }).first().click();
+await p.getByRole("searchbox", { name: "Search recipes" }).or(p.getByLabel("Search recipes")).first().fill("a");
+await p.locator(".bag-recipe-option").first().click();
+await p.getByRole("button", { name: /Ready to brew/ }).waitFor();
+await p.waitForTimeout(500);
+await p.reload();
+await p.getByRole("button", { name: /Ready to brew/ }).waitFor();
+await p.getByRole("button", { name: "Back", exact: true }).last().click();
+await p.getByRole("heading", { name: "Choose a recipe" }).waitFor();
+assert.equal(await p.getByLabel("Search recipes").first().inputValue(), "a");
+await p.getByRole("button", { name: "Back", exact: true }).last().click();
+await p.waitForTimeout(500);
+assert.equal(await p.getByRole("heading", { name: "Choose a recipe" }).count(), 0);
+console.log("stash-picker-reload: passed");
+await b.close();

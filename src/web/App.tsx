@@ -13,10 +13,11 @@ import { ItemsHost, importItems } from "./ItemsTransfer";
 import { Gear } from "./brew/Gear";
 import { Water } from "./brew/Water";
 import { Insights, InsightsTabs } from "./insights/Insights";
+import { RatioCalculatorPage } from "./brew/RatioCalculator";
 import { Discover } from "./discover/Discover";
 import { More, Settings, SettingsTabs } from "./More";
 import { NAV_ICONS as I, Icon } from "./icons";
-import { ResumeScaleDialog, getActiveBrew, type ActiveBrew } from "./brew/ScaleDialog";
+import { ResumeScaleDialog, getActiveBrew, resumesUnderPicker, type ActiveBrew } from "./brew/ScaleDialog";
 import { Assistant } from "./brew/Assistant";
 import { ASK_EVENT, setAssistantAvailable, type AskFocus } from "./brew/askAssistant";
 import { api } from "./api";
@@ -28,9 +29,7 @@ const DISCOVER_TABS = [
   { id: "taste", label: "Taste" },
   { id: "refresh", label: "Refresh" },
 ];
-const BREW_TABS = ["recipes", "stash", "log", "gear", "water", "guide", "insights"];
-/** Tabs that move into More when the bar has no room, first to go first. Touch tab bars always keep them in More. */
-const OVERFLOW = ["insights", "guide", "water", "gear"];
+const BREW_TABS = ["recipes", "stash", "log", "gear", "water", "guide", "insights", "ratio"];
 
 function parseHash() {
   const [, section = "brew", tab = "", arg = ""] = (location.hash || "#/brew/recipes").split("/");
@@ -236,26 +235,33 @@ export function App() {
   }, []);
 
   // A brew that was running when the app was closed (iOS kills backgrounded PWAs) reopens on launch.
-  const [resume, setResume] = useState<ActiveBrew | null>(() => getActiveBrew());
+  // A brew opened from the Stash's recipe picker is resumed by the Stash, on top of the rebuilt picker.
+  const [resume, setResume] = useState<ActiveBrew | null>(() => { const a = getActiveBrew(); return resumesUnderPicker(a) ? null : a; });
 
-  const [deskHidden, setDeskHidden] = useState<string[]>([]);
-  const inMore = tabbar ? OVERFLOW : deskHidden; // tabs reached from More right now
+  // Tabs reached from More right now: the last ones that don't fit the bar (MainNav measures it, on every device).
+  const [inMore, setInMore] = useState<string[]>([]);
+  const settingsOn = route.section === "more" && route.tab === "settings";
   const NAV: NavItem[] = [
     { id: "recipes", href: "#/brew/recipes", label: "Recipes", icon: I.cup, on: route.section === "brew" && route.tab === "recipes" },
     { id: "stash", href: "#/brew/stash", label: "Stash", icon: I.bag, on: route.tab === "stash" },
     { id: "log", href: "#/brew/log", label: "Brew Log", short: "Log", icon: I.log, on: route.tab === "log" },
     { id: "gear", href: "#/brew/gear", label: "Gear", icon: I.gear, on: route.tab === "gear" },
     { id: "water", href: "#/brew/water", label: "Water", icon: I.drop, on: route.tab === "water" },
-    { id: "guide", href: "#/brew/guide", label: "Guide", icon: I.ruler, on: route.tab === "guide" },
     { id: "insights", href: "#/brew/insights", label: "Insights", icon: I.chart, on: route.tab === "insights" },
     { id: "discover", href: "#/discover/board", label: "Discover", icon: I.compass, on: route.section === "discover" },
-    { id: "more", href: "#/more", label: "More", icon: I.more, on: route.section === "more" || (route.section === "brew" && inMore.includes(route.tab)) },
+    { id: "guide", href: "#/brew/guide", label: "Guide", icon: I.ruler, on: route.section === "brew" && route.tab === "guide" },
+    { id: "ratio", href: "#/brew/ratio", label: "Ratio Calculator", short: "Ratio", icon: I.calc, on: route.section === "brew" && route.tab === "ratio" },
+    { id: "settings", href: "#/more/settings", label: "Settings", icon: I.sliders, on: settingsOn },
   ];
+  // A tab moved into More (Brew tabs, Discover, Settings): More is lit and the page gets a back button.
+  const tabInMore = (route.section === "brew" && inMore.includes(route.tab)) || (route.section === "discover" && inMore.includes("discover")) || (settingsOn && inMore.includes("settings"));
+  const moreOn = (route.section === "more" && !settingsOn) || tabInMore;
+  const MORE: NavItem = { id: "more", href: "#/more", label: "More", icon: I.more, on: moreOn };
 
-  const nav = <MainNav items={NAV} hidden={inMore} measure={!tabbar} onFit={setDeskHidden} />;
+  const nav = <MainNav items={NAV} more={MORE} hidden={inMore} tabbar={tabbar} onFit={setInMore} />;
 
 
-  const TITLES: Record<string, string> = { recipes: "Recipes", guide: "Grind guide", stash: "Stash", log: "Brew Log", gear: "Gear", water: "Water", insights: "Insights" };
+  const TITLES: Record<string, string> = { recipes: "Recipes", guide: "Grind guide", stash: "Stash", log: "Brew Log", gear: "Gear", water: "Water", insights: "Insights", ratio: "Ratio calculator" };
   const title = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? "Coffee" : route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? "Brew" : route.section === "discover" ? "Discover" : route.section === "more" ? (route.tab === "settings" ? "Settings" : "More") : TITLES[route.tab] ?? "Brewlab";
   // Sub-pages reached from More get a back button (and the left-edge swipe) on touch screens.
   // Settings is always reached from More, so it has one on desktop too.
@@ -265,7 +271,7 @@ export function App() {
   const coffeePage = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? Number(route.arg.slice(4)) : null;
   // A brew's page (#/brew/log/brew-40), opened from its Brew Log entry (or a coffee's page).
   const brewPage = route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? Number(route.arg.slice(5)) : null;
-  const subPage = bagFilter != null || coffeePage != null || brewPage != null || (route.section === "brew" && inMore.includes(route.tab)) || (route.section === "more" && route.tab === "settings");
+  const subPage = bagFilter != null || coffeePage != null || brewPage != null || tabInMore;
   const goBack = () => {
     if (inAppNavs.current > 0) history.back();
     else location.replace(brewPage != null ? "#/brew/log" : bagFilter != null || coffeePage != null ? "#/brew/stash" : "#/more"); // opened directly (e.g. relaunch) — don't leave the app
@@ -295,7 +301,7 @@ export function App() {
   };
   const pagebar = (
     <div className="pagebar">
-      {subPage && <BackButton onClick={goBack} label={brewPage != null ? (/^#\/brew\/stash\/bag-\d+/.test(cameFrom.current) ? "Coffee" : "Log") : bagFilter != null || coffeePage != null ? "Stash" : "More"} />}
+      {subPage && <BackButton onClick={goBack} label={brewPage != null ? (/^#\/brew\/stash\/bag-\d+/.test(cameFrom.current) ? "Coffee" : "Log") : bagFilter != null || coffeePage != null ? "Stash" : "Back"} />}
       <h1>{title}</h1>
       <div className="head-actions">{headerActions()}<AssistantButton /><AccountMenu /></div>
     </div>
@@ -342,6 +348,7 @@ export function App() {
         {route.section === "brew" && route.tab === "gear" && <Gear editId={route.arg || null} onEditDone={() => route.arg && go("brew", "gear")} />}
         {route.section === "brew" && route.tab === "water" && <Water />}
         {route.section === "brew" && route.tab === "insights" && <Insights tab={route.arg} />}
+        {route.section === "brew" && route.tab === "ratio" && <RatioCalculatorPage />}
         {route.section === "discover" && <Discover tab={route.tab} at={route.arg} />}
         {route.section === "more" && route.tab === "" && <More inMore={inMore} />}
         {route.section === "more" && route.tab === "settings" && <Settings tab={route.arg} />}
@@ -391,49 +398,63 @@ function AssistantButton() {
 
 type NavItem = { id: string; href: string; label: string; short?: string; icon: string; on: boolean };
 /**
- * Main navigation; Discover is hidden when turned off in Settings. On desktop it measures itself:
- * when the top bar has no room for every tab, OVERFLOW tabs move into More (onFit), first ones first.
- * A hidden copy with every tab gives the widths, so the check doesn't depend on what's shown.
+ * Main navigation, the same rule on every device: the tabs keep their order and the last ones that don't fit move into
+ * More (onFit), which then comes last; when everything fits there's no More tab. Discover is left out when it's off.
+ * Desktop (top bar): a hidden copy of every tab gives the widths. Touch (bottom tab bar): each tab needs `--tab-min`
+ * (styles.css), so the bar holds as many as its width allows (about five and More on a phone, more on a foldable).
  */
-function MainNav({ items, hidden, measure, onFit }: { items: NavItem[]; hidden: string[]; measure: boolean; onFit: (ids: string[]) => void }) {
+function MainNav({ items, more, hidden, tabbar, onFit }: { items: NavItem[]; more: NavItem; hidden: string[]; tabbar: boolean; onFit: (ids: string[]) => void }) {
   const { settings } = useData();
   const all = items.filter((n) => settings.discoverEnabled || n.id !== "discover");
   const box = useRef<HTMLElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
   const key = all.map((n) => n.id).join();
+  const last = useRef("");
   useLayoutEffect(() => {
-    if (!measure) return;
     const fit = () => {
-      if (!box.current || !ruler.current) return;
-      const room = box.current.clientWidth;
-      const gap = parseFloat(getComputedStyle(ruler.current).columnGap) || 0;
-      const widths = new Map([...ruler.current.children].map((el) => [(el as HTMLElement).dataset.id!, (el as HTMLElement).getBoundingClientRect().width]));
-      let total = [...widths.values()].reduce((a, w) => a + w + gap, -gap);
-      const out: string[] = [];
-      for (const id of OVERFLOW) {
-        if (total <= room + 0.5) break;
-        if (!widths.has(id)) continue;
-        out.push(id);
-        total -= widths.get(id)! + gap;
+      const nav = box.current;
+      // Hidden (the on-screen keyboard hides the tab bar): keep the last fit until it can be measured again.
+      if (!nav || nav.clientWidth === 0) return;
+      const ids = all.map((n) => n.id);
+      let out: string[] = [];
+      if (tabbar) {
+        const cs = getComputedStyle(nav);
+        const room = nav.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const min = parseFloat(cs.getPropertyValue("--tab-min")) || 64;
+        const slots = Math.max(2, Math.floor((room + 0.5) / min));
+        if (ids.length > slots) out = ids.slice(slots - 1);
+      } else if (ruler.current) {
+        const room = nav.clientWidth;
+        const gap = parseFloat(getComputedStyle(ruler.current).columnGap) || 0;
+        const widths = new Map([...ruler.current.children].map((el) => [(el as HTMLElement).dataset.id!, (el as HTMLElement).getBoundingClientRect().width]));
+        const w = (id: string) => (widths.get(id) ?? 0) + gap;
+        let total = ids.reduce((a, id) => a + w(id), -gap);
+        if (total > room + 0.5) {
+          total += w("more");
+          for (let i = ids.length - 1; i > 0 && total > room + 0.5; i--) { out.unshift(ids[i]); total -= w(ids[i]); }
+        }
       }
-      onFit(out);
+      const k = out.join();
+      if (k !== last.current) { last.current = k; onFit(out); }
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(box.current!);
     document.fonts?.ready.then(fit).catch(() => {});
     return () => ro.disconnect();
-  }, [measure, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tabbar, key]); // eslint-disable-line react-hooks/exhaustive-deps
   const link = (n: NavItem, live: boolean) => (
     <a key={n.id} href={n.href} data-id={n.id} className={n.on && live ? "on" : ""} aria-current={n.on && live ? "page" : undefined} tabIndex={live ? undefined : -1}>
       <span className="ico"><Icon d={n.icon} /></span>
       <span className="lbl">{n.short ?? n.label}</span>
     </a>
   );
+  const shown = all.filter((n) => !hidden.includes(n.id));
   return (
     <nav className="nav" aria-label="Main" ref={box}>
-      {all.filter((n) => !hidden.includes(n.id)).map((n) => link(n, true))}
-      {measure && <div className="nav-ruler" ref={ruler} aria-hidden="true" {...{ inert: "" }}>{all.map((n) => link(n, false))}</div>}
+      {shown.map((n) => link(n, true))}
+      {shown.length < all.length && link(more, true)}
+      {!tabbar && <div className="nav-ruler" ref={ruler} aria-hidden="true" {...{ inert: "" }}>{[...all, more].map((n) => link(n, false))}</div>}
     </nav>
   );
 }

@@ -48,7 +48,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the grinder; the unit word comes from the grinder (`fmtGrind`). Conversion math runs on the
   linear scale (`dialToValue`/`valueToDial`; they differ only for Ode-style `thirds`: dial 5.1 = 5⅓).
   Legacy text is converted by `normalizeGrindSettings` (startup, seed, restore) and the API schema.
-- **Dose nudge** (`doseAdjustedGrind`) is a setting (`settings.doseNudge`, More → Settings → "Grind for a
+- **Dose nudge** (`doseAdjustedGrind`) is a setting (`settings.doseNudge`, Settings → Brewing → "Grind for a
   different dose"): on/off, `percent` of the method range per doubling of dose vs the recipe, and
   which methods (default on, 20%, rapid/pourover/batch — `DEFAULT_DOSE_NUDGE`). Shown with a
   one-tap "Use <recipe grind>"; typing a grind turns it off.
@@ -118,7 +118,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - Stash status is derived from dates: unopened → open → finished. Logging a brew from an unopened bag opens it
   (`openOnBrew`: `openedDate` = the brew's local day, not before `roastDate`; open or finished bags are left alone).
   **Coffee page** (`#/brew/stash/bag-<id>`, `src/web/brew/Coffee.tsx`; the card's name is a link stretched over the card, its
-  buttons above it): details, freshness bar, stats, stat cards (`bagStats` in coffee.ts: used, cups left at the median dose, pace, cost per cup, last brewed, usual recipe), *Dialing in* (`DialIn.tsx`, logic in `src/shared/dialin.ts`; tabs
+  buttons above it): header, Freshness and Remaining, Dialing in, stat cards, Brews and Recipes, then Timeline, notes and Details.
+  Stat cards use `bagStats` in coffee.ts (used, cups left at the median dose, pace, cost per cup, last brewed, usual recipe).
+  *Dialing in* (`DialIn.tsx`, logic in `src/shared/dialin.ts`; tabs
   Best / Settings / Compare / Compass / Progress, a per-device pref: *Next cup* (`nextCup` over the cups like the latest = same brewer
   and grinder (`comparableTo`, owner's choice; recipe and water vary): repeat / back to the best (`changesBetween`) / same (the best had the latest's exact settings: brew it again) / adjust = the first change `adviseFromRules` gives, the rest
   held; supporting cups; a warning when the latest changed 2+ things; on Best and Compass), `bestCup` (latest of the best rated, + *Brew it this
@@ -144,9 +146,12 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   choice 2026-12-16): pages pass bags through `useBandedBags` (`withElevationBands`); `elevationBandsOf` falls back to metres in the
   default band (metrics); facets with `order: "band"` and `groupsOf(…, "band")` list them low to high. Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`; an open bag's ⋯ *Mark unopened* (asks first)
-  clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A bag card's buttons are Mark opened/finished
-  and Thaw… while frozen; its ⋯ menu has Recipes and Brews (the Recipes / Brew Log tab filtered to that bag, `#/brew/recipes/bag-<id>`,
-  with a ‹ Stash back button), Freeze… and Recommend a brew…. Edit bag's dates each have a × (*Clear*, disabled while empty)
+  clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A Stash card's primary Brew button always opens a picker of your recipes.
+  Recipes linked to the bag come first, then recipes you use with it most. Picking one opens Brew setup with that
+  recipe and bag. Back from Brew setup returns to the picker, also after a reload (the active brew keeps `origin`: the Stash rebuilds the picker with its search and resumes setup on top). Mark opened stays on unopened bags and Thaw… on frozen bags; a finished or frozen bag's card leads with Back to stash / Thaw… and Brew comes second (owner's choice 2026-12-18). The coffee page's photo opens large on a tap. Mark finished and Use coffee… are in
+  the card's ⋯ menu, along with Recipes and Brews (the Recipes / Brew Log tab filtered to that bag, `#/brew/recipes/bag-<id>`,
+  with a ‹ Stash back button), Freeze… and Recommend a brew…. Stash cards use the shared freshness bar with a compact label. Freshness bars are coloured like ratings (`--rate-*`: resting amber → green, peak green, past amber → red; owner's choice 2026-12-18, an exception to the one-hue rule).
+  Purchase and opened details and the person's notes are on the coffee page. Edit bag's dates each have a × (*Clear*, disabled while empty)
   (phones' date pickers often can't empty a date; `""` saves as null). Remaining =
   `amountG` − logged brew doses − `unloggedG` (set by "edit what's left",
   `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). *Use coffee* (`POST /api/inventory/:id/use` `{ grams, opId? }`: an `opId` already applied (`use_ops`, pruned after a day) answers without taking more (one used for another bag is a 409); a finished bag is a 409; both buttons disable while it runs; bag ⋯ menu and "Use some" by Remaining) adds grams to `unloggedG` and opens an unopened bag like `openOnBrew`; each use is also kept dated in `coffee_uses`
@@ -230,7 +235,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   has none; `speciesWord` reads them back), a blend's components are the origin's items (`percentage` = share; shares failing `componentsProblem`
   are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
   `variant`); NULL = follow the library (`fillGearCoffeeJson`, startup/restore), `""` = none, kept.
-- **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, More → Water): base + volume
+- **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, Water): base + volume
   + additives (amount + unit). GH/KH (ppm as CaCO₃) come from additive strengths that are **data**
   (`catalog/water-additives.json`: `ref` = what `amount` `unit` adds to `volume`; salts `calculated`
   from molar mass, products `published` with a source). An unpublished value is `null` → shown as
@@ -282,8 +287,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   theme; stop and share on the segment in `--dist-ink-N` (`palette().distInk`: text or card colour, else black/white, 4.5:1 on every theme)), scales by group (Average / Against all cups (diverging `--corr-pos/neg`); a column heading opens One scale across groups
   on it), scales that go together (always shown, right under scales by group; owner's choice 2026-12-15), one scale across groups (mean + IQR), compare two (First listed first, grey; difference = Second − First), the 5 × 5 compass (`compassGrid`;
   Cups / Avg rating / 4.5★+ share; summaries only from `MIN_CELL` 5 rated), over time (`overTime`, gaps null, n per period). Brewing: *What stands out* (`settingFindings`: |ρ| ≥ 0.3 with the rating over 40+, dropped
-  if it points the other way within coffees), settings vs outcome (temperature, ratio, dose, brew time, days off roast, then one grind chart with a
-  grinder + method picker or every grinder; grind on its linear scale, `onDial`; optional centred = each cup minus its coffee's mean over the cups in
+  if it points the other way within coffees), settings vs outcome (one grind chart first, full width, with a
+  grinder + method picker or every grinder, then temperature, ratio, dose and brew time as a 2 × 2; days off roast and elevation (also left out of Brewing's What stands out and correlations) are the Coffee tab's
+  *The coffee and how cups turned out* (`CoffeeSettings`, the period's cups without Taste's filters), owner's choice 2026-12-18; grind on its linear scale, `onDial`; optional centred = each cup minus its coffee's mean over the cups in
   view (`centredBy`; one-cup coffees and unrecorded cups left out and counted), and Spearman settings × outcomes (`spearman`: tied
   ranks, pairwise, `MIN_PAIRS` 25, null when one side is constant; always shown, owner's choice 2026-12-15). The viewer's own answers; unanswered = left out and counted, never 3; fewer than 3
   cups (by coffee: units) paler. Look follows the owner's reference images (2026-12-14): labelled pickers (`ChartCard controls`), small multiples in bordered panels, filled heatmap tiles, offset two-marker tracks, compass bubbles on the crossings, single-hue scatters (`Scatter mono`). Every mark opens a drill-down list of its cups (`DrillSheet`); a cup closes
@@ -337,7 +343,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   loading `grafana/brewlab-wordmark.svg` from jsDelivr (text panels strip images/styles/SVG; Grafana 12 breaks
   data URIs in canvas); Canvas inlines it, so its own `<style>` follows `body.theme-light`. Instant table queries that get
   merged must drop `Time` and `__name__` per frame first, or rows don't join.
-- **About / updates** (`src/server/about.ts`, More → Settings → About): version from package.json (`/api/about`,
+- **About / updates** (`src/server/about.ts`, Settings → App → About): version from package.json (`/api/about`,
   also in `/api/health`), links to the repo's releases and issue forms (`.github/ISSUE_TEMPLATE`;
   the bug link pre-fills version and device). `settings.updateCheck` (off by default) asks GitHub's
   releases API once a day (cron 03:00 + startup, at most daily); "Check now" always works. Repo from
@@ -360,7 +366,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   4. Run it in the background:
      `codex exec -C ../brewlab-review --sandbox workspace-write --add-dir <report dir> -c sandbox_workspace_write.network_access=true -c model_reasoning_effort=high -o <dir>/last.md - < prompt.md`
   5. Go through the findings with the owner before fixing any (they decide which to take), then remove the worktree.
-- Release: bump `package.json` version, add a `## X.Y.Z` section to CHANGELOG.md, run
+- Release: bump the version in `package.json` and `package-lock.json`, add a `## X.Y.Z` section to CHANGELOG.md, run
   `scripts/upgrade-test.sh` (old tag, or `OLD_IMAGE=ghcr.io/…:<version>` for the published image → this
   checkout on the same volume; checks rows, links, ratings, settings, an uploaded photo, household
   ownership, backups, restoring an export into an empty instance, and rolling back to the snapshot) and, for UI changes,
@@ -384,7 +390,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
@@ -404,21 +410,23 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   a user-supplied URL with plain `fetch`. Tests need `IMPORT_ALLOW_HOSTS=<fixture host>`. Shopify `/products/<handle>.js` first, then the page
   (JSON-LD / OG / labelled text; "label on one line, value on the next" only in product context).
   Roaster sites rate-limit server-side fetches (429) — don't vary headers to get around it.
-- Nightly backups to /data/backups (03:00). How many are kept: `settings.backupKeep` (More → Settings → Backups;
+- Nightly backups to /data/backups (03:00). How many are kept: `settings.backupKeep` (Settings → Data → Backups;
   null = `BACKUP_KEEP`, default 14), applied at once via `PUT /api/backups/retention` and after every
   snapshot. More has back up now, download, delete (`DELETE /api/backups/:name`, names only) and export.
 - **Layout model:** `html.tabbar` (App.tsx, from NOT `(hover: hover) and (pointer: fine) and
   (min-width: 900px)`) → full-height flex column, `<main>` scrolls, tab bar in normal flow at the
   bottom (never `position: fixed` — iOS PWAs mis-place fixed bars after fold/rotate). Desktop keeps
-  the top nav. iOS 26 standalone bug (WebKit 301108): in `(display-mode: standalone)` the shell uses
+  the top nav. Both show as many tabs as fit, the rest in More (see **More**). iOS 26 standalone bug (WebKit 301108): in `(display-mode: standalone)` the shell uses
   `100lvh`, html `min-height: 100lvh`; don't pin html/body to `height: 100%`. While the on-screen keyboard is up (a text field focused and the visible area 120px+ shorter than before typing: `useKeyboardHidesTabBar`) `html.keyboard` hides the tab bar, which iOS would otherwise slide up above the keyboard. The tab bar ignores
   side safe-area insets and caps the bottom inset at 34px. After a resize (fold, rotate) `useRelayoutOnResize` forces a layout and gives `<main>` its own layer for
   one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen. Print (`@media print`, end of styles.css) undoes the shell so the document flows (Safari's Print/PDF only takes the document's own height), hides bars and buttons, and keeps cards whole; `beforeprint`/`afterprint` (ui.tsx) switch to the light colours while printing.
-- **More** (`#/more`, `More` in More.tsx) lists the pages that aren't in the main bar plus the ratio calculator and Settings
-  (`#/more/settings/<tab>`, `Settings`), which holds every preference card in tabs (Brewing, AI & Discover, Account,
-  Household, Data, App). Which tabs are in More (`inMore`, App.tsx): on touch screens always the `OVERFLOW` tabs
-  (Gear, Water, Guide, Insights; the bar's order is Recipes, Stash, Log, Gear, Water, Guide, Insights, Discover); on desktop `MainNav` measures a hidden copy of every tab and moves
-  `OVERFLOW` tabs into More, Insights first, then Guide, only when the top bar has no room. A tab in More gets ‹ More. Sub-pages show `<BackButton label="More" />`.
+- **More** (`#/more`, `More` in More.tsx) and the main tabs (owner's choice 2026-12-18): the tabs, in order, are Recipes, Stash, Log,
+  Gear, Water, Insights, Discover (when on), Guide, Ratio Calculator (`#/brew/ratio`, the calculator as a page; Brew setup still opens
+  it as a dialog) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing, AI & Discover, Account,
+  Household, Data, App). On every device `MainNav` (App.tsx) keeps that order and moves the last tabs that don't fit into More, which
+  then comes last; when everything fits there's no More tab. Desktop measures a hidden copy of every tab; the touch tab bar gives each
+  tab `--tab-min` (styles.css: 60px, 76px from 600px wide, 96px in short landscape), so a phone shows about five and More. The More
+  page lists the tabs in More (`inMore`), in order, plus who's signed in. A tab in More (Discover included) gets ‹ Back. It follows app history, with More as the fallback for a direct visit. The tab bar keeps its last measured fit while the keyboard hides it.
 - **Title-bar actions** are rendered by App.tsx from the route (`headerActions()`), never
   registered by pages. "+" on Recipes, Stash, Gear and Water is a menu (`Menu icon="plus"`): New … (testid `add-new`;
   Gear also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water")`, and
@@ -439,11 +447,13 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   owner's choices 2026-12-15): Save to Brew Log and Edit brew can correct each step's start (s) and grams; the last pour (`lastPourGroup`:
   the trailing steps sharing the last target) is the water, both ways (`withWater` from `baseWater`; read-only while water is locked);
   an earlier step moves the steps following it. A brew logged without the timer (Log brew, or Log a brew with a recipe) gets the
-  recipe's steps (`plannedTimeline`, `entered: true`), saved only when something differs. Shown on the brew page (Planned / As brewed),
-  the Brew Log card (`timelineDiffs`: grams off the plan, a start `STEP_LATE_SEC`+ off where the gap changed), Compare's Steps row, the
-  advice prompt and the assistant (`timelineLines` in get_brew `stepsAsBrewed`, `offPlan` in brew briefs).
-- **Brew timer:** the dialog body is `pinned` (FullScreen `bodyClassName`): clock, current and next
-  step stay on screen and only the step list scrolls, following the active step (`StepList follow`).
+  recipe's steps (`plannedTimeline`, `entered: true`), saved only when something differs. The brew page shows one step list with
+  the recorded starts, pours and differences from the plan. The Time card falls back to `timeline.finishSec` when the brew has
+  no separate duration. The Brew Log card counts changes with `timelineSummary`, while Dialing in's Compare view lists
+  individual changes with `timelineDiffs`. These also feed the advice prompt and the assistant (`timelineLines` in get_brew
+  `stepsAsBrewed`, `offPlan` in brew briefs).
+- **Brew timer:** the dialog body is `pinned` (FullScreen `bodyClassName`): the large clock, current step with its progress bar
+  and next step stay on screen. The step list scrolls and follows the active step (`StepList follow`).
 - **Service worker** (`src/web/public/sw.js`): pages network-first (offline: the cached `/`), `/assets/` cache-first,
   `/api` and `/uploads` never cached. Every cache write goes in `event.waitUntil`, with the response cloned before
   anything reads it — iOS kills the worker after the response, and a lost write left Home Screen apps opening an old
@@ -454,7 +464,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `DEMO_IDLE_MIN` idle, capped (`DEMO_MAX_SANDBOXES`, `DEMO_NEW_PER_IP`). `blocked()` 403s whatever writes outside the copy or calls
   out (import, AI key, backups, restore, update check, metrics, uploads); a new such endpoint must be added there. The UI reads
   `setup.demo` (`useDemo`) for the banner and to leave those features out. Never writes to `/data`. One machine only.
-- **Theme:** dark by default, light per device (More → Settings → App → Appearance, pref `brewlab.theme`). Colours are per person
+- **Theme:** dark by default, light per device (Settings → App → Appearance, pref `brewlab.theme`). Colours are per person
   (`settings.appearance`: a preset from `THEME_PRESETS` + an optional accent, `src/shared/theme.ts`; `DEFAULT_APPEARANCE` = Classic + Copper
   (accent null = the hand-tuned Copper), owner's choice 2026-12-15); `palette()` darkens/lightens a
   custom accent until button text (4.5:1), marks and the chart colour (3:1 on cards) are readable, and gives a muted accent's chart colour
@@ -464,6 +474,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   first-paint background); an inline script in index.html sets `data-theme`
   and `theme-color` before the first paint (`applyTheme` after a change). Don't use `prefers-color-scheme` in app CSS.
   README screenshots are all dark (`tests/e2e/screenshots.mjs`).
+  Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (styles.css "Foundations"); small
+  capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
+  metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared; `leadWide` puts it first) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
+  cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
+  favourite star; `--accent-soft` + `--accent-text`, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
 - **Library recipes** (`templatesByBrewer` in catalog.ts: `compatibleTemplates` per owned brewer, so two V60s each get theirs;
   `GET /api/setup/templates[?brewerId=]`, `POST /api/recipes/from-templates` `{ items: [{id, brewerId}] }` or the older `{ ids }`; never twice
   per name + brewer): one picker, `RecipesStep` (Setup.tsx), in setup's Starter recipes (all ticked), Recipes' + → *From the recipe library…*
@@ -534,13 +549,16 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (aria-label "Back"), a history entry, and the left-edge swipe (`useEdgeSwipeBack`; it only counts if the screen kept its size since the touch began: a fold
   or rotation moves a resting thumb's coordinates, which closed Brew setup on an iPhone Duo). Never put the only exit at the
   top-right (Dynamic Island). The swipe only counts if the screen kept its size since the touch began (a fold or rotation moves a resting
-  thumb's coordinates; it closed Brew setup on an iPhone Duo). Nested dialogs render as overlays. Sub-pages show `<BackButton label="More" />`.
+  thumb's coordinates; it closed Brew setup on an iPhone Duo). Nested dialogs render as overlays. Pages reached from a bag or brew label the Back button with their parent.
 - WebKit runs: `docker run --rm --network host -v <e2e>:/e2e -w /e2e -e BROWSER=webkit -e BASE=…
   mcr.microsoft.com/playwright:v1.55.1-jammy node …`. Linux WebKit can't synthesize Touch events
   and emulated-viewport resizes go stale — harness limits, not app bugs.
 - UI test hooks: recipe rows are collapsed (`recipe-toggle`), row Brew button is
   `data-testid="recipe-brew"`; an opened recipe shows Brew and Edit, the rest (Copy, Share = `recipe-share`, Ask the
-  assistant, Delete) is in its ⋯ menu; a Brew Log card's top is one button (`brew-details-open`) that opens Details; the g/oz unit and per-recipe grinder are localStorage prefs.
+  assistant, Delete) is in its ⋯ menu. Collapsed rows show neutral measurement chips for dose → water, ratio, the
+  selected grinder's setting, temperature and target time, plus a line from your own brew history or the linked bag.
+  A Brew Log card's top button (`brew-details-open`) opens Details. Re-brew and Rate (when unrated) stay on the card,
+  and its ⋯ menu holds Edit (`edit-brew`) for your own brews. The g/oz unit and per-recipe grinder are localStorage prefs.
 - **LLM** is provider-agnostic (`src/server/llm.ts`): anthropic | openai | gemini |
   openai-compatible, one provider for both features. No guessed default model ids for
   non-Anthropic providers. openai-compatible has no web search → research stays manual.

@@ -3,7 +3,7 @@
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
 import { useEffect, useMemo, useState } from "react";
 import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
-import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared } from "../ui";
+import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo } from "../ui";
 import { fmtGrind } from "../../shared/grind";
 import { scaleSteps } from "../../shared/brew";
 import { stepWord, type AdviceChange, type BrewVocab, type SliderDef } from "../../shared/suggest";
@@ -24,6 +24,7 @@ export function useBrewVocab(): BrewVocab | null {
  */
 export function SliderFields({ idPrefix, value, onChange }: { idPrefix: string; value: Record<string, number>; onChange: (v: Record<string, number>) => void }) {
   const defs = (useBrewVocab()?.sliders ?? []).filter((d) => !d.retired);
+  const help = useInfo("how it brewed", "Dashed = what you're aiming for.");
   if (!defs.length) return null;
   const set = (id: string, n: number) => {
     const next = { ...value };
@@ -50,8 +51,8 @@ export function SliderFields({ idPrefix, value, onChange }: { idPrefix: string; 
   return (
     <div className="field slider-fields" data-testid={`${idPrefix}-sliders`}>
       {dial.length > 0 && <>
-        <span className="label-row"><span>How it brewed</span><span className="muted small">optional</span></span>
-        <span className="muted small scale-hint">Dashed = what you're aiming for.</span>
+        <span className="label-row"><span className="row">How it brewed {help.button}</span><span className="muted small">optional</span></span>
+        {help.panel}
         {dial.map(row)}
       </>}
       {flavour.length > 0 && <>
@@ -66,9 +67,9 @@ export function SliderFields({ idPrefix, value, onChange }: { idPrefix: string; 
  * A brew's scale answers: each as a dot between its two words. `compact` (lists: Brew Log, a coffee's brews) is one line
  * of words instead ("A bit bitter · Just right · Clean · Leaning bright"), dial-in scales first, plain middles left out.
  */
-export function SliderDots({ values, defs, compact }: { values: Record<string, number> | undefined; defs?: SliderDef[]; compact?: boolean }) {
+export function SliderDots({ values, defs, compact, offMiddle }: { values: Record<string, number> | undefined; defs?: SliderDef[]; compact?: boolean; offMiddle?: boolean }) {
   const words = useBrewVocab();
-  const list = (defs ?? words?.sliders ?? []).filter((d) => values?.[d.id] != null);
+  const list = (defs ?? words?.sliders ?? []).filter((d) => values?.[d.id] != null && (!offMiddle || values[d.id] !== 3));
   if (!list.length) return null;
   if (compact) {
     // A middle answer only says something on a scale with a named middle ("Balanced", "Just right").
@@ -302,6 +303,7 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
   const cfg = settings.brewAdvice;
   const [ai, setAi] = useState<boolean | null>(null);
   useEffect(() => { if (!demo) api.get<{ using: string }>("/api/ai").then((x) => setAi(x.using !== "none"), () => setAi(false)); }, [demo]);
+  const usesAi = cfg.useAi && ai;
   const save = (patch: Partial<typeof cfg>) => act(() => saveSettings({ brewAdvice: { ...cfg, ...patch } }));
   const seg = (label: string, value: unknown, options: [unknown, string][], on: (v: any) => void) => (
     <div className="seg big" role="group" aria-label={label}>
@@ -310,7 +312,11 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
   );
   return (
     <section className="card stack" data-testid="brew-advice-settings">
-      <CardHead title="Brew improvement suggestions" info={<>After you log a brew, Brewlab suggests what to change next time (grind, temperature, dose or technique) from how it tasted and how it went, and Brew setup offers it the next time you brew that recipe. Nothing changes in your recipes unless you choose to.</>}>
+      <CardHead title="Brew improvement suggestions" info={<>
+        <p>After you log a brew, Brewlab suggests changes to grind, temperature, dose or technique based on how it tasted and how it went. Brew setup offers the change next time you brew that recipe. Recipes change only when you choose to save the change.</p>
+        {cfg.enabled && <p>{cfg.when === "off" ? `Something's off when the brew is rated below ${fmtRating(cfg.belowRating)}★, or a tag points to a problem (sour, bitter, stalled, fast drawdown…).` : "You'll get a suggestion after every brew you log. The suggestion may be to keep your settings."}</p>}
+        {cfg.enabled && !usesAi && <p>The rules of thumb suggest a coarser grind and cooler water for bitter or harsh brews, a finer grind and hotter water for sour brews or a fast drawdown, and a coarser grind and gentler pours when a brew stalls.</p>}
+      </>}>
         {seg("Brew improvement suggestions", cfg.enabled, [[true, "On"], [false, "Off"]], (v) => save({ enabled: v }))}
       </CardHead>
       {cfg.enabled && <>
@@ -326,15 +332,12 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
             </select>
           </div>
         )}
-        <p className="muted small">{cfg.when === "off" ? `Something's off when the brew is rated below ${fmtRating(cfg.belowRating)}★, or a tag points to a problem (sour, bitter, stalled, fast drawdown…).` : "You'll get a suggestion after every brew you log (it may be to change nothing)."}</p>
         <div className="pref-row">
           <span>Use AI</span>
           {seg("Use AI for suggestions", cfg.useAi, [[true, "When available"], [false, "Rules of thumb only"]], (v) => save({ useAi: v }))}
         </div>
-        <p className="muted small">
-          {cfg.useAi && ai ? "Your AI provider gets this brew's details, steps and timing, everyone's tags, ratings and notes, and your last few brews of the same recipe, and suggests one or two changes." : "General rules of thumb: bitter or harsh → grind coarser and cooler water; sour or a fast drawdown → finer and hotter; stalled → coarser and gentler pours."}
-          {cfg.useAi && ai === false ? " No AI provider is set up for you, so it uses these rules of thumb." : ""}
-        </p>
+        {usesAi && <p className="muted small">Your AI provider gets this brew's details, steps and timing, everyone's tags, ratings and notes, and your last few brews of the same recipe. It suggests one or two changes.</p>}
+        {cfg.useAi && ai === false && <p className="muted small">No AI provider is set up for you, so Brewlab uses the rules of thumb.</p>}
       </>}
     </section>
   );

@@ -34,7 +34,7 @@ let passed = 0;
 const step = async (name, fn) => { await fn(); passed++; console.log("  ✓", name); };
 const TASTE = ["taste-findings", "taste-profile", "taste-stops", "taste-dist", "taste-matrix", "taste-scorr", "taste-breakdown", "taste-compare", "taste-compass", "taste-time"];
 const BREWING = ["brewing-findings", "taste-settings"];
-const num = async (t) => Number((await page.getByTestId(t).locator(".stat-value").first().textContent()).trim());
+const num = async (t) => Number((await page.getByTestId(t).locator(".num, .stat-value").first().textContent()).trim());
 const tab = async (name) => { await page.getByTestId("insights-tabs").getByRole("link", { name }).click(); await page.waitForFunction((n) => location.hash.endsWith(`/${n.toLowerCase()}`), name); };
 try {
   await step("five tabs: Overview by default, each tab its own cards, the period kept, no history entries", async () => {
@@ -78,14 +78,18 @@ try {
     assert.equal(await page.getByTestId("hero-brews").textContent(), String(before), "Overview ignores them");
     await tab("Taste");
     await page.getByTestId("taste-section").getByRole("button", { name: "Clear all" }).click();
-    await page.waitForFunction((b) => Number(document.querySelector('[data-testid="taste-stats"] .stat-value')?.textContent) === b, before);
+    await page.waitForFunction((b) => Number(document.querySelector('[data-testid="taste-stats"] .num')?.textContent) === b, before);
   });
 
   await step("What stands out names a difference with its numbers; the profile shows each scale's difference", async () => {
     const f = page.getByTestId("taste-findings");
     await f.getByTestId("finding").first().waitFor();
-    assert.match(await f.getByTestId("finding").first().textContent(), /lean toward \w+: \d\.\d on .* against \d\.\d .*cups/);
-    assert.match(await f.textContent(), /tendencies, not causes/);
+    // The findings stay short. The disclosure and screen-reader text carry the scale and counts.
+    assert.match(await f.getByTestId("finding").first().textContent(), /lean \w+: \d\.\d vs \d\.\d on .* cups/);
+    await f.getByRole("button", { name: "More info" }).first().click();
+    await page.getByText(/tendencies, not causes/).first().waitFor();
+    await f.getByTestId("finding-details").getByRole("listitem").filter({ hasText: /cups.*coffees/ }).first().waitFor();
+    await f.getByRole("button", { name: "More info" }).first().click();
     const diffs = await page.getByTestId("taste-profile").getByTestId("tp-diff").allTextContents();
     assert.ok(diffs.length >= 5 && diffs.some((d) => /^[+−]\d\.\d\d toward /.test(d)), diffs.join(" | "));
     await page.getByTestId("taste-cohort").selectOption("quarters");
@@ -176,13 +180,21 @@ try {
     }
   });
 
-  await step("Brewing: the five settings first, then one grind chart with its picker; centred names its baseline", async () => {
+  await step("Coffee tab: days off roast and elevation against the rating (not on Brewing)", async () => {
+    await tab("Coffee");
+    await page.getByTestId("coffee-settings").locator(".taste-panels-even figcaption strong").first().waitFor();
+    const titles = await page.getByTestId("coffee-settings").locator(".taste-panels-even figcaption strong").allTextContents();
+    assert.ok(titles.includes("Days off roast"), titles.join(" | "));
+  });
+
+  await step("Brewing: one grind chart with its picker first, then the four settings you set; centred names its baseline", async () => {
     await tab("Brewing");
     const card = page.getByTestId("taste-settings"); await card.waitFor();
     await page.getByTestId("brewing-findings").waitFor();
-    const titles = await card.locator(".taste-panels").first().locator("figcaption strong").allTextContents();
-    assert.deepEqual(titles.slice(0, 2), ["Water temperature", "Ratio"]);
-    assert.ok(!titles.some((t) => t.startsWith("Grind")), "no grind among the first panels");
+    const titles = await card.locator(".taste-panels-even").locator("figcaption strong").allTextContents();
+    assert.deepEqual(titles, ["Water temperature", "Ratio", "Dose", "Brew time"].filter((t) => titles.includes(t)));
+    assert.ok(titles.length >= 2 && !titles.some((t) => /Grind|Days off roast|Elevation/.test(t)), titles.join(" | "));
+    assert.ok(await card.evaluate((el) => { const g = el.querySelector('[data-testid="taste-grind"]'), p = el.querySelector(".taste-panels-even"); return !!g && !!p && !!(g.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING); }), "grind comes first");
     const grind = card.getByTestId("taste-grind"); await grind.waitFor();
     assert.equal(await grind.getByTestId("taste-scatter").count(), 1, "one grinder shown");
     await page.getByTestId("taste-centred").check();
@@ -221,7 +233,7 @@ try {
     const want = cups.reduce((t, b) => t + b.doseG * (b.share ?? 1) * ppg.get(b.inventoryId), 0) / cups.length;
     await page.goto(`${base}/#/brew/insights/overview`);
     await page.reload();
-    const tile = page.getByTestId("kpi-cup-cost").locator(".stat-value");
+    const tile = page.getByTestId("kpi-cup-cost").locator(".num");
     await tile.waitFor();
     assert.equal((await tile.textContent()).trim(), `$${want.toFixed(2)}`);
     const card = page.getByTestId("chart-cost");
@@ -334,11 +346,12 @@ try {
     const bars = await t.getByTestId("bag-fresh").count();
     const expected = open.filter((b) => b.roastDate && !(b.frozenPeriods ?? []).some((p) => !p.to)).length;
     assert.ok(bars > 0 && bars <= expected, `freshness bars for the bags in the stash with a roast date (${bars} of at most ${expected})`);
-    assert.match(await t.getByTestId("bag-fresh").first().innerText(), /^Day \d+ · /);
+    const states = t.getByTestId("bag-fresh").getByText(/^Day \d+ · /);
+    await states.first().waitFor();
     // Sorting Freshness follows the bar: resting, peak window, past peak, by day within each (not alphabetical).
     await t.getByRole("button", { name: "Freshness", exact: true }).click();
     const stage = { resting: 0, "peak window": 1, "past peak": 2 };
-    const keys = (await t.getByTestId("bag-fresh").allInnerTexts()).map((x) => { const m = /^Day (\d+) · (resting|peak window|past peak)/.exec(x); return stage[m[2]] * 100000 + Number(m[1]); });
+    const keys = (await states.allInnerTexts()).map((x) => { const m = /^Day (\d+) · (resting|peak window|past peak)/.exec(x); return stage[m[2]] * 100000 + Number(m[1]); });
     assert.deepEqual(keys, [...keys].sort((a, b) => a - b), `freshness in bar order: ${keys}`);
     await t.getByTestId("stash-archived").uncheck();
     assert.equal(await t.locator("tbody tr").count(), open.length);

@@ -73,6 +73,8 @@ const PAGES = [
   { name: "Insights", hash: "brew/insights" },
   { name: "Insights coffee", hash: "brew/insights/coffee" },
   { name: "Insights origin drill", hash: "brew/insights/coffee", dialog: true, act: async (p) => {
+    // The demo's brews can be older than the default 30 days: look at all of them.
+    await p.getByRole("group", { name: "Period" }).getByRole("button", { name: "All time" }).click();
     await p.getByTestId("chart-coffee-origin").getByRole("button", { name: /Open details/ }).first().click();
     await p.getByTestId("insights-drill").waitFor();
   } },
@@ -125,7 +127,8 @@ const PAGES = [
     await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click();
     await p.locator('[data-testid="next-time"]').waitFor();
   } },
-  { name: "dialog: Ratio calculator", hash: "more", dialog: true, act: async (p) => p.getByRole("button", { name: /Ratio calculator/ }).click() },
+  { name: "Ratio calculator", hash: "brew/ratio" },
+  { name: "dialog: Ratio calculator", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ratio calculator" }).click(); await p.locator("#rc-dose").waitFor(); } },
   { name: "dialog: Recipe editor", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-toggle"]').click(); await p.locator('[data-testid="recipe-1001"]').getByRole("button", { name: "Edit" }).click(); } },
   { name: "dialog: Recommend a brew", hash: "brew/stash", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /^More actions for/ }).first().click(); await p.getByRole("menuitem", { name: "Recommend a brew…" }).click(); await p.getByTestId("recommend-brew-form").waitFor(); } },
   { name: "dialog: Brewlab assistant", hash: "more", dialog: true, beforeLoad: async (p) => p.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } })), act: async (p) => { await p.getByRole("button", { name: /Brewlab assistant/ }).click(); await p.getByTestId("assistant").waitFor(); } },
@@ -145,8 +148,8 @@ const PAGES = [
   { name: "dialog: Duplicate bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Duplicate" }).click(); await p.locator('[data-testid="bag-copy-note"]').waitFor(); } },
   { name: "dialog: Freeze bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"]').getByRole("button", { name: /^More actions for/ }).click(); await p.getByRole("menuitem", { name: "Freeze…" }).click(); await p.getByTestId("storage-dialog").waitFor(); } },
   { name: "dialog: Storage history", hash: "brew/stash", dialog: true, act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Storage history" }).click(); await p.getByTestId("storage-dialog").waitFor(); } },
-  { name: "dialog: Finish bag", hash: "brew/stash", dialog: true, act: async (p) => p.locator('[data-testid="bag-1"]').getByRole("button", { name: "Mark finished" }).click() },
-  { name: "dialog: Brew log form", hash: "brew/log", dialog: true, act: async (p) => p.locator('[data-testid="brew-1"]').getByRole("button", { name: "Edit" }).click() },
+  { name: "dialog: Finish bag", hash: "brew/stash", dialog: true, act: async (p) => { await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByRole("menuitem", { name: "Mark finished" }).click(); } },
+  { name: "dialog: Brew log form", hash: "brew/log", dialog: true, act: async (p) => { const entry = p.getByTestId("brew-1"); await entry.getByRole("button", { name: "More actions for this entry" }).click(); await entry.getByTestId("edit-brew").click(); } },
   { name: "dialog: Filter brews", hash: "brew/log", dialog: true, act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").waitFor(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); } },
   { name: "Brew log (filtered)", hash: "brew/log", act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); await p.getByTestId("filter-show").click(); await p.getByTestId("active-filters").waitFor(); } },
   { name: "dialog: Filter your stash", hash: "brew/stash", dialog: true, act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").waitFor(); } },

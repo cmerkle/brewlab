@@ -26,6 +26,10 @@ test("accents are adjusted until buttons, marks and charts are readable", () => 
     assert.ok(contrast(pal.accent, pal.accentInk) >= 4.5, `${where}: button text`);
     assert.ok(contrast(pal.accent, pal.surface) >= 3, `${where}: accent on a card`);
     assert.ok(contrast(pal.chart, pal.surface) >= 3, `${where}: chart on a card`);
+    assert.ok(contrast(pal.text, pal.accentSoft) >= 4.5, `${where}: text on the card wash`);
+    assert.ok(contrast(pal.muted, pal.accentSoft) >= 4.5, `${where}: muted text on the card wash`);
+    assert.ok(contrast(pal.accent, pal.accentSoft) >= 3, `${where}: accent on the card wash`);
+    assert.ok(contrast(pal.chart, pal.accentSoft) >= 3, `${where}: chart on the card wash`);
     for (const bg of [pal.surface, pal.surface2, pal.bg, pal.accentSoft]) assert.ok(contrast(pal.accentText, bg) >= 4.5, `${where}: accent text on ${bg}`);
     const bar = over(pal.bar.match(/[\d.]+/g).map(Number), pal.bg); // the tab bar: its active label is accent text
     assert.ok(contrast(pal.accentText, bar) >= 4.5, `${where}: accent text on the tab bar ${bar}: ${contrast(pal.accentText, bar).toFixed(2)}`);
@@ -55,6 +59,24 @@ test("the stylesheet's colours are the default palette's", () => {
   }
   const html = readFileSync(new URL("../src/web/index.html", import.meta.url), "utf8");
   assert.ok(html.includes(palette(DEFAULT_APPEARANCE, "dark").bg) && html.includes(palette(DEFAULT_APPEARANCE, "light").bg), "index.html's first-paint background");
+});
+
+test("range bar marks and timer summary text stay legible", () => {
+  for (const [sel, mode] of [[":root", "light"], [':root[data-theme="dark"]', "dark"]]) {
+    const fill = tokens(sel)["--fill"].match(/\d*\.?\d+/g).map(Number);
+    for (const p of THEME_PRESETS) for (const { hex } of ACCENT_SWATCHES) {
+      const pal = palette({ preset: p.id, accent: hex }, mode);
+      for (const bg of [pal.surface, pal.surface2, pal.accentSoft]) {
+        const track = over(fill, bg);
+        const at = `${p.id} ${mode} ${hex ?? "Copper"} on ${bg}`;
+        assert.ok(contrast(pal.muted, track) >= 3, `${at}: rest segment on the track`);
+        assert.ok(contrast(pal.accentText, track) >= 3, `${at}: fill and band outline on the track`);
+        assert.ok(contrast(pal.accentText, pal.accentSoft) >= 3, `${at}: tick and outline on the band`);
+        assert.ok(contrast(pal.text, bg) >= 3, `${at}: dot against its ring`);
+        assert.ok(contrast(pal.text, track) >= 4.5, `${at}: summary text on a chip`);
+      }
+    }
+  }
 });
 
 test("the rating colours (1★ red → 5★ green) read on every preset's cards", () => {

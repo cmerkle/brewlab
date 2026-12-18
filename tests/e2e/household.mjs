@@ -305,7 +305,7 @@ try {
   const forBoth = p.locator('[data-testid^="brew-"]').filter({ has: p.locator('[data-testid="brew-people"]', { hasText: "For you and Sam" }) }).first();
   await forBoth.getByTestId("brew-details-open").click();
   { const who = await p.getByTestId("brew-page-others").innerText();
-    check(/Who drank it/.test(who) && /\(you\)/.test(who) && /Sam · 4★/.test(who), `the brew's page lists who drank it, you and Sam with Sam's rating: ${who.replace(/\n/g, " | ")}`); }
+    check(/Who drank it/i.test(who) && /\(you\)/.test(who) && /Sam\s*(·\s*)?4★/.test(who), `the brew's page lists who drank it, you and Sam with Sam's rating: ${who.replace(/\n/g, " | ")}`); }
   await p.getByTestId("brew-rate").click();
   const det = p.locator('[data-testid="brew-details"]');
   await det.waitFor();

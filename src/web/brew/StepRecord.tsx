@@ -1,6 +1,6 @@
 import type { Step } from "../../shared/brew";
 import { actualG, lastPourGroup, type Timeline } from "../../shared/timeline";
-import { Field, NumInput, useData, TimeInput } from "../ui";
+import { Field, NumInput, useData, useInfo, TimeInput } from "../ui";
 
 /**
  * "Steps as brewed": each step's start (seconds) and what it was poured to (grams, cumulative), against the plan, for Save to Brew
@@ -13,12 +13,16 @@ export function StepRecordFields({ idPrefix, steps, timeline, onStart, onGrams, 
 }) {
   const { limits } = useData();
   const last = lastPourGroup(timeline);
+  const help = useInfo("steps as brewed", <p data-testid={`${idPrefix}-steps-note`}>
+    {entered ? "The recipe's steps: change any you did differently." : "From the timer: correct anything it didn't catch."} The last pour's grams are the brew's water.
+  </p>);
   return (
     <>
-      <h3 className="group-title" id={`${idPrefix}-steps-title`}>Steps as brewed</h3>
-      <p className="hint" data-testid={`${idPrefix}-steps-note`}>
-        {entered ? "The recipe's steps: change any you did differently." : "From the timer: correct anything it didn't catch."} The last pour's grams are the brew's water.
-      </p>
+      <div className="group-title inline-info">
+        <h3 id={`${idPrefix}-steps-title`}>Steps as brewed</h3>
+        {help.button}
+        {help.panel}
+      </div>
       {timeline.steps.map((s, i) => {
         const g = actualG(s);
         const off = s.plannedG != null && s.pouredG != null ? s.pouredG - s.plannedG : 0;

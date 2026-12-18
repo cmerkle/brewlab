@@ -16,7 +16,7 @@ const call = async (method, path, body) => {
 const closeDialog = async () => { await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" }); };
 try {
   if ((await call("GET", "/api/auth/me")).signin) throw new Error("Use an isolated install with sign-in off.");
-  const bag = await call("POST", "/api/inventory", { name: "Test frozen coffee with a very long name", roastDate: "2025-01-01", roastLevel: "Light" });
+  const bag = await call("POST", "/api/inventory", { name: "Test frozen coffee with a very long name", roastDate: "2025-01-01", openedDate: "2025-01-04", roastLevel: "Light" });
   const unknown = await call("POST", "/api/inventory", { name: "Test unknown roast" });
   ids.push(bag.id, unknown.id);
   await page.goto(`${BASE}/#/brew/stash`);
@@ -35,10 +35,12 @@ try {
   await dialog.getByLabel("Frozen on").fill("2025-01-11T12:00");
   await dialog.getByRole("button", { name: "Freeze", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
-  await card.getByText("Freshness clock paused.").waitFor();
-  assert.equal(await card.locator(".status.frozen").count(), 1);
-  assert.equal(await card.getByText("Since opened").count(), 0);
-  assert.equal(await card.getByText("Frozen for").count(), 1);
+  await card.locator(".status.frozen").waitFor();
+  await card.getByTestId("bag-open").click();
+  const profile = page.getByTestId(`coffee-${bag.id}`);
+  await profile.getByText("Clock paused", { exact: true }).waitFor();
+  await profile.getByText(/^Since Jan 11, 2025 · /).waitFor();
+  await page.getByRole("button", { name: "Back to Stash" }).click();
   await card.getByRole("button", { name: "Thaw…" }).click();
   dialog = page.getByRole("dialog");
   assert.equal(await dialog.locator('input[type="datetime-local"]').count(), 1);
@@ -46,7 +48,9 @@ try {
   await dialog.getByRole("button", { name: "Thaw", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   assert.equal(await card.locator(".status.frozen").count(), 0);
-  assert.equal(await card.getByText("Since opened").count(), 1);
+  await card.getByTestId("bag-open").click();
+  await profile.getByTestId("bag-opened").getByText(/Jan 4, 2025/).waitFor();
+  await page.getByRole("button", { name: "Back to Stash" }).click();
   await card.getByRole("button", { name: `More actions for ${bag.name}` }).click();
   await page.getByRole("menuitem", { name: "Storage history" }).click();
   dialog = page.getByRole("dialog");

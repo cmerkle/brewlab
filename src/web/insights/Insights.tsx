@@ -15,8 +15,9 @@ import {
   usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
-import { ChartCard, ColumnChart, RankChart, Heatmap, StatTile, LineChart, DriverList, rateColor } from "./charts";
-import { TasteSection } from "./Taste";
+import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
+import { MetricCards } from "../cards";
+import { TasteSection, CoffeeSettings } from "./Taste";
 
 export const INSIGHT_TABS = [
   { id: "overview", label: "Overview" }, { id: "coffee", label: "Coffee" }, { id: "gear", label: "Gear" }, { id: "taste", label: "Taste" }, { id: "brewing", label: "Brewing" },
@@ -56,7 +57,7 @@ const cents = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDi
 function ChartKind({ value, onChange, label }: { value: "bars" | "donut"; onChange: (v: "bars" | "donut") => void; label: string }) {
   return (
     <div className="seg big" role="group" aria-label={label}>
-      {([["bars", "Bars"], ["donut", "Donut"]] as const).map(([k, l]) => (
+      {([["donut", "Donut"], ["bars", "Bars"]] as const).map(([k, l]) => (
         <button key={k} className={value === k ? "on" : ""} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>
       ))}
     </div>
@@ -71,12 +72,19 @@ function CostFoot({ priced, unpricedCups, unpricedG }: { priced: number; unprice
   ].filter(Boolean);
   return parts.length ? <p className="muted small insight-foot" data-testid="cost-foot">{parts.join(" ")}</p> : null;
 }
-const grams = (g: number) => (g >= 1000 ? `${(g / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 })} kg` : `${g} g`);
+const gramsParts = (g: number) => g >= 1000
+  ? { value: (g / 1000).toLocaleString(undefined, { maximumFractionDigits: 1 }), unit: "kg" }
+  : { value: String(g), unit: "g" };
+const grams = (g: number) => {
+  const { value, unit } = gramsParts(g);
+  return `${value} ${unit}`;
+};
 
 /** "+3 vs the previous 30 days" (neutral: more brewing isn't good or bad). */
 function delta(now: number | null, prev: number | null, period: Period, f: (n: number) => string = String, step = 0.1): string | null {
   if (now == null || prev == null || !PERIODS[period].days) return null;
-  const d = Math.round((now - prev) / step) * step;
+  // Rounded to the step's decimals: a plain round × step leaves float dust (3 × 0.1 = 0.30000000000000004).
+  const d = Number((Math.round((now - prev) / step) * step).toFixed(Math.max(0, Math.ceil(-Math.log10(step)))));
   const when = `the previous ${PERIODS[period].label}`;
   return d === 0 ? `Same as ${when}` : `${d > 0 ? "▲ +" : "▼ −"}${f(Math.abs(d))} vs ${when}`;
 }
@@ -190,6 +198,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const ratios = useMemo(() => ratioCounts(d.madeInP), [d]);
   const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
+  const usedTl = useMemo(() => eventTimeline(used, d.range, unit), [used, d, unit]);
   const costTl = useMemo(() => costTimeline(d.drankInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
   const nBrews = d.madeInP.length;
   const brewStreak = streak(d.made, now);
@@ -270,24 +279,28 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </div>
 
       {tab === "overview" && <>
-      <section className="card insight-hero" data-testid="insight-kpis">
-        <div className="hero">
-          <div className="stat-label">Brews made · {periodLabel.toLowerCase()}</div>
-          <div className="hero-value" data-testid="hero-brews">{nBrews.toLocaleString()}</div>
-          <div className="stat-delta muted small">{delta(d.k.brews, d.kPrev?.brews ?? null, p) ?? `Since ${d.range.from.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`}</div>
-        </div>
-        <div className="stat-row">
-          <StatTile label="Coffee used" value={grams(d.k.grams)} delta={delta(d.k.grams, d.kPrev?.grams ?? null, p, (g) => grams(g))} testId="kpi-grams" />
-          <StatTile label="Average rating" value={d.k.avgRating != null ? `${d.k.avgRating}★` : "—"} delta={delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`)} />
-          <StatTile label="Average ratio" value={d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—"} />
-          <StatTile label="Coffees" value={String(d.k.coffees)} testId="kpi-coffees" />
-          <StatTile label="Bags finished" value={String(d.k.bagsFinished)} />
-          <StatTile label={me.signin ? "Household spend" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
-          <StatTile label="Cost per cup" value={d.cost.avg != null ? cents(d.cost.avg) : "—"} testId="kpi-cup-cost"
-            delta={delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01)} />
-          <StatTile label="Brewing streak" value={`${brewStreak} day${brewStreak === 1 ? "" : "s"}`} />
-        </div>
-      </section>
+      {/* Brews made leads full width on a phone (its sparkline gets the room), then Coffee used + Average rating, then six in pairs/threes. */}
+      <div className="insight-kpis" data-testid="insight-kpis">
+      <MetricCards label="Headline numbers" className="insight-hero" leadWide tiles={[
+        { key: "cup", label: `Brews made · ${periodLabel.toLowerCase()}`, value: nBrews.toLocaleString(), valueTestId: "hero-brews", featured: true,
+          spark: tl.map((b) => b.brews),
+          sub: delta(d.k.brews, d.kPrev?.brews ?? null, p) ?? `Since ${d.range.from.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` },
+        { key: "dose", label: "Coffee used", ...gramsParts(d.k.grams), testId: "kpi-grams", featured: true,
+          spark: usedTl.map((b) => b.value),
+          sub: delta(d.k.grams, d.kPrev?.grams ?? null, p, grams) },
+        { key: "rating", label: "Average rating", value: d.k.avgRating != null ? `${d.k.avgRating}★` : "—", featured: true,
+          spark: ratingTl.map((b) => (b.rated ? b.ratingSum / b.rated : null)),
+          sub: delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`) },
+]} />
+      <MetricCards label="Overview totals" max={3} tiles={[
+        { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },
+        { key: "dose", label: "Coffees", value: String(d.k.coffees), testId: "kpi-coffees" },
+        { key: "bag", label: "Bags finished", value: String(d.k.bagsFinished) },
+        { key: "cost", label: me.signin ? "Household spend" : "Spent on bags", value: d.k.spent != null ? money(d.k.spent) : "—" },
+        { key: "cost", label: "Cost per cup", value: d.cost.avg != null ? cents(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01) },
+        { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
+      ]} />
+      </div>
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">
@@ -458,6 +471,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
             : <p className="muted small">{bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" || bestBy === "recipe" || bestBy === "brewer" || bestBy === "grinder" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."}</p>}
         </ChartCard>
 
+        <CoffeeSettings brews={d.drankInP} onDrill={(x) => setDrill({ ...x, period: periodLabel })} onOpen={dialogs.open} />
         <StashTable bags={bags} brews={brews} uses={uses} />
       </div>
       </>}
