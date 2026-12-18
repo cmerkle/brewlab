@@ -133,8 +133,8 @@ try {
     await page.goto(`${base}/#/brew/log`);
     const line = page.locator(`[data-testid="brew-${b.id}"] [data-testid="entry-pours"]`);
     await line.waitFor();
-    assert.match(await line.textContent(), /Bloom \+4 g/);
-    assert.match(await line.textContent(), /Pour 2 \+4 g/);
+    assert.match(await line.textContent(), /2 pours off plan/);
+    assert.match(await line.textContent(), /1 step late/);
   });
   await step("Edit brew: the steps can be corrected later; the rest stays", async () => {
     await page.goto(`${base}/#/brew/log/brew-${brewId}`);
@@ -165,6 +165,7 @@ try {
     await page.goto(`${base}/#/brew/recipes`);
     await page.locator(`[data-testid="recipe-${made.id}"] [data-testid="recipe-brew"]`).click();
     await page.getByTestId("log-without-timer").click();
+    await page.getByRole("button", { name: "More info" }).and(page.locator('[title="More about steps as brewed"]')).click();
     await page.getByTestId("lg-steps-note").waitFor();
     assert.match(await page.getByTestId("lg-steps-note").textContent(), /recipe's steps/);
     await page.locator("#lg-ss1").fill("10");

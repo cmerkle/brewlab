@@ -16,7 +16,7 @@ try {
   await page.keyboard.type("20");
   await page.keyboard.press("Enter");
   await page.getByText(`Used 20 g of ${bag.name} · 320 g left`).waitFor();
-  assert.match(await card.getByTestId("bag-remaining").innerText(), /320 g of 340/);
+  assert.equal(await card.getByTestId("bag-remaining").innerText(), "320 g");
   assert.equal(await card.getByTestId("bag-use").count(), 0, "the form closes after use");
   assert.equal((await card.getByTestId("bag-status").innerText()).toLowerCase(), "open", "using coffee opens the bag");
   // The quick link next to Remaining does the same.

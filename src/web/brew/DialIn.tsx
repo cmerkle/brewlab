@@ -16,6 +16,7 @@ import { agesAt, type BagLife } from "../../shared/coffee";
 import { dialToValue, valueToDial, fmtGrind } from "../../shared/grind";
 import { adviseFromRules, stepWord, type SliderDef } from "../../shared/suggest";
 import { timelineDiffs } from "../../shared/timeline";
+import { MetricCards } from "../cards";
 import { useBrewVocab, SliderDots } from "./Advice";
 
 type Tab = "best" | "settings" | "compare" | "compass" | "progress";
@@ -59,15 +60,12 @@ export function DialIn({ bag, brews, win, dialogs }: {
 /** The coffee's average, best and latest rating, large. */
 function DialSummary({ rated }: { rated: Brew[] }) {
   const latest = rated.reduce((m, b) => (b.brewedAt > m.brewedAt ? b : m));
-  const items: [string, string, string][] = [
-    ["Average", (rated.reduce((a, b) => a + b.rating!, 0) / rated.length).toFixed(1), `${rated.length} cup${rated.length === 1 ? "" : "s"}`],
-    ["Best", fmtRating(Math.max(...rated.map((b) => b.rating!))), ""],
-    ["Latest", fmtRating(latest.rating!), fmtDate(latest.brewedAt)],
-  ];
   return (
-    <dl className="dial-summary" data-testid="dial-summary">
-      {items.map(([k, v, sub]) => <div key={k}><dt className="muted small">{k}</dt><dd><strong>{v}★</strong>{sub && <span className="muted small block">{sub}</span>}</dd></div>)}
-    </dl>
+    <MetricCards label="Rating summary" testId="dial-summary" className="dial-summary" tiles={[
+      { key: "rating", label: "Average", value: `${(rated.reduce((a, b) => a + b.rating!, 0) / rated.length).toFixed(1)}★` },
+      { key: "rating", label: "Best", value: `${fmtRating(Math.max(...rated.map((b) => b.rating!)))}★` },
+      { key: "time", label: "Latest", value: `${fmtRating(latest.rating!)}★`, sub: fmtDate(latest.brewedAt) },
+    ]} />
   );
 }
 

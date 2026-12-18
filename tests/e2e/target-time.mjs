@@ -81,12 +81,12 @@ try {
 
   // Brew setup: the target, then scaled with the dose timing (×1.2 for twice the dose at 20%).
   await row.getByTestId("recipe-brew").first().click();
-  await page.getByTestId("sd-target").getByText("Target time 3:15.").waitFor();
+  await page.getByTestId("sd-target").getByText("3:15", { exact: true }).waitFor();
   await page.locator("#sd-dose").fill(String(recipe.doseG * 2));
   await page.locator("#sd-timing").fill("20");
-  await page.getByTestId("sd-target").getByText("Target time 3:54, adjusted for the dose.").waitFor();
+  await page.getByTestId("sd-target").getByText("3:54 · Adjusted for dose").waitFor();
   await page.locator("#sd-dose").fill(String(recipe.doseG));
-  await page.getByTestId("sd-target").getByText("Target time 3:15.").waitFor();
+  await page.getByTestId("sd-target").getByText("3:15", { exact: true }).waitFor();
 
   // The timer shows it before and while running; the log says the time against it, and the brew keeps it.
   await page.getByRole("button", { name: "Ready to brew" }).click();

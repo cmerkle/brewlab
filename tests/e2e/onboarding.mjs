@@ -756,7 +756,7 @@ try {
   await p.fill("#bf-left", "180");
   await p.getByRole("button", { name: "Save bag" }).click();
   await arcCard.locator('[data-testid="bag-unlogged"]').waitFor();
-  check((await arcCard.locator('[data-testid="bag-remaining"]').innerText()).startsWith("180 g of 250") && /Includes 70 g used without a logged brew/.test(await arcCard.locator('[data-testid="bag-unlogged"]').innerText()),
+  check((await arcCard.locator('[data-testid="bag-remaining"]').innerText()) === "180 g" && /Includes 70 g used without a logged brew/.test(await arcCard.locator('[data-testid="bag-unlogged"]').innerText()),
     "coffee left is edited in the bag editor; the card says how much was used without a brew");
   // Sort and search the Stash
   for (const [name, roaster, roastDate] of [["E2E Zebra Natural", "Aardvark Roasters", "2026-10-01"], ["E2E Apple Washed", "Zulu Coffee", "2026-11-05"]])
@@ -814,7 +814,7 @@ try {
   await p.getByLabel("Search your stash").fill("strawberry");
   const tcard = p.locator(`[data-testid="bag-${tb.id}"]`);
   await tcard.waitFor();
-  check(/resting; usually best from about day 14 for a light roast/.test(await tcard.innerText()) && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
+  check(await tcard.getByRole("img", { name: /resting; usually best from about day 14 for a light roast/ }).isVisible() && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
     "the card shows the tags and a light roast's rest (day 14); search finds a tag");
   // Your own rest window for light roasts
   await p.goto(`${BASE}/#/more/settings/brewing`);
@@ -824,7 +824,7 @@ try {
   await rest.getByRole("button", { name: "Back to the starting values" }).waitFor();
   await p.goto(`${BASE}/#/brew/stash`);
   await p.getByLabel("Search your stash").fill("strawberry");
-  check(/in its peak window for a light roast/.test(await tcard.innerText()), "with light roasts resting 4 days, the 5-day-old bag is in its peak window");
+  check(await tcard.getByRole("img", { name: /in its peak window for a light roast/ }).isVisible(), "with light roasts resting 4 days, the 5-day-old bag is in its peak window");
   await p.goto(`${BASE}/#/more/settings/brewing`);
   await rest.getByRole("button", { name: "Back to the starting values" }).click();
   await rest.getByRole("button", { name: "Back to the starting values" }).waitFor({ state: "detached" });

@@ -1,7 +1,7 @@
 // A coffee's page (#/brew/stash/bag-<id>, from its Stash or Archive card): everything about one bag — its details,
 // a freshness bar, how it has been brewed and rated, its recipes, and a timeline of everything that happened to it.
 import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/composition";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
 import { useData, useVocab, useTemp, useElevation, Stars, Menu, fmtDate, fmtRating, daysSince } from "../ui";
 import { useMe } from "../Auth";
@@ -12,7 +12,7 @@ import { fmtRatio, ratioOf } from "../../shared/brew";
 import { BagForm, Remaining, useBagActions, useAiReady, dayLabel, durationLabel } from "./Stash";
 import { BrewEntry, useBrewDialogs } from "./BrewLog";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
-import { StatTile } from "../insights/charts";
+import { FreshnessBar, MetricCards } from "../cards";
 import { DialIn } from "./DialIn";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -86,18 +86,20 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       ...(elev.fmt(b) ? [["Elevation", elev.fmt(b)] as [string, React.ReactNode]] : []),
     ]),
     ...(httpUrl(b.url) ? [["Source", <a href={httpUrl(b.url)!} target="_blank" rel="noreferrer noopener">{new URL(httpUrl(b.url)!).hostname.replace(/^www\./, "")} ↗</a>] as [string, React.ReactNode]] : []),
-    ["Remaining", <span data-testid="bag-remaining"><Remaining b={b} act={actions} offerFinish /></span>],
+    ["Remaining", <div data-testid="bag-remaining"><Remaining b={b} act={actions} /></div>],
   ];
 
   return (
     <div className="stack coffee-page" data-testid={`coffee-${b.id}`}>
       <section className="card coffee-hero">
-        {b.photo && <img className="coffee-photo" src={b.photo} alt="" />}
         <div className="coffee-hero-text stack tight">
           <div className="coffee-title">
-            <div className="stack tight">
-              {b.roaster && <div className="eyebrow">{b.roaster}</div>}
-              <h2 data-testid="coffee-name">{b.name}</h2>
+            <div className="row hero-name">
+              {b.photo && <img className="entry-thumb" src={b.photo} alt="" />}
+              <div className="stack tight">
+                <h2 className="display" data-testid="coffee-name">{b.name}</h2>
+                {b.roaster && <span className="eyebrow quiet">{b.roaster}</span>}
+              </div>
             </div>
             <Menu label={`More actions for ${b.name}`} items={actions.menu} />
           </div>
@@ -117,27 +119,28 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       </section>
 
       <section className="card" aria-labelledby="coffee-facts-h">
-        <h3 id="coffee-facts-h" className="sr-only">Details</h3>
-        <dl className="coffee-facts">
-          {avg != null && <div className="wide"><dt>Verdict</dt><dd><Stars value={Math.round(avg * 2) / 2} /> <span className="muted small">{plural(brews.length, "brew")}{rated.length < brews.length ? ` (${rated.length} rated)` : ""}, averaging {avg.toFixed(1)}★</span></dd></div>}
-          {facts.map(([k, v, t]) => <div key={k} data-testid={t}><dt>{k}</dt><dd>{v}</dd></div>)}
+        <h3 id="coffee-facts-h" className="eyebrow">Details</h3>
+        <dl className="rows">
+          {avg != null && <div><dt>Verdict</dt><dd><Stars value={Math.round(avg * 2) / 2} /> <span className="muted small">{plural(brews.length, "brew")}{rated.length < brews.length ? ` (${rated.length} rated)` : ""}, averaging {avg.toFixed(1)}★</span></dd></div>}
+          {facts.filter(([, v]) => v !== "—").map(([k, v, t]) => <div key={k} data-testid={t}><dt>{k}</dt><dd>{v}</dd></div>)}
         </dl>
       </section>
 
       {b.roastDate && win && now.day != null && (
         <section className="card stack tight" data-testid="coffee-freshness">
           <header className="row between">
-            <h3>Freshness</h3>
+            <h3 className="eyebrow">Freshness</h3>
             {state && <span className={`nudge ${age.frozen ? "info" : state === "peak" ? "ok" : state === "past" ? "warn" : "info"}`}>{age.frozen ? "Clock paused" : REST_STATE_LABELS[state]}</span>}
           </header>
-          <FreshnessBar day={now.day} rest={win.rest} peakEnd={win.peakEnd} finished={!!b.finishedDate} />
+          <FreshnessBar day={now.day} rest={win.rest} peakEnd={win.peakEnd} testId="fresh-bar"
+            label={`${b.finishedDate ? "Finished on" : "Today is"} day ${Math.floor(now.day)} off roast. Resting until day ${win.rest}, at its best until day ${win.peakEnd}.`} />
           <p className="muted small">
             {[`Day ${Math.floor(now.day)} of aging`, age.frozenDays >= 1 ? `${days(age.frozenDays)} frozen` : null, now.open != null && left == null ? `open ${days(now.open)}` : null].filter(Boolean).join(" · ")}
           </p>
           {left != null && (
             <p data-testid="coffee-open-rule">{left >= 1 ? `Open ${days(now.open!)}: finish within ${days(left)}.` : `Open ${days(now.open!)}: past the ${settings.freshness.openDays}-day rule of thumb for an open bag.`}</p>
           )}
-          {win.own && <p className="muted small">This bag has its own window (Edit bag): best from day {win.rest} until day {win.peakEnd}.</p>}
+          {win.own && <p className="muted small">Custom peak window (Edit bag).</p>}
           {(win.earlier || win.later) && (
             <p className="muted small" data-testid="coffee-rated-window">
               From your ratings: {[win.earlier && `a ${fmtRating(win.earlier.rating)}★ cup on day ${Math.floor(win.earlier.day)}`, win.later && `a ${fmtRating(win.later.rating)}★ cup on day ${Math.floor(win.later.day)}`].filter(Boolean).join(" and ")}, so this bag's window is widened to days {win.rest}–{win.peakEnd}{win.base && win.levelLabel ? ` (a ${win.levelLabel.toLowerCase()} roast's is ${win.base.rest}–${win.base.peakEnd})` : ""}. Brewlab's estimate.
@@ -151,14 +154,14 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
 
       <div className="coffee-insights">
         {(brews.length > 0 || uses.length > 0) && (
-          <div className="coffee-stats" data-testid="coffee-stats">
-            <StatTile label="Coffee used" value={`${Math.round(stats.usedG)} g`} delta={plural(stats.cups, "cup")} testId="coffee-used" />
-            {stats.cupsLeft != null && <StatTile label="Cups left" value={`about ${stats.cupsLeft}`} delta={`at ${Math.round(stats.usualDose! * 10) / 10} g a cup`} testId="coffee-cups-left" />}
-            {speed && <StatTile label="Pace" value={`${speed.perDay.toFixed(1)} g/day`} delta={`empty about ${fmtDate(speed.emptyOn)}`} testId="coffee-pace" />}
-            {stats.costPerCup != null && <StatTile label="Cost per cup" value={money(stats.costPerCup)} delta={`at ${Math.round(stats.usualDose! * 10) / 10} g`} testId="coffee-cost" />}
-            {stats.lastBrewed && <StatTile label="Last brewed" value={lastLabel(stats.lastBrewed)} delta={fmtDate(stats.lastBrewed)} testId="coffee-last" />}
-            {stats.usualRecipe && <StatTile label="Usual recipe" value={stats.usualRecipe.name} delta={`${stats.usualRecipe.n} of ${plural(stats.cups, "cup")}`} testId="coffee-usual" />}
-          </div>
+          <MetricCards label="Coffee stats" testId="coffee-stats" tiles={[
+            { key: "dose", label: "Coffee used", value: String(Math.round(stats.usedG)), unit: "g", sub: plural(stats.cups, "cup"), testId: "coffee-used" },
+            ...(stats.cupsLeft != null ? [{ key: "cup" as const, label: "Cups left", value: String(stats.cupsLeft), sub: `Est. at ${Math.round(stats.usualDose! * 10) / 10} g/cup`, testId: "coffee-cups-left" }] : []),
+            ...(speed ? [{ key: "ratio" as const, label: "Pace", value: speed.perDay.toFixed(1), unit: "g/day", sub: `Empty about ${fmtDate(speed.emptyOn)}`, testId: "coffee-pace" }] : []),
+            ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money(stats.costPerCup), sub: `At ${Math.round(stats.usualDose! * 10) / 10} g`, testId: "coffee-cost" }] : []),
+            ...(stats.lastBrewed ? [{ key: "time" as const, label: "Last brewed", value: lastLabel(stats.lastBrewed), sub: fmtDate(stats.lastBrewed), testId: "coffee-last" }] : []),
+            ...(stats.usualRecipe ? [{ key: "recipe" as const, label: "Usual recipe", value: stats.usualRecipe.name, sub: `${stats.usualRecipe.n} of ${plural(stats.cups, "cup")}`, testId: "coffee-usual" }] : []),
+          ]} />
         )}
         <DialIn key={b.id} bag={b} brews={brews} win={win} dialogs={dialogs} />
       </div>
@@ -169,8 +172,8 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
 
       {(b.rating != null || b.notes || (b.others?.length ?? 0) > 0) && (
         <section className="card stack tight" data-testid="coffee-your-notes">
-          <h3>{me.signin ? "Your notes" : "Notes"}</h3>
-          {b.rating != null && <div className="row"><span className="muted small">Your rating of this coffee</span><Stars value={b.rating} /></div>}
+          <h3 className="eyebrow">{me.signin ? "Your notes" : "Notes"}</h3>
+          {b.rating != null && <div className="row"><span className="muted small">Your rating</span><Stars value={b.rating} /></div>}
           {b.notes && <p className="entry-notes">{b.notes}</p>}
           {(b.others ?? []).map((o) => <p key={o.name} className="small"><strong>{o.name}</strong>{o.rating != null ? ` · ${fmtRating(o.rating)}★` : ""}{o.notes ? ` · “${o.notes}”` : ""}</p>)}
         </section>
@@ -195,60 +198,16 @@ function lastLabel(iso: string): string {
 /** A price the way the bag's price is shown (a dollar sign, two decimals). */
 const money = (n: number) => "$" + n.toFixed(2);
 
-/**
- * Roast → resting → peak window → past peak as one bar, with today (or the finishing day) marked and a tick per rated
- * brew. The scale runs a little past the peak window (or today, if later).
- */
-function FreshnessBar({ day, rest, peakEnd, finished }: { day: number; rest: number; peakEnd: number; finished: boolean }) {
-  const end = Math.max(Math.ceil(peakEnd * 1.35), Math.ceil(day + 3), peakEnd + 7);
-  const pct = (d: number) => `${Math.min(100, Math.max(0, (d / end) * 100))}%`;
-  const label = `${finished ? "Finished on" : "Today is"} day ${Math.floor(day)} off roast. Resting until day ${rest}, at its best until day ${peakEnd}.`;
-  // The peak label sits under the middle of its segment, kept clear of "Roast" and "Past …"; with no room between them
-  // (a short window near the start, a narrow screen) it drops to a line of its own.
-  const scale = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ left: number; below: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const el = scale.current;
-    if (!el) return;
-    const measure = () => {
-      const [first, peak, last] = [...el.children] as HTMLElement[];
-      const w = el.clientWidth, pw = peak.offsetWidth, gap = 8;
-      const want = (w * Math.min(1, (rest + peakEnd) / 2 / end)) - pw / 2;
-      const min = first.offsetWidth + gap, max = w - last.offsetWidth - gap - pw;
-      setPlace(max >= min ? { left: Math.min(max, Math.max(min, want)), below: false } : { left: Math.max(0, Math.min(w - pw, want)), below: true });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [rest, peakEnd, end]);
-  return (
-    <div className="fresh-bar" role="img" aria-label={label} data-testid="fresh-bar">
-      <div className="fresh-track">
-        <span className="fresh-seg resting" style={{ left: 0, width: pct(rest) }} />
-        <span className="fresh-seg peak" style={{ left: pct(rest), width: `calc(${pct(peakEnd)} - ${pct(rest)})` }} />
-        <span className="fresh-seg past" style={{ left: pct(peakEnd), right: 0 }} />
-        <span className="fresh-now" style={{ left: pct(day) }}><span>{finished ? "Finished" : "Today"}</span></span>
-      </div>
-      <div ref={scale} className={`fresh-scale muted small${place?.below ? " two-lines" : ""}`} aria-hidden="true">
-        <span>Roast</span>
-        <span className="fresh-peak-label" style={place ? { left: place.left, ...(place.below ? { top: "1.5em" } : {}) } : { visibility: "hidden" }}>Peak {rest}–{peakEnd}d</span>
-        <span>Past {peakEnd}d+</span>
-      </div>
-    </div>
-  );
-}
-
 function BrewsCard({ bag, brews, dialogs, meId }: { bag: Bag; brews: Brew[]; dialogs: ReturnType<typeof useBrewDialogs>; meId: number | undefined }) {
   const [all, setAll] = useState(false);
   const shown = all ? brews : brews.slice(0, 5);
   return (
     <section className="card stack tight" data-testid="coffee-brews">
       <header className="row between">
-        <h3>Brews <span className="muted small">{brews.length ? plural(brews.length, "cup") : ""}</span></h3>
+        <h3 className="eyebrow">Brews <span className="muted small">{brews.length ? plural(brews.length, "cup") : ""}</span></h3>
         {brews.length > 0 && <a className="small" href={`#/brew/log/bag-${bag.id}`}>In the Brew Log ›</a>}
       </header>
-      {brews.length === 0 ? <p className="muted small">No brews with this coffee yet. Log one, or brew one of its recipes.</p> : (
+      {brews.length === 0 ? <p className="muted small">No brews yet.</p> : (
         <ul className="log">
           {shown.map((x) => <BrewEntry key={x.id} b={x} bag={bag} meId={meId} actions={dialogs} coffee={false} />)}
         </ul>
@@ -262,7 +221,7 @@ function RecipesCard({ bag, recipes, onBrew }: { bag: Bag; recipes: Recipe[]; on
   return (
     <section className="card stack tight" data-testid="coffee-recipes">
       <header className="row between">
-        <h3>Recipes</h3>
+        <h3 className="eyebrow">Recipes</h3>
         {recipes.length > 0 && <a className="small" href={`#/brew/recipes/bag-${bag.id}`}>In Recipes ›</a>}
       </header>
       {recipes.length === 0 ? <p className="muted small">No recipes are linked to this coffee. A recipe's Coffee field links it; Recommend a brew… (in ⋯) writes one.</p> : (
@@ -299,7 +258,7 @@ function TimelineCard({ events, bag, brews, onOpen }: { events: TimelineEvent[];
   };
   return (
     <section className="card stack tight" data-testid="coffee-timeline">
-      <h3>Timeline</h3>
+      <h3 className="eyebrow">Timeline</h3>
       <ol className="timeline">
         {shown.map((e, i) => e == null ? (
           <li key={`gap${i}`} className="gap"><button type="button" className="link small" onClick={() => setAll(true)}>Show {events.length - 10} more</button></li>

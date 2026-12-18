@@ -16,7 +16,7 @@ const call = async (method, path, body) => {
 const closeDialog = async () => { await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click(); await page.getByRole("dialog").waitFor({ state: "detached" }); };
 try {
   if ((await call("GET", "/api/auth/me")).signin) throw new Error("Use an isolated install with sign-in off.");
-  const bag = await call("POST", "/api/inventory", { name: "Test frozen coffee with a very long name", roastDate: "2025-01-01", roastLevel: "Light" });
+  const bag = await call("POST", "/api/inventory", { name: "Test frozen coffee with a very long name", roastDate: "2025-01-01", openedDate: "2025-01-04", roastLevel: "Light" });
   const unknown = await call("POST", "/api/inventory", { name: "Test unknown roast" });
   ids.push(bag.id, unknown.id);
   await page.goto(`${BASE}/#/brew/stash`);
@@ -37,7 +37,7 @@ try {
   await dialog.waitFor({ state: "detached" });
   await card.getByText("Freshness clock paused.").waitFor();
   assert.equal(await card.locator(".status.frozen").count(), 1);
-  assert.equal(await card.getByText("Since opened").count(), 0);
+  assert.equal(await card.locator(".bag-stats").getByText("opened", { exact: true }).count(), 0);
   assert.equal(await card.getByText("Frozen for").count(), 1);
   await card.getByRole("button", { name: "Thaw…" }).click();
   dialog = page.getByRole("dialog");
@@ -46,7 +46,7 @@ try {
   await dialog.getByRole("button", { name: "Thaw", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   assert.equal(await card.locator(".status.frozen").count(), 0);
-  assert.equal(await card.getByText("Since opened").count(), 1);
+  assert.equal(await card.locator(".bag-stats").getByText("opened", { exact: true }).count(), 1);
   await card.getByRole("button", { name: `More actions for ${bag.name}` }).click();
   await page.getByRole("menuitem", { name: "Storage history" }).click();
   dialog = page.getByRole("dialog");

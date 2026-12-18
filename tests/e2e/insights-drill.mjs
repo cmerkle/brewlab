@@ -21,7 +21,7 @@ const back = async (page) => {
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("dialog").waitFor({ state: "detached" });
 };
-const grams = (page) => page.getByTestId("kpi-grams").locator(".stat-value");
+const grams = (page) => page.getByTestId("kpi-grams").locator(".num");
 const made = (page) => page.getByTestId("hero-brews");
 const who = (page, name) => page.getByTestId("insights-who").getByRole("button", { name, exact: true });
 const originMark = /^Ethiopia:.*Open details/;

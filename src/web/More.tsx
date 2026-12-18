@@ -891,7 +891,17 @@ function DoseNudgeSettings() {
   const sign = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "±");
   return (
     <section className="card stack" data-testid="dose-nudge-settings">
-      <CardHead title="Grind for a different dose" info={<>When you brew more or less coffee than the recipe, Brew setup moves the grind: coarser for a bigger dose (a deeper bed drains slower), finer for a smaller one. You can always type your own number.</>} />
+      <CardHead title="Grind for a different dose" info={<>
+        <p>When you brew more or less coffee than the recipe, Brew setup adjusts the grind. A bigger dose gets a coarser grind because a deeper bed drains more slowly. A smaller dose gets a finer grind. You can always type your own number.</p>
+        {cfg.enabled && <>
+          <p>
+            For this category, each <strong>doubling</strong> of the dose moves the grind {fmtGrindNumber(cfg.coefficients?.[exampleMethod] ?? cfg.percent)}% of your grinder's
+            low–high range for that grind category (set in Gear) coarser. Each <strong>halving</strong> moves it the same
+            amount finer. At 1½× the dose it moves {Math.round(Math.log2(1.5) * 100)}% as far as at 2×, while ½× (−50%) moves the full amount finer.
+          </p>
+          {ex && <p>Brew setup rounds the result to the grinder's step.</p>}
+        </>}
+      </>} />
       <div className="pref-row">
         <span>Adjust the grind</span>
         <div className="seg big" role="group" aria-label="Adjust the grind for the dose">
@@ -912,12 +922,6 @@ function DoseNudgeSettings() {
             </span>
           </div>
           <div className="hint" data-testid="dose-nudge-explain">
-            <p>
-              For this category, each <strong>doubling</strong> of the dose moves the grind {fmtGrindNumber(cfg.coefficients?.[exampleMethod] ?? cfg.percent)}% of your grinder's
-              low–high range for that grind category (set in Gear) coarser; each <strong>halving</strong> moves it the same
-              amount finer. It follows the ratio, not the grams: 1½× the dose moves {Math.round(Math.log2(1.5) * 100)}% as far
-              as 2× does, while ½× (−50%) moves the full amount finer.
-            </p>
             <table className="guide" data-testid="dose-nudge-table">
               <thead>
                 <tr><th>Dose vs recipe</th><th>Grind moves (share of range)</th>{ex && <th>{ex.g.name}, {METHOD_LABELS[ex.m]} {fmtGrindNumber(ex.r.low)}–{fmtGrindNumber(ex.r.high)}{ex.g.units ? ` ${ex.g.units}` : ""}</th>}</tr>
@@ -936,7 +940,6 @@ function DoseNudgeSettings() {
                 })}
               </tbody>
             </table>
-            {ex && <p>Brew setup rounds the result to the grinder's step.</p>}
           </div>
           <fieldset className="checks">
             <legend>Applies to</legend>

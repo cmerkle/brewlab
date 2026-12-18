@@ -1,3 +1,4 @@
+import { BrewSteps, StepList } from "../cards";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
@@ -7,7 +8,7 @@ import { useData, useBandedBags, Field, FullScreen, ErrorBox, NumInput, WaterInp
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
-import { ScaleDialog, StepList, planFromBrew, type BrewPlan } from "./ScaleDialog";
+import { ScaleDialog, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES, type Step } from "../../shared/brew";
 import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
@@ -19,7 +20,7 @@ import { localDay } from "../../shared/filters";
 import { CoffeeField } from "./CoffeeField";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
-import { baseWater, differsFromPlan, plannedTimeline, timelineDiffs, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
+import { baseWater, differsFromPlan, plannedTimeline, timelineSummary, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
 import { StepRecordFields } from "./StepRecord";
 import { AdviceCard, BrewTagFields, SliderFields, SliderDots } from "./Advice";
 
@@ -86,7 +87,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
       )}
       {months.map((m) => (
         <section key={m.key} className="log-month" aria-labelledby={`month-${m.key}`}>
-          <h2 className="log-month-head" id={`month-${m.key}`}><span>{m.label}</span><span className="muted small">{m.brews.length} {m.brews.length === 1 ? "cup" : "cups"}</span></h2>
+          <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span><span className="muted small">{m.brews.length} {m.brews.length === 1 ? "cup" : "cups"}</span></h2>
           <ul className="log">
             {m.brews.map((b) => (
               <BrewEntry key={b.id} b={b} bag={bags.find((x) => x.id === b.inventoryId) ?? null} meId={me.user?.id} actions={dialogs} readOnly={viewingOther} />
@@ -196,6 +197,7 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
   const grind = grindLabel(b, gear);
   const numbers = [grind !== "—" ? grind : null, `${b.doseG} g / ${b.waterG} g`, fmtRatio(ratioOf(b.doseG, b.waterG)), b.tempC != null ? temp.fmt(b.tempC) : null, b.totalTimeSec != null ? fmtTime(b.totalTimeSec) : null].filter(Boolean) as string[];
   const recipeChip = coffee && b.coffee && b.recipeName ? b.recipeName : null;
+  const stepSummary = timelineSummary(b.timeline);
   return (
     <li className="card entry" data-testid={`brew-${b.id}`}>
       <div className="entry-date" aria-hidden="true"><span className="entry-day">{when.day}</span><span>{when.month}</span><span className="muted">{when.weekday}</span><span className="entry-time muted" data-testid="brew-time">{when.time}</span></div>
@@ -223,11 +225,11 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
           {numbers.flatMap((x, i) => [...(i ? [" · "] : []), <span key={i} className="nobr">{x}</span>])}
         </div>
         {/* What went differently from the plan (a step over- or under-poured, started late or early); nothing when it went to plan. */}
-        {timelineDiffs(b.timeline, b.steps).length > 0 && <div className="small muted brew-line" data-testid="entry-pours">
-          {timelineDiffs(b.timeline, b.steps).flatMap((x, i) => [...(i ? [" · "] : []), <span key={i} className="nobr">{x}</span>])}
+        {stepSummary.length > 0 && <div className="small muted brew-line" data-testid="entry-pours">
+          {stepSummary.join(" · ")}
         </div>}
         {(b.brewedBy || (b.drinkers?.length ?? 0) > 1) && <div className="small brew-people" data-testid="brew-people">{peopleLine(b, meId)}</div>}
-        <SliderDots values={b.sliders} compact />
+        <SliderDots values={b.sliders} compact offMiddle />
         {(b.tasteTags?.length || b.processTags?.length) ? (
           <div className="small muted" data-testid="brew-tags">
             {[b.tasteTags?.length ? b.tasteTags.join(", ") : null, b.processTags?.length ? `went ${b.processTags.join(", ")}` : null].filter(Boolean).join(" · ")}
@@ -255,9 +257,7 @@ export function peopleLine(b: Brew, myId: number | undefined) {
   return b.brewedBy ? `${b.brewedBy} made it for ${list(names)}` : b.brewerDrank === false ? `Made for ${list(names)}` : `For you and ${list(names)}`;
 }
 
-/** Everything recorded about a brew, read-only: the details grid and its pour steps. */
-const WIDE_FACTS = new Set(["Coffee", "Grind", "Water recipe"]);
-
+/** Everything recorded about a brew, read-only: the details and its pour steps. */
 export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpen?: boolean }) {
   const { gear, bags, settings } = useData();
   const temp = useTemp();
@@ -279,9 +279,8 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
   ];
   return (
     <>
-      <dl className="facts brew-facts" data-testid="brew-facts">
-        {/* Names (coffee, grinder, water) get two columns so they don't wrap a word per line. */}
-        {facts.filter(([, v]) => v).map(([k, v]) => <div key={k} className={WIDE_FACTS.has(k) ? "wide" : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}
+      <dl className="rows" data-testid="brew-facts">
+        {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
       </dl>
       {(b.steps?.length ?? 0) > 0 && (
         <details className="their-steps" open={stepsOpen}>
@@ -350,12 +349,13 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
           {fmtDate(b.brewedAt)}
           {b.brewedBy ? ` · ${b.brewedBy} made this brew${(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => (d.id === me.user?.id ? "you" : d.name)).join(", ")}` : " for you"}` : (b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}
         </p>
-        <div className="panel"><BrewFacts brew={b} /></div>
+        <div className="card"><BrewFacts brew={b} /></div>
+        {readOnly && !!b.timeline?.steps.length && <BrewSteps b={b} />}
         {/* Only brews in your own log (yours, or made for you): the assistant can't see another person's log. */}
         {canAsk && !readOnly && <button type="button" className="link small" style={{ alignSelf: "flex-start" }} data-testid="ask-brew" onClick={() => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` })}>Ask the assistant about this brew</button>}
         {readOnly ? (
-          <section className="panel stack tight">
-            <h3 className="small">{whose}'s rating</h3>
+          <section className="card stack tight">
+            <h3 className="eyebrow">{whose}'s rating</h3>
             {b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
             <SliderDots values={b.sliders} />
             {b.tasteTags?.length > 0 && <p className="small">Tasted: {b.tasteTags.join(", ")}</p>}
@@ -375,8 +375,8 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
           </div>
         )}
         {others.length > 0 && (
-          <section className="panel stack tight drank-it" data-testid="brew-household">
-            <h3 className="small">{notMine ? "Drank it" : "Also drank it"}</h3>
+          <section className="card stack tight drank-it" data-testid="brew-household">
+            <h3 className="eyebrow">{notMine ? "Drank it" : "Also drank it"}</h3>
             <ul className="plain small">
               {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}{d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</li>)}
             </ul>

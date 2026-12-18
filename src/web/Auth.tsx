@@ -6,6 +6,7 @@ import { Wordmark } from "./Logo";
 import { httpUrl } from "../shared/url";
 import { clearReopen } from "./reopen";
 import { clearAssistantConversations } from "./brew/assistantStore";
+import { useInfo } from "./ui";
 
 export interface Person { id: number; name: string; username: string | null; role: "admin" | "member"; avatar?: string | null }
 export interface Me {
@@ -256,20 +257,24 @@ function SignIn({ onDone, sso, ssoError }: { onDone: () => Promise<void>; sso: M
 export function WhoDrank({ value, onChange, self = true, onSelf }: { value: number[]; onChange: (ids: number[]) => void; self?: boolean; onSelf?: (drank: boolean) => void }) {
   const { me } = useMe();
   const titleId = useId();
+  const help = useInfo("who drank this", "It goes in their brew log too, where they add their own rating and notes. The coffee counts once in the stash.");
   const others = me.signin ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];
   if (!others.length) return null;
   const toggle = (id: number) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
   return (
     // A group with a plain title line, not <fieldset>/<legend>: Safari draws a legend on the card's top edge whatever its CSS.
     <div role="group" aria-labelledby={titleId} className="who-drank" data-testid="who-drank">
-      <div className="who-drank-title" id={titleId}>Who drank this?</div>
+      <div className="inline-info">
+        <div className="who-drank-title" id={titleId}>Who drank this?</div>
+        {help.button}
+        {help.panel}
+      </div>
       <label className="toggle-row"><input type="checkbox" checked={self} disabled={!onSelf} onChange={(e) => onSelf?.(e.target.checked)} data-testid="who-drank-me" /><span>{me.user?.name} (you)</span></label>
       {others.map((u) => (
         <label key={u.id} className="toggle-row"><input type="checkbox" checked={value.includes(u.id)} onChange={() => toggle(u.id)} /><span>{u.name}</span></label>
       ))}
       {!self && !value.length && <p className="error small" role="alert" data-testid="who-drank-none">Tick who drank it.</p>}
       {!self && value.length > 0 && <p className="hint" data-testid="who-drank-not-me">You made it for them: it stays in your log as a brew you made, without your rating, and the coffee counts toward theirs in Insights.</p>}
-      <p className="hint">It goes in their brew log too, where they add their own rating and notes. The coffee counts once in the stash.</p>
     </div>
   );
 }

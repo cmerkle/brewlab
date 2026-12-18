@@ -34,7 +34,7 @@ let passed = 0;
 const step = async (name, fn) => { await fn(); passed++; console.log("  ✓", name); };
 const TASTE = ["taste-findings", "taste-profile", "taste-stops", "taste-dist", "taste-matrix", "taste-scorr", "taste-breakdown", "taste-compare", "taste-compass", "taste-time"];
 const BREWING = ["brewing-findings", "taste-settings"];
-const num = async (t) => Number((await page.getByTestId(t).locator(".stat-value").first().textContent()).trim());
+const num = async (t) => Number((await page.getByTestId(t).locator(".num, .stat-value").first().textContent()).trim());
 const tab = async (name) => { await page.getByTestId("insights-tabs").getByRole("link", { name }).click(); await page.waitForFunction((n) => location.hash.endsWith(`/${n.toLowerCase()}`), name); };
 try {
   await step("five tabs: Overview by default, each tab its own cards, the period kept, no history entries", async () => {
@@ -221,7 +221,7 @@ try {
     const want = cups.reduce((t, b) => t + b.doseG * (b.share ?? 1) * ppg.get(b.inventoryId), 0) / cups.length;
     await page.goto(`${base}/#/brew/insights/overview`);
     await page.reload();
-    const tile = page.getByTestId("kpi-cup-cost").locator(".stat-value");
+    const tile = page.getByTestId("kpi-cup-cost").locator(".num");
     await tile.waitFor();
     assert.equal((await tile.textContent()).trim(), `$${want.toFixed(2)}`);
     const card = page.getByTestId("chart-cost");
@@ -334,11 +334,12 @@ try {
     const bars = await t.getByTestId("bag-fresh").count();
     const expected = open.filter((b) => b.roastDate && !(b.frozenPeriods ?? []).some((p) => !p.to)).length;
     assert.ok(bars > 0 && bars <= expected, `freshness bars for the bags in the stash with a roast date (${bars} of at most ${expected})`);
-    assert.match(await t.getByTestId("bag-fresh").first().innerText(), /^Day \d+ · /);
+    const states = t.getByTestId("bag-fresh").getByText(/^Day \d+ · /);
+    await states.first().waitFor();
     // Sorting Freshness follows the bar: resting, peak window, past peak, by day within each (not alphabetical).
     await t.getByRole("button", { name: "Freshness", exact: true }).click();
     const stage = { resting: 0, "peak window": 1, "past peak": 2 };
-    const keys = (await t.getByTestId("bag-fresh").allInnerTexts()).map((x) => { const m = /^Day (\d+) · (resting|peak window|past peak)/.exec(x); return stage[m[2]] * 100000 + Number(m[1]); });
+    const keys = (await states.allInnerTexts()).map((x) => { const m = /^Day (\d+) · (resting|peak window|past peak)/.exec(x); return stage[m[2]] * 100000 + Number(m[1]); });
     assert.deepEqual(keys, [...keys].sort((a, b) => a - b), `freshness in bar order: ${keys}`);
     await t.getByTestId("stash-archived").uncheck();
     assert.equal(await t.locator("tbody tr").count(), open.length);

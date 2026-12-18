@@ -59,7 +59,7 @@
   --accent: #dba476;
   --tint: var(--text);
   --accent-ink: #1a120c;
-  --accent-soft: #433529;
+  --accent-soft: #3f3227;
   --accent-text: #dba476;
   --shadow: none;
   --ok: #8fd19b;
@@ -298,10 +298,16 @@ ul.card-list { list-style: none; padding: 0; margin: 0; }
 }
 
 /* ---------- cards ---------- */
+:root {
+  --card-radius: 22px;
+  --card-gradient: linear-gradient(160deg, var(--accent-soft), var(--surface) 70%);
+  --rounded-font: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+}
 .card {
-  background: var(--surface); border: 0; border-radius: var(--radius); box-shadow: var(--shadow);
+  background: var(--surface); border: 0; border-radius: var(--card-radius); box-shadow: var(--shadow);
   padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere;
 }
+.card.coffee-hero { background: var(--card-gradient); }
 .card > header { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .card > header h3 { flex: 1 1 auto; }
 .tag { font-size: .75rem; padding: 2px 8px; border-radius: 999px; background: var(--fill); color: var(--text); font-weight: 500; }
@@ -311,23 +317,22 @@ ul.card-list { list-style: none; padding: 0; margin: 0; }
 .facts div { min-width: 0; }
 .facts dt { font-size: .8rem; color: var(--muted); }
 .facts dd { margin: 0; font-weight: 500; font-size: .95rem; }
-.brew-facts { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
-@media (min-width: 300px) { .brew-facts > .wide { grid-column: span 2; } } /* never on a one-column grid */
 .drank-it { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .status { font-size: .75rem; padding: 2px 9px; border-radius: 999px; font-weight: 600; text-transform: capitalize; }
 .status.open { background: var(--ok-soft); color: var(--ok); }
 .status.unopened { background: var(--fill); color: var(--text); }
-.status.finished { background: var(--fill); color: var(--muted); }
+.status.finished { background: var(--fill); color: var(--text); }
 .status.frozen { background: var(--frozen-soft); color: var(--frozen); }
 .bag-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nudge.frozen-note { background: var(--frozen-soft); color: var(--frozen); }
 .storage-period { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--fill); border-radius: 12px; min-width: 0; }
-.bag.finished > :not(header), .bag.finished > header > :not(.menu) { opacity: .75; } /* not the card itself: its ⋯ menu would fade too */
-/* Cards (phase 2): a compact stats row, a thin remaining bar, one quiet meta line, smaller actions. */
-.facts.bag-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 12px; }
-.bag-stats dd { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.meter { display: block; width: 100%; max-width: 120px; height: 4px; border-radius: 999px; background: var(--fill-2); overflow: hidden; }
-.meter > span { display: block; height: 100%; background: var(--text); border-radius: inherit; }
+.bag-stats { display: flex; gap: 6px; margin: 0; }
+.bag-stats > div { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: 7px 8px; border-radius: 10px; background: var(--surface-2); overflow-wrap: anywhere; }
+.bag-stats dt { color: var(--muted); font-size: .75rem; }
+.bag-stats dd { margin: 0; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bag-stock-actions:empty { display: none; }
+.remaining { display: grid; justify-items: end; gap: 5px; }
+.remaining .range-bar { width: min(100%, 180px); }
 .meta-line { line-height: 1.5; }
 .card-actions { gap: 8px; }
 .card-actions > button { min-height: 34px; padding: 6px 14px; font-size: .88rem; }
@@ -477,31 +482,22 @@ ul.conv { list-style: none; margin: 0; padding: 0; display: flex; flex-direction
 ul.conv li { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 6px; }
 
 /* ---------- steps & timer ---------- */
-ol.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-ol.steps li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--fill); text-align: left; }
-ol.steps li.active { background: var(--fill-2); color: var(--text); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
-ol.steps li.active .muted { color: inherit; opacity: .85; }
-ol.steps li.done { opacity: .5; }
-ol.steps .at { font-variant-numeric: tabular-nums; color: inherit; opacity: .8; }
-ol.steps .tgt { font-weight: 700; font-variant-numeric: tabular-nums; }
-/* Brew setup's pours: edit and × on each row, "Add step" under them (this brew only). */
-ol.steps.editable li { grid-template-columns: 44px minmax(0, 1fr) auto auto; align-items: center; }
-ol.steps .step-btns { display: flex; gap: 2px; margin-right: -4px; }
 button.step-btn { width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 8px; background: none; border: 0; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
 button.step-btn:hover:not(:disabled) { background: var(--fill-2); color: var(--text); }
 button.step-btn:disabled { opacity: .35; }
-@media (max-width: 480px) {
-  ol.steps.editable li { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-rows: auto auto; row-gap: 0; }
-  ol.steps.editable .lbl { grid-row: 1 / span 2; align-self: center; }
-  ol.steps.editable .at { grid-row: 1 / span 2; }
-  ol.steps.editable .tgt { grid-column: 3; text-align: right; align-self: end; }
-  ol.steps.editable .step-btns { grid-column: 3; grid-row: 2; justify-content: flex-end; }
-}
-button.step-add { width: 100%; margin-top: 4px; padding: 10px; border-radius: 10px; border: 1px dashed var(--line); background: none; color: var(--accent-text); display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; }
+button.step-add { width: 100%; margin-top: 4px; padding: 10px; border-radius: var(--card-radius); border: 1px dashed var(--line); background: none; color: var(--accent-text); display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; }
+.timer-summary { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; font-size: .76rem; line-height: 1.3; }
+.timer-summary li { padding: 3px 8px; border-radius: 12px; background: var(--fill); overflow-wrap: anywhere; min-width: 0; }
+ul.plain.timer-summary { flex-direction: row; gap: 4px; }
+ul.plain.brew-history { gap: 0; }
+.brew-history li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; border-top: 1px solid var(--line); padding: 6px 0; }
+.brew-history li:first-child { border-top: 0; }
+.brew-history li > div { text-align: right; overflow-wrap: anywhere; }
+.brew-history time { color: var(--muted); }
 .timer { display: flex; flex-direction: column; gap: 12px; align-items: stretch; text-align: center; }
-.clock { font-size: 4.25rem; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
-.now-step { background: var(--fill); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 4px; }
-.now-step .target { font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.clock { font-family: var(--rounded-font); font-size: 4.25rem; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
+.now-step { background: var(--surface); border-radius: var(--card-radius); padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.now-step .target { font-family: var(--rounded-font); font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .now-step .step-label { font-size: 1.1rem; font-weight: 700; }
 /* − / + either side of the step's weight (what was actually poured). */
 .pour-adjust { display: flex; align-items: center; justify-content: center; gap: 12px; }
@@ -558,6 +554,7 @@ button.pour-btn:disabled { opacity: .4; }
 .row-head { display: flex; align-items: center; gap: 4px; padding: 8px 12px 8px 6px; }
 .row-main { flex: 1; min-width: 0; overflow: hidden; text-align: left; background: none; border: 0; border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 0; }
 .row-main > span { display: block; width: 100%; max-width: 100%; }
+.recipe .row-main:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .row-main, button.choice { color: var(--text); }
 .row-title { font-weight: 700; font-size: 1.02rem; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-sub { font-weight: 500; font-size: .82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -604,9 +601,7 @@ ul.link-list .link-ico svg { width: 18px; height: 18px; }
 .inline-edit .num { max-width: 120px; }
 
 /* ---------- brew dialog extras ---------- */
-.dialin { background: var(--fill); border-radius: 12px; padding: 10px 12px; }
-.dialin h3 { font-size: .9rem; margin-bottom: 4px; }
-.next-step { background: var(--surface); border: 0; border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.next-step { background: var(--surface); border: 0; border-radius: var(--card-radius); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
 .next-step.done { border-style: dashed; }
 .next-step.holding { border-style: dashed; }
 .step-ctl { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
@@ -645,10 +640,10 @@ details.card summary { cursor: pointer; font-weight: 600; }
   .timer > .hint { grid-column: 1 / -1; }
   .timer .clock { grid-area: clock; font-size: 2.8rem; }
   .timer .now-step { grid-area: now; padding: 10px; }
-  .timer .now-step .target { font-size: 2rem; }
+  .timer .now-step .target { font-family: var(--rounded-font); font-size: 2rem; }
   .timer .next-step { grid-area: next; padding: 8px 10px; }
   .timer .next-count { font-size: 1.7rem; }
-  .timer > .muted { grid-area: info; }
+  .timer > .timer-summary { grid-area: info; }
   .timer > ol.steps { grid-area: steps; }
   .fs-body.pinned > .timer { grid-template-rows: auto auto minmax(0, 1fr); }
   /* "Set up and ready" / "Resumed" gets a row of its own above the clock. */
@@ -804,9 +799,6 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .insight-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .insight-filters .seg.big button { padding: 0 12px; white-space: nowrap; }
 .insight-filters .pill-select { flex: 0 1 220px; }
-.card.insight-hero { flex-direction: row; flex-wrap: wrap; gap: 16px 32px; align-items: flex-end; }
-.hero { flex: 0 0 auto; }
-.hero-value { font-size: 3.4rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; }
 .stat-row { flex: 1 1 360px; display: grid; gap: 12px 18px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 .stat-label { font-size: .8rem; color: var(--muted); font-weight: 600; }
 .stat-value { font-size: 1.35rem; font-weight: 700; margin-top: 2px; }
@@ -964,7 +956,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .fullscreen:has(.fs-body .grouped) .fs-head, .fullscreen:has(.fs-body .grouped) .fs-foot { background: var(--bar); }
 .fs-body > .grouped { max-width: 680px; }
 .stack.grouped { gap: 16px; }
-div.group { display: flex; flex-direction: column; background: var(--surface); border-radius: 12px; min-width: 0; }
+div.group { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--card-radius); min-width: 0; }
 div.group:empty { display: none; }
 div.group > * { position: relative; padding-left: 16px; padding-right: 16px; margin: 0; }
 div.group > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--line); pointer-events: none; }
@@ -1030,14 +1022,15 @@ div.group > .toggles { padding-top: 8px; padding-bottom: 10px; }
 div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; font-size: .86rem; border-radius: 0; background: none; }
 .grouped > .who-drank { background: var(--surface); padding: 8px 16px 10px; }
 .grouped > section.import { background: var(--surface); padding: 14px 16px; }
-.grouped > .dialin { background: var(--surface); padding: 12px 16px; }
 /* A block that isn't rows (the gear editor's range table, estimates) sits on a card of its own. */
 .grouped > .image-picker, .grouped > .photo-row { background: var(--surface); border-radius: 12px; padding: 12px 16px; }
-.grouped > .calc-result { text-align: center; margin: 8px 0; }
+.fs-body > .ratio-calculator { width: 100%; max-width: 540px; }
 .grouped > .panel { background: var(--surface); border-radius: 12px; padding: 12px 16px; }
 .grouped > details { padding: 0 4px; }
 /* Section title above a group (iOS style), and the recipe editor's steps as groups. */
-.grouped > .group-title { margin: 4px 16px -8px; font-size: .8rem; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.grouped > .group-title { margin: 4px 16px -8px; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.group-title > h3 { margin: 0; font: inherit; }
+.group-title > .info-panel { text-transform: none; letter-spacing: normal; font-weight: 400; }
 div.group.step-edit { padding: 0; gap: 0; background: var(--surface); }
 div.group > .step-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 div.group > .step-head .link { min-height: 36px; }
@@ -1078,24 +1071,25 @@ div.group > .cols input { min-height: 40px; }
   div.group > .cols > .field > .info-panel { grid-row: 2; margin: 0 0 6px; }
   div.group > .cols > .field > :is(.hint, .note):not(.water-grams) { grid-row: 4; align-self: start; margin-top: 4px; }
 }
-/* A checkbox row inside a group (Water's "This is a concentrate"). */
+/* Checkbox rows inside grouped forms. */
 div.group > label.check { min-height: 48px; padding-top: 8px; padding-bottom: 8px; align-items: center; flex-direction: row-reverse; justify-content: space-between; gap: 12px; }
+div.group > .check-info { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0 2px; min-height: 48px; }
+.check-info > .info-panel { grid-column: 1 / -1; margin-bottom: 10px; }
 /* In a grouped row a checkbox is an iOS switch, on the right. */
-div.group > label.check input[type="checkbox"] {
+div.group > :is(label.check, .check-info) input[type="checkbox"] {
   width: 51px; min-width: 51px; height: 31px; border: 0; border-radius: 999px; background: var(--fill-2); position: relative; transition: background-color .2s;
 }
-div.group > label.check input[type="checkbox"]::after {
+div.group > :is(label.check, .check-info) input[type="checkbox"]::after {
   content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff;
   box-shadow: 0 2px 4px rgba(0, 0, 0, .25); transition: transform .2s;
 }
-div.group > label.check input[type="checkbox"]:checked { background: #34c759; background-image: none; }
-div.group > label.check input[type="checkbox"]:checked::after { transform: translateX(20px); }
+div.group > :is(label.check, .check-info) input[type="checkbox"]:checked { background: #34c759; background-image: none; }
+div.group > :is(label.check, .check-info) input[type="checkbox"]:checked::after { transform: translateX(20px); }
 div.group > button.link { padding-left: 16px; padding-right: 16px; }
 /* Pickers in columns look like the number boxes beside them. */
 div.group > .cols select { -webkit-appearance: none; appearance: none; background: var(--fill) var(--chevron) no-repeat right 12px center / 11px 7px; padding-right: 30px; min-height: 40px; }
 /* Text (names, links) gets two thirds of a row; numbers keep their compact box. */
 
-.grouped > .water-result { background: var(--surface); }
 div.group input.invalid { border-color: transparent; color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
 .pref-row h3 { margin: 0; }
 .divider-text { display: flex; align-items: center; gap: 8px; margin: 0; }
@@ -1284,8 +1278,9 @@ div.group > .field > button.link { margin-left: auto; min-height: 44px; }
 .card.bag:has(.bag-open:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .eyebrow { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .coffee-hero { display: flex; gap: 16px; align-items: flex-start; }
-.coffee-hero h2 { margin: 0; font-size: 1.5rem; line-height: 1.2; }
-.coffee-photo { width: 120px; aspect-ratio: 1; object-fit: cover; border-radius: 14px; flex: none; background: var(--fill); }
+.coffee-hero h2 { margin: 0; }
+.hero-name { gap: 14px; align-items: center; }
+.hero-name, .hero-name > .stack { min-width: 0; }
 .coffee-hero.brew-hero { flex-direction: column; align-items: stretch; gap: 12px; }
 .coffee-hero-text { flex: 1; min-width: 0; align-self: stretch; }
 .coffee-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -1293,34 +1288,12 @@ div.group > .field > button.link { margin-left: auto; min-height: 44px; }
 .coffee-hero .chips li { font-size: .78rem; padding: 2px 10px; border-radius: 999px; background: var(--fill); font-weight: 500; }
 .coffee-hero .chips li.status { text-transform: capitalize; font-weight: 600; }
 .coffee-notes { margin: 2px 0 0; font-style: italic; color: var(--muted); }
-@media (max-width: 480px) { .coffee-hero { flex-direction: column; } .coffee-photo { width: 100%; max-width: 220px; } }
-.coffee-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 16px; margin: 0; }
-.coffee-facts > div { min-width: 0; }
-.coffee-facts > div.wide { grid-column: 1 / -1; }
-.coffee-facts dt { font-size: .7rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
-.coffee-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
-.coffee-facts dd .stars { vertical-align: middle; }
 .row.between { justify-content: space-between; align-items: center; }
 .row.between > h3, .section-head h3 { margin: 0; }
 .section-head { padding: 0 4px; }
-/* Freshness: resting → peak → past, today marked, a tick per rated brew. Status hues carry labels underneath. */
-.fresh-bar { padding-top: 22px; }
-.fresh-track { position: relative; height: 8px; border-radius: 999px; background: var(--fill); }
-.fresh-seg { position: absolute; top: 0; bottom: 0; }
-.fresh-seg.resting { background: var(--frozen-soft); border-radius: 999px 0 0 999px; }
-.fresh-seg.peak { background: color-mix(in srgb, var(--ok) 55%, transparent); }
-.fresh-seg.past { background: var(--warn-soft); border-radius: 0 999px 999px 0; }
-.fresh-now { position: absolute; top: -6px; bottom: -6px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--text); }
-.fresh-now > span { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-size: .7rem; font-weight: 700; white-space: nowrap; }
-.fresh-scale { position: relative; display: flex; justify-content: space-between; margin-top: 6px; min-height: 1.2em; font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; }
-.fresh-scale > span.fresh-peak-label { position: absolute; top: 0; white-space: nowrap; } /* placed in px by FreshnessBar */
-.fresh-scale.two-lines { min-height: 2.7em; }
+.fresh-scale { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: .73rem; }
+.fresh-scale > span { white-space: nowrap; }
 .coffee-insights { display: flex; flex-direction: column; gap: 12px; }
-.coffee-insights .stat-row { flex: none; }
-/* The coffee page's stats: cards that together fill the row (two on a phone, up to six across). */
-.coffee-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-.coffee-stats > .stat-tile { background: var(--surface); border-radius: 14px; padding: 12px 14px; min-width: 0; }
-.coffee-stats .stat-value { font-size: 1.15rem; line-height: 1.25; overflow-wrap: break-word; }
 .coffee-recipes > li { gap: 12px; padding: 8px 0; border-top: .5px solid var(--line); }
 .coffee-recipes > li:first-child { border-top: 0; }
 /* Timeline: a line of dots, oldest first. */
@@ -1329,7 +1302,7 @@ ol.timeline > li { position: relative; display: flex; gap: 12px; padding: 0 0 12
 ol.timeline > li.ev::before { content: ""; position: absolute; left: 5px; top: 14px; bottom: -2px; width: 2px; background: var(--line); }
 ol.timeline > li.ev:last-child::before { display: none; }
 ol.timeline .ev-dot { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); }
-ol.timeline .ev.brew .ev-dot { border-color: var(--chart-1); background: var(--chart-1); }
+ol.timeline .ev.brew .ev-dot { border-color: var(--accent-text); background: var(--accent-text); }
 ol.timeline .ev:is(.roasted, .opened, .finished) .ev-dot { border-color: var(--text); }
 ol.timeline .ev:is(.frozen, .thawed) .ev-dot { border-color: var(--frozen); }
 ol.timeline .ev-text { display: flex; flex-direction: column; min-width: 0; }
@@ -1338,7 +1311,7 @@ ol.timeline > li.gap { padding-left: 24px; }
 
 /* ---------- The Brew Log as a journal: month headers, a date block, the notes in full ---------- */
 .log-month { display: flex; flex-direction: column; gap: 8px; }
-.log-month-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 8px 4px 0; font-size: 1.05rem; }
+.log-month-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 8px 4px 0; }
 /* position: relative keeps their .sr-only labels inside the scroller (else they sit below the page). */
 li.card.entry, .coffee-page > .card, .coffee-page .chips { position: relative; }
 li.card.entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 12px; }
@@ -1399,12 +1372,7 @@ ol.drivers { list-style: none; margin: 0; padding: 0; }
 .driver-bar.down { right: 50%; border-radius: 4px 0 0 4px; }
 .driver-mark.few .driver-bar { opacity: .4; }
 
-/* Stash card freshness: a thin bar and the day in words. */
-.mini-fresh { position: relative; display: flex; align-items: center; gap: 10px; }
-.mini-track { position: relative; flex: 0 0 38%; max-width: 180px; height: 4px; border-radius: 999px; background: var(--fill); overflow: visible; }
-.mini-track .fresh-seg.resting, .mini-track .fresh-seg.past, .mini-track .fresh-seg.peak { top: 0; bottom: 0; }
-.mini-now { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); }
-.mini-fresh .small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mini-fresh { position: relative; display: grid; gap: 2px; }
 /* Coffee page recipes: the Brew button never wraps. */
 .coffee-recipes li > .stack { min-width: 0; }
 .coffee-recipes .small-btn { flex-shrink: 0; white-space: nowrap; }
@@ -1492,11 +1460,6 @@ button.dial-step:hover { background: var(--fill); }
 .dial-legend { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .dial-legend .rate-ramp { width: 120px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--rate-0), var(--rate-1), var(--rate-2), var(--rate-3), var(--rate-4)); }
 .chart .scatter-dot.unrated { fill: var(--surface-2); stroke: var(--muted); stroke-width: 1.5; }
-.dial-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
-.dial-summary > div { background: var(--surface-2); border-radius: 12px; padding: 8px 12px; min-width: 0; }
-.dial-summary dd { margin: 0; }
-.dial-summary dd strong { font-size: 1.6rem; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
-@media (max-width: 360px) { .dial-summary { gap: 6px; } .dial-summary > div { padding: 6px 8px; } .dial-summary dd strong { font-size: 1.3rem; } }
 .cmp-change-col { display: none; }
 @media (min-width: 600px) { .cmp-change-col { display: table-cell; text-align: right !important; } .cmp-change-inline { display: none !important; } }
 .cmp-stop { position: absolute; top: 6px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--line); }
@@ -1543,7 +1506,6 @@ button.dial-step:hover { background: var(--fill); }
 .dial-landed { font-weight: 600; }
 .dial-landed::first-letter { text-transform: uppercase; }
 .slider-words { margin: 0; color: var(--text); opacity: .85; }
-.scale-hint { margin-top: -6px; }
 .dial-every-change { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; }
 
 
@@ -1695,52 +1657,109 @@ a.taste-cup { text-decoration: none; }
    On touch screens only <main> scrolls inside a one-screen shell (see "touch layout"), so a printout would stop at one
    screen. In print the document flows instead; bars, buttons and tooltips are left out, and cards don't split across
    pages. The app switches to the light colours while printing (ui.tsx, beforeprint). The screen layout is unchanged. */
-/* ---- UI polish prototype (brew page): display titles, small caps labels, number tiles, quiet rows, a step timeline ---- */
+/* ---------- Card typography, metrics, rows and step timelines ---------- */
 .display { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.2rem); font-weight: 800; letter-spacing: -.02em; line-height: 1.08; overflow-wrap: anywhere; }
 .display a { color: inherit; text-decoration: none; }
 .eyebrow.quiet { font-weight: 600; letter-spacing: .1em; }
 h3.eyebrow { margin: 0; }
-.brew-page { gap: 14px; }
-.brew-page .brew-section { gap: 12px; }
-/* Every card on the page gets the header's soft wash from the accent. */
-.brew-page .card, .num-tile { border-radius: 22px; background: linear-gradient(160deg, var(--accent-soft), var(--surface) 70%); }
-/* Cards flow and grow: two a row on a phone, as many as fit on wider screens, and a short last row stretches, so no row has a gap. */
-.brew-numbers { display: flex; flex-wrap: wrap; gap: 10px; }
-.num-tile { flex: 1 1 130px; box-shadow: var(--shadow); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 104px; }
+.coffee-page { gap: 14px; }
+.brew-section { gap: 12px; }
+/* Pair the final two cards on wider rows so a lone card never stretches across the last row. */
+.metric-cards { container-type: inline-size; min-width: 0; }
+.brew-numbers, .tile-pair { display: flex; flex-wrap: wrap; gap: 10px; }
+.tile-pair { display: contents; }
+.num-tile {
+  flex: 1 1 130px; min-width: 0; min-height: 76px; padding: 10px 14px 12px;
+  display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere;
+  background: var(--card-gradient); border-radius: var(--card-radius); box-shadow: var(--shadow);
+}
+.card .num-tile { --range-surface: var(--surface-2); background: var(--surface-2); box-shadow: none; }
+@container (width >= 410px) {
+  .tile-pair { display: flex; flex: 2 1 270px; min-width: 0; }
+}
+.brew-numbers > .num-tile:only-child { max-width: calc((100% - 10px) / 2); }
+@container (width < 270px) {
+  .num-tile { flex-basis: calc((100% - 10px) / 2); }
+}
+@container (width < 410px) {
+  .brew-numbers > .num-tile:nth-child(odd):nth-last-child(2) + .tile-pair > .num-tile:last-child { max-width: calc((100% - 10px) / 2); }
+}
+.insight-kpis .brew-numbers, .dial-summary .brew-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.insight-kpis .tile-pair, .dial-summary .tile-pair { display: contents; }
+:is(.insight-kpis, .dial-summary) .brew-numbers > .num-tile:nth-child(odd):nth-last-child(2) + .tile-pair > .num-tile:last-child { max-width: none; }
+@container (width >= 440px) {
+  .insight-kpis .brew-numbers, .dial-summary .brew-numbers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .tile-head { display: flex; align-items: center; gap: 6px; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-text); }
-.num-tile .num { font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; font-size: 2rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin-top: auto; }
+.num-tile .num { font-family: var(--rounded-font); font-size: 2rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .num-tile .num small { font-size: .95rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
 .num-tile .num-sub { font-size: .82rem; color: var(--muted); line-height: 1.3; }
-.target-bar { position: relative; height: 8px; border-radius: 999px; background: var(--fill); margin: 6px 0 2px; }
-.target-bar .band { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); opacity: .9; }
-.target-bar .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
-.target-bar .dot { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--surface); }
+.tile-recipe .num { font-size: 1.2rem; }
+.coffee-insights > .metric-cards .tile-time .num { font-size: 1.3rem; }
+.tile-head svg { flex: none; }
+.range-bar { position: relative; height: 8px; border-radius: 999px; background: var(--fill); margin: 6px 0; }
+.range-segment { position: absolute; inset-block: 0; left: 0; border-radius: inherit; }
+.range-fill { background: var(--accent-text); }
+.range-muted { background: var(--muted); }
+.range-band { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.range-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--accent-text); border-radius: 1px; }
+.range-dot { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--range-surface, var(--surface)); }
+.num-tile .range-bar { margin-bottom: 2px; }
 dl.rows, ul.rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+dl.card.rows { padding: 16px; }
 dl.rows > div, ul.rows > li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
 dl.rows > div:first-child, ul.rows > li:first-child { border-top: 0; padding-top: 0; }
 dl.rows > div:last-child, ul.rows > li:last-child { padding-bottom: 0; }
-dl.rows dt { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); flex: none; }
-dl.rows dd { margin: 0; text-align: right; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+dl.rows dt, .recipe .switcher > label { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); flex: none; white-space: nowrap; }
+dl.rows dd { flex: 1; margin: 0; text-align: right; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+dl.rows > .water-additive-group { display: block; }
+.water-additive-group dt { margin-bottom: 4px; }
+dl.rows .water-additive-group dd { text-align: left; font-weight: 400; }
+ul.plain.water-additives { gap: 3px; }
+.water-additives > li { display: flex; justify-content: space-between; gap: 8px; }
+.water-additives > li > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.water-additives > li > :last-child { flex: none; }
+ul.rows > li > :first-child { flex: 0 0 auto; max-width: 50%; }
+ul.rows > li > :last-child { min-width: 0; text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.recipe .switcher { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 16px; background: none; padding: 10px 0 0; border-top: 1px solid var(--line); border-radius: 0; }
+.recipe .switcher > select { min-width: 0; text-overflow: ellipsis; }
+.recipe .switcher > .grind-out { grid-column: 1 / -1; text-align: right; }
+.gear-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .tag-row { display: flex; flex-direction: column; gap: 6px; }
 .tag-pill { background: var(--fill); border-radius: 999px; padding: 3px 11px; font-size: .86rem; }
-ol.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-ol.timeline li { position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0 12px 22px; align-items: baseline; }
-ol.timeline li::before { content: ""; position: absolute; left: 4px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--surface); z-index: 1; }
-ol.timeline li:not(:last-child)::after { content: ""; position: absolute; left: 8px; top: 22px; bottom: -18px; width: 2px; background: var(--line); }
-ol.timeline li:first-child { padding-top: 2px; }
-ol.timeline li:first-child::before { top: 8px; }
-ol.timeline li:first-child:not(:last-child)::after { top: 12px; }
-ol.timeline li:last-child { padding-bottom: 0; }
-ol.timeline .at, ol.timeline .g { font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.25; }
-ol.timeline .at { color: var(--muted); font-size: .92rem; }
-ol.timeline .g { font-weight: 700; text-align: right; align-items: flex-end; }
-ol.timeline .diff { font-size: .75rem; font-weight: 600; color: var(--muted); }
-ol.timeline .what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-ol.timeline .lbl { font-weight: 600; }
-ol.timeline .detail { font-size: .88rem; color: var(--muted); line-height: 1.4; text-align: left; }
-ol.timeline button.detail { all: unset; font-size: .88rem; color: var(--muted); line-height: 1.4; cursor: pointer; }
-ol.timeline button.detail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-ol.timeline .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+ol.timeline.steps { display: flex; flex-direction: column; text-align: left; overflow-wrap: anywhere; }
+ol.timeline.steps > li {
+  display: grid; grid-template-columns: minmax(2.3em, auto) minmax(0, 1fr) auto; align-items: baseline;
+  column-gap: 8px; row-gap: 4px; padding: 8px 8px 8px 22px; border-radius: 12px;
+}
+ol.timeline.steps > li::before { content: ""; position: absolute; left: 4px; top: 15px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent-text); z-index: 1; }
+ol.timeline.steps > li:not(:last-child)::after { content: ""; position: absolute; left: 8px; top: 19px; bottom: -19px; width: 2px; background: var(--muted); }
+ol.timeline.steps > li.active { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--accent-text); }
+ol.timeline.steps > li.done .lbl { color: var(--muted); }
+ol.timeline.steps > li.done::before { background: var(--surface); border: 2px solid var(--muted); }
+ol.timeline.steps .at, ol.timeline.steps .g { font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.25; }
+ol.timeline.steps .at { color: var(--muted); font-size: .92rem; }
+ol.timeline.steps .g { position: relative; font-weight: 700; text-align: right; align-items: flex-end; white-space: nowrap; }
+ol.timeline.steps .diff { font-size: .75rem; font-weight: 600; color: var(--muted); }
+ol.timeline.steps .what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+ol.timeline.steps .lbl { font-weight: 700; }
+ol.timeline.steps .detail { position: relative; font-size: .88rem; color: var(--muted); line-height: 1.4; }
+ol.timeline.steps .detail > span { display: block; }
+ol.timeline.steps .detail > button { all: unset; position: absolute; inset: 0; cursor: pointer; }
+ol.timeline.steps .detail > button:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; border-radius: 4px; }
+ol.timeline.steps .detail:has(> button) { text-decoration: underline dotted; text-underline-offset: 3px; }
+ol.timeline.steps .detail > .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+ol.timeline.steps.editable > li { grid-template-columns: minmax(2.3em, auto) minmax(0, 1fr) auto auto; align-items: center; column-gap: 5px; padding-right: 0; }
+ol.timeline.steps.editable > li::before { top: 21px; }
+ol.timeline.steps.editable > li:not(:last-child)::after { top: 25px; bottom: -25px; }
+ol.timeline.steps.editable .what { display: contents; }
+ol.timeline.steps.editable .detail { grid-column: 2 / -1; grid-row: 2; }
+ol.timeline.steps .step-btns { display: flex; gap: 2px; }
+@media (any-pointer: coarse) {
+  button.step-btn { width: 44px; height: 44px; min-height: 44px; }
+  ol.timeline.steps.editable > li::before { top: 25px; }
+  ol.timeline.steps.editable > li:not(:last-child)::after { top: 29px; bottom: -29px; }
+}
 
 @media print {
   html, body, html.tabbar, html.tabbar body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }

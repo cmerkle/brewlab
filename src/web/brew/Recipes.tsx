@@ -1,3 +1,4 @@
+import { MetricCards, StepList, grindMetric } from "../cards";
 import { CoffeeField } from "./CoffeeField";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
@@ -8,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Recipe } from "../api";
 import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf } from "../grindui";
-import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
+import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
@@ -162,6 +163,9 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
   const [sharingCj, setSharingCj] = useState(false);
   const bag = bags.find((b) => b.id === r.inventoryId);
   const espresso = methodOf(r, gear) === "espresso";
+  const usual = gear.find((g) => g.id === r.brewerId)?.defaultMethod;
+  const method = r.method !== usual ? r.method : null;
+  const grinder = gear.find((g) => g.id === r.grinderId)?.name ?? r.grinderName;
 
   const copy = async () => {
     try {
@@ -200,21 +204,26 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
       </div>
       {open && (
         <div className="row-body">
-          <dl className="facts">
-            <div><dt>Brewer</dt><dd>{r.brewerName ?? "—"}{!r.brewerId && r.brewerName ? " (removed from gear)" : ""}</dd></div>
-            {r.method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[r.method]}</dd></div>}
-            <div><dt>Dose</dt><dd>{r.doseG} g</dd></div>
-            <div><dt>{espresso ? "Yield" : "Water"}</dt><dd>{r.waterG} g</dd></div>
-            <div><dt>Ratio</dt><dd>{fmtRatio(ratioOf(r.doseG, r.waterG))}</dd></div>
-            <div><dt>Temp</dt><dd>{r.tempC != null ? temp.fmt(r.tempC) : "—"}</dd></div>
-            {r.targetSec != null && <div><dt>Target time</dt><dd data-testid="recipe-target">{fmtTarget(r.targetSec)}</dd></div>}
-            <div><dt>Grind</dt><dd>{grindLabel(r, gear)}</dd></div>
+          <MetricCards label="Recipe measurements" tiles={[
+            { key: "dose", label: "Dose", value: String(r.doseG), unit: "g" },
+            { key: "water", label: espresso ? "Yield" : "Water", value: String(r.waterG), unit: "g" },
+            { key: "ratio", label: "Ratio", value: fmtRatio(ratioOf(r.doseG, r.waterG)) },
+            { key: "temp", label: "Temp", value: r.tempC != null ? temp.fmt(r.tempC).slice(0, -2) : "—", unit: r.tempC != null ? `°${temp.unit}` : undefined },
+            { key: "grind", label: "Grind", ...grindMetric(grindLabel(r, gear, false), grinder) },
+            ...(r.targetSec != null ? [{ key: "time" as const, label: "Target time", value: fmtTarget(r.targetSec), valueTestId: "recipe-target" }] : []),
+          ]} />
+          {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName) && <dl className="rows">
+            {r.brewerName && <div><dt>Brewer</dt><dd>{r.brewerName}{!r.brewerId ? " (removed from gear)" : ""}</dd></div>}
+            {method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[method]}</dd></div>}
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
-          </dl>
-          {(r.coffee || bag) && <div className="muted">Coffee: {bag ? `${bag.name} (from Stash)` : r.coffee}</div>}
-          {r.waterName && <div className="muted" data-testid="recipe-water">Water: {r.waterName}{r.waterId == null ? " (removed)" : ""}</div>}
+            {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
+            {r.waterName && <div data-testid="recipe-water"><dt>Water</dt><dd>{r.waterName}{r.waterId == null ? " (removed)" : ""}</dd></div>}
+          </dl>}
           <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />
-          <StepList steps={r.steps} />
+          {r.steps.length > 0 && <section className="stack tight">
+            <h3 className="eyebrow">Steps</h3>
+            <StepList steps={r.steps} />
+          </section>}
           {r.notes && <p className="muted small">{r.notes}</p>}
           {/* Brew and Edit (or, for someone else's recipe, Copy to my recipes) as buttons; the rest in ⋯. */}
           <div className="row wrap card-actions">

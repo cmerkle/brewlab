@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MetricCards } from "../cards";
 import { FullScreen, NumInput, WaterInput, Field, useData } from "../ui";
 import { ratioOf, ratioEdit, RATIO_TOGGLES, fmtRatio, type LastEdited, type RatioLock, type RatioState } from "../../shared/brew";
 
@@ -97,11 +98,15 @@ export function RatioCalculator({ onClose, initial }: { onClose: () => void; ini
   const { dose, water } = held;
   return (
     <FullScreen title="Ratio calculator" onClose={onClose}>
-      <div className="stack grouped">
+      <div className="stack grouped ratio-calculator">
         <div className="group">
-        <RatioFields held={held} idPrefix="rc" />
+          <RatioFields held={held} idPrefix="rc" />
         </div>
-        <p className="big calc-result">{dose ?? "—"} g coffee : {water != null ? Math.round(water * 10) / 10 : "—"} g water · {fmtRatio(dose && water ? water / dose : null)}</p>
+        <MetricCards label="Calculated amounts" tiles={[
+          { key: "dose", label: "Coffee", value: String(dose ?? "—"), unit: dose != null ? "g" : undefined },
+          { key: "water", label: "Water", value: water != null ? String(Math.round(water * 10) / 10) : "—", unit: water != null ? "g" : undefined },
+          { key: "ratio", label: "Ratio", value: fmtRatio(dose && water ? water / dose : null) },
+        ]} />
       </div>
     </FullScreen>
   );

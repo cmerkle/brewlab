@@ -11,6 +11,8 @@ import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorB
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
+import { fmtG } from "../../shared/brew";
+import { FreshnessBar, RangeBar } from "../cards";
 import { CoffeePage } from "./Coffee";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { RecipeEditor } from "./Recipes";
@@ -151,21 +153,14 @@ export function freshness(b: Pick<Bag, "roastDate" | "status" | "roastLevel" | "
   return age.frozen ? { text: `Frozen · ${text} (estimated clock paused)`, short: "Clock paused", tone: "info" } : { ...note, text };
 }
 
-/** The Stash card's freshness: a thin bar (resting · peak · past, today marked) and the day in words. */
+/** The Stash card and Insights table show the same freshness scale and state. */
 export function MiniFreshness({ day, rest, peakEnd, text }: { day: number; rest: number; peakEnd: number; text: string }) {
-  const end = Math.max(Math.ceil(peakEnd * 1.35), Math.ceil(day + 3), peakEnd + 7);
-  const pct = (d: number) => `${Math.min(100, Math.max(0, (d / end) * 100))}%`;
   const d = Math.floor(day);
   const word = d < rest ? `resting until day ${rest}` : d <= peakEnd ? "peak window" : "past peak";
   return (
     <div className="mini-fresh" title={text} data-testid="bag-fresh">
-      <span className="mini-track" aria-hidden="true">
-        <span className="fresh-seg resting" style={{ left: 0, width: pct(rest) }} />
-        <span className="fresh-seg peak" style={{ left: pct(rest), width: `calc(${pct(peakEnd)} - ${pct(rest)})` }} />
-        <span className="fresh-seg past" style={{ left: pct(peakEnd), right: 0 }} />
-        <span className="mini-now" style={{ left: pct(day) }} />
-      </span>
-      <span className="small"><span aria-hidden="true">Day {d} · {word}</span><span className="sr-only">{text}</span></span>
+      <FreshnessBar day={day} rest={rest} peakEnd={peakEnd} label={text} />
+      <div className="muted small" aria-hidden="true">Day {d} · {word}</div>
     </div>
   );
 }
@@ -328,20 +323,29 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
   return { menu, buttons, forms, dialogs, canUse, using, sizing, startUsing, startSizing, setStorage, startFinishing: () => setFinishing(true) };
 }
 
-/** What's left: grams, a meter, and "Use some" (or "Add bag size" without one); none left on a bag not finished offers Mark finished (`offerFinish`; the Stash card says so in its status line). */
-export function Remaining({ b, act, offerFinish = false }: { b: Bag; act: ReturnType<typeof useBagActions>; offerFinish?: boolean }) {
-  return b.remainingG != null ? (
-    <>
-      {Math.max(0, b.remainingG)} g of {b.amountG}
-      {b.amountG ? <span className="meter" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, (b.remainingG / b.amountG) * 100))}%` }} /></span> : null}
-      {offerFinish && b.remainingG <= 0 && b.status !== "finished"
-        ? <button type="button" className="link small" onClick={act.startFinishing} data-testid="bag-empty-finish">None left: mark finished?</button>
-        : act.canUse && !act.using && <button type="button" className="link small" onClick={act.startUsing} aria-label={`Use coffee from ${b.name}`}>Use some</button>}
-    </>
-  ) : act.sizing ? null : (
-    <button className="link" onClick={act.startSizing}>Add bag size</button>
+function RemainingBar({ b }: { b: Bag }) {
+  return b.amountG && b.remainingG != null ? <RangeBar max={b.amountG} fill={b.remainingG} /> : null;
+}
+
+function RemainingActions({ b, act, offerFinish }: { b: Bag; act: ReturnType<typeof useBagActions>; offerFinish?: boolean }) {
+  if (b.remainingG == null) return act.sizing ? null : <button className="link" onClick={act.startSizing}>Add bag size</button>;
+  if (offerFinish && b.remainingG <= 0 && b.status !== "finished") {
+    return <button type="button" className="link small" onClick={act.startFinishing} data-testid="bag-empty-finish">None left: mark finished?</button>;
+  }
+  return act.canUse && !act.using ? <button type="button" className="link small" onClick={act.startUsing} aria-label={`Use coffee from ${b.name}`}>Use some</button> : null;
+}
+
+export function Remaining({ b, act }: { b: Bag; act: ReturnType<typeof useBagActions> }) {
+  return (
+    <div className="remaining">
+      {b.remainingG != null && <span>{fmtG(Math.max(0, b.remainingG))} g of {b.amountG}</span>}
+      <RemainingBar b={b} />
+      <RemainingActions b={b} act={act} offerFinish />
+    </div>
   );
 }
+
+const compactDays = (days: number) => `${days} d`;
 
 function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommend: boolean; onEdit: () => void; onDuplicate: () => void }) {
   const signin = useMe().me.signin;
@@ -354,7 +358,14 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
   const age = freshnessAge(b.roastDate, b.frozenPeriods);
   const activeFreeze = age.frozen ? b.frozenPeriods.find((p) => !p.to) : undefined;
   const low = stock(b, brews);
+  const coffee = (isBlend(b) ? [blendWords(b), b.roastLevel] : [b.origin, b.processMethod, b.roastLevel]).filter(Boolean).join(" · ");
   const actions = useBagActions(b, { canRecommend, onEdit, onDuplicate });
+  const sinceRoast = b.frozenPeriods.length
+    ? age.effective != null ? durationLabel(age.effective, true) : null
+    : roast != null ? compactDays(roast) : null;
+  const sinceOpened = age.frozen && activeFreeze
+    ? durationLabel((Date.now() - Date.parse(activeFreeze.from)) / 86400000, true)
+    : opened != null ? compactDays(opened) : null;
 
   return (
     <article className={`card bag ${b.status}`} data-testid={`bag-${b.id}`}>
@@ -366,7 +377,8 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
         <Menu label={`More actions for ${b.name}`} items={actions.menu} />
       </header>
       {age.frozen && <div className="bag-badges"><span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span><span className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</span></div>}
-      <div className="muted">{(isBlend(b) ? [b.roaster, blendWords(b), b.roastLevel] : [b.roaster, b.origin, b.processMethod, b.roastLevel]).filter(Boolean).join(" · ")}</div>
+      {b.roaster && <span className="eyebrow">{b.roaster}</span>}
+      {coffee && <div className="small muted">{coffee}</div>}
       {b.tastingNotes.length > 0 && <ul className="tag-list" aria-label="Tasting notes" data-testid="bag-tags">{b.tastingNotes.map((t) => <li key={t}>{t}</li>)}</ul>}
       {!age.frozen && fresh && window && age.effective != null && <MiniFreshness day={age.effective} rest={window.rest} peakEnd={window.peakEnd} text={fresh.text} />}
       {(age.frozen || low) && (
@@ -375,14 +387,13 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
           {age.frozen && <span className="nudge frozen-note"><span aria-hidden="true">❄︎</span> Freshness clock paused.</span>}
         </div>
       )}
-      <dl className="facts bag-stats">
-        {(b.frozenPeriods?.length ?? 0) === 0 ? <div><dt>Since roast</dt><dd>{roast != null ? dayLabel(roast) : "—"}</dd></div> : <div><dt>Effective age</dt><dd>{age.effective == null ? "—" : durationLabel(age.effective)}</dd></div>}
-        {age.frozen && activeFreeze ? <div><dt>Frozen for</dt><dd>{durationLabel((Date.now() - Date.parse(activeFreeze.from)) / 86400000)}</dd></div> : <div><dt>Since opened</dt><dd>{opened != null ? dayLabel(opened) : "—"}</dd></div>}
-        <div>
-          <dt>Remaining</dt>
-          <dd data-testid="bag-remaining"><Remaining b={b} act={actions} /></dd>
-        </div>
-      </dl>
+      {(sinceRoast || sinceOpened || b.remainingG != null) && <dl className="bag-stats">
+        {sinceRoast && <div><dt>{b.frozenPeriods.length ? "effective age" : "since roast"}</dt><dd>{sinceRoast}</dd></div>}
+        {sinceOpened && <div><dt>{activeFreeze ? "frozen for" : "opened"}</dt><dd>{sinceOpened}</dd></div>}
+        {b.remainingG != null && <div><dt>left</dt><dd data-testid="bag-remaining">{fmtG(Math.max(0, b.remainingG))} g</dd></div>}
+      </dl>}
+      <RemainingBar b={b} />
+      <div className="bag-stock-actions" data-testid={b.remainingG == null ? "bag-remaining" : undefined}><RemainingActions b={b} act={actions} /></div>
       {!b.roastDate && (b.frozenPeriods?.length ?? 0) > 0 && <p className="hint">Roast date unknown. <button type="button" className="link" onClick={onEdit}>Add roast date</button> to estimate freshness.</p>}
       {b.unloggedG !== 0 && b.remainingG != null && (
         <div className="muted small" data-testid="bag-unlogged">
@@ -415,11 +426,11 @@ function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommen
 }
 
 export const dayLabel = (days: number) => days === 0 ? "Today" : `${days} ${Math.abs(days) === 1 ? "day" : "days"}`;
-export function durationLabel(days: number): string {
+export function durationLabel(days: number, compact = false): string {
   const minutes = Math.max(0, Math.floor(days * 1440));
-  if (minutes < 60) return minutes < 1 ? "Just now" : `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
-  if (minutes < 1440) { const hours = Math.floor(minutes / 60); return `${hours} ${hours === 1 ? "hour" : "hours"}`; }
-  return dayLabel(Math.floor(days));
+  if (minutes < 60) return minutes < 1 ? "Just now" : `${minutes} ${compact ? "min" : minutes === 1 ? "minute" : "minutes"}`;
+  if (minutes < 1440) { const hours = Math.floor(minutes / 60); return `${hours} ${compact ? "h" : hours === 1 ? "hour" : "hours"}`; }
+  return compact ? compactDays(Math.floor(days)) : dayLabel(Math.floor(days));
 }
 const localDateTime = (iso: string) => {
   const d = new Date(iso);

@@ -15,7 +15,8 @@ import {
   usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
-import { ChartCard, ColumnChart, RankChart, Heatmap, StatTile, LineChart, DriverList, rateColor } from "./charts";
+import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
+import { MetricCards } from "../cards";
 import { TasteSection } from "./Taste";
 
 export const INSIGHT_TABS = [
@@ -271,24 +272,18 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </div>
 
       {tab === "overview" && <>
-      <section className="card insight-hero" data-testid="insight-kpis">
-        <div className="hero">
-          <div className="stat-label">Brews made · {periodLabel.toLowerCase()}</div>
-          <div className="hero-value" data-testid="hero-brews">{nBrews.toLocaleString()}</div>
-          <div className="stat-delta muted small">{delta(d.k.brews, d.kPrev?.brews ?? null, p) ?? `Since ${d.range.from.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`}</div>
-        </div>
-        <div className="stat-row">
-          <StatTile label="Coffee used" value={grams(d.k.grams)} delta={delta(d.k.grams, d.kPrev?.grams ?? null, p, (g) => grams(g))} testId="kpi-grams" />
-          <StatTile label="Average rating" value={d.k.avgRating != null ? `${d.k.avgRating}★` : "—"} delta={delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`)} />
-          <StatTile label="Average ratio" value={d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—"} />
-          <StatTile label="Coffees" value={String(d.k.coffees)} testId="kpi-coffees" />
-          <StatTile label="Bags finished" value={String(d.k.bagsFinished)} />
-          <StatTile label={me.signin ? "Household spend" : "Spent on bags"} value={d.k.spent != null ? money(d.k.spent) : "—"} />
-          <StatTile label="Cost per cup" value={d.cost.avg != null ? cents(d.cost.avg) : "—"} testId="kpi-cup-cost"
-            delta={delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01)} />
-          <StatTile label="Brewing streak" value={`${brewStreak} day${brewStreak === 1 ? "" : "s"}`} />
-        </div>
-      </section>
+      <MetricCards label="Overview totals" className="insight-kpis" testId="insight-kpis" tiles={[
+        { key: "cup", label: `Brews made · ${periodLabel.toLowerCase()}`, value: nBrews.toLocaleString(), valueTestId: "hero-brews",
+          sub: delta(d.k.brews, d.kPrev?.brews ?? null, p) ?? `Since ${d.range.from.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` },
+        { key: "dose", label: "Coffee used", value: grams(d.k.grams), testId: "kpi-grams", sub: delta(d.k.grams, d.kPrev?.grams ?? null, p, grams) },
+        { key: "rating", label: "Average rating", value: d.k.avgRating != null ? `${d.k.avgRating}★` : "—", sub: delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`) },
+        { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },
+        { key: "dose", label: "Coffees", value: String(d.k.coffees), testId: "kpi-coffees" },
+        { key: "bag", label: "Bags finished", value: String(d.k.bagsFinished) },
+        { key: "cost", label: me.signin ? "Household spend" : "Spent on bags", value: d.k.spent != null ? money(d.k.spent) : "—" },
+        { key: "cost", label: "Cost per cup", value: d.cost.avg != null ? cents(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01) },
+        { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
+      ]} />
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">

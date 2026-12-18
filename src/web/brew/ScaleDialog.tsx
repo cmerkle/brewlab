@@ -1,10 +1,11 @@
+import { StepList } from "../cards";
 import { WhoDrank } from "../Auth";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
-import { scaleSteps, scaleStepTimes, timeFactor, ratioOf, fmtRatio, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
+import { scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
@@ -314,7 +315,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
     if (water != null && previousWater.current != null && water !== previousWater.current && hasUnscaledQuantities(plan.steps)) setScaledTextWarning(true);
     previousWater.current = water;
   }, [water, plan.steps]);
-  const ratio = dose && water ? ratioOf(dose, water) : null;
   const lowCoffee = bag && bag.remainingG != null && dose != null && dose > bag.remainingG;
 
   // Dial-in history: recent brews of this bag (or, without a bag, of this recipe).
@@ -574,7 +574,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
     >
       {phase === "setup" && (
         <div className="stack grouped">
-          <div className="muted">{plan.name}{plan.brewerName ? ` · ${plan.brewerName}` : ""}</div>
+          <div className="eyebrow">{plan.name}{plan.brewerName ? ` · ${plan.brewerName}` : ""}</div>
           {(!resume || notStarted(resume)) && <NextTimeBanner recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={choice.grinderId} onApply={applySuggestion} />}
           <div className="group">
             <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
@@ -582,7 +582,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
             </RatioFields>
           </div>
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
-          {target != null && <p className="hint" data-testid="sd-target">Target time {fmtTarget(target)}{timeScale !== 1 ? ", adjusted for the dose" : ""}.</p>}
+          {target != null && <dl className="card rows"><div data-testid="sd-target"><dt>Target time</dt><dd>{fmtTarget(target)}{timeScale !== 1 ? <span className="small muted"> · Adjusted for dose</span> : null}</dd></div></dl>}
           {timedSteps && dose !== plan.doseG && (
             <div className="group">
               <Field label="Timing per 2× dose (%)" htmlFor="sd-timing" info="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
@@ -626,16 +626,23 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
           </div>
 
           {history.length > 0 && (
-            <section className="dialin" aria-label="Dial-in history" data-testid="dialin">
-              <h3>Last time{bag ? ` with ${bag.name}` : ""}</h3>
-              <ul className="plain small">
+            <section className="card" aria-label="Dial-in history" data-testid="dialin">
+              <h3 className="eyebrow">Last time{bag ? ` with ${bag.name}` : ""}</h3>
+              <ul className="plain small brew-history">
                 {history.map((b) => (
                   <li key={b.id}>
-                    <strong>{fmtDate(b.brewedAt)}</strong>{inventoryId != null && b.recipeName ? ` · ${b.recipeName}` : ""} · {b.doseG} g / {b.waterG} g
-                    {b.grindSetting != null ? ` · ${grindLabel(b, gear)}` : ""}
-                    {b.tempC != null ? ` · ${temp.fmt(b.tempC)}` : ""}
-                    {b.totalTimeSec != null ? ` · ${fmtTime(b.totalTimeSec)}` : ""}{b.rating ? ` · ${fmtRating(b.rating)}★` : ""}
-                    {b.notes && <div className="muted">“{b.notes}”</div>}
+                    <time dateTime={b.brewedAt}>{fmtDate(b.brewedAt)}</time>
+                    <div>
+                      {[
+                        `${fmtG(b.doseG)} g / ${fmtG(b.waterG)} g`,
+                        b.grindSetting != null && grindLabel(b, gear),
+                        b.tempC != null && temp.fmt(b.tempC),
+                        b.totalTimeSec != null && fmtTime(b.totalTimeSec),
+                        b.rating != null && `${fmtRating(b.rating)}★`,
+                      ].filter(Boolean).join(" · ")}
+                      {inventoryId != null && b.recipeName && <div className="muted">{b.recipeName}</div>}
+                      {b.notes && <div className="muted">“{b.notes}”</div>}
+                    </div>
                   </li>
                 ))}
               </ul>
@@ -644,14 +651,15 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
 
           {scaledTextWarning && <div className="note" role="status">Pour targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setScaledTextWarning(false)}>Dismiss</button></div>}
           {incompleteWaterTarget(steps, water) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
-          <h3>Pours</h3>
-          <StepList steps={steps}
-            onEdit={(i) => setStepEdit({ index: i, step: steps[i] })}
-            onRemove={(i) => commitSteps(steps.filter((_, j) => j !== i))}
-            removable={removable}
-            onAdd={() => setStepEdit({ index: null, step: { label: "", detail: null, targetWaterG: water, atSec: (steps.at(-1)?.atSec ?? 0) + 30 } })} />
-          {own && <button type="button" className="link small" data-testid="steps-reset" onClick={() => setOwn(null)}>Use the recipe's steps</button>}
-          <div className="muted">Final pour lands on {water != null ? `${fmtG(water)}g` : "—"} · {fmtRatio(ratio)}</div>
+          <section className="card">
+            <h3 className="eyebrow">Pours</h3>
+            <StepList steps={steps}
+              onEdit={(i) => setStepEdit({ index: i, step: steps[i] })}
+              onRemove={(i) => commitSteps(steps.filter((_, j) => j !== i))}
+              removable={removable}
+              onAdd={() => setStepEdit({ index: null, step: { label: "", detail: null, targetWaterG: water, atSec: (steps.at(-1)?.atSec ?? 0) + 30 } })} />
+            {own && <button type="button" className="link small" data-testid="steps-reset" onClick={() => setOwn(null)}>Use the recipe's steps</button>}
+          </section>
           {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: choice.grinderId ?? null, doseG: dose, waterG: water, tempC, grindSetting: grind } })}>Ask the assistant about this brew</button>}
         </div>
       )}
@@ -660,7 +668,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
         <div className="timer">
           {timingTooLong && <div className="note" role="alert">Step times exceed the supported limit. Go back and reduce the timing adjustment before starting.</div>}
           {resume && startAt && <div className="hint">Resumed — the timer kept running while the app was closed.</div>}
-          {!startAt && <div className="hint" data-testid="timer-ready">Set up and ready — tap <strong>Start timer</strong> when you start pouring.</div>}
+          {!startAt && <div className="hint" data-testid="timer-ready"><strong>Start timer</strong> when you start pouring.</div>}
           <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
           {target != null && (() => {
             const at = againstTarget(elapsed, target, margin), t = fmtTarget(target);
@@ -709,9 +717,15 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
               )}
             </div>
           ) : (
-            <div className="next-step done"><div>Last step — tap <strong>Finish</strong> when it's drained.</div></div>
+            <div className="next-step done"><div>Tap <strong>Finish</strong> when drained.</div></div>
           )}
-          <div className="muted small">Grind: {fmtGrind(grind, grinder) || "—"}{grindSecondary ? ` · secondary: ${grindSecondary}` : ""} on {choice.grinderName ?? "—"}{tempC != null ? ` · ${temp.fmt(tempC)}` : ""} · {dose}g coffee / {water != null ? fmtG(water) : "—"}g {waterLabel.toLowerCase()}{bag ? ` · ${bag.name}` : ""}{waterRec ? ` · ${waterRec.name}` : ""}</div>
+          <ul className="plain timer-summary">
+            <li>Grind {fmtGrind(grind, grinder) || "—"}{grindSecondary && ` · secondary: ${grindSecondary}`}{choice.grinderName && ` on ${choice.grinderName}`}</li>
+            {tempC != null && <li>{temp.fmt(tempC)}</li>}
+            <li>{dose} g coffee / {water != null ? fmtG(water) : "—"} g {waterLabel.toLowerCase()}</li>
+            {bag && <li>{bag.name}</li>}
+            {waterRec && <li>{waterRec.name}</li>}
+          </ul>
           <StepList steps={steps} active={currentIdx} times={times} poured={pours} follow />
         </div>
       )}
@@ -796,41 +810,6 @@ function BellIcon({ off }: { off: boolean }) {
   );
 }
 
-
-/** `follow`: the list scrolls itself (not the page) to keep the active step in view, with the step before it peeking above. */
-export function StepList({ steps, active, follow, times, poured, onEdit, onRemove, onAdd, removable }: { steps: Step[]; active?: number; follow?: boolean; times?: number[]; poured?: Pours;
-  /** Brew setup: an edit button and an × on each step, and an "Add step" card (this brew only). */
-  onEdit?: (i: number) => void; onRemove?: (i: number) => void; onAdd?: () => void; removable?: (i: number) => boolean }) {
-  const weights = useMemo(() => (poured ? pourWeights(steps, poured) : null), [steps, poured]);
-  const ref = useRef<HTMLOListElement>(null);
-  useEffect(() => {
-    const ol = ref.current;
-    if (!follow || !ol || active == null) return;
-    const li = ol.children[active] as HTMLElement | undefined;
-    if (!li) return;
-    const prev = ol.children[active - 1] as HTMLElement | undefined;
-    const top = prev ? prev.offsetTop + prev.offsetHeight / 2 : li.offsetTop;
-    ol.scrollTo({ top: Math.max(0, top), behavior: "smooth" }); // offsets are relative to the ol (position: relative)
-  }, [active, follow]);
-  return (
-    <>
-    <ol ref={ref} className={`steps${follow ? " follow" : ""}${onEdit ? " editable" : ""}`} data-testid="steps" tabIndex={follow ? 0 : undefined} aria-label={follow ? "Pour steps" : undefined}>
-      {steps.map((s, i) => (
-        <li key={i} className={active === i ? "active" : active != null && i < active ? "done" : ""}>
-          <span className="at">{fmtTime(times?.[i] ?? s.atSec ?? 0)}</span>
-          <span className="lbl">{s.label}{s.detail ? <span className="muted"> — {s.detail}</span> : null}</span>
-          <span className="tgt" data-testid="step-target">{s.targetWaterG != null ? (weights?.[i] != null && weights[i] !== s.targetWaterG ? <span title={`Planned ${fmtG(s.targetWaterG)} g`}>{fmtG(weights[i]!)} g <span className="muted">({fmtDiff(weights[i]! - s.targetWaterG)})</span></span> : `${fmtG(s.targetWaterG)} g`) : ""}</span>
-          {onEdit && <span className="step-btns">
-            <button type="button" className="step-btn" aria-label={`Edit step ${i + 1}: ${s.label}`} data-testid={`step-edit-${i}`} onClick={() => onEdit(i)}><Glyph name="edit" size={18} /></button>
-            {onRemove && <button type="button" className="step-btn" aria-label={`Remove step ${i + 1}: ${s.label}`} data-testid={`step-remove-${i}`} disabled={removable ? !removable(i) : steps.length <= 1} onClick={() => onRemove(i)}><Glyph name="close" size={18} /></button>}
-          </span>}
-        </li>
-      ))}
-    </ol>
-    {onAdd && <button type="button" className="step-add" data-testid="step-add" onClick={onAdd}><Glyph name="plus" size={18} /> Add step</button>}
-    </>
-  );
-}
 
 const fmtDiff = (d: number) => `${d > 0 ? "+" : "−"}${fmtG(Math.abs(d))} g`;
 
