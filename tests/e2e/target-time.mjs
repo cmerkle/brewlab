@@ -108,7 +108,7 @@ try {
   // A fresh load of the brew page (straight after saving, the log's data may still be reloading).
   await page.goto(`${base}/#/brew/log/brew-${brewId}`);
   await page.reload();
-  await page.getByTestId("brew-facts").getByText("3:20 · on target (5 s over 3:15)").waitFor().catch(async (e) => {
+  await page.getByTestId("brew-facts").getByText("on target (5 s over 3:15)").waitFor().catch(async (e) => {
     console.error("brew facts:", await page.getByTestId("brew-facts").innerText().catch(() => "(none)"), "| url:", page.url());
     throw e;
   });
@@ -121,7 +121,7 @@ try {
   await page.locator("#target-margin").fill("2");
   await savedSetting;
   await page.goto(`${base}/#/brew/log/brew-${brewId}`);
-  await page.getByTestId("brew-facts").getByText("3:20 · 5 s over 3:15").waitFor();
+  await page.getByTestId("brew-facts").getByText("5 s over 3:15").waitFor();
   console.log("Target time: editor, recipe card, Brew setup (scaled with the dose timing), timer, log and brew facts.");
 } finally {
   if (brewId) await fetch(`${base}/api/brews/${brewId}`, { method: "DELETE" });

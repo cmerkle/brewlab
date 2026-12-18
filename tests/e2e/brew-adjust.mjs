@@ -129,7 +129,7 @@ try {
     await page.goto(`${base}/#/brew/log/brew-${b.id}`);
     const cells = page.getByTestId("timeline-water");
     await cells.first().waitFor();
-    assert.match(await cells.first().textContent(), /64 g \+4 g/);
+    assert.match(await cells.first().textContent(), /64 g\s*\+4 g/);
     await page.goto(`${base}/#/brew/log`);
     const line = page.locator(`[data-testid="brew-${b.id}"] [data-testid="entry-pours"]`);
     await line.waitFor();

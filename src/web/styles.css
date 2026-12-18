@@ -1695,6 +1695,53 @@ a.taste-cup { text-decoration: none; }
    On touch screens only <main> scrolls inside a one-screen shell (see "touch layout"), so a printout would stop at one
    screen. In print the document flows instead; bars, buttons and tooltips are left out, and cards don't split across
    pages. The app switches to the light colours while printing (ui.tsx, beforeprint). The screen layout is unchanged. */
+/* ---- UI polish prototype (brew page): display titles, small caps labels, number tiles, quiet rows, a step timeline ---- */
+.display { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.2rem); font-weight: 800; letter-spacing: -.02em; line-height: 1.08; overflow-wrap: anywhere; }
+.display a { color: inherit; text-decoration: none; }
+.eyebrow.quiet { font-weight: 600; letter-spacing: .1em; }
+h3.eyebrow { margin: 0; }
+.brew-page { gap: 14px; }
+.brew-page .brew-section { gap: 12px; }
+/* Every card on the page gets the header's soft wash from the accent. */
+.brew-page .card, .num-tile { border-radius: 22px; background: linear-gradient(160deg, var(--accent-soft), var(--surface) 70%); }
+/* Cards flow and grow: two a row on a phone, as many as fit on wider screens, and a short last row stretches, so no row has a gap. */
+.brew-numbers { display: flex; flex-wrap: wrap; gap: 10px; }
+.num-tile { flex: 1 1 130px; box-shadow: var(--shadow); padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 104px; }
+.tile-head { display: flex; align-items: center; gap: 6px; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-text); }
+.num-tile .num { font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif; font-size: 2rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin-top: auto; }
+.num-tile .num small { font-size: .95rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.num-tile .num-sub { font-size: .82rem; color: var(--muted); line-height: 1.3; }
+.target-bar { position: relative; height: 8px; border-radius: 999px; background: var(--fill); margin: 6px 0 2px; }
+.target-bar .band { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); opacity: .9; }
+.target-bar .tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; }
+.target-bar .dot { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--surface); }
+dl.rows, ul.rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+dl.rows > div, ul.rows > li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
+dl.rows > div:first-child, ul.rows > li:first-child { border-top: 0; padding-top: 0; }
+dl.rows > div:last-child, ul.rows > li:last-child { padding-bottom: 0; }
+dl.rows dt { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); flex: none; }
+dl.rows dd { margin: 0; text-align: right; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.tag-row { display: flex; flex-direction: column; gap: 6px; }
+.tag-pill { background: var(--fill); border-radius: 999px; padding: 3px 11px; font-size: .86rem; }
+ol.timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+ol.timeline li { position: relative; display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; padding: 12px 0 12px 22px; align-items: baseline; }
+ol.timeline li::before { content: ""; position: absolute; left: 4px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--surface); z-index: 1; }
+ol.timeline li:not(:last-child)::after { content: ""; position: absolute; left: 8px; top: 22px; bottom: -18px; width: 2px; background: var(--line); }
+ol.timeline li:first-child { padding-top: 2px; }
+ol.timeline li:first-child::before { top: 8px; }
+ol.timeline li:first-child:not(:last-child)::after { top: 12px; }
+ol.timeline li:last-child { padding-bottom: 0; }
+ol.timeline .at, ol.timeline .g { font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.25; }
+ol.timeline .at { color: var(--muted); font-size: .92rem; }
+ol.timeline .g { font-weight: 700; text-align: right; align-items: flex-end; }
+ol.timeline .diff { font-size: .75rem; font-weight: 600; color: var(--muted); }
+ol.timeline .what { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+ol.timeline .lbl { font-weight: 600; }
+ol.timeline .detail { font-size: .88rem; color: var(--muted); line-height: 1.4; text-align: left; }
+ol.timeline button.detail { all: unset; font-size: .88rem; color: var(--muted); line-height: 1.4; cursor: pointer; }
+ol.timeline button.detail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+ol.timeline .clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
 @media print {
   html, body, html.tabbar, html.tabbar body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
   .shell, html.tabbar .shell { display: block !important; height: auto !important; background: none !important; }
