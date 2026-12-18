@@ -84,10 +84,11 @@ try {
   await step("What stands out names a difference with its numbers; the profile shows each scale's difference", async () => {
     const f = page.getByTestId("taste-findings");
     await f.getByTestId("finding").first().waitFor();
-    // Short on screen ("Top cups lean clean: 4.5 vs 3.6"); the scale and counts are in the tooltip and for screen readers.
+    // The findings stay short. The disclosure and screen-reader text carry the scale and counts.
     assert.match(await f.getByTestId("finding").first().textContent(), /lean \w+: \d\.\d vs \d\.\d on .* cups/);
     await f.getByRole("button", { name: "More info" }).first().click();
     await page.getByText(/tendencies, not causes/).first().waitFor();
+    await f.getByTestId("finding-details").getByRole("listitem").filter({ hasText: /cups.*coffees/ }).first().waitFor();
     await f.getByRole("button", { name: "More info" }).first().click();
     const diffs = await page.getByTestId("taste-profile").getByTestId("tp-diff").allTextContents();
     assert.ok(diffs.length >= 5 && diffs.some((d) => /^[+−]\d\.\d\d toward /.test(d)), diffs.join(" | "));

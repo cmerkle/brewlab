@@ -17,7 +17,7 @@ import { RatioCalculatorPage } from "./brew/RatioCalculator";
 import { Discover } from "./discover/Discover";
 import { More, Settings, SettingsTabs } from "./More";
 import { NAV_ICONS as I, Icon } from "./icons";
-import { ResumeScaleDialog, getActiveBrew, type ActiveBrew } from "./brew/ScaleDialog";
+import { ResumeScaleDialog, getActiveBrew, resumesUnderPicker, type ActiveBrew } from "./brew/ScaleDialog";
 import { Assistant } from "./brew/Assistant";
 import { ASK_EVENT, setAssistantAvailable, type AskFocus } from "./brew/askAssistant";
 import { api } from "./api";
@@ -235,7 +235,8 @@ export function App() {
   }, []);
 
   // A brew that was running when the app was closed (iOS kills backgrounded PWAs) reopens on launch.
-  const [resume, setResume] = useState<ActiveBrew | null>(() => getActiveBrew());
+  // A brew opened from the Stash's recipe picker is resumed by the Stash, on top of the rebuilt picker.
+  const [resume, setResume] = useState<ActiveBrew | null>(() => { const a = getActiveBrew(); return resumesUnderPicker(a) ? null : a; });
 
   // Tabs reached from More right now: the last ones that don't fit the bar (MainNav measures it, on every device).
   const [inMore, setInMore] = useState<string[]>([]);
@@ -252,7 +253,9 @@ export function App() {
     { id: "ratio", href: "#/brew/ratio", label: "Ratio Calculator", short: "Ratio", icon: I.calc, on: route.section === "brew" && route.tab === "ratio" },
     { id: "settings", href: "#/more/settings", label: "Settings", icon: I.sliders, on: settingsOn },
   ];
-  const moreOn = (route.section === "more" && !settingsOn) || (route.section === "brew" && inMore.includes(route.tab)) || (settingsOn && inMore.includes("settings"));
+  // A tab moved into More (Brew tabs, Discover, Settings): More is lit and the page gets a back button.
+  const tabInMore = (route.section === "brew" && inMore.includes(route.tab)) || (route.section === "discover" && inMore.includes("discover")) || (settingsOn && inMore.includes("settings"));
+  const moreOn = (route.section === "more" && !settingsOn) || tabInMore;
   const MORE: NavItem = { id: "more", href: "#/more", label: "More", icon: I.more, on: moreOn };
 
   const nav = <MainNav items={NAV} more={MORE} hidden={inMore} tabbar={tabbar} onFit={setInMore} />;
@@ -268,7 +271,7 @@ export function App() {
   const coffeePage = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? Number(route.arg.slice(4)) : null;
   // A brew's page (#/brew/log/brew-40), opened from its Brew Log entry (or a coffee's page).
   const brewPage = route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? Number(route.arg.slice(5)) : null;
-  const subPage = bagFilter != null || coffeePage != null || brewPage != null || (route.section === "brew" && inMore.includes(route.tab)) || (settingsOn && inMore.includes("settings"));
+  const subPage = bagFilter != null || coffeePage != null || brewPage != null || tabInMore;
   const goBack = () => {
     if (inAppNavs.current > 0) history.back();
     else location.replace(brewPage != null ? "#/brew/log" : bagFilter != null || coffeePage != null ? "#/brew/stash" : "#/more"); // opened directly (e.g. relaunch) — don't leave the app
@@ -298,7 +301,7 @@ export function App() {
   };
   const pagebar = (
     <div className="pagebar">
-      {subPage && <BackButton onClick={goBack} label={brewPage != null ? (/^#\/brew\/stash\/bag-\d+/.test(cameFrom.current) ? "Coffee" : "Log") : bagFilter != null || coffeePage != null ? "Stash" : "More"} />}
+      {subPage && <BackButton onClick={goBack} label={brewPage != null ? (/^#\/brew\/stash\/bag-\d+/.test(cameFrom.current) ? "Coffee" : "Log") : bagFilter != null || coffeePage != null ? "Stash" : "Back"} />}
       <h1>{title}</h1>
       <div className="head-actions">{headerActions()}<AssistantButton /><AccountMenu /></div>
     </div>
@@ -410,7 +413,8 @@ function MainNav({ items, more, hidden, tabbar, onFit }: { items: NavItem[]; mor
   useLayoutEffect(() => {
     const fit = () => {
       const nav = box.current;
-      if (!nav) return;
+      // Hidden (the on-screen keyboard hides the tab bar): keep the last fit until it can be measured again.
+      if (!nav || nav.clientWidth === 0) return;
       const ids = all.map((n) => n.id);
       let out: string[] = [];
       if (tabbar) {

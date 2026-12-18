@@ -17,7 +17,7 @@ import { CoffeePage } from "./Coffee";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { RecipeEditor } from "./Recipes";
 import { RecommendBrew } from "./RecommendBrew";
-import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
+import { ScaleDialog, ResumeScaleDialog, getActiveBrew, resumesUnderPicker, planFromRecipe, type BrewPlan, type ActiveBrew } from "./ScaleDialog";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 
 const VERDICTS = [
@@ -50,6 +50,13 @@ function StashList({ view }: { view?: string }) {
   const aiReady = useAiReady();
   const [editing, setEditing] = useState<Bag | "new" | null>(null);
   const [picking, setPicking] = useState<Bag | null>(null);
+  // After a reload with Brew setup open from the recipe picker: reopen the picker (with its search), setup resumes on top.
+  const [pickerResume, setPickerResume] = useState<ActiveBrew | null>(() => { const a = getActiveBrew(); return resumesUnderPicker(a) ? a : null; });
+  useEffect(() => {
+    if (!pickerResume || picking || !loaded) return;
+    const bag = bags.find((b) => b.id === pickerResume.origin!.bagId);
+    if (bag) setPicking(bag);
+  }, [pickerResume, loaded, bags]); // eslint-disable-line react-hooks/exhaustive-deps
   // CoffeeJSON: open what someone sent (its coffees go to the Stash through the bag editor).
   const [importing, setImporting] = useState(false);
   useAction("open-coffeejson", () => setImporting(true));
@@ -139,15 +146,17 @@ function StashList({ view }: { view?: string }) {
       {editing && <BagForm bag={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} />}
       {copying && <BagForm bag={null} copyOf={copying} onClose={() => setCopying(null)} />}
-      {picking && <BagRecipePicker bag={picking} onClose={() => setPicking(null)} />}
+      {picking && <BagRecipePicker bag={picking} resume={pickerResume ?? undefined} onClose={() => { setPicking(null); setPickerResume(null); }} />}
+      {pickerResume && !picking && loaded && !bags.some((b) => b.id === pickerResume.origin!.bagId) && <ResumeScaleDialog resume={pickerResume} onClose={() => setPickerResume(null)} />}
     </div>
   );
 }
 
-function BagRecipePicker({ bag, onClose }: { bag: Bag; onClose: () => void }) {
+function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => void; resume?: ActiveBrew }) {
   const { recipes, brews, gear } = useData();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(resume?.origin?.query ?? "");
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
+  const [resumed, setResumed] = useState<ActiveBrew | null>(resume ?? null);
   const uses = new Map<number, number>();
   for (const brew of brews) {
     if (brew.inventoryId === bag.id && brew.recipeId != null && brew.mine !== false) {
@@ -178,7 +187,8 @@ function BagRecipePicker({ bag, onClose }: { bag: Bag; onClose: () => void }) {
           </button>)}
         </div>
       </FullScreen>
-      {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} />}
+      {brewing && <ScaleDialog plan={brewing} origin={{ kind: "bag-picker", bagId: bag.id, query, hash: location.hash }} onClose={() => setBrewing(null)} />}
+      {resumed && <ResumeScaleDialog resume={resumed} onClose={() => setResumed(null)} />}
     </>
   );
 }
@@ -324,10 +334,10 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
   ];
   const buttons = (
     <>
-      {b.status !== "finished" && age.frozen && <button onClick={() => setStorage("thaw")}>Thaw…</button>}
+      {b.status !== "finished" && age.frozen && <button className={page ? undefined : "primary"} onClick={() => setStorage("thaw")}>Thaw…</button>}
       {b.status === "unopened" && <button onClick={markOpened}>Mark opened</button>}
       {page && b.status !== "finished" && <button onClick={() => setFinishing(true)}>Mark finished</button>}
-      {b.status === "finished" && <button onClick={unfinish}>Back to stash</button>}
+      {b.status === "finished" && <button className={page ? undefined : "primary"} onClick={unfinish}>Back to stash</button>}
     </>
   );
   const forms = (
@@ -400,6 +410,7 @@ function BagCard({ b, canRecommend, onBrew, onEdit, onDuplicate }: { b: Bag; can
   const empty = b.remainingG != null && b.remainingG <= 0 && b.status !== "finished";
   const coffee = (isBlend(b) ? [blendWords(b), b.roastLevel] : [b.origin, b.processMethod, b.roastLevel]).filter(Boolean).join(" · ");
   const actions = useBagActions(b, { canRecommend, onEdit, onDuplicate });
+  const restore = b.status === "finished" || age.frozen;
 
   return (
     <article className={`card bag ${b.status}`} data-testid={`bag-${b.id}`}>
@@ -436,8 +447,10 @@ function BagCard({ b, canRecommend, onBrew, onEdit, onDuplicate }: { b: Bag; can
       {!b.roastDate && b.frozenPeriods.length > 0 && <p className="hint">Roast date unknown. <button type="button" className="link" onClick={onEdit}>Add roast date</button> to estimate freshness.</p>}
       {actions.forms}
       <div className="row wrap card-actions">
-        <button type="button" className="primary" onClick={onBrew}>Brew</button>
-        {actions.buttons}
+        {/* A finished or frozen bag leads with what brings it back to use (Back to stash / Thaw…; owner's choice 2026-12-18), Brew after it. */}
+        {restore && actions.buttons}
+        <button type="button" className={restore ? undefined : "primary"} onClick={onBrew}>Brew</button>
+        {!restore && actions.buttons}
       </div>
       {actions.dialogs}
     </article>

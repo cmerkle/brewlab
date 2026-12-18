@@ -55,7 +55,10 @@ export const planFromBrew = (b: Brew): BrewPlan => ({
 
 /* ------------------------------ active brew (survives the PWA being closed) ------------------------------ */
 
+/** What opened Brew setup, when a reload must rebuild it underneath (the Stash's recipe picker, with its search). */
+export type BrewOrigin = { kind: "bag-picker"; bagId: number; query: string; hash: string };
 export interface ActiveBrew {
+  origin?: BrewOrigin;
   plan: BrewPlan;
   dose: number | null;
   water: number | null;
@@ -105,6 +108,9 @@ export const clearActiveBrew = () => setPref(ACTIVE_KEY, null);
 export const notStarted = (a: Pick<ActiveBrew, "phase" | "notStarted">) => a.phase === "setup" || a.notStarted === true;
 
 /** Wait for the gear data before adapting an active brew saved before the unit migration. */
+/** A reloaded brew opened from the Stash's recipe picker: the Stash rebuilds the picker and resumes setup on top of it. */
+export const resumesUnderPicker = (a: ActiveBrew | null) => a?.origin?.kind === "bag-picker" && a.origin.hash === location.hash;
+
 export function ResumeScaleDialog({ resume, onClose }: { resume: ActiveBrew; onClose: () => void }) {
   const { loaded, gear, reload, act } = useData();
   const [acceptedUnknownUnits, setAcceptedUnknownUnits] = useState(false);
@@ -208,8 +214,10 @@ function useWakeLock(active: boolean) {
   }, [active]);
 }
 
-export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer = false, startAtLog = false }: {
+export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, startAtTimer = false, startAtLog = false }: {
   plan: BrewPlan;
+  /** Saved with the active brew so a reload rebuilds what opened setup underneath it. */
+  origin?: BrewOrigin;
   startAtTimer?: boolean;
   /** Straight to Save to Brew Log with the plan's numbers, no timer (a recipe's "Log brew"). Back still reaches setup. */
   startAtLog?: boolean;
@@ -400,7 +408,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
   const persisted = useRef(false);
   useEffect(() => {
     const log = phase === "log" ? { rating, notes, drinkers, brewerDrank, tasteTags, processTags, sliders, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
-    const snap = { plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
+    const snap = { origin: origin ?? resume?.origin, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (phase === "done") { persisted.current = false; return; }
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);

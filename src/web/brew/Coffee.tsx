@@ -3,7 +3,7 @@
 import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/composition";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
-import { useData, useVocab, useTemp, useElevation, Stars, Menu, fmtDate, fmtRating, daysSince, relativeDayLabel } from "../ui";
+import { useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel } from "../ui";
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { freshnessAge, REST_STATE_LABELS, type RestState } from "../../shared/stash";
@@ -33,6 +33,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const canRecommend = useAiReady();
   const [editing, setEditing] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const actions = useBagActions(b, { canRecommend, onEdit: () => setEditing(true), onDuplicate: () => setCopying(true), page: true });
   const dialogs = useBrewDialogs();
@@ -90,11 +91,15 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
 
   return (
     <div className="stack coffee-page" data-testid={`coffee-${b.id}`}>
+      {photoOpen && b.photo && <FullScreen title={b.name} onClose={() => setPhotoOpen(false)}>
+        <img className="photo-large" src={b.photo} alt={`Photo of ${b.name}`} data-testid="coffee-photo-large" />
+      </FullScreen>}
       <section className="card coffee-hero">
         <div className="coffee-hero-text stack tight">
           <div className="coffee-title">
             <div className="row hero-name">
-              {b.photo && <img className="entry-thumb" src={b.photo} alt="" />}
+              {/* The bag photo: tap for a large view (to read a photographed label). */}
+              {b.photo && <button type="button" className="photo-thumb-btn" onClick={() => setPhotoOpen(true)} aria-label={`Show the photo of ${b.name}`} data-testid="coffee-photo"><img className="entry-thumb" src={b.photo} alt="" /></button>}
               <div className="stack tight">
                 <h2 className="display" data-testid="coffee-name">{b.name}</h2>
                 {b.roaster && <span className="eyebrow quiet">{b.roaster}</span>}

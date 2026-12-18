@@ -7,7 +7,7 @@ the household shares what you choose (gear, the stash and water by default).
 
 ## Turning sign-in on
 
-**More → Settings → Household → Turn on sign-in.** Pick your name, a username and a password (at
+**Settings → Household → Turn on sign-in.** Pick your name, a username and a password (at
 least 8 characters). You become the household's **admin**, everything already in Brewlab is yours,
 and you stay signed in on that device.
 

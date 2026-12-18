@@ -1784,6 +1784,10 @@ ol.timeline.steps .step-btns { display: flex; gap: 2px; }
   .heat-wrap, .table-wrap { overflow: visible !important; }
   table.heat thead th:first-child, table.heat tbody th { position: static !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Step instructions print in full (no two-line clamp, no expand control); a brew's or coffee's page prints without its buttons and menus. */
+  ol.timeline.steps .detail > .clamp { display: block !important; -webkit-line-clamp: unset !important; overflow: visible !important; }
+  ol.timeline.steps .detail > button { display: none !important; }
+  .coffee-page :is(button, .menu-wrap) { display: none !important; }
 }
 
 /* With a mouse a sideways row can't be swiped and its scrollbar is hidden: chips and tabs wrap instead, and segmented
@@ -1903,3 +1907,6 @@ div.group > :is(label.check, .check-info) input[type="checkbox"]:checked::after 
 @media (min-width: 700px) { .taste-panels-even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .taste-grind { margin-bottom: 4px; }
 .taste-grind .taste-panels:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.finding-details { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.photo-thumb-btn { padding: 0; margin: 0; border: 0; background: none; min-height: 0; border-radius: 10px; cursor: zoom-in; flex: none; }
+.photo-large { display: block; max-width: 100%; max-height: calc(100dvh - 140px); margin: 0 auto; border-radius: 12px; object-fit: contain; }

@@ -131,15 +131,17 @@ export function BrewNumbers({ b }: { b: Brew }) {
   const grinderGear = gear.find((g) => g.id === b.grinderId);
   const grind = grindLabel(b, gear, false);
   const bt = b.targetSec ?? null;
+  // An older or imported brew may have its finish only in the timer's timeline.
+  const total = b.totalTimeSec ?? b.timeline?.finishSec ?? null;
   const tiles: Metric[] = [
     { key: "dose", label: "Dose", value: fmtG(b.doseG), unit: "g" },
     { key: "water", label: espresso ? "Yield" : "Water", value: fmtG(b.waterG), unit: "g", sub: b.waterName },
     { key: "ratio", label: "Ratio", value: fmtRatio(ratioOf(b.doseG, b.waterG)) },
     ...(b.tempC != null ? [{ key: "temp" as const, label: "Temp", value: temp.fmt(b.tempC).slice(0, -2), unit: `°${temp.unit}` }] : []),
     ...(grind !== "—" ? [{ key: "grind" as const, label: "Grind", ...grindMetric(grind, grinderGear?.name ?? b.grinderName) }] : []),
-    ...(b.totalTimeSec != null
-      ? [{ key: "time" as const, label: "Time", value: fmtTime(b.totalTimeSec), sub: bt != null ? targetWords(b.totalTimeSec, bt, settings.targetMarginPct) : null,
-        bar: bt != null ? targetRange(b.totalTimeSec, bt, marginSec(bt, settings.targetMarginPct)) : undefined }]
+    ...(total != null
+      ? [{ key: "time" as const, label: "Time", value: fmtTime(total), sub: bt != null ? targetWords(total, bt, settings.targetMarginPct) : null,
+        bar: bt != null ? targetRange(total, bt, marginSec(bt, settings.targetMarginPct)) : undefined }]
       : bt != null ? [{ key: "time" as const, label: "Target", value: fmtTarget(bt) }] : []),
   ];
   return <MetricCards tiles={tiles} label="The numbers" testId="brew-facts" />;

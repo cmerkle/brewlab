@@ -300,7 +300,7 @@ try {
       check(fits && inOrder(st) && st.list.includes("Settings"), `${w}px desktop: bar ${st.bar.join(", ")} · More ${st.list.join(", ")} (each tab in one place, in order, bar fits)`);
     }
     await d.goto(`${BASE}/#/brew/ratio`);
-    await d.getByRole("button", { name: "Back to More" }).waitFor({ timeout: 3000 }).then(() => check(true, "a tab moved into More gets ‹ More on desktop"), () => check(false, "a tab moved into More gets ‹ More on desktop"));
+    await d.getByRole("button", { name: "Back", exact: true }).waitFor({ timeout: 3000 }).then(() => check(true, "a tab moved into More gets ‹ Back on desktop"), () => check(false, "a tab moved into More gets ‹ Back on desktop"));
     await dctx.close();
   }
   await p.getByRole("link", { name: /^Settings/ }).click();
@@ -328,9 +328,9 @@ try {
       && t2[0] === "light" && t2[2] === "#f5f0ea" && t3[0] === "dark",
       `theme: dark by default (${t0.join(" ")}), Light → ${t1.join(" ")}, kept after reload (${t2[0]}), Dark again (${t3[0]})`);
   }
-  await p.getByRole("button", { name: "Back to More" }).click();
+  await p.getByRole("button", { name: "Back", exact: true }).click();
   await p.getByTestId("more-pages").waitFor();
-  check(p.url().endsWith("#/more"), "Settings → Back to More");
+  check(p.url().endsWith("#/more"), "Settings → Back returns to More");
   await p.goto(`${BASE}/#/more/settings/data`);
   await p.getByRole("button", { name: "Run setup again" }).click();
   await p.locator('[data-testid="setup"]').waitFor();
