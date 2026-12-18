@@ -669,14 +669,16 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
           {timingTooLong && <div className="note" role="alert">Step times exceed the supported limit. Go back and reduce the timing adjustment before starting.</div>}
           {resume && startAt && <div className="hint">Resumed — the timer kept running while the app was closed.</div>}
           {!startAt && <div className="hint" data-testid="timer-ready"><strong>Start timer</strong> when you start pouring.</div>}
-          <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
-          {target != null && (() => {
-            const at = againstTarget(elapsed, target, margin), t = fmtTarget(target);
-            const state = !startAt || at.state === "short" ? "before" : at.state === "in" ? "in" : "past";
-            return <div className={`timer-target ${state}`} data-testid="timer-target" aria-live="polite">
-              {state === "in" ? `On target (${t})` : state === "past" ? `Past the target (${t}) by ${at.diff} s` : `Target ${t}`}
-            </div>;
-          })()}
+          <div className="timer-clock">
+            <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
+            {target != null && (() => {
+              const at = againstTarget(elapsed, target, margin), t = fmtTarget(target);
+              const state = !startAt || at.state === "short" ? "before" : at.state === "in" ? "in" : "past";
+              return <div className={`timer-target ${state}`} data-testid="timer-target" aria-live="polite">
+                {state === "in" ? `On target (${t})` : state === "past" ? `Past the target (${t}) by ${at.diff} s` : `Target ${t}`}
+              </div>;
+            })()}
+          </div>
           <div className="now-step">
             {!startAt && concurrent.length > 1 && <div className="hint">Review these steps before starting the timer.</div>}
             {concurrent.map(({ step, i: si }, i) => <div key={i}>
@@ -688,6 +690,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
               )}
               <div className="step-label">{step.label}</div>{step.detail && <div className="muted">{step.detail}</div>}
             </div>)}
+            {next && <div className="progress" role="progressbar" aria-label="This step" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stepProgress * 100)}>
+              <span style={{ width: `${stepProgress * 100}%` }} />
+            </div>}
           </div>
           {next ? (
             <div className={`next-step${holding ? " holding" : ""}`} data-testid="next-step">
@@ -700,9 +705,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, startAtTimer
                 <>
                   <div className="next-count">{fmtTime(nextAt - elapsed)}</div>
                   <div>{waitFor != null ? "then wait for " : "until "}<strong>{next.label}</strong>{next.targetWaterG != null ? ` → ${fmtG(next.targetWaterG)} g` : ""}</div>
-                  <div className="progress" role="progressbar" aria-label="This step" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stepProgress * 100)}>
-                    <span style={{ width: `${stepProgress * 100}%` }} />
-                  </div>
                 </>
               )}
               {running && (

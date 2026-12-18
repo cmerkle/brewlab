@@ -744,7 +744,8 @@ try {
   await p.goto(`${BASE}/#/brew/stash`);
   await reload(); // the bag was added through the API
   const arcCard = p.locator(`[data-testid="bag-${arcBag.id}"]`);
-  await arcCard.getByRole("button", { name: "Mark finished" }).click();
+  await arcCard.getByRole("button", { name: "More actions for E2E Archive Bag" }).click();
+  await arcCard.getByRole("menuitem", { name: "Mark finished" }).click();
   await p.getByRole("button", { name: "Finish without logging" }).click();
   await arcCard.waitFor({ state: "detached" });
   check(/Archive \(1\)/.test(await p.getByRole("tab", { name: /Archive/ }).innerText()), "a finished bag leaves the Stash (Archive (1))");
@@ -768,9 +769,12 @@ try {
   await p.fill("#bf-amount", "250");
   await p.fill("#bf-left", "180");
   await p.getByRole("button", { name: "Save bag" }).click();
-  await arcCard.locator('[data-testid="bag-unlogged"]').waitFor();
-  check((await arcCard.locator('[data-testid="bag-remaining"]').innerText()) === "180 g" && /Includes 70 g used without a logged brew/.test(await arcCard.locator('[data-testid="bag-unlogged"]').innerText()),
-    "coffee left is edited in the bag editor; the card says how much was used without a brew");
+  await arcCard.getByTestId("bag-open").click();
+  const profile = p.getByTestId(`coffee-${arcBag.id}`);
+  await profile.getByTestId("bag-unlogged").waitFor();
+  check(/180 g/.test(await profile.getByTestId("bag-remaining").innerText()) && /Includes 70 g used without a logged brew/.test(await profile.getByTestId("bag-unlogged").innerText()),
+    "coffee left is edited in the bag editor; the coffee page says how much was used without a brew");
+  await p.getByRole("button", { name: "Back to Stash" }).click();
   // Sort and search the Stash
   for (const [name, roaster, roastDate] of [["E2E Zebra Natural", "Aardvark Roasters", "2026-10-01"], ["E2E Apple Washed", "Zulu Coffee", "2026-11-05"]])
     await fetch(`${BASE}/api/inventory`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, roaster, roastDate }) });
@@ -1012,7 +1016,9 @@ try {
   {
     const first = (await (await fetch(`${BASE}/api/brews`)).json())[0];
     await p.goto(`${BASE}/#/brew/log`);
-    await p.locator(`[data-testid="brew-${first.id}"]`).getByRole("button", { name: "Edit" }).click();
+    const entry = p.getByTestId(`brew-${first.id}`);
+    await entry.getByRole("button", { name: "More actions for this entry" }).click();
+    await entry.getByTestId("edit-brew").click();
     await p.getByRole("radio", { name: "3.5 stars" }).click();
     check((await p.locator(".stars.input .stars-val").innerText()) === "3.5", "the form shows 3.5 beside the stars");
     await p.getByRole("button", { name: "Save brew" }).click();

@@ -43,7 +43,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
           <section key={t.id}>
             <h2 className="group eyebrow">{t.label}</h2>
             {items.length === 0 && <p className="muted">None yet.</p>}
-            <div className="cards">
+            <div className="cards gear-cards">
               {items.map((g) => {
                 const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
                 const ranges = Object.keys(g.grindRanges?.methods ?? {}).length;

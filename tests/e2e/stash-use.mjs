@@ -19,15 +19,17 @@ try {
   assert.equal(await card.getByTestId("bag-remaining").innerText(), "320 g");
   assert.equal(await card.getByTestId("bag-use").count(), 0, "the form closes after use");
   assert.equal((await card.getByTestId("bag-status").innerText()).toLowerCase(), "open", "using coffee opens the bag");
-  // The quick link next to Remaining does the same.
-  await card.getByRole("button", { name: `Use coffee from ${bag.name}` }).click();
-  await card.getByLabel("Grams used").fill("5");
-  await card.getByRole("button", { name: "Use", exact: true }).click();
+  // The quick link next to Remaining on the coffee page does the same.
+  await card.getByTestId("bag-open").click();
+  const profile = page.getByTestId(`coffee-${bag.id}`);
+  await profile.getByRole("button", { name: `Use coffee from ${bag.name}` }).click();
+  await profile.getByLabel("Grams used").fill("5");
+  await profile.getByRole("button", { name: "Use", exact: true }).click();
   await page.getByText(`Used 5 g of ${bag.name} · 315 g left`).waitFor();
   // Cancel leaves it alone.
-  await card.getByRole("button", { name: `Use coffee from ${bag.name}` }).click();
-  await card.getByLabel("Grams used").fill("50");
-  await card.getByRole("button", { name: "Cancel" }).click();
+  await profile.getByRole("button", { name: `Use coffee from ${bag.name}` }).click();
+  await profile.getByLabel("Grams used").fill("50");
+  await profile.getByRole("button", { name: "Cancel" }).click();
   assert.equal((await request("GET", "inventory")).find((b) => b.id === bag.id).remainingG, 315);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scroll");
   console.log("Use coffee: menu and quick link, Enter submits, cancel leaves it, the bag opens.");

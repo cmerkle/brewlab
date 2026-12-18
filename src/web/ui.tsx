@@ -946,6 +946,14 @@ export const daysSince = (date: string | null | undefined) => {
   return Math.round((today.getTime() - d.getTime()) / 86400000);
 };
 
+/** "Today", "Yesterday", "3 days ago", based on the device's calendar day. */
+export function relativeDayLabel(iso: string): string {
+  const d = new Date(iso);
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const n = daysSince(day) ?? 0;
+  return n <= 0 ? "Today" : n === 1 ? "Yesterday" : `${n} days ago`;
+}
+
 export const fmtTime = (sec: number) => {
   const s = Math.max(0, Math.floor(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -1023,7 +1031,11 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
       {open && (
         <div className={`menu-pop${place?.up ? " up" : ""}`} role="menu" aria-label={label} style={place ? { maxHeight: place.max, ...(place.top != null ? { top: place.top } : {}) } : { visibility: "hidden" }}>
           {items.map((it) => (
-            <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} data-testid={it.testId} onClick={() => { setOpen(false); it.onClick(); }}>{it.label}</button>
+            <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} data-testid={it.testId} onClick={() => {
+              btn.current?.focus({ preventScroll: true });
+              setOpen(false);
+              it.onClick();
+            }}>{it.label}</button>
           ))}
         </div>
       )}

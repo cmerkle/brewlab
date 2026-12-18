@@ -7,6 +7,7 @@ import { fmtTime, Glyph, useData, useTemp } from "./ui";
 
 // Small line icons for the number cards (24-unit grid, stroked like the app's glyphs).
 const TILE_ICONS = {
+  scales: "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4",
   dose: "M9 3.5C5.5 5 4 10 6 14.5s7.5 6.5 10.5 4S20 10 17.5 6.5 12 2 9 3.5ZM10 4.5c2.5 2.5 2.5 5.5.5 8s-2 5 0 7.5",
   water: "M12 3.5s6 6.5 6 10.8a6 6 0 0 1-12 0c0-4.3 6-10.8 6-10.8Z",
   ratio: "M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM17.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM19 5 5 19",
@@ -29,28 +30,89 @@ export type Metric = {
   testId?: string;
   valueTestId?: string;
   bar?: RangeBarProps;
+  featured?: boolean;
+  /** A tiny trend line (no axes) of the period's values, one per day/week/month; null = a gap. Decoration only: the number says it. */
+  spark?: (number | null)[];
 };
 
-export function MetricCards({ tiles, label, testId, className }: { tiles: Metric[]; label: string; testId?: string; className?: string }) {
-  const tile = (t: Metric) => (
-    <div key={t.label} className={`num-tile tile-${t.key}`} data-testid={t.testId}>
-      <span className="tile-head">
-        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TILE_ICONS[t.key]} /></svg>
-        {t.label}
-      </span>
+/** A sparkline: the shape of a series, in the chart colour, scaled to its own min–max; gaps break the line. */
+export function Sparkline({ values }: { values: (number | null)[] }) {
+  const nums = values.filter((v): v is number => v != null);
+  if (values.length < 2 || nums.length < 2) return null;
+  const lo = Math.min(...nums), hi = Math.max(...nums), span = hi - lo || 1;
+  const W = 100, H = 24, x = (i: number) => (i / (values.length - 1)) * W, y = (v: number) => H - 2 - ((v - lo) / span) * (H - 4);
+  const runs: string[] = [];
+  let cur: string[] = [];
+  values.forEach((v, i) => {
+    if (v == null) { if (cur.length) runs.push(cur.join(" ")); cur = []; return; }
+    cur.push(`${x(i).toFixed(2)},${y(v).toFixed(2)}`);
+  });
+  if (cur.length) runs.push(cur.join(" "));
+  return (
+    <svg className="sparkline" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true" data-testid="sparkline">
+      {runs.map((pts, i) => pts.includes(" ")
+        ? <polyline key={i} points={pts} fill="none" stroke="var(--chart-1)" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+        : <circle key={i} cx={pts.split(",")[0]} cy={pts.split(",")[1]} r="1.2" fill="var(--chart-1)" />)}
+    </svg>
+  );
+}
+
+export function MetricIcon({ name }: { name: Metric["key"] }) {
+  return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TILE_ICONS[name]} /></svg>;
+}
+
+export function MetricTile({ tile: t, children, place }: { tile: Metric; children?: React.ReactNode; place?: Place }) {
+  return (
+    <div className={`num-tile tile-${t.key}${t.featured ? " featured" : ""}${place?.lone ?? ""}`} style={place?.style} data-testid={t.testId}>
+      <span className="tile-head"><MetricIcon name={t.key} />{t.label}</span>
       <span className="num" data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
       {t.bar && <RangeBar {...t.bar} />}
+      {t.spark && <Sparkline values={t.spark} />}
       {t.sub && <span className="num-sub">{t.sub}</span>}
+      {children}
     </div>
   );
+}
+
+/**
+ * Where each card sits, per width (the container's: s < 410 px, m < 700 px, w wider): cards per row, and the short row
+ * (last, or first with leadWide) shared evenly so no row ends ragged. A card alone in its row spans it as a strip (label
+ * left, number right). The grid has 12 tracks, so rows hold 1, 2, 3, 4 or 6 cards.
+ */
+type Place = { style: React.CSSProperties; lone: string };
+const BP = ["s", "m", "w"] as const;
+function perRow(n: number, bp: (typeof BP)[number], max: number): number {
+  const ok = (k: number) => Math.min(k, max);
+  if (bp === "s") return ok(Math.min(2, n));
+  if (bp === "m") return ok(n <= 3 ? n : n % 3 !== 1 ? 3 : n % 2 === 0 ? 2 : 3);
+  if (n <= max && [1, 2, 3, 4, 6].includes(n)) return n;
+  const pick = [4, 3].filter((k) => k <= max).sort((a, b) => score(n % b) - score(n % a))[0] ?? ok(2);
+  return pick;
+}
+const score = (r: number) => (r === 0 ? 2 : r >= 2 ? 1 : 0);
+function places(n: number, max: number, leadWide: boolean): Place[] {
+  const out: Place[] = Array.from({ length: n }, () => ({ style: {}, lone: "" }));
+  for (const bp of BP) {
+    const k = perRow(n, bp, max), r = n % k;
+    for (let i = 0; i < n; i++) {
+      const short = r !== 0 && (leadWide ? i < r : i >= n - r);
+      const span = 12 / (short ? r : k);
+      (out[i].style as Record<string, string>)[`--sp-${bp}`] = String(span);
+      if (span === 12 && n > 1) out[i].lone += ` lone-${bp}`;
+    }
+  }
+  return out;
+}
+
+export function MetricCards({ tiles, label, testId, className, max = 6, leadWide = false }: {
+  tiles: Metric[]; label: string; testId?: string; className?: string;
+  /** Most cards in a row on wide screens. */ max?: number;
+  /** An odd one out goes first, full width (a headline), instead of last. */ leadWide?: boolean;
+}) {
+  const at = places(tiles.length, max, leadWide);
   return (
     <section className={className ? `metric-cards ${className}` : "metric-cards"} data-testid={testId} aria-label={label}>
-      <div className="brew-numbers">
-        {tiles.length < 3 ? tiles.map(tile) : <>
-          {tiles.slice(0, -2).map(tile)}
-          <div className="tile-pair">{tiles.slice(-2).map(tile)}</div>
-        </>}
-      </div>
+      <div className="brew-numbers">{tiles.map((t, i) => <MetricTile key={t.label} tile={t} place={at[i]} />)}</div>
     </section>
   );
 }
@@ -110,8 +172,8 @@ export function RangeBar({ max, fill, segments, tick, dot }: RangeBarProps) {
   );
 }
 
-export function FreshnessBar({ day, rest, peakEnd, label, testId }: {
-  day: number | null; rest: number; peakEnd: number; label: string; testId?: string;
+export function FreshnessBar({ day, rest, peakEnd, label, testId, compact }: {
+  day: number | null; rest: number; peakEnd: number; label: string; testId?: string; compact?: boolean;
 }) {
   const max = Math.max(Math.ceil(peakEnd * 1.35), Math.ceil((day ?? 0) + 3), peakEnd + 7);
   return (
@@ -120,11 +182,11 @@ export function FreshnessBar({ day, rest, peakEnd, label, testId }: {
         { from: 0, to: rest, style: "muted" },
         { from: rest, to: peakEnd, style: "band" },
       ]} />
-      <div className="fresh-scale muted" aria-hidden="true">
+      {!compact && <div className="fresh-scale muted" aria-hidden="true">
         <span>Roast</span>
         <span>Peak {rest}–{peakEnd} d</span>
         <span>Past {peakEnd} d+</span>
-      </div>
+      </div>}
     </div>
   );
 }

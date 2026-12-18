@@ -92,9 +92,9 @@ try {
   }
 
   await tab(p, "Taste");
-  await waitText(p.getByTestId("taste-stats").locator(".stat-value").first(), "1");
+  await waitText(p.getByTestId("taste-stats").locator(".num").first(), "1");
   await tab(p, "Brewing");
-  await waitText(p.getByTestId("taste-stats").locator(".stat-value").first(), "1");
+  await waitText(p.getByTestId("taste-stats").locator(".num").first(), "1");
   await tab(p, "Coffee");
   const origins = p.getByTestId("chart-coffee-origin");
   const choose = (name) => p.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name }).click();

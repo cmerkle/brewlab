@@ -4,7 +4,7 @@ import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
 import { api, type Bag, type Brew } from "../api";
-import { useData, useBandedBags, Field, FullScreen, ErrorBox, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput } from "../ui";
+import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput } from "../ui";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
@@ -202,7 +202,8 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
     <li className="card entry" data-testid={`brew-${b.id}`}>
       <div className="entry-date" aria-hidden="true"><span className="entry-day">{when.day}</span><span>{when.month}</span><span className="muted">{when.weekday}</span><span className="entry-time muted" data-testid="brew-time">{when.time}</span></div>
       <div className="entry-main">
-        {/* The top opens the brew's page (in someone else's log, Details). */}
+        {/* The top opens the brew's page (in someone else's log, Details); its ⋯ sits top right, like a Stash card's. */}
+        <div className="entry-top">
         <button type="button" className="brew-open" onClick={() => actions.open(b)} data-testid="brew-details-open" aria-label={`Details: ${b.recipeName ?? "Brew"}, ${fmtDate(b.brewedAt)} ${when.time}`}>
           <span className="entry-head">
             {coffee && bag?.photo && <img className="entry-thumb" src={bag.photo} alt="" loading="lazy" />}
@@ -213,6 +214,10 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
             </span>
           </span>
         </button>
+        {!readOnly && b.mine !== false && <Menu label="More actions for this entry" items={[
+          { label: "Edit", onClick: () => actions.edit(b), testId: "edit-brew" },
+        ]} />}
+        </div>
         {(b.rating != null || recipeChip || b.waterName) && (
           <div className="brew-rated">
             {b.rating != null && <Stars value={b.rating} />}
@@ -240,7 +245,6 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
           <button className="small-btn" onClick={() => actions.rebrew(b)}>Re-brew</button>
           {/* An unrated brew in your log gets a nudge to rate it. */}
           {!readOnly && b.rating == null && <button className="small-btn" onClick={() => actions.view(b)}>Rate</button>}
-          {!readOnly && b.mine !== false && <button className="small-btn" onClick={() => actions.edit(b)}>Edit</button>}
         </div>
       </div>
     </li>

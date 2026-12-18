@@ -118,7 +118,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - Stash status is derived from dates: unopened → open → finished. Logging a brew from an unopened bag opens it
   (`openOnBrew`: `openedDate` = the brew's local day, not before `roastDate`; open or finished bags are left alone).
   **Coffee page** (`#/brew/stash/bag-<id>`, `src/web/brew/Coffee.tsx`; the card's name is a link stretched over the card, its
-  buttons above it): details, freshness bar, stats, stat cards (`bagStats` in coffee.ts: used, cups left at the median dose, pace, cost per cup, last brewed, usual recipe), *Dialing in* (`DialIn.tsx`, logic in `src/shared/dialin.ts`; tabs
+  buttons above it): header, Freshness and Remaining, Dialing in, stat cards, Brews and Recipes, then Timeline, notes and Details.
+  Stat cards use `bagStats` in coffee.ts (used, cups left at the median dose, pace, cost per cup, last brewed, usual recipe).
+  *Dialing in* (`DialIn.tsx`, logic in `src/shared/dialin.ts`; tabs
   Best / Settings / Compare / Compass / Progress, a per-device pref: *Next cup* (`nextCup` over the cups like the latest = same brewer
   and grinder (`comparableTo`, owner's choice; recipe and water vary): repeat / back to the best (`changesBetween`) / same (the best had the latest's exact settings: brew it again) / adjust = the first change `adviseFromRules` gives, the rest
   held; supporting cups; a warning when the latest changed 2+ things; on Best and Compass), `bestCup` (latest of the best rated, + *Brew it this
@@ -144,9 +146,12 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   choice 2026-12-16): pages pass bags through `useBandedBags` (`withElevationBands`); `elevationBandsOf` falls back to metres in the
   default band (metrics); facets with `order: "band"` and `groupsOf(…, "band")` list them low to high. Finished bags leave the Stash for
   its Archive (`#/brew/stash/archive`); "Back to stash" clears `finishedDate`; an open bag's ⋯ *Mark unopened* (asks first)
-  clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A bag card's buttons are Mark opened/finished
-  and Thaw… while frozen; its ⋯ menu has Recipes and Brews (the Recipes / Brew Log tab filtered to that bag, `#/brew/recipes/bag-<id>`,
-  with a ‹ Stash back button), Freeze… and Recommend a brew…. Edit bag's dates each have a × (*Clear*, disabled while empty)
+  clears `openedDate` (its brews stay; a brew or Use coffee opens it again). A Stash card's primary Brew button always opens a picker of your recipes.
+  Recipes linked to the bag come first, then recipes you use with it most. Picking one opens Brew setup with that
+  recipe and bag. Back from Brew setup returns to the picker. Mark opened stays on unopened bags and Thaw… on frozen bags. Mark finished and Use coffee… are in
+  the card's ⋯ menu, along with Recipes and Brews (the Recipes / Brew Log tab filtered to that bag, `#/brew/recipes/bag-<id>`,
+  with a ‹ Stash back button), Freeze… and Recommend a brew…. Stash cards use the shared freshness bar with a compact label. Freshness bars are coloured like ratings (`--rate-*`: resting amber → green, peak green, past amber → red; owner's choice 2026-12-18, an exception to the one-hue rule).
+  Purchase and opened details and the person's notes are on the coffee page. Edit bag's dates each have a × (*Clear*, disabled while empty)
   (phones' date pickers often can't empty a date; `""` saves as null). Remaining =
   `amountG` − logged brew doses − `unloggedG` (set by "edit what's left",
   `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). *Use coffee* (`POST /api/inventory/:id/use` `{ grams, opId? }`: an `opId` already applied (`use_ops`, pruned after a day) answers without taking more (one used for another bag is a 409); a finished bag is a 409; both buttons disable while it runs; bag ⋯ menu and "Use some" by Remaining) adds grams to `unloggedG` and opens an unopened bag like `openOnBrew`; each use is also kept dated in `coffee_uses`
@@ -282,8 +287,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   theme; stop and share on the segment in `--dist-ink-N` (`palette().distInk`: text or card colour, else black/white, 4.5:1 on every theme)), scales by group (Average / Against all cups (diverging `--corr-pos/neg`); a column heading opens One scale across groups
   on it), scales that go together (always shown, right under scales by group; owner's choice 2026-12-15), one scale across groups (mean + IQR), compare two (First listed first, grey; difference = Second − First), the 5 × 5 compass (`compassGrid`;
   Cups / Avg rating / 4.5★+ share; summaries only from `MIN_CELL` 5 rated), over time (`overTime`, gaps null, n per period). Brewing: *What stands out* (`settingFindings`: |ρ| ≥ 0.3 with the rating over 40+, dropped
-  if it points the other way within coffees), settings vs outcome (temperature, ratio, dose, brew time, days off roast, then one grind chart with a
-  grinder + method picker or every grinder; grind on its linear scale, `onDial`; optional centred = each cup minus its coffee's mean over the cups in
+  if it points the other way within coffees), settings vs outcome (one grind chart first, full width, with a
+  grinder + method picker or every grinder, then temperature, ratio, dose and brew time as a 2 × 2; days off roast and elevation are the Coffee tab's
+  *The coffee and how cups turned out* (`CoffeeSettings`, the period's cups without Taste's filters), owner's choice 2026-12-18; grind on its linear scale, `onDial`; optional centred = each cup minus its coffee's mean over the cups in
   view (`centredBy`; one-cup coffees and unrecorded cups left out and counted), and Spearman settings × outcomes (`spearman`: tied
   ranks, pairwise, `MIN_PAIRS` 25, null when one side is constant; always shown, owner's choice 2026-12-15). The viewer's own answers; unanswered = left out and counted, never 3; fewer than 3
   cups (by coffee: units) paler. Look follows the owner's reference images (2026-12-14): labelled pickers (`ChartCard controls`), small multiples in bordered panels, filled heatmap tiles, offset two-marker tracks, compass bubbles on the crossings, single-hue scatters (`Scatter mono`). Every mark opens a drill-down list of its cups (`DrillSheet`); a cup closes
@@ -444,8 +450,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   recipe's steps (`plannedTimeline`, `entered: true`), saved only when something differs. Shown on the brew page (Planned / As brewed),
   the Brew Log card (`timelineDiffs`: grams off the plan, a start `STEP_LATE_SEC`+ off where the gap changed), Compare's Steps row, the
   advice prompt and the assistant (`timelineLines` in get_brew `stepsAsBrewed`, `offPlan` in brew briefs).
-- **Brew timer:** the dialog body is `pinned` (FullScreen `bodyClassName`): clock, current and next
-  step stay on screen and only the step list scrolls, following the active step (`StepList follow`).
+- **Brew timer:** the dialog body is `pinned` (FullScreen `bodyClassName`): the large clock, current step with its progress bar
+  and next step stay on screen. The step list scrolls and follows the active step (`StepList follow`).
 - **Service worker** (`src/web/public/sw.js`): pages network-first (offline: the cached `/`), `/assets/` cache-first,
   `/api` and `/uploads` never cached. Every cache write goes in `event.waitUntil`, with the response cloned before
   anything reads it — iOS kills the worker after the response, and a lost write left Home Screen apps opening an old
@@ -468,7 +474,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   README screenshots are all dark (`tests/e2e/screenshots.mjs`).
   Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (styles.css "Foundations"); small
   capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
-  card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
+  metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared; `leadWide` puts it first) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
   cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
   favourite star; `--accent-soft` + `--accent-text`, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
 - **Library recipes** (`templatesByBrewer` in catalog.ts: `compatibleTemplates` per owned brewer, so two V60s each get theirs;
@@ -547,7 +553,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   and emulated-viewport resizes go stale — harness limits, not app bugs.
 - UI test hooks: recipe rows are collapsed (`recipe-toggle`), row Brew button is
   `data-testid="recipe-brew"`; an opened recipe shows Brew and Edit, the rest (Copy, Share = `recipe-share`, Ask the
-  assistant, Delete) is in its ⋯ menu; a Brew Log card's top is one button (`brew-details-open`) that opens Details; the g/oz unit and per-recipe grinder are localStorage prefs.
+  assistant, Delete) is in its ⋯ menu. Collapsed rows show neutral measurement chips for dose → water, ratio, the
+  selected grinder's setting, temperature and target time, plus a line from your own brew history or the linked bag.
+  A Brew Log card's top button (`brew-details-open`) opens Details. Re-brew and Rate (when unrated) stay on the card,
+  and its ⋯ menu holds Edit (`edit-brew`) for your own brews. The g/oz unit and per-recipe grinder are localStorage prefs.
 - **LLM** is provider-agnostic (`src/server/llm.ts`): anthropic | openai | gemini |
   openai-compatible, one provider for both features. No guessed default model ids for
   non-Anthropic providers. openai-compatible has no web search → research stays manual.

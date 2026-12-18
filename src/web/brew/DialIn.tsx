@@ -8,7 +8,7 @@
 // The logic is src/shared/dialin.ts; scales and rules are data (catalog/brew-vocab.json).
 import { useMemo, useState } from "react";
 import type { Brew, Gear } from "../api";
-import { useData, usePref, useTemp, fmtDate, fmtRating } from "../ui";
+import { useData, usePref, useTemp, fmtDate, fmtRating, fmtTime } from "../ui";
 import { useWidth, DriverList, rateColor } from "../insights/charts";
 import { ratingDrivers } from "../../shared/insights";
 import { bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePair, changesBetween, outcomesOf, outcomeOf, scatterOf, trendOf, bestGroup, applyFilter, comparableTo, filterOptions, FILTER_KEYS, ANY, type DialBrew, type DialFilter, type Outcome } from "../../shared/dialin";
@@ -41,7 +41,7 @@ export function DialIn({ bag, brews, win, dialogs }: {
   );
   return (
     <section className="card dial-in" data-testid="coffee-dial-in">
-      <div className="card-head"><h3>Dialing in</h3><span className="muted small">{rated.length} rated cup{rated.length === 1 ? "" : "s"}</span></div>
+      <div className="card-head"><h3>Dialing in</h3></div>
       <DialSummary rated={rated} />
       <div className="seg dial-tabs" role="tablist" aria-label="Dialing in view">
         {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)} data-testid={`dial-tab-${t.id}`}>{t.label}</button>)}
@@ -62,6 +62,7 @@ function DialSummary({ rated }: { rated: Brew[] }) {
   const latest = rated.reduce((m, b) => (b.brewedAt > m.brewedAt ? b : m));
   return (
     <MetricCards label="Rating summary" testId="dial-summary" className="dial-summary" tiles={[
+      { key: "cup", label: "Rated cups", value: String(rated.length) },
       { key: "rating", label: "Average", value: `${(rated.reduce((a, b) => a + b.rating!, 0) / rated.length).toFixed(1)}★` },
       { key: "rating", label: "Best", value: `${fmtRating(Math.max(...rated.map((b) => b.rating!)))}★` },
       { key: "time", label: "Latest", value: `${fmtRating(latest.rating!)}★`, sub: fmtDate(latest.brewedAt) },
@@ -125,7 +126,8 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
     ...(tc ? [{ key: "temp" as const, label: "Temp", value: tc.replace(/\s*°[CF]$/, ""), unit: tc.match(/°[CF]$/)?.[0] }] : []),
     ...(ratio != null ? [{ key: "ratio" as const, label: "Ratio", value: `1:${ratio}` }] : []),
     { key: "dose", label: "Dose", value: String(Math.round(b.doseG * 10) / 10), unit: "g" },
-    ...(day != null ? [{ key: "time" as const, label: "Off roast", value: String(Math.floor(day)), unit: Math.floor(day) === 1 ? "day" : "days" }] : []),
+    ...(b.totalTimeSec != null ? [{ key: "time" as const, label: "Brew time", value: fmtTime(b.totalTimeSec) }] : []),
+    ...(day != null ? [{ key: "bag" as const, label: "Off roast", value: String(Math.floor(day)), unit: Math.floor(day) === 1 ? "day" : "days" }] : []),
   ];
   const how = [b.recipeName, b.brewerName, b.grinderName, b.waterName].filter(Boolean).join(" · ");
   return (

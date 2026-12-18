@@ -326,16 +326,15 @@ ul.card-list { list-style: none; padding: 0; margin: 0; }
 .status.finished { background: var(--fill); color: var(--text); }
 .status.frozen { background: var(--frozen-soft); color: var(--frozen); }
 .bag-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.nudge.frozen-note { background: var(--frozen-soft); color: var(--frozen); }
 .storage-period { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--fill); border-radius: 12px; min-width: 0; }
-.bag-stats { display: flex; gap: 6px; margin: 0; }
-.bag-stats > div { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: 7px 8px; border-radius: 10px; background: var(--surface-2); overflow-wrap: anywhere; }
-.bag-stats dt { color: var(--muted); font-size: .75rem; }
-.bag-stats dd { margin: 0; font-size: .95rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.bag-stock-actions:empty { display: none; }
-.remaining { display: grid; justify-items: end; gap: 5px; }
-.remaining .range-bar { width: min(100%, 180px); }
-.meta-line { line-height: 1.5; }
+.bag-heading { flex: 1; min-width: 0; }
+.bag-coffee-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bag-stock-actions { gap: 4px 10px; }
+.bag-stock-actions button.link { color: inherit; text-align: left; }
+.bag-recipe-option { align-items: flex-start; text-align: left; width: 100%; gap: 4px; }
+.card.bag > .card-actions { margin-top: auto; }
+.card.bag > .tag-list { flex-wrap: nowrap; overflow: hidden; }
+.card.bag > .tag-list > li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-actions { gap: 8px; }
 .card-actions > button { min-height: 34px; padding: 6px 14px; font-size: .88rem; }
 .brew-coffee { font-size: .95rem; }
@@ -497,10 +496,12 @@ ul.plain.brew-history { gap: 0; }
 .brew-history li > div { text-align: right; overflow-wrap: anywhere; }
 .brew-history time { color: var(--muted); }
 .timer { display: flex; flex-direction: column; gap: 12px; align-items: stretch; text-align: center; }
-.clock { font-family: var(--rounded-font); font-size: 4.25rem; font-weight: 300; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
+.timer-clock { min-width: 0; }
+.clock { font-family: var(--rounded-font); font-size: clamp(4.5rem, 15vw, 6rem); font-weight: 300; letter-spacing: -.035em; font-variant-numeric: tabular-nums; line-height: 1; }
 .now-step { background: var(--surface); border-radius: var(--card-radius); padding: 14px; display: flex; flex-direction: column; gap: 4px; }
 .now-step .target { font-family: var(--rounded-font); font-size: 2.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .now-step .step-label { font-size: 1.1rem; font-weight: 700; }
+.now-step .progress { margin-top: 6px; }
 /* − / + either side of the step's weight (what was actually poured). */
 .pour-adjust { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .pour-value { min-width: 0; display: flex; flex-direction: column; align-items: center; }
@@ -559,7 +560,6 @@ button.pour-btn:disabled { opacity: .4; }
 .recipe .row-main:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .row-main, button.choice { color: var(--text); }
 .row-title { font-weight: 700; font-size: 1.02rem; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-sub { font-weight: 500; font-size: .82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-body { border-top: 1px solid var(--line); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
 .star { border: 0; background: none; color: var(--muted); opacity: .55; padding: 6px; min-height: 0; display: inline-grid; place-items: center; }
 .star.on { color: #e0a526; opacity: 1; }
@@ -603,15 +603,15 @@ ul.link-list .link-ico svg { width: 18px; height: 18px; }
 .inline-edit .num { max-width: 120px; }
 
 /* ---------- brew dialog extras ---------- */
-.next-step { background: var(--surface); border: 0; border-radius: var(--card-radius); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.next-step { background: var(--surface-2); color: var(--muted); border: 0; border-radius: var(--radius-support); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-secondary); }
 .next-step.done { border-style: dashed; }
 .next-step.holding { border-style: dashed; }
 .step-ctl { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 .step-ctl button { flex: 1 1 0; min-width: 0; }
 .step-ctl button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
-.next-count { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; color: var(--text); }
+.next-count { font-family: var(--rounded-font); font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
 .progress { height: 6px; border-radius: 999px; background: var(--fill); overflow: hidden; }
-.progress span { display: block; height: 100%; background: var(--accent); transition: width .2s linear; }
+.progress span { display: block; height: 100%; background: var(--muted); transition: width .2s linear; }
 
 /* ---------- brew log ---------- */
 .stats { display: flex; gap: 16px; flex-wrap: wrap; font-size: .9rem; color: var(--muted); }
@@ -641,11 +641,11 @@ details.card summary { cursor: pointer; font-weight: 600; }
     grid-template-areas: "clock next" "now steps" "info steps";
   }
   .timer > .hint { grid-column: 1 / -1; }
-  .timer .clock { grid-area: clock; font-size: 2.8rem; }
+  .timer-clock { grid-area: clock; }
+  .timer .clock { font-size: clamp(3rem, 9vw, 4rem); }
   .timer .now-step { grid-area: now; padding: 10px; }
   .timer .now-step .target { font-family: var(--rounded-font); font-size: 2rem; }
   .timer .next-step { grid-area: next; padding: 8px 10px; }
-  .timer .next-count { font-size: 1.7rem; }
   .timer > .timer-summary { grid-area: info; }
   .timer > ol.steps { grid-area: steps; }
   .fs-body.pinned > .timer { grid-template-rows: auto auto minmax(0, 1fr); }
@@ -1046,7 +1046,7 @@ textarea.auto-grow { resize: none; overflow: hidden; line-height: 1.35; }
 /* A step's detail: a row like the inputs above it, growing with its text (AutoTextarea). */
 div.group > textarea.step-detail { width: 100%; max-width: none; min-height: 44px; border-radius: 0; padding: 11px 16px; resize: none; overflow: hidden; line-height: 1.35;
   background: linear-gradient(var(--line), var(--line)) no-repeat 16px 0 / calc(100% - 16px) 1px; }
-.timer-target { text-align: center; font-size: .95rem; color: var(--muted); margin-top: -4px; font-variant-numeric: tabular-nums; }
+.timer-target { text-align: center; font-size: var(--fs-secondary); color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
 .timer-target.in { color: var(--text); font-weight: 600; }
 .timer-target.past { color: var(--text); }
 div.group > textarea.step-detail:focus-visible { box-shadow: none; border-color: transparent; background-color: var(--fill); }
@@ -1243,7 +1243,6 @@ button, a.button, .row-main, .brew-open { transition: opacity .12s ease, backgro
 .nobr { white-space: nowrap; }
 
 /* A link standing alone in a card's info line (Roaster page ↗) isn't underlined; links inside sentences are. */
-.meta-line a { text-decoration: none; }
 
 /* "= 340 g on the scale" under an oz water box doesn't lift that box above its neighbours in a row of numbers
    (they line up at the bottom): it hangs below the box on one line, and the row keeps room for it. */
@@ -1296,7 +1295,10 @@ div.group > .field > button.link { margin-left: auto; min-height: 44px; }
 .section-head { padding: 0 4px; }
 .fresh-scale { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: .73rem; }
 .fresh-scale > span { white-space: nowrap; }
-.coffee-insights { display: flex; flex-direction: column; gap: 12px; }
+.coffee-condition { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.coffee-condition > * { flex: 1 1 calc((100% - 10px) / 2); min-width: 0; max-width: calc((100% - 10px) / 2); }
+.coffee-condition .num-tile > .link { align-self: flex-start; text-align: left; }
+.coffee-details { width: 100%; }
 .coffee-recipes > li { gap: 12px; padding: 8px 0; border-top: .5px solid var(--line); }
 .coffee-recipes > li:first-child { border-top: 0; }
 /* Timeline: a line of dots, oldest first. */
@@ -1667,38 +1669,30 @@ a.taste-cup { text-decoration: none; }
 h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
-/* Pair the final two cards on wider rows so a lone card never stretches across the last row. */
+/* Metric cards: a 12-track grid; MetricCards gives each card its span per container width (--sp-s / --sp-m / --sp-w), sharing a
+   short row evenly so a row never ends ragged. A card alone in its row (.lone-*) is a strip: label left, number right. */
 .metric-cards { container-type: inline-size; min-width: 0; }
-.brew-numbers, .tile-pair { display: flex; flex-wrap: wrap; gap: 10px; }
-.tile-pair { display: contents; }
+.brew-numbers { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; }
 .num-tile {
-  flex: 1 1 130px; min-width: 0; min-height: 76px; padding: 10px 14px 12px;
+  grid-column: span var(--sp-s, 6); min-width: 0; min-height: 76px; padding: 10px 14px 12px;
   display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere;
   background: var(--card-gradient); border-radius: var(--card-radius); box-shadow: var(--shadow);
 }
 .card .num-tile { --range-surface: var(--surface-2); background: var(--surface-2); box-shadow: none; }
-@container (width >= 410px) {
-  .tile-pair { display: flex; flex: 2 1 270px; min-width: 0; }
-}
-.brew-numbers > .num-tile:only-child { max-width: calc((100% - 10px) / 2); }
-@container (width < 270px) {
-  .num-tile { flex-basis: calc((100% - 10px) / 2); }
-}
-@container (width < 410px) {
-  .brew-numbers > .num-tile:nth-child(odd):nth-last-child(2) + .tile-pair > .num-tile:last-child { max-width: calc((100% - 10px) / 2); }
-}
-.insight-kpis .brew-numbers, .dial-summary .brew-numbers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.insight-kpis .tile-pair, .dial-summary .tile-pair { display: contents; }
-:is(.insight-kpis, .dial-summary) .brew-numbers > .num-tile:nth-child(odd):nth-last-child(2) + .tile-pair > .num-tile:last-child { max-width: none; }
-@container (width >= 440px) {
-  .insight-kpis .brew-numbers, .dial-summary .brew-numbers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-.tile-head { display: flex; align-items: center; gap: 6px; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-text); }
+@container (width >= 410px) { .num-tile { grid-column: span var(--sp-m, 4); } }
+@container (width >= 700px) { .num-tile { grid-column: span var(--sp-w, 4); } }
+@container (width < 410px) { .num-tile.lone-s:not(.featured) { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 0; column-gap: 12px; } }
+@container (width >= 410px) and (width < 700px) { .num-tile.lone-m:not(.featured) { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 0; column-gap: 12px; } }
+@container (width >= 700px) { .num-tile.lone-w:not(.featured) { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; min-height: 0; column-gap: 12px; } }
+@container (width < 410px) { .num-tile.lone-s:not(.featured) > :is(.num-sub, .range-bar, .sparkline) { flex-basis: 100%; } }
+@container (width >= 410px) and (width < 700px) { .num-tile.lone-m:not(.featured) > :is(.num-sub, .range-bar, .sparkline) { flex-basis: 100%; } }
+@container (width >= 700px) { .num-tile.lone-w:not(.featured) > :is(.num-sub, .range-bar, .sparkline) { flex-basis: 100%; } }
+.tile-head { display: flex; align-items: center; gap: 6px; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .num-tile .num { font-family: var(--rounded-font); font-size: 2rem; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .num-tile .num small { font-size: .95rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
 .num-tile .num-sub { font-size: .82rem; color: var(--muted); line-height: 1.3; }
 .tile-recipe .num { font-size: 1.2rem; }
-.coffee-insights > .metric-cards .tile-time .num { font-size: 1.3rem; }
+.coffee-stats .tile-time .num { font-size: 1.3rem; }
 .tile-head svg { flex: none; }
 .range-bar { position: relative; height: 8px; border-radius: 999px; background: var(--fill); margin: 6px 0; }
 .range-segment { position: absolute; inset-block: 0; left: 0; border-radius: inherit; }
@@ -1707,6 +1701,17 @@ h3.eyebrow { margin: 0; }
 .range-band { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-text); }
 .range-tick { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--accent-text); border-radius: 1px; }
 .range-dot { position: absolute; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 3px var(--range-surface, var(--surface)); }
+/* Freshness bars (Stash cards, the coffee page, Insights' stash table): resting warms up towards the peak, the peak is the chart
+   colour, past it is the plain track. Same everywhere a FreshnessBar is drawn. */
+/* An exception to the one-hue rule (owner's choice 2026-12-18): freshness is a status, coloured like ratings (--rate-*): resting warms
+   from amber to green, the peak is green, and past it fades through amber to red. */
+.fresh-bar .range-bar { background: linear-gradient(90deg, var(--rate-3), var(--rate-1) 70%, var(--rate-0)); }
+.fresh-bar .range-muted { background: linear-gradient(90deg, var(--rate-1), var(--rate-3)); }
+.fresh-bar .range-band { background: var(--rate-4); box-shadow: none; }
+.fresh-bar .range-segment + .range-segment { border-radius: 0 999px 999px 0; }
+.fresh-bar .range-muted { border-radius: 999px 0 0 999px; }
+/* The coffee page's Freshness card is a metric card like Remaining beside it. */
+.coffee-condition > .card { background: var(--card-gradient); }
 .num-tile .range-bar { margin-bottom: 2px; }
 dl.rows, ul.rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
 dl.card.rows { padding: 16px; }
@@ -1727,7 +1732,10 @@ ul.rows > li > :last-child { min-width: 0; text-align: right; white-space: norma
 .recipe .switcher { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 16px; background: none; padding: 10px 0 0; border-top: 1px solid var(--line); border-radius: 0; }
 .recipe .switcher > select { min-width: 0; text-overflow: ellipsis; }
 .recipe .switcher > .grind-out { grid-column: 1 / -1; text-align: right; }
-.gear-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.gear-cards { align-items: stretch; }
+.gear-cards .card-actions, .cards > .card > .card-actions { margin-top: auto; }
+.cards > .card { align-self: stretch; }
+.gear-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: normal; }
 .tag-row { display: flex; flex-direction: column; gap: 6px; }
 .tag-pill { background: var(--fill); border-radius: 999px; padding: 3px 11px; font-size: .86rem; }
 ol.timeline.steps { display: flex; flex-direction: column; text-align: left; overflow-wrap: anywhere; }
@@ -1839,6 +1847,19 @@ h3, .card-head h2, .card-head h3, .card > header h3 { font-size: var(--fs-card-t
 .card.featured { background: var(--card-gradient); }
 :root[data-theme="dark"] .card, :root[data-theme="dark"] .num-tile { box-shadow: none; }
 .coffee-page { gap: var(--section-gap); }
+.recipe-preview { display: grid; gap: 6px; padding: 0 14px 12px; }
+ul.plain.recipe-chips { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+.recipe-chips li {
+  position: relative; display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 6px;
+  border-radius: 999px; background: var(--fill); color: var(--muted); font: 600 var(--fs-label)/1.25 var(--rounded-font);
+  font-variant-numeric: tabular-nums;
+}
+.recipe-chips svg { flex: none; width: 12px; height: 12px; }
+.recipe-chip-value { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.insight-kpis .num-tile:not(.featured) .num { font-size: 1.35rem; }
+/* Sparkline under a featured number: the period's trend, no axes. */
+.num-tile .sparkline { display: block; width: 100%; height: 24px; margin-top: 2px; overflow: visible; }
+:is(.bag, .coffee-hero) .status:is(.open, .frozen) { background: var(--fill); color: var(--text); }
 /* Selection in the person's accent: segmented controls, tabs, switches, checkboxes, the favourite star. Static text stays neutral. */
 .seg button.on, .seg.dial-tabs button.on { background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
 .nav a.on, .tabs a.on, .tabs button.on, .tabs.small button.on { background: var(--accent-soft); color: var(--accent-text); }
@@ -1865,3 +1886,20 @@ div.group > :is(label.check, .check-info) input[type="checkbox"]:checked::after 
 .dial-best-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .dial-best .num-tile { background: var(--surface); --range-surface: var(--surface); }
 .dial-latest > .eyebrow { margin: 0 0 4px; }
+/* Brew Log entry: the ⋯ menu at the top right, beside the title (like a Stash card's). */
+.entry-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.entry-top > .brew-open { flex: 1 1 auto; min-width: 0; }
+.entry-top > .menu-wrap, .entry-top > :last-child:not(.brew-open) { flex: none; margin-top: -4px; }
+/* Discover → Taste: what you rate highly / low as chips. */
+.aff-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.aff-chips .aff-avg { color: var(--muted); font-variant-numeric: tabular-nums; }
+[data-testid="taste-stage"] h3 { font-size: var(--fs-secondary); margin: 6px 0 0; }
+/* Screen-reader-only text stays inside its own box (an unanchored one stretched the page on short screens). */
+.pref-list, .aff-chips li, .taste-findings li, [data-testid="taste-mix"] { position: relative; }
+.bag-remaining-bar .range-bar { height: 6px; margin: 2px 0 0; }
+.insight-kpis { display: flex; flex-direction: column; gap: 10px; }
+/* Brewing / Coffee tab settings charts: two a row on wide screens (an even 2 × 2), one on phones; Grind sits above them, full width. */
+.taste-panels-even { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+@media (min-width: 700px) { .taste-panels-even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.taste-grind { margin-bottom: 4px; }
+.taste-grind .taste-panels:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }

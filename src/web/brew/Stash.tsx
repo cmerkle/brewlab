@@ -5,19 +5,19 @@ import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { httpUrl } from "../../shared/url";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
-import { api, opId, type Bag, type Brew } from "../api";
+import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, fmtRating, confirmDiscard, CardHead } from "../ui";
+import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead } from "../ui";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
 import { fmtG } from "../../shared/brew";
-import { FreshnessBar, RangeBar } from "../cards";
+import { FreshnessBar, MetricTile, RangeBar } from "../cards";
 import { CoffeePage } from "./Coffee";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { RecipeEditor } from "./Recipes";
 import { RecommendBrew } from "./RecommendBrew";
-import { ScaleDialog, type BrewPlan } from "./ScaleDialog";
+import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 
 const VERDICTS = [
@@ -49,6 +49,7 @@ function StashList({ view }: { view?: string }) {
   // Recommend a brew needs an AI provider for this person; ask once per visit, not per bag.
   const aiReady = useAiReady();
   const [editing, setEditing] = useState<Bag | "new" | null>(null);
+  const [picking, setPicking] = useState<Bag | null>(null);
   // CoffeeJSON: open what someone sent (its coffees go to the Stash through the bag editor).
   const [importing, setImporting] = useState(false);
   useAction("open-coffeejson", () => setImporting(true));
@@ -131,14 +132,54 @@ function StashList({ view }: { view?: string }) {
       )}
       {archive && finished.length > 0 && !q && <p className="muted small">Finished bags. Their brews and tasting notes are kept.</p>}
       <div className="cards">
-        {shown.map((b) => <BagCard key={b.id} b={b} canRecommend={aiReady} onEdit={() => setEditing(b)} onDuplicate={() => setCopying(b)} />)}
+        {shown.map((b) => <BagCard key={b.id} b={b} canRecommend={aiReady} onBrew={() => setPicking(b)} onEdit={() => setEditing(b)} onDuplicate={() => setCopying(b)} />)}
       </div>
       {sheet && <FilterSheet title={archive ? "Filter the archive" : "Filter your stash"} items={pool} facets={BAG_FACETS} dates={BAG_DATES} filters={filters}
         onChange={setFilters} onClose={() => setSheet(false)} query={matchQ} noun={["bag", "bags"]} />}
       {editing && <BagForm bag={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} />}
       {copying && <BagForm bag={null} copyOf={copying} onClose={() => setCopying(null)} />}
+      {picking && <BagRecipePicker bag={picking} onClose={() => setPicking(null)} />}
     </div>
+  );
+}
+
+function BagRecipePicker({ bag, onClose }: { bag: Bag; onClose: () => void }) {
+  const { recipes, brews, gear } = useData();
+  const [query, setQuery] = useState("");
+  const [brewing, setBrewing] = useState<BrewPlan | null>(null);
+  const uses = new Map<number, number>();
+  for (const brew of brews) {
+    if (brew.inventoryId === bag.id && brew.recipeId != null && brew.mine !== false) {
+      uses.set(brew.recipeId, (uses.get(brew.recipeId) ?? 0) + 1);
+    }
+  }
+  const ownRecipes = recipes.filter((r) => r.mine !== false).sort((a, b) =>
+    Number(b.inventoryId === bag.id) - Number(a.inventoryId === bag.id) ||
+    (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || a.name.localeCompare(b.name));
+  const needle = query.trim().toLowerCase();
+  const shown = ownRecipes.filter((r) => [r.name, r.brewerName, r.coffee].some((v) => v?.toLowerCase().includes(needle)));
+  const pick = (r: Recipe) => {
+    const saved = getPref<string | null>(`grinder.recipe.${r.id}`, null);
+    const selectedGrinderId = gear.some((g) => g.id === saved) ? saved : r.grinderId;
+    setBrewing({ ...planFromRecipe(r), inventoryId: bag.id, selectedGrinderId });
+  };
+
+  return (
+    <>
+      <FullScreen title="Choose a recipe" onClose={onClose}>
+        <div className="stack">
+          {ownRecipes.length > 0 && <SearchInput label="Search recipes" placeholder="Search recipes" value={query} onChange={setQuery} />}
+          {ownRecipes.length === 0 && <p className="card muted">Add a recipe in Recipes to brew this coffee.</p>}
+          {ownRecipes.length > 0 && shown.length === 0 && <p className="card muted">No recipes match.</p>}
+          {shown.map((r) => <button type="button" className="card bag-recipe-option" key={r.id} onClick={() => pick(r)}>
+            <strong>{r.name}</strong>
+            {r.brewerName && <span className="muted small">{r.brewerName}</span>}
+          </button>)}
+        </div>
+      </FullScreen>
+      {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} />}
+    </>
   );
 }
 
@@ -154,12 +195,12 @@ export function freshness(b: Pick<Bag, "roastDate" | "status" | "roastLevel" | "
 }
 
 /** The Stash card and Insights table show the same freshness scale and state. */
-export function MiniFreshness({ day, rest, peakEnd, text }: { day: number; rest: number; peakEnd: number; text: string }) {
+export function MiniFreshness({ day, rest, peakEnd, text, compact }: { day: number; rest: number; peakEnd: number; text: string; compact?: boolean }) {
   const d = Math.floor(day);
-  const word = d < rest ? `resting until day ${rest}` : d <= peakEnd ? "peak window" : "past peak";
+  const word = d < rest ? compact ? "resting" : `resting until day ${rest}` : d <= peakEnd ? compact ? "peak" : "peak window" : "past peak";
   return (
     <div className="mini-fresh" title={text} data-testid="bag-fresh">
-      <FreshnessBar day={day} rest={rest} peakEnd={peakEnd} label={text} />
+      <FreshnessBar day={day} rest={rest} peakEnd={peakEnd} label={text} compact={compact} />
       <div className="muted small" aria-hidden="true">Day {d} · {word}</div>
     </div>
   );
@@ -188,7 +229,7 @@ export function stock(b: Bag, brews: Brew[]): { text: string; tone: "warn" } | n
 
 /**
  * Everything a bag's buttons and ⋯ menu do, with their dialogs: shared by its Stash card and its coffee page.
- * `menu` = the ⋯ items, `buttons` = the next steps (Thaw… / Mark opened / Mark finished / Back to stash),
+ * `menu` = the ⋯ items, `buttons` = the next steps for the current bag status,
  * `forms` = the inline Use coffee / bag size rows, `dialogs` = render once.
  */
 export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page = false }: { canRecommend: boolean; onEdit: () => void; onDuplicate: () => void; page?: boolean }) {
@@ -270,6 +311,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     ...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []),
     { label: "Recipes", onClick: () => showOn("recipes") }, { label: "Brews", onClick: () => showOn("log") },
     ...(page ? [] : [{ label: "Edit", onClick: onEdit }]),
+    ...(!page && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
     ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []),
     { label: "Duplicate", onClick: onDuplicate },
     ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []),
@@ -282,11 +324,9 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
   ];
   const buttons = (
     <>
-      {/* The bag's next step is tinted: Thaw… while frozen, else Mark opened; Mark finished stays plain. */}
-      {/* On the coffee page Log brew is the tinted one. */}
-      {b.status !== "finished" && age.frozen && <button className={page ? "" : "primary"} onClick={() => setStorage("thaw")}>Thaw…</button>}
-      {b.status === "unopened" && <button className={age.frozen || page ? "" : "primary"} onClick={markOpened}>Mark opened</button>}
-      {b.status !== "finished" && <button onClick={() => setFinishing(true)}>Mark finished</button>}
+      {b.status !== "finished" && age.frozen && <button onClick={() => setStorage("thaw")}>Thaw…</button>}
+      {b.status === "unopened" && <button onClick={markOpened}>Mark opened</button>}
+      {page && b.status !== "finished" && <button onClick={() => setFinishing(true)}>Mark finished</button>}
       {b.status === "finished" && <button onClick={unfinish}>Back to stash</button>}
     </>
   );
@@ -323,103 +363,82 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
   return { menu, buttons, forms, dialogs, canUse, using, sizing, startUsing, startSizing, setStorage, startFinishing: () => setFinishing(true) };
 }
 
-function RemainingBar({ b }: { b: Bag }) {
-  return b.amountG && b.remainingG != null ? <RangeBar max={b.amountG} fill={b.remainingG} /> : null;
-}
-
-function RemainingActions({ b, act, offerFinish }: { b: Bag; act: ReturnType<typeof useBagActions>; offerFinish?: boolean }) {
-  if (b.remainingG == null) return act.sizing ? null : <button className="link" onClick={act.startSizing}>Add bag size</button>;
-  if (offerFinish && b.remainingG <= 0 && b.status !== "finished") {
-    return <button type="button" className="link small" onClick={act.startFinishing} data-testid="bag-empty-finish">None left: mark finished?</button>;
-  }
-  return act.canUse && !act.using ? <button type="button" className="link small" onClick={act.startUsing} aria-label={`Use coffee from ${b.name}`}>Use some</button> : null;
-}
-
 export function Remaining({ b, act }: { b: Bag; act: ReturnType<typeof useBagActions> }) {
+  const empty = b.remainingG != null && b.remainingG <= 0 && b.status !== "finished";
   return (
-    <div className="remaining">
-      {b.remainingG != null && <span>{fmtG(Math.max(0, b.remainingG))} g of {b.amountG}</span>}
-      <RemainingBar b={b} />
-      <RemainingActions b={b} act={act} offerFinish />
-    </div>
+    <MetricTile tile={{
+      key: "bag", label: "Remaining", testId: "bag-remaining",
+      value: b.remainingG != null ? fmtG(Math.max(0, b.remainingG)) : "—",
+      unit: b.remainingG != null ? "g" : undefined,
+      bar: b.amountG && b.remainingG != null ? { max: b.amountG, fill: b.remainingG } : undefined,
+      sub: b.amountG != null ? `of ${b.amountG} g` : undefined,
+    }}>
+      {b.remainingG == null && !act.sizing && <button type="button" className="link small" onClick={act.startSizing}>Add bag size</button>}
+      {empty ? (
+        <button type="button" className="link small" onClick={act.startFinishing} data-testid="bag-empty-finish">None left: mark finished?</button>
+      ) : act.canUse && !act.using && (
+        <button type="button" className="link small" onClick={act.startUsing} aria-label={`Use coffee from ${b.name}`}>Use some</button>
+      )}
+      {b.unloggedG !== 0 && b.remainingG != null && (
+        <p className="muted small" data-testid="bag-unlogged">
+          {b.unloggedG > 0 ? `Includes ${b.unloggedG} g used without a logged brew.` : `${-b.unloggedG} g more than the logged brews leave.`}
+        </p>
+      )}
+    </MetricTile>
   );
 }
 
 const compactDays = (days: number) => `${days} d`;
 
-function BagCard({ b, canRecommend, onEdit, onDuplicate }: { b: Bag; canRecommend: boolean; onEdit: () => void; onDuplicate: () => void }) {
-  const signin = useMe().me.signin;
+function BagCard({ b, canRecommend, onBrew, onEdit, onDuplicate }: { b: Bag; canRecommend: boolean; onBrew: () => void; onEdit: () => void; onDuplicate: () => void }) {
   const { brews, settings } = useData();
-  const roast = daysSince(b.roastDate);
-  const opened = daysSince(b.openedDate);
   const vocab = useVocab();
   const window = useBagWindow(b);
   const fresh = freshness({ ...b, restWindow: window }, vocab.roastLevels, settings.restWindows);
   const age = freshnessAge(b.roastDate, b.frozenPeriods);
-  const activeFreeze = age.frozen ? b.frozenPeriods.find((p) => !p.to) : undefined;
   const low = stock(b, brews);
+  const empty = b.remainingG != null && b.remainingG <= 0 && b.status !== "finished";
   const coffee = (isBlend(b) ? [blendWords(b), b.roastLevel] : [b.origin, b.processMethod, b.roastLevel]).filter(Boolean).join(" · ");
   const actions = useBagActions(b, { canRecommend, onEdit, onDuplicate });
-  const sinceRoast = b.frozenPeriods.length
-    ? age.effective != null ? durationLabel(age.effective, true) : null
-    : roast != null ? compactDays(roast) : null;
-  const sinceOpened = age.frozen && activeFreeze
-    ? durationLabel((Date.now() - Date.parse(activeFreeze.from)) / 86400000, true)
-    : opened != null ? compactDays(opened) : null;
 
   return (
     <article className={`card bag ${b.status}`} data-testid={`bag-${b.id}`}>
       <header>
         {b.photo && <img className="bag-thumb" src={b.photo} alt="" loading="lazy" />}
-        {/* The name is the card's link to the coffee page; it covers the card (buttons stay above it). */}
-        <h3><a className="bag-open" href={`#/brew/stash/bag-${b.id}`} data-testid="bag-open">{b.name}</a></h3>
-        {!age.frozen && <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>}
+        <div className="bag-heading">
+          <h3><a className="bag-open" href={`#/brew/stash/bag-${b.id}`} data-testid="bag-open">{b.name}</a></h3>
+          {b.roaster && <p className="eyebrow">{b.roaster}</p>}
+        </div>
         <Menu label={`More actions for ${b.name}`} items={actions.menu} />
       </header>
-      {age.frozen && <div className="bag-badges"><span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span><span className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</span></div>}
-      {b.roaster && <span className="eyebrow">{b.roaster}</span>}
-      {coffee && <div className="small muted">{coffee}</div>}
-      {b.tastingNotes.length > 0 && <ul className="tag-list" aria-label="Tasting notes" data-testid="bag-tags">{b.tastingNotes.map((t) => <li key={t}>{t}</li>)}</ul>}
-      {!age.frozen && fresh && window && age.effective != null && <MiniFreshness day={age.effective} rest={window.rest} peakEnd={window.peakEnd} text={fresh.text} />}
-      {(age.frozen || low) && (
-        <div className="nudges">
-          {low && <span className="nudge warn" data-testid="bag-low">{low.text}</span>}
-          {age.frozen && <span className="nudge frozen-note"><span aria-hidden="true">❄︎</span> Freshness clock paused.</span>}
-        </div>
+      <div className="bag-badges">
+        <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>
+        {age.frozen && <span className="status frozen" title="Freshness clock paused"><span aria-hidden="true">❄︎</span> Frozen</span>}
+        {b.finishedDate && <span className="muted small" data-testid="bag-finished">Finished {fmtDate(b.finishedDate)}</span>}
+      </div>
+      {coffee && <p className="small muted bag-coffee-line" title={coffee}>{coffee}</p>}
+      {!age.frozen && fresh && window && age.effective != null && <MiniFreshness day={age.effective} rest={window.rest} peakEnd={window.peakEnd} text={fresh.text} compact />}
+      {/* How much is left, as a bar over the bag's size (the text under it gives the grams). */}
+      {b.amountG && b.remainingG != null && b.status !== "finished" ? <div className="bag-remaining-bar" data-testid="bag-remaining-bar"><RangeBar max={b.amountG} fill={Math.max(0, b.remainingG)} /></div> : null}
+      <div className="row wrap small muted bag-stock-actions">
+        {b.remainingG != null ? (
+          <span><span data-testid="bag-remaining">{fmtG(Math.max(0, b.remainingG))} g</span> left</span>
+        ) : (
+          <span data-testid="bag-remaining">{!actions.sizing && <button type="button" className="link" onClick={actions.startSizing}>Add bag size</button>}</span>
+        )}
+        {low && (empty ? <button type="button" className="link small" onClick={actions.startFinishing} data-testid="bag-low">{low.text}</button> : <span data-testid="bag-low">{low.text}</span>)}
+      </div>
+      {b.tastingNotes.length > 0 && (
+        <ul className="tag-list" aria-label="Tasting notes" title={b.tastingNotes.join(", ")} data-testid="bag-tags">
+          {b.tastingNotes.map((t) => <li key={t}>{t}</li>)}
+        </ul>
       )}
-      {(sinceRoast || sinceOpened || b.remainingG != null) && <dl className="bag-stats">
-        {sinceRoast && <div><dt>{b.frozenPeriods.length ? "effective age" : "since roast"}</dt><dd>{sinceRoast}</dd></div>}
-        {sinceOpened && <div><dt>{activeFreeze ? "frozen for" : "opened"}</dt><dd>{sinceOpened}</dd></div>}
-        {b.remainingG != null && <div><dt>left</dt><dd data-testid="bag-remaining">{fmtG(Math.max(0, b.remainingG))} g</dd></div>}
-      </dl>}
-      <RemainingBar b={b} />
-      <div className="bag-stock-actions" data-testid={b.remainingG == null ? "bag-remaining" : undefined}><RemainingActions b={b} act={actions} /></div>
-      {!b.roastDate && (b.frozenPeriods?.length ?? 0) > 0 && <p className="hint">Roast date unknown. <button type="button" className="link" onClick={onEdit}>Add roast date</button> to estimate freshness.</p>}
-      {b.unloggedG !== 0 && b.remainingG != null && (
-        <div className="muted small" data-testid="bag-unlogged">
-          {b.unloggedG > 0 ? `Includes ${b.unloggedG} g used without a logged brew.` : `${-b.unloggedG} g more than the logged brews leave.`}
-        </div>
-      )}
+      {!b.roastDate && b.frozenPeriods.length > 0 && <p className="hint">Roast date unknown. <button type="button" className="link" onClick={onEdit}>Add roast date</button> to estimate freshness.</p>}
       {actions.forms}
-      {(() => {
-        // One quiet line of dates, price and the roaster's page (only what's recorded).
-        const bits = [
-          b.purchaseDate && <span key="b">Bought {fmtDate(b.purchaseDate)}</span>,
-          // "Since opened" above already says it, except once the bag is finished or frozen.
-          b.openedDate && (b.finishedDate || activeFreeze) && <span key="o" data-testid="bag-opened">Opened {fmtDate(b.openedDate)}</span>,
-          b.finishedDate && <span key="f" data-testid="bag-finished">Finished {fmtDate(b.finishedDate)}</span>,
-          activeFreeze && <span key="z">Frozen {fmtDate(activeFreeze.from)}</span>,
-          b.price != null && <span key="p">${b.price}</span>,
-          httpUrl(b.url) && <a key="u" href={httpUrl(b.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>,
-        ].filter(Boolean) as JSX.Element[];
-        return bits.length ? <div className="muted small meta-line">{bits.flatMap((x, i) => (i ? [<span key={`s${i}`} aria-hidden="true"> · </span>, x] : [x]))}</div> : null;
-      })()}
-      {b.rating != null && (signin ? <div className="row small"><span className="muted">You</span><Stars value={b.rating} /></div> : <Stars value={b.rating} />)}
-      {b.notes && <p className="small">{signin && <span className="muted">Your notes: </span>}{b.notes}</p>}
-      {(b.others?.length ?? 0) > 0 && (
-        <p className="small muted" data-testid="bag-others">{b.others!.map((o) => [o.name, o.rating != null ? `${fmtRating(o.rating)}★` : null, o.notes ? `“${o.notes}”` : null].filter(Boolean).join(" ")).join(" · ")}</p>
-      )}
-      <div className="row wrap card-actions">{actions.buttons}</div>
+      <div className="row wrap card-actions">
+        <button type="button" className="primary" onClick={onBrew}>Brew</button>
+        {actions.buttons}
+      </div>
       {actions.dialogs}
     </article>
   );

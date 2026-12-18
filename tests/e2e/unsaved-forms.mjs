@@ -22,7 +22,9 @@ try {
   await page.getByRole("button", { name: "Add a bag" }).click().then(() => page.getByTestId("add-new").click());
   await checkDiscard("#bf-name");
   await page.goto(`${base}/#/brew/log`);
-  await page.locator('[data-testid="brew-1"]').getByRole("button", { name: "Edit" }).click();
+  const entry = page.locator('[data-testid="brew-1"]');
+  await entry.getByRole("button", { name: "More actions for this entry" }).click();
+  await entry.getByTestId("edit-brew").click();
   await checkDiscard("#bl-notes");
   await page.goto(`${base}/#/discover/avoid`);
   await page.getByRole("button", { name: "Add to avoid list" }).click();

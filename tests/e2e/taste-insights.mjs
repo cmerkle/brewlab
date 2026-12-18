@@ -78,14 +78,17 @@ try {
     assert.equal(await page.getByTestId("hero-brews").textContent(), String(before), "Overview ignores them");
     await tab("Taste");
     await page.getByTestId("taste-section").getByRole("button", { name: "Clear all" }).click();
-    await page.waitForFunction((b) => Number(document.querySelector('[data-testid="taste-stats"] .stat-value')?.textContent) === b, before);
+    await page.waitForFunction((b) => Number(document.querySelector('[data-testid="taste-stats"] .num')?.textContent) === b, before);
   });
 
   await step("What stands out names a difference with its numbers; the profile shows each scale's difference", async () => {
     const f = page.getByTestId("taste-findings");
     await f.getByTestId("finding").first().waitFor();
-    assert.match(await f.getByTestId("finding").first().textContent(), /lean toward \w+: \d\.\d on .* against \d\.\d .*cups/);
-    assert.match(await f.textContent(), /tendencies, not causes/);
+    // Short on screen ("Top cups lean clean: 4.5 vs 3.6"); the scale and counts are in the tooltip and for screen readers.
+    assert.match(await f.getByTestId("finding").first().textContent(), /lean \w+: \d\.\d vs \d\.\d on .* cups/);
+    await f.getByRole("button", { name: "More info" }).first().click();
+    await page.getByText(/tendencies, not causes/).first().waitFor();
+    await f.getByRole("button", { name: "More info" }).first().click();
     const diffs = await page.getByTestId("taste-profile").getByTestId("tp-diff").allTextContents();
     assert.ok(diffs.length >= 5 && diffs.some((d) => /^[+−]\d\.\d\d toward /.test(d)), diffs.join(" | "));
     await page.getByTestId("taste-cohort").selectOption("quarters");
@@ -176,13 +179,21 @@ try {
     }
   });
 
-  await step("Brewing: the five settings first, then one grind chart with its picker; centred names its baseline", async () => {
+  await step("Coffee tab: days off roast and elevation against the rating (not on Brewing)", async () => {
+    await tab("Coffee");
+    await page.getByTestId("coffee-settings").locator(".taste-panels-even figcaption strong").first().waitFor();
+    const titles = await page.getByTestId("coffee-settings").locator(".taste-panels-even figcaption strong").allTextContents();
+    assert.ok(titles.includes("Days off roast"), titles.join(" | "));
+  });
+
+  await step("Brewing: one grind chart with its picker first, then the four settings you set; centred names its baseline", async () => {
     await tab("Brewing");
     const card = page.getByTestId("taste-settings"); await card.waitFor();
     await page.getByTestId("brewing-findings").waitFor();
-    const titles = await card.locator(".taste-panels").first().locator("figcaption strong").allTextContents();
-    assert.deepEqual(titles.slice(0, 2), ["Water temperature", "Ratio"]);
-    assert.ok(!titles.some((t) => t.startsWith("Grind")), "no grind among the first panels");
+    const titles = await card.locator(".taste-panels-even").locator("figcaption strong").allTextContents();
+    assert.deepEqual(titles, ["Water temperature", "Ratio", "Dose", "Brew time"].filter((t) => titles.includes(t)));
+    assert.ok(titles.length >= 2 && !titles.some((t) => /Grind|Days off roast|Elevation/.test(t)), titles.join(" | "));
+    assert.ok(await card.evaluate((el) => { const g = el.querySelector('[data-testid="taste-grind"]'), p = el.querySelector(".taste-panels-even"); return !!g && !!p && !!(g.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING); }), "grind comes first");
     const grind = card.getByTestId("taste-grind"); await grind.waitFor();
     assert.equal(await grind.getByTestId("taste-scatter").count(), 1, "one grinder shown");
     await page.getByTestId("taste-centred").check();
