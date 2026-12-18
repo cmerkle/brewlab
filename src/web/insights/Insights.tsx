@@ -57,7 +57,7 @@ const cents = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDi
 function ChartKind({ value, onChange, label }: { value: "bars" | "donut"; onChange: (v: "bars" | "donut") => void; label: string }) {
   return (
     <div className="seg big" role="group" aria-label={label}>
-      {([["bars", "Bars"], ["donut", "Donut"]] as const).map(([k, l]) => (
+      {([["donut", "Donut"], ["bars", "Bars"]] as const).map(([k, l]) => (
         <button key={k} className={value === k ? "on" : ""} aria-pressed={value === k} onClick={() => onChange(k)}>{l}</button>
       ))}
     </div>
