@@ -274,6 +274,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   **Tabs** (`#/brew/insights/<tab>`, `INSIGHT_TABS`/`InsightsTabs` in Insights.tsx, rendered by App under the title bar like Settings'; owner-approved
   2026-12-15): Overview (headline numbers, activity, running totals, rating/ratio charts), Coffee (Your coffee + What you rate highest), Gear (Gear and
   recipes), Taste, Brewing. Switching tabs replaces the history entry (Back leaves Insights); the period and whose brews carry across tabs.
+  Person views use their decorated log and their Use coffee taps. Gear and brew activity use full doses from brews they made.
+  `decorateBrews(..., whole: true)` keeps one full dose per household brew and combines ratings and scale answers from its drinkers
+  at the usual half-star and whole-stop precision. Household and other-person details are read-only. Bag spend, finished bags and
+  the stash table follow stash visibility. The stash table always uses the signed-in person's brew log and settings.
   **Taste and Brewing** (`src/web/insights/Taste.tsx` `TasteSection view`, math in `src/shared/taste.ts`, owner-approved from a prototype, 2026-12-14)
   share their filters (`BREW_FACETS` less rating/tasted/went, no dates; pref `insights.tasteFilters`; the other tabs ignore them) and the weighting
   toggle (`insights.tasteWeight`: each cup / each coffee = mean of coffee means). A coffee = its bag, else its folded name (`knownCoffee`); a cup with

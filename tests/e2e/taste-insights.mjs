@@ -255,6 +255,14 @@ try {
     }
     await d.close();
   });
+  await step("Overview leaves unrated days out of the sparkline", async () => {
+    await tab("Overview");
+    await page.getByTestId("insights-unit").getByRole("button", { name: "Day", exact: true }).click();
+    const rating = page.getByTestId("insight-kpis").locator(".tile-rating");
+    const spark = rating.getByTestId("sparkline");
+    await spark.waitFor();
+    assert.ok(await spark.locator("polyline, circle").count() > 1, "the line separates runs of rated days");
+  });
   await step("Coffee: Bars / Donut switches every Your coffee chart; the donut's legend adds up; the choice is remembered", async () => {
     await page.goto(`${base}/#/brew/insights/coffee`);
     const card = page.getByTestId("chart-coffee-roaster");

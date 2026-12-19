@@ -1,5 +1,5 @@
 // Insights → Coffee: the bags in your stash as a table, with the columns you pick (a per-device pref) and sorting by
-// any column. Everything comes from the loaded bags, your brews and your Use coffee taps — the same numbers as each
+// any column. Everything comes from the loaded bags and your brews — the same numbers as each
 // bag's coffee page (bagStats) and the Stash's freshness (effectiveWindow + restState).
 import { elevationMid, fmtElevation, inUnit, type ElevationUnit } from "../../shared/elevation";
 import { blendOrSingle, blendWords } from "../../shared/composition";
@@ -9,7 +9,6 @@ import { fmtDate, useData, usePref, useVocab } from "../ui";
 import { bagStats, effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, restState, REST_STATE_LABELS } from "../../shared/stash";
 import { groupText, textKey } from "../../shared/filters";
-import type { InsightUse } from "../../shared/insights";
 import { MiniFreshness, freshness } from "../brew/Stash";
 
 type Sortable = string | number | null;
@@ -86,7 +85,7 @@ function LeftBar({ left, size }: { left: number; size: number | null }) {
   );
 }
 
-export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; uses: InsightUse[] }) {
+export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]; shared: boolean }) {
   const { settings } = useData();
   const vocab = useVocab();
   const [picked, setPicked] = usePref<string[]>("insights.stashColumns", DEFAULT_STASH_COLUMNS);
@@ -101,7 +100,7 @@ export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; 
 
   const rows: Row[] = useMemo(() => bags.filter((b) => archived || b.status !== "finished").map((bag) => {
     const mine = brews.filter((x) => x.inventoryId === bag.id);
-    const stats = bagStats(bag, mine, uses.filter((u) => u.inventoryId === bag.id));
+    const stats = bagStats(bag, mine, []);
     const win = effectiveWindow(bag, brews, vocab.roastLevels, settings.restWindows, settings.freshness);
     const st = restState(bag.roastDate, bag.roastLevel, today, vocab.roastLevels, settings.restWindows, bag.frozenPeriods, win);
     const fa = freshnessAge(bag.roastDate, bag.frozenPeriods);
@@ -112,7 +111,7 @@ export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; 
     const restKey = !done && st && fa.effective != null ? ["resting", "peak", "past"].indexOf(st) * 100000 + fa.effective : null;
     return { bag, stats, rest: !done && st ? REST_STATE_LABELS[st] : null, restKey, age: fa.effective == null ? null : Math.floor(fa.effective), frozen: !!fa.frozen && !done,
       fresh: note && win ? { day: fa.effective!, rest: win.rest, peakEnd: win.peakEnd, text: note.text } : null, elevUnit: settings.elevationUnit ?? "m" };
-  }), [bags, brews, uses, vocab, settings.restWindows, settings.freshness, settings.elevationUnit, today, archived]);
+  }), [bags, brews, vocab, settings.restWindows, settings.freshness, settings.elevationUnit, today, archived]);
 
   const applied = shown.filter((c) => active(c, filters[c.id]));
   const sorted = useMemo(() => {
@@ -139,11 +138,12 @@ export function StashTable({ bags, brews, uses }: { bags: Bag[]; brews: Brew[]; 
     <section className="card insight-card wide" data-testid="stash-table">
       <header className="insight-head">
         <div className="insight-title">
-          <h3>Bags in your stash</h3>
+          <h3>{shared ? "Bags in the shared stash" : "Bags in your stash"}</h3>
           <div className="muted small" data-testid="stash-count">
             {applied.length ? `${sorted.length} of ${rows.length} bags` : `${rows.length} bag${rows.length === 1 ? "" : "s"} ${archived ? "including archived" : "open or unopened"}`} · tap a heading to sort, its funnel to filter
             {applied.length > 0 && <> · <button type="button" className="link small" onClick={() => { setFilters({}); setEditing(null); }}>Clear filters</button></>}
           </div>
+          {shared && <div className="muted small">Freshness, brew history and ratings use your settings and log.</div>}
         </div>
         <div className="row stash-table-picks">
         <label className="toggle-row small"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} data-testid="stash-archived" /><span>Archived</span></label>

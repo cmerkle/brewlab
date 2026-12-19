@@ -42,7 +42,7 @@ export function InsightsTabs({ active }: { active: string }) {
 type Scope = "brewed" | "grams" | "stash" | "all";
 /** What the "Your coffee" charts count. Only those four charts; brews and grams follow the period, bags don't. */
 const SCOPES: Record<Scope, { label: string; hint: string }> = {
-  brewed: { label: "Brews in this period", hint: "Cups drunk in the period, grouped by their Stash bags." },
+  brewed: { label: "Cups in this period", hint: "Cups drunk in the period, grouped by their Stash bags." },
   grams: { label: "Coffee used in this period", hint: "Coffee from cups drunk in the period and Use coffee taps, grouped by Stash bag." },
   stash: { label: "Bags in your stash now", hint: "Open and unopened bags today (the period doesn't apply)." },
   all: { label: "Every bag you've had", hint: "All bags, finished ones included (the period doesn't apply)." },
@@ -65,9 +65,9 @@ function ChartKind({ value, onChange, label }: { value: "bars" | "donut"; onChan
 }
 
 /** Under the cost chart: what Cost per cup averages, and what wasn't counted for want of a price. */
-function CostFoot({ priced, unpricedCups, unpricedG }: { priced: number; unpricedCups: number; unpricedG: number }) {
+function CostFoot({ priced, unpricedCups, unpricedG, household }: { priced: number; unpricedCups: number; unpricedG: number; household: boolean }) {
   const parts = [
-    priced ? `Cost per cup averages ${priced} cup${priced === 1 ? "" : "s"}: your share of shared brews; Use coffee counts in the chart but isn't a cup.` : null,
+    priced ? `The average uses ${priced} ${household ? (priced === 1 ? "brew" : "brews") : (priced === 1 ? "cup" : "cups")}. ${household ? "Each brew uses its full dose." : "Shared brews use the selected drinker’s share."} Use coffee contributes to the chart total.` : null,
     unpricedG > 0 ? `${Math.round(unpricedG)} g from bags without a price or size isn't counted${unpricedCups ? ` (${unpricedCups} cup${unpricedCups === 1 ? "" : "s"})` : ""}.` : null,
   ].filter(Boolean);
   return parts.length ? <p className="muted small insight-foot" data-testid="cost-foot">{parts.join(" ")}</p> : null;
@@ -138,7 +138,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const brews = who === "me" ? myBrews : theirs?.who === who ? theirs.brews : [];
   const person = others.find((u) => String(u.id) === who);
   const subject = who === "household" ? "household" : person?.id ?? me.user?.id ?? 1;
-  const dialogs = useBrewDialogs(who === "me" ? undefined : { whose: person?.name ?? null, selfId: person?.id ?? 0 });
+  const dialogs = useBrewDialogs(who === "me" ? undefined : { whose: person?.name ?? null, selfId: person?.id });
   const [drill, setDrill] = useState<Drill | null>(null);
   // "Use coffee" taps (grams without a brew), for the same person or people; reloaded when bags change (a tap changes one).
   const [usesFor, setUsesFor] = useState<{ who: string; uses: InsightUse[] } | null>(null);
@@ -149,7 +149,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   }, [who, bags]);
   const uses = usesFor?.who === who ? usesFor.uses : [];
   const [period, setPeriod] = usePref<Period>("insights.period", "30d");
-  const [scope, setScope] = usePref<Scope>("insights.scope", "brewed");
+  const [scopePick, setScope] = usePref<Scope>("insights.scope", "brewed");
+  const scope = scopePick in SCOPES ? scopePick : "brewed";
   const [unitPick, setUnitPick] = useState<Unit | null>(null);
   const [bestBy, setBestBy] = useState<BestBy>("origin");
   const [bestRecipe, setBestRecipe] = useState(""); // "" = every recipe
@@ -204,14 +205,16 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const brewStreak = streak(d.made, now);
   const madeWords = who === "me" ? "brews you made" : person ? `brews ${person.name} made` : "household brews";
   const drankWords = who === "me" ? "cups you drank" : person ? `cups ${person.name} drank` : "household brews";
-  const coffeeWord: [string, string] = fromBrews ? ["cup", "cups"] : ["bag", "bags"];
+  const cupNoun = who === "household" ? "brew" : "cup";
+  const cupWord: [string, string] = [cupNoun, `${cupNoun}s`];
+  const coffeeWord: [string, string] = fromBrews ? cupWord : ["bag", "bags"];
   const periodLabel = PERIODS[p].label;
   const openDrill = (title: string, value: string, details: Omit<Drill, "title">) =>
     setDrill({ title: `${title}: ${value}`, testId: "insights-drill", period: periodLabel, ...details });
   const brewMark = (title: string, value: string, cups: Brew[], noun: "brew" | "cup" = "brew") =>
     cups.length ? () => openDrill(title, value, { cups, noun }) : undefined;
   const openCoffee = (title: string, value: string, items: CoffeeUse<Brew>[]) => openDrill(title, value, {
-    cups: items.flatMap((x) => x.brew ? [x.brew] : []), uses: items.flatMap((x) => x.use ? [x.use] : []),
+    cups: items.flatMap((x) => x.brew ? [x.brew] : []), uses: items.flatMap((x) => x.use ? [x.use] : []), noun: cupNoun, coffeeGrams: true,
   });
 
   const rankRows = (r: { rows: Ranked[] }, word: [string, string]) =>
@@ -219,14 +222,18 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const rankTable = (r: { rows: Ranked[] }, what: string, count: string, share = "Share") =>
     ({ head: [what, count, share, "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, x.count, pct(x.share), x.avgRating ?? "—"]) });
   // Gear by grams: the figure is the coffee, the brew count moves to the secondary text.
-  const gramRows = (r: { rows: Ranked[] }) =>
+  const gramRows = (r: { rows: Ranked[] }, words: [string, string] = ["brew", "brews"]) =>
     r.rows.map((x) => ({ other: !!x.other, label: x.other ? `Other (${x.other})` : x.label, value: x.value, figure: grams(Math.round(x.value)),
-      sub: [pct(x.share), `${x.count} brew${x.count === 1 ? "" : "s"}`, x.avgRating != null ? `${x.avgRating}★` : null].filter(Boolean).join(" · ") }));
-  const gramTable = (r: { rows: Ranked[] }, what: string, share = "Share") =>
-    ({ head: [what, "Coffee (g)", share, "Brews", "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, Math.round(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
+      sub: [pct(x.share), `${x.count} ${words[x.count === 1 ? 0 : 1]}`, x.avgRating != null ? `${x.avgRating}★` : null].filter(Boolean).join(" · ") }));
+  const gramTable = (r: { rows: Ranked[] }, what: string, share = "Share", count = "Brews") =>
+    ({ head: [what, "Coffee (g)", share, count, "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, Math.round(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
 
 
   if (!loaded) return <p className="muted">Loading…</p>;
+  const viewingLoading = (who !== "me" && theirs?.who !== who) || usesFor?.who !== who;
+  const sharedStash = me.signin && settings.sharing.stash;
+  const stashSpend = sharedStash ? "Household spend" : "Spent on bags";
+  const stashSubject = sharedStash ? "the shared stash" : "your stash";
 
   const gearCards: { title: string; key: (b: Brew) => string | null }[] = [
     { title: "Brewers", key: (b) => b.brewerName },
@@ -254,6 +261,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       : bestBy === "recipe" ? x.recipe : bestBy === "brewer" ? x.brewer : bestBy === "grinder" ? x.grinder : x.value),
     (x) => x.rating, 1, 12);
   const bestLabel = BEST_BY.find((f) => f.field === bestBy)!.label;
+  const bestTitle = who === "me" ? "What you rate highest" : person ? `What ${person.name} rates highest` : "What the household rates highest";
 
   return (
     <div className="stack insights" data-testid="insights">
@@ -278,7 +286,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         )}
       </div>
 
-      {tab === "overview" && <>
+      {viewingLoading ? <p className="muted" role="status">Loading Insights…</p> : tab === "overview" && <>
       {/* Brews made leads full width on a phone (its sparkline gets the room), then Coffee used + Average rating, then six in pairs/threes. */}
       <div className="insight-kpis" data-testid="insight-kpis">
       <MetricCards label="Headline numbers" className="insight-hero" leadWide tiles={[
@@ -296,8 +304,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },
         { key: "dose", label: "Coffees", value: String(d.k.coffees), testId: "kpi-coffees" },
         { key: "bag", label: "Bags finished", value: String(d.k.bagsFinished) },
-        { key: "cost", label: me.signin ? "Household spend" : "Spent on bags", value: d.k.spent != null ? money(d.k.spent) : "—" },
-        { key: "cost", label: "Cost per cup", value: d.cost.avg != null ? cents(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01) },
+        { key: "cost", label: stashSpend, value: d.k.spent != null ? money(d.k.spent) : "—" },
+        { key: "cost", label: who === "household" ? "Cost per brew" : "Cost per cup", value: d.cost.avg != null ? cents(d.cost.avg) : "—", testId: "kpi-cup-cost", sub: delta(d.cost.avg, d.costPrev?.avg ?? null, p, cents, 0.01) },
         { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
       ]} />
       </div>
@@ -317,23 +325,23 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </ChartCard>
 
         <EventChart testId="chart-cum-grams" title="Coffee used" events={used} range={d.range} unit={unit}
-          format={(g) => grams(Math.round(g))} sub={drankWords} onDay={openCoffee}>
+          format={(g) => grams(Math.round(g))} sub={who === "household" ? "Full household brew doses" : person ? `${person.name}’s share of brew doses` : me.signin ? "Your share of brew doses" : undefined} onDay={openCoffee}>
           {d.taps.length > 0 && <p className="muted small insight-foot" data-testid="cum-grams-uses">Includes {grams(Math.round(d.taps.reduce((sum, u) => sum + u.grams, 0)))} taken with Use coffee.</p>}
         </EventChart>
 
-        <EventChart testId="chart-cum-spend" title={me.signin ? "The household's spend on beans" : "Spent on beans"} events={spend.events}
-          range={d.range} unit={unit} format={money} sub="By purchase date"
+        <EventChart testId="chart-cum-spend" title={sharedStash ? "Household spend on beans" : "Spent on beans"} events={spend.events}
+          range={d.range} unit={unit} format={money} sub={me.signin ? `Purchases in ${stashSubject}` : "By purchase date"}
           onDay={(title, value, bags) => openDrill(title, value, { bags })}>
           {spend.skipped > 0 && <p className="muted small insight-foot">{spend.skipped} bag{spend.skipped === 1 ? " has" : "s have"} no price or purchase date.</p>}
         </EventChart>
 
-        <ChartCard testId="chart-cost" title={`Cost of your coffee per ${unit}`}
+        <ChartCard testId="chart-cost" title={who === "me" ? `Cost of your coffee per ${unit}` : `Coffee cost per ${unit}`}
           sub={`${cents(costTl.total)} · priced coffee from ${drankWords} and Use coffee taps`}
           table={{ head: [unit, "Cost", "Coffee (g)", "No price (g)"], rows: costTl.buckets.filter((b) => b.grams || b.unpricedG).map((b) => [b.label, cents(b.cost), b.grams, b.unpricedG || "—"]) }}>
           <ColumnChart data={costTl.buckets.map((b) => ({ label: b.label, value: b.cost, detail: b.grams ? `${b.grams} g${b.unpricedG ? `, ${b.unpricedG} g without a price` : ""}` : b.unpricedG ? `${b.unpricedG} g without a price` : undefined,
             open: b.items.length ? () => openCoffee(`Cost of your coffee per ${unit}`, b.label, b.items) : undefined }))}
             unit={["", ""]} format={cents} tickFormat={money} ariaLabel={`Cost of your coffee per ${unit}`} height={190} />
-          <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} />
+          <CostFoot priced={d.cost.priced} unpricedCups={d.cost.unpriced} unpricedG={costTl.unpricedG} household={who === "household"} />
         </ChartCard>
 
         <ChartCard testId="chart-rating-trend" title={`Average rating per ${unit}`} sub={`Ratings for ${drankWords} · 1★ red to 5★ green`}
@@ -347,10 +355,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
             })} />
         </ChartCard>
 
-        <ChartCard testId="chart-ratings" title="Brew ratings" sub={`${ratings.reduce((sum, r) => sum + r.count, 0)} ratings · ${drankWords}`}
-          table={{ head: ["Rating", "Cups"], rows: ratings.map((c) => [c.label, c.count]) }}>
+        <ChartCard testId="chart-ratings" title="Brew ratings" sub={`${ratings.reduce((sum, r) => sum + r.count, 0)} ratings · ${drankWords}${who === "household" ? " · Drinkers’ ratings averaged per brew" : ""}`}
+          table={{ head: ["Rating", who === "household" ? "Brews" : "Cups"], rows: ratings.map((c) => [c.label, c.count]) }}>
           <ColumnChart data={ratings.map((c) => ({ label: c.label, value: c.count, color: rateColor(c.stars),
-            open: brewMark("Brew ratings", c.label, c.items, "cup") }))} unit={["cup", "cups"]} ariaLabel="Brews by rating" height={170} labelGap={24} />
+            open: brewMark("Brew ratings", c.label, c.items, cupNoun) }))} unit={cupWord} ariaLabel="Brews by rating" height={170} labelGap={24} />
         </ChartCard>
 
         <ChartCard testId="chart-ratios" title="Brew ratios" sub={`Water to coffee · ${madeWords}`}
@@ -362,7 +370,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </div>
       </>}
 
-      {tab === "gear" && <>
+      {!viewingLoading && tab === "gear" && <>
       <div className="insight-section-head">
         <div>
           <h2 className="insight-section">Gear and recipes</h2>
@@ -371,7 +379,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         <div className="row wrap section-picks">
           <ChartKind value={gearChart} onChange={setGearChart} label="Gear and recipes as" />
           <div className="seg big" role="group" aria-label="Gear and recipes by">
-            {([["brews", "Brews"], ["grams", "Coffee used"]] as const).map(([k, l]) => (
+            {([["brews", "Brews"], ["grams", "Coffee brewed"]] as const).map(([k, l]) => (
               <button key={k} className={measure === k ? "on" : ""} aria-pressed={measure === k} onClick={() => setMeasure(k)}>{l}</button>
             ))}
           </div>
@@ -387,7 +395,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
             <ChartCard key={g.title} wide={gearShown.length % 2 === 1 && i === gearShown.length - 1} testId={`chart-${g.title.toLowerCase().replace(/\s+/g, "-")}`} title={g.title}
               sub={byGrams ? `${grams(Math.round(r.total))} of coffee` : `${r.total} brew${r.total === 1 ? "" : "s"}`}
               table={byGrams ? gramTable(r, what) : rankTable(r, what, "Brews")}>
-              <RankChart kind={gearChart} rows={rows} total={byGrams ? grams(Math.round(r.total)) : String(r.total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee used" : "brews"}`}
+              <RankChart kind={gearChart} rows={rows} total={byGrams ? grams(Math.round(r.total)) : String(r.total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee brewed" : "brews"}`}
                 empty="No brews in this period." note={r.missing ? `${r.missing} brew${r.missing === 1 ? "" : "s"} without one recorded.` : undefined} />
             </ChartCard>
           );
@@ -395,16 +403,18 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </div>
       </>}
 
-      {tab === "coffee" && <>
+      {!viewingLoading && tab === "coffee" && <>
       <div className="insight-section-head">
         <div>
-          <h2 className="insight-section">Your coffee</h2>
-          <div className="muted small" data-testid="coffee-scope-hint">{SCOPES[scope].hint}</div>
+          <h2 className="insight-section">{fromBrews ? (person ? `Coffee ${person.name} drank` : who === "household" ? "Household coffee" : "Your coffee") : sharedStash ? "Shared stash" : "Your stash"}</h2>
+          <div className="muted small" data-testid="coffee-scope-hint">{fromBrews && who === "household"
+            ? scope === "grams" ? "Full brew doses and Use coffee taps, grouped by Stash bag." : "One entry per household brew, grouped by Stash bag."
+            : SCOPES[scope].hint}{fromBrews && who !== "me" && !sharedStash && " Only bags visible to you are used for coffee attributes."}</div>
         </div>
         <div className="row wrap section-picks">
           <ChartKind value={coffeeChart} onChange={setCoffeeChart} label="Your coffee as" />
-          <select className="pill-select" aria-label="Your coffee charts count" value={scope in SCOPES ? scope : "brewed"} onChange={(e) => setScope(e.target.value as Scope)}>
-            {(Object.keys(SCOPES) as Scope[]).map((s) => <option key={s} value={s}>{SCOPES[s].label}</option>)}
+          <select className="pill-select" aria-label="Your coffee charts count" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+            {(Object.keys(SCOPES) as Scope[]).map((s) => <option key={s} value={s}>{s === "brewed" && who === "household" ? "Brews in this period" : SCOPES[s].label}</option>)}
           </select>
         </div>
       </div>
@@ -421,13 +431,13 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           // 2 brews had Ethiopia in it = 50%, and the shares add up to more than 100% (the card's subtitle says why).
           const r = split && onceTotal > 0 ? { ...r0, rows: r0.rows.map((x) => ({ ...x, share: (byGrams ? x.value : x.count) / onceTotal })) } : r0;
           const shareUnit = byGrams ? "coffee used" : coffeeWord[1];
-          const chartRows = byGrams ? gramRows(r) : rankRows(r, coffeeWord as [string, string]);
+          const chartRows = byGrams ? gramRows(r, cupWord) : rankRows(r, coffeeWord);
           const rows = chartRows.map((row, i) => {
             const group = r.rows[i];
             const coverage = split ? `${pct(group.share)} of ${shareUnit}` : undefined;
             return { ...row, sliceValue: group.foldedValue, coverage,
               open: () => openDrill(f.label, row.label, fromBrews ? {
-                coverage, cups: group.items.flatMap((x) => x.brew ? [{ ...x.brew, bag: x.bag }] : []),
+                coverage, noun: cupNoun, coffeeGrams: byGrams, cups: group.items.flatMap((x) => x.brew ? [{ ...x.brew, bag: x.bag }] : []),
                 uses: group.items.flatMap((x) => x.use ? [x.use] : []),
               } : {
                 coverage, bags: group.items.flatMap((x) => x.bag ? [x.bag] : []),
@@ -439,18 +449,19 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const shareHeading = split ? `Share of ${shareUnit}` : "Share";
           const noBag = fromBrews ? d.coffeeItems.filter((x) => !x.bag && !x.use).length : 0;
           const what = f.label.replace(/s$/, "");
+          const countLabel = fromBrews ? who === "household" ? "Brews" : "Cups" : "Bags";
           return (
             // An odd card out takes the full width, like the Gear tab's, so the grid has no gap.
             <ChartCard key={f.field} wide={COFFEE_FIELDS.length % 2 === 1 && i === COFFEE_FIELDS.length - 1} testId={`chart-coffee-${f.field}`} title={f.label}
               sub={(byGrams ? `${grams(Math.round(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · each coffee can count in several groups" : "")}
-              table={byGrams ? gramTable(r, what, shareHeading) : rankTable(r, what, fromBrews ? "Brews" : "Bags", shareHeading)}>
+              table={byGrams ? gramTable(r, what, shareHeading, countLabel) : rankTable(r, what, countLabel, shareHeading)}>
               <RankChart kind={coffeeChart} rows={rows} sliceBasis={sliceBasis} total={byGrams ? grams(Math.round(onceTotal)) : String(onceTotal)} ariaLabel={`${f.label}: share of ${coffeeChart === "donut" ? sliceBasis ?? shareUnit : shareUnit}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
                 note={noBag ? `${noBag} brew${noBag === 1 ? " wasn't" : "s weren't"} from a Stash bag.` : r.missing ? `${r.missing} without one recorded.` : undefined} />
             </ChartCard>
           );
         })}
 
-        <ChartCard wide testId="chart-best" title="What you rate highest" sub={`Each one's average rating against yours${recipePick && bestBy !== "recipe" ? ` for ${recipePick}` : ""}${bestOverall != null ? `, ${bestOverall.toFixed(1)}★ across ${bestPool.length} rated brews` : ""}. Paler: fewer than 3 cups.`}
+        <ChartCard wide testId="chart-best" title={bestTitle} sub={`Each group's rating against the overall average${recipePick && bestBy !== "recipe" ? ` for ${recipePick}` : ""}${bestOverall != null ? `, ${bestOverall.toFixed(1)}★ across ${bestPool.length} rated brews` : ""}. Paler: fewer than 3 cups.`}
           action={
             <div className="row wrap chart-picks">
               <select className="pill-select small-select" aria-label="Rate by" value={bestBy} onChange={(e) => setBestBy(e.target.value as BestBy)}>
@@ -464,19 +475,19 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
               )}
             </div>
           }
-          table={{ head: [bestLabel.replace(/ies$/, "y").replace(/s$/, ""), "Avg rating", "Against your average", "Rated brews"], rows: best.map((b) => [b.label, `${b.avgRating}★`, bestOverall != null ? `${b.avgRating! >= bestOverall ? "+" : "−"}${Math.abs(b.avgRating! - bestOverall).toFixed(1)}★` : "—", b.rated]) }}>
+          table={{ head: [bestLabel.replace(/ies$/, "y").replace(/s$/, ""), "Avg rating", "Against overall average", "Rated brews"], rows: best.map((b) => [b.label, `${b.avgRating}★`, bestOverall != null ? `${b.avgRating! >= bestOverall ? "+" : "−"}${Math.abs(b.avgRating! - bestOverall).toFixed(1)}★` : "—", b.rated]) }}>
           {best.length > 0 && bestOverall != null
             ? <DriverList rows={best.map((b) => ({ label: b.label, avg: b.avgRating!, diff: b.avgRating! - bestOverall, n: b.rated,
-                open: brewMark("What you rate highest", b.label, b.items.map((x) => ({ ...x.brew, bag: x.bag })), "cup") }))} overall={bestOverall} few={3} />
+                open: brewMark(bestTitle, b.label, b.items.map((x) => ({ ...x.brew, bag: x.bag })), cupNoun) }))} overall={bestOverall} few={3} />
             : <p className="muted small">{bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" || bestBy === "recipe" || bestBy === "brewer" || bestBy === "grinder" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."}</p>}
         </ChartCard>
 
         <CoffeeSettings brews={d.drankInP} onDrill={(x) => setDrill({ ...x, period: periodLabel })} onOpen={dialogs.open} />
-        <StashTable bags={bags} brews={brews} uses={uses} />
+        <StashTable bags={bags} brews={myBrews} shared={sharedStash} />
       </div>
       </>}
 
-      {(tab === "taste" || tab === "brewing") && <TasteSection view={tab} brews={d.drankInP} onDrill={(d) => setDrill({ ...d, period: periodLabel })} onOpen={dialogs.open} />}
+      {!viewingLoading && (tab === "taste" || tab === "brewing") && <TasteSection view={tab} brews={d.drankInP} person={person?.name} household={who === "household"} onDrill={(d) => setDrill({ ...d, period: periodLabel })} onOpen={dialogs.open} />}
       {drill && <DrillSheet d={drill} onClose={() => setDrill(null)} onOpen={dialogs.open} />}
       {dialogs.dialogs}
     </div>

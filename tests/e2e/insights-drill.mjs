@@ -18,7 +18,7 @@ const waitText = (locator, text) => locator.filter({ hasText: text }).waitFor();
 const tab = (page, name) => page.getByTestId("insights-tabs").getByRole("link", { name, exact: true }).click();
 const details = (page) => page.getByTestId("insights-drill");
 const back = async (page) => {
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("dialog").waitFor({ state: "detached" });
 };
 const grams = (page) => page.getByTestId("kpi-grams").locator(".num");
@@ -51,6 +51,7 @@ try {
   const brew = await call(admin, "/brews", "POST", {
     inventoryId: bag.id, doseG: 24, waterG: 384, brewedAt: today.toISOString(),
     drinkers: [memberId], brewerDrank: true, brewerId: demo[0].brewerId, method: demo[0].method,
+    rating: 3, sliders: { sweetness: 2 },
   });
   assert.ok(brew.drinkers.some((p) => p.id === memberId));
   await call(member, `/brews/${brew.id}`, "PUT", { rating: 4.5, sliders: { sweetness: 4 } });
@@ -87,6 +88,7 @@ try {
     await card.locator(".hit[role=button]").tap();
     await dialog.getByRole("heading", { name: new RegExp(`^${name} per day:`) }).waitFor();
     await waitText(details(p), "1 Use coffee tap · 6 g");
+    await waitText(details(p), "12 g of coffee");
     assert.equal(await details(p).locator(".taste-cup").count(), 1);
     await back(p);
   }
@@ -162,7 +164,7 @@ try {
   await back(a);
   await tab(a, "Gear");
   const brewers = a.getByTestId("chart-brewers");
-  await a.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Coffee used" }).click();
+  await a.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Coffee brewed" }).click();
   const gearMark = brewers.locator(".barlist-mark[role=button]");
   assert.match(await gearMark.getAttribute("aria-label"), /21 g/);
   await gearMark.press("Enter");
@@ -170,9 +172,55 @@ try {
   await back(a);
   const fromPat = await call(admin, `/brews?who=${memberId}`);
   assert.deepEqual(fromPat.map((b) => [b.id, b.mine]), [[own.id, false], [brew.id, false]]);
+  assert.deepEqual([fromPat[1].rating, fromPat[1].sliders, fromPat[1].share], [4.5, { sweetness: 4 }, 0.5]);
   const whole = await call(admin, "/brews?who=household");
   assert.equal(whole.length, demo.length + 2);
-  console.log("✓ Viewing Pat uses Pat's brew ownership. Gear uses the full dose, and the household lists each brew once.");
+  const combined = whole.find((b) => b.id === brew.id);
+  assert.deepEqual([combined.rating, combined.sliders, combined.share], [4, { sweetness: 3 }, 1]);
+  assert.deepEqual(combined.drinkers.map((d) => d.rating), [3, 4.5]);
+  const drinkerRating = await call(admin, `/brews/${own.id}`, "PUT", { rating: 5, sliders: { strength: 2 } });
+  assert.equal(drinkerRating.rating, 5);
+  const afterRating = await call(admin, "/brews?who=household");
+  assert.deepEqual(afterRating.find((b) => b.id === own.id).sliders, { strength: 2 });
+  assert.equal(afterRating.find((b) => b.id === own.id).rating, 5);
+  console.log("✓ Viewing Pat uses Pat's own results and brew ownership. Household combines only the people who drank each brew.");
+
+  await who(a, "Household").click();
+  await tab(a, "Overview");
+  await waitText(a.getByTestId("chart-ratings"), "household brews");
+  await a.getByTestId("chart-ratings").getByRole("button", { name: /^4★:.*brew/ }).click();
+  await details(a).getByRole("button", { name: /Twin Hills/ }).click();
+  const householdDetails = a.getByTestId("brew-details");
+  await householdDetails.getByRole("heading", { name: "Household rating" }).waitFor();
+  assert.equal(await a.getByTestId("save-rating").count(), 0);
+  assert.equal(await a.getByTestId("remove-from-log").count(), 0);
+  await waitText(householdDetails.getByTestId("brew-household"), "Pat · 4.5★");
+  await back(a);
+
+  await tab(a, "Coffee");
+  await a.getByRole("heading", { name: "Household coffee" }).waitFor();
+  await a.getByRole("heading", { name: "Bags in the shared stash" }).waitFor();
+  for (const name of ["Taste", "Brewing"]) {
+    await tab(a, name);
+    await waitText(a.getByTestId("taste-section"), "Each brew combines its drinkers’ ratings and scale answers");
+    await waitText(a.getByTestId("taste-stats"), "With scale answers");
+  }
+
+  await call(admin, "/settings", "PUT", { sharing: { ...sharing, insights: true, stash: false } });
+  await call(member, "/inventory", "POST", { name: "Private Test Lot", price: 37, purchaseDate: date });
+  await a.reload();
+  await tab(a, "Overview");
+  await waitText(a.getByTestId("chart-cum-spend"), "Purchases in your stash");
+  await tab(a, "Coffee");
+  await a.getByRole("heading", { name: "Bags in your stash" }).waitFor();
+  assert.equal(await a.getByTestId("stash-table").getByText("Private Test Lot").count(), 0);
+  await call(admin, "/settings", "PUT", { sharing: { ...sharing, insights: false } });
+  assert.equal((await member.request.get("/api/brews?who=household")).status(), 403);
+  assert.equal((await member.request.get("/api/coffee-uses?who=1")).status(), 403);
+  await a.reload();
+  await a.getByTestId("chart-best").waitFor();
+  assert.equal(await a.getByTestId("insights-who").count(), 0);
+  console.log("✓ Shared topics and drill-downs agree across all five tabs. Stash and Insights sharing work independently.");
 } finally {
   try {
     if (enabled) {

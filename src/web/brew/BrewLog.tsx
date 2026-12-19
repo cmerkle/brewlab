@@ -118,7 +118,7 @@ export function byMonth<T extends { brewedAt: string }>(brews: T[]): { key: stri
  * The brew dialogs (Details, Re-brew, Edit, Log a brew) for a list of brews: the Brew Log and a coffee's page.
  * `viewing` = someone else's log (read-only; their name and id).
  */
-export function useBrewDialogs(viewing?: { whose: string | null; selfId: number }) {
+export function useBrewDialogs(viewing?: { whose: string | null; selfId?: number }) {
   const { recipes } = useData();
   const { me } = useMe();
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
@@ -130,7 +130,7 @@ export function useBrewDialogs(viewing?: { whose: string | null; selfId: number 
   const [reopened, setReopened] = useState<Reopen | null>(null);
   const tried = useRef(false);
   useEffect(() => {
-    if (tried.current || !loaded) return;
+    if (tried.current || !loaded || viewing) return;
     tried.current = true;
     const r = reopenFor(["brew-details", "brew-form"]);
     if (!r) return;
@@ -139,7 +139,7 @@ export function useBrewDialogs(viewing?: { whose: string | null; selfId: number 
     setReopened(r);
     if (r.kind === "brew-details" && b) setDetails(b);
     else if (r.kind === "brew-form") { setNewFor(r.state.bagId ?? null); setEditing(b ?? "new"); }
-  }, [loaded, brews]);
+  }, [loaded, brews, viewing]);
   const kept = (kind: string, id: number | null) => reopened && reopened.kind === kind && reopened.id === id ? reopened.state : undefined;
   const rebrew = (b: Brew) => {
     // Start that exact brew again: the logged dose / water / grinder / grind setting / steps.
@@ -158,7 +158,7 @@ export function useBrewDialogs(viewing?: { whose: string | null; selfId: number 
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} />}
       {editing && <BrewForm brew={editing === "new" ? null : editing} bagId={editing === "new" ? newFor : null} keep resume={kept("brew-form", editing === "new" ? null : editing.id)}
         onClose={() => { setEditing(null); setNewFor(null); setReopened(null); }} />}
-      {details && <BrewDetails brew={details} whose={viewing?.whose ?? null} kept={kept("brew-details", details.id)}
+      {details && <BrewDetails brew={details} whose={viewing?.whose ?? null} readOnly={readOnly} kept={kept("brew-details", details.id)}
         selfId={viewing ? viewing.selfId : me.user?.id}
         onSaved={setDetails}
         onClose={() => { setDetails(null); setReopened(null); }} onRebrew={() => { const b = details; setDetails(null); setReopened(null); rebrew(b); }}
@@ -301,22 +301,22 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
  * rating and notes (editable), and everyone else's ratings. The brewer also gets Edit brew (the full
  * editor); viewing someone else's log (`whose`) it's all read-only.
  */
-function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSaved, kept }: {
-  brew: Brew; whose: string | null; selfId: number | undefined; onClose: () => void; onEdit?: () => void; onRebrew: () => void; onSaved: (brew: Brew) => void;
+function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebrew, onSaved, kept }: {
+  brew: Brew; whose: string | null; readOnly: boolean; selfId: number | undefined; onClose: () => void; onEdit?: () => void; onRebrew: () => void; onSaved: (brew: Brew) => void;
   /** What was typed here before a page reload (`useKeepForReload`). */
   kept?: Record<string, any>;
 }) {
   const canAsk = useAssistantAvailable();
   const { me } = useMe();
   const { reload, act } = useData();
-  const readOnly = Boolean(whose);
+  const household = readOnly && whose === null;
   const theirs = b.mine === false && !readOnly;
   const [rating, setRating] = useState<number | null>(kept ? kept.rating : b.rating);
   const [notes, setNotes] = useState<string>(kept?.notes ?? b.notes ?? "");
   const [taste, setTaste] = useState<string[]>(kept?.taste ?? b.tasteTags ?? []);
   const [sliders, setSliders] = useState<Record<string, number>>(kept?.sliders ?? b.sliders ?? {});
   const [process, setProcess] = useState<string[]>(kept?.process ?? b.processTags ?? []);
-  useKeepForReload(whose ? null : "brew-details", b.id, { rating, notes, taste, sliders, process });
+  useKeepForReload(readOnly ? null : "brew-details", b.id, { rating, notes, taste, sliders, process });
   const own = !readOnly && b.mine !== false;
   // Your own brew you made for others and didn't drink: nothing of yours to rate, only notes and how it went.
   const notMine = own && b.brewerDrank === false;
@@ -326,7 +326,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
   const changed = rating !== b.rating || notes !== (b.notes ?? "") || !same(taste, b.tasteTags) || !sameSliders(sliders, b.sliders) || (own && !same(process, b.processTags));
   const close = () => { if (confirmDiscard(changed)) onClose(); };
   // The rating here is the log owner's (yours, or theirs when viewing their log); list everyone else's.
-  const others = (b.drinkers ?? []).filter((d) => d.id !== selfId);
+  const others = (b.drinkers ?? []).filter((d) => d.id !== selfId && d.drank !== false);
   const save = () => act(async () => {
     const saved = await api.put<Brew>(`/api/brews/${b.id}`, { rating, notes: notes.trim() || null, tasteTags: taste, sliders, ...(own ? { processTags: process } : {}) });
     await reload(["brews"]);
@@ -351,7 +351,8 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
       <div className="stack grouped" data-testid="brew-details">
         <p className="muted small">
           {fmtDate(b.brewedAt)}
-          {b.brewedBy ? ` · ${b.brewedBy} made this brew${(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => (d.id === me.user?.id ? "you" : d.name)).join(", ")}` : " for you"}` : (b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}
+          {readOnly ? ` · ${b.brewedBy ?? (b.userId === me.user?.id ? "You" : whose ?? "A household member")} made this brew`
+            : b.brewedBy ? ` · ${b.brewedBy} made this brew${(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => (d.id === me.user?.id ? "you" : d.name)).join(", ")}` : " for you"}` : (b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}
         </p>
         <div className="card"><BrewFacts brew={b} /></div>
         {readOnly && !!b.timeline?.steps.length && <BrewSteps b={b} />}
@@ -359,12 +360,12 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
         {canAsk && !readOnly && <button type="button" className="link small" style={{ alignSelf: "flex-start" }} data-testid="ask-brew" onClick={() => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` })}>Ask the assistant about this brew</button>}
         {readOnly ? (
           <section className="card stack tight">
-            <h3 className="eyebrow">{whose}'s rating</h3>
+            <h3 className="eyebrow">{household ? "Household rating" : `${whose}'s rating`}</h3>
             {b.rating != null ? <Stars value={b.rating} /> : <p className="muted small">Not rated</p>}
             <SliderDots values={b.sliders} />
-            {b.tasteTags?.length > 0 && <p className="small">Tasted: {b.tasteTags.join(", ")}</p>}
+            {!household && b.tasteTags?.length > 0 && <p className="small">Tasted: {b.tasteTags.join(", ")}</p>}
             {b.processTags?.length > 0 && <p className="small">Went: {b.processTags.join(", ")}</p>}
-            {b.notes && <p className="small">{b.notes}</p>}
+            {b.notes && <p className="small">{household ? `Brewer notes: ${b.notes}` : b.notes}</p>}
           </section>
         ) : (
           <div className="group">
@@ -380,7 +381,7 @@ function BrewDetails({ brew: b, whose, selfId, onClose, onEdit, onRebrew, onSave
         )}
         {others.length > 0 && (
           <section className="card stack tight drank-it" data-testid="brew-household">
-            <h3 className="eyebrow">{notMine ? "Drank it" : "Also drank it"}</h3>
+            <h3 className="eyebrow">{household || notMine ? "Drank it" : "Also drank it"}</h3>
             <ul className="plain small">
               {others.map((d) => <li key={d.id}><strong>{d.name}</strong>{d.rating != null ? ` · ${fmtRating(d.rating)}★` : " · not rated yet"}{d.tasteTags?.length ? ` · ${d.tasteTags.join(", ")}` : ""}</li>)}
             </ul>

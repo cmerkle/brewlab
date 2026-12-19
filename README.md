@@ -139,6 +139,8 @@ The rest and peak windows are rules of thumb you can change (*Settings → Brewi
 - **What you rate highest:** each coffee, roaster, origin, roast level, process, variety, recipe, brewer, grinder or water against your average rating (values with fewer than three rated brews are drawn paler); optionally for one recipe.
 Insights has five tabs: **Overview**, **Coffee**, **Gear**, **Taste** and **Brewing**. The period applies to all of them.
 
+When the household shares Insights, the person picker scopes the brew charts. **Brews made** and the Gear tab use the brewer and the full dose. **Coffee used** in an individual view uses that drinker's share plus their **Use coffee** entries. **Household** counts each brew once and combines the drinkers' ratings and scale answers. Bag spending and the stash table follow stash sharing.
+
 - **Coffee** includes days off roast and elevation against ratings or answered scales for the selected period.
 - **Taste and Brewing** share their own filters (coffee, roaster, origin, process, roast, variety, recipe, brewer, grinder, method, water) and a switch between counting each cup or each coffee once (averages only).
   - **Taste:** *What stands out* (a few plain sentences about differences big enough and on enough cups and coffees, worked out without AI, with the sample counts and rules under ⓘ), your taste profile (4.5★+ cups against the rest, or top against bottom quarter, with the difference on each scale), the average rating at each stop of each scale, how your answers spread, scales by group (or each group against all cups), one scale across groups, two groups compared, a 5 × 5 grid of two scales, scales over time, and which scales go together.

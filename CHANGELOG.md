@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.1
+
+- Household Insights counts each brew once and averages ratings and scale answers from the people who drank it. Household brew details are read-only and still show each drinker's rating.
+- Insights separates the coffee a person drank, the full doses they brewed, and spending on bags in the visible stash. Coffee-used drill-downs show the grams attributed to each brew.
+- Overview cards keep the headline values, trends, and period comparisons. Rating trends leave gaps in periods with no rated cups.
+
 ## 0.20.0
 
 A new look across the app: every screen uses the same cards, with less text.

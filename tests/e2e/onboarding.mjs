@@ -965,7 +965,7 @@ try {
   const brewers = p.getByTestId("chart-brewers");
   check(/Hario V60 02/.test(await brewers.innerText()), "brews per brewer lists the V60");
   // Gear by coffee used: grams per grinder add up to the brews that recorded a grinder
-  await p.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Coffee used" }).click();
+  await p.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Coffee brewed" }).click();
   const gr = p.getByTestId("chart-grinders");
   await gr.getByRole("button", { name: "Table" }).click();
   const gSum = (await gr.locator("tbody tr td:nth-child(2)").allInnerTexts()).reduce((a, t) => a + Number(t.replace(/[^\d.]/g, "")), 0);

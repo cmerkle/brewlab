@@ -256,29 +256,52 @@ function recipeKey(r: any) {
 
 const namesOf = (db: DB) => new Map((db.prepare("SELECT id, name FROM users").all() as { id: number; name: string }[]).map((u) => [u.id, u.name]));
 
+type BrewTasting = { rating: number | null; tasteTags: string[]; sliders: Record<string, number> };
+
+/** One outcome per household brew, on the same half-star and five-stop scales as personal answers. */
+function householdOutcome(drinkers: BrewTasting[]) {
+  const ratings = drinkers.flatMap(({ rating }) => rating == null ? [] : [rating]);
+  const answers = new Map<string, number[]>();
+  for (const { sliders } of drinkers) {
+    for (const [id, stop] of Object.entries(sliders)) {
+      const stops = answers.get(id) ?? [];
+      stops.push(stop);
+      answers.set(id, stops);
+    }
+  }
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  return {
+    rating: ratings.length ? Math.round(mean(ratings) * 2) / 2 : null,
+    sliders: Object.fromEntries([...answers].map(([id, values]) => [id, Math.round(mean(values))])),
+  };
+}
+
 /**
  * Brews as one person sees them: who made it (`brewedBy`, null = you), who drank it (`drinkers`,
  * the brewer first, `drank: false` when they made it for the others) and your `share` of its coffee
  * (1 ÷ the people who drank it; 0 for a brewer who didn't) for Insights' grams. `whole`:
- * the household's view, where each brew counts once.
+ * the household's view, where each brew counts once and its outcome combines its drinkers' answers.
  */
 export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   const names = namesOf(db);
   const ids = JSON.stringify(rows.map((r) => r.id));
   // Everyone's own rating on a shared brew (the household sees each other's, like on a shared bag).
-  const others = new Map<number, { id: number; rating: number | null; tasteTags: string[] }[]>();
-  const brewerRating = new Map<number, { rating: number | null; tasteTags: string[] }>();
+  const others = new Map<number, ({ id: number } & BrewTasting)[]>();
+  const brewerRating = new Map<number, BrewTasting>();
+  const tasting = (row: { rating: number | null; tasteTags: string; sliders: string }): BrewTasting =>
+    ({ rating: row.rating ?? null, tasteTags: parseTags(row.tasteTags), sliders: whole ? parseSliders(row.sliders) : {} });
   if (rows.length) {
-    for (const d of db.prepare("SELECT brewId, userId, rating, tasteTags FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
-      others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, rating: d.rating ?? null, tasteTags: parseTags(d.tasteTags) }]);
-    for (const r of db.prepare("SELECT id, rating, tasteTags FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, { rating: r.rating ?? null, tasteTags: parseTags(r.tasteTags) });
+    for (const d of db.prepare("SELECT brewId, userId, rating, tasteTags, sliders FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
+      others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, ...tasting(d) }]);
+    for (const r of db.prepare("SELECT id, rating, tasteTags, sliders FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, tasting(r));
   }
   return rows.map((b) => {
-    const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { rating: null, tasteTags: [] }) }, ...(others.get(b.id) ?? [])];
+    const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { rating: null, tasteTags: [], sliders: {} }) }, ...(others.get(b.id) ?? [])];
     // A brew made for others (brewerDrank 0) still lists its brewer first, marked as not having drunk it.
     const drank = b.brewerDrank !== 0 || people.length < 2;
     return {
-      ...brewRow(b), mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
+      ...brewRow(b), ...(whole ? householdOutcome(drank ? people : people.slice(1)) : {}),
+      mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
       drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, ...(i === 0 && !drank ? { drank: false } : {}) })),
       share: whole ? 1 : b.userId === uid && !drank ? 0 : 1 / Math.max(1, people.length - (drank ? 0 : 1)),
     };
