@@ -56,7 +56,7 @@ export function CoffeeSettings({ brews, onDrill, onOpen }: { brews: Brew[]; onDr
     breakBy: "process", setBreakBy: none, breakScale: "extraction", setBreakScale: none, showScale: none };
   return <SettingsVsOutcome c={ctx} kind="coffee" />;
 }
-export function TasteSection({ brews, view, onDrill, onOpen }: { brews: Brew[]; view: TasteView; onDrill: (d: Drill) => void; onOpen: (b: Brew) => void }) {
+export function TasteSection({ brews, view, person, household, onDrill, onOpen }: { brews: Brew[]; view: TasteView; person?: string; household: boolean; onDrill: (d: Drill) => void; onOpen: (b: Brew) => void }) {
   const { gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (filters, group-by)
   const vocab = useBrewVocab();
@@ -79,6 +79,9 @@ export function TasteSection({ brews, view, onDrill, onOpen }: { brews: Brew[]; 
   const avgRating = T.summarize(cups, (b) => b.rating, w).mean;
   const brewers = new Set(cups.map((b) => b.brewerName).filter(Boolean)).size, grinders = new Set(cups.map((b) => b.grinderName).filter(Boolean)).size;
   const answered = cups.filter((b) => scales.some((s) => T.answerOf(b, s.id) != null)).length;
+  const whoseCups = person ? `cups ${person} drank` : "cups you drank";
+  const results = household ? "Each brew combines its drinkers’ ratings and scale answers. Ratings round to the nearest half star and scale answers to the nearest stop."
+    : view === "taste" ? `Scale answers and ratings for the ${whoseCups}.` : `Brew settings and outcomes for the ${whoseCups}.`;
 
   const ctx: Ctx = { cups, scales, w, gear, bags, onDrill, onOpen, comparison, setComparison: setCmp,
     breakBy, setBreakBy, breakScale, setBreakScale,
@@ -91,8 +94,8 @@ export function TasteSection({ brews, view, onDrill, onOpen }: { brews: Brew[]; 
     <section className="stack taste" data-testid="taste-section">
       <div className="insight-section-head">
         <div>
-          <h2 className="insight-section">{view === "taste" ? "How your cups taste" : "How you brew"}</h2>
-          <div className="muted small">{view === "taste" ? "Scale answers and ratings for the cups you drank." : "Brew settings and outcomes for the cups you drank."} These filters apply to the Taste and Brewing tabs.</div>
+          <h2 className="insight-section">{view === "taste" ? "Tasting results" : "Brewing settings and outcomes"}</h2>
+          <div className="muted small">{results} These filters apply to Taste and Brewing.</div>
         </div>
         <div className="row wrap taste-controls">
           <div className="seg" role="group" aria-label="Averages count">
@@ -106,7 +109,7 @@ export function TasteSection({ brews, view, onDrill, onOpen }: { brews: Brew[]; 
       <ActiveFilters facets={FACETS} dates={NO_DATES} filters={filters ?? NO_FILTERS} onChange={setFilters} />
       {/* The same metric cards as Overview's headline numbers. */}
       <MetricCards label="Taste totals" className="taste-stats" testId="taste-stats" tiles={[
-        { key: "cup", label: "Cups", value: String(cups.length) },
+        { key: "cup", label: household ? "Brews" : "Cups", value: String(cups.length) },
         { key: "dose", label: "Coffees", value: String(coffees), testId: "taste-coffees", sub: unknown ? `+ ${plural(unknown, "cup")} with no coffee recorded` : null },
         { key: "rating", label: "Average rating", value: avgRating != null ? `${avgRating.toFixed(2)}★` : "—" },
         { key: "scales", label: "With scale answers", value: String(answered) },

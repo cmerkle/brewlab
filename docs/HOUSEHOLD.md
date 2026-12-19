@@ -94,7 +94,11 @@ where they add their own rating and notes (only the brewer edits the dose, grind
 - The coffee comes out of the bag once.
 - In Insights, one brew counts toward **Brews made** for the brewer. **Coffee used** counts each
   drinker's share: 20 g for two people is 10 g each. A drinker's own rating counts toward their
-  **Average rating**. The Household view counts each brew once, at its full dose.
+  **Average rating**. The Household view counts each brew once, at its full dose. It averages the
+  ratings and scale answers from the people who drank that brew, rounding to the nearest half
+  star and scale stop. An unanswered rating or scale is left out of its average.
+- The Coffee tab's bag table uses the stash you can see and your own brew history, even when
+  you select someone else. Bag spending and finished counts also follow stash sharing.
 - Each drinker's rating feeds their own Discover taste.
 - **Made it for someone else?** Untick yourself. The brew stays in your log as one you made (marked
   *Made for Sam*), without a rating, scales or tasting notes of yours, and the coffee counts toward
