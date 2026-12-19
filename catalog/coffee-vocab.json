@@ -1,5 +1,5 @@
 {
-  "about": "Words for coffee bags: roast levels (with how long each usually rests and stays at its best, in days off roast — rules of thumb — and grindShift: how far Brew setup moves the grind, as a % of the method's range, negative = finer — starting values, not from a published source: the common advice is only a step or two finer for light roasts and coarser for dark; adjustable in More → Settings), processes, origins and tasting-note suggestions. Processes and origins also accept your own words.",
+  "about": "Words for coffee bags: roast levels (with how long each usually rests and stays at its best, in days off roast — rules of thumb — and grindShift: base coefficient for how far Brew setup moves the grind as a percentage of the starting setting, negative = finer — starting values, not from a published source: the common advice is only a step or two finer for light roasts and coarser for dark; adjustable in More → Settings), processes, origins and tasting-note suggestions. Processes and origins also accept your own words.",
   "version": 1,
   "roastLevels": [
     {

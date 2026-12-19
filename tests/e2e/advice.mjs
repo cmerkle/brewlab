@@ -26,13 +26,8 @@ try {
 
   const recipe = (await api("GET", "/api/recipes")).find((r) => r.id === 1002);
   await p.goto(`${BASE}/#/more/settings/brewing`);
-  await p.getByLabel("Per trial: grinder", { exact: true }).selectOption(recipe.grinderId);
-  const trial = p.locator(".card").filter({ has: p.getByRole("heading", { name: "For next time grind", exact: true }) });
-  const trialMove = trial.getByLabel("Per trial", { exact: true });
-  await trialMove.fill("1");
-  await trial.getByRole("button", { name: "Save", exact: true }).click();
-  await p.waitForFunction(async (id) => (await (await fetch("/api/setup")).json()).settings.brewAdvice.grindMoves?.[id]?.pourover === 1 / 3, recipe.grinderId);
-  check(true, "a native grind movement saves for the selected grinder and method");
+  await p.getByTestId("dose-nudge-settings").waitFor();
+  check(await p.getByRole("heading", { name: "For next time grind", exact: true }).count() === 0, "there is no fixed grind amount for advice");
 
   const brew = async (stars, taste, proc) => {
     await p.getByRole("button", { name: "Ready to brew" }).click();
@@ -72,9 +67,8 @@ try {
   await p.getByTestId("next-time-apply").click();
   await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, 91);
   const tempField = Number(await p.locator("#sd-temp").inputValue());
-  const odeTicks = (dial) => Math.trunc(dial) * 3 + Math.round((dial % 1) * 10);
-  check(tempField === 91 && odeTicks(Number(await p.locator("#sd-grind").inputValue())) === odeTicks(logged.grindSetting) - 1,
-    "Apply uses the configured single detent and keeps the actual brew temperature");
+  check(tempField === 91 && Number(await p.locator("#sd-grind").inputValue()) < logged.grindSetting,
+    "Apply changes the grind and keeps the actual brew temperature");
   await brew(4.5, ["sweet"], []);
   const follow = p.locator('[data-testid="follow-up"]');
   await follow.waitFor();

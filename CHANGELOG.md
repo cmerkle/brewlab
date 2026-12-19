@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Grind adjustments for dose, roast and For next time can be set in each grinder's own units for each brew method. Automatic adjustments default to Noticeable, with a Gentle option in Brewing settings.
-- For next time suggests one change at a time and can split the difference when comparable brews land on opposite sides of the target.
+- Dose and roast adjustments use a percentage of the starting grind setting. Set it per grinder and brew method, or use the Noticeable or Gentle defaults.
+- For next time suggests one change at a time. AI chooses the grind movement for each brew, and Brewlab can split the difference when comparable brews land on opposite sides of the target.
 
 ## 0.20.1
 

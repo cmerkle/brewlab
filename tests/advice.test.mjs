@@ -68,7 +68,6 @@ test("rules: one noticeable grind trial, or temperature when the grind cannot mo
   assert.deepEqual(sour.changes.map((c) => [c.kind, c.to]), [["grind", 4.7]]);
   assert.match(sour.changes[0].why, /Fast drawdown means the water ran through too fast/);
   assert.equal(adviseFromRules(input({ tasteTags: ["sour"] }), vocab, 4, "gentle").changes[0].to, 4.9);
-  assert.equal(adviseFromRules(input({ tasteTags: ["sour"] }), vocab, 4, "gentle", { zp6: { pourover: 0.6 } }).changes[0].to, 4.4);
   assert.deepEqual(adviseFromRules(input({ grindSetting: 8, tasteTags: ["bitter"] }), vocab).changes.map(c => [c.kind, c.to]), [["temp", 90]]);
   assert.deepEqual(adviseFromRules(input({ grindSetting: 8, tempC: 74, tasteTags: ["bitter"] }), vocab).changes, [], "a lower bound cannot turn cooling into heating");
 });
@@ -249,10 +248,10 @@ test("the follow-up keeps the brewed value, at the edges of the tolerance", asyn
   await call("DELETE", `/api/brews/${w.id}`);
 });
 
-test("AI suggestions: the prompt has the brew in full; one calibrated trial; rules when it fails", async () => {
+test("AI suggestions: the prompt has the brew in full; the model picks the grind move; rules when it fails", async () => {
   Object.assign(process.env, { LLM_PROVIDER: "openai-compatible", LLM_MODEL: "coach-test", LLM_BASE_URL: `http://127.0.0.1:${ai.address().port}/v1` });
   AI_REPLY = { diagnosis: "under", headline: "Under-extracted", note: null, changes: [
-    { kind: "grind", to: 0, text: "Grind finer", why: "It tasted sour" },
+    { kind: "grind", to: 4.9, text: "Grind finer", why: "It tasted sour" },
     { kind: "temp", to: 150, text: "Hotter water", why: "More extraction" },
     { kind: "technique", to: 3, text: "Swirl after the bloom", why: "Even bed" },
   ] };
@@ -260,10 +259,16 @@ test("AI suggestions: the prompt has the brew in full; one calibrated trial; rul
   await call("POST", "/api/brews", { recipeId: recipe.id, grinderId: grinder.id, doseG: 18, waterG: 300, rating: 2.5, tasteTags: ["thin"], brewedAt: "2026-11-10T08:00:00.000Z" });
   const s = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
   assert.deepEqual([s.basis, s.model, s.advice.diagnosis], ["ai", "coach-test", "under"]);
-  assert.deepEqual(s.advice.changes.map((c) => [c.kind, c.from, c.to]), [["grind", 5, 4.7]], "grind is one trial sized from the grinder");
+  assert.deepEqual(s.advice.changes.map((c) => [c.kind, c.from, c.to]), [["grind", 5, 4.9]], "the model can choose a smaller move than the rules");
   const prompt = prompts.at(-1);
   for (const part of ["## The brew", "Test ZP6", "pourover", "Pour: started 0:38 (planned 0:45, 7 s early); poured to 300 g", "Finished at 2:30", "tasted: sour, blueberry", "process: fast drawdown", "Sour or bitter: a bit sour", "## Earlier brews of the same recipe", "tasted thin"])
     assert.ok(prompt.includes(part), `prompt has "${part}"`);
+  AI_REPLY.changes[0].to = 4.4;
+  const larger = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
+  assert.equal(larger.advice.changes[0].to, 4.4, "the model can also choose a larger move");
+  AI_REPLY.changes = [{ ...AI_REPLY.changes[0], to: 5.4 }];
+  const wrongDirection = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
+  assert.equal(wrongDirection.basis, "rules", "a coarser move is rejected for this sour brew");
   // A reply that isn't the expected shape: rules of thumb, said so.
   AI_REPLY = { verdict: "make it better", changes: "lots" };
   const odd = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;

@@ -200,7 +200,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
     ratings: [L.rating!], tasteTags: L.tasteTags, processTags: L.processTags, sliders: [L.sliders ?? {}],
     doseG: L.doseG, waterG: L.waterG, tempC: L.tempC, grindSetting: L.grindSetting, method: methodOf(L, gear), grinder,
     totalTimeSec: L.totalTimeSec ?? L.timeline?.finishSec, targetSec: L.targetSec, targetMarginPct: settings.targetMarginPct,
-  }, vocab, settings.brewAdvice.belowRating, settings.adjustmentSize, settings.brewAdvice.grindMoves);
+  }, vocab, settings.brewAdvice.belowRating, settings.adjustmentSize);
   const one = advice.changes[0] ?? null;
   // The rule's numbers when it has them: "Grind finer: 22 → 21 clicks".
   const nums = one && one.from != null && one.to != null

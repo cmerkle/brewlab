@@ -11,7 +11,7 @@ import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
 import { adviseFromRules, somethingOff, stepWord, LEANS, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
 import { bracketAdvice, type TrialBrew } from "../shared/brew-trial.js";
 import { timelineLines, type Timeline } from "../shared/timeline.js";
-import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, trialGrindMove, adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, type GrinderLike, type Method, type GrindMoves, type AdjustmentSize } from "../shared/grind.js";
+import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, type GrinderLike, type Method, type AdjustmentSize } from "../shared/grind.js";
 
 export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
 
@@ -50,7 +50,7 @@ export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
 const fmtSec = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 /** The prompt: this brew in full, everyone's notes, and the last few brews of the same recipe or coffee. */
-export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, vocab = loadBrewVocab().vocab, firstTrial?: AdviceChange): string {
+export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, vocab = loadBrewVocab().vocab, firstTrial?: AdviceChange, size: AdjustmentSize = DEFAULT_ADJUSTMENT_SIZE): string {
   const b = input.brew;
   const g = input.grinder;
   const range = g && input.method ? rangeFor(g, input.method) : null;
@@ -72,7 +72,8 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     "Treat strength separately from extraction. Address channeling, dry spots or excess agitation before chasing a time or grinding finer. Use method-appropriate technique, and treat time as supporting evidence.",
     "For espresso strength, adjust yield at a fixed dose. For filter strength, change dose at fixed water or water at fixed dose, never both. Don't suggest hotter water for cold brew.",
     "Grind numbers are the grinder's own dial units. The method range is a starting point; the physical and operating limits constrain the trial. Temperatures are in °C and amounts in grams.",
-    ...(firstTrial ? [`Brewlab's reference trial for the recorded observations: ${firstTrial.text}${firstTrial.from != null && firstTrial.to != null ? ` (${firstTrial.from} to ${firstTrial.to})` : ""}. Base the size of a numeric change on that trial. Prefer it when the notes support it.`] : []),
+    size === "gentle" ? "The brewer prefers a gentler trial. Pick a small, measurable move for this grinder and brew." : "Pick a noticeable trial sized to the brew results, grinder and previous attempts. For mild symptoms or espresso, a smaller move may be appropriate.",
+    ...(firstTrial ? [`Brewlab's rules point to this direction: ${firstTrial.text}. Choose the amount using the brew results and any comparable attempts below.`] : []),
     "Write for the brewer, briefly and concretely.",
     "",
     "## The brew",
@@ -111,7 +112,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
 
 /** The model's answer made safe: numbers inside the grinder's dial and sensible limits, `from` filled in. */
 export function checkAiAdvice(out: { diagnosis: string; headline: string; changes: { kind: AdviceChange["kind"]; to: number | null; text: string; why: string }[]; note: string | null },
-  input: AdviceInput, vocab: BrewVocab, size: AdjustmentSize = DEFAULT_ADJUSTMENT_SIZE, moves?: GrindMoves, reference?: AdviceChange): Advice {
+  input: AdviceInput, vocab: BrewVocab, size: AdjustmentSize = DEFAULT_ADJUSTMENT_SIZE, reference?: AdviceChange): Advice {
   const changes: AdviceChange[] = [];
   const scale = adjustmentScale(size);
   const diagnosis = [...LEANS, "good", "unclear"].includes(out.diagnosis as any) ? out.diagnosis : "unclear";
@@ -126,14 +127,11 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
       from = input.grindSetting;
       const g = input.grinder, m = input.method;
       if (to != null && from != null && g && m && canGrind(g, m)) {
-        const nativeDirection = Math.sign(dialToValue(g, to) - dialToValue(g, from));
-        const direction = nativeDirection * (effectiveRanges(g)?.direction === "finer-up" ? -1 : 1);
+        const delta = dialToValue(g, to) - dialToValue(g, from);
+        const direction = Math.sign(delta) * (effectiveRanges(g)?.direction === "finer-up" ? -1 : 1);
         const grindRule = rule?.changes.find((change) => change.kind === "grind");
-        const percent = grindRule?.percent ?? vocab.leans.under.changes.find((change) => change.kind === "grind")?.percent ?? 0;
         if (!direction || (grindRule && direction !== Math.sign(grindRule.percent))) continue;
-        const amount = trialGrindMove(g, m, percent, size, moves);
-        if (!amount) continue;
-        to = moveGrind(g, from, direction * amount)?.dial ?? null;
+        to = moveGrind(g, from, direction * Math.abs(delta))?.dial ?? null;
         if (to == null) continue;
       } else if (to != null) {
         continue;
@@ -208,12 +206,12 @@ export async function makeSuggestion(db: DB, brewId: number, uid: number, auto: 
   const input = adviceInput(db, brew);
   if (auto && (!s.enabled || (s.when === "off" && !somethingOff(input, vocab, s)))) return null;
   const bracket = bracketForBrew(db, input, vocab);
-  const rules = bracket ?? adviseFromRules(input, vocab, s.belowRating, settings.adjustmentSize, s.grindMoves);
+  const rules = bracket ?? adviseFromRules(input, vocab, s.belowRating, settings.adjustmentSize);
   let advice = rules;
   let model: string | null = null;
   if (!bracket && s.useAi && llmEnabled() && process.env.DEMO !== "1") {
     try {
-      const result = checkAiAdvice(await adviseBrew(advicePrompt(db, input, vocab, rules.changes[0])), input, vocab, settings.adjustmentSize, s.grindMoves, rules.changes[0]);
+      const result = checkAiAdvice(await adviseBrew(advicePrompt(db, input, vocab, rules.changes[0], settings.adjustmentSize)), input, vocab, settings.adjustmentSize, rules.changes[0]);
       if (result.changes.length || !rules.changes.length) { advice = result; model = llmModel(); }
     } catch (e: any) {
       advice = { ...rules, note: `The AI couldn't answer (${String(e?.message ?? e).slice(0, 160)}), so these are rules of thumb.` };

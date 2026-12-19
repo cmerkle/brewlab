@@ -276,8 +276,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const bag = bags.find((b) => b.id === inventoryId) ?? null;
   const bagRoast = roastLevelOf(bag?.roastLevel, vocab.roastLevels);
   const recipeRoast = roastLevelOf(plan.roastLevel ?? recipes.find((r) => r.id === plan.recipeId)?.roastLevel, vocab.roastLevels);
-  const roastAdj = grinder ? roastGrindMove(grinder, method, bagRoast, recipeRoast, vocab.roastLevels, settings.roastNudge, settings.adjustmentSize) : null;
-  const doseMove = grinder && dose ? doseGrindMove(grinder, method, plan.doseG, dose, settings.doseNudge, settings.adjustmentSize) : 0;
+  const roastAdj = grinder && choice.setting != null ? roastGrindMove(grinder, method, choice.setting, bagRoast, recipeRoast, vocab.roastLevels, settings.roastNudge, settings.adjustmentSize) : null;
+  const doseMove = grinder && choice.setting != null && dose ? doseGrindMove(grinder, method, choice.setting, plan.doseG, dose, settings.doseNudge, settings.adjustmentSize) : 0;
   const nudge = grinder && choice.setting != null ? moveGrind(grinder, choice.setting, doseMove + (roastAdj?.move ?? 0)) : null;
   const suggested = nudge?.dial ?? choice.setting;
   const [typedGrind, setTypedGrind] = useState<{ value: number | null } | null>(resume ? { value: resume.grind } : null);

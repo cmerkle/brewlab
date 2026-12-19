@@ -3,7 +3,7 @@
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
 import { againstTarget, targetWords } from "./target.js";
-import { adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, moveGrind, trialGrindMove, type AdjustmentSize, type GrinderLike, type GrindMoves, type Method } from "./grind.js";
+import { adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, moveGrind, trialGrindMove, type AdjustmentSize, type GrinderLike, type Method } from "./grind.js";
 
 export const LEANS = ["under", "over", "slow", "fast", "uneven", "weak", "strong"] as const;
 export type Lean = (typeof LEANS)[number];
@@ -81,7 +81,6 @@ export interface BrewAdviceSettings {
   belowRating: number;
   /** Use the AI provider when there is one (else the rules of thumb). */
   useAi: boolean;
-  grindMoves?: GrindMoves;
 }
 export const DEFAULT_BREW_ADVICE: BrewAdviceSettings = { enabled: false, when: "off", belowRating: 4, useAi: true };
 
@@ -167,7 +166,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** The rules-of-thumb suggestion (no AI). */
 export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRating = DEFAULT_BREW_ADVICE.belowRating,
-  size = DEFAULT_ADJUSTMENT_SIZE, moves?: GrindMoves): Advice {
+  size = DEFAULT_ADJUSTMENT_SIZE): Advice {
   const leans = leansOf(input, vocab);
   const r = avg(input.ratings);
   if (!leans.length) {
@@ -187,7 +186,7 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
     if (strength && yieldChange) {
       const why = sour ? "More yield can draw out more from a sour shot while making it less concentrated."
         : "Less yield can limit extraction in a bitter shot while making it more concentrated.";
-      const trial = make(yieldChange, input, vocab, why, size, moves);
+      const trial = make(yieldChange, input, vocab, why, size);
       if (trial) return { basis: "rules", diagnosis: strength.lean, headline: sour ? "Sour and strong" : "Bitter and weak", changes: [trial], note: null };
     }
   }
@@ -203,7 +202,7 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
     for (const c of options) {
       if (changes.length >= max || taken.has(c.kind)) continue;
       if (c.methods && (!input.method || !c.methods.includes(input.method))) continue;
-      const made = make(c, input, vocab, why, size, moves);
+      const made = make(c, input, vocab, why, size);
       if (made) { changes.push(made); taken.add(c.kind); }
     }
     if (changes.length >= max) break;
@@ -212,12 +211,12 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   return { basis: "rules", diagnosis: leans[0].lean, headline: top.label, changes, note: null };
 }
 
-function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, size: AdjustmentSize, moves?: GrindMoves): AdviceChange | null {
+function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, size: AdjustmentSize): AdviceChange | null {
   switch (c.kind) {
     case "grind": {
       const word = c.percent < 0 ? "finer" : "coarser";
       if (b.grinder && b.method && b.grindSetting != null) {
-        const amount = trialGrindMove(b.grinder, b.method, c.percent, size, moves);
+        const amount = trialGrindMove(b.grinder, b.method, c.percent, size);
         const s = amount == null ? null : moveGrind(b.grinder, b.grindSetting, Math.sign(c.percent) * amount);
         if (s) return { kind: "grind", from: b.grindSetting, to: s.dial, grinderId: b.grinder.id, text: `Grind ${word}`, why };
         return null; // no usable move on this grinder

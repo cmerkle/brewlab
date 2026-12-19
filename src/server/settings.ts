@@ -25,7 +25,7 @@ const PrefTagSchema = z.object({
 });
 const PrefListSchema = z.array(PrefTagSchema).max(150).refine((l) => new Set(l.map((t) => t.id)).size === l.length, "Two tags in one list have the same id");
 const SectionSchema = z.object({ prefer: PrefListSchema, avoid: PrefListSchema, exclude: PrefListSchema });
-const GrindMovesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(0).max(10000)));
+const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)));
 export const SettingsSchema = z.object({
   tempUnit: z.enum(["C", "F"]),
   /** A coffee's elevation, shown and typed in metres or feet (stored in metres). */
@@ -58,7 +58,7 @@ export const SettingsSchema = z.object({
     percent: z.number().min(0).max(100),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
     coefficients: z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)).optional(),
-    moves: GrindMovesSchema.optional(),
+    percentages: GrindPercentagesSchema.optional(),
   }),
   /** Brew setup: stretch or shorten the step times when the dose differs from the recipe's (Brew setup's field starts here). */
   timeNudge: z.object({
@@ -80,7 +80,7 @@ export const SettingsSchema = z.object({
     baseline: z.string().regex(/^[a-z0-9-]{1,40}$/),
     shifts: z.record(z.string().regex(/^[a-z0-9-]{1,40}$/), z.number().min(-50).max(50)),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
-    moves: GrindMovesSchema.optional(),
+    percentages: GrindPercentagesSchema.optional(),
   }),
   /**
    * Brew improvement suggestions (off by default): after a brew, what to change next time, from how
@@ -92,7 +92,6 @@ export const SettingsSchema = z.object({
     when: z.enum(["off", "always"]),
     belowRating: z.number().min(0.5).max(5),
     useAi: z.boolean(),
-    grindMoves: GrindMovesSchema.optional(),
   }),
   /** Check GitHub once a day for a newer release (off by default: it's a request to github.com). */
   updateCheck: z.boolean(),

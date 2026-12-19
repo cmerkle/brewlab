@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { freshnessAge, validateFrozenPeriods, restState } from "../dist/shared/stash.js";
-import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, dosePercent, shiftGrind, doseGrindMove, moveGrind, roastGrindMove, trialGrindMove } from "../dist/shared/grind.js";
+import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, dosePercent, shiftGrind, doseGrindMove, moveGrind, roastGrindMove } from "../dist/shared/grind.js";
 
 test("dose adjustments are symmetric, method-specific, and use grinder reference spans and direction", () => {
   assert.equal(dosePercent("pourover", 15, 30), 40);
@@ -17,21 +17,23 @@ test("dose adjustments are symmetric, method-specific, and use grinder reference
   assert.equal(shiftGrind(g, "pourover", 99, 40).dial, 100);
 });
 
-test("native moves can leave the starting window and remain fixed when changing adjustment size", () => {
+test("dose and roast use the actual starting grind and can move beyond the method range", () => {
   const g = { id: "test", name: "Test grinder", grindRanges: { step: 1, min: 0, max: 160, methods: { pourover: { low: 80, high: 90 } } } };
   const m = "pourover";
-  const moves = { test: { [m]: 8 } };
-  const dose = (size, to, entered) => moveGrind(g, 85, doseGrindMove(g, m, 30, to, { ...DEFAULT_DOSE_NUDGE, moves: entered }, size))?.dial;
-  assert.equal(dose("noticeable", 60), 94);
-  assert.equal(dose("gentle", 60), 89);
-  assert.equal(dose("noticeable", 60, moves), 93);
-  assert.equal(dose("gentle", 15, moves), 77);
-  assert.equal(moveGrind(g, 159, 8).dial, 160);
+  const percentages = { test: { [m]: 5 } };
+  const dose = (dial, size, to, entered) =>
+    moveGrind(g, dial, doseGrindMove(g, m, dial, 30, to, { ...DEFAULT_DOSE_NUDGE, percentages: entered }, size))?.dial;
+  assert.equal(dose(85, "noticeable", 60), 94);
+  assert.equal(dose(85, "gentle", 60), 89);
+  assert.equal(dose(85, "noticeable", 60, percentages), 89);
+  assert.equal(dose(40, "noticeable", 60, percentages), 42);
+  assert.equal(dose(110, "noticeable", 60, percentages), 116);
+  assert.equal(dose(85, "gentle", 15, percentages), 81);
+  assert.equal(dose(159, "gentle", 60, percentages), 160);
   const levels = [{ id: "light" }, { id: "medium-light" }, { id: "medium" }];
-  const roast = roastGrindMove(g, m, levels[0], levels[2], levels,
-    { ...DEFAULT_ROAST_NUDGE, enabled: true, moves: { test: { [m]: 3 } } }, "gentle");
-  assert.equal(roast.move, -6);
-  assert.equal(trialGrindMove(g, m, -5, "gentle", moves), 8);
+  const cfg = { ...DEFAULT_ROAST_NUDGE, enabled: true, percentages };
+  assert.equal(roastGrindMove(g, m, 85, levels[0], levels[2], levels, cfg, "gentle").move, -8.5);
+  assert.equal(roastGrindMove(g, m, 40, levels[0], levels[2], levels, cfg, "gentle").move, -4);
 });
 
 test("freezing pauses age across multiple cycles and validates corrections", () => {
