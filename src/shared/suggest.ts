@@ -3,23 +3,26 @@
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
 import { againstTarget, targetWords } from "./target.js";
-import { shiftGrind, type GrinderLike, type Method } from "./grind.js";
+import { adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, moveGrind, trialGrindMove, type AdjustmentSize, type GrinderLike, type GrindMoves, type Method } from "./grind.js";
 
 export const LEANS = ["under", "over", "slow", "fast", "uneven", "weak", "strong"] as const;
 export type Lean = (typeof LEANS)[number];
 
-export type LeanChange =
+export type LeanChange = (
   | { kind: "grind"; percent: number }
   | { kind: "temp"; deltaC: number }
   | { kind: "dose"; percent: number }
-  | { kind: "technique"; text: string };
+  | { kind: "water"; percent: number }
+  | { kind: "technique"; text: string }
+) & { methods?: Method[] };
 
-export interface BrewWord { label: string; leans?: Lean[]; aliases?: string[]; good?: boolean; tip?: string }
+export interface BrewWord { label: string; leans?: Lean[]; aliases?: string[]; good?: boolean; tip?: string; tipMethods?: Method[] }
 export interface BrewVocab {
   version: number;
   leans: Record<Lean, { label: string; why: string; changes: LeanChange[] }>;
   taste: BrewWord[];
   process: BrewWord[];
+  flowMethods?: Method[];
   limits: { tempMinC: number; tempMaxC: number; maxChanges: number };
   /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
   sliders: SliderDef[];
@@ -78,6 +81,7 @@ export interface BrewAdviceSettings {
   belowRating: number;
   /** Use the AI provider when there is one (else the rules of thumb). */
   useAi: boolean;
+  grindMoves?: GrindMoves;
 }
 export const DEFAULT_BREW_ADVICE: BrewAdviceSettings = { enabled: false, when: "off", belowRating: 4, useAi: true };
 
@@ -109,7 +113,7 @@ export function findWord(words: BrewWord[], tag: string): BrewWord | null {
 }
 
 /** Which causes the tags point to, with the words behind each (most mentioned first). */
-export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders" | "totalTimeSec" | "targetSec" | "targetMarginPct">, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
+export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders" | "totalTimeSec" | "targetSec" | "targetMarginPct"> & { method?: Method | null }, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
   const m = new Map<Lean, string[]>();
   const add = (tags: string[], words: BrewWord[]) => {
     for (const tag of tags) {
@@ -121,26 +125,33 @@ export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "
   add(input.processTags, vocab.process);
   for (const sc of input.sliders ?? []) for (const d of vocab.sliders) {
     const n = sc?.[d.id];
-    if (n == null) continue;
+    if (n == null || d.retired) continue;
     for (const l of offTarget(d, n).leans) m.set(l, [...(m.get(l) ?? []), stepWord(d, n)]);
   }
   // Outside its target time: short = the water ran through fast, long = slow (the same leans as a fast or slow drawdown).
-  if (input.targetSec != null && input.totalTimeSec != null) {
+  if (input.method && vocab.flowMethods?.includes(input.method) && input.targetSec != null && input.totalTimeSec != null) {
     const at = againstTarget(input.totalTimeSec, input.targetSec, input.targetMarginPct);
-    if (at.state !== "in") { const lean: Lean = at.state === "short" ? "fast" : "slow"; m.set(lean, [...(m.get(lean) ?? []), targetWords(input.totalTimeSec, input.targetSec, input.targetMarginPct)]); }
+    if (at.state !== "in") {
+      const lean: Lean = at.state === "short" ? "fast" : "slow";
+      // Time by itself is weaker evidence than observed taste or flow.
+      if (!m.has(lean === "fast" ? "over" : "under") && !m.has(lean === "fast" ? "slow" : "fast")) {
+        m.set(lean, [...(m.get(lean) ?? []), targetWords(input.totalTimeSec, input.targetSec, input.targetMarginPct)]);
+      }
+    }
   }
   // Sour and bitter together is the classic sign of uneven extraction (channeling): some of the
   // coffee over-, some under-extracted. Fix the evenness before moving the grind either way.
-  if (m.has("under") && m.has("over")) {
-    m.set("uneven", [...(m.get("uneven") ?? []), ...m.get("under")!, ...m.get("over")!]);
-    m.delete("under");
-    m.delete("over");
+  if ((m.has("under") && m.has("over")) || (m.has("slow") && (m.has("fast") || m.has("under"))) || (m.has("fast") && m.has("over"))) {
+    const conflicting = ["under", "over", "slow", "fast"] as const;
+    m.set("uneven", [...(m.get("uneven") ?? []), ...conflicting.flatMap((lean) => m.get(lean) ?? [])]);
+    for (const lean of conflicting) m.delete(lean);
   }
+  if (m.has("weak") && m.has("strong")) { m.delete("weak"); m.delete("strong"); }
   // Flow first (it explains the taste), then evenness, then extraction, then strength.
   const order: Lean[] = ["slow", "fast", "uneven", "over", "under", "weak", "strong"];
   return [...m.entries()]
     .map(([lean, words]) => ({ lean, words: [...new Set(words)] }))
-    .sort((a, b) => b.words.length - a.words.length || order.indexOf(a.lean) - order.indexOf(b.lean));
+    .sort((a, b) => Number(b.lean === "uneven") - Number(a.lean === "uneven") || b.words.length - a.words.length || order.indexOf(a.lean) - order.indexOf(b.lean));
 }
 
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -155,17 +166,30 @@ const list = (ws: string[]) => (ws.length <= 1 ? ws.join("") : `${ws.slice(0, -1
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /** The rules-of-thumb suggestion (no AI). */
-export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRating = DEFAULT_BREW_ADVICE.belowRating): Advice {
+export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRating = DEFAULT_BREW_ADVICE.belowRating,
+  size = DEFAULT_ADJUSTMENT_SIZE, moves?: GrindMoves): Advice {
   const leans = leansOf(input, vocab);
   const r = avg(input.ratings);
   if (!leans.length) {
     const good = [...input.tasteTags.map((t) => findWord(vocab.taste, t)), ...input.processTags.map((t) => findWord(vocab.process, t))].some((w) => w?.good);
-    if ((r != null && r >= belowRating) || good)
+    if (r != null ? r >= belowRating : good)
       return { basis: "rules", diagnosis: "good", headline: "Nothing to change", changes: [], note: "Nothing in this brew points to a problem: brew it the same way next time." };
     return {
       basis: "rules", diagnosis: "unclear", headline: "Not sure what to change", changes: [],
       note: "Nothing in the tags points one way. Add how it tasted and how it went (sour, bitter, fast drawdown…) and the suggestion can say what to change.",
     };
+  }
+  if (input.method === "espresso" && !leans.some(({ lean }) => lean === "uneven" || lean === "fast" || lean === "slow")) {
+    const sour = leans.some(({ lean }) => lean === "under");
+    const bitter = leans.some(({ lean }) => lean === "over");
+    const strength = leans.find(({ lean }) => (sour && lean === "strong") || (bitter && lean === "weak"));
+    const yieldChange = strength && vocab.leans[strength.lean].changes.find((c) => c.kind === "water");
+    if (strength && yieldChange) {
+      const why = sour ? "More yield can draw out more from a sour shot while making it less concentrated."
+        : "Less yield can limit extraction in a bitter shot while making it more concentrated.";
+      const trial = make(yieldChange, input, vocab, why, size, moves);
+      if (trial) return { basis: "rules", diagnosis: strength.lean, headline: sour ? "Sour and strong" : "Bitter and weak", changes: [trial], note: null };
+    }
   }
   const max = vocab.limits.maxChanges;
   const changes: AdviceChange[] = [];
@@ -173,46 +197,53 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   for (const { lean, words } of leans) {
     const def = vocab.leans[lean];
     const why = `${list(words).replace(/^./, (c) => c.toUpperCase())} ${def.why}.`;
-    for (const c of def.changes) {
+    const tip = input.processTags.map((t) => findWord(vocab.process, t)).find((w) =>
+      w?.tip && w.leans?.includes(lean) && (!w.tipMethods || (input.method && w.tipMethods.includes(input.method))));
+    const options: LeanChange[] = tip ? [{ kind: "technique", text: tip.tip! }, ...def.changes] : def.changes;
+    for (const c of options) {
       if (changes.length >= max || taken.has(c.kind)) continue;
-      const made = make(c, input, vocab, why);
+      if (c.methods && (!input.method || !c.methods.includes(input.method))) continue;
+      const made = make(c, input, vocab, why, size, moves);
       if (made) { changes.push(made); taken.add(c.kind); }
     }
     if (changes.length >= max) break;
-  }
-  // A word's own tip (grounds on the walls → swirl) when there's room and no technique yet.
-  if (!taken.has("technique")) {
-    const tip = input.processTags.map((t) => findWord(vocab.process, t)).find((w) => w?.tip);
-    if (tip) changes.push({ kind: "technique", from: null, to: null, text: tip.tip!, why: `You noted ${tip.label}.` });
   }
   const top = vocab.leans[leans[0].lean];
   return { basis: "rules", diagnosis: leans[0].lean, headline: top.label, changes, note: null };
 }
 
-function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string): AdviceChange | null {
+function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, size: AdjustmentSize, moves?: GrindMoves): AdviceChange | null {
   switch (c.kind) {
     case "grind": {
       const word = c.percent < 0 ? "finer" : "coarser";
       if (b.grinder && b.method && b.grindSetting != null) {
-        // At least one step on the dial: a small percent of a narrow range can round to no change.
-        let s = null as ReturnType<typeof shiftGrind>;
-        for (let k = 1; !s && Math.abs(c.percent * k) <= 50; k++) s = shiftGrind(b.grinder, b.method, b.grindSetting, c.percent * k);
+        const amount = trialGrindMove(b.grinder, b.method, c.percent, size, moves);
+        const s = amount == null ? null : moveGrind(b.grinder, b.grindSetting, Math.sign(c.percent) * amount);
         if (s) return { kind: "grind", from: b.grindSetting, to: s.dial, grinderId: b.grinder.id, text: `Grind ${word}`, why };
-        return null; // already at the end of the grinder's range
+        return null; // no usable move on this grinder
       }
       return { kind: "grind", from: null, to: null, grinderId: b.grinder?.id ?? null, text: `Grind a little ${word}`, why };
     }
     case "temp": {
       const word = c.deltaC > 0 ? "hotter" : "cooler";
       if (b.tempC == null) return { kind: "temp", from: null, to: null, text: `Use slightly ${word} water`, why };
-      const to = Math.min(vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, b.tempC + c.deltaC));
-      return to === b.tempC ? null : { kind: "temp", from: b.tempC, to, text: `Use ${word} water`, why };
+      const to = Math.min(vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, b.tempC + c.deltaC * adjustmentScale(size)));
+      return (to - b.tempC) * c.deltaC <= 0 ? null : { kind: "temp", from: b.tempC, to, text: `Use ${word} water`, why };
     }
     case "dose": {
       const word = c.percent > 0 ? "more" : "less";
       if (b.doseG == null) return { kind: "dose", from: null, to: null, text: `Use a little ${word} coffee`, why };
-      const to = round1(b.doseG * (1 + c.percent / 100));
-      return to === b.doseG ? null : { kind: "dose", from: b.doseG, to, text: `Use ${word} coffee (same water)`, why };
+      const to = round1(b.doseG * (1 + c.percent * adjustmentScale(size) / 100));
+      const ratio = b.waterG ? ` for 1:${round1(b.waterG / to)}` : "";
+      return to === b.doseG ? null : { kind: "dose", from: b.doseG, to, text: `Use ${word} coffee${ratio} (same water)`, why };
+    }
+    case "water": {
+      const word = c.percent > 0 ? "more" : "less";
+      const amount = b.method === "espresso" ? "yield" : "water";
+      if (b.waterG == null) return { kind: "water", from: null, to: null, text: `Use ${word} ${amount} at the same dose`, why };
+      const to = round1(b.waterG * (1 + c.percent * adjustmentScale(size) / 100));
+      const ratio = b.doseG ? ` for 1:${round1(to / b.doseG)}` : "";
+      return to === b.waterG ? null : { kind: "water", from: b.waterG, to, text: `Use ${word} ${amount}${ratio} (same dose)`, why };
     }
     case "technique":
       return { kind: "technique", from: null, to: null, text: c.text, why };

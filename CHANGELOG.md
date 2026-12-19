@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Grind adjustments for dose, roast and For next time can be set in each grinder's own units for each brew method. Automatic adjustments default to Noticeable, with a Gentle option in Brewing settings.
+- For next time suggests one change at a time and can split the difference when comparable brews land on opposite sides of the target.
+
 ## 0.20.1
 
 - Household Insights counts each brew once and averages ratings and scale answers from the people who drank it. Household brew details are read-only and still show each drinker's rating.

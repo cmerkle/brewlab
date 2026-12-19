@@ -7,7 +7,7 @@ import { FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useDa
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
-import { dosePercent, roastPercent, shiftGrind, fmtGrind, toGrindNumber, adjustmentSpan, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
+import { doseGrindMove, roastGrindMove, moveGrind, fmtGrind, toGrindNumber, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, RatioFields, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
@@ -74,7 +74,7 @@ export interface ActiveBrew {
   startAt: number;
   notStarted?: boolean;
   /** Brew setup's own steps (edited for this brew) and the water they were made at. */
-  own?: { steps: Step[]; water: number } | null;
+  own?: { steps: Step[]; water: number; targetSec?: number | null } | null;
   /** Save to Brew Log as filled in so far. */
   log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
     dose: number | null; water: number | null; time: number | null; tempC: number | null; timeline?: Timeline | null };
@@ -276,9 +276,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const bag = bags.find((b) => b.id === inventoryId) ?? null;
   const bagRoast = roastLevelOf(bag?.roastLevel, vocab.roastLevels);
   const recipeRoast = roastLevelOf(plan.roastLevel ?? recipes.find((r) => r.id === plan.recipeId)?.roastLevel, vocab.roastLevels);
-  const roastAdj = roastPercent(method, bagRoast, recipeRoast, vocab.roastLevels, settings.roastNudge);
-  const dosePct = dose ? dosePercent(method, plan.doseG, dose, settings.doseNudge) : 0;
-  const nudge = grinder && choice.setting != null ? shiftGrind(grinder, method, choice.setting, dosePct + (roastAdj?.percent ?? 0)) : null;
+  const roastAdj = grinder ? roastGrindMove(grinder, method, bagRoast, recipeRoast, vocab.roastLevels, settings.roastNudge, settings.adjustmentSize) : null;
+  const doseMove = grinder && dose ? doseGrindMove(grinder, method, plan.doseG, dose, settings.doseNudge, settings.adjustmentSize) : 0;
+  const nudge = grinder && choice.setting != null ? moveGrind(grinder, choice.setting, doseMove + (roastAdj?.move ?? 0)) : null;
   const suggested = nudge?.dial ?? choice.setting;
   const [typedGrind, setTypedGrind] = useState<{ value: number | null } | null>(resume ? { value: resume.grind } : null);
   const grind = typedGrind ? typedGrind.value : suggested;
@@ -286,13 +286,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // Timing for a different dose (setting; Brew setup's field can change it for this brew): step times × timeScale.
   const [timePct, setTimePct] = useState<number | null>(resume ? resume.timePct ?? null : settings.timeNudge.enabled ? settings.timeNudge.percent : null);
   const timeScale = timeFactor(plan.doseG, dose, timePct);
-  // The target time moves with the step times when the dose timing is on.
-  const target = scaleTarget(plan.targetSec, timeScale), margin = settings.targetMarginPct;
   // Only a recipe with timed steps (a step after 0:00) has anything to stretch.
   const timedSteps = plan.steps.some((s) => (s.atSec ?? 0) > 0);
   // The pours for this brew: the recipe's, or Brew setup's own copy once one was edited, added or removed (the recipe never changes;
   // owner's choices 2026-12-15). Either scales with the water from the water it was made at, then the timing for the dose.
-  const [own, setOwn] = useState<{ steps: Step[]; water: number } | null>(resume?.own ?? null);
+  const [own, setOwn] = useState<NonNullable<ActiveBrew["own"]> | null>(resume?.own ?? null);
+  // A trial keeps the previous brew's target. Otherwise the target moves with dose timing.
+  const target = own?.targetSec !== undefined ? own.targetSec : scaleTarget(plan.targetSec, timeScale), margin = settings.targetMarginPct;
   const baseSteps = own?.steps ?? plan.steps;
   const baseW = own ? own.water : plan.waterG;
   const waterSteps = useMemo(() => (water && water !== baseW ? scaleSteps(baseSteps, baseW, water) : baseSteps), [baseSteps, baseW, water]);
@@ -310,7 +310,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     const moved = before != null && after != null && water != null && Math.abs(after - before) >= 0.05;
     if (moved && held.lock === "water") return "That changes the last pour, which is the brew's water, and the water is locked. Unlock it first.";
     const newWater = moved ? Math.round((water! + after! - before!) * 10) / 10 : water;
-    setOwn({ steps: sorted.map((s) => ({ ...s, atSec: s.atSec == null ? s.atSec : Math.round(s.atSec / timeScale) })), water: newWater ?? baseW });
+    setOwn({ ...own, steps: sorted.map((s) => ({ ...s, atSec: s.atSec == null ? s.atSec : Math.round(s.atSec / timeScale) })), water: newWater ?? baseW });
     if (moved) held.setWaterTyped(newWater);
     return null;
   };
@@ -514,9 +514,15 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
 
 
   /** Brew setup's "Last time's suggestion" → Apply: the numbers go into the fields (the recipe stays as it is). */
-  const applySuggestion = (sg: Suggestion, changes: AdviceChange[]) => {
-    // A new dose keeps the water (and the other way round); the ratio follows.
-    let d = dose, w = water;
+  const applySuggestion = (sg: Suggestion, changes: AdviceChange[], source: Brew) => {
+    // Keep the last brew's baseline so a grind trial doesn't also change a manual ratio or temperature.
+    let d = source.doseG, w = source.waterG;
+    setTempC(source.tempC);
+    setTypedGrind({ value: source.grindSetting });
+    setGrindSecondary(source.grindSecondary ?? "");
+    setWaterId(seen(source.waterId, waters));
+    setTimePct(null);
+    setOwn({ steps: source.steps?.length ? source.steps : scaleSteps(plan.steps, plan.waterG, source.waterG), water: source.waterG, targetSec: source.targetSec ?? null });
     for (const c of changes) {
       if (c.to == null) continue;
       if (c.kind === "temp") setTempC(c.to);
@@ -583,7 +589,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       {phase === "setup" && (
         <div className="stack grouped">
           <div className="eyebrow">{plan.name}{plan.brewerName ? ` · ${plan.brewerName}` : ""}</div>
-          {(!resume || notStarted(resume)) && <NextTimeBanner recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={choice.grinderId} onApply={applySuggestion} />}
+          {(!resume || notStarted(resume)) && <NextTimeBanner recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={choice.grinderId} brewerId={plan.brewerId} method={method} onApply={applySuggestion} />}
           <div className="group">
             <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
@@ -619,13 +625,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {nudge && !typedGrind && choice.setting != null && (
             <div className="hint" role="status" data-testid="grind-nudge">
               {[
-                roastAdj && bagRoast && `${bagRoast.label} roast ${roastAdj.assumed ? `(recipes count as ${roastAdj.from.label.toLowerCase()} unless set)` : `for a ${roastAdj.from.label.toLowerCase()} recipe`}, so ${roastAdj.percent > 0 ? "coarser" : "finer"}`,
-                dosePct && `${dose! > plan.doseG ? "bigger" : "smaller"} dose than the recipe's ${fmtG(plan.doseG)} g, so ${dosePct > 0 ? "coarser" : "finer"}`,
+                roastAdj && bagRoast && `${bagRoast.label} roast ${roastAdj.assumed ? `(recipes count as ${roastAdj.from.label.toLowerCase()} unless set)` : `for a ${roastAdj.from.label.toLowerCase()} recipe`}, so ${roastAdj.move > 0 ? "coarser" : "finer"}`,
+                doseMove && `${dose! > plan.doseG ? "bigger" : "smaller"} dose than the recipe's ${fmtG(plan.doseG)} g, so ${doseMove > 0 ? "coarser" : "finer"}`,
               ].filter(Boolean).join("; ").replace(/^./, (c) => c.toUpperCase())}
               : {fmtGrind(nudge.dial, grinder)} instead of {fmtGrind(choice.setting, grinder)}.{" "}
               <button type="button" className="link" onClick={() => setTypedGrind({ value: choice.setting })}>Use {fmtGrind(choice.setting, grinder)}</button><Info about="the suggested grind"><p>Recipe baseline: {fmtGrind(choice.setting, grinder)}
-                {dosePct !== 0 && grinder && ` · Dose (${plan.doseG} g → ${dose} g): ${dosePct > 0 ? "+" : ""}${Math.round(dosePct * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${dosePct > 0 ? "coarser" : "finer"}`}
-                {roastAdj && grinder && ` · Roast (${roastAdj.from.label} → ${bagRoast?.label}): ${roastAdj.percent > 0 ? "+" : ""}${Math.round(roastAdj.percent * (adjustmentSpan(grinder, method) ?? 0) / 100 * 100) / 100} ${grinder.units ?? "units"} ${roastAdj.percent > 0 ? "coarser" : "finer"}`}
+                {doseMove !== 0 && ` · Dose (${plan.doseG} g → ${dose} g): ${doseMove > 0 ? "coarser" : "finer"}`}
+                {roastAdj && ` · Roast (${roastAdj.from.label} → ${bagRoast?.label}): ${roastAdj.move > 0 ? "coarser" : "finer"}`}
                 {` · Net: ${nudge.delta > 0 ? "+" : ""}${nudge.delta}`}</p><p>Estimated starting point; refine it for taste, extraction and drawdown.</p></Info>
               {grinder && rangeFor(grinder, method) && (dialToValue(grinder, nudge.dial) < rangeFor(grinder, method)!.low || dialToValue(grinder, nudge.dial) > rangeFor(grinder, method)!.high) && <p>Outside the suggested brewing range; adjust to taste.</p>}
             </div>

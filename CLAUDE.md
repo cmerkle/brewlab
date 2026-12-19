@@ -48,17 +48,17 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the grinder; the unit word comes from the grinder (`fmtGrind`). Conversion math runs on the
   linear scale (`dialToValue`/`valueToDial`; they differ only for Ode-style `thirds`: dial 5.1 = 5⅓).
   Legacy text is converted by `normalizeGrindSettings` (startup, seed, restore) and the API schema.
-- **Dose nudge** (`doseAdjustedGrind`) is a setting (`settings.doseNudge`, Settings → Brewing → "Grind for a
-  different dose"): on/off, `percent` of the method range per doubling of dose vs the recipe, and
-  which methods (default on, 20%, rapid/pourover/batch — `DEFAULT_DOSE_NUDGE`). Shown with a
-  one-tap "Use <recipe grind>"; typing a grind turns it off.
-- **Roast nudge** (`roastPercent`, `settings.roastNudge`, "Grind for the roast"; off by default; the
-  vocab's shifts are an unsourced rule of thumb and are labelled that way in the app): each roast level has a
-  `grindShift` (% of the method range, negative = finer) in `catalog/coffee-vocab.json`, overridable in
-  `roastNudge.shifts`. The grind moves by the bag's shift minus the shift of the recipe's own `roastLevel`
-  (recipes column; else `roastNudge.baseline`, default medium-light). Only exact roast levels count
-  (`roastLevelOf`; "as entered" text isn't adjusted). Roast and dose percents are added, then
-  `shiftGrind` applies them once (one rounding); Brew setup's note names each reason.
+- **Dose nudge** (`doseGrindMove`, `settings.doseNudge`): on by default for rapid, pour-over and batch.
+  The movement is set in grinder units per doubling, per grinder and method. Automatic amounts
+  use the saved reference span or distance from the fine end of the dial to the method's starting
+  range midpoint. Saved percentage coefficients still calibrate the automatic amounts.
+- **Roast nudge** (`roastGrindMove`, `settings.roastNudge`): off by default. An entered movement is
+  in grinder units per roast level. Otherwise the offsets come from the vocab or `roastNudge.shifts`.
+  The adjustment compares the bag's exact roast level with the recipe's level or the configured
+  baseline (medium-light by default). Brew setup combines the dose and roast movements, then
+  rounds once within the physical dial and operating limits. You can type a grind or restore the
+  recipe's setting. The per-person `adjustmentSize` (Noticeable by default, or Gentle) scales
+  automatic moves for dose, roast and brew advice.
 - **Prefer settings and data over constants.** Brewlab aims to be highly configurable: a
   behaviour with a tunable number or list belongs in `settings` (with a default) or in `catalog/`,
   not hard-coded. Library gear and custom gear share one shape — every field a library entry can
@@ -329,11 +329,14 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
   `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).
   Words and rules of thumb are data: `catalog/brew-vocab.json` (`taste`/`process` words with `leans` → `leans`
-  causes with `changes`: grind % of the method range, temp ΔC, dose %, technique text; `limits`), validated in
+  causes with `changes`: automatic grind amounts (or set native movements in `brewAdvice.grindMoves`),
+  temperature Δ°C, dose or water %, and technique text), validated in
   catalog.ts and `check:catalog`. `settings.brewAdvice` (per person, off by default): `when` "off" (rated below
   `belowRating` or a tag leans somewhere) / "always", `useAi`. `makeSuggestion` → AI (`adviseBrew`, no web search;
-  `checkAiAdvice` clamps grind to the dial, temp ≤ 100, dose/water within ½–2×) else rules; stored in
-  `brew_suggestions` (brewer only; status new → applied/dismissed/kept/declined). Brew setup's banner =
+  `checkAiAdvice` checks the direction of the trial and bounds it using the grinder and adjustment settings) else rules; stored in
+  `brew_suggestions` (brewer only; status new → applied/dismissed/kept/declined). Advice proposes one variable at a time.
+  `bracketAdvice` can propose an intermediate value when the brewer's scale answers straddle the target across comparable
+  brews with only one measured variable changed. Brew setup's banner =
   `GET /api/recipes/:id/suggestion` (the latest brew of that recipe); Apply fills fields only and the saved brew
   carries `suggestionFrom` → `followUp` (rated higher → offer Save to recipe / as new). Never changes a recipe
   by itself. Tag facets (`tasted`, `went`) are left out of metrics (free text).

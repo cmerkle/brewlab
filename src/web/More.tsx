@@ -1,12 +1,12 @@
 import { ItemsTransferCard } from "./ItemsTransfer";
 import { httpUrl } from "../shared/url";
 import { THEME_PRESETS, ACCENT_SWATCHES, DEFAULT_APPEARANCE, palette, type Appearance } from "../shared/theme";
-import { BrewAdviceSettings } from "./brew/Advice";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { BrewAdviceSettings, useBrewVocab } from "./brew/Advice";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { api, type Gear } from "./api";
 import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, fmtRating } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
-import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, rangeFor, roastShift, fmtGrindNumber, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, ADJUSTMENT_SIZES, canGrind, doseMovePerDoubling, effectiveRanges, roastGrindMove, roastShift, savedGrindMove, trialGrindMove, fmtGrindNumber, type GrindMoves, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
 import { HouseholdSettings, AccountSettings } from "./Household";
 import { useIsAdmin, useMe, signOut, Avatar, type Me } from "./Auth";
@@ -132,7 +132,18 @@ export function Settings({ tab = "" }: { tab?: string }) {
         <h2>Units and defaults</h2>
         <PrefsForm />
       </section>
+      <section className="card" data-testid="brewing-adjustment-size">
+        <CardHead title="Adjustment size" info="Sets the size of automatic suggestions. Entered grind movements stay fixed.">
+          <div className="seg big" role="group" aria-label="Adjustment size">
+            {ADJUSTMENT_SIZES.map((size) => <button key={size} className={settings.adjustmentSize === size ? "on" : ""}
+              aria-pressed={settings.adjustmentSize === size} onClick={() => act(() => saveSettings({ adjustmentSize: size }))}>
+              {size === "gentle" ? "Gentle" : "Noticeable"}
+            </button>)}
+          </div>
+        </CardHead>
+      </section>
       <DoseNudgeSettings />
+      <TrialGrindSettings />
       <TimeNudgeSettings />
       <PourStepSettings />
       <TargetMarginSettings />
@@ -631,9 +642,96 @@ function BackupsCard() {
   );
 }
 
-/** Brew setup's "grind for the roast" adjustment: on/off, a shift per roast level, the baseline, which methods. */
+function updateGrindMoves(moves: GrindMoves | undefined, id: string, method: Method, move: number | null): GrindMoves {
+  const next = { ...moves };
+  const methods = { ...next[id] };
+  if (move == null) delete methods[method];
+  else methods[method] = move;
+  if (Object.keys(methods).length) next[id] = methods;
+  else delete next[id];
+  return next;
+}
+
+function GrindMoveFields({ label, moves, automatic, save, children }: {
+  label: string;
+  moves?: GrindMoves;
+  automatic: (grinder: Gear, method: Method) => number | null;
+  save: (grinder: Gear, method: Method, move: number | null) => void;
+  children?: (example: { grinder: Gear; method: Method; amount: number | null; fmt: (linear: number) => string }) => ReactNode;
+}) {
+  const { gear } = useData();
+  const grinders = gear.filter((g) => g.type === "grinder");
+  const [id, setId] = useState("");
+  const [method, setMethod] = useState<Method>("pourover");
+  const grinder = grinders.find((g) => g.id === id) ?? grinders[0];
+  if (!grinder) return <p className="muted small">Add a grinder in Gear to set its movement.</p>;
+  const r = effectiveRanges(grinder);
+  const units = r?.notation === "thirds" ? "steps" : grinder.units ?? "dial units";
+  const unitSize = r?.notation === "thirds" ? 1 / 3 : 1;
+  const step = r?.notation === "thirds" ? 1 : r?.step ?? 0.01;
+  const display = (linear: number) => Math.round((Math.abs(linear) / unitSize + 1e-9) / step) * step;
+  const fmt = (linear: number) => {
+    const shown = display(linear);
+    return shown ? `${fmtGrindNumber(shown)} ${units} ${linear > 0 ? "coarser" : "finer"}` : "—";
+  };
+  const entered = savedGrindMove(moves, grinder.id, method);
+  const auto = automatic(grinder, method);
+  return (
+    <>
+      <div className="row wrap">
+        <select aria-label={`${label}: grinder`} value={grinder.id} onChange={(e) => setId(e.target.value)}>
+          {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </select>
+        <select aria-label={`${label}: method`} value={method} onChange={(e) => setMethod(e.target.value as Method)}>
+          {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
+        </select>
+      </div>
+      {canGrind(grinder, method) ? <>
+        <GrindMoveInput key={JSON.stringify([grinder.id, method, entered])} label={label} units={units}
+          value={entered == null ? null : Math.round(entered / unitSize * 1000) / 1000}
+          automatic={auto == null ? null : display(auto)} step={step}
+          save={(n) => save(grinder, method, n == null ? null : n * unitSize)} />
+        {children?.({ grinder, method, amount: entered ?? auto, fmt })}
+      </> : <p className="muted small">This grinder can't grind for {METHOD_LABELS[method]}.</p>}
+    </>
+  );
+}
+
+function GrindMoveInput({ label, units, value, automatic, step, save }: {
+  label: string; units: string; value: number | null; automatic: number | null; step: number; save: (move: number | null) => void;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState(value);
+  const valid = draft != null && draft >= 0 && draft <= 10000 && Math.abs(draft - Math.round(draft / step) * step) < 0.00051;
+  return <form className="row wrap" onSubmit={(event) => {
+    event.preventDefault();
+    if (valid && draft !== value) save(draft);
+  }}>
+    <label htmlFor={id}>{label}</label>
+    <NumInput id={id} className="short" value={draft} min={0} max={10000} decimals={3}
+      placeholder={automatic == null ? "—" : fmtGrindNumber(automatic)} onChange={setDraft} />
+    <span className="muted">{units}{value == null && " · automatic"}</span>
+    {draft != null && draft !== value && <button type="submit" disabled={!valid}>Save</button>}
+    {draft != null && !valid && <span className="muted small">Use increments of {fmtGrindNumber(step)} {units}.</span>}
+    {value != null && <button type="button" className="link" onClick={() => save(null)}>Use automatic</button>}
+  </form>;
+}
+
+function TrialGrindSettings() {
+  const { settings, saveSettings, act } = useData();
+  const vocab = useBrewVocab();
+  const rule = vocab?.leans.under.changes.find((c) => c.kind === "grind");
+  return <section className="card stack">
+    <CardHead title="For next time grind" info="The size of a grind trial when a brew points to grinding finer or coarser." />
+    <GrindMoveFields label="Per trial" moves={settings.brewAdvice.grindMoves}
+      automatic={(g, m) => rule ? trialGrindMove(g, m, rule.percent, settings.adjustmentSize) : null}
+      save={(g, m, move) => act(() => saveSettings({ brewAdvice: { ...settings.brewAdvice, grindMoves: updateGrindMoves(settings.brewAdvice.grindMoves, g.id, m, move) } }))} />
+  </section>;
+}
+
+/** Brew setup's "grind for the roast" adjustment. */
 function RoastNudgeSettings() {
-  const { settings, saveSettings, reloadSetup, act, gear } = useData();
+  const { settings, saveSettings, reloadSetup, act } = useData();
   const vocab = useVocab();
   // Shown at once and saved in order, like the dose card.
   const [cfg, setCfg] = useState<RoastNudge>(settings.roastNudge);
@@ -668,19 +766,9 @@ function RoastNudgeSettings() {
     save({ shifts });
   };
   const base = vocab.roastLevels.find((l) => l.id === cfg.baseline) ?? null;
-  // A worked example on the user's own gear (first grinder with a range for a ticked method).
-  const ex = (() => {
-    for (const m of [...cfg.methods].sort((a, b) => Number(b === "pourover") - Number(a === "pourover"))) {
-      for (const g of gear.filter((x) => x.type === "grinder")) {
-        const r = rangeFor(g, m);
-        if (r && r.high > r.low) return { g, m, r };
-      }
-    }
-    return null;
-  })();
   const word = (n: number) => (n === 0 ? "0" : `${n < 0 ? "−" : "+"}${fmtGrindNumber(Math.abs(n))}%`);
   const STEPS = Array.from({ length: 61 }, (_, i) => i - 30);
-  const custom = Object.keys(cfg.shifts).length > 0 || cfg.baseline !== DEFAULT_ROAST_NUDGE.baseline
+  const custom = Object.keys(cfg.moves ?? {}).length > 0 || Object.keys(cfg.shifts).length > 0 || cfg.baseline !== DEFAULT_ROAST_NUDGE.baseline
     || [...cfg.methods].sort().join() !== [...DEFAULT_ROAST_NUDGE.methods].sort().join();
   return (
     <section className="card stack" data-testid="roast-nudge-settings">
@@ -695,30 +783,44 @@ function RoastNudgeSettings() {
       </div>
       {cfg.enabled && (
         <>
-          <div className="inline-info"><span>Shift per roast level, as a share of the grind range.</span><Info about="the roast shifts">Each roast level has a setting below, as a share of your grinder's low–high range for the grind category (set in Gear): <strong>−</strong> is finer, <strong>+</strong> coarser. The grind moves by the <strong>difference</strong> between the bag's roast and the recipe's.</Info></div>
-          <table className="rest-table roast-table" data-testid="roast-nudge-table">
-            {ex && base && <caption className="muted small">Example: {ex.g.name}, {METHOD_LABELS[ex.m]}, recipe for {base.label.toLowerCase()}</caption>}
-            <thead><tr><th>Roast</th><th>Grind</th>{ex && base && <th>Example</th>}</tr></thead>
-            <tbody>
-              {vocab.roastLevels.map((l) => {
-                const v = roastShift(l, cfg);
-                const rel = base ? v - roastShift(base, cfg) : 0;
-                const d = ex ? Math.round((rel / 100) * (ex.r.high - ex.r.low) * 100) / 100 : 0;
-                return (
-                  <tr key={l.id}>
-                    <td>{l.label}</td>
-                    <td>
-                      <select aria-label={`${l.label}: grind`} value={String(v)} onChange={(e) => setShift(l.id, Number(e.target.value))}>
-                        {!STEPS.includes(v) && <option value={String(v)}>{word(v)}</option>}
-                        {STEPS.map((n) => <option key={n} value={String(n)}>{word(n)}</option>)}
-                      </select>
-                    </td>
-                    {ex && base && <td>{d === 0 ? "—" : `${d > 0 ? "+" : "−"}${fmtGrindNumber(Math.abs(d))}${ex.g.units ? ` ${ex.g.units}` : ""}`}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <GrindMoveFields
+            label="Per roast level"
+            moves={cfg.moves}
+            automatic={(g, method) => {
+              const darker = base ? vocab.roastLevels[vocab.roastLevels.indexOf(base) + 1] : null;
+              const adjacent = darker ?? (base ? vocab.roastLevels[vocab.roastLevels.indexOf(base) - 1] : null);
+              return adjacent ? Math.abs(roastGrindMove(g, method, adjacent, base, vocab.roastLevels, { ...cfg, methods: [method] }, settings.adjustmentSize)?.move ?? 0) : null;
+            }}
+            save={(g, method, move) => save({ moves: updateGrindMoves(latest.current.moves, g.id, method, move) })}
+          >
+            {({ grinder, method, fmt }) => base && cfg.methods.includes(method) && (
+              <table className="rest-table roast-table" data-testid="roast-nudge-table">
+                <caption className="muted small">Recipe for {base.label.toLowerCase()}</caption>
+                <thead><tr><th>Bag roast</th><th>Grind movement</th></tr></thead>
+                <tbody>
+                  {vocab.roastLevels.map((level) => <tr key={level.id}>
+                    <td>{level.label}</td>
+                    <td>{fmt(roastGrindMove(grinder, method, level, base, vocab.roastLevels, cfg, settings.adjustmentSize)?.move ?? 0)}</td>
+                  </tr>)}
+                </tbody>
+              </table>
+            )}
+          </GrindMoveFields>
+          <details>
+            <summary>Automatic roast offsets</summary>
+            <table className="rest-table">
+              <thead><tr><th>Roast</th><th>Base offset</th></tr></thead>
+              <tbody>{vocab.roastLevels.map((level) => {
+                const v = roastShift(level, cfg);
+                return <tr key={level.id}><td>{level.label}</td><td>
+                  <select aria-label={`${level.label}: grind`} value={String(v)} onChange={(e) => setShift(level.id, Number(e.target.value))}>
+                    {!STEPS.includes(v) && <option value={String(v)}>{word(v)}</option>}
+                    {STEPS.map((n) => <option key={n} value={String(n)}>{word(n)}</option>)}
+                  </select>
+                </td></tr>;
+              })}</tbody>
+            </table>
+          </details>
           <div className="pref-row">
             <label htmlFor="rn-baseline">Recipes without a roast are for</label>
             <select id="rn-baseline" value={cfg.baseline} onChange={(e) => save({ baseline: e.target.value })}>
@@ -736,7 +838,7 @@ function RoastNudgeSettings() {
             ))}
           </fieldset>
           {custom && (
-            <button className="link" onClick={() => save({ shifts: {}, baseline: DEFAULT_ROAST_NUDGE.baseline, methods: [...DEFAULT_ROAST_NUDGE.methods] })}>
+            <button className="link" onClick={() => save({ moves: {}, shifts: {}, baseline: DEFAULT_ROAST_NUDGE.baseline, methods: [...DEFAULT_ROAST_NUDGE.methods] })}>
               Back to the starting values
             </button>
           )}
@@ -852,10 +954,9 @@ function TimeNudgeSettings() {
 }
 
 function DoseNudgeSettings() {
-  const { settings, saveSettings, reloadSetup, act, gear } = useData();
+  const { settings, saveSettings, reloadSetup, act } = useData();
   // Shown at once and saved in order, so quick edits (typing, ticking boxes) never undo each other.
   const [cfg, setCfg] = useState<DoseNudge>(settings.doseNudge);
-  const [exampleMethod, setExampleMethod] = useState<Method>("pourover");
   const latest = useRef(cfg);
   const pending = useRef(0);
   const saved = JSON.stringify(settings.doseNudge);
@@ -879,32 +980,11 @@ function DoseNudgeSettings() {
     });
   };
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  // A worked example on the user's own gear, so the percentage means something.
-  // Worked on the user's own gear (first grinder with a range for a ticked category), so the
-  // percentage means something.
-  const ex = (() => {
-    for (const m of [exampleMethod]) {
-      for (const g of gear.filter((x) => x.type === "grinder")) {
-        const r = rangeFor(g, m);
-        if (r && r.high > r.low) return { g, m, r };
-      }
-    }
-    return null;
-  })();
-  const FACTORS: [number, string][] = [[0.5, "½×"], [0.75, "¾×"], [1.25, "1¼×"], [1.5, "1½×"], [2, "2×"], [3, "3×"]];
-  const sign = (n: number) => (n > 0 ? "+" : n < 0 ? "−" : "±");
   return (
     <section className="card stack" data-testid="dose-nudge-settings">
       <CardHead title="Grind for a different dose" info={<>
         <p>When you brew more or less coffee than the recipe, Brew setup adjusts the grind. A bigger dose gets a coarser grind because a deeper bed drains more slowly. A smaller dose gets a finer grind. You can always type your own number.</p>
-        {cfg.enabled && <>
-          <p>
-            For this category, each <strong>doubling</strong> of the dose moves the grind {fmtGrindNumber(cfg.coefficients?.[exampleMethod] ?? cfg.percent)}% of your grinder's
-            low–high range for that grind category (set in Gear) coarser. Each <strong>halving</strong> moves it the same
-            amount finer. At 1½× the dose it moves {Math.round(Math.log2(1.5) * 100)}% as far as at 2×, while ½× (−50%) moves the full amount finer.
-          </p>
-          {ex && <p>Brew setup rounds the result to the grinder's step.</p>}
-        </>}
+        <p>Set the movement per doubling in your grinder's units. Halving moves the same amount finer.</p>
       </>} />
       <div className="pref-row">
         <span>Adjust the grind</span>
@@ -916,35 +996,25 @@ function DoseNudgeSettings() {
       </div>
       {cfg.enabled && (
         <>
-          <div className="pref-row">
-            <label htmlFor="dn-percent">Per doubling of the dose</label>
-            <span className="row">
-              <select aria-label="Adjustment category" value={exampleMethod} onChange={(e) => setExampleMethod(e.target.value as Method)}>{METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}</select>
-              <NumInput id="dn-percent" className="short" value={cfg.coefficients?.[exampleMethod] ?? cfg.percent} min={0} max={100} decimals={1}
-                onChange={(n) => { if (n != null && n >= 0 && n <= 100) save({ coefficients: { ...latest.current.coefficients, [exampleMethod]: n } }); }} />
-              <span className="muted">% of the range</span>
-            </span>
-          </div>
-          <div className="hint" data-testid="dose-nudge-explain">
-            <table className="guide" data-testid="dose-nudge-table">
-              <thead>
-                <tr><th>Dose vs recipe</th><th>Grind moves (share of range)</th>{ex && <th>{ex.g.name}, {METHOD_LABELS[ex.m]} {fmtGrindNumber(ex.r.low)}–{fmtGrindNumber(ex.r.high)}{ex.g.units ? ` ${ex.g.units}` : ""}</th>}</tr>
-              </thead>
-              <tbody>
-                {FACTORS.map(([f, l]) => {
-                  const pct = ((cfg.coefficients?.[exampleMethod] ?? cfg.percent) * Math.log2(f));
-                  const d = ex ? (pct / 100) * (ex.g.grindRanges?.adjustmentSpans?.[exampleMethod] ?? (ex.r.high - ex.r.low)) : 0;
-                  return (
-                    <tr key={f}>
-                      <td>{l}</td>
-                      <td>{sign(pct)}{fmtGrindNumber(Math.abs(Math.round(pct * 10) / 10))}%</td>
-                      {ex && <td>{sign(d)}{fmtGrindNumber(Math.abs(Math.round(d * 100) / 100))}{ex.g.units ? ` ${ex.g.units}` : ""}</td>}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <GrindMoveFields
+            label="Per doubling of the dose"
+            moves={cfg.moves}
+            automatic={(g, method) => doseMovePerDoubling(g, method, cfg, settings.adjustmentSize)}
+            save={(g, method, move) => save({ moves: updateGrindMoves(latest.current.moves, g.id, method, move) })}
+          >
+            {({ method, amount, fmt }) => cfg.methods.includes(method) && amount != null && (
+              <div className="hint" data-testid="dose-nudge-explain">
+                <table className="guide" data-testid="dose-nudge-table">
+                  <thead><tr><th>Dose vs recipe</th><th>Grind movement</th></tr></thead>
+                  <tbody>
+                    {[[0.5, "½×"], [0.75, "¾×"], [1.25, "1¼×"], [1.5, "1½×"], [2, "2×"], [3, "3×"]].map(([factor, label]) => (
+                      <tr key={label}><td>{label}</td><td>{fmt(amount * Math.log2(Number(factor)))}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </GrindMoveFields>
           <fieldset className="checks">
             <legend>Applies to</legend>
             {METHODS.map((m) => (
@@ -955,8 +1025,8 @@ function DoseNudgeSettings() {
               </label>
             ))}
           </fieldset>
-          {(cfg.percent !== DEFAULT_DOSE_NUDGE.percent || JSON.stringify(cfg.coefficients) !== JSON.stringify(DEFAULT_DOSE_NUDGE.coefficients) || [...cfg.methods].sort().join() !== [...DEFAULT_DOSE_NUDGE.methods].sort().join()) && (
-            <button className="link" onClick={() => save({ percent: DEFAULT_DOSE_NUDGE.percent, coefficients: { ...DEFAULT_DOSE_NUDGE.coefficients }, methods: [...DEFAULT_DOSE_NUDGE.methods] })}>
+          {(Object.keys(cfg.moves ?? {}).length > 0 || cfg.percent !== DEFAULT_DOSE_NUDGE.percent || JSON.stringify(cfg.coefficients) !== JSON.stringify(DEFAULT_DOSE_NUDGE.coefficients) || [...cfg.methods].sort().join() !== [...DEFAULT_DOSE_NUDGE.methods].sort().join()) && (
+            <button className="link" onClick={() => save({ moves: {}, percent: DEFAULT_DOSE_NUDGE.percent, coefficients: { ...DEFAULT_DOSE_NUDGE.coefficients }, methods: [...DEFAULT_DOSE_NUDGE.methods] })}>
               Back to the defaults
             </button>
           )}

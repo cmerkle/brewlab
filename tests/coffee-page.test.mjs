@@ -170,7 +170,7 @@ test("scales: words for each stop, dial-in answers point to causes like the word
   assert.deepEqual(leansOf({ tasteTags: [], processTags: [], sliders: [{ extraction: 2 }, { extraction: 5 }] }, vocab).map((l) => l.lean), ["uneven"], "sour for one drinker and bitter for another");
   const a = adviseFromRules({ ratings: [3], tasteTags: [], processTags: [], sliders: [{ extraction: 2 }], doseG: 15, waterG: 250, tempC: 93, grindSetting: 20, method: null, grinder: null }, vocab);
   assert.equal(a.diagnosis, "under");
-  assert.ok(a.changes.some((c) => c.kind === "temp" && c.to > 93), "under-extracted: hotter");
+  assert.deepEqual(a.changes.map((c) => c.kind), ["grind"], "extraction guides one trial even when the brew method is unknown");
   assert.ok(!vocab.sliders.find((d) => d.id === "bitterness").kind || vocab.sliders.find((d) => d.id === "bitterness").retired, "bitterness is retired");
 });
 

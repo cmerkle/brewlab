@@ -194,11 +194,12 @@ export function AdviceCard({ brew, initial, auto = false, offerAsk = true, unsav
 }
 
 /** Brew setup: last time's suggestion for this recipe, with Apply. */
-export function NextTimeBanner({ recipeId, inventoryId, grinderId, onApply }: {
+export function NextTimeBanner({ recipeId, inventoryId, grinderId, brewerId, method, onApply }: {
   recipeId: number | null; inventoryId: number | null; grinderId: string | null;
-  onApply: (s: Suggestion, changes: AdviceChange[]) => void;
+  brewerId: string | null; method: Brew["method"];
+  onApply: (s: Suggestion, changes: AdviceChange[], source: Brew) => void;
 }) {
-  const { act } = useData();
+  const { act, brews } = useData();
   const text = useChangeText();
   const [p, setP] = useState<(Suggestion & { brew: { brewedAt: string; inventoryId: number | null; coffee: string | null; grinderId: string | null } }) | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -208,7 +209,9 @@ export function NextTimeBanner({ recipeId, inventoryId, grinderId, onApply }: {
     api.get<typeof p>(`/api/recipes/${recipeId}/suggestion`).then(setP, () => {});
   }, [recipeId]);
   if (!p || hidden) return null;
-  const otherBag = p.brew.inventoryId != null && inventoryId != null && p.brew.inventoryId !== inventoryId;
+  const source = brews.find((b) => b.id === p.brewId && b.mine !== false);
+  const otherBag = p.brew.inventoryId !== inventoryId;
+  const otherSetup = source && (source.grinderId !== grinderId || source.brewerId !== brewerId || (source.method != null && source.method !== method));
   const usable = p.advice.changes.filter((c) => c.to != null && (c.kind !== "grind" || c.grinderId === grinderId));
   const grinderDiffers = p.advice.changes.some((c) => c.kind === "grind" && c.to != null && c.grinderId !== grinderId);
   return (
@@ -217,9 +220,10 @@ export function NextTimeBanner({ recipeId, inventoryId, grinderId, onApply }: {
       <ul className="advice-changes small">{p.advice.changes.map((c, i) => <li key={i}>{text(c)}</li>)}</ul>
       {otherBag && <span className="small">It was for {p.brew.coffee ?? "another coffee"}.</span>}
       {grinderDiffers && <span className="small">The grind change was for another grinder, so it isn't applied.</span>}
+      {otherSetup && !grinderDiffers && <span className="small">Use the previous brew's gear to apply this trial.</span>}
       {applied ? <span className="small">Applied to this brew. What counts is what you brew: change a value back and that part isn't counted as tried.</span> : (
         <div className="row wrap">
-          {usable.length > 0 && <button className="small-btn primary" onClick={() => { onApply(p, usable); setApplied(true); }} data-testid="next-time-apply">Apply</button>}
+          {source && !otherBag && !otherSetup && usable.length > 0 && <button className="small-btn primary" onClick={() => { onApply(p, usable, source); setApplied(true); }} data-testid="next-time-apply">Apply</button>}
           <button className="small-btn" onClick={() => setHidden(true)}>Not now</button>
           <button className="small-btn link" onClick={() => act(async () => { await api.put(`/api/brews/${p.brewId}/suggestion`, { status: "dismissed" }); setHidden(true); })}>Dismiss</button>
         </div>

@@ -596,13 +596,16 @@ export function loadVocab(dir = CATALOG_DIR, fresh = false): { vocab: CoffeeVoca
 const Lean = z.enum(LEANS);
 const BrewWordSchema = z.object({
   label: z.string().min(1).max(60), leans: z.array(Lean).optional(), aliases: z.array(z.string().min(1).max(60)).optional(),
-  good: z.boolean().optional(), tip: z.string().min(1).max(400).optional(),
+  good: z.boolean().optional(), tip: z.string().min(1).max(400).optional(), tipMethods: z.array(z.enum(METHODS)).optional(),
 }).refine((w) => !(w.good && w.leans?.length), "a word is either good or leans toward a problem");
+const changeMethods = z.array(z.enum(METHODS)).optional();
+const changePercent = z.number().min(-30).max(30).refine((x) => x !== 0, "percent can't be 0");
 const LeanChangeSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("grind"), percent: z.number().min(-30).max(30).refine((x) => x !== 0, "percent can't be 0") }),
-  z.object({ kind: z.literal("temp"), deltaC: z.number().min(-10).max(10).refine((x) => x !== 0, "deltaC can't be 0") }),
-  z.object({ kind: z.literal("dose"), percent: z.number().min(-30).max(30).refine((x) => x !== 0, "percent can't be 0") }),
-  z.object({ kind: z.literal("technique"), text: z.string().min(1).max(400) }),
+  z.object({ kind: z.literal("grind"), percent: changePercent, methods: changeMethods }),
+  z.object({ kind: z.literal("temp"), deltaC: z.number().min(-10).max(10).refine((x) => x !== 0, "deltaC can't be 0"), methods: changeMethods }),
+  z.object({ kind: z.literal("dose"), percent: changePercent, methods: changeMethods }),
+  z.object({ kind: z.literal("water"), percent: changePercent, methods: changeMethods }),
+  z.object({ kind: z.literal("technique"), text: z.string().min(1).max(400), methods: changeMethods }),
 ]);
 const BrewVocabSchema = z.object({
   about: z.string().optional(),
@@ -610,6 +613,7 @@ const BrewVocabSchema = z.object({
   leans: z.object(Object.fromEntries(LEANS.map((l) => [l, z.object({ label: z.string().min(1), why: z.string().min(1), changes: z.array(LeanChangeSchema).min(1) })])) as Record<(typeof LEANS)[number], z.ZodObject<any>>),
   taste: z.array(BrewWordSchema),
   process: z.array(BrewWordSchema),
+  flowMethods: z.array(z.enum(METHODS)).optional(),
   limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5) }),
   sliders: z.array(z.object({
     id: z.string().regex(/^[a-z0-9-]{1,30}$/), label: z.string().min(1).max(30), low: z.string().min(1).max(30), high: z.string().min(1).max(30),
@@ -627,7 +631,7 @@ const BrewVocabSchema = z.object({
   }
 });
 let brewVocabCache: { vocab: BrewVocab; error: string | null } | null = null;
-const EMPTY_BREW_VOCAB = { version: 1, leans: Object.fromEntries(LEANS.map((l) => [l, { label: l, why: "", changes: [] }])), taste: [], process: [], limits: { tempMinC: 80, tempMaxC: 100, maxChanges: 2 }, sliders: [] } as unknown as BrewVocab;
+const EMPTY_BREW_VOCAB = { version: 1, leans: Object.fromEntries(LEANS.map((l) => [l, { label: l, why: "", changes: [] }])), taste: [], process: [], limits: { tempMinC: 80, tempMaxC: 100, maxChanges: 1 }, sliders: [] } as unknown as BrewVocab;
 export function loadBrewVocab(dir = CATALOG_DIR, fresh = false): { vocab: BrewVocab; error: string | null } {
   if (brewVocabCache && !fresh && dir === CATALOG_DIR) return brewVocabCache;
   let out: { vocab: BrewVocab; error: string | null };

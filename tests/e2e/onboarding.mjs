@@ -182,7 +182,8 @@ try {
     body: JSON.stringify({ name: "Roast Test Light", roaster: "Example Roasters", roastLevel: "light", amountG: 250 }) })).json();
   // Off by default with every shift 0; switch it on with a light −5% / dark +15% for this part.
   const putSettings = (b) => fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
-  const rn0 = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
+  const { doseNudge: dn0, roastNudge: rn0 } = (await (await fetch(`${BASE}/api/setup`)).json()).settings;
+  await putSettings({ doseNudge: { ...dn0, moves: { [r.grinderId]: { pourover: 2 } } } });
   check(!rn0.enabled && !Object.keys(rn0.shifts).length, "the roast adjustment is off by default");
   await putSettings({ roastNudge: { ...rn0, enabled: true, shifts: { light: -5, dark: 15 } } });
   await p.goto(`${BASE}/#/brew/recipes`);
@@ -517,32 +518,39 @@ try {
   await p.goto(`${BASE}/#/more/settings/brewing`);
   const dnCard = p.locator('[data-testid="dose-nudge-settings"]');
   await dnCard.waitFor();
-  const dnTable = await dnCard.locator('[data-testid="dose-nudge-table"]').innerText();
-  check(/1½×\s+\+23\.4%/.test(dnTable) && /½×\s+−40%/.test(dnTable) && /clicks/.test(dnTable),
-    `the setting explains the scaling with a table on your gear: ${dnTable.replace(/\s+/g, " ").slice(0, 160)}`);
-  await p.route("**/api/settings", async (route) => { await new Promise((resolve) => setTimeout(resolve, 800)); await route.continue(); }, { times: 1 });
-  await p.fill("#dn-percent", "35");
+  await dnCard.getByLabel("Per doubling of the dose: grinder", { exact: true }).selectOption(r.grinderId);
+  const doseMove = dnCard.getByLabel("Per doubling of the dose", { exact: true });
+  check(await doseMove.inputValue() === "2", "dose setting shows the saved native move");
+  await doseMove.fill("8");
+  await dnCard.getByRole("button", { name: "Save", exact: true }).click();
+  const dnTable = dnCard.getByTestId("dose-nudge-table");
+  await dnTable.getByText("8 clicks coarser", { exact: true }).waitFor();
+  check((await dnTable.getByText("8 clicks finer", { exact: true }).count()) === 1, "doubling and halving move eight clicks in opposite directions");
   await dnCard.getByLabel("French press / immersion").check();
-  for (let i = 0; i < 100; i++) {
-    const d = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
-    if (d.coefficients?.pourover === 35 && d.methods.includes("immersion")) break;
-    await p.waitForTimeout(100);
-  }
-  let dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
-  check(dn.coefficients?.pourover === 35 && dn.methods.includes("immersion"), `per-method coefficient and methods saved: ${JSON.stringify(dn)}`);
+  await p.waitForFunction(async (id) => {
+    const { settings: { doseNudge: d } } = await (await fetch("/api/setup")).json();
+    return d.moves?.[id]?.pourover === 8 && d.methods.includes("immersion");
+  }, r.grinderId);
+  let dn;
   await dnCard.getByRole("button", { name: /Back to the defaults/ }).click();
   await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "Off" }).click();
   await p.waitForTimeout(400);
   dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
-  check(!dn.enabled && dn.percent === 20 && !dn.methods.includes("immersion") && !(await p.locator("#dn-percent").count()), `defaults restored, then switched off: ${JSON.stringify(dn)}`);
+  check(!dn.enabled && dn.percent === 20 && !dn.methods.includes("immersion") && !(await doseMove.count()), `defaults restored, then switched off: ${JSON.stringify(dn)}`);
   await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "On" }).click();
   await p.waitForTimeout(300);
 
   // More → Settings → Grind for the roast: a shift per roast level, the baseline, on/off.
   const rnCard = p.locator('[data-testid="roast-nudge-settings"]');
   const rnHead = await rnCard.locator('[data-testid="roast-nudge-table"] thead').innerText();
+  await rnCard.getByLabel("Per roast level: grinder", { exact: true }).selectOption(r.grinderId);
+  await rnCard.getByLabel("Per roast level", { exact: true }).fill("4");
+  await rnCard.getByRole("button", { name: "Save", exact: true }).click();
+  await p.waitForFunction(async (id) => (await (await fetch("/api/setup")).json()).settings.roastNudge.moves?.[id]?.pourover === 4, r.grinderId);
+  await rnCard.getByRole("button", { name: "Use automatic" }).click();
+  await rnCard.getByText("Automatic roast offsets", { exact: true }).click();
   const lightSel = rnCard.getByLabel("Light: grind", { exact: true });
-  check((await lightSel.inputValue()) === "-5" && (await rnCard.getByLabel("Dark: grind", { exact: true }).inputValue()) === "15" && /Example: .*pour-over.*recipe for medium-light/i.test(await rnCard.locator("caption").innerText()),
+  check((await lightSel.inputValue()) === "-5" && (await rnCard.getByLabel("Dark: grind", { exact: true }).inputValue()) === "15" && /Recipe for medium-light/i.test(await rnCard.locator("caption").innerText()),
     `the roast card lists each level's shift with a worked example (${rnHead.replace(/\s+/g, " ")})`);
   await p.route("**/api/settings", async (route) => { await new Promise((resolve) => setTimeout(resolve, 800)); await route.continue(); }, { times: 1 });
   await lightSel.selectOption("-8");

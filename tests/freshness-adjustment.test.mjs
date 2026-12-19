@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { freshnessAge, validateFrozenPeriods, restState } from "../dist/shared/stash.js";
-import { dosePercent, shiftGrind } from "../dist/shared/grind.js";
+import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, dosePercent, shiftGrind, doseGrindMove, moveGrind, roastGrindMove, trialGrindMove } from "../dist/shared/grind.js";
 
 test("dose adjustments are symmetric, method-specific, and use grinder reference spans and direction", () => {
   assert.equal(dosePercent("pourover", 15, 30), 40);
@@ -15,6 +15,23 @@ test("dose adjustments are symmetric, method-specific, and use grinder reference
   assert.equal(shiftGrind({ ...g, grindRanges: { ...g.grindRanges, direction: "finer-up" } }, "pourover", 85, 40).dial, 81);
   assert.equal(shiftGrind({ ...g, grindRanges: { ...g.grindRanges, adjustmentSpans: {} } }, "pourover", 85, 40).dial, 97);
   assert.equal(shiftGrind(g, "pourover", 99, 40).dial, 100);
+});
+
+test("native moves can leave the starting window and remain fixed when changing adjustment size", () => {
+  const g = { id: "test", name: "Test grinder", grindRanges: { step: 1, min: 0, max: 160, methods: { pourover: { low: 80, high: 90 } } } };
+  const m = "pourover";
+  const moves = { test: { [m]: 8 } };
+  const dose = (size, to, entered) => moveGrind(g, 85, doseGrindMove(g, m, 30, to, { ...DEFAULT_DOSE_NUDGE, moves: entered }, size))?.dial;
+  assert.equal(dose("noticeable", 60), 94);
+  assert.equal(dose("gentle", 60), 89);
+  assert.equal(dose("noticeable", 60, moves), 93);
+  assert.equal(dose("gentle", 15, moves), 77);
+  assert.equal(moveGrind(g, 159, 8).dial, 160);
+  const levels = [{ id: "light" }, { id: "medium-light" }, { id: "medium" }];
+  const roast = roastGrindMove(g, m, levels[0], levels[2], levels,
+    { ...DEFAULT_ROAST_NUDGE, enabled: true, moves: { test: { [m]: 3 } } }, "gentle");
+  assert.equal(roast.move, -6);
+  assert.equal(trialGrindMove(g, m, -5, "gentle", moves), 8);
 });
 
 test("freezing pauses age across multiple cycles and validates corrections", () => {

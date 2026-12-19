@@ -25,6 +25,15 @@ try {
   check(true, "turned on in Settings → Discover & AI (rules of thumb only)");
 
   const recipe = (await api("GET", "/api/recipes")).find((r) => r.id === 1002);
+  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.getByLabel("Per trial: grinder", { exact: true }).selectOption(recipe.grinderId);
+  const trial = p.locator(".card").filter({ has: p.getByRole("heading", { name: "For next time grind", exact: true }) });
+  const trialMove = trial.getByLabel("Per trial", { exact: true });
+  await trialMove.fill("1");
+  await trial.getByRole("button", { name: "Save", exact: true }).click();
+  await p.waitForFunction(async (id) => (await (await fetch("/api/setup")).json()).settings.brewAdvice.grindMoves?.[id]?.pourover === 1 / 3, recipe.grinderId);
+  check(true, "a native grind movement saves for the selected grinder and method");
+
   const brew = async (stars, taste, proc) => {
     await p.getByRole("button", { name: "Ready to brew" }).click();
     await p.getByRole("button", { name: "Start timer" }).click();
@@ -40,14 +49,15 @@ try {
     await p.locator('[data-testid="recipe-1002"] [data-testid="recipe-brew"]').click();
   };
 
-  // A sour, fast brew → For next time: grind finer, hotter water.
+  // A sour, fast brew → For next time: one grind trial.
   await openRecipe();
   check(!(await p.locator('[data-testid="next-time"]').count()), "no suggestion in Brew setup before any");
+  await p.fill("#sd-temp", "91");
   await brew(3, ["sour"], ["fast drawdown"]);
   const adv = p.locator('[data-testid="advice-card"]');
   await adv.waitFor();
   const text = await adv.innerText();
-  check(/Fast flow/.test(text) && /Grind finer/.test(text) && /hotter water/.test(text), "after saving: For next time says grind finer and hotter water");
+  check(/Fast flow/.test(text) && /Grind finer/.test(text) && !/hotter water/.test(text), "after saving: For next time says grind finer");
   check(/rule of thumb/.test(text), "labelled as a rule of thumb");
   const logged = (await api("GET", "/api/brews"))[0];
   check(JSON.stringify([logged.tasteTags, logged.processTags]) === JSON.stringify([["sour"], ["fast drawdown"]]), "the brew keeps how it tasted and went");
@@ -60,17 +70,19 @@ try {
   await banner.waitFor();
   check(/Last time's suggestion/.test(await banner.innerText()), "Brew setup shows last time's suggestion");
   await p.getByTestId("next-time-apply").click();
-  await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, recipe.tempC + 2);
+  await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, 91);
   const tempField = Number(await p.locator("#sd-temp").inputValue());
-  check(tempField === (recipe.tempC ?? 0) + 2, `Apply sets the temperature (${tempField})`);
+  const odeTicks = (dial) => Math.trunc(dial) * 3 + Math.round((dial % 1) * 10);
+  check(tempField === 91 && odeTicks(Number(await p.locator("#sd-grind").inputValue())) === odeTicks(logged.grindSetting) - 1,
+    "Apply uses the configured single detent and keeps the actual brew temperature");
   await brew(4.5, ["sweet"], []);
   const follow = p.locator('[data-testid="follow-up"]');
   await follow.waitFor();
   check(/3★ → 4.5★/.test(await follow.innerText()), "a better brew offers to keep the change");
   await p.getByTestId("follow-up-save").click();
   let saved = null;
-  for (let i = 0; i < 20 && saved?.tempC !== recipe.tempC + 2; i++) { await p.waitForTimeout(250); saved = (await api("GET", "/api/recipes")).find((r) => r.id === 1002); }
-  check(saved.tempC === recipe.tempC + 2 && saved.grindSetting < recipe.grindSetting, `Save to recipe updates the recipe (${recipe.tempC} → ${saved.tempC}°C, grind ${recipe.grindSetting} → ${saved.grindSetting})`);
+  for (let i = 0; i < 20 && !(saved?.grindSetting < recipe.grindSetting); i++) { await p.waitForTimeout(250); saved = (await api("GET", "/api/recipes")).find((r) => r.id === 1002); }
+  check(saved.tempC === recipe.tempC && saved.grindSetting < recipe.grindSetting, `Save to recipe updates the recipe (${recipe.tempC} → ${saved.tempC}°C, grind ${recipe.grindSetting} → ${saved.grindSetting})`);
   await p.getByTestId("advice-done").click();
 
   // On the brew's Details page.
@@ -81,8 +93,7 @@ try {
   await p.locator('[data-testid="brew-details"] [data-testid="advice-card"]').waitFor();
   check(/Saved to the recipe/.test(await p.locator('[data-testid="brew-details"] [data-testid="advice-card"]').innerText()), "the Details page shows the suggestion and that it was kept");
 
-  // What counts is what was brewed. A new sour brew → a new suggestion; Apply, then put the
-  // temperature back by hand: only the grind is offered for the recipe.
+  // Typing the original grind back cancels the only experimental change.
   const base = (await api("GET", "/api/recipes")).find((r) => r.id === 1002);
   await openRecipe();
   await brew(3, ["sour"], ["fast drawdown"]);
@@ -90,14 +101,11 @@ try {
   await p.getByTestId("advice-done").click();
   await openRecipe();
   await p.getByTestId("next-time-apply").click();
-  await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, base.tempC + 2);
-  await p.fill("#sd-temp", String(base.tempC));
+  await p.waitForFunction((expected) => Number(document.querySelector("#sd-grind")?.value) < expected, base.grindSetting);
+  await p.fill("#sd-grind", String(base.grindSetting));
   await brew(4.5, [], []);
-  await p.locator('[data-testid="follow-up"]').waitFor();
-  const edits = await p.getByTestId("follow-up-edits").innerText();
-  check(/Grind/.test(edits) && !/Water temperature/.test(edits), `a value put back isn't offered (${edits.replace(/\n/g, "; ")})`);
-  await p.getByRole("button", { name: "No thanks" }).click();
-  await p.getByTestId("advice-done").click();
+  await p.getByRole("heading", { name: "Brew setup" }).waitFor({ state: "detached" });
+  check(!(await p.getByTestId("follow-up").count()), "undoing the trial leaves nothing to save to the recipe");
 
   // Interrupted: Apply, start the timer, reload (the brew resumes), finish and save: still counts.
   await openRecipe();

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
 import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
 
-import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
+import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, ADJUSTMENT_SIZES, DEFAULT_ADJUSTMENT_SIZE } from "../shared/grind.js";
 import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target.js";
 import { DEFAULT_FRESHNESS } from "../shared/coffee.js";
@@ -25,6 +25,7 @@ const PrefTagSchema = z.object({
 });
 const PrefListSchema = z.array(PrefTagSchema).max(150).refine((l) => new Set(l.map((t) => t.id)).size === l.length, "Two tags in one list have the same id");
 const SectionSchema = z.object({ prefer: PrefListSchema, avoid: PrefListSchema, exclude: PrefListSchema });
+const GrindMovesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(0).max(10000)));
 export const SettingsSchema = z.object({
   tempUnit: z.enum(["C", "F"]),
   /** A coffee's elevation, shown and typed in metres or feet (stored in metres). */
@@ -49,13 +50,15 @@ export const SettingsSchema = z.object({
   prefs: z.object(Object.fromEntries(PREF_SECTIONS.map((s) => [s, SectionSchema])) as Record<PrefSection, typeof SectionSchema>),
   /** The drinker's own words about their taste — goes into the research prompt as written. */
   palateNotes: z.string().max(5000),
+  adjustmentSize: z.enum(ADJUSTMENT_SIZES),
   /** Brew setup: move the grind when the dose differs from the recipe's. */
   doseNudge: z.object({
     enabled: z.boolean(),
-    /** % of the grinder's range for the method, per doubling of the dose. */
+    /** Legacy coefficient used to calibrate automatic movements. */
     percent: z.number().min(0).max(100),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
     coefficients: z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)).optional(),
+    moves: GrindMovesSchema.optional(),
   }),
   /** Brew setup: stretch or shorten the step times when the dose differs from the recipe's (Brew setup's field starts here). */
   timeNudge: z.object({
@@ -77,6 +80,7 @@ export const SettingsSchema = z.object({
     baseline: z.string().regex(/^[a-z0-9-]{1,40}$/),
     shifts: z.record(z.string().regex(/^[a-z0-9-]{1,40}$/), z.number().min(-50).max(50)),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
+    moves: GrindMovesSchema.optional(),
   }),
   /**
    * Brew improvement suggestions (off by default): after a brew, what to change next time, from how
@@ -88,6 +92,7 @@ export const SettingsSchema = z.object({
     when: z.enum(["off", "always"]),
     belowRating: z.number().min(0.5).max(5),
     useAi: z.boolean(),
+    grindMoves: GrindMovesSchema.optional(),
   }),
   /** Check GitHub once a day for a newer release (off by default: it's a request to github.com). */
   updateCheck: z.boolean(),
@@ -141,6 +146,7 @@ export const DEFAULT_SETTINGS: Settings = {
   restWindows: {},
   freshness: { ...DEFAULT_FRESHNESS },
   sharing: { ...DEFAULT_SHARING },
+  adjustmentSize: DEFAULT_ADJUSTMENT_SIZE,
   doseNudge: { ...DEFAULT_DOSE_NUDGE, methods: [...DEFAULT_DOSE_NUDGE.methods] },
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
   timeNudge: { ...DEFAULT_TIME_NUDGE },

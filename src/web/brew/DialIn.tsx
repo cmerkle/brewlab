@@ -15,6 +15,8 @@ import { bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePai
 import { agesAt, type BagLife } from "../../shared/coffee";
 import { dialToValue, valueToDial, fmtGrind } from "../../shared/grind";
 import { adviseFromRules, stepWord, type SliderDef } from "../../shared/suggest";
+import { bracketAdvice } from "../../shared/brew-trial";
+import { methodOf } from "../grindui";
 import { timelineDiffs } from "../../shared/timeline";
 import { MetricCards, grindMetric, type Metric } from "../cards";
 import { useBrewVocab, SliderDots } from "./Advice";
@@ -192,18 +194,19 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
   const next = useMemo(() => nextCup(brews, fmt, good), [brews, fmt, good]);
   if (!next || !vocab) return null;
   const L = next.latest;
-  const advice = adviseFromRules({
-    ratings: [L.rating!], tasteTags: [], processTags: [], sliders: [L.sliders ?? {}],
-    doseG: L.doseG, waterG: L.waterG, tempC: L.tempC, grindSetting: L.grindSetting, method: L.method ?? null,
-    grinder: gear.find((g) => g.id === L.grinderId) ?? null,
-  }, vocab);
-  // One thing at a time: the first number change, else the first tip.
-  const one = advice.changes.find((c) => c.kind !== "technique") ?? advice.changes[0] ?? null;
+  const grinder = gear.find((g) => g.id === L.grinderId) ?? null;
+  const trial = (b: Brew) => ({ ...b, method: methodOf(b, gear) });
+  const advice = bracketAdvice(trial(L), brews.filter((b) => b.mine !== false).map(trial), grinder, vocab) ?? adviseFromRules({
+    ratings: [L.rating!], tasteTags: L.tasteTags, processTags: L.processTags, sliders: [L.sliders ?? {}],
+    doseG: L.doseG, waterG: L.waterG, tempC: L.tempC, grindSetting: L.grindSetting, method: methodOf(L, gear), grinder,
+    totalTimeSec: L.totalTimeSec ?? L.timeline?.finishSec, targetSec: L.targetSec, targetMarginPct: settings.targetMarginPct,
+  }, vocab, settings.brewAdvice.belowRating, settings.adjustmentSize, settings.brewAdvice.grindMoves);
+  const one = advice.changes[0] ?? null;
   // The rule's numbers when it has them: "Grind finer: 22 → 21 clicks".
   const nums = one && one.from != null && one.to != null
     ? one.kind === "grind" ? `${fmt.grind(L, one.from).replace(/\s+[A-Za-z][A-Za-z ]*$/, "")} → ${fmt.grind(L, one.to)}`
       : one.kind === "temp" ? `${fmt.temp(one.from).replace(/\s*°[CF]$/, "")} → ${fmt.temp(one.to)}`
-        : one.kind === "dose" ? `${Math.round(one.from * 10) / 10} → ${Math.round(one.to * 10) / 10} g` : null
+        : one.kind === "dose" || one.kind === "water" ? `${Math.round(one.from * 10) / 10} → ${Math.round(one.to * 10) / 10} g` : null
     : null;
   const oneText = one ? `${one.text.replace(/[.\s]+$/, "")}${nums ? ` (${nums})` : ""}` : null;
   const held = (skip: string | null) => [
