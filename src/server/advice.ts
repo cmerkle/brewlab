@@ -8,10 +8,10 @@ import { getSettings } from "./settings.js";
 import { loadBrewVocab } from "./catalog.js";
 import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
-import { adviseFromRules, somethingOff, stepWord, LEANS, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
+import { adviseFromRules, leansOf, somethingOff, stepWord, LEANS, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
 import { bracketAdvice, type TrialBrew } from "../shared/brew-trial.js";
 import { timelineLines, type Timeline } from "../shared/timeline.js";
-import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, type GrinderLike, type Method, type AdjustmentSize } from "../shared/grind.js";
+import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, trialGrindMove, adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, type GrinderLike, type Method, type AdjustmentSize } from "../shared/grind.js";
 
 export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
 
@@ -110,11 +110,28 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
   return lines.join("\n");
 }
 
+/** Check the target against dial limits and keep the trial in the neighborhood of the last brew. */
+function credibleGrindTrial(g: GrinderLike, m: Method, from: number, to: number, vocab: BrewVocab, size: AdjustmentSize): boolean {
+  if (!canGrind(g, m)) return false;
+  const ranges = effectiveRanges(g);
+  const current = dialToValue(g, from), target = dialToValue(g, to);
+  const min = Math.max(ranges?.min ?? -Infinity, ranges?.safeMin ?? -Infinity);
+  const max = Math.min(ranges?.max ?? Infinity, ranges?.safeMax ?? Infinity);
+  if (!Number.isFinite(target) || target < min || target > max || (ranges?.min === 0 && target <= 0)) return false;
+  const typical = trialGrindMove(g, m, 5, size) ?? ranges?.step ?? 0.01;
+  const maxPct = m === "espresso" ? vocab.limits.grindTrialMaxPct?.espresso ?? 10 : vocab.limits.grindTrialMaxPct?.other ?? 20;
+  return Math.abs(target - current) <= Math.max(typical, Math.abs(current) * maxPct / 100) + 1e-9;
+}
+
 /** The model's answer made safe: numbers inside the grinder's dial and sensible limits, `from` filled in. */
 export function checkAiAdvice(out: { diagnosis: string; headline: string; changes: { kind: AdviceChange["kind"]; to: number | null; text: string; why: string }[]; note: string | null },
   input: AdviceInput, vocab: BrewVocab, size: AdjustmentSize = DEFAULT_ADJUSTMENT_SIZE, reference?: AdviceChange): Advice {
   const changes: AdviceChange[] = [];
   const scale = adjustmentScale(size);
+  const evidence = new Set(leansOf(input, vocab).map(({ lean }) => lean));
+  const needsMoreExtraction = evidence.has("under") || evidence.has("fast");
+  const needsLessExtraction = evidence.has("over") || evidence.has("slow");
+  const extractionDirection = needsMoreExtraction === needsLessExtraction ? 0 : needsMoreExtraction ? 1 : -1;
   const diagnosis = [...LEANS, "good", "unclear"].includes(out.diagnosis as any) ? out.diagnosis : "unclear";
   const rule = (LEANS as readonly string[]).includes(diagnosis) ? vocab.leans[diagnosis as (typeof LEANS)[number]] : null;
   for (const c of out.changes) {
@@ -130,7 +147,9 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
         const delta = dialToValue(g, to) - dialToValue(g, from);
         const direction = Math.sign(delta) * (effectiveRanges(g)?.direction === "finer-up" ? -1 : 1);
         const grindRule = rule?.changes.find((change) => change.kind === "grind");
-        if (!direction || (grindRule && direction !== Math.sign(grindRule.percent))) continue;
+        if (!direction || (grindRule && direction !== Math.sign(grindRule.percent))
+          || (extractionDirection && direction === extractionDirection)) continue;
+        if (!credibleGrindTrial(g, m, from, to, vocab, size)) continue;
         to = moveGrind(g, from, direction * Math.abs(delta))?.dial ?? null;
         if (to == null) continue;
       } else if (to != null) {
@@ -142,7 +161,8 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
       if (to != null && from != null) {
         const direction = Math.sign(to - from);
         const tempRule = rule?.changes.find((change) => change.kind === "temp");
-        if (!direction || (tempRule && direction !== Math.sign(tempRule.deltaC))) continue;
+        if (!direction || (tempRule && direction !== Math.sign(tempRule.deltaC))
+          || (extractionDirection && direction !== extractionDirection)) continue;
         const max = Math.abs(tempRule?.deltaC ?? 2) * scale;
         to = Math.round(Math.min(vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, from + direction * Math.min(max, Math.abs(to - from)))));
         if ((to - from) * direction <= 0) continue;
@@ -153,8 +173,11 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
       if (to != null && from != null && from > 0) {
         const direction = Math.sign(to - from);
         const ratioRule = c.kind === "dose" ? rule?.changes.find((change) => change.kind === "dose") : rule?.changes.find((change) => change.kind === "water");
-        const required = diagnosis === "weak" ? (c.kind === "dose" ? 1 : -1) : diagnosis === "strong" ? (c.kind === "dose" ? -1 : 1) : 0;
+        const strength = evidence.has("weak") ? "weak" : evidence.has("strong") ? "strong" : diagnosis;
+        const required = strength === "weak" ? (c.kind === "dose" ? 1 : -1) : strength === "strong" ? (c.kind === "dose" ? -1 : 1) : 0;
         if (!direction || (required && direction !== required)) continue;
+        if (extractionDirection && !evidence.has("weak") && !evidence.has("strong")
+          && (input.method !== "espresso" || c.kind !== "water" || direction !== extractionDirection)) continue;
         const max = from * Math.abs(ratioRule?.percent ?? 6) * scale / 100;
         to = Math.round((from + direction * Math.min(max, Math.abs(to - from))) * 10) / 10;
       } else if (to != null) continue;
@@ -172,9 +195,9 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
   return { basis: "ai", diagnosis, headline: out.headline || "For next time", changes, note: out.note };
 }
 
-const asTrial = (db: DB, b: any): TrialBrew => ({
+export const asTrial = (db: DB, b: any): TrialBrew => ({
   ...b, method: methodOf(db, b), brewerDrank: b.brewerDrank !== 0,
-  grindSetting: numberOrNull(b.grindSetting), steps: parse(b.steps), sliders: parseSliders(b.sliders), processTags: parseTags(b.processTags),
+  grindSetting: numberOrNull(b.grindSetting), steps: parse(b.steps), timeline: parse(b.timeline), sliders: parseSliders(b.sliders), processTags: parseTags(b.processTags),
 });
 
 export function bracketForBrew(db: DB, input: ReturnType<typeof adviceInput>, vocab: BrewVocab): Advice | null {
@@ -192,6 +215,23 @@ export function suggestionRow(r: any): Suggestion | null {
 export const suggestionFor = (db: DB, brewId: number, uid: number) =>
   suggestionRow(db.prepare("SELECT * FROM brew_suggestions WHERE brewId=? AND userId=?").get(brewId, uid));
 
+/** A pending AI recommendation may have been recorded before the current grinder checks. */
+export function visibleSuggestionFor(db: DB, brewId: number, uid: number): Suggestion | null {
+  const s = suggestionFor(db, brewId, uid);
+  if (!s || s.basis !== "ai" || s.appliedBrewId != null || !["new", "next"].includes(s.status)) return s;
+  const brew = db.prepare("SELECT * FROM brews WHERE id=? AND userId=?").get(brewId, uid) as any;
+  if (!brew) return null;
+  const input = adviceInput(db, brew);
+  const { grinder, method, grindSetting } = input;
+  const { vocab } = loadBrewVocab();
+  const size = getSettings(db, uid).adjustmentSize;
+  const changes = s.advice.changes.filter((c) => c.kind !== "grind" || c.to == null ||
+    (grinder && method && grindSetting != null && c.grinderId === grinder.id && credibleGrindTrial(grinder, method, grindSetting, c.to, vocab, size)));
+  return changes.length === s.advice.changes.length ? s : {
+    ...s, advice: { ...s.advice, changes, note: "This grind trial exceeds the current limits. Request a fresh suggestion." },
+  };
+}
+
 /**
  * Make (or remake) the suggestion for one of your brews. `auto`: after logging — only when the
  * setting is on and, under "only when something's off", when something is. Runs inside `runAs`
@@ -200,6 +240,8 @@ export const suggestionFor = (db: DB, brewId: number, uid: number) =>
 export async function makeSuggestion(db: DB, brewId: number, uid: number, auto: boolean): Promise<Suggestion | null> {
   const brew = db.prepare("SELECT * FROM brews WHERE id=? AND userId=?").get(brewId, uid) as any;
   if (!brew) return null;
+  const existing = suggestionFor(db, brewId, uid);
+  if (existing?.appliedBrewId != null) return existing;
   const settings = getSettings(db, uid);
   const s = settings.brewAdvice;
   const { vocab } = loadBrewVocab();
@@ -209,7 +251,7 @@ export async function makeSuggestion(db: DB, brewId: number, uid: number, auto: 
   const rules = bracket ?? adviseFromRules(input, vocab, s.belowRating, settings.adjustmentSize);
   let advice = rules;
   let model: string | null = null;
-  if (!bracket && s.useAi && llmEnabled() && process.env.DEMO !== "1") {
+  if (!bracket && rules.diagnosis !== "good" && s.useAi && llmEnabled() && process.env.DEMO !== "1") {
     try {
       const result = checkAiAdvice(await adviseBrew(advicePrompt(db, input, vocab, rules.changes[0], settings.adjustmentSize)), input, vocab, settings.adjustmentSize, rules.changes[0]);
       if (result.changes.length || !rules.changes.length) { advice = result; model = llmModel(); }
@@ -218,7 +260,8 @@ export async function makeSuggestion(db: DB, brewId: number, uid: number, auto: 
     }
   }
   db.prepare(`INSERT INTO brew_suggestions (brewId, userId, basis, model, advice, status, createdAt) VALUES (?, ?, ?, ?, ?, 'new', ?)
-    ON CONFLICT(brewId, userId) DO UPDATE SET basis=excluded.basis, model=excluded.model, advice=excluded.advice, status='new', appliedBrewId=NULL, createdAt=excluded.createdAt`)
+    ON CONFLICT(brewId, userId) DO UPDATE SET basis=excluded.basis, model=excluded.model, advice=excluded.advice, status='new', appliedBrewId=NULL, createdAt=excluded.createdAt
+      WHERE brew_suggestions.appliedBrewId IS NULL`)
     .run(brewId, uid, advice.basis, model, JSON.stringify(advice), nowIso());
   return suggestionFor(db, brewId, uid);
 }
@@ -230,7 +273,7 @@ export async function makeSuggestion(db: DB, brewId: number, uid: number, auto: 
 export function pendingFor(db: DB, uid: number, recipeId: number): (Suggestion & { brew: { brewedAt: string; inventoryId: number | null; coffee: string | null; grinderId: string | null } }) | null {
   const last = db.prepare("SELECT id, brewedAt, inventoryId, coffee, grinderId FROM brews WHERE userId=? AND recipeId=? ORDER BY brewedAt DESC, id DESC LIMIT 1").get(uid, recipeId) as any;
   if (!last) return null;
-  const s = suggestionFor(db, last.id, uid);
+  const s = visibleSuggestionFor(db, last.id, uid);
   if (!s || !["new", "next"].includes(s.status) || !s.advice?.changes?.length) return null;
   return { ...s, brew: { brewedAt: last.brewedAt, inventoryId: last.inventoryId, coffee: last.coffee, grinderId: last.grinderId } };
 }

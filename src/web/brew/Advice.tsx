@@ -2,10 +2,10 @@
 // card after a brew and on its Details page, the banner in Brew setup, and the follow-up that
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
 import { useEffect, useMemo, useState } from "react";
-import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
+import { api, type Brew, type FollowUp, type Suggestion } from "../api";
 import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo } from "../ui";
 import { fmtGrind } from "../../shared/grind";
-import { scaleSteps } from "../../shared/brew";
+import { brewedSteps } from "../../shared/timeline";
 import { stepWord, type AdviceChange, type BrewVocab, type SliderDef } from "../../shared/suggest";
 
 /** The brew taste/process words (catalog/brew-vocab.json); retried by itself if loading fails (`useShared`). */
@@ -151,6 +151,15 @@ export function AdviceCard({ brew, initial, auto = false, offerAsk = true, unsav
   const { act } = useData();
   const [s, setS] = useState<Suggestion | null | undefined>(initial);
   const [busy, setBusy] = useState(false);
+  const [followUp, setFollowUp] = useState<FollowUp | null>(null);
+  useEffect(() => {
+    if (initial !== undefined || brew.mine === false) return;
+    let active = true;
+    api.get<FollowUp | null>(`/api/brews/${brew.id}/follow-up`).then((f) => { if (active) setFollowUp(f?.better ? f : null); },
+      () => { if (active) setFollowUp(null); });
+    return () => { active = false; };
+  }, [brew, initial]);
+  const trialResult = followUp && !unsaved && <FollowUpCard f={followUp} brew={brew} onDone={() => setFollowUp(null)} />;
   useEffect(() => {
     if (initial !== undefined) return;
     api.get<Suggestion | null>(`/api/brews/${brew.id}/suggestion`).then(setS, () => setS(null));
@@ -160,8 +169,9 @@ export function AdviceCard({ brew, initial, auto = false, offerAsk = true, unsav
     try { setS(await api.post<Suggestion | null>(`/api/brews/${brew.id}/suggestion`, {})); } finally { setBusy(false); }
   });
   const status = (st: string) => act(async () => setS(await api.put<Suggestion>(`/api/brews/${brew.id}/suggestion`, { status: st })));
-  if (s === undefined || (s === null && !offerAsk && !busy)) return null;
-  return (
+  if (s === undefined || (s === null && !offerAsk && !busy)) return trialResult || null;
+  return <>
+    {trialResult}
     <section className="card stack advice" data-testid="advice-card">
       <h3>For next time</h3>
       {unsaved && <p className="hint">Save your changes before requesting a suggestion.</p>}
@@ -180,22 +190,22 @@ export function AdviceCard({ brew, initial, auto = false, offerAsk = true, unsav
               {s.status === "applied" ? "You used this on a later brew."
                 : s.status === "dismissed" ? "Dismissed."
                 : s.status === "kept" ? "Saved to the recipe."
-                : brew.recipeId != null ? "Brew setup will offer this the next time you brew this recipe." : "This brew has no recipe, so Brew setup can't offer it; change it by hand next time."}
+                : brew.recipeId != null ? "Brew setup will offer this the next time you brew this recipe." : "Open Re-brew to use this suggestion."}
             </p>
           )}
           <div className="row wrap">
             {s.advice.changes.length > 0 && s.status !== "dismissed" && s.status !== "applied" && <button onClick={() => status("dismissed")}>Dismiss</button>}
-            <button className="link" onClick={ask} disabled={unsaved} data-testid="advice-again">Ask again</button>
+            {s.appliedBrewId == null && <button className="link" onClick={ask} disabled={unsaved} data-testid="advice-again">Ask again</button>}
           </div>
         </>
       )}
     </section>
-  );
+  </>;
 }
 
 /** Brew setup: last time's suggestion for this recipe, with Apply. */
-export function NextTimeBanner({ recipeId, inventoryId, grinderId, brewerId, method, onApply }: {
-  recipeId: number | null; inventoryId: number | null; grinderId: string | null;
+export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId, brewerId, method, onApply }: {
+  sourceBrewId?: number; recipeId: number | null; inventoryId: number | null; grinderId: string | null;
   brewerId: string | null; method: Brew["method"];
   onApply: (s: Suggestion, changes: AdviceChange[], source: Brew) => void;
 }) {
@@ -204,15 +214,24 @@ export function NextTimeBanner({ recipeId, inventoryId, grinderId, brewerId, met
   const [p, setP] = useState<(Suggestion & { brew: { brewedAt: string; inventoryId: number | null; coffee: string | null; grinderId: string | null } }) | null>(null);
   const [hidden, setHidden] = useState(false);
   const [applied, setApplied] = useState(false);
+  const rebrewSource = sourceBrewId == null ? null : brews.find((b) => b.id === sourceBrewId && b.mine !== false);
   useEffect(() => {
-    if (recipeId == null) return;
-    api.get<typeof p>(`/api/recipes/${recipeId}/suggestion`).then(setP, () => {});
-  }, [recipeId]);
+    let active = true;
+    if (rebrewSource) {
+      api.get<Suggestion | null>(`/api/brews/${rebrewSource.id}/suggestion`).then((s) => {
+        if (active) setP(s && ["new", "next"].includes(s.status) && s.advice.changes.length ? { ...s, brew: rebrewSource } : null);
+      }, () => { if (active) setP(null); });
+    } else if (recipeId != null && sourceBrewId == null) {
+      api.get<typeof p>(`/api/recipes/${recipeId}/suggestion`).then((s) => { if (active) setP(s); }, () => {});
+    }
+    return () => { active = false; };
+  }, [recipeId, rebrewSource, sourceBrewId]);
   if (!p || hidden) return null;
   const source = brews.find((b) => b.id === p.brewId && b.mine !== false);
   const otherBag = p.brew.inventoryId !== inventoryId;
   const otherSetup = source && (source.grinderId !== grinderId || source.brewerId !== brewerId || (source.method != null && source.method !== method));
-  const usable = p.advice.changes.filter((c) => c.to != null && (c.kind !== "grind" || c.grinderId === grinderId));
+  const usable = p.advice.changes.filter((c) => c.kind === "technique" || (c.to != null && (c.kind !== "grind" || c.grinderId === grinderId)));
+  const technique = usable.some((c) => c.kind === "technique");
   const grinderDiffers = p.advice.changes.some((c) => c.kind === "grind" && c.to != null && c.grinderId !== grinderId);
   return (
     <section className="note stack tight next-time" role="status" data-testid="next-time">
@@ -221,9 +240,9 @@ export function NextTimeBanner({ recipeId, inventoryId, grinderId, brewerId, met
       {otherBag && <span className="small">It was for {p.brew.coffee ?? "another coffee"}.</span>}
       {grinderDiffers && <span className="small">The grind change was for another grinder, so it isn't applied.</span>}
       {otherSetup && !grinderDiffers && <span className="small">Use the previous brew's gear to apply this trial.</span>}
-      {applied ? <span className="small">Applied to this brew. What counts is what you brew: change a value back and that part isn't counted as tried.</span> : (
+      {applied ? <span className="small">{technique ? "Confirm at the end if you tried the technique." : "Applied to this brew."}</span> : (
         <div className="row wrap">
-          {source && !otherBag && !otherSetup && usable.length > 0 && <button className="small-btn primary" onClick={() => { onApply(p, usable, source); setApplied(true); }} data-testid="next-time-apply">Apply</button>}
+          {source && !otherBag && !otherSetup && usable.length > 0 && <button className="small-btn primary" onClick={() => { onApply(p, usable, source); setApplied(true); }} data-testid="next-time-apply">{technique ? "Try this technique" : "Apply"}</button>}
           <button className="small-btn" onClick={() => setHidden(true)}>Not now</button>
           <button className="small-btn link" onClick={() => act(async () => { await api.put(`/api/brews/${p.brewId}/suggestion`, { status: "dismissed" }); setHidden(true); })}>Dismiss</button>
         </div>
@@ -232,70 +251,44 @@ export function NextTimeBanner({ recipeId, inventoryId, grinderId, brewerId, met
   );
 }
 
-/**
- * The edits "Save to recipe" makes: each tested change against the recipe as it is now (only the
- * fields named; a grind only when the recipe uses that grinder; nothing that's already the same).
- */
-export function followUpEdits(r: Recipe, changes: AdviceChange[]): { change: AdviceChange; from: number | null; to: number; field: "grindSetting" | "tempC" | "doseG" | "waterG" }[] {
-  const out: ReturnType<typeof followUpEdits> = [];
-  for (const c of changes) {
-    if (c.to == null) continue;
-    const field = c.kind === "grind" ? "grindSetting" : c.kind === "temp" ? "tempC" : c.kind === "dose" ? "doseG" : c.kind === "water" ? "waterG" : null;
-    if (!field || (c.kind === "grind" && c.grinderId !== r.grinderId)) continue;
-    const from = (r[field] as number | null) ?? null;
-    if (from != null && Math.abs(from - c.to) < 1e-6) continue;
-    out.push({ change: c, from, to: c.to, field });
-  }
-  return out;
-}
-
-/** After a brew that followed a suggestion and rated higher: keep what was brewed in the recipe? */
-export function FollowUpCard({ f, onDone }: { f: FollowUp; onDone: () => void }) {
-  const { recipes, gear, reload, act } = useData();
+/** Keep a better trial as a recipe with the settings and roast that were actually tested. */
+export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onDone: () => void }) {
+  const { recipes, gear, bags, reload, act } = useData();
   const temp = useTemp();
-  const r = recipes.find((x) => x.id === f.recipeId) ?? null;
-  const mine = r && r.mine !== false;
-  const edits = r ? followUpEdits(r, f.changes) : [];
-  const skippedGrind = r && f.changes.some((c) => c.kind === "grind" && c.to != null && c.grinderId !== r.grinderId);
-  const fmt = (e: (typeof edits)[number], n: number | null) => n == null ? "—"
-    : e.field === "grindSetting" ? fmtGrind(n, gear.find((g) => g.id === r!.grinderId) ?? null) : e.field === "tempC" ? temp.fmt(n) : `${n} g`;
-  const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: "Water" } as const;
-  const changed = (base: Recipe) => {
-    const out: Recipe = { ...base };
-    for (const e of edits) {
-      if (e.field === "waterG") { out.steps = scaleSteps(base.steps, base.waterG, e.to); out.waterG = e.to; }
-      else (out as any)[e.field] = e.to;
-    }
-    return out;
-  };
-  const done = (status: string) => act(async () => { await api.put(`/api/brews/${f.fromBrewId}/suggestion`, { status }); onDone(); });
+  const recipe = recipes.find((x) => x.id === f.recipeId) ?? null;
+  const roastLevel = bags.find((bag) => bag.id === brew.inventoryId)?.roastLevel ?? null;
+  const grinder = gear.find((g) => g.id === brew.grinderId) ?? null;
+  const technique = f.changes.some((c) => c.kind === "technique");
+  const canOverwrite = recipe && recipe.mine !== false && brew.grinderId === recipe.grinderId && brew.brewerId === recipe.brewerId;
+  const done = (status: string) => api.put(`/api/brews/${f.fromBrewId}/suggestion`, { status });
   const save = (asNew: boolean) => act(async () => {
-    const next = changed(r!);
-    const { id, mine: _m, owner: _o, shared: _s, starter: _st, ...body } = next as any;
-    if (asNew) await api.post("/api/recipes", { ...body, name: `${r!.name} (adjusted)`, favorite: false });
-    else await api.put(`/api/recipes/${id}`, { ...body, favorite: Boolean(next.favorite) });
-    await api.put(`/api/brews/${f.fromBrewId}/suggestion`, { status: "kept" });
+    if (!recipe) return;
+    const body = {
+      name: asNew ? `${recipe.name} (adjusted)` : recipe.name, favorite: !asNew && recipe.favorite,
+      brewerId: brew.brewerId, brewerName: brew.brewerName, method: brew.method, coffee: brew.coffee,
+      doseG: brew.doseG, waterG: brew.waterG, tempC: brew.tempC, grindSetting: brew.grindSetting,
+      grinderId: brew.grinderId, grinderName: brew.grinderName, grindSecondary: brew.grindSecondary,
+      steps: brewedSteps(brew.steps ?? [], brew.timeline), notes: recipe.notes, inventoryId: brew.inventoryId,
+      roastLevel, waterId: brew.waterId, waterName: brew.waterName, targetSec: brew.targetSec,
+    };
+    if (asNew) await api.post("/api/recipes", body);
+    else await api.put(`/api/recipes/${recipe.id}`, { ...body, shared: recipe.shared });
+    await done("kept");
     await reload(["recipes"]);
     onDone();
   }, asNew ? "Saved as a new recipe" : "Saved to the recipe");
+  const setup = [fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,
+    brew.tempC != null && temp.fmt(brew.tempC), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
+  const canSave = recipe && !technique;
   return (
     <section className="card stack" data-testid="follow-up">
-      <h3>That worked</h3>
-      <p className="small">You brewed last time's suggestion and rated this brew higher ({fmtRating(f.before!)}★ → {fmtRating(f.after!)}★).
-        {edits.length ? ` Keep ${edits.length === 1 ? "it" : "them"} in ${r!.name}?` : ""}</p>
-      {edits.length > 0 ? (
-        <ul className="advice-changes small" data-testid="follow-up-edits">
-          {edits.map((e, i) => <li key={i}>{label[e.field]}: {fmt(e, e.from)} → <strong>{fmt(e, e.to)}</strong></li>)}
-        </ul>
-      ) : (
-        <p className="muted small">{r ? `${r.name} already has these values, so there's nothing to change.` : "The recipe isn't there any more."}</p>
-      )}
-      {skippedGrind && <p className="muted small">The grind change was on another grinder than the recipe's, so it isn't saved.</p>}
-      {edits.length > 0 && <p className="muted small">Only {edits.length === 1 ? "this field changes" : "these fields change"}{edits.some((e) => e.field === "waterG") ? " (the pour steps scale with the water)" : ""}.</p>}
+      <h3>Trial rated higher</h3>
+      <p className="small">{fmtRating(f.before!)}★ → {fmtRating(f.after!)}★{technique ? " after trying the suggested technique." : ""}</p>
+      {canSave && <p className="small" data-testid="follow-up-edits">Save the setup you brewed with, including the coffee and pours. {setup}</p>}
       <div className="row wrap">
-        {r && mine && edits.length > 0 && <button className="primary" onClick={() => save(false)} data-testid="follow-up-save">Save to recipe</button>}
-        {r && edits.length > 0 && <button onClick={() => save(true)}>Save as a new recipe</button>}
-        <button className="link" onClick={() => done("declined")}>{edits.length ? "No thanks" : "OK"}</button>
+        {canSave && canOverwrite && <button className="primary" onClick={() => save(false)} data-testid="follow-up-save">Save to recipe</button>}
+        {canSave && <button onClick={() => save(true)}>Save as a new recipe</button>}
+        <button className="link" onClick={() => act(async () => { await done("declined"); onDone(); })}>{canSave ? "No thanks" : "OK"}</button>
       </div>
     </section>
   );

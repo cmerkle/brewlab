@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Dose and roast adjustments use a percentage of the starting grind setting. Set it per grinder and brew method, or use the Noticeable or Gentle defaults.
-- For next time suggests one change at a time. AI chooses the grind movement for each brew, and Brewlab can split the difference when comparable brews land on opposite sides of the target.
+- For next time suggests one change at a time. AI chooses the grind movement for each brew, within grinder and trial limits, and Brewlab can split the difference when comparable brews land on opposite sides of the target.
+- Re-brew keeps the logged grind and pours. Follow-up checks for changes in coffee, gear, brew settings and pours before crediting a better rating. Rate a trial later in Brew Details or confirm a technique when logging it.
 
 ## 0.20.1
 

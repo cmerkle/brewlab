@@ -23,7 +23,7 @@ export interface BrewVocab {
   taste: BrewWord[];
   process: BrewWord[];
   flowMethods?: Method[];
-  limits: { tempMinC: number; tempMaxC: number; maxChanges: number };
+  limits: { tempMinC: number; tempMaxC: number; maxChanges: number; grindTrialMaxPct?: { espresso: number; other: number } };
   /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
   sliders: SliderDef[];
 }
@@ -112,7 +112,7 @@ export function findWord(words: BrewWord[], tag: string): BrewWord | null {
 }
 
 /** Which causes the tags point to, with the words behind each (most mentioned first). */
-export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders" | "totalTimeSec" | "targetSec" | "targetMarginPct"> & { method?: Method | null }, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
+export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders" | "totalTimeSec" | "targetSec" | "targetMarginPct"> & Partial<Pick<AdviceInput, "method" | "ratings">>, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
   const m = new Map<Lean, string[]>();
   const add = (tags: string[], words: BrewWord[]) => {
     for (const tag of tags) {
@@ -127,13 +127,19 @@ export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "
     if (n == null || d.retired) continue;
     for (const l of offTarget(d, n).leans) m.set(l, [...(m.get(l) ?? []), stepWord(d, n)]);
   }
-  // Outside its target time: short = the water ran through fast, long = slow (the same leans as a fast or slow drawdown).
-  if (input.method && vocab.flowMethods?.includes(input.method) && input.targetSec != null && input.totalTimeSec != null) {
+  // Timing can support other evidence or guide a poorly rated brew with no tasting notes.
+  const ratings = input.ratings ?? [];
+  const tastedWell = (input.sliders ?? []).some((scores) => scores.extraction === 3 && (scores.strength == null || scores.strength === 3))
+    || ratings.some((rating) => rating >= DEFAULT_BREW_ADVICE.belowRating)
+    || input.tasteTags.some((tag) => findWord(vocab.taste, tag)?.good);
+  if (!tastedWell && input.method && vocab.flowMethods?.includes(input.method) && input.targetSec != null && input.totalTimeSec != null) {
     const at = againstTarget(input.totalTimeSec, input.targetSec, input.targetMarginPct);
     if (at.state !== "in") {
       const lean: Lean = at.state === "short" ? "fast" : "slow";
       // Time by itself is weaker evidence than observed taste or flow.
-      if (!m.has(lean === "fast" ? "over" : "under") && !m.has(lean === "fast" ? "slow" : "fast")) {
+      const supportsTaste = m.has(lean === "fast" ? "under" : "over");
+      const contradictsTasteOrFlow = m.has(lean === "fast" ? "over" : "under") || m.has(lean === "fast" ? "slow" : "fast");
+      if (!contradictsTasteOrFlow && (!m.size || m.has(lean) || supportsTaste)) {
         m.set(lean, [...(m.get(lean) ?? []), targetWords(input.totalTimeSec, input.targetSec, input.targetMarginPct)]);
       }
     }

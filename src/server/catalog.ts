@@ -614,7 +614,7 @@ const BrewVocabSchema = z.object({
   taste: z.array(BrewWordSchema),
   process: z.array(BrewWordSchema),
   flowMethods: z.array(z.enum(METHODS)).optional(),
-  limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5) }),
+  limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5), grindTrialMaxPct: z.object({ espresso: z.number().positive().max(100), other: z.number().positive().max(100) }).optional() }),
   sliders: z.array(z.object({
     id: z.string().regex(/^[a-z0-9-]{1,30}$/), label: z.string().min(1).max(30), low: z.string().min(1).max(30), high: z.string().min(1).max(30),
     kind: z.enum(["dialIn", "flavour"]).optional(), middle: z.string().min(1).max(30).optional(), target: z.enum(["middle", "high"]).optional(),

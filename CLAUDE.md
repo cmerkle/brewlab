@@ -334,13 +334,14 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   temperature Δ°C, dose or water %, and technique text), validated in
   catalog.ts and `check:catalog`. `settings.brewAdvice` (per person, off by default): `when` "off" (rated below
   `belowRating` or a tag leans somewhere) / "always", `useAi`. `makeSuggestion` → AI (`adviseBrew`, no web search;
-  `checkAiAdvice` keeps the AI-selected grind target within the dial and operating limits and checks its direction) else rules; stored in
+  `checkAiAdvice` keeps the AI-selected grind target within the dial and operating limits and checks direction against the brew feedback and rejects outsized moves) else rules; stored in
   `brew_suggestions` (brewer only; status new → applied/dismissed/kept/declined). Advice proposes one variable at a time.
   `bracketAdvice` can propose an intermediate value when the brewer's scale answers straddle the target across comparable
-  brews with only one measured variable changed. Brew setup's banner =
+  brews with only one measured variable changed and the recorded pours are comparable. Brew setup's banner =
   `GET /api/recipes/:id/suggestion` (the latest brew of that recipe); Apply fills fields only and the saved brew
-  carries `suggestionFrom` → `followUp` (rated higher → offer Save to recipe / as new). Never changes a recipe
-  by itself. Tag facets (`tasted`, `went`) are left out of metrics (free text).
+  carries `suggestionFrom` → `followUp` after checking the recorded setup. Re-brew carries the recorded
+  grind and pours. Confirm technique trials in the log. The Brew Details follow-up also evaluates
+  later ratings from the same taster or tasters. Save the tested setup and roast together. Tag facets (`tasted`, `went`) are left out of metrics (free text).
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
   (`settings.metrics`, Settings → Data); 404 while off. Computed per scrape from the DB; per-dimension
   families reuse `BREW_FACETS`; per-bag gauges only for bags not finished (bounded labels). Missing label

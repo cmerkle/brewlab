@@ -1,6 +1,7 @@
 // A bracket is evidence from two comparable brews that differed in one measured setting.
 import { dialToValue, effectiveRanges, safeRecommendedDial } from "./grind.js";
 import type { Step } from "./brew.js";
+import { brewedSteps, STEP_LATE_SEC, type Timeline } from "./timeline.js";
 import type { Advice, AdviceInput, BrewVocab } from "./suggest.js";
 
 export interface TrialBrew {
@@ -11,7 +12,9 @@ export interface TrialBrew {
   recipeId: number | null;
   brewerId: string | null;
   brewerName: string | null;
+  coffee?: string | null;
   grinderId: string | null;
+  grinderName?: string | null;
   grindSecondary?: string | null;
   method: string | null;
   waterId?: number | null;
@@ -24,40 +27,59 @@ export interface TrialBrew {
   sliders?: Record<string, number>;
   processTags: string[];
   steps: Step[] | null;
+  timeline?: Timeline | null;
 }
 
-const fields = {
+export const trialFields = {
   grind: "grindSetting", temp: "tempC", dose: "doseG", water: "waterG",
 } as const;
 
-function samePours(a: TrialBrew, b: TrialBrew) {
-  const as = a.steps ?? [], bs = b.steps ?? [];
-  return as.length === bs.length && as.every((s, i) => {
+export function changedTrialFields(a: TrialBrew, b: TrialBrew) {
+  return (Object.keys(trialFields) as (keyof typeof trialFields)[]).filter((kind) => a[trialFields[kind]] !== b[trialFields[kind]]);
+}
+
+export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean) {
+  const as = brewedSteps(a.steps ?? [], a.timeline), bs = brewedSteps(b.steps ?? [], b.timeline);
+  if (as.length !== bs.length) return false;
+  let lastA = 0, lastB = 0;
+  return as.every((s, i) => {
     const t = bs[i];
-    if (s.label !== t.label || (s.detail ?? "") !== (t.detail ?? "") || (s.atSec ?? 0) !== (t.atSec ?? 0)) return false;
-    if (s.targetWaterG == null || t.targetWaterG == null) return s.targetWaterG == null && t.targetWaterG == null;
-    return a.waterG > 0 && b.waterG > 0 && Math.abs(s.targetWaterG / a.waterG - t.targetWaterG / b.waterG) < 0.01;
+    if (s.label !== t.label || (s.detail ?? "") !== (t.detail ?? "")) return false;
+    if (s.targetWaterG == null || t.targetWaterG == null) {
+      return s.targetWaterG == null && t.targetWaterG == null && Math.abs((s.atSec ?? 0) - (t.atSec ?? 0)) <= STEP_LATE_SEC;
+    }
+    const pourA = s.targetWaterG > lastA, pourB = t.targetWaterG > lastB;
+    lastA = s.targetWaterG;
+    lastB = t.targetWaterG;
+    // A drawdown step repeating the last target can move as a consequence of the grind.
+    if (pourA !== pourB || (pourA && Math.abs((s.atSec ?? 0) - (t.atSec ?? 0)) > STEP_LATE_SEC)) return false;
+    return scaleWater ? a.waterG > 0 && b.waterG > 0 && Math.abs(lastA / a.waterG - lastB / b.waterG) < 0.01
+      : Math.abs(lastA - lastB) <= 1;
   });
 }
 
-function sameSetup(a: TrialBrew, b: TrialBrew) {
-  return a.id !== b.id && a.userId === b.userId && a.inventoryId != null && a.inventoryId === b.inventoryId
+export function sameTrialSetup(a: TrialBrew, b: TrialBrew) {
+  return a.id !== b.id && a.userId === b.userId && a.inventoryId === b.inventoryId
+    && (a.inventoryId != null || (a.coffee ?? null) === (b.coffee ?? null))
     && (a.brewedAt > b.brewedAt || (a.brewedAt === b.brewedAt && a.id > b.id))
-    && a.method != null && a.method === b.method && a.recipeId === b.recipeId
-    && a.brewerId === b.brewerId && a.brewerName === b.brewerName && a.grinderId === b.grinderId
+    && a.method === b.method && a.recipeId === b.recipeId
+    && a.brewerId === b.brewerId && (a.brewerId != null || a.brewerName === b.brewerName)
+    && a.grinderId === b.grinderId && (a.grinderId != null || a.grinderName === b.grinderName)
     && (a.grindSecondary ?? "") === (b.grindSecondary ?? "")
-    && a.waterId === b.waterId && a.waterName === b.waterName && a.brewerDrank !== false && b.brewerDrank !== false;
+    && a.waterId === b.waterId && (a.waterId != null || a.waterName === b.waterName);
 }
 
+export const trialTechniqueChanged = (b: TrialBrew, vocab: BrewVocab) => b.processTags.some((tag) => vocab.process.some((word) =>
+  [word.label, ...(word.aliases ?? [])].includes(tag.trim().toLowerCase()) && (word.leans?.includes("uneven") || word.tip)));
+
 export function bracketAdvice(latest: TrialBrew, older: readonly TrialBrew[], grinder: AdviceInput["grinder"], vocab: BrewVocab): Advice | null {
-  const changedTechnique = (b: TrialBrew) => b.processTags.some((tag) => vocab.process.some((word) =>
-    [word.label, ...(word.aliases ?? [])].includes(tag.trim().toLowerCase()) && (word.leans?.includes("uneven") || word.tip)));
-  if (changedTechnique(latest)) return null;
+  if (latest.inventoryId == null || latest.method == null || latest.brewerDrank === false || trialTechniqueChanged(latest, vocab)) return null;
   for (const past of older) {
-    if (!sameSetup(latest, past) || changedTechnique(past) || !samePours(latest, past)) continue;
-    const changed = (Object.keys(fields) as (keyof typeof fields)[]).filter((k) => latest[fields[k]] !== past[fields[k]]);
+    if (!sameTrialSetup(latest, past) || past.brewerDrank === false || trialTechniqueChanged(past, vocab)) continue;
+    const changed = changedTrialFields(latest, past);
     if (changed.length !== 1) continue;
-    const kind = changed[0], field = fields[kind];
+    const kind = changed[0], field = trialFields[kind];
+    if (!sameTrialPours(latest, past, kind === "water")) continue;
     const from = latest[field], other = past[field];
     if (from == null || other == null || (kind === "grind" && (!grinder || grinder.id !== latest.grinderId))) continue;
     const extraction = kind === "temp" || kind === "grind";

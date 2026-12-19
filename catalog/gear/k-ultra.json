@@ -1,6 +1,6 @@
 {
   "id": "k-ultra",
-  "version": 3,
+  "version": 4,
   "name": "1Zpresso K-Ultra",
   "brand": "1Zpresso",
   "type": "grinder",
@@ -12,6 +12,7 @@
   "grindRanges": {
     "scale": "clicks from zero (burrs closed); dial number = clicks ÷ 10",
     "min": 0,
+    "safeMin": 1,
     "step": 1,
     "dialDivisor": 10,
     "methods": {
@@ -62,7 +63,7 @@
   "rangeInfo": {
     "confidence": "manufacturer",
     "source": "https://1zpresso.coffee/grind-setting/",
-    "note": "1Zpresso “Kultra Grind Setting Reference” chart (Kultra-Grind-Setting-Reference-20221031.jpg on that page), in dial points: Turkish 2–3.5, espresso 3–4.5, AeroPress/moka/drip coffee maker 5–7, siphon/pour over 8–9, French press 9–10.",
+    "note": "1Zpresso “Kultra Grind Setting Reference” chart (Kultra-Grind-Setting-Reference-20221031.jpg on that page), in dial points: Turkish 2–3.5, espresso 3–4.5, AeroPress/moka/drip coffee maker 5–7, siphon/pour over 8–9, French press 9–10. Automatic suggestions exclude the closed-burr zero used for calibration (https://1zpresso.coffee/calibration/).",
     "estimated": [
       "rapid",
       "coldbrew"

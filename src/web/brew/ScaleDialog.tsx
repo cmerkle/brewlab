@@ -13,7 +13,7 @@ import { RatioCalculator, RatioFields, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
 import { AdviceCard, BrewTagFields, SliderFields, FollowUpCard, NextTimeBanner } from "./Advice";
 import type { FollowUp, Suggestion } from "../api";
-import { differsFromPlan, lastPourGroup, plannedTimeline, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
+import { brewedSteps, differsFromPlan, lastPourGroup, plannedTimeline, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
 import { StepRecordFields } from "./StepRecord";
 import type { AdviceChange } from "../../shared/suggest";
 
@@ -41,6 +41,9 @@ export interface BrewPlan {
   selectedGrinderId?: string | null;
   /** The roast the recipe was written for (null = the roast nudge's baseline). */
   roastLevel?: string | null;
+  /** A logged setting already includes the roast offset for the original bag. */
+  replay?: boolean;
+  sourceBrewId?: number;
   /** When the brew should finish, in seconds (the recipe's, or a re-brewed brew's). */
   targetSec?: number | null;
 }
@@ -49,7 +52,7 @@ export const planFromRecipe = (r: Recipe): BrewPlan => ({ ...r, recipeId: r.id }
 export const planFromBrew = (b: Brew): BrewPlan => ({
   recipeId: b.recipeId, name: b.recipeName || "Re-brew", brewerId: b.brewerId, brewerName: b.brewerName, method: b.method,
   coffee: b.coffee, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grinderId: b.grinderId, grinderName: b.grinderName,
-  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, steps: b.steps ?? [], inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
+  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, steps: brewedSteps(b.steps ?? [], b.timeline), replay: true, sourceBrewId: b.id, inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
   targetSec: b.targetSec ?? null,
 });
 
@@ -87,6 +90,8 @@ export interface ActiveBrew {
   pours?: Pours;
   /** The earlier brew whose "For next time" suggestion this brew applied. */
   suggestionFrom?: number | null;
+  techniqueTip?: string | null;
+  techniqueTried?: boolean;
   /** Unit-aware snapshots do not need legacy grind conversion when resumed. */
   grindUnitVersion?: number;
   grindMigrationMarker?: string | null;
@@ -259,6 +264,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const [phase, setPhase] = useState<"setup" | "timer" | "log" | "done">(resume?.phase ?? (startAtLog ? "log" : startAtTimer ? "timer" : "setup"));
   // The earlier brew whose "For next time" suggestion this brew applied (Brew setup's Apply).
   const [suggestionFrom, setSuggestionFrom] = useState<number | null>(resume?.suggestionFrom ?? null);
+  const [techniqueTip, setTechniqueTip] = useState<string | null>(resume?.techniqueTip ?? null);
+  const [techniqueTried, setTechniqueTried] = useState(resume?.techniqueTried === true);
   // A saved Brew setup (phase "setup") has no timer yet: its startAt is only when it was saved.
   const [startAt, setStartAt] = useState<number | null>(resume && notStarted(resume) ? null : resume?.startAt ?? null);
   const [endAt, setEndAt] = useState<number | null>(resume && notStarted(resume) ? null : resume?.endAt ?? null);
@@ -275,8 +282,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // (both settings) — until you type your own number.
   const bag = bags.find((b) => b.id === inventoryId) ?? null;
   const bagRoast = roastLevelOf(bag?.roastLevel, vocab.roastLevels);
-  const recipeRoast = roastLevelOf(plan.roastLevel ?? recipes.find((r) => r.id === plan.recipeId)?.roastLevel, vocab.roastLevels);
-  const roastAdj = grinder && choice.setting != null ? roastGrindMove(grinder, method, choice.setting, bagRoast, recipeRoast, vocab.roastLevels, settings.roastNudge, settings.adjustmentSize) : null;
+  const replayBag = plan.replay ? bags.find((b) => b.id === plan.inventoryId) : null;
+  const recipeRoast = roastLevelOf(replayBag?.roastLevel ?? plan.roastLevel ?? recipes.find((r) => r.id === plan.recipeId)?.roastLevel, vocab.roastLevels);
+  const roastAdj = grinder && choice.setting != null && !(plan.replay && plan.inventoryId === inventoryId) ? roastGrindMove(grinder, method, choice.setting, bagRoast, recipeRoast, vocab.roastLevels, settings.roastNudge, settings.adjustmentSize) : null;
   const doseMove = grinder && choice.setting != null && dose ? doseGrindMove(grinder, method, choice.setting, plan.doseG, dose, settings.doseNudge, settings.adjustmentSize) : 0;
   const nudge = grinder && choice.setting != null ? moveGrind(grinder, choice.setting, doseMove + (roastAdj?.move ?? 0)) : null;
   const suggested = nudge?.dial ?? choice.setting;
@@ -406,14 +414,15 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // owner's choice 2026-12-15), with the log form as filled in so far. Closing clears it.
   const setupSavedAt = useRef(Date.now());
   const persisted = useRef(false);
+  const savedToLog = useRef(false);
   useEffect(() => {
+    if (savedToLog.current || phase === "done") { persisted.current = false; return; }
     const log = phase === "log" ? { rating, notes, drinkers, brewerDrank, tasteTags, processTags, sliders, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
-    const snap = { origin: origin ?? resume?.origin, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
-    if (phase === "done") { persisted.current = false; return; }
+    const snap = { origin: origin ?? resume?.origin, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, techniqueTip, techniqueTried, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
-  }, [phase, startAt, endAt, shifts, waitFor, pours, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, grindMigrationMarker, planGrindMigrationMarker, timePct,
+  }, [phase, startAt, endAt, shifts, waitFor, pours, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, techniqueTip, techniqueTried, grindMigrationMarker, planGrindMigrationMarker, timePct,
     rating, notes, drinkers, brewerDrank, tasteTags, processTags, sliders, logDose, logWater, logTime, logTemp, logTl, own]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. */
@@ -490,8 +499,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         steps: timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
         totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank,
-        tasteTags, processTags, sliders, timeline, suggestionFrom,
+        tasteTags, processTags, sliders, timeline, suggestionFrom, techniqueTried,
       });
+      savedToLog.current = true;
       clearActiveBrew();
       await reload(["brews", "bags", "water"]);
       const follow = b.followUp?.better && b.followUp.changes.length ? b.followUp : null;
@@ -522,7 +532,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     setGrindSecondary(source.grindSecondary ?? "");
     setWaterId(seen(source.waterId, waters));
     setTimePct(null);
-    setOwn({ steps: source.steps?.length ? source.steps : scaleSteps(plan.steps, plan.waterG, source.waterG), water: source.waterG, targetSec: source.targetSec ?? null });
+    setOwn({ steps: source.steps ? brewedSteps(source.steps, source.timeline) : scaleSteps(plan.steps, plan.waterG, source.waterG), water: source.waterG, targetSec: source.targetSec ?? null });
     for (const c of changes) {
       if (c.to == null) continue;
       if (c.kind === "temp") setTempC(c.to);
@@ -532,6 +542,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     }
     if (d !== dose || w !== water) setBoth(d, w);
     setSuggestionFrom(sg.brewId);
+    setTechniqueTip(changes.find((c) => c.kind === "technique")?.text ?? null);
+    setTechniqueTried(false);
   };
   const waterPicker = (id: string) => (
     <WaterSelect id={id} value={waterId} onChange={setWaterId} keptName={keptWater} />
@@ -589,7 +601,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       {phase === "setup" && (
         <div className="stack grouped">
           <div className="eyebrow">{plan.name}{plan.brewerName ? ` · ${plan.brewerName}` : ""}</div>
-          {(!resume || notStarted(resume)) && <NextTimeBanner recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={choice.grinderId} brewerId={plan.brewerId} method={method} onApply={applySuggestion} />}
+          {(!resume || notStarted(resume)) && <NextTimeBanner sourceBrewId={plan.sourceBrewId} recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={choice.grinderId} brewerId={plan.brewerId} method={method} onApply={applySuggestion} />}
           <div className="group">
             <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
@@ -749,7 +761,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       {phase === "done" && saved && (
         <div className="stack" data-testid="after-brew">
           <p className="ok-note small" role="status">Saved to your Brew Log.</p>
-          {saved.followUp && <FollowUpCard f={saved.followUp} onDone={() => setSaved({ ...saved, followUp: null })} />}
+          {saved.followUp && <FollowUpCard f={saved.followUp} brew={saved.brew} onDone={() => setSaved({ ...saved, followUp: null })} />}
           {saved.thinking && <p className="muted" role="status" data-testid="advice-thinking">Thinking about what to change next time…</p>}
           {!saved.thinking && saved.advice && <AdviceCard brew={saved.brew} initial={saved.advice} auto />}
         </div>
@@ -790,6 +802,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               onStart={(i, sec) => setLogTl(setStepStart(logTl, i, sec))}
               onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, logWater); setLogTl(r.timeline); if (r.water !== logWater) setLogWater(r.water); }} />
           )}
+          {techniqueTip && <div className="card stack"><p>{techniqueTip}</p>
+            <label className="check"><input type="checkbox" checked={techniqueTried} onChange={(e) => setTechniqueTried(e.target.checked)} />I tried this technique</label>
+          </div>}
           <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} />
           <div className="group">
           {brewerDrank && <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>}

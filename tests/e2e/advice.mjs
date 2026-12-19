@@ -76,7 +76,7 @@ try {
   await p.getByTestId("follow-up-save").click();
   let saved = null;
   for (let i = 0; i < 20 && !(saved?.grindSetting < recipe.grindSetting); i++) { await p.waitForTimeout(250); saved = (await api("GET", "/api/recipes")).find((r) => r.id === 1002); }
-  check(saved.tempC === recipe.tempC && saved.grindSetting < recipe.grindSetting, `Save to recipe updates the recipe (${recipe.tempC} → ${saved.tempC}°C, grind ${recipe.grindSetting} → ${saved.grindSetting})`);
+  check(saved.tempC === 91 && saved.grindSetting < recipe.grindSetting, `Save to recipe updates the recipe (${recipe.tempC} → ${saved.tempC}°C, grind ${recipe.grindSetting} → ${saved.grindSetting})`);
   await p.getByTestId("advice-done").click();
 
   // On the brew's Details page.
@@ -119,6 +119,20 @@ try {
   check(true, "a brew resumed after a reload still carries the suggestion it applied");
   await p.getByRole("button", { name: "No thanks" }).click();
   await p.getByTestId("advice-done").click();
+
+  // Re-brew uses the recorded grind despite automatic roast adjustment for a different recipe roast.
+  const setup = (await api("GET", "/api/setup")).settings;
+  const bag = await api("POST", "/api/inventory", { name: "Roast Replay Fixture", roastLevel: "medium", amountG: 250 });
+  await api("PUT", "/api/settings", { roastNudge: { ...setup.roastNudge, enabled: true } });
+  await api("PUT", "/api/recipes/1002", { ...recipe, roastLevel: "medium-light" });
+  const past = await api("POST", "/api/brews", { recipeId: recipe.id, inventoryId: bag.id, method: "pourover",
+    doseG: 20, waterG: 300, tempC: 91, grinderId: recipe.grinderId, grindSetting: 6, rating: 4 });
+  await p.goto(`${BASE}/#/brew/log`);
+  await p.reload();
+  await p.getByTestId(`brew-${past.id}`).getByRole("button", { name: "Re-brew", exact: true }).click();
+  check(Number(await p.locator("#sd-grind").inputValue()) === 6, "Re-brew keeps the recorded grind when the recipe roast differs");
+  await p.getByRole("button", { name: "Back", exact: true }).last().click();
+  await api("PUT", "/api/settings", { roastNudge: setup.roastNudge });
 
   // Put things back.
   await api("PUT", `/api/recipes/1002`, recipe);

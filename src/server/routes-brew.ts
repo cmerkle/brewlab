@@ -29,7 +29,8 @@ import { uidOf } from "./auth.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
 import type { AdviceChange } from "../shared/suggest.js";
-import { makeSuggestion, suggestionFor, pendingFor } from "./advice.js";
+import { changedTrialFields, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
+import { asTrial, makeSuggestion, suggestionFor, visibleSuggestionFor, pendingFor } from "./advice.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -744,38 +745,48 @@ export function brewRouter(db: DB) {
     for (const id of ids) db.prepare("INSERT OR IGNORE INTO brew_drinkers (brewId, userId) VALUES (?, ?)").run(brewId, id);
   };
   const one = (id: number | bigint, uid: number) => brewLog(db, uid, " AND b.id=?", [id])[0];
-  /**
-   * A brew that followed the suggestion from an earlier one. What counts is what was actually brewed:
-   * a change is "tested" only when the saved brew has that value (a grind change on the same grinder),
-   * whatever was applied, undone or edited on the way (Brew setup, the timer, the log screen). With
-   * none tested, the suggestion isn't marked as followed. When the brew rated higher, `followUp`
-   * offers to keep the tested values, as brewed.
-   */
-  const followSuggestion = (fromBrewId: number | null | undefined, brewId: number, uid: number) => {
+  /** Compare the people who rated both brews, preferring the brewer's own ratings when available. */
+  const trialRatings = (before: any, after: any): [number | null, number | null] => {
+    if (before.rating != null && after.rating != null && before.brewerDrank !== 0 && after.brewerDrank !== 0) return [before.rating, after.rating];
+    const pair = db.prepare(`SELECT AVG(a.rating) AS before, AVG(b.rating) AS after FROM brew_drinkers a
+      JOIN brew_drinkers b ON b.userId=a.userId WHERE a.brewId=? AND b.brewId=?
+        AND a.rating IS NOT NULL AND b.rating IS NOT NULL`).get(before.id, after.id) as { before: number | null; after: number | null };
+    return [pair.before, pair.after];
+  };
+  const followSuggestion = (fromBrewId: number | null | undefined, brewId: number, uid: number, techniqueTried: boolean) => {
     if (fromBrewId == null) return null;
-    const sg = suggestionFor(db, fromBrewId, uid);
-    const b = db.prepare("SELECT * FROM brews WHERE id=?").get(brewId) as any;
-    if (!sg || !b) return null;
+    const sg = visibleSuggestionFor(db, fromBrewId, uid);
+    const before = db.prepare("SELECT * FROM brews WHERE id=? AND userId=?").get(fromBrewId, uid) as any;
+    const after = db.prepare("SELECT * FROM brews WHERE id=? AND userId=?").get(brewId, uid) as any;
+    if (!sg || !before || !after || (sg.appliedBrewId != null && sg.appliedBrewId !== brewId)
+      || !["new", "next", "applied"].includes(sg.status)) return null;
+    const a = asTrial(db, after), b = asTrial(db, before);
+    if (!sameTrialSetup(a, b)) return null;
     const near = (x: unknown, y: number, tol: number) => x != null && Math.abs(Number(x) - y) <= tol;
-    const tested = sg.advice.changes.filter((c) => c.to != null && (
-      c.kind === "grind" ? b.grinderId != null && b.grinderId === c.grinderId && near(grindNum(b.grindSetting), c.to, 1e-6)
-      : c.kind === "temp" ? near(b.tempC, c.to, 0.05)
-      : c.kind === "dose" ? near(b.doseG, c.to, 0.05)
-      : c.kind === "water" ? near(b.waterG, c.to, 0.5)
-      : false));
+    const tested = sg.advice.changes.flatMap((c): AdviceChange[] => {
+      if (c.kind === "technique") return techniqueTried ? [c] : [];
+      if (c.to == null) return [];
+      const value = c.kind === "grind" ? a.grindSetting : c.kind === "temp" ? after.tempC : c.kind === "dose" ? after.doseG : after.waterG;
+      const tolerance = c.kind === "grind" ? 1e-6 : c.kind === "water" ? 0.5 : 0.05;
+      if (c.kind === "grind" && (a.grinderId == null || a.grinderId !== c.grinderId)) return [];
+      return near(value, c.to, tolerance) ? [{ ...c, to: Number(value) }] : [];
+    });
     if (!tested.length) return null;
-    // What was brewed, not what was suggested: within the tolerance the two can differ slightly, and
-    // the follow-up keeps (and "Save to recipe" saves) the brewed value.
-    const brewed = (c: AdviceChange) => Number(c.kind === "grind" ? grindNum(b.grindSetting) : c.kind === "temp" ? b.tempC : c.kind === "dose" ? b.doseG : b.waterG);
-    const actual = tested.map((c) => ({ ...c, to: brewed(c) }));
-    db.prepare("UPDATE brew_suggestions SET status='applied', appliedBrewId=? WHERE brewId=? AND userId=?").run(brewId, fromBrewId, uid);
-    const before = (db.prepare("SELECT rating FROM brews WHERE id=?").get(fromBrewId) as any)?.rating ?? null;
-    const after = b.rating ?? null;
-    return { fromBrewId, before, after, better: before != null && after != null && after > before, recipeId: b.recipeId ?? null, changes: actual };
+    if (changedTrialFields(a, b).some((kind) => !tested.some((c) => c.kind === kind))) return null;
+    if (!tested.some((c) => c.kind === "technique") && !sameTrialPours(a, b, tested.some((c) => c.kind === "water"))) return null;
+    const [oldRating, newRating] = trialRatings(before, after);
+    return { fromBrewId, before: oldRating, after: newRating, better: oldRating != null && newRating != null && newRating > oldRating,
+      recipeId: after.recipeId ?? null, changes: tested };
   };
 
   /* ---------- "For next time": brew improvement suggestions (advice.ts) ---------- */
-  r.get("/brews/:id/suggestion", (req, res) => res.json(suggestionFor(db, Number(req.params.id), uidOf(req))));
+  r.get("/brews/:id/follow-up", (req, res) => {
+    const id = Number(req.params.id), uid = uidOf(req);
+    const applied = db.prepare("SELECT brewId FROM brew_suggestions WHERE appliedBrewId=? AND userId=? AND status='applied' ORDER BY brewId DESC LIMIT 1")
+      .get(id, uid) as { brewId: number } | undefined;
+    res.json(applied ? followSuggestion(applied.brewId, id, uid, true) : null);
+  });
+  r.get("/brews/:id/suggestion", (req, res) => res.json(visibleSuggestionFor(db, Number(req.params.id), uidOf(req))));
   /** Make one now (`auto`: only if the setting says so — after logging a brew). Your own brews only. */
   r.post("/brews/:id/suggestion", async (req, res) => {
     const id = Number(req.params.id);
@@ -812,7 +823,10 @@ export function brewRouter(db: DB) {
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
       openOnBrew(db, v.inventoryId, v.brewedAt);
-      res.json({ ...one(info.lastInsertRowid, uidOf(req)), followUp: followSuggestion(p.data.suggestionFrom, Number(info.lastInsertRowid), uidOf(req)) });
+      const followUp = followSuggestion(p.data.suggestionFrom, Number(info.lastInsertRowid), uidOf(req), p.data.techniqueTried === true);
+      if (followUp) db.prepare("UPDATE brew_suggestions SET status='applied', appliedBrewId=? WHERE brewId=? AND userId=?")
+        .run(info.lastInsertRowid, followUp.fromBrewId, uidOf(req));
+      res.json({ ...one(info.lastInsertRowid, uidOf(req)), followUp });
     } catch (e: any) {
       bad(res, e.message);
     }

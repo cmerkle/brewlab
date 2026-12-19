@@ -105,6 +105,8 @@ test("rules: nothing off → nothing to change; low rating without tags → uncl
   assert.deepEqual([noGrinder.changes[0].kind, noGrinder.changes[0].to, noGrinder.changes[0].text], ["grind", null, "Grind a little coarser"]);
   assert.equal(somethingOff(input({ ratings: [4.5] }), vocab, { belowRating: 4 }), false);
   assert.equal(somethingOff(input({ ratings: [3.5] }), vocab, { belowRating: 4 }), true);
+  const balanced = input({ ratings: [5], sliders: [{ extraction: 3, strength: 3 }], targetSec: 180, totalTimeSec: 145 });
+  assert.equal(adviseFromRules(balanced, vocab).diagnosis, "good", "time alone does not outweigh a balanced cup");
   assert.equal(somethingOff(input({ ratings: [5], processTags: ["stalled"] }), vocab, { belowRating: 4 }), true);
   assert.deepEqual(leansOf({ tasteTags: ["Too Acidic"], processTags: [] }, vocab).map((l) => l.lean), ["under"], "aliases count");
 });
@@ -145,7 +147,7 @@ test("Brew setup's pending suggestion, Use next time, and the follow-up when it 
   assert.equal(p.brewId, first.id);
   assert.equal((await call("PUT", `/api/brews/${first.id}/suggestion`, { status: "next" })).body.status, "next");
   assert.equal((await call("PUT", `/api/brews/${first.id}/suggestion`, { status: "nope" })).status, 400);
-  const second = (await call("POST", "/api/brews", { recipeId: recipe.id, doseG: 18, waterG: 300, tempC: 94, grinderId: grinder.id, grindSetting: 4.7, rating: 4.5, suggestionFrom: first.id, brewedAt: "2026-11-21T08:00:00.000Z" })).body;
+  const second = (await call("POST", "/api/brews", { recipeId: recipe.id, doseG: 18, waterG: 300, tempC: 94, grinderId: grinder.id, grindSetting: 4.7, rating: 4.5, steps: recipe.steps, timeline: first.timeline, suggestionFrom: first.id, brewedAt: "2026-11-21T08:00:00.000Z" })).body;
   assert.deepEqual([second.followUp.better, second.followUp.before, second.followUp.after, second.followUp.recipeId], [true, 3, 4.5, recipe.id]);
   assert.equal(second.followUp.changes.length, 1);
   assert.deepEqual([(await call("GET", `/api/brews/${first.id}/suggestion`)).body.status, (await call("GET", `/api/brews/${first.id}/suggestion`)).body.appliedBrewId], ["applied", second.id]);
@@ -167,11 +169,13 @@ test("comparable brews on opposite sides of the target lead to a smaller trial",
   const sour = await run(23, 5.1, 2);
   const changedTwo = await run(24, 4.7, 4, { tempC: 95 });
   assert.doesNotMatch((await advice(changedTwo)).headline, /between those brews/);
+  const delayed = await run(26, 4.7, 4, { timeline: { steps: [{ plannedSec: 0, startSec: 0 }, { plannedSec: 45, startSec: 90 }], finishSec: 210 } });
+  assert.doesNotMatch((await advice(delayed)).headline, /between those brews/, "a different actual pour can't establish a bracket");
   const bitter = await run(25, 4.7, 4);
   const bracket = await advice(bitter);
   assert.match(bracket.headline, /Try a grind between those brews/, JSON.stringify(bracket));
   assert.deepEqual(bracket.changes.map(({ kind, from, to }) => [kind, from, to]), [["grind", 4.7, 4.9]]);
-  for (const b of [sour, changedTwo, bitter]) await call("DELETE", `/api/brews/${b.id}`);
+  for (const b of [sour, changedTwo, delayed, bitter]) await call("DELETE", `/api/brews/${b.id}`);
 });
 
 test("the follow-up still counts only the changes actually used from a saved multi-change suggestion", async () => {
@@ -186,15 +190,18 @@ test("the follow-up still counts only the changes actually used from a saved mul
   const seed = () => db.prepare("UPDATE brew_suggestions SET advice=?, status='new', appliedBrewId=NULL WHERE brewId=?").run(JSON.stringify(old), first.id);
   seed();
   const other = (await call("POST", "/api/gear", { name: "Other grinder", type: "grinder", units: "rotations", grindRanges: spec.zp6.grindRanges })).body;
-  const brew = (o) => call("POST", "/api/brews", { recipeId: recipe.id, doseG: 18, waterG: 300, rating: 4.5, suggestionFrom: first.id, brewedAt: "2026-11-25T08:00:00.000Z", ...o });
+  const brew = (o) => call("POST", "/api/brews", { recipeId: recipe.id, doseG: 18, waterG: 300, rating: 4.5, steps: recipe.steps, timeline: first.timeline, suggestionFrom: first.id, brewedAt: "2026-11-25T08:00:00.000Z", ...o });
   const status = async () => (await call("GET", `/api/brews/${first.id}/suggestion`)).body.status;
   // Applied, then both changed back before logging: not followed, not marked.
   let b = (await brew({ tempC: 94, grinderId: grinder.id, grindSetting: 5 })).body;
   assert.equal(b.followUp, null);
   assert.equal(await status(), "new");
   await call("DELETE", `/api/brews/${b.id}`);
-  // Partial: the temperature kept, the grind edited to something else.
+  // A different grind would confound the temperature trial. Reset to the source grind.
   b = (await brew({ tempC: 96, grinderId: grinder.id, grindSetting: 4.7 })).body;
+  assert.equal(b.followUp, null);
+  await call("DELETE", `/api/brews/${b.id}`);
+  b = (await brew({ tempC: 96, grinderId: grinder.id, grindSetting: 5 })).body;
   assert.deepEqual(b.followUp.changes.map((c) => [c.kind, c.to]), [["temp", 96]]);
   assert.equal(await status(), "applied");
   await call("DELETE", `/api/brews/${b.id}`);
@@ -208,6 +215,25 @@ test("the follow-up still counts only the changes actually used from a saved mul
   assert.deepEqual(b.followUp.changes.map((c) => c.kind), ["grind", "temp"]);
   await call("DELETE", `/api/brews/${b.id}`);
   await call("PUT", "/api/settings", { brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: true } });
+});
+
+test("a comparable trial can receive a rating later and technique must be explicitly confirmed", async () => {
+  const lot = (await call("POST", "/api/inventory", { name: "Later Rating Fixture", amountG: 250 })).body;
+  const start = { inventoryId: lot.id, recipeId: recipe.id, method: "pourover", doseG: 18, waterG: 300,
+    tempC: 94, grinderId: grinder.id, grindSetting: 5, steps: recipe.steps };
+  const before = (await call("POST", "/api/brews", { ...start, rating: 3, processTags: ["channeling"] })).body;
+  assert.equal((await call("POST", `/api/brews/${before.id}/suggestion`, {})).body.advice.changes[0].kind, "technique");
+  const skipped = (await call("POST", "/api/brews", { ...start, suggestionFrom: before.id })).body;
+  assert.equal(skipped.followUp, null);
+  const changedDose = (await call("POST", "/api/brews", { ...start, doseG: 22, rating: 5, suggestionFrom: before.id, techniqueTried: true })).body;
+  assert.equal(changedDose.followUp, null, "a changed dose confounds a technique trial");
+  const trial = (await call("POST", "/api/brews", { ...start, suggestionFrom: before.id, techniqueTried: true })).body;
+  assert.equal(trial.followUp.better, false);
+  await call("PUT", `/api/brews/${trial.id}`, { rating: 4.5 });
+  const result = (await call("GET", `/api/brews/${trial.id}/follow-up`)).body;
+  assert.equal(result.better, true);
+  assert.equal(result.changes[0].kind, "technique");
+  for (const b of [before, skipped, changedDose, trial]) await call("DELETE", `/api/brews/${b.id}`);
 });
 
 test("the follow-up keeps the brewed value, at the edges of the tolerance", async () => {
@@ -269,6 +295,14 @@ test("AI suggestions: the prompt has the brew in full; the model picks the grind
   AI_REPLY.changes = [{ ...AI_REPLY.changes[0], to: 5.4 }];
   const wrongDirection = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
   assert.equal(wrongDirection.basis, "rules", "a coarser move is rejected for this sour brew");
+  AI_REPLY.changes = [{ kind: "grind", to: 0, text: "Grind finer", why: "Sour" }];
+  assert.equal((await call("POST", `/api/brews/${first.id}/suggestion`, {})).body.basis, "rules", "an extreme grind target is rejected");
+  db.prepare("UPDATE brew_suggestions SET basis='ai', advice=? WHERE brewId=?")
+    .run(JSON.stringify({ ...s.advice, changes: [{ ...s.advice.changes[0], to: 0 }] }), first.id);
+  assert.deepEqual((await call("GET", `/api/brews/${first.id}/suggestion`)).body.advice.changes, [], "a stored extreme target is also removed from pending advice");
+  AI_REPLY.diagnosis = "over";
+  AI_REPLY.changes = [{ kind: "temp", to: 90, text: "Cooler water", why: "Bitterness" }];
+  assert.equal((await call("POST", `/api/brews/${first.id}/suggestion`, {})).body.basis, "rules", "changing the variable can't bypass the recorded sourness");
   // A reply that isn't the expected shape: rules of thumb, said so.
   AI_REPLY = { verdict: "make it better", changes: "lots" };
   const odd = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;

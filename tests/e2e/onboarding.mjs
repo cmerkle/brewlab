@@ -500,6 +500,11 @@ try {
       if (r.step != null) await p.fill("#ge-step", numText(r.step));
       if (r.min != null) await p.fill("#ge-min", numText(r.min));
       if (r.max != null) await p.fill("#ge-max", numText(r.max));
+      if (r.safeMin != null || r.safeMax != null) {
+        await p.getByText("Advanced grind adjustments", { exact: true }).click();
+        if (r.safeMin != null) await p.fill("#ge-safe-min", numText(r.safeMin));
+        if (r.safeMax != null) await p.fill("#ge-safe-max", numText(r.safeMax));
+      }
       await p.fill("#ge-scale", r.scale ?? "");
       await p.selectOption("#ge-notation", r.notation ?? "decimal");
       if (r.dialDivisor != null) await p.fill("#ge-divisor", numText(r.dialDivisor));

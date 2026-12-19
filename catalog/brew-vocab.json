@@ -101,7 +101,7 @@
     { "label": "flat bed", "good": true },
     { "label": "even drawdown", "good": true }
   ],
-  "limits": { "tempMinC": 80, "tempMaxC": 100, "maxChanges": 1 },
+  "limits": { "tempMinC": 80, "tempMaxC": 100, "maxChanges": 1, "grindTrialMaxPct": { "espresso": 10, "other": 20 } },
   "sliders": [
     { "id": "extraction", "label": "Sour or bitter", "low": "Sour", "high": "Bitter", "middle": "Balanced", "kind": "dialIn", "target": "middle", "lowLeans": ["under"], "highLeans": ["over"] },
     { "id": "strength", "label": "Strength", "low": "Weak", "high": "Strong", "middle": "Just right", "kind": "dialIn", "target": "middle", "lowLeans": ["weak"], "highLeans": ["strong"] },
