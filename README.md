@@ -163,7 +163,7 @@ With an AI provider connected, **Recommend a brew…** in a Stash bag's ⋯ menu
 
 ## For next time (brew improvement suggestions)
 
-When you log a brew, mark **How it brewed** on the scales, then add **Tasting notes** (the bag's own notes come first; words like sour, bitter, hollow also count toward For next time) and **How it went** (stalled, fast drawdown, channeling…) as tags. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags.
+When you log a brew, mark **How it brewed** on the scales, then add **Tasting notes** (the bag's own notes come first; words like sour, bitter, hollow also count toward For next time) and **How it went** (stalled, fast drawdown, channeling…) as tags. The optional **Flavour** scales include aroma intensity, from faint to pronounced. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags.
 
 When a linked Stash bag lists the roaster’s tasting notes, each drinker can score them from **1 (not detected)** to **5 (dominant)**. Skip any note you didn’t assess. The brew keeps the note names with its ratings. **Insights → Taste → Roaster notes tasted** averages the scores you entered, with one result per cup or household brew. The combined scale also appears throughout Taste and as an **Outcome** on the Coffee and Brewing tabs. Charts that use five stops group each score at its nearest stop.
 

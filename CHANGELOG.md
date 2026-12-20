@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rate aroma intensity from faint to pronounced in the Brew Log and explore it in Insights.
 - Brew details show a seven-axis flavour radar for acidity, body, sweetness, clarity, extraction balance, strength, and how strongly you tasted the roaster’s notes. It uses the ratings already recorded for the cup.
 - Rate how clearly you tasted each of the roaster’s notes on a brew. Insights uses one combined scale across coffees for Taste charts and as an outcome on Coffee and Brewing.
 - Add and remove photos on Brew Log entries, including after a timed brew. Brew photos follow household access to the brew.

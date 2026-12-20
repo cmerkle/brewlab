@@ -110,6 +110,7 @@
     { "id": "acidity", "label": "Acidity", "low": "Flat", "high": "Bright", "kind": "flavour" },
     { "id": "body", "label": "Body", "low": "Light", "high": "Heavy", "kind": "flavour" },
     { "id": "sweetness", "label": "Sweetness", "low": "Not sweet", "high": "Sweet", "kind": "flavour" },
+    { "id": "aroma", "label": "Aroma intensity", "low": "Faint", "high": "Pronounced", "middle": "Moderate", "kind": "flavour" },
     { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "kind": "flavour", "retired": true }
   ]
 }

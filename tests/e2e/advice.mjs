@@ -193,6 +193,7 @@ try {
   await p.getByRole("button", { name: "Finish" }).click();
   await note("Vanilla").getByRole("button", { name: "5/5 · Dominant" }).click();
   await note("Blueberry").getByRole("button", { name: "4/5 · Clear" }).click();
+  await p.getByTestId("scale-aroma").getByRole("button", { name: "pronounced", exact: true }).click();
   for (const [axis, score] of [["acidity", 5], ["body", 2], ["sweetness", 4], ["clarity", 3], ["extraction", 4], ["strength", 5]]) {
     await p.getByTestId(`scale-${axis}`).getByRole("button").nth(score - 1).click();
   }
@@ -200,9 +201,12 @@ try {
   await p.getByRole("button", { name: "Save brew" }).waitFor({ state: "detached" });
   const timed = (await api("GET", "/api/brews"))[0];
   check(timed.roasterNoteScore === 4.5 && timed.roasterNoteScores?.length === 2, "the timer saves both roaster note scores and their average");
+  check(timed.sliders.aroma === 5 && manual.sliders.aroma == null, "aroma saves as an optional scale");
   await p.goto(`${BASE}/#/brew/log/brew-${timed.id}`);
   const savedNote = p.getByTestId("roaster-note-results").getByRole("img", { name: "Vanilla: 5 of 5, Dominant" });
   await savedNote.waitFor();
+  const aroma = p.getByTestId("brew-sliders").getByRole("img", { name: "Aroma intensity: pronounced" });
+  check(await aroma.locator(".dots i:nth-child(5).on").count() === 1, "the brew page shows aroma as a five-dot scale");
   const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
   check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 7,
     "the brew page shows all seven scored axes in the flavour radar");
@@ -229,6 +233,8 @@ try {
   await p.goto(`${BASE}/#/brew/insights/taste`);
   const rollup = await p.getByTestId("taste-roaster-notes").innerText();
   check(/3\.8\s*\/5/.test(rollup) && /2 cups/.test(rollup) && !/Blueberry|Vanilla/.test(rollup), "Insights shows a single average across scored cups");
+  const aromaDist = p.getByTestId("taste-dist-chart").filter({ hasText: "Aroma intensity" });
+  check(await aromaDist.getByRole("button", { name: /5, Pronounced: 1 cup/ }).count() === 1, "Insights includes the aroma scale and counts only scored cups");
 } catch (e) {
   check(false, e.message.split("\n")[0]);
   await p.screenshot({ path: "advice-fail.png" }).catch(() => {});
