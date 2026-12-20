@@ -74,18 +74,17 @@ export function ScaleRow({ label, low, high, middle, value, target, word, onSele
   );
 }
 
-export function ScaleReading({ label, value, reading }: {
-  label: string; value: number; reading: string;
+export function ScaleReading({ label, low, high, value, reading, summary = reading }: {
+  label: string; low?: string; high?: string; value: number; reading: string; summary?: string;
 }) {
   return (
     <li role="img" aria-label={`${label}: ${reading}`}>
-      <span className="slider-copy">
-        <span className="slider-name">{label}</span>
-        <span className="slider-reading muted">{reading}</span>
-      </span>
+      <span className="slider-low muted">{low ?? label}</span>
       <span className="dots" aria-hidden="true">
         {[1, 2, 3, 4, 5].map((stop) => <i key={stop} className={stop === value ? "on" : ""} />)}
       </span>
+      {high && <span className="slider-high muted">{high}</span>}
+      <span className="slider-reading">{summary}</span>
     </li>
   );
 }
@@ -113,7 +112,9 @@ export function SliderDots({ values, defs, compact, offMiddle }: { values: Recor
     <ul className="slider-dots" aria-label="How it brewed and tasted" data-testid="brew-sliders">
       {ordered.map((d) => {
         const value = values![d.id];
-        return <ScaleReading key={d.id} label={d.label} value={value} reading={stepWord(d, value)} />;
+        const reading = stepWord(d, value);
+        return <ScaleReading key={d.id} label={d.label} low={d.id === "aroma" ? "Faint aroma" : d.low} high={d.high}
+          value={value} reading={reading} summary={value === 3 && !d.middle ? "In between" : reading} />;
       })}
     </ul>
   );

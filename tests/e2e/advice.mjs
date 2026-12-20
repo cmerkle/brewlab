@@ -206,7 +206,7 @@ try {
   const savedNote = p.getByTestId("roaster-note-results").getByRole("img", { name: "Vanilla: 5 of 5, Dominant" });
   await savedNote.waitFor();
   const aroma = p.getByTestId("brew-sliders").getByRole("img", { name: "Aroma intensity: pronounced" });
-  check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
+  check(await aroma.getByText("Faint aroma", { exact: true }).isVisible()
     && await aroma.locator(".dots i:nth-child(5).on").count() === 1, "the saved five-dot aroma scale has a visible name");
   const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
   check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 8,
@@ -224,19 +224,20 @@ try {
   check(await scales.evaluate((list) => {
     const rows = [...list.children].map((row) => ({
       box: row.getBoundingClientRect(),
-      copy: row.querySelector(".slider-copy").getBoundingClientRect(),
+      reading: row.querySelector(".slider-reading").getBoundingClientRect(),
       dots: row.querySelector(".dots").getBoundingClientRect(),
     }));
-    return rows.length === 7 && rows.every(({ box, copy, dots }, index) =>
-      copy.right <= dots.left && dots.right <= box.right + 1
+    return rows.length === 7 && rows.every(({ box, reading, dots }, index) =>
+      dots.right <= reading.left && reading.right <= box.right + 1
       && (!rows[index + 1] || box.bottom <= rows[index + 1].box.top));
-  }), "each saved reading sits next to its dots on a narrow screen");
+  }), "each saved reading fits to the right of its dots on a narrow screen");
   check(await scales.getByRole("img", { name: /^Sour or bitter:/ }).locator(".slider-reading").textContent() === "a bit bitter"
     && await aroma.locator(".slider-reading").textContent() === "pronounced",
     "the saved scales describe each selected result");
-  check(await aroma.evaluate((row) => getComputedStyle(row.querySelector(".dots i"), "::after").width === "10px"
-    && getComputedStyle(row.querySelector(".dots i.on"), "::after").width === "14px"),
-    "the selected dot is larger than the other stops");
+  check(await aroma.evaluate((row) => getComputedStyle(row.querySelector(".dots"), "::before").borderTopWidth === "1px"
+    && getComputedStyle(row.querySelector(".dots i"), "::after").width === "8px"
+    && getComputedStyle(row.querySelector(".dots i.on"), "::after").width === "12px"),
+    "a line connects the dots and the selected dot is larger");
   const overflowingLabels = await radar.evaluate((chart) => {
     const { left, right } = chart.getBoundingClientRect();
     const { x: minX, y: minY, width, height } = chart.viewBox.baseVal;
@@ -255,10 +256,10 @@ try {
     return chart.right < scales.left && Math.abs(chart.top - scales.top) < 2;
   }), "the radar sits to the left of the scales on a wide screen");
   check(await scales.evaluate((list) => {
-    const first = list.children[0].getBoundingClientRect();
-    const second = list.children[1].getBoundingClientRect();
-    return first.top === second.top && first.right < second.left;
-  }), "the scales form two columns on a wide screen");
+    const row = list.children[0];
+    const [low, dots, high, reading] = [...row.children].map((item) => item.getBoundingClientRect());
+    return low.right <= dots.left && dots.right <= high.left && high.right <= reading.left;
+  }), "the endpoints flank the dots and the summary sits on the right on a wide screen");
   await p.setViewportSize(viewport);
   await p.goto(`${BASE}/#/brew/insights/taste`);
   const rollup = await p.getByTestId("taste-roaster-notes").innerText();
