@@ -220,18 +220,25 @@ try {
   const viewport = p.viewportSize();
   await p.setViewportSize({ width: 313, height: viewport.height });
   check(await savedNote.evaluate((row) => row.scrollWidth <= row.clientWidth), "the saved scale fits a narrow screen");
-  check(await p.getByTestId("brew-sliders").evaluate((list) => {
+  const scales = p.getByTestId("brew-sliders");
+  check(await scales.evaluate((list) => {
     const rows = [...list.children].map((row) => ({
       box: row.getBoundingClientRect(),
       children: [...row.children].map((child) => child.getBoundingClientRect()),
       title: row.querySelector(".slider-name")?.textContent,
       track: row.querySelector(".dots")?.getBoundingClientRect(),
     }));
-    return rows.length === 7 && rows.every(({ box, title, track, children }, index) =>
+    return list.clientWidth <= 240 && rows.length === 7 && rows.every(({ box, title, track, children }, index) =>
       title && track && Math.abs(track.width - list.clientWidth) <= 1
       && children.length === 3 && children.every((child) => child.top >= box.top - 1 && child.bottom <= box.bottom + 1)
       && (!rows[index + 1] || box.bottom <= rows[index + 1].box.top));
-  }), "each saved scale has a title, full-width track, and endpoints within its row");
+  }), "each saved scale has a title, compact track, and endpoints within its row");
+  check(await scales.getByRole("img", { name: /^Sour or bitter:/ }).locator(".slider-mid").textContent() === "Balanced"
+    && await scales.getByRole("img", { name: /^Strength:/ }).locator(".slider-mid").textContent() === "Just right",
+    "only the named dial-in targets label their middle stop");
+  check(await aroma.evaluate((row) => getComputedStyle(row.querySelector(".dots i"), "::after").width === "14px"
+    && getComputedStyle(row.querySelector(".dots i.on"), "::after").width === "18px"),
+    "the selected dot is larger than the other stops");
   const overflowingLabels = await radar.evaluate((chart) => {
     const { left, right } = chart.getBoundingClientRect();
     const { x: minX, y: minY, width, height } = chart.viewBox.baseVal;

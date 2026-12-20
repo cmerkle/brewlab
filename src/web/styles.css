@@ -1335,15 +1335,17 @@ li.card.entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 
 .entry-notes { margin: 0; white-space: pre-wrap; line-height: 1.5; }
 .entry-actions { gap: 8px; }
 /* Saved scale readings: a name, a five-stop track, then the two endpoints. */
-ul.slider-dots { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; font-size: .86rem; line-height: 1.35; }
-ul.slider-dots > li { display: grid; gap: 3px; min-width: 0; }
+ul.slider-dots { list-style: none; width: min(100%, 240px); margin: 0; padding: 0; display: grid; gap: 14px; font-size: .86rem; line-height: 1.35; }
+ul.slider-dots > li { display: grid; gap: 4px; min-width: 0; }
 .slider-name { font-weight: 600; overflow-wrap: anywhere; }
-.slider-dots .dots { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 4px; min-height: 14px; }
-.slider-dots .dots::before { content: ""; position: absolute; inset-inline: 5px; top: 50%; border-top: 1px solid var(--line); }
-.slider-dots .dots i { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--fill-2); }
-.slider-dots .dots i.on { background: var(--chart-1); }
-.slider-ends { display: flex; justify-content: space-between; gap: 8px; font-size: .78rem; overflow-wrap: anywhere; }
-.slider-ends > :last-child { text-align: right; }
+.slider-dots .dots { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 4px; min-height: 22px; }
+.slider-dots .dots::before { content: ""; position: absolute; inset-inline: 9px; top: 50%; border-top: 1px solid var(--line); }
+.slider-dots .dots i { position: relative; display: grid; place-items: center; flex: 0 0 18px; height: 18px; }
+.slider-dots .dots i::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--fill-2); }
+.slider-dots .dots i.on::after { width: 18px; height: 18px; background: var(--chart-1); }
+.slider-ends { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; font-size: .78rem; overflow-wrap: anywhere; }
+.slider-mid { text-align: center; }
+.slider-ends > :last-child { grid-column: 3; text-align: right; }
 /* The scales in a form: a label, then five stops between two words (tap the chosen one again to clear). */
 div.group > .slider-fields { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 10px; padding-bottom: 12px; }
 .scale-row { display: flex; flex-direction: column; gap: 4px; }
