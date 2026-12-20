@@ -1672,6 +1672,18 @@ a.taste-cup { text-decoration: none; }
 h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
+.cup-profile { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.cup-answers { flex: 1 1 300px; min-width: 0; gap: 12px; }
+.flavour-radar { display: block; width: min(100%, 320px); height: auto; margin-inline: auto; }
+.flavour-radar .radar-grid { stroke: var(--line); fill: none; }
+.flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }
+.flavour-radar .radar-profile,
+.flavour-radar .radar-segment { stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.flavour-radar .radar-point { fill: var(--chart-1); stroke: var(--surface); stroke-width: 1.5; }
+.flavour-radar .radar-label { fill: var(--text); font-size: 13px; font-weight: 600; }
+.flavour-radar .radar-label.unrated,
+.flavour-radar .radar-value { fill: var(--muted); }
+.flavour-radar .radar-value { font-size: 11px; font-weight: 500; }
 /* Metric cards: a 12-track grid; MetricCards gives each card its span per container width (--sp-s / --sp-m / --sp-w), sharing a
    short row evenly so a row never ends ragged. A card alone in its row (.lone-*) is a strip: label left, number right. */
 .metric-cards { container-type: inline-size; min-width: 0; }

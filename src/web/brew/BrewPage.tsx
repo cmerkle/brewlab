@@ -11,6 +11,7 @@ import { BrewNumbers, BrewSteps, FreshnessBar } from "../cards";
 import { agesAt, effectiveWindow } from "../../shared/coffee";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { AdviceCard, SliderDots } from "./Advice";
+import { FlavourRadar } from "./FlavourRadar";
 import { dateBits, peopleLine, nameList as list, useBrewDialogs } from "./BrewLog";
 
 const days = (n: number) => `${Math.floor(n)} day${Math.floor(n) === 1 ? "" : "s"}`;
@@ -63,6 +64,7 @@ function BrewView({ b }: { b: Brew }) {
       } },
   ];
   const title = b.coffee ?? b.recipeName ?? "Brew";
+  const hasCupDetails = Boolean(b.tasteTags?.length || b.processTags?.length || b.roasterNoteScores?.length || Object.keys(b.sliders ?? {}).length);
   // Just you drank it: the hero's stars already say it all.
   const others = household && !(people.length === 1 && people[0].you);
   return (
@@ -93,14 +95,19 @@ function BrewView({ b }: { b: Brew }) {
       <BrewPhotos photos={b.photos} />
       <BrewNumbers b={b} />
 
-      {(b.notes || b.tasteTags?.length || b.processTags?.length || b.roasterNoteScores?.length || Object.keys(b.sliders ?? {}).length > 0) && (
+      {(b.notes || hasCupDetails) && (
         <section className="card stack brew-section" data-testid="brew-page-cup">
           <h3 className="eyebrow">{b.brewedBy ? "Your cup" : "The cup"}</h3>
           {b.notes && <p className="entry-notes">{b.notes}</p>}
-          <SliderDots values={b.sliders} />
-          <RoasterNoteResults scores={b.roasterNoteScores} />
-          {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
-          {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
+          {hasCupDetails && <div className="cup-profile">
+            <FlavourRadar scores={b.sliders} />
+            <div className="stack cup-answers">
+              <SliderDots values={b.sliders} />
+              <RoasterNoteResults scores={b.roasterNoteScores} />
+              {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
+              {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
+            </div>
+          </div>}
         </section>
       )}
 
