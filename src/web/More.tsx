@@ -132,6 +132,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
         <h2>Units and defaults</h2>
         <PrefsForm />
       </section>
+      <CaffeineLimitSettings />
       <DoseNudgeSettings />
       <TimeNudgeSettings />
       <PourStepSettings />
@@ -835,6 +836,33 @@ function PourStepSettings() {
           <span className="muted">g</span>
         </span>
       </div>
+    </section>
+  );
+}
+
+function CaffeineLimitSettings() {
+  const { settings, saveSettings, act } = useData();
+  const [value, setValue] = useState<number | null>(settings.dailyCaffeineLimitMg);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setValue(settings.dailyCaffeineLimitMg), [settings.dailyCaffeineLimitMg]);
+  const valid = value != null && Number.isSafeInteger(value) && value > 0;
+  return (
+    <section className="card stack" data-testid="caffeine-limit-settings">
+      <CardHead title="Daily caffeine limit" info="Your personal reference line in Insights. The chart estimates caffeine from coffee logged in Brewlab." />
+      <form className="pref-row" onSubmit={async (e) => {
+        e.preventDefault();
+        if (!valid || saving) return;
+        setSaving(true);
+        await act(() => saveSettings({ dailyCaffeineLimitMg: value }), "Caffeine limit saved");
+        setSaving(false);
+      }}>
+        <label htmlFor="caffeine-limit">Daily limit</label>
+        <span className="row">
+          <NumInput id="caffeine-limit" className="short" min={1} decimals={0} value={value} onChange={setValue} />
+          <span className="muted">mg</span>
+          <button type="submit" disabled={!valid || value === settings.dailyCaffeineLimitMg || saving}>Save</button>
+        </span>
+      </form>
     </section>
   );
 }

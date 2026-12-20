@@ -100,6 +100,9 @@ where they add their own rating and notes (only the brewer edits the dose, grind
 - Each drinker can score the roaster’s tasting notes from 1 to 5. Insights averages their answered
   notes into a single score per cup. The Household view averages those drinker scores to get
   one score per brew, with the same weight for each drinker who answered.
+- **Daily caffeine intake** shows each person’s share of the estimated caffeine from their logged brews.
+  Each person sets their own daily limit in Brewing settings. People who can view that person’s
+  shared Insights can see the limit on their chart.
 - The Coffee tab's bag table uses the stash you can see and your own brew history, even when
   you select someone else. Bag spending and finished counts also follow stash sharing.
 - Each drinker's rating feeds their own Discover taste.

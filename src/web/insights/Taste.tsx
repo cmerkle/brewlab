@@ -36,9 +36,12 @@ const unitWord = (w: T.Weighting) => (w === "coffee" ? "each coffee counts once"
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const nWord = (s: { n: number; coffees: number }) => `${plural(s.n, "cup")} · ${plural(s.coffees, "coffee")}`;
 const roasterScale = (id: string) => id === ROASTER_NOTE_SCALE.id;
-const scaleLabel = (s: SliderDef) => roasterScale(s.id) ? s.label : `${s.low} / ${s.high}`;
-const scaleColumn = (s: { id: string; high: string }) => roasterScale(s.id) ? "Roaster notes" : s.high;
-const chartOutcomes = (scales: SliderDef[]) => outcomesOf(scales).map((o) => roasterScale(o.id) ? { ...o, label: ROASTER_NOTE_SCALE.label } : o);
+const scaleLabel = (s: SliderDef) => roasterScale(s.id) || s.id === "aroma" ? s.label : `${s.low} / ${s.high}`;
+const scaleColumn = (s: { id: string; label: string; high: string }) => roasterScale(s.id) ? "Roaster notes" : s.id === "aroma" ? s.label : s.high;
+const chartOutcomes = (scales: SliderDef[]) => {
+  const labels = new Map(scales.map((s) => [s.id, scaleLabel(s)]));
+  return outcomesOf(scales).map((o) => ({ ...o, label: labels.get(o.id) ?? o.label }));
+};
 const outcomeWord = (v: number, def: SliderDef | null) => def
   ? roasterScale(def.id) ? `${Number(v.toFixed(2))}/5 · ${cap(T.scaleWord(def, Math.round(v)))}` : cap(T.scaleWord(def, Math.round(v)))
   : `${fmtRating(Math.round(v * 2) / 2)}★`;
@@ -489,8 +492,8 @@ function ProfileByGroup({ c }: { c: Ctx }) {
   const sd = (d: number) => (Math.abs(d) < 0.05 ? "0.0" : `${d > 0 ? "+" : "−"}${Math.abs(d).toFixed(1)}`);
   return (
     <ChartCard wide testId="taste-matrix" title="Scales by group"
-      sub={diff ? `Each group's average minus the average of all these cups, in stops · + = further toward the column's word · averages: ${unitWord(c.w)}`
-        : `Each group's average on every scale, 1–5 · darker = further toward the column's word (not better or worse) · averages: ${unitWord(c.w)}`}
+      sub={diff ? `Difference from all cups, in scale stops · + = higher · averages: ${unitWord(c.w)}`
+        : `Each group's average on every scale, 1–5 · darker = higher · averages: ${unitWord(c.w)}`}
       controls={<>
         <Pick label="Group by" value={g.id} onChange={setBy} options={GROUP_OPTS} testId="taste-matrix-by" />
         <SegPick label="Show" value={diff ? "diff" : "avg"} onChange={setShow} options={[["avg", "Average"], ["diff", "Against all cups"]] as const} />
@@ -536,7 +539,7 @@ function ProfileByGroup({ c }: { c: Ctx }) {
           </table>
         </div>
       ) : <p className="muted small">Nothing to group here yet.</p>}
-      <p className="muted small insight-foot">Columns are each scale's high end (Bitter = the Sour or bitter scale); tap a heading to see that scale across these groups. A group's coffees, roasts and gear can differ in more ways than its name. Tap a tile for its cups.</p>
+      <p className="muted small insight-foot">Tap a heading to compare that scale across groups, or a tile to see its cups.</p>
     </ChartCard>
   );
 }
@@ -779,7 +782,7 @@ function SettingCorrelations({ c }: { c: Ctx }) {
           ))}</tbody>
         </table>
       </div>
-      <p className="muted small insight-foot">Columns are each scale's high end (+ = toward it). Across different coffees and gear a correlation mostly reflects which you used: filter to narrow it down. {T.MIN_PAIRS} pairs is a floor against noise, not proof. Tap a tile for its scatter and cups.</p>
+      <p className="muted small insight-foot">A positive value means the outcome is higher as the setting rises. Filter by coffee or gear to narrow the comparison. Tap a tile for its scatter and cups.</p>
     </ChartCard>
   );
 }
@@ -807,7 +810,7 @@ function ScaleCorrelations({ c }: { c: Ctx }) {
           ))}</tbody>
         </table>
       </div>
-      <p className="muted small insight-foot">Each scale is named by its high end. + means a cup higher on one tends to be higher on the other. These are how cups tasted to you, not measurements. Tap a tile for the 5 × 5 spread.</p>
+      <p className="muted small insight-foot">A positive value means the two scores tend to rise together. Tap a tile for the 5 × 5 spread.</p>
     </ChartCard>
   );
 }

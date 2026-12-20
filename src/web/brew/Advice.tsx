@@ -86,23 +86,32 @@ export function SliderDots({ values, defs, compact, offMiddle }: { values: Recor
   const words = useBrewVocab();
   const list = (defs ?? words?.sliders ?? []).filter((d) => values?.[d.id] != null && (!offMiddle || values[d.id] !== 3));
   if (!list.length) return null;
+  const ordered = [...list.filter((d) => d.kind === "dialIn"), ...list.filter((d) => d.kind !== "dialIn")];
   if (compact) {
     // A middle answer only says something on a scale with a named middle ("Balanced", "Just right").
-    const ordered = [...list.filter((d) => d.kind === "dialIn"), ...list.filter((d) => d.kind !== "dialIn")].filter((d) => values![d.id] !== 3 || d.middle);
-    if (!ordered.length) return null;
-    const said = ordered.map((d) => { const w = stepWord(d, values![d.id]); return w[0].toUpperCase() + w.slice(1); });
+    const shown = ordered.filter((d) => values![d.id] !== 3 || d.middle);
+    if (!shown.length) return null;
+    const said = shown.map((d) => {
+      const word = stepWord(d, values![d.id]);
+      return d.id === "aroma" ? `${d.label}: ${word}` : word[0].toUpperCase() + word.slice(1);
+    });
     return <p className="small slider-words" data-testid="brew-sliders" aria-label={`How it brewed and tasted: ${said.join(", ")}`}>{said.join(" · ")}</p>;
   }
   return (
     <ul className="slider-dots" aria-label="How it brewed and tasted" data-testid="brew-sliders">
-      {[...list.filter((d) => d.kind === "dialIn"), ...list.filter((d) => d.kind !== "dialIn")].map((d) => (
-        <li key={d.id} role="img" aria-label={`${d.label}: ${stepWord(d, values![d.id])}`}>
-          <span className="muted">{d.low}</span>
-          <ScaleDots value={values![d.id]} />
-          <span className="muted">{d.high}</span>
-          <span className="slider-said">{values![d.id] === 3 && !d.middle ? "In between" : (() => { const w = stepWord(d, values![d.id]); return w[0].toUpperCase() + w.slice(1); })()}</span>
-        </li>
-      ))}
+      {ordered.map((d) => {
+        const value = values![d.id];
+        const word = stepWord(d, value);
+        return (
+          <li key={d.id} role="img" aria-label={`${d.label}: ${word}`}>
+            {d.id === "aroma" && <span className="slider-name muted">{d.label}</span>}
+            <span className="slider-low muted">{d.low}</span>
+            <ScaleDots value={value} />
+            <span className="muted">{d.high}</span>
+            <span className="slider-said">{value === 3 && !d.middle ? "In between" : word[0].toUpperCase() + word.slice(1)}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

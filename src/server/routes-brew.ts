@@ -1,4 +1,5 @@
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
+import { estimateCaffeineMg, type CaffeineCoffee } from "../shared/caffeine.js";
 import express, { type Request, type Response } from "express";
 import { coffeeWithComponents, componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
 import { readElevation, tidyElevation } from "../shared/elevation.js";
@@ -324,6 +325,9 @@ function householdOutcome(drinkers: BrewTasting[]) {
 export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   const names = namesOf(db);
   const ids = JSON.stringify(rows.map((r) => r.id));
+  // A brew gets the same estimate for all drinkers, including those who cannot see its bag.
+  const caffeineBags = new Map<number, CaffeineCoffee>();
+  const brewerMethods = new Map<string, string>();
   // Everyone's own rating on a shared brew (the household sees each other's, like on a shared bag).
   const others = new Map<number, ({ id: number } & BrewTasting)[]>();
   const brewerRating = new Map<number, BrewTasting>();
@@ -334,6 +338,18 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
     for (const d of db.prepare("SELECT brewId, userId, rating, tasteTags, sliders, roasterNoteScores FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
       others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, ...tasting(d) }]);
     for (const r of db.prepare("SELECT id, rating, tasteTags, sliders, roasterNoteScores FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, tasting(r));
+    const bagIds = JSON.stringify([...new Set(rows.flatMap((r) => r.inventoryId == null ? [] : [r.inventoryId]))]);
+    for (const bag of db.prepare("SELECT id, name, species, processMethod, components, coffeejson FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))").all(bagIds) as any[])
+      caffeineBags.set(bag.id, { name: bag.name, species: bag.species, processMethod: bag.processMethod,
+        components: tidyComponents(parseJ(bag.components)), decaf: carriedOf(bag)?.raw.decaf === true });
+    const brewerIds = [...new Set(rows.flatMap((r) => !r.method && r.brewerId ? [r.brewerId] : []))];
+    if (brewerIds.length) {
+      for (const gear of db.prepare("SELECT id, defaultMethod, category FROM gear_items WHERE id IN (SELECT value FROM json_each(?))")
+        .all(JSON.stringify(brewerIds)) as { id: string; defaultMethod: string | null; category: string | null }[]) {
+        const method = gear.defaultMethod ?? CATEGORY_METHOD[gear.category as keyof typeof CATEGORY_METHOD];
+        if (method) brewerMethods.set(gear.id, method);
+      }
+    }
   }
   return rows.map((b) => {
     const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { rating: null, tasteTags: [], sliders: {}, roasterNoteScore: null }) }, ...(others.get(b.id) ?? [])];
@@ -341,6 +357,7 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
     const drank = b.brewerDrank !== 0 || people.length < 2;
     return {
       ...brewRow(b), ...(whole ? householdOutcome(drank ? people : people.slice(1)) : {}),
+      caffeineMg: estimateCaffeineMg({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineBags.get(b.inventoryId)),
       mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
       drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, ...(i === 0 && !drank ? { drank: false } : {}) })),
       share: whole ? 1 : b.userId === uid && !drank ? 0 : 1 / Math.max(1, people.length - (drank ? 0 : 1)),
@@ -722,6 +739,14 @@ export function brewRouter(db: DB) {
       return res.json(brewLog(db, Number(who)).map((b) => ({ ...b, mine: false })));
     }
     res.json(brewLog(db, uid));
+  });
+  r.get("/caffeine-limit", (req, res) => {
+    const uid = uidOf(req), who = String(req.query.who ?? uid);
+    if (!/^\d+$/.test(who)) return bad(res, "Choose one person.");
+    const person = Number(who);
+    if (person !== uid && !sharingOf(db).insights) return bad(res, "The household doesn't share Insights.", 403);
+    if (!db.prepare("SELECT 1 FROM users WHERE id=?").get(person)) return bad(res, "Person not found.", 404);
+    res.json({ limitMg: getSettings(db, person).dailyCaffeineLimitMg });
   });
   /** Your "Use coffee" taps (dated grams; Insights adds them to coffee used). ?who= as for /brews. */
   r.get("/coffee-uses", (req, res) => {

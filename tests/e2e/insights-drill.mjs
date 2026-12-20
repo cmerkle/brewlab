@@ -59,6 +59,11 @@ try {
 
   const p = await member.newPage();
   p.setDefaultTimeout(8000);
+  await p.goto("/#/more/settings/brewing");
+  const limit = p.getByTestId("caffeine-limit-settings");
+  await limit.getByLabel("Daily limit").fill("275");
+  await limit.getByRole("button", { name: "Save", exact: true }).click();
+  await waitText(p.getByText("Caffeine limit saved", { exact: true }), "Caffeine limit saved");
   await p.goto("/#/brew/insights");
   await p.getByRole("button", { name: period }).click();
   assert.equal(await made(p).textContent(), "0");
@@ -66,6 +71,12 @@ try {
   await waitText(p.getByTestId("chart-when"), "No brews in this period.");
   await waitText(grams(p), "18 g");
   await waitText(p.getByTestId("kpi-cup-cost"), "$1.20");
+  const halfMg = Math.round(brew.caffeineMg / 2);
+  await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
+  await p.getByTestId("chart-caffeine").getByTestId("column-reference").waitFor();
+  await p.getByTestId("chart-caffeine").getByRole("button", { name: new RegExp(`${halfMg} mg.*Open details`) }).click();
+  await waitText(details(p), `${halfMg} mg estimated`);
+  await back(p);
   console.log("✓ Pat drank 12 g and used 6 g, with no brews made");
 
   const dialog = p.getByRole("dialog");
@@ -156,6 +167,7 @@ try {
   await a.reload();
   await waitText(made(a), /^1$/);
   await waitText(grams(a), "18 g");
+  await waitText(a.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
   await a.getByTestId("chart-when").locator('[role="button"]').tap();
   await waitText(details(a), "North Slope");
   assert.equal(await details(a).locator(".taste-cup").count(), 1);
@@ -188,6 +200,7 @@ try {
   await who(a, "Household").click();
   await tab(a, "Overview");
   await waitText(a.getByTestId("chart-ratings"), "household brews");
+  assert.equal(await a.getByTestId("chart-caffeine").count(), 0, "there is no household-wide caffeine limit");
   await a.getByTestId("chart-ratings").getByRole("button", { name: /^4★:.*brew/ }).click();
   await details(a).getByRole("button", { name: /Twin Hills/ }).click();
   const householdDetails = a.getByTestId("brew-details");

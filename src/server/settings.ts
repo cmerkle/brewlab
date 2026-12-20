@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
 import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
+import { DEFAULT_CAFFEINE_LIMIT_MG } from "../shared/caffeine.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
@@ -27,6 +28,7 @@ const PrefListSchema = z.array(PrefTagSchema).max(150).refine((l) => new Set(l.m
 const SectionSchema = z.object({ prefer: PrefListSchema, avoid: PrefListSchema, exclude: PrefListSchema });
 const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)));
 export const SettingsSchema = z.object({
+  dailyCaffeineLimitMg: z.number().int().positive(),
   tempUnit: z.enum(["C", "F"]),
   /** A coffee's elevation, shown and typed in metres or feet (stored in metres). */
   elevationUnit: z.enum(["m", "ft"]),
@@ -138,6 +140,7 @@ export type Settings = z.infer<typeof SettingsSchema>;
 export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Settings["sessions"];
 export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
+  dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
   tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: { ...DEFAULT_APPEARANCE },
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null,

@@ -18,6 +18,7 @@ import { StashTable } from "./StashTable";
 import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
 import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
+import { CaffeineChart } from "./Caffeine";
 
 export const INSIGHT_TABS = [
   { id: "overview", label: "Overview" }, { id: "coffee", label: "Coffee" }, { id: "gear", label: "Gear" }, { id: "taste", label: "Taste" }, { id: "brewing", label: "Brewing" },
@@ -188,7 +189,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     }));
     const cost = costPerCup(drankInP, bagMap);
     const costPrev = prev ? costPerCup(inRange(drank, prev), bagMap) : null;
-    return { range, made, madeInP, drankInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
+    return { range, made, madeInP, drank, drankInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
   }, [brews, subject, bags, p, scope, uses]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unit = unitPick ?? autoUnit(d.range);
@@ -309,6 +310,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
       ]} />
       </div>
+
+      {who !== "household" && <CaffeineChart key={`${who}:${p}`} brews={d.drank} period={p} personId={person?.id}
+        ownLimit={settings.dailyCaffeineLimitMg}
+        onDay={(label, cups) => openDrill("Daily caffeine intake", label, { cups, noun: "cup", caffeine: true })} />}
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">

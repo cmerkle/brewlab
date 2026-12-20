@@ -35,7 +35,7 @@ export function RoasterNoteResults({ scores }: { scores?: RoasterNoteScore[] }) 
       <span className="eyebrow">Roaster’s tasting notes</span>
       <ul className="slider-dots roaster-note-results" aria-label="Roaster’s tasting notes" data-testid="roaster-note-results">
         {scores.map(({ note, score }) => <li key={note} role="img" aria-label={`${labelOf(note)}: ${score} of 5, ${prominence[score - 1]}`}>
-          <span className="muted">{labelOf(note)}</span>
+          <span className="slider-low muted">{labelOf(note)}</span>
           <ScaleDots value={score} />
           <span>{prominence[score - 1]}</span>
         </li>)}

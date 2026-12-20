@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Insights → Overview shows estimated daily caffeine for the selected person. Shared brews split evenly, and a personal limit adds a dashed line and today’s total in the header.
+- Saved aroma scores have a visible name, and Insights uses **Aroma intensity** for its chart controls and headings. Wrapped scale readings stay in their own rows.
+- In mobile Safari, the bottom tabs follow the visible browser height after resize and rotation.
 - Rate aroma intensity from faint to pronounced in the Brew Log and explore it in Insights.
 - Brew details show a seven-axis flavour radar for acidity, body, sweetness, clarity, extraction balance, strength, and how strongly you tasted the roaster’s notes. It uses the ratings already recorded for the cup.
 - Rate how clearly you tasted each of the roaster’s notes on a brew. Insights uses one combined scale across coffees for Taste charts and as an outcome on Coffee and Brewing.

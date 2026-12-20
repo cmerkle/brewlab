@@ -149,6 +149,10 @@ When the household shares Insights, the person picker scopes the brew charts. **
 
 Every chart has a *Table* view, and hovering or tabbing to a bar shows its numbers.
 
+**Daily caffeine intake** in Insights → Overview totals estimated caffeine from the selected person’s logged brews. A brew is split evenly among the people checked in **Who drank this?**. Set a personal reference line in **Settings → Brewing → Daily caffeine limit**. The default is 400 mg, the FDA’s general reference for most adults. [FDA caffeine guidance](https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much)
+
+Brewlab estimates caffeine from dose and representative dry-coffee values for Arabica and Robusta. It uses any identified decaf, half-caf and blend shares, assumes Arabica when species is unknown, and makes a rough extraction adjustment for espresso yield. It reads the linked bag’s current details where available. The chart covers logged coffee only, and actual caffeine varies by coffee and preparation. [IARC Coffee monograph](https://www.ncbi.nlm.nih.gov/books/NBK507020/) · [Review of caffeine in brewed coffee](https://pmc.ncbi.nlm.nih.gov/articles/PMC8228209/)
+
 ## Search and filters (Brew Log, Stash and Archive)
 
 The search box matches every word anywhere in a brew: recipe, coffee and its bag (roaster, origin, process, roast level, tasting notes), brewer, grinder, grind setting, water, notes, dose ("18g") or date ("november"). The **filter button** in the search box opens filters for coffee, roaster, origin, roast level, process, recipe, brew method, brewer, grinder, water, rating and a date range. Pick several values in one group to see any of them; groups combine. Each value shows how many brews it would leave, given the rest. What's on appears as chips under the search box; × removes one.

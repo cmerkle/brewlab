@@ -4,6 +4,7 @@ import { fmtDate, fmtRating, FullScreen } from "../ui";
 import { SliderDots } from "../brew/Advice";
 import type { SliderDef } from "../../shared/suggest";
 import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
+import { caffeineShareMg } from "../../shared/caffeine";
 import { gramsOf, type InsightBag, type InsightUse } from "../../shared/insights";
 import * as T from "../../shared/taste";
 import { blendWords } from "../../shared/composition";
@@ -12,6 +13,7 @@ type Cup = Brew & { bag?: Pick<InsightBag, "name"> | null };
 export type Drill = {
   title: string; sub?: string; period?: string; noun?: "brew" | "cup"; testId?: string;
   cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string; coffeeGrams?: boolean;
+  caffeine?: boolean;
   chart?: ReactNode; scales?: SliderDef[];
 };
 
@@ -69,7 +71,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
           {list.map((b) => (
             <li key={b.id}>
               <button type="button" className="taste-cup" onClick={() => afterDrill(onClose, () => onOpen(b))}>
-                <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}</span>
+                <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
                   {d.scales?.length ? (
                     <span className="taste-cup-scale" data-testid="drill-scale">
                       <SliderDots values={b.sliders ?? undefined} defs={d.scales.filter((def) => def.id !== ROASTER_NOTE_SCALE.id)} />

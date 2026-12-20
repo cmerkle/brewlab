@@ -316,6 +316,8 @@ test("who drank this: one brew in each drinker's log, each with their own rating
   assert.deepEqual([rated.body.rating, rated.body.notes, rated.body.doseG], [2.5, "Too bright for me", 20]);
   const alexView = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.body.id);
   assert.deepEqual([alexView.rating, alexView.notes, alexView.mine], [4, "Sweet", true]);
+  assert.equal(alexView.caffeineMg, 216);
+  assert.equal(mine.caffeineMg * mine.share, 108, "split the full dose estimate evenly");
   // How it tasted is each drinker's own; how it went is the brewer's; suggestions are the brewer's.
   await admin("PUT", `/api/brews/${made.body.id}`, { tasteTags: ["sweet"], processTags: ["stalled"] });
   const tagged = await sam("PUT", `/api/brews/${made.body.id}`, { tasteTags: ["Bitter"], processTags: ["fast drawdown"] });
@@ -340,6 +342,24 @@ test("who drank this: one brew in each drinker's log, each with their own rating
   assert.ok((await admin("GET", "/api/brews")).body.some((b) => b.id === made.body.id), "still Alex's");
 });
 
+test("daily caffeine limits are personal and follow Insights sharing", async () => {
+  const { settings } = (await admin("GET", "/api/setup")).body;
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const before = (await sam("GET", "/api/caffeine-limit")).body.limitMg;
+  try {
+    assert.equal((await sam("PUT", "/api/settings", { dailyCaffeineLimitMg: 275 })).status, 200);
+    assert.equal((await sam("GET", "/api/caffeine-limit")).body.limitMg, 275);
+    assert.equal((await admin("GET", "/api/caffeine-limit")).body.limitMg, settings.dailyCaffeineLimitMg);
+    await admin("PUT", "/api/settings", { sharing: { ...settings.sharing, insights: false } });
+    assert.equal((await admin("GET", `/api/caffeine-limit?who=${samId}`)).status, 403);
+    await admin("PUT", "/api/settings", { sharing: { ...settings.sharing, insights: true } });
+    assert.deepEqual((await admin("GET", `/api/caffeine-limit?who=${samId}`)).body, { limitMg: 275 });
+  } finally {
+    await sam("PUT", "/api/settings", { dailyCaffeineLimitMg: before });
+    await admin("PUT", "/api/settings", { sharing: settings.sharing });
+  }
+});
+
 test("made for someone else: the brewer didn't drink it, so no rating of theirs and none of the coffee", async () => {
   const samId = (await sam("GET", "/api/auth/me")).body.user.id;
   const bag = (await admin("POST", "/api/inventory", { name: "Made For Sam Lot", roaster: "Hillside", amountG: 250 })).body;
@@ -357,6 +377,7 @@ test("made for someone else: the brewer didn't drink it, so no rating of theirs 
   assert.equal(b.share, 0, "none of the coffee is Alex's in Insights");
   const forSam = (await sam("GET", "/api/brews")).body.find((x) => x.id === b.id);
   assert.deepEqual([forSam.brewedBy, forSam.share], ["Alex", 1], "all of it is Sam's");
+  assert.equal(forSam.caffeineMg, b.caffeineMg);
   assert.equal((await admin("GET", `/api/inventory/${bag.id}`)).body.remainingG, 232, "the bag still loses the dose once");
   // An edit can't leave nobody who drank it; ticking Alex again brings Alex's rating back.
   assert.equal((await admin("PUT", `/api/brews/${b.id}`, { drinkers: [] })).status, 400);

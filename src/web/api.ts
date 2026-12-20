@@ -180,6 +180,8 @@ export interface Recipe {
 }
 
 export interface Brew {
+  /** Estimated caffeine in the full brew. A personal view applies the drinker's share. */
+  caffeineMg?: number | null;
   id: number;
   photos?: string[];
   /** The person who made the brew, even when viewing another person's log. */

@@ -206,7 +206,8 @@ try {
   const savedNote = p.getByTestId("roaster-note-results").getByRole("img", { name: "Vanilla: 5 of 5, Dominant" });
   await savedNote.waitFor();
   const aroma = p.getByTestId("brew-sliders").getByRole("img", { name: "Aroma intensity: pronounced" });
-  check(await aroma.locator(".dots i:nth-child(5).on").count() === 1, "the brew page shows aroma as a five-dot scale");
+  check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
+    && await aroma.locator(".dots i:nth-child(5).on").count() === 1, "the saved five-dot aroma scale has a visible name");
   const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
   check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 7,
     "the brew page shows all seven scored axes in the flavour radar");
@@ -218,6 +219,15 @@ try {
   const viewport = p.viewportSize();
   await p.setViewportSize({ width: 313, height: viewport.height });
   check(await savedNote.evaluate((row) => row.scrollWidth <= row.clientWidth), "the saved scale fits a narrow screen");
+  check(await p.getByTestId("brew-sliders").evaluate((list) => {
+    const rows = [...list.children].map((row) => ({
+      box: row.getBoundingClientRect(),
+      children: [...row.children].map((child) => child.getBoundingClientRect()),
+    }));
+    return rows.every(({ box, children }, index) =>
+      children.every((child) => child.top >= box.top - 1 && child.bottom <= box.bottom + 1)
+      && (!rows[index + 1] || box.bottom <= rows[index + 1].box.top));
+  }), "wrapped readings stay inside their own rows");
   const overflowingLabels = await radar.evaluate((chart) => {
     const { left, right } = chart.getBoundingClientRect();
     const { x: minX, y: minY, width, height } = chart.viewBox.baseVal;
@@ -235,6 +245,12 @@ try {
   check(/3\.8\s*\/5/.test(rollup) && /2 cups/.test(rollup) && !/Blueberry|Vanilla/.test(rollup), "Insights shows a single average across scored cups");
   const aromaDist = p.getByTestId("taste-dist-chart").filter({ hasText: "Aroma intensity" });
   check(await aromaDist.getByRole("button", { name: /5, Pronounced: 1 cup/ }).count() === 1, "Insights includes the aroma scale and counts only scored cups");
+  for (const selector of ["taste-compass-x", "taste-compass-y", "taste-break-scale"]) {
+    const label = await p.getByTestId(selector).locator("option[value=aroma]").textContent();
+    check(label === "Aroma intensity", `the aroma option is named in ${selector}`);
+  }
+  await p.goto(`${BASE}/#/brew/insights/brewing`);
+  check(await p.getByTestId("taste-outcome").locator("option[value=aroma]").textContent() === "Aroma intensity", "Brewing names the aroma outcome");
 } catch (e) {
   check(false, e.message.split("\n")[0]);
   await p.screenshot({ path: "advice-fail.png" }).catch(() => {});

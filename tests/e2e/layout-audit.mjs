@@ -67,6 +67,16 @@ const PAGES = [
   { name: "Coffee page log brew", hash: "brew/stash/bag-1", act: async (p) => { await p.getByTestId("coffee-log").click(); await p.getByTestId("bl-sliders").waitFor(); } },
   { name: "Brew page", hash: "brew/log", act: async (p) => { await p.locator('[data-testid="brew-details-open"]').first().click(); await p.getByTestId("brew-rate").waitFor(); } },
   { name: "Brew details", hash: "brew/log", act: async (p) => { await p.locator('[data-testid="brew-details-open"]').first().click(); await p.getByTestId("brew-rate").click(); await p.getByTestId("brew-details").waitFor(); } },
+  { name: "Brew details with rated scales", hash: "brew/log", act: async (p) => {
+    const id = await p.evaluate(async () => (await (await fetch("/api/brews", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ doseG: 20, waterG: 320, sliders: { extraction: 3, strength: 3, clarity: 5, acidity: 2, body: 2, sweetness: 4, aroma: 4 } }),
+    })).json()).id);
+    // Navigate with a fresh load so the brew is in the app's local log.
+    await p.goto(`${BASE}/#/brew/log/brew-${id}`);
+    await p.reload();
+    await p.getByText("Aroma intensity", { exact: true }).waitFor();
+  } },
   { name: "Gear", hash: "brew/gear" },
   { name: "Water", hash: "brew/water" },
   { name: "Stash archive", hash: "brew/stash/archive" },
@@ -476,6 +486,19 @@ if (!ONLY || ONLY.test("fold")) {
     const issues = await navChecks(p, { w, h, touch: true });
     total++;
     if (issues.length) report.push({ viewport: `fold/rotate → ${w}×${h}`, page: "Recipes (live resize)", issues });
+  }
+  if (ENGINE === chromium) {
+    // Model a fold/browser-toolbar resize where CSS viewport units and the visible area temporarily disagree.
+    await p.evaluate(() => {
+      const viewport = window.visualViewport;
+      const visibleHeight = viewport.height - 80;
+      Object.defineProperty(viewport, "height", { configurable: true, value: visibleHeight });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    await p.waitForTimeout(200);
+    const gap = await p.evaluate(() => Math.abs(document.querySelector(".shell > .nav").getBoundingClientRect().bottom - window.visualViewport.height));
+    total++;
+    if (gap > 1) report.push({ viewport: "visible viewport resize", page: "Recipes", issues: [`tab bar misses the visible viewport by ${gap}px`] });
   }
   await ctx.close();
 }
