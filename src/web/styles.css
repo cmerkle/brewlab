@@ -1339,15 +1339,14 @@ ul.slider-dots > li { display: grid; grid-column: 1 / -1; grid-template-columns:
 .slider-dots .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--fill); }
 .slider-dots .dots i.on { background: var(--chart-1); width: 10px; height: 10px; }
 .slider-said { color: var(--text); padding-left: 6px; }
+ul.slider-dots.roaster-note-results { grid-template-columns: minmax(0, max-content) auto minmax(max-content, 1fr); }
+.roaster-note-results li > span:first-child { overflow-wrap: anywhere; }
 @media (max-width: 360px) { ul.slider-dots { font-size: .8rem; gap: 6px 6px; } .slider-said { display: none; } }
 /* The scales in a form: a label, then five stops between two words (tap the chosen one again to clear). */
 div.group > .slider-fields { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 10px; padding-bottom: 12px; }
 .scale-row { display: flex; flex-direction: column; gap: 4px; }
 .scale-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.roaster-note-fields .scale-head > span:first-child,
-.roaster-note-results li > span:first-child { overflow-wrap: anywhere; min-width: 0; }
-.roaster-note-results li { gap: 8px; }
-.roaster-note-results li > span:last-child { flex-shrink: 0; }
+.roaster-note-fields .scale-head > span:first-child { overflow-wrap: anywhere; min-width: 0; }
 .scale-line { display: grid; grid-template-columns: minmax(52px, 1fr) auto minmax(52px, 1fr); align-items: center; gap: 8px; max-width: 420px; width: 100%; margin: 0 auto; }
 .scale-end { font-size: .82rem; color: var(--muted); }
 .scale-end:first-child { text-align: right; }

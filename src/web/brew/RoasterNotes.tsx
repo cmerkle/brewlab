@@ -1,5 +1,5 @@
 import { ROASTER_NOTE_INTENSITY as prominence, roasterNotes, type RoasterNoteScore } from "../../shared/roaster-notes";
-import { ScaleRow } from "./Advice";
+import { ScaleDots, ScaleRow } from "./Advice";
 
 const labelOf = (note: string) => note.charAt(0).toUpperCase() + note.slice(1);
 
@@ -33,9 +33,11 @@ export function RoasterNoteResults({ scores }: { scores?: RoasterNoteScore[] }) 
   return (
     <div className="stack tight">
       <span className="eyebrow">Roaster’s tasting notes</span>
-      <ul className="plain small stack tight roaster-note-results" data-testid="roaster-note-results">
-        {scores.map(({ note, score }) => <li className="row between" key={note}>
-          <span>{labelOf(note)}</span><span className="muted">{score}/5 · {prominence[score - 1]}</span>
+      <ul className="slider-dots roaster-note-results" aria-label="Roaster’s tasting notes" data-testid="roaster-note-results">
+        {scores.map(({ note, score }) => <li key={note} role="img" aria-label={`${labelOf(note)}: ${score} of 5, ${prominence[score - 1]}`}>
+          <span className="muted">{labelOf(note)}</span>
+          <ScaleDots value={score} />
+          <span>{prominence[score - 1]}</span>
         </li>)}
       </ul>
     </div>

@@ -189,7 +189,14 @@ try {
   const timed = (await api("GET", "/api/brews"))[0];
   check(timed.roasterNoteScore === 5 && timed.roasterNoteScores?.length === 1, "the timer saves a note score and leaves skipped notes unanswered");
   await p.goto(`${BASE}/#/brew/log/brew-${timed.id}`);
-  check(/Vanilla/.test(await p.getByTestId("roaster-note-results").innerText()), "the brew page shows the note that was scored");
+  const savedNote = p.getByTestId("roaster-note-results").getByRole("img", { name: "Vanilla: 5 of 5, Dominant" });
+  await savedNote.waitFor();
+  check(await savedNote.locator(".dots i").count() === 5 && await savedNote.locator(".dots i:nth-child(5).on").count() === 1,
+    "the brew page marks the saved roaster note intensity on the five-dot scale");
+  const viewport = p.viewportSize();
+  await p.setViewportSize({ width: 313, height: viewport.height });
+  check(await savedNote.evaluate((row) => row.scrollWidth <= row.clientWidth), "the saved scale fits a narrow screen");
+  await p.setViewportSize(viewport);
   await p.goto(`${BASE}/#/brew/insights/taste`);
   const rollup = await p.getByTestId("taste-roaster-notes").innerText();
   check(/4\.0\s*\/5/.test(rollup) && /2 cups/.test(rollup) && !/Blueberry|Vanilla/.test(rollup), "Insights shows a single average across scored cups");

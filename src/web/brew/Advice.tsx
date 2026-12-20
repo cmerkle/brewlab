@@ -74,6 +74,10 @@ export function ScaleRow({ label, low, high, middle, value, target, word, onSele
   );
 }
 
+export function ScaleDots({ value }: { value: number }) {
+  return <span className="dots" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <i key={n} className={n === value ? "on" : ""} />)}</span>;
+}
+
 /**
  * A brew's scale answers: each as a dot between its two words. `compact` (lists: Brew Log, a coffee's brews) is one line
  * of words instead ("A bit bitter · Just right · Clean · Leaning bright"), dial-in scales first, plain middles left out.
@@ -94,7 +98,7 @@ export function SliderDots({ values, defs, compact, offMiddle }: { values: Recor
       {[...list.filter((d) => d.kind === "dialIn"), ...list.filter((d) => d.kind !== "dialIn")].map((d) => (
         <li key={d.id} role="img" aria-label={`${d.label}: ${stepWord(d, values![d.id])}`}>
           <span className="muted">{d.low}</span>
-          <span className="dots" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <i key={n} className={n === values![d.id] ? "on" : ""} />)}</span>
+          <ScaleDots value={values![d.id]} />
           <span className="muted">{d.high}</span>
           <span className="slider-said">{values![d.id] === 3 && !d.middle ? "In between" : (() => { const w = stepWord(d, values![d.id]); return w[0].toUpperCase() + w.slice(1); })()}</span>
         </li>
