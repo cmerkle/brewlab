@@ -1,25 +1,36 @@
 import { useId } from "react";
+import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
 
 const AXES = [
-  { id: "acidity", label: "Acidity", dx: 0, dy: -1, anchor: "middle", labelX: 160, labelY: 11 },
-  { id: "body", label: "Body", dx: 1, dy: 0, anchor: "start", labelX: 252, labelY: 115 },
-  { id: "sweetness", label: "Sweetness", dx: 0, dy: 1, anchor: "middle", labelX: 160, labelY: 213 },
-  { id: "clarity", label: "Clarity", dx: -1, dy: 0, anchor: "end", labelX: 68, labelY: 115 },
+  { id: "acidity", label: "Acidity", anchor: "middle", labelX: 160, labelY: 17 },
+  { id: "body", label: "Body", anchor: "start", labelX: 230, labelY: 69 },
+  { id: "sweetness", label: "Sweetness", anchor: "start", labelX: 241, labelY: 133 },
+  { id: ROASTER_NOTE_SCALE.id, label: "Roaster notes", anchor: "start", labelX: 199, labelY: 206 },
+  { id: "extraction", label: "Extraction balance", anchor: "end", labelX: 136, labelY: 206 },
+  { id: "strength", label: "Strength", anchor: "end", labelX: 76, labelY: 133 },
+  { id: "clarity", label: "Clarity", anchor: "end", labelX: 90, labelY: 69 },
 ] as const;
+const directions = AXES.map((axis, index) => {
+  const angle = 2 * Math.PI * index / AXES.length;
+  return { ...axis, dx: Math.sin(angle), dy: -Math.cos(angle) };
+});
 
-const CX = 160, CY = 116, RADIUS = 82;
+const CX = 160, CY = 123, RADIUS = 74;
 const STOPS = [1, 2, 3, 4, 5];
-const point = ({ dx, dy }: typeof AXES[number], value: number) => ({
+const point = ({ dx, dy }: typeof directions[number], value: number) => ({
   x: CX + dx * RADIUS * value / 5,
   y: CY + dy * RADIUS * value / 5,
 });
 const xy = ({ x, y }: { x: number; y: number }) => `${x},${y}`;
+const displayScore = (value: number) => Number(value.toFixed(1));
 
-export function FlavourRadar({ scores }: { scores?: Record<string, number> }) {
+export function FlavourRadar({ scores, roasterNoteScore }: { scores?: Record<string, number>; roasterNoteScore?: number | null }) {
   const titleId = useId();
-  const axes = AXES.map((axis) => {
-    const score = scores?.[axis.id];
-    const value = score != null && score >= 1 && score <= 5 ? score : null;
+  const axes = directions.map((axis) => {
+    const score = axis.id === ROASTER_NOTE_SCALE.id ? roasterNoteScore : scores?.[axis.id];
+    const validScore = score != null && score >= 1 && score <= 5 ? score : null;
+    // Extraction's middle stop is balanced. Both directions away from it reduce balance equally.
+    const value = axis.id === "extraction" && validScore != null ? 5 - 2 * Math.abs(validScore - 3) : validScore;
     return { ...axis, value, mark: value == null ? null : point(axis, value) };
   });
   const marks = axes.flatMap((axis) => axis.mark ? [axis.mark] : []);
@@ -27,11 +38,14 @@ export function FlavourRadar({ scores }: { scores?: Record<string, number> }) {
   const complete = marks.length === axes.length;
 
   return (
-    <svg className="flavour-radar" viewBox="0 0 320 234" role="img" aria-labelledby={titleId} data-testid="flavour-radar">
-      <title id={titleId}>Flavour profile. {axes.map(({ label, value }) => `${label}: ${value == null ? "not rated" : `${value} of 5`}`).join(". ")}.</title>
+    <svg className="flavour-radar" viewBox="-10 0 340 234" role="img" aria-labelledby={titleId} data-testid="flavour-radar">
+      <title id={titleId}>Flavour profile. {axes.map(({ id, label, value }) => {
+        const name = id === ROASTER_NOTE_SCALE.id ? ROASTER_NOTE_SCALE.label : label;
+        return `${name}: ${value == null ? "not rated" : `${displayScore(value)} of 5`}`;
+      }).join(". ")}.</title>
       <g aria-hidden="true">
         {STOPS.map((stop) => (
-          <polygon className="radar-grid" key={stop} points={AXES.map((axis) => xy(point(axis, stop))).join(" ")} />
+          <polygon className="radar-grid" key={stop} points={directions.map((axis) => xy(point(axis, stop))).join(" ")} />
         ))}
         {axes.map((axis) => {
           const end = point(axis, 5);
@@ -47,7 +61,7 @@ export function FlavourRadar({ scores }: { scores?: Record<string, number> }) {
             {mark && <circle className="radar-point" cx={mark.x} cy={mark.y} r="3.8" />}
             <text x={labelX} y={labelY} textAnchor={anchor} dominantBaseline="middle" className={value == null ? "radar-label unrated" : "radar-label"}>
               {label}
-              {value != null && <tspan className="radar-value" x={labelX} dy={14}>{value}/5</tspan>}
+              {value != null && <tspan className="radar-value" x={labelX} dy={14}>{displayScore(value)}/5</tspan>}
             </text>
           </g>
         ))}

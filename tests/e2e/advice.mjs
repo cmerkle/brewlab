@@ -179,7 +179,7 @@ try {
   await p.goto(`${BASE}/#/brew/log/brew-${manual.id}`);
   const partialRadar = p.getByTestId("flavour-radar");
   await partialRadar.waitFor();
-  check(await partialRadar.locator(".radar-point").count() === 2 && await partialRadar.locator(".radar-profile").count() === 0
+  check(await partialRadar.locator(".radar-point").count() === 3 && await partialRadar.locator(".radar-profile").count() === 0
     && await partialRadar.locator(".radar-segment").count() === 1,
   "a partial flavour profile leaves missing answers out of the shape");
 
@@ -192,32 +192,43 @@ try {
   await p.getByRole("button", { name: "Start timer" }).click();
   await p.getByRole("button", { name: "Finish" }).click();
   await note("Vanilla").getByRole("button", { name: "5/5 · Dominant" }).click();
-  for (const [axis, score] of [["acidity", 5], ["body", 2], ["sweetness", 4], ["clarity", 3]]) {
+  await note("Blueberry").getByRole("button", { name: "4/5 · Clear" }).click();
+  for (const [axis, score] of [["acidity", 5], ["body", 2], ["sweetness", 4], ["clarity", 3], ["extraction", 4], ["strength", 5]]) {
     await p.getByTestId(`scale-${axis}`).getByRole("button").nth(score - 1).click();
   }
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.getByRole("button", { name: "Save brew" }).waitFor({ state: "detached" });
   const timed = (await api("GET", "/api/brews"))[0];
-  check(timed.roasterNoteScore === 5 && timed.roasterNoteScores?.length === 1, "the timer saves a note score and leaves skipped notes unanswered");
+  check(timed.roasterNoteScore === 4.5 && timed.roasterNoteScores?.length === 2, "the timer saves both roaster note scores and their average");
   await p.goto(`${BASE}/#/brew/log/brew-${timed.id}`);
   const savedNote = p.getByTestId("roaster-note-results").getByRole("img", { name: "Vanilla: 5 of 5, Dominant" });
   await savedNote.waitFor();
   const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
-  check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 4,
-    "the brew page shows all four scored axes in the flavour radar");
+  check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 7,
+    "the brew page shows all seven scored axes in the flavour radar");
+  const profile = await radar.locator("title").textContent() ?? "";
+  check(/Roaster notes tasted: 4\.5 of 5\. Extraction balance: 3 of 5\. Strength: 5 of 5/.test(profile),
+    "the radar uses the note average, maps a bit bitter to 3/5 balance, and keeps the strength score");
   check(await savedNote.locator(".dots i").count() === 5 && await savedNote.locator(".dots i:nth-child(5).on").count() === 1,
     "the brew page marks the saved roaster note intensity on the five-dot scale");
   const viewport = p.viewportSize();
   await p.setViewportSize({ width: 313, height: viewport.height });
   check(await savedNote.evaluate((row) => row.scrollWidth <= row.clientWidth), "the saved scale fits a narrow screen");
-  check(await radar.evaluate((chart) => {
+  const overflowingLabels = await radar.evaluate((chart) => {
     const { left, right } = chart.getBoundingClientRect();
-    return left >= 0 && right <= window.innerWidth;
-  }), "the flavour radar fits a narrow screen");
+    const { x: minX, y: minY, width, height } = chart.viewBox.baseVal;
+    const outsideChart = [...chart.querySelectorAll("text")].flatMap((label) => {
+      const { x, y, width: labelWidth, height: labelHeight } = label.getBBox();
+      return x >= minX && y >= minY && x + labelWidth <= minX + width && y + labelHeight <= minY + height
+        ? [] : [`${label.textContent} (${x}, ${y}, ${labelWidth}, ${labelHeight})`];
+    });
+    return left >= 0 && right <= window.innerWidth ? outsideChart : [...outsideChart, "chart exceeds the viewport"];
+  });
+  check(!overflowingLabels.length, `the seven-axis radar and its labels fit a narrow screen${overflowingLabels.length ? `: ${overflowingLabels.join(", ")}` : ""}`);
   await p.setViewportSize(viewport);
   await p.goto(`${BASE}/#/brew/insights/taste`);
   const rollup = await p.getByTestId("taste-roaster-notes").innerText();
-  check(/4\.0\s*\/5/.test(rollup) && /2 cups/.test(rollup) && !/Blueberry|Vanilla/.test(rollup), "Insights shows a single average across scored cups");
+  check(/3\.8\s*\/5/.test(rollup) && /2 cups/.test(rollup) && !/Blueberry|Vanilla/.test(rollup), "Insights shows a single average across scored cups");
 } catch (e) {
   check(false, e.message.split("\n")[0]);
   await p.screenshot({ path: "advice-fail.png" }).catch(() => {});

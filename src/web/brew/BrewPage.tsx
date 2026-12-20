@@ -100,7 +100,7 @@ function BrewView({ b }: { b: Brew }) {
           <h3 className="eyebrow">{b.brewedBy ? "Your cup" : "The cup"}</h3>
           {b.notes && <p className="entry-notes">{b.notes}</p>}
           {hasCupDetails && <div className="cup-profile">
-            <FlavourRadar scores={b.sliders} />
+            <FlavourRadar scores={b.sliders} roasterNoteScore={b.roasterNoteScore} />
             <div className="stack cup-answers">
               <SliderDots values={b.sliders} />
               <RoasterNoteResults scores={b.roasterNoteScores} />
