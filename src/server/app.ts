@@ -6,7 +6,7 @@ import cron from "node-cron";
 import { openDb, UPLOAD_DIR, DB_PATH, type DB } from "./db.js";
 import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, syncGearWithLibrary, migrateEspressoCapable, fillGearCoffeeJson } from "./seed.js";
 import { loadCatalog, loadWaterCatalog } from "./catalog.js";
-import { brewRouter, sweepUploads, mayUsePhoto } from "./routes-brew.js";
+import { brewRouter, sweepUploads, mayUsePhoto, mayViewBrewPhoto } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
 import { waterRouter } from "./routes-water.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
@@ -134,6 +134,11 @@ function uploadGuard(db: DB) {
     const rel = decodeURIComponent(req.path).replace(/^\/+/, "");
     if (/^avatars\/[^/]+$/.test(rel)) return next();
     if (!/^[^/]+$/.test(rel)) return res.status(404).end();
+    if (rel.startsWith("brew-")) {
+      if (!mayViewBrewPhoto(db, uidOf(req), `/uploads/${rel}`)) return res.status(404).end();
+      res.setHeader("Cache-Control", "private, no-store");
+      return next();
+    }
     return mayUsePhoto(db, uidOf(req), `/uploads/${rel}`) ? next() : res.status(404).end();
   };
 }

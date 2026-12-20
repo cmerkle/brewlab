@@ -393,6 +393,7 @@ function migrate(db: DB) {
   // and the timer's record of when each step actually started (JSON; see BrewTimeline).
   if (!has("brews", "tasteTags")) db.exec("ALTER TABLE brews ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "processTags")) db.exec("ALTER TABLE brews ADD COLUMN processTags TEXT NOT NULL DEFAULT '[]'");
+  if (!has("brews", "photos")) db.exec("ALTER TABLE brews ADD COLUMN photos TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "timeline")) db.exec("ALTER TABLE brews ADD COLUMN timeline TEXT");
   if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   // Taste sliders (catalog/brew-vocab.json "sliders"): { acidity: 3, … }, 1–5, each drinker's own like tasteTags.

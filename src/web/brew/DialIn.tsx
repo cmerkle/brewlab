@@ -197,10 +197,10 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
   const grinder = gear.find((g) => g.id === L.grinderId) ?? null;
   const trial = (b: Brew) => ({ ...b, method: methodOf(b, gear) });
   const advice = bracketAdvice(trial(L), brews.filter((b) => b.mine !== false).map(trial), grinder, vocab) ?? adviseFromRules({
-    ratings: [L.rating!], tasteTags: L.tasteTags, processTags: L.processTags, sliders: [L.sliders ?? {}],
+    ratings: [L.rating!], tasteTags: L.tasteTags, processTags: L.processTags, sliders: [L.sliders ?? {}], steps: L.steps,
     doseG: L.doseG, waterG: L.waterG, tempC: L.tempC, grindSetting: L.grindSetting, method: methodOf(L, gear), grinder,
     totalTimeSec: L.totalTimeSec ?? L.timeline?.finishSec, targetSec: L.targetSec, targetMarginPct: settings.targetMarginPct,
-  }, vocab, settings.brewAdvice.belowRating, settings.adjustmentSize);
+  }, vocab, settings.brewAdvice.belowRating);
   const one = advice.changes[0] ?? null;
   // The rule's numbers when it has them: "Grind finer: 22 → 21 clicks".
   const nums = one && one.from != null && one.to != null

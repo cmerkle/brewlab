@@ -1,5 +1,5 @@
 {
-  "about": "Words for how a brew tasted and how it went (the tag suggestions on the brew log), and the general rules of thumb Brewlab uses to suggest what to change next time when no AI is used. These are common brewing guidance, not measurements: a word 'leans' toward a likely cause, and each cause lists the changes to try. Grind percentages size automatic moves using grinder reference data (positive = coarser). The AI provider can choose a grind setting for the specific brew. Temperature is in °C. Strength trials use a percent of the dose or brew water or espresso yield, while keeping the other quantity fixed. The sliders are scales a cup is placed on between two words, five steps stored 1–5 with 3 in the middle (each drinker's own). 'dialIn' scales have a target (the middle, or the high end) and point to a cause when a cup is off it (lowLeans / highLeans), like the words do; 'flavour' scales only describe the coffee. A 'retired' scale isn't asked any more but still shows on brews that have it.",
+  "about": "Words for how a brew tasted and how it went (the tag suggestions on the brew log), and the general rules of thumb Brewlab uses to suggest what to change next time when no AI is used. These are common brewing guidance, not measurements: a word 'leans' toward a likely cause, and each cause lists the changes to try. Grind percentages size automatic moves from the recorded setting (positive = coarser). The AI provider can choose a grind setting for the specific brew. Temperature is in °C. Strength trials use a percent of the dose or brew water or espresso yield, while keeping the other quantity fixed. The sliders are scales a cup is placed on between two words, five steps stored 1–5 with 3 in the middle (each drinker's own). 'dialIn' scales have a target (the middle, or the high end) and point to a cause when a cup is off it (lowLeans / highLeans), like the words do; 'flavour' scales only describe the coffee. A 'retired' scale isn't asked any more but still shows on brews that have it.",
   "version": 1,
   "flowMethods": ["espresso", "pourover", "batch", "rapid"],
   "leans": {
@@ -7,7 +7,7 @@
       "label": "Under-extracted",
       "why": "may indicate under-extraction",
       "changes": [
-        { "kind": "grind", "percent": -5 },
+        { "kind": "grind", "percent": -3 },
         { "kind": "temp", "deltaC": 2, "methods": ["pourover", "batch", "rapid", "immersion", "aeropress", "espresso"] }
       ]
     },
@@ -15,7 +15,7 @@
       "label": "Over-extracted",
       "why": "may indicate over-extraction",
       "changes": [
-        { "kind": "grind", "percent": 5 },
+        { "kind": "grind", "percent": 3 },
         { "kind": "temp", "deltaC": -2, "methods": ["pourover", "batch", "rapid", "immersion", "aeropress", "espresso"] }
       ]
     },
@@ -23,7 +23,7 @@
       "label": "Slow flow",
       "why": "means the water ran through too slowly",
       "changes": [
-        { "kind": "grind", "percent": 5 },
+        { "kind": "grind", "percent": 3 },
         { "kind": "technique", "methods": ["pourover"], "text": "Try a gentler pour while keeping the same pour times and amounts." }
       ]
     },
@@ -31,7 +31,7 @@
       "label": "Fast flow",
       "why": "means the water ran through too fast to extract much",
       "changes": [
-        { "kind": "grind", "percent": -5 }
+        { "kind": "grind", "percent": -3 }
       ]
     },
     "uneven": {
@@ -67,7 +67,7 @@
     { "label": "acidic", "leans": [] },
     { "label": "too acidic", "leans": ["under"] },
     { "label": "salty", "leans": ["under"] },
-    { "label": "thin", "leans": ["under"] },
+    { "label": "thin", "leans": ["weak"] },
     { "label": "lacking sweetness", "leans": ["under"], "aliases": ["not sweet"] },
     { "label": "bitter", "leans": ["over"] },
     { "label": "harsh", "leans": ["over"] },
@@ -97,11 +97,12 @@
     { "label": "grounds high on the walls", "leans": ["uneven"], "tipMethods": ["pourover"], "tip": "Try one gentle swirl after the last pour to bring those grounds back into the bed." },
     { "label": "bypass", "leans": ["uneven"], "tipMethods": ["pourover"], "tip": "Keep the stream off the filter paper so the water passes through the bed." },
     { "label": "over-agitated", "leans": ["slow"], "tipMethods": ["pourover", "aeropress", "immersion"], "tip": "Skip one swirl or stir and keep the rest of the brew the same." },
+    { "label": "too many pours", "leans": ["slow"], "tipMethods": ["pourover"], "tip": "Try fewer pours at the same total water.", "fewerPours": true },
     { "label": "under-agitated", "leans": ["uneven"], "tipMethods": ["pourover"], "tip": "Swirl the bloom once to wet the grounds evenly." },
     { "label": "flat bed", "good": true },
     { "label": "even drawdown", "good": true }
   ],
-  "limits": { "tempMinC": 80, "tempMaxC": 100, "maxChanges": 1, "grindTrialMaxPct": { "espresso": 10, "other": 20 } },
+  "limits": { "tempMinC": 80, "tempMaxC": 100, "maxChanges": 1, "grindTrialMaxPct": { "espresso": 10, "other": 20 }, "grindTrialMinPct": 5, "espressoGrindFactor": 0.25, "pairedFilterWaterPct": 3 },
   "sliders": [
     { "id": "extraction", "label": "Sour or bitter", "low": "Sour", "high": "Bitter", "middle": "Balanced", "kind": "dialIn", "target": "middle", "lowLeans": ["under"], "highLeans": ["over"] },
     { "id": "strength", "label": "Strength", "low": "Weak", "high": "Strong", "middle": "Just right", "kind": "dialIn", "target": "middle", "lowLeans": ["weak"], "highLeans": ["strong"] },

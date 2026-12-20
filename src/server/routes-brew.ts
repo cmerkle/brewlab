@@ -25,7 +25,8 @@ import { assistantContext, visibleRecipe } from "./assistant-tools.js";
 import { canGrind, dialToValue, rangeFor, safeRecommendedDial } from "../shared/grind.js";
 import { validateBrewPlan } from "../shared/brew.js";
 import { publicResearchUrl } from "./imports.js";
-import { uidOf } from "./auth.js";
+import { imageKind, uidOf } from "./auth.js";
+import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
 import type { AdviceChange } from "../shared/suggest.js";
@@ -131,8 +132,13 @@ export function recipeRow(r0: any) {
 export { recipeScope } from "./sharing.js";
 const withOwner = (uid: number) => (r: any) => ({ ...recipeRow(r), mine: r.userId === uid, owner: r.userId === uid ? null : r.ownerName ?? null });
 
+function brewPhotos(value: unknown): string[] {
+  const photos = parseJ(value);
+  return Array.isArray(photos) ? photos.filter((p): p is string => typeof p === "string" && BREW_PHOTO_PATH.test(p)).slice(0, MAX_BREW_PHOTOS) : [];
+}
+
 export function brewRow(r: any) {
-  return { ...r, brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null };
+  return { ...r, photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null };
 }
 
 /**
@@ -175,6 +181,21 @@ export function mayUsePhoto(db: DB, uid: number, photo: string): boolean {
   if (bags.length) return bags.some((b) => visibleRow(db, uid, "stash", b.id));
   return m[1].startsWith(`bag-u${uid}-`);
 }
+/** A photo follows the brew's visibility, or its uploader while it has no brew yet. */
+export function mayViewBrewPhoto(db: DB, uid: number, photo: string): boolean {
+  if (!BREW_PHOTO_PATH.test(photo)) return false;
+  const rows = db.prepare(`SELECT b.userId, EXISTS(SELECT 1 FROM brew_drinkers d WHERE d.brewId=b.id AND d.userId=?) AS drank
+    FROM brews b WHERE EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(b.photos) THEN b.photos ELSE '[]' END) p WHERE p.value=?)`)
+    .all(uid, photo) as { userId: number; drank: number }[];
+  return rows.length ? sharingOf(db).insights || rows.some((r) => r.userId === uid || Boolean(r.drank))
+    : photo.startsWith(`/uploads/brew-u${uid}-`);
+}
+
+function mayAttachBrewPhotos(uid: number, photos: string[] | undefined, existing: string[] = []): boolean {
+  return (photos ?? []).every((p) => existing.includes(p) ||
+    (BREW_PHOTO_PATH.test(p) && p.startsWith(`/uploads/brew-u${uid}-`) && fs.existsSync(path.join(UPLOAD_DIR, path.basename(p)))));
+}
+
 const photoRefused = "That photo can't be used here: attach a photo you uploaded, or one on a bag you can see.";
 
 /**
@@ -198,13 +219,15 @@ export function removeUpload(db: DB, photo: string) {
   fs.rm(file, { force: true }, () => {});
 }
 
-/** Remove uploads no bag references (e.g. a photo import that was never saved), older than a day. */
+/** Remove orphaned bag and brew photos older than a day. */
 export function sweepUploads(db: DB, maxAgeMs = 24 * 3600 * 1000) {
   if (!fs.existsSync(UPLOAD_DIR)) return 0;
   const used = new Set((db.prepare("SELECT photo FROM inventory_items WHERE photo IS NOT NULL").all() as { photo: string }[]).map((r) => path.basename(r.photo)));
+  for (const row of db.prepare("SELECT photos FROM brews WHERE photos <> '[]'").all() as { photos: string }[])
+    for (const photo of brewPhotos(row.photos)) used.add(path.basename(photo));
   let n = 0;
   for (const f of fs.readdirSync(UPLOAD_DIR)) {
-    if (!f.startsWith("bag-") || used.has(f)) continue;
+    if ((!f.startsWith("bag-") && !BREW_PHOTO_PATH.test(`/uploads/${f}`)) || used.has(f)) continue;
     const full = path.join(UPLOAD_DIR, f);
     if (Date.now() - fs.statSync(full).mtimeMs > maxAgeMs) {
       fs.rmSync(full, { force: true });
@@ -724,7 +747,7 @@ export function brewRouter(db: DB) {
       brewerName: (brewerId && names.get(brewerId)) || d.brewerName || null, method: d.method ?? null, coffee,
       doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId,
       grinderName: (grinderId && names.get(grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null, grindSecondary: d.grindSecondary?.trim() || null,
-      steps: d.steps ? JSON.stringify(d.steps) : null, inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0,
+      steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
       ...targetValues(d),
@@ -807,18 +830,34 @@ export function brewRouter(db: DB) {
   /** The suggestion waiting for your next brew of a recipe (Brew setup's banner), or null. */
   r.get("/recipes/:id/suggestion", (req, res) => res.json(pendingFor(db, uidOf(req), Number(req.params.id))));
 
+  const uploadBrewPhoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024, files: 1, parts: 1 } }).single("photo");
+  r.post("/brew-photos", (req, res, next) => {
+    uploadBrewPhoto(req, res, async (err) => {
+      if (err) return bad(res, err.code === "LIMIT_FILE_SIZE" ? "That photo is over 15 MB." : "Choose one photo to upload.");
+      const ext = req.file && imageKind(req.file.buffer);
+      if (!ext || !req.file) return bad(res, "Choose a JPEG, PNG, or WebP photo.");
+      const name = `brew-u${uidOf(req)}-${crypto.randomBytes(16).toString("hex")}.${ext}`;
+      try {
+        await fs.promises.mkdir(UPLOAD_DIR, { recursive: true });
+        await fs.promises.writeFile(path.join(UPLOAD_DIR, name), req.file.buffer, { flag: "wx" });
+        res.status(201).json({ photo: `/uploads/${name}` });
+      } catch (error) { next(error); }
+    });
+  });
+
   r.post("/brews", (req, res) => {
     const drinkers = drinkerIds(req.body?.drinkers, uidOf(req));
     if (typeof drinkers === "string") return bad(res, drinkers);
     const p = BrewSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
+    if (!mayAttachBrewPhotos(uidOf(req), p.data.photos)) return bad(res, "Attach photos uploaded from your account.", 403);
     if (p.data.brewerDrank === false && !drinkers.length) return bad(res, NOBODY_DRANK);
     try {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, timeline, brewerDrank, targetSec)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @timeline, @brewerDrank, @targetSec)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, timeline, brewerDrank, targetSec)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @timeline, @brewerDrank, @targetSec)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
@@ -853,13 +892,14 @@ export function brewRouter(db: DB) {
     if (typeof drinkers === "string") return bad(res, drinkers);
     const p = BrewSchema.safeParse({ ...brewRow(ex), ...req.body, ...(req.body?.grindSecondary === undefined && req.body?.grinderId !== undefined && req.body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}) });
     if (!p.success) return bad(res, firstError(p.error));
+    if (!mayAttachBrewPhotos(uid, p.data.photos, brewPhotos(ex.photos))) return bad(res, "Attach photos uploaded from your account.", 403);
     const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
     if (p.data.brewerDrank === false && !stillDrinking.length) return bad(res, NOBODY_DRANK);
     try {
       const v = brewValues(p.data, ex.userId);
       db.prepare(
         `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
-         doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps,
+         doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, photos=@photos,
          inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName,
          tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, timeline=@timeline, brewerDrank=@brewerDrank, targetSec=@targetSec WHERE id=@id`,
       ).run({ ...v, id });

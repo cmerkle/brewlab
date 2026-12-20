@@ -1,6 +1,7 @@
 // Brew improvement suggestions ("For next time"): made for the brewer after a brew, from how it
 // tasted (everyone who drank it) and how it went (the brewer), with the rules of thumb in
 // catalog/brew-vocab.json or, when the person uses AI, the AI provider. Saved in brew_suggestions.
+import { fmtRatio, ratioOf } from "../shared/brew.js";
 import { targetWords } from "../shared/target.js";
 import type { DB } from "./db.js";
 import { nowIso } from "./db.js";
@@ -8,10 +9,10 @@ import { getSettings } from "./settings.js";
 import { loadBrewVocab } from "./catalog.js";
 import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
-import { adviseFromRules, leansOf, somethingOff, stepWord, LEANS, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
-import { bracketAdvice, type TrialBrew } from "../shared/brew-trial.js";
+import { adviceTrialScale, adviseFromRules, leansOf, somethingOff, stepWord, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
+import { bracketAdvice, changedTrialFields, sameTrialPours, sameTrialSetup, type TrialBrew } from "../shared/brew-trial.js";
 import { timelineLines, type Timeline } from "../shared/timeline.js";
-import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, trialGrindMove, adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, type GrinderLike, type Method, type AdjustmentSize } from "../shared/grind.js";
+import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, trialGrindMove, type GrinderLike, type Method } from "../shared/grind.js";
 
 export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
 
@@ -39,7 +40,7 @@ export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
     brew,
     ratings: [brew.brewerDrank === 0 ? null : brew.rating, ...others.map((o) => o.rating)].filter((r): r is number => r != null),
     tasteTags: [...(brew.brewerDrank === 0 ? [] : parseTags(brew.tasteTags)), ...others.flatMap((o) => parseTags(o.tasteTags))],
-    processTags: parseTags(brew.processTags),
+    processTags: parseTags(brew.processTags), steps: parse(brew.steps),
     sliders: [brew.brewerDrank === 0 ? {} : parseSliders(brew.sliders), ...others.map((o) => parseSliders(o.sliders))],
     doseG: numberOrNull(brew.doseG), waterG: numberOrNull(brew.waterG), tempC: numberOrNull(brew.tempC), grindSetting: numberOrNull(brew.grindSetting),
     method: methodOf(db, brew), grinder: grinderOf(db, brew.grinderId),
@@ -50,7 +51,7 @@ export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
 const fmtSec = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 /** The prompt: this brew in full, everyone's notes, and the last few brews of the same recipe or coffee. */
-export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, vocab = loadBrewVocab().vocab, firstTrial?: AdviceChange, size: AdjustmentSize = DEFAULT_ADJUSTMENT_SIZE): string {
+export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, vocab = loadBrewVocab().vocab, firstTrial?: AdviceChange, scale = adviceTrialScale(input), belowRating = DEFAULT_BREW_ADVICE.belowRating): string {
   const b = input.brew;
   const g = input.grinder;
   const range = g && input.method ? rangeFor(g, input.method) : null;
@@ -71,9 +72,14 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     "Suggest exactly one change to test next time and keep the other settings fixed. If nothing points to a problem, say so.",
     "Treat strength separately from extraction. Address channeling, dry spots or excess agitation before chasing a time or grinding finer. Use method-appropriate technique, and treat time as supporting evidence.",
     "For espresso strength, adjust yield at a fixed dose. For filter strength, change dose at fixed water or water at fixed dose, never both. Don't suggest hotter water for cold brew.",
+    "For a pouring trial, choose either pour count or agitation. Give the new count or exactly which pour, swirl or stir to change. Keep grind, temperature and total amounts fixed unless that numeric setting is the trial. Consider the recorded technique before suggesting more agitation.",
     "Grind numbers are the grinder's own dial units. The method range is a starting point; the physical and operating limits constrain the trial. Temperatures are in °C and amounts in grams.",
-    size === "gentle" ? "The brewer prefers a gentler trial. Pick a small, measurable move for this grinder and brew." : "Pick a noticeable trial sized to the brew results, grinder and previous attempts. For mild symptoms or espresso, a smaller move may be appropriate.",
+    scale === 1 ? "This brew is close enough to fine-tune. Pick a small, measurable move for this grinder and brew." : "Pick a noticeable trial sized to the brew results, grinder and previous attempts. For mild symptoms or espresso, a smaller move may be appropriate.",
+    "Treat an earlier brew that changed multiple settings as weak evidence. A higher rating on that brew doesn't isolate the effect of grind.",
     ...(firstTrial ? [`Brewlab's rules point to this direction: ${firstTrial.text}. Choose the amount using the brew results and any comparable attempts below.`] : []),
+    ...(g && input.method && grindTrialMinimum(input, g, input.method, vocab, belowRating) > 0
+      && firstTrial?.kind === "grind" && firstTrial.to != null && firstTrial.from != null
+      ? [`If testing grind on this poorly rated brew, make a move at least as large as the rules trial (${grind(firstTrial.from)} to ${grind(firstTrial.to)}).`] : []),
     "Write for the brewer, briefly and concretely.",
     "",
     "## The brew",
@@ -100,9 +106,16 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
       ORDER BY b.brewedAt DESC, b.id DESC LIMIT 5`).all(b.userId, key[1], b.inventoryId, b.grinderId, b.brewerId, b.id, b.brewedAt) as any[];
     if (past.length) {
       lines.push("", `## Earlier brews of the same ${key[0] === "recipeId" ? "recipe" : "coffee"} (newest first)`);
+      const latest = asTrial(db, b);
       for (const p of past) {
         const a = parse(p.advice) as Advice | null;
-        lines.push(`- ${p.brewedAt.slice(0, 10)}: ${p.doseG} g / ${p.waterG} g, ${p.tempC ?? "?"} °C, grind ${grind(p.grindSetting == null ? null : Number(p.grindSetting))}, ${p.totalTimeSec != null ? fmtSec(p.totalTimeSec) : "time ?"}; rating ${p.rating ?? "none"}; tasted ${parseTags(p.tasteTags).join(", ") || "—"}; process ${parseTags(p.processTags).join(", ") || "—"}${scales(p.sliders)}${a?.changes?.length ? `; suggested then: ${a.changes.map((c) => c.text).join("; ")} (${p.status})` : ""}`);
+        const earlier = asTrial(db, p);
+        const changed = changedTrialFields(latest, earlier);
+        const comparison = !sameTrialSetup(latest, earlier) ? "a different setup"
+          : !sameTrialPours(latest, earlier, changed.length === 1 && changed[0] === "water") ? "the pours differed"
+          : changed.length > 1 ? `several variables differed: ${changed.join(", ")}`
+          : changed.length === 1 ? `only the recorded ${changed[0]} differed` : "the recorded setup matched";
+        lines.push(`- ${p.brewedAt.slice(0, 10)}: ${p.doseG} g / ${p.waterG} g, ${p.tempC ?? "?"} °C, grind ${grind(p.grindSetting == null ? null : Number(p.grindSetting))}, ${p.totalTimeSec != null ? fmtSec(p.totalTimeSec) : "time ?"}; rating ${p.rating ?? "none"}; tasted ${parseTags(p.tasteTags).join(", ") || "—"}; process ${parseTags(p.processTags).join(", ") || "—"}${scales(p.sliders)}; compared with this brew, ${comparison}${a?.changes?.length ? `; suggested then: ${a.changes.map((c) => c.text).join("; ")} (${p.status})` : ""}`);
       }
     }
   }
@@ -110,48 +123,57 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
   return lines.join("\n");
 }
 
+function grindTrialMinimum(input: AdviceInput, grinder: GrinderLike, method: Method, vocab: BrewVocab, belowRating: number): number {
+  if (method === "espresso" || input.grindSetting == null || !input.ratings.length) return 0;
+  const rating = input.ratings.reduce((sum, value) => sum + value, 0) / input.ratings.length;
+  return rating < belowRating ? trialGrindMove(grinder, method, input.grindSetting, vocab.limits.grindTrialMinPct ?? 5) ?? 0 : 0;
+}
+
 /** Check the target against dial limits and keep the trial in the neighborhood of the last brew. */
-function credibleGrindTrial(g: GrinderLike, m: Method, from: number, to: number, vocab: BrewVocab, size: AdjustmentSize): boolean {
+function credibleGrindTrial(g: GrinderLike, m: Method, from: number, to: number, vocab: BrewVocab): boolean {
   if (!canGrind(g, m)) return false;
   const ranges = effectiveRanges(g);
   const current = dialToValue(g, from), target = dialToValue(g, to);
   const min = Math.max(ranges?.min ?? -Infinity, ranges?.safeMin ?? -Infinity);
   const max = Math.min(ranges?.max ?? Infinity, ranges?.safeMax ?? Infinity);
   if (!Number.isFinite(target) || target < min || target > max || (ranges?.min === 0 && target <= 0)) return false;
-  const typical = trialGrindMove(g, m, 5, size) ?? ranges?.step ?? 0.01;
+  const step = ranges?.notation === "thirds" ? 1 / 3 : ranges?.step ?? 0.01;
   const maxPct = m === "espresso" ? vocab.limits.grindTrialMaxPct?.espresso ?? 10 : vocab.limits.grindTrialMaxPct?.other ?? 20;
-  return Math.abs(target - current) <= Math.max(typical, Math.abs(current) * maxPct / 100) + 1e-9;
+  return Math.abs(target - current) <= Math.max(step, Math.abs(current) * maxPct / 100) + 1e-9;
 }
 
 /** The model's answer made safe: numbers inside the grinder's dial and sensible limits, `from` filled in. */
 export function checkAiAdvice(out: { diagnosis: string; headline: string; changes: { kind: AdviceChange["kind"]; to: number | null; text: string; why: string }[]; note: string | null },
-  input: AdviceInput, vocab: BrewVocab, size: AdjustmentSize = DEFAULT_ADJUSTMENT_SIZE, reference?: AdviceChange): Advice {
+  input: AdviceInput, vocab: BrewVocab, scale = adviceTrialScale(input), reference?: AdviceChange, belowRating = DEFAULT_BREW_ADVICE.belowRating): Advice {
   const changes: AdviceChange[] = [];
-  const scale = adjustmentScale(size);
   const evidence = new Set(leansOf(input, vocab).map(({ lean }) => lean));
   const needsMoreExtraction = evidence.has("under") || evidence.has("fast");
   const needsLessExtraction = evidence.has("over") || evidence.has("slow");
   const extractionDirection = needsMoreExtraction === needsLessExtraction ? 0 : needsMoreExtraction ? 1 : -1;
+  const pairedRatio = (evidence.has("weak") && evidence.has("over")) || (evidence.has("strong") && evidence.has("under"));
   const diagnosis = [...LEANS, "good", "unclear"].includes(out.diagnosis as any) ? out.diagnosis : "unclear";
   const rule = (LEANS as readonly string[]).includes(diagnosis) ? vocab.leans[diagnosis as (typeof LEANS)[number]] : null;
   for (const c of out.changes) {
     if (changes.length >= vocab.limits.maxChanges || diagnosis === "good") break;
     if (reference?.kind === "technique" && c.kind !== "technique") continue;
-    if (input.method === "espresso" && reference?.kind === "water" && c.kind !== "water") continue;
+    if (reference?.kind === "water" && input.method === "espresso" && c.kind !== "water") continue;
+    // If one ratio change addresses both complaints, avoid trading one off against the other.
+    if (pairedRatio && reference?.kind === "water" && c.kind !== "water") continue;
     let to = c.to;
     let from: number | null = null;
     if (c.kind === "grind") {
       from = input.grindSetting;
       const g = input.grinder, m = input.method;
+      if (to == null && from != null && g && m) continue;
       if (to != null && from != null && g && m && canGrind(g, m)) {
         const delta = dialToValue(g, to) - dialToValue(g, from);
         const direction = Math.sign(delta) * (effectiveRanges(g)?.direction === "finer-up" ? -1 : 1);
         const grindRule = rule?.changes.find((change) => change.kind === "grind");
         if (!direction || (grindRule && direction !== Math.sign(grindRule.percent))
           || (extractionDirection && direction === extractionDirection)) continue;
-        if (!credibleGrindTrial(g, m, from, to, vocab, size)) continue;
+        if (!credibleGrindTrial(g, m, from, to, vocab)) continue;
         to = moveGrind(g, from, direction * Math.abs(delta))?.dial ?? null;
-        if (to == null) continue;
+        if (to == null || Math.abs(dialToValue(g, to) - dialToValue(g, from)) + 1e-9 < grindTrialMinimum(input, g, m, vocab, belowRating)) continue;
       } else if (to != null) {
         continue;
       }
@@ -185,11 +207,15 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
     if (reference?.kind === c.kind && reference.from != null && reference.to != null && to != null && from != null
       && (to - from) * (reference.to - reference.from) <= 0) continue;
     if (to != null && from != null && Math.abs(to - from) < 1e-9) continue; // no change after all
+    const ratio = to == null ? null
+      : c.kind === "dose" && input.waterG != null ? ratioOf(to, input.waterG)
+      : c.kind === "water" && input.doseG != null ? ratioOf(input.doseG, to) : null;
+    const ratioText = ratio == null ? "" : ` for ${fmtRatio(ratio)}`;
     const text = to == null || from == null ? c.text
       : c.kind === "grind" ? `Grind ${(to > from) !== (effectiveRanges(input.grinder!)?.direction === "finer-up") ? "coarser" : "finer"}`
       : c.kind === "temp" ? `Use ${to > from ? "hotter" : "cooler"} water`
-      : c.kind === "dose" ? `Use ${to > from ? "more" : "less"} coffee (same water)`
-      : `Use ${to > from ? "more" : "less"} ${input.method === "espresso" ? "yield" : "water"} (same dose)`;
+      : c.kind === "dose" ? `Use ${to > from ? "more" : "less"} coffee${ratioText} (same water)`
+      : `Use ${to > from ? "more" : "less"} ${input.method === "espresso" ? "yield" : "water"}${ratioText} (same dose)`;
     changes.push({ kind: c.kind, from: to == null ? null : from, to, grinderId: c.kind === "grind" ? input.grinder?.id ?? null : undefined, text, why: c.why });
   }
   return { basis: "ai", diagnosis, headline: out.headline || "For next time", changes, note: out.note };
@@ -224,11 +250,12 @@ export function visibleSuggestionFor(db: DB, brewId: number, uid: number): Sugge
   const input = adviceInput(db, brew);
   const { grinder, method, grindSetting } = input;
   const { vocab } = loadBrewVocab();
-  const size = getSettings(db, uid).adjustmentSize;
+  const { brewAdvice } = getSettings(db, uid);
   const changes = s.advice.changes.filter((c) => c.kind !== "grind" || c.to == null ||
-    (grinder && method && grindSetting != null && c.grinderId === grinder.id && credibleGrindTrial(grinder, method, grindSetting, c.to, vocab, size)));
+    (grinder && method && grindSetting != null && c.grinderId === grinder.id && credibleGrindTrial(grinder, method, grindSetting, c.to, vocab)
+      && Math.abs(dialToValue(grinder, c.to) - dialToValue(grinder, grindSetting)) + 1e-9 >= grindTrialMinimum(input, grinder, method, vocab, brewAdvice.belowRating)));
   return changes.length === s.advice.changes.length ? s : {
-    ...s, advice: { ...s.advice, changes, note: "This grind trial exceeds the current limits. Request a fresh suggestion." },
+    ...s, advice: { ...s.advice, changes, note: "This grind trial is outside the suggested adjustment size. Request a fresh suggestion." },
   };
 }
 
@@ -248,12 +275,13 @@ export async function makeSuggestion(db: DB, brewId: number, uid: number, auto: 
   const input = adviceInput(db, brew);
   if (auto && (!s.enabled || (s.when === "off" && !somethingOff(input, vocab, s)))) return null;
   const bracket = bracketForBrew(db, input, vocab);
-  const rules = bracket ?? adviseFromRules(input, vocab, s.belowRating, settings.adjustmentSize);
+  const scale = adviceTrialScale(input, s.belowRating);
+  const rules = bracket ?? adviseFromRules(input, vocab, s.belowRating, scale);
   let advice = rules;
   let model: string | null = null;
   if (!bracket && rules.diagnosis !== "good" && s.useAi && llmEnabled() && process.env.DEMO !== "1") {
     try {
-      const result = checkAiAdvice(await adviseBrew(advicePrompt(db, input, vocab, rules.changes[0], settings.adjustmentSize)), input, vocab, settings.adjustmentSize, rules.changes[0]);
+      const result = checkAiAdvice(await adviseBrew(advicePrompt(db, input, vocab, rules.changes[0], scale, s.belowRating)), input, vocab, scale, rules.changes[0], s.belowRating);
       if (result.changes.length || !rules.changes.length) { advice = result; model = llmModel(); }
     } catch (e: any) {
       advice = { ...rules, note: `The AI couldn't answer (${String(e?.message ?? e).slice(0, 160)}), so these are rules of thumb.` };

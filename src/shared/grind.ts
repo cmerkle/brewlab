@@ -357,10 +357,6 @@ export interface DoseNudge {
   /** Percentage of the starting dial position per doubling, by grinder and method. */
   percentages?: GrindPercentages;
 }
-export const ADJUSTMENT_SIZES = ["gentle", "noticeable"] as const;
-export type AdjustmentSize = (typeof ADJUSTMENT_SIZES)[number];
-export const DEFAULT_ADJUSTMENT_SIZE: AdjustmentSize = "noticeable";
-export const adjustmentScale = (size: AdjustmentSize = DEFAULT_ADJUSTMENT_SIZE) => size === "gentle" ? 1 : 2;
 /** Defaults: drip methods, where a bigger bed drains slower and wants a coarser grind. */
 export const DEFAULT_DOSE_NUDGE: DoseNudge = { enabled: true, percent: 20, methods: ["rapid", "pourover", "batch"], coefficients: { rapid: 20, pourover: 40, batch: 40, espresso: 0, aeropress: 0, moka: 0, immersion: 0, coldbrew: 0, turkish: 0 } };
 
@@ -382,38 +378,26 @@ export function adjustmentSpan(g: GrinderLike, m: Method): number | null {
   return range && range.high > range.low ? range.high - range.low : null;
 }
 
-function fineTravel(g: GrinderLike, m: Method): number {
-  const range = rangeFor(g, m), r = effectiveRanges(g);
-  const fineEnd = r?.direction === "finer-up" ? r.max : r?.min;
-  return fineEnd != null && range ? Math.abs((range.low + range.high) / 2 - fineEnd) : 0;
-}
-
 /** Translate the older automatic coefficients into percentages of the actual setting. */
-export function dosePercentagePerDoubling(g: GrinderLike, m: Method, cfg: DoseNudge, size: AdjustmentSize): number {
+export function dosePercentagePerDoubling(g: GrinderLike, m: Method, cfg: DoseNudge): number {
   return savedGrindPercentage(cfg.percentages, g.id, m)
-    ?? (cfg.coefficients?.[m] ?? cfg.percent) * adjustmentScale(size) / 8;
+    ?? (cfg.coefficients?.[m] ?? cfg.percent) / 4;
 }
 
-export function doseGrindMove(g: GrinderLike, m: Method, dial: number, from: number, to: number, cfg: DoseNudge, size: AdjustmentSize): number {
+export function doseGrindMove(g: GrinderLike, m: Method, dial: number, from: number, to: number, cfg: DoseNudge): number {
   if (!cfg.enabled || !cfg.methods.includes(m) || !canGrind(g, m)) return 0;
-  return grindMagnitude(g, dial) * dosePercentagePerDoubling(g, m, cfg, size) * doseDoublings(from, to) / 100;
+  return grindMagnitude(g, dial) * dosePercentagePerDoubling(g, m, cfg) * doseDoublings(from, to) / 100;
 }
 
 const grindMagnitude = (g: GrinderLike, dial: number) => Math.abs(dialToValue(g, dial));
 
-/** An initial trial for the rules of thumb when AI advice is unavailable. */
-export function trialGrindMove(g: GrinderLike, m: Method, percent: number, size: AdjustmentSize): number | null {
-  if (!canGrind(g, m)) return null;
-  const span = adjustmentSpan(g, m);
-  if (!span) return null;
+/** Size a trial from the actual setting, rounding to a move the grinder can make. */
+export function trialGrindMove(g: GrinderLike, m: Method, dial: number, percent: number): number | null {
+  if (!canGrind(g, m) || !Number.isFinite(dial) || !percent) return null;
   const r = effectiveRanges(g);
   const step = r?.notation === "thirds" ? 1 / 3 : r?.step ?? 0.01;
-  const steps = size === "noticeable" && m !== "espresso" ? 2 : 1;
-  // Filter trials use at least half the fine-end travel as the reference span. Espresso stays
-  // with its own narrower span, as a small grind change can materially change shot flow.
-  const reference = m === "espresso" || r?.adjustmentSpans?.[m] ? span : Math.max(span, fineTravel(g, m) / 2);
-  const ticks = reference * Math.abs(percent) * adjustmentScale(size) / 100 / step;
-  return Math.max(Math.round(ticks), steps) * step;
+  const ticks = grindMagnitude(g, dial) * Math.abs(percent) / 100 / step;
+  return Math.max(1, Math.round(ticks + 1e-9)) * step;
 }
 
 /**
@@ -485,10 +469,10 @@ export function roastPercent<L extends RoastShiftLevel>(
 }
 
 /** Convert a legacy roast offset to a percentage of the starting dial position. */
-export const roastOffsetPercentage = (offset: number, size: AdjustmentSize) => offset * adjustmentScale(size) / 4;
+export const roastOffsetPercentage = (offset: number) => offset / 2;
 
 export function roastNudgePercentage<L extends RoastShiftLevel>(
-  g: GrinderLike, m: Method, bag: L | null, recipe: L | null, levels: L[], cfg: RoastNudge, size: AdjustmentSize,
+  g: GrinderLike, m: Method, bag: L | null, recipe: L | null, levels: L[], cfg: RoastNudge,
 ): { percent: number; from: L; assumed: boolean } | null {
   if (!cfg.enabled || !cfg.methods.includes(m) || !bag || !canGrind(g, m)) return null;
   const from = recipe ?? levels.find((l) => l.id === cfg.baseline);
@@ -496,14 +480,14 @@ export function roastNudgePercentage<L extends RoastShiftLevel>(
   const entered = savedGrindPercentage(cfg.percentages, g.id, m);
   const percent = entered != null
     ? entered * (levels.findIndex((l) => l.id === bag.id) - levels.findIndex((l) => l.id === from.id))
-    : roastOffsetPercentage(roastShift(bag, cfg) - roastShift(from, cfg), size);
+    : roastOffsetPercentage(roastShift(bag, cfg) - roastShift(from, cfg));
   return percent ? { percent, from, assumed: !recipe } : null;
 }
 
 /** Movement from the recipe's roast to the bag's roast, positive toward coarser. */
 export function roastGrindMove<L extends RoastShiftLevel>(
-  g: GrinderLike, m: Method, dial: number, bag: L | null, recipe: L | null, levels: L[], cfg: RoastNudge, size: AdjustmentSize,
+  g: GrinderLike, m: Method, dial: number, bag: L | null, recipe: L | null, levels: L[], cfg: RoastNudge,
 ): { move: number; from: L; assumed: boolean } | null {
-  const nudge = roastNudgePercentage(g, m, bag, recipe, levels, cfg, size);
+  const nudge = roastNudgePercentage(g, m, bag, recipe, levels, cfg);
   return nudge ? { move: grindMagnitude(g, dial) * nudge.percent / 100, from: nudge.from, assumed: nudge.assumed } : null;
 }

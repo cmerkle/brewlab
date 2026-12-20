@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { api, type Gear } from "./api";
 import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, fmtRating } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
-import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, ADJUSTMENT_SIZES, canGrind, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
 import { HouseholdSettings, AccountSettings } from "./Household";
 import { useIsAdmin, useMe, signOut, Avatar, type Me } from "./Auth";
@@ -131,16 +131,6 @@ export function Settings({ tab = "" }: { tab?: string }) {
       <section className="card" data-testid="settings-units">
         <h2>Units and defaults</h2>
         <PrefsForm />
-      </section>
-      <section className="card" data-testid="brewing-adjustment-size">
-        <CardHead title="Adjustment size" info="Sets the size of automatic dose and roast adjustments and guides For next time.">
-          <div className="seg big" role="group" aria-label="Adjustment size">
-            {ADJUSTMENT_SIZES.map((size) => <button key={size} className={settings.adjustmentSize === size ? "on" : ""}
-              aria-pressed={settings.adjustmentSize === size} onClick={() => act(() => saveSettings({ adjustmentSize: size }))}>
-              {size === "gentle" ? "Gentle" : "Noticeable"}
-            </button>)}
-          </div>
-        </CardHead>
       </section>
       <DoseNudgeSettings />
       <TimeNudgeSettings />
@@ -745,7 +735,7 @@ function RoastNudgeSettings() {
   };
   const base = vocab.roastLevels.find((l) => l.id === cfg.baseline) ?? null;
   const word = (n: number) => {
-    const percent = roastOffsetPercentage(n, settings.adjustmentSize);
+    const percent = roastOffsetPercentage(n);
     return percent === 0 ? "0%" : `${percent < 0 ? "−" : "+"}${fmtGrindNumber(Math.abs(percent))}%`;
   };
   const STEPS = Array.from({ length: 61 }, (_, i) => i - 30);
@@ -770,7 +760,7 @@ function RoastNudgeSettings() {
             automatic={(g, method) => {
               const darker = base ? vocab.roastLevels[vocab.roastLevels.indexOf(base) + 1] : null;
               const adjacent = darker ?? (base ? vocab.roastLevels[vocab.roastLevels.indexOf(base) - 1] : null);
-              return adjacent ? Math.abs(roastNudgePercentage(g, method, adjacent, base, vocab.roastLevels, { ...cfg, methods: [method] }, settings.adjustmentSize)?.percent ?? 0) : null;
+              return adjacent ? Math.abs(roastNudgePercentage(g, method, adjacent, base, vocab.roastLevels, { ...cfg, methods: [method] })?.percent ?? 0) : null;
             }}
             save={(g, method, percent) => save({ percentages: updateGrindPercentages(latest.current.percentages, g.id, method, percent) })}
           >
@@ -781,7 +771,7 @@ function RoastNudgeSettings() {
                 <tbody>
                   {vocab.roastLevels.map((level) => <tr key={level.id}>
                     <td>{level.label}</td>
-                    <td>{grindPercentLabel(roastNudgePercentage(grinder, method, level, base, vocab.roastLevels, cfg, settings.adjustmentSize)?.percent ?? 0)}</td>
+                    <td>{grindPercentLabel(roastNudgePercentage(grinder, method, level, base, vocab.roastLevels, cfg)?.percent ?? 0)}</td>
                   </tr>)}
                 </tbody>
               </table>
@@ -980,7 +970,7 @@ function DoseNudgeSettings() {
           <GrindPercentageFields
             label="Per doubling of the dose"
             percentages={cfg.percentages}
-            automatic={(g, method) => dosePercentagePerDoubling(g, method, cfg, settings.adjustmentSize)}
+            automatic={(g, method) => dosePercentagePerDoubling(g, method, cfg)}
             save={(g, method, percent) => save({ percentages: updateGrindPercentages(latest.current.percentages, g.id, method, percent) })}
           >
             {({ method, amount }) => cfg.methods.includes(method) && amount != null && (

@@ -1,3 +1,4 @@
+import { ImagePicker } from "./ImagePicker";
 import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, varietySuggestions, summaryOf, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { exportItem } from "../ItemsTransfer";
@@ -602,102 +603,6 @@ const FIELD_LABELS: Record<string, string> = {
   name: "name", roaster: "roaster", origin: "origin", processMethod: "process", roastLevel: "roast level", roastDate: "roast date",
   amountG: "bag size", price: "price", url: "link", tastingNotes: "tasting notes", details: "details",
 };
-
-/**
- * Any image the browser can show → a JPEG (longest side ≤ 2048 px). Handles iPhone HEIC photos,
- * large screenshots and pasted PNGs, and keeps uploads small.
- */
-async function toJpeg(blob: Blob, name = "bag.jpg"): Promise<File> {
-  const url = URL.createObjectURL(blob);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error("decode"));
-      i.src = url;
-    });
-    const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(img.naturalWidth * scale);
-    c.height = Math.round(img.naturalHeight * scale);
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    const out = await new Promise<Blob | null>((r) => c.toBlob(r, "image/jpeg", 0.88));
-    if (!out) throw new Error("encode");
-    return new File([out], name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
-  } catch {
-    if (blob.type === "image/jpeg" || blob.type === "image/png") return new File([blob], name, { type: blob.type });
-    throw new Error("That image format can't be read here — try a JPEG or PNG, or take a photo.");
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-/** Take a photo, choose one (Photos / Files), paste from the clipboard, or drop a file (desktop). */
-function ImagePicker({ id, label, onImage, disabled }: { id: string; label: string; onImage: (f: File) => void; disabled?: boolean }) {
-  const camera = useRef<HTMLInputElement>(null);
-  const choose = useRef<HTMLInputElement>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [over, setOver] = useState(false);
-  const take = async (blob: Blob | null | undefined, name?: string) => {
-    if (!blob) return;
-    setMsg(null);
-    try {
-      onImage(await toJpeg(blob, name));
-    } catch (e: any) {
-      setMsg(e.message);
-    }
-  };
-  // ⌘V / Ctrl+V anywhere in the form (not while typing in a field).
-  useEffect(() => {
-    if (disabled) return;
-    const onPaste = (e: ClipboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
-      const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
-      if (file) {
-        e.preventDefault();
-        take(file, "pasted.png");
-      }
-    };
-    window.addEventListener("paste", onPaste);
-    return () => window.removeEventListener("paste", onPaste);
-  });
-  const paste = async () => {
-    setMsg(null);
-    try {
-      const items = await (navigator.clipboard as any).read();
-      for (const it of items) {
-        const type = it.types.find((t: string) => t.startsWith("image/"));
-        if (type) return take(await it.getType(type), "pasted.png");
-      }
-      setMsg("There's no image on the clipboard — copy a photo first.");
-    } catch {
-      setMsg("Couldn't read the clipboard here. Copy the image, then press ⌘V / Ctrl+V — or use Choose.");
-    }
-  };
-  const pick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    e.target.value = "";
-    if (f) take(f, f.name);
-  };
-  return (
-    <div className={`field image-picker ${over ? "drop-over" : ""}`} data-testid={`${id}-picker`}
-      onDragOver={(e) => { if (!disabled) { e.preventDefault(); setOver(true); } }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); if (!disabled) take([...e.dataTransfer.files].find((f) => f.type.startsWith("image/")), "dropped.jpg"); }}>
-      <label htmlFor={`${id}-choose`}>{label}</label>
-      <div className="picker-buttons">
-        <button type="button" onClick={() => camera.current?.click()} disabled={disabled}>Take photo</button>
-        <button type="button" onClick={() => choose.current?.click()} disabled={disabled}>Choose photo or file</button>
-        <button type="button" onClick={paste} disabled={disabled}>Paste image</button>
-      </div>
-      <input ref={camera} id={`${id}-camera`} type="file" accept="image/*" capture="environment" hidden onChange={pick} aria-label="Take a photo" />
-      <input ref={choose} id={`${id}-choose`} type="file" accept="image/*" hidden onChange={pick} aria-label="Choose a photo or file" />
-      <span className="hint">Or drop an image here, or paste it with ⌘V / Ctrl+V.</span>
-      {msg && <p className="error small" role="status">{msg}</p>}
-    </div>
-  );
-}
 
 /**
  * Add / edit a bag. `copyOf` starts a NEW bag from an existing one (bought more than one bag):

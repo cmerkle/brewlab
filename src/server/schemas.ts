@@ -1,3 +1,4 @@
+import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { CATEGORIES } from "./catalog.js";
 import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
@@ -102,6 +103,7 @@ const linkUrl = z.string().max(2000).nullable().optional()
   .refine((u) => u == null || u.trim() === "" || httpUrl(u) != null, "Links must start with http:// or https://")
   .transform((u) => (u == null || u.trim() === "" ? null : httpUrl(u)));
 export const BrewSchema = z.object({
+  photos: z.array(z.string().regex(BREW_PHOTO_PATH)).max(MAX_BREW_PHOTOS).optional(),
   recipeId: z.number().int().nullable().optional(),
   recipeName: str(200),
   brewerId: str(100),

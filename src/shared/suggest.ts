@@ -2,8 +2,9 @@
 // The words and the rules of thumb are data (catalog/brew-vocab.json); this turns a brew's tags and
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
+import type { Step } from "./brew.js";
 import { againstTarget, targetWords } from "./target.js";
-import { adjustmentScale, DEFAULT_ADJUSTMENT_SIZE, moveGrind, trialGrindMove, type AdjustmentSize, type GrinderLike, type Method } from "./grind.js";
+import { dialToValue, moveGrind, trialGrindMove, type GrinderLike, type Method } from "./grind.js";
 
 export const LEANS = ["under", "over", "slow", "fast", "uneven", "weak", "strong"] as const;
 export type Lean = (typeof LEANS)[number];
@@ -16,14 +17,14 @@ export type LeanChange = (
   | { kind: "technique"; text: string }
 ) & { methods?: Method[] };
 
-export interface BrewWord { label: string; leans?: Lean[]; aliases?: string[]; good?: boolean; tip?: string; tipMethods?: Method[] }
+export interface BrewWord { label: string; leans?: Lean[]; aliases?: string[]; good?: boolean; tip?: string; fewerPours?: boolean; tipMethods?: Method[] }
 export interface BrewVocab {
   version: number;
   leans: Record<Lean, { label: string; why: string; changes: LeanChange[] }>;
   taste: BrewWord[];
   process: BrewWord[];
   flowMethods?: Method[];
-  limits: { tempMinC: number; tempMaxC: number; maxChanges: number; grindTrialMaxPct?: { espresso: number; other: number } };
+  limits: { tempMinC: number; tempMaxC: number; maxChanges: number; grindTrialMaxPct?: { espresso: number; other: number }; grindTrialMinPct?: number; espressoGrindFactor?: number; pairedFilterWaterPct?: number };
   /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
   sliders: SliderDef[];
 }
@@ -89,6 +90,7 @@ export interface AdviceInput {
   ratings: number[];
   tasteTags: string[];
   processTags: string[];
+  steps?: readonly Step[] | null;
   /** Each drinker's scale answers (`sliders`); the dial-in ones point to causes like tags do. */
   sliders?: SliderScores[];
   doseG: number | null;
@@ -125,7 +127,11 @@ export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "
   for (const sc of input.sliders ?? []) for (const d of vocab.sliders) {
     const n = sc?.[d.id];
     if (n == null || d.retired) continue;
-    for (const l of offTarget(d, n).leans) m.set(l, [...(m.get(l) ?? []), stepWord(d, n)]);
+    for (const l of offTarget(d, n).leans) {
+      // Slight muddiness alone does not diagnose uneven flow over more specific feedback.
+      if (d.id === "clarity" && n > 1 && ((sc.extraction != null && sc.extraction !== 3) || (sc.strength != null && sc.strength !== 3))) continue;
+      m.set(l, [...(m.get(l) ?? []), stepWord(d, n)]);
+    }
   }
   // Timing can support other evidence or guide a poorly rated brew with no tasting notes.
   const ratings = input.ratings ?? [];
@@ -170,9 +176,17 @@ export function somethingOff(input: AdviceInput, vocab: BrewVocab, s: Pick<BrewA
 const list = (ws: string[]) => (ws.length <= 1 ? ws.join("") : `${ws.slice(0, -1).join(", ")} and ${ws.at(-1)}`);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
+/** Start with a clear move on a poor brew and use smaller trials when tuning a good cup. */
+export function adviceTrialScale(input: AdviceInput, belowRating = DEFAULT_BREW_ADVICE.belowRating): number {
+  const rating = avg(input.ratings);
+  const axes = (input.sliders ?? []).flatMap((scores) => [scores.extraction, scores.strength]).filter((value) => value != null);
+  if ((rating != null && rating < belowRating) || axes.some((value) => value === 1 || value === 5)) return 2;
+  return rating != null || axes.length ? 1 : 2;
+}
+
 /** The rules-of-thumb suggestion (no AI). */
 export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRating = DEFAULT_BREW_ADVICE.belowRating,
-  size = DEFAULT_ADJUSTMENT_SIZE): Advice {
+  scale = adviceTrialScale(input, belowRating)): Advice {
   const leans = leansOf(input, vocab);
   const r = avg(input.ratings);
   if (!leans.length) {
@@ -184,15 +198,29 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
       note: "Nothing in the tags points one way. Add how it tasted and how it went (sour, bitter, fast drawdown…) and the suggestion can say what to change.",
     };
   }
-  if (input.method === "espresso" && !leans.some(({ lean }) => lean === "uneven" || lean === "fast" || lean === "slow")) {
+  for (const tag of input.processTags) {
+    const word = findWord(vocab.process, tag);
+    if (!word?.tip || (word.tipMethods && (!input.method || !word.tipMethods.includes(input.method)))) continue;
+    const text = techniqueTrial(input, word);
+    const lean = word.leans?.[0];
+    if (text && lean) return { basis: "rules", diagnosis: lean, headline: vocab.leans[lean].label,
+      changes: [{ kind: "technique", from: null, to: null, text, why: `You noted ${word.label}.` }], note: null };
+  }
+  const percolation = input.method === "pourover" || input.method === "batch" || input.method === "rapid";
+  const espresso = input.method === "espresso";
+  const observedFlow = input.processTags.some((tag) => findWord(vocab.process, tag)?.leans?.some((lean) =>
+    lean === "uneven" || lean === "fast" || lean === "slow"));
+  if ((espresso || percolation) && !observedFlow && !leans.some(({ lean }) => lean === "uneven")) {
     const sour = leans.some(({ lean }) => lean === "under");
     const bitter = leans.some(({ lean }) => lean === "over");
     const strength = leans.find(({ lean }) => (sour && lean === "strong") || (bitter && lean === "weak"));
-    const yieldChange = strength && vocab.leans[strength.lean].changes.find((c) => c.kind === "water");
-    if (strength && yieldChange) {
-      const why = sour ? "More yield can draw out more from a sour shot while making it less concentrated."
-        : "Less yield can limit extraction in a bitter shot while making it more concentrated.";
-      const trial = make(yieldChange, input, vocab, why, size);
+    if (strength) {
+      const change = espresso ? vocab.leans[strength.lean].changes.find((c) => c.kind === "water")
+        : { kind: "water" as const, percent: (sour ? 1 : -1) * (vocab.limits.pairedFilterWaterPct ?? 3) };
+      const amount = espresso ? "yield" : "brew water";
+      const why = sour ? `More ${amount} at the same dose can extract more while making the cup less concentrated.`
+        : `Less ${amount} at the same dose can limit extraction while making the cup more concentrated.`;
+      const trial = change && make(change, input, vocab, why, scale);
       if (trial) return { basis: "rules", diagnosis: strength.lean, headline: sour ? "Sour and strong" : "Bitter and weak", changes: [trial], note: null };
     }
   }
@@ -202,13 +230,10 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   for (const { lean, words } of leans) {
     const def = vocab.leans[lean];
     const why = `${list(words).replace(/^./, (c) => c.toUpperCase())} ${def.why}.`;
-    const tip = input.processTags.map((t) => findWord(vocab.process, t)).find((w) =>
-      w?.tip && w.leans?.includes(lean) && (!w.tipMethods || (input.method && w.tipMethods.includes(input.method))));
-    const options: LeanChange[] = tip ? [{ kind: "technique", text: tip.tip! }, ...def.changes] : def.changes;
-    for (const c of options) {
+    for (const c of def.changes) {
       if (changes.length >= max || taken.has(c.kind)) continue;
       if (c.methods && (!input.method || !c.methods.includes(input.method))) continue;
-      const made = make(c, input, vocab, why, size);
+      const made = make(c, input, vocab, why, scale);
       if (made) { changes.push(made); taken.add(c.kind); }
     }
     if (changes.length >= max) break;
@@ -217,14 +242,31 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   return { basis: "rules", diagnosis: leans[0].lean, headline: top.label, changes, note: null };
 }
 
-function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, size: AdjustmentSize): AdviceChange | null {
+function techniqueTrial(input: AdviceInput, word: BrewWord): string | null {
+  if (!word.fewerPours) return word.tip ?? null;
+  let cumulative = 0, pours = 0;
+  for (const step of input.steps ?? []) {
+    if (step.targetWaterG != null && step.targetWaterG > cumulative) {
+      cumulative = step.targetWaterG;
+      pours++;
+    }
+  }
+  // Leave the first pour (usually the bloom) alone. Combine the last two pours only if both exist.
+  return pours >= 3
+    ? `Keep the first pour. Combine the last two pours into one to make ${pours - 1} pours total, keeping the total water, dose, grind and temperature the same.`
+    : null;
+}
+
+function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scale: number): AdviceChange | null {
   switch (c.kind) {
     case "grind": {
       const word = c.percent < 0 ? "finer" : "coarser";
       if (b.grinder && b.method && b.grindSetting != null) {
-        const amount = trialGrindMove(b.grinder, b.method, c.percent, size);
+        const factor = b.method === "espresso" ? vocab.limits.espressoGrindFactor ?? 0.25 : 1;
+        const amount = trialGrindMove(b.grinder, b.method, b.grindSetting, c.percent * scale * factor);
         const s = amount == null ? null : moveGrind(b.grinder, b.grindSetting, Math.sign(c.percent) * amount);
-        if (s) return { kind: "grind", from: b.grindSetting, to: s.dial, grinderId: b.grinder.id, text: `Grind ${word}`, why };
+        if (s && amount != null && Math.abs(dialToValue(b.grinder, s.dial) - dialToValue(b.grinder, b.grindSetting)) + 1e-9 >= amount)
+          return { kind: "grind", from: b.grindSetting, to: s.dial, grinderId: b.grinder.id, text: `Grind ${word}`, why };
         return null; // no usable move on this grinder
       }
       return { kind: "grind", from: null, to: null, grinderId: b.grinder?.id ?? null, text: `Grind a little ${word}`, why };
@@ -232,13 +274,13 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, size
     case "temp": {
       const word = c.deltaC > 0 ? "hotter" : "cooler";
       if (b.tempC == null) return { kind: "temp", from: null, to: null, text: `Use slightly ${word} water`, why };
-      const to = Math.min(vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, b.tempC + c.deltaC * adjustmentScale(size)));
+      const to = Math.min(vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, b.tempC + c.deltaC * scale));
       return (to - b.tempC) * c.deltaC <= 0 ? null : { kind: "temp", from: b.tempC, to, text: `Use ${word} water`, why };
     }
     case "dose": {
       const word = c.percent > 0 ? "more" : "less";
       if (b.doseG == null) return { kind: "dose", from: null, to: null, text: `Use a little ${word} coffee`, why };
-      const to = round1(b.doseG * (1 + c.percent * adjustmentScale(size) / 100));
+      const to = round1(b.doseG * (1 + c.percent * scale / 100));
       const ratio = b.waterG ? ` for 1:${round1(b.waterG / to)}` : "";
       return to === b.doseG ? null : { kind: "dose", from: b.doseG, to, text: `Use ${word} coffee${ratio} (same water)`, why };
     }
@@ -246,7 +288,7 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, size
       const word = c.percent > 0 ? "more" : "less";
       const amount = b.method === "espresso" ? "yield" : "water";
       if (b.waterG == null) return { kind: "water", from: null, to: null, text: `Use ${word} ${amount} at the same dose`, why };
-      const to = round1(b.waterG * (1 + c.percent * adjustmentScale(size) / 100));
+      const to = round1(b.waterG * (1 + c.percent * scale / 100));
       const ratio = b.doseG ? ` for 1:${round1(to / b.doseG)}` : "";
       return to === b.waterG ? null : { kind: "water", from: b.waterG, to, text: `Use ${word} ${amount}${ratio} (same dose)`, why };
     }

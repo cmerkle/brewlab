@@ -1,4 +1,4 @@
-import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, DEFAULT_ADJUSTMENT_SIZE, type AdjustmentSize, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
@@ -85,7 +85,6 @@ export interface Settings {
   prefs: Prefs;
   palateNotes: string;
   dismissedSuggestions: string[];
-  adjustmentSize: AdjustmentSize;
   doseNudge: DoseNudge;
   roastNudge: RoastNudge;
   /** Brew setup: stretch the step times for a different dose (src/shared/brew.ts timeFactor). */
@@ -134,7 +133,6 @@ export const DEFAULT_SETTINGS: Settings = {
   tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: DEFAULT_APPEARANCE,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
-  adjustmentSize: DEFAULT_ADJUSTMENT_SIZE,
   doseNudge: DEFAULT_DOSE_NUDGE,
   roastNudge: DEFAULT_ROAST_NUDGE,
   timeNudge: DEFAULT_TIME_NUDGE,

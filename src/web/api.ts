@@ -180,6 +180,7 @@ export interface Recipe {
 
 export interface Brew {
   id: number;
+  photos?: string[];
   /** The person who made the brew, even when viewing another person's log. */
   userId: number;
   recipeId: number | null;

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
 import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
 
-import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, ADJUSTMENT_SIZES, DEFAULT_ADJUSTMENT_SIZE } from "../shared/grind.js";
+import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target.js";
 import { DEFAULT_FRESHNESS } from "../shared/coffee.js";
@@ -50,7 +50,6 @@ export const SettingsSchema = z.object({
   prefs: z.object(Object.fromEntries(PREF_SECTIONS.map((s) => [s, SectionSchema])) as Record<PrefSection, typeof SectionSchema>),
   /** The drinker's own words about their taste — goes into the research prompt as written. */
   palateNotes: z.string().max(5000),
-  adjustmentSize: z.enum(ADJUSTMENT_SIZES),
   /** Brew setup: move the grind when the dose differs from the recipe's. */
   doseNudge: z.object({
     enabled: z.boolean(),
@@ -145,7 +144,6 @@ export const DEFAULT_SETTINGS: Settings = {
   restWindows: {},
   freshness: { ...DEFAULT_FRESHNESS },
   sharing: { ...DEFAULT_SHARING },
-  adjustmentSize: DEFAULT_ADJUSTMENT_SIZE,
   doseNudge: { ...DEFAULT_DOSE_NUDGE, methods: [...DEFAULT_DOSE_NUDGE.methods] },
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
   timeNudge: { ...DEFAULT_TIME_NUDGE },

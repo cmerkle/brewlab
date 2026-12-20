@@ -1,3 +1,4 @@
+import { BrewPhotos } from "./BrewPhotos";
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
 import { useMemo } from "react";
@@ -88,6 +89,7 @@ function BrewView({ b }: { b: Brew }) {
         </div>
       </section>
 
+      <BrewPhotos photos={b.photos} />
       <BrewNumbers b={b} />
 
       {(b.notes || b.tasteTags?.length || b.processTags?.length || Object.keys(b.sliders ?? {}).length > 0) && (

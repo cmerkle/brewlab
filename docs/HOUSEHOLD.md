@@ -273,9 +273,10 @@ password), and unticked otherwise. Tokens you keep go on working; tokens you del
 - Signing out happens on the server first. If Brewlab can't be reached, a bar says you're still
   signed in, with **Try again**; nothing pretends otherwise. A brew in progress on the device is only
   discarded after asking.
-- Uploaded photos follow sharing: a bag's photo opens only for people who can see that bag, and a
-  photo not yet on a bag only for whoever uploaded it; a bag can only be given a photo its editor may
-  open. Profile pictures are for everyone signed in.
+- Uploaded photos follow sharing. A bag photo follows stash access. A brew photo is visible to its
+  brewer and recorded drinkers, and to the whole household when brew logs are shared. Only the
+  brewer can add or remove photos from that brew.
+  Profile pictures are visible to everyone signed in.
 - Links stored with bags, Discover picks and avoids (typed, imported or from an AI answer) must be
   http(s); nothing else is saved or shown as a link.
 - Sign-in protects your data from other people on your network. It isn't a reason to put Brewlab

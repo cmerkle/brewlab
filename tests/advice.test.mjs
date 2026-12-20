@@ -17,7 +17,7 @@ for (const k of ["LLM_PROVIDER", "LLM_API_KEY", "LLM_MODEL", "LLM_BASE_URL"]) de
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
 const { loadBrewVocab } = await import("../dist/server/catalog.js");
-const { adviseFromRules, leansOf, somethingOff } = await import("../dist/shared/suggest.js");
+const { adviceTrialScale, adviseFromRules, leansOf, somethingOff } = await import("../dist/shared/suggest.js");
 const spec = JSON.parse(fs.readFileSync(new URL("./fixtures/spec-grinders.json", import.meta.url), "utf8"));
 const zp6 = { id: "zp6", ...spec.zp6 };
 
@@ -59,6 +59,25 @@ test("the brew words and rules of thumb load and are valid", () => {
   assert.ok(vocab.taste.some((w) => w.label === "bitter") && vocab.process.some((w) => w.label === "stalled"));
 });
 
+test("a poor filter brew needs a measurable AI grind trial", async () => {
+  const { checkAiAdvice } = await import("../dist/server/advice.js");
+  const grinder = { id: "clicks", name: "Example click grinder", grindRanges: {
+    min: 0, max: 150, step: 1, methods: { pourover: { low: 80, high: 90 }, espresso: { low: 30, high: 45 } },
+  } };
+  const brew = input({ grinder, grindSetting: 88, ratings: [2.5], sliders: [{ extraction: 4, strength: 2 }] });
+  const advice = (to, brewInput = brew, scale = 2) => checkAiAdvice({
+    diagnosis: "over", headline: "Try coarser", note: null, changes: [{ kind: "grind", to, text: "Grind coarser", why: "A bit bitter" }],
+  }, brewInput, vocab, scale).changes.map((c) => c.to);
+  assert.deepEqual(advice(89), []);
+  assert.deepEqual(advice(null), [], "text-only grind cannot bypass the dial guard when the starting setting is known");
+  assert.deepEqual(advice(92), [92], "a clear move can leave the method's starting range");
+  const worthwhile = { ...brew, ratings: [4.5] };
+  assert.equal(adviceTrialScale(brew), 2);
+  assert.equal(adviceTrialScale(worthwhile), 1);
+  assert.deepEqual(advice(89, worthwhile, adviceTrialScale(worthwhile)), [89]);
+  assert.deepEqual(advice(39, { ...brew, method: "espresso", grindSetting: 38 }), [39]);
+});
+
 test("rules: one noticeable grind trial, or temperature when the grind cannot move", () => {
   const bitter = adviseFromRules(input({ ratings: [2.5], tasteTags: ["Bitter"] }), vocab);
   assert.equal(bitter.diagnosis, "over");
@@ -67,7 +86,7 @@ test("rules: one noticeable grind trial, or temperature when the grind cannot mo
   assert.equal(sour.diagnosis, "fast", "flow explains the taste, so it comes first");
   assert.deepEqual(sour.changes.map((c) => [c.kind, c.to]), [["grind", 4.7]]);
   assert.match(sour.changes[0].why, /Fast drawdown means the water ran through too fast/);
-  assert.equal(adviseFromRules(input({ tasteTags: ["sour"] }), vocab, 4, "gentle").changes[0].to, 4.9);
+  assert.equal(adviseFromRules(input({ tasteTags: ["sour"] }), vocab, 4, 1).changes[0].to, 4.8);
   assert.deepEqual(adviseFromRules(input({ grindSetting: 8, tasteTags: ["bitter"] }), vocab).changes.map(c => [c.kind, c.to]), [["temp", 90]]);
   assert.deepEqual(adviseFromRules(input({ grindSetting: 8, tempC: 74, tasteTags: ["bitter"] }), vocab).changes, [], "a lower bound cannot turn cooling into heating");
 });
@@ -95,6 +114,21 @@ test("rules: sour and bitter together is uneven extraction; weak → more coffee
   assert.equal(bitterFast.changes[0].kind, "technique");
   const slowSour = adviseFromRules(input({ tasteTags: ["sour"], targetSec: 180, totalTimeSec: 225 }), vocab);
   assert.equal(slowSour.diagnosis, "under", "time alone can't overrule the recorded taste");
+});
+
+test("filter advice can improve weak and bitter together and distinguish pour count from agitation", () => {
+  const filter = input({ ratings: [2.5], doseG: 20, waterG: 323, tempC: 91,
+    sliders: [{ extraction: 4, strength: 2, clarity: 2 }], targetSec: 180, totalTimeSec: 178 });
+  const changes = (extra = {}) => adviseFromRules({ ...filter, ...extra }, vocab).changes;
+  assert.deepEqual(changes().map(({ kind, to }) => [kind, to]), [["water", 303.6]]);
+  assert.match(changes()[0].text, /same dose/);
+  assert.equal(changes({ processTags: ["channeling"] })[0].kind, "technique");
+  const steps = [{ label: "Bloom", targetWaterG: 55 }, { label: "First pour", targetWaterG: 150 },
+    { label: "Second pour", targetWaterG: 230 }, { label: "Last pour", targetWaterG: 323 },
+    { label: "Drawdown", targetWaterG: 323 }];
+  assert.match(changes({ steps, processTags: ["too many pours"] })[0].text, /3 pours total/);
+  assert.match(changes({ steps, processTags: ["over-agitated"] })[0].text, /Skip one swirl or stir/);
+  assert.doesNotMatch(changes({ steps: steps.slice(0, 2), processTags: ["too many pours"] })[0]?.text ?? "", /Combine/);
 });
 
 test("rules: nothing off → nothing to change; low rating without tags → unclear; no grinder → words only", () => {
@@ -171,11 +205,27 @@ test("comparable brews on opposite sides of the target lead to a smaller trial",
   assert.doesNotMatch((await advice(changedTwo)).headline, /between those brews/);
   const delayed = await run(26, 4.7, 4, { timeline: { steps: [{ plannedSec: 0, startSec: 0 }, { plannedSec: 45, startSec: 90 }], finishSec: 210 } });
   assert.doesNotMatch((await advice(delayed)).headline, /between those brews/, "a different actual pour can't establish a bracket");
+  const wider = await run(24, 5.4, 2);
   const bitter = await run(25, 4.7, 4);
   const bracket = await advice(bitter);
   assert.match(bracket.headline, /Try a grind between those brews/, JSON.stringify(bracket));
   assert.deepEqual(bracket.changes.map(({ kind, from, to }) => [kind, from, to]), [["grind", 4.7, 4.9]]);
-  for (const b of [sour, changedTwo, delayed, bitter]) await call("DELETE", `/api/brews/${b.id}`);
+  for (const b of [sour, changedTwo, delayed, wider, bitter]) await call("DELETE", `/api/brews/${b.id}`);
+});
+
+test("a water trial can scale pour targets and still be compared to the previous cup", async () => {
+  const base = { method: "pourover", rating: 2.5, doseG: 20, waterG: 320, tempC: 91, sliders: { extraction: 4, strength: 2 },
+    steps: [{ label: "Bloom to 60g", atSec: 0, targetWaterG: 60 }, { label: "Pour to 320g", atSec: 45, targetWaterG: 320 }] };
+  const first = (await call("POST", "/api/brews", base)).body;
+  const advice = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body.advice;
+  assert.deepEqual(advice.changes.map(({ kind, to }) => [kind, to]), [["water", 300.8]]);
+  const { scaleSteps } = await import("../dist/shared/brew.js");
+  const result = (await call("POST", "/api/brews", { ...base, suggestionFrom: first.id, rating: 4, waterG: 300.8,
+    steps: scaleSteps(base.steps, 320, 300.8) })).body;
+  assert.equal(result.followUp?.better, true, "target grams in step labels can change with the recipe's water");
+  assert.equal(result.followUp.changes[0].to, 300.8);
+  await call("DELETE", `/api/brews/${result.id}`);
+  await call("DELETE", `/api/brews/${first.id}`);
 });
 
 test("the follow-up still counts only the changes actually used from a saved multi-change suggestion", async () => {
@@ -278,20 +328,26 @@ test("AI suggestions: the prompt has the brew in full; the model picks the grind
   Object.assign(process.env, { LLM_PROVIDER: "openai-compatible", LLM_MODEL: "coach-test", LLM_BASE_URL: `http://127.0.0.1:${ai.address().port}/v1` });
   AI_REPLY = { diagnosis: "under", headline: "Under-extracted", note: null, changes: [
     { kind: "grind", to: 4.9, text: "Grind finer", why: "It tasted sour" },
-    { kind: "temp", to: 150, text: "Hotter water", why: "More extraction" },
-    { kind: "technique", to: 3, text: "Swirl after the bloom", why: "Even bed" },
   ] };
   await call("PUT", `/api/brews/${first.id}`, { sliders: { extraction: 2 } });
   await call("POST", "/api/brews", { recipeId: recipe.id, grinderId: grinder.id, doseG: 18, waterG: 300, rating: 2.5, tasteTags: ["thin"], brewedAt: "2026-11-10T08:00:00.000Z" });
   const s = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
-  assert.deepEqual([s.basis, s.model, s.advice.diagnosis], ["ai", "coach-test", "under"]);
-  assert.deepEqual(s.advice.changes.map((c) => [c.kind, c.from, c.to]), [["grind", 5, 4.9]], "the model can choose a smaller move than the rules");
+  assert.equal(s.advice.diagnosis, "under");
+  assert.equal(s.basis, "rules", "a single step isn't enough for this low-rated filter trial");
+  assert.deepEqual(s.advice.changes.map((c) => [c.kind, c.from, c.to]), [["grind", 5, 4.7]]);
+  assert.equal((await call("GET", "/api/setup")).body.settings.adjustmentSize, undefined);
+  await call("PUT", `/api/brews/${first.id}`, { rating: 4.5 });
+  const refined = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
+  assert.deepEqual([refined.basis, refined.advice.changes[0].to], ["ai", 4.9], "a well-rated brew can use a small trial");
+  await call("PUT", `/api/brews/${first.id}`, { rating: 3 });
+  AI_REPLY.changes = [{ ...AI_REPLY.changes[0], to: 4.7 },
+    { kind: "temp", to: 98, text: "Hotter water", why: "More extraction" }];
   const prompt = prompts.at(-1);
   for (const part of ["## The brew", "Test ZP6", "pourover", "Pour: started 0:38 (planned 0:45, 7 s early); poured to 300 g", "Finished at 2:30", "tasted: sour, blueberry", "process: fast drawdown", "Sour or bitter: a bit sour", "## Earlier brews of the same recipe", "tasted thin"])
     assert.ok(prompt.includes(part), `prompt has "${part}"`);
   AI_REPLY.changes[0].to = 4.4;
   const larger = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
-  assert.equal(larger.advice.changes[0].to, 4.4, "the model can also choose a larger move");
+  assert.deepEqual(larger.advice.changes.map((c) => c.to), [4.4], "the model can choose a larger move, with one trial at a time");
   AI_REPLY.changes = [{ ...AI_REPLY.changes[0], to: 5.4 }];
   const wrongDirection = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body;
   assert.equal(wrongDirection.basis, "rules", "a coarser move is rejected for this sour brew");

@@ -29,7 +29,8 @@ try {
   await p.getByTestId("dose-nudge-settings").waitFor();
   check(await p.getByRole("heading", { name: "For next time grind", exact: true }).count() === 0, "there is no fixed grind amount for advice");
 
-  const brew = async (stars, taste, proc) => {
+  const samplePhoto = { name: "cup.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNIMlMFAAG7AL48G7J8AAAAAElFTkSuQmCC", "base64") };
+  const brew = async (stars, taste, proc, photo = false) => {
     await p.getByRole("button", { name: "Ready to brew" }).click();
     await p.getByRole("button", { name: "Start timer" }).click();
     await p.waitForTimeout(1200);
@@ -37,6 +38,10 @@ try {
     await p.getByRole("radio", { name: `${stars} stars`, exact: true }).click();
     for (const t of taste) { await p.fill("#lg-taste", t); await p.press("#lg-taste", "Enter"); }
     for (const t of proc) { await p.fill("#lg-process", t); await p.press("#lg-process", "Enter"); }
+    if (photo) {
+      await p.locator("#lg-photos-choose").setInputFiles(samplePhoto);
+      await p.getByTestId("brew-photo-fields").getByRole("img", { name: "Brew photo 1", exact: true }).waitFor();
+    }
     await p.getByRole("button", { name: "Save brew" }).click();
   };
   const openRecipe = async () => {
@@ -48,7 +53,7 @@ try {
   await openRecipe();
   check(!(await p.locator('[data-testid="next-time"]').count()), "no suggestion in Brew setup before any");
   await p.fill("#sd-temp", "91");
-  await brew(3, ["sour"], ["fast drawdown"]);
+  await brew(3, ["sour"], ["fast drawdown"], true);
   const adv = p.locator('[data-testid="advice-card"]');
   await adv.waitFor();
   const text = await adv.innerText();
@@ -56,6 +61,7 @@ try {
   check(/rule of thumb/.test(text), "labelled as a rule of thumb");
   const logged = (await api("GET", "/api/brews"))[0];
   check(JSON.stringify([logged.tasteTags, logged.processTags]) === JSON.stringify([["sour"], ["fast drawdown"]]), "the brew keeps how it tasted and went");
+  check(logged.photos?.length === 1, "the timer saves a cup photo with the brew");
   check(logged.timeline?.steps?.length > 0 && logged.timeline.finishSec != null, "and the timer's step timing");
   await p.getByTestId("advice-done").click();
 
@@ -83,6 +89,11 @@ try {
   await p.goto(`${BASE}/#/brew/log`);
   await p.locator(`[data-testid="brew-${logged.id}"]`).getByTestId("brew-details-open").click();
   await p.locator('[data-testid^="brew-page-"] [data-testid="advice-card"]').first().waitFor();
+  await p.getByTestId("brew-photos").getByRole("button", { name: "Open brew photo 1" }).click();
+  await p.getByTestId("brew-photo-large").waitFor();
+  await p.getByTestId("brew-photo-large").evaluate((img) => img.decode());
+  check(true, "the cup photo opens on the brew page");
+  await p.getByRole("button", { name: "Back", exact: true }).last().click();
   await p.getByTestId("brew-rate").click();
   await p.locator('[data-testid="brew-details"] [data-testid="advice-card"]').waitFor();
   check(/Saved to the recipe/.test(await p.locator('[data-testid="brew-details"] [data-testid="advice-card"]').innerText()), "the Details page shows the suggestion and that it was kept");
@@ -133,6 +144,27 @@ try {
   check(Number(await p.locator("#sd-grind").inputValue()) === 6, "Re-brew keeps the recorded grind when the recipe roast differs");
   await p.getByRole("button", { name: "Back", exact: true }).last().click();
   await api("PUT", "/api/settings", { roastNudge: setup.roastNudge });
+
+  // A manual entry can attach several photos and remove an individual photo in Edit brew.
+  await p.getByRole("button", { name: "Log a brew" }).click();
+  await p.fill("#bl-dose", "18");
+  await p.fill("#bl-water", "36");
+  await p.locator("#bl-photos-choose").setInputFiles(samplePhoto);
+  await p.getByTestId("brew-photo-fields").getByRole("img", { name: "Brew photo 1", exact: true }).waitFor();
+  await p.locator("#bl-photos-choose").setInputFiles(samplePhoto);
+  await p.getByTestId("brew-photo-fields").getByRole("img", { name: "Brew photo 2", exact: true }).waitFor();
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.getByRole("heading", { name: "Log a brew" }).waitFor({ state: "detached" });
+  const manual = (await api("GET", "/api/brews"))[0];
+  check(manual.photos?.length === 2, "a manual log entry keeps both photos");
+  const entry = p.getByTestId(`brew-${manual.id}`);
+  await entry.getByRole("button", { name: /More actions/ }).click();
+  await entry.getByTestId("edit-brew").click();
+  await p.getByRole("button", { name: "Remove photo 1", exact: true }).click();
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.waitForFunction(async (id) => (await (await fetch("/api/brews")).json()).find((b) => b.id === id)?.photos?.length === 1, manual.id);
+  check(true, "editing a brew can remove an individual photo");
+  await p.getByRole("button", { name: "Close", exact: true }).click();
 
   // Put things back.
   await api("PUT", `/api/recipes/1002`, recipe);

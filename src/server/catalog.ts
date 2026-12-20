@@ -596,7 +596,7 @@ export function loadVocab(dir = CATALOG_DIR, fresh = false): { vocab: CoffeeVoca
 const Lean = z.enum(LEANS);
 const BrewWordSchema = z.object({
   label: z.string().min(1).max(60), leans: z.array(Lean).optional(), aliases: z.array(z.string().min(1).max(60)).optional(),
-  good: z.boolean().optional(), tip: z.string().min(1).max(400).optional(), tipMethods: z.array(z.enum(METHODS)).optional(),
+  good: z.boolean().optional(), tip: z.string().min(1).max(400).optional(), fewerPours: z.boolean().optional(), tipMethods: z.array(z.enum(METHODS)).optional(),
 }).refine((w) => !(w.good && w.leans?.length), "a word is either good or leans toward a problem");
 const changeMethods = z.array(z.enum(METHODS)).optional();
 const changePercent = z.number().min(-30).max(30).refine((x) => x !== 0, "percent can't be 0");
@@ -614,7 +614,7 @@ const BrewVocabSchema = z.object({
   taste: z.array(BrewWordSchema),
   process: z.array(BrewWordSchema),
   flowMethods: z.array(z.enum(METHODS)).optional(),
-  limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5), grindTrialMaxPct: z.object({ espresso: z.number().positive().max(100), other: z.number().positive().max(100) }).optional() }),
+  limits: z.object({ tempMinC: z.number(), tempMaxC: z.number(), maxChanges: z.number().int().min(1).max(5), grindTrialMaxPct: z.object({ espresso: z.number().positive().max(100), other: z.number().positive().max(100) }).optional(), grindTrialMinPct: z.number().positive().max(100).optional(), espressoGrindFactor: z.number().positive().max(1).optional(), pairedFilterWaterPct: z.number().positive().max(30).optional() }),
   sliders: z.array(z.object({
     id: z.string().regex(/^[a-z0-9-]{1,30}$/), label: z.string().min(1).max(30), low: z.string().min(1).max(30), high: z.string().min(1).max(30),
     kind: z.enum(["dialIn", "flavour"]).optional(), middle: z.string().min(1).max(30).optional(), target: z.enum(["middle", "high"]).optional(),

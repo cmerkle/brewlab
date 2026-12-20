@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Dose and roast adjustments use a percentage of the starting grind setting. Set it per grinder and brew method, or use the Noticeable or Gentle defaults.
+- Add and remove photos on Brew Log entries, including after a timed brew. Brew photos follow household access to the brew.
+- For next time sizes trials from the brew and its history. Poorly rated filter brews get a measurable first adjustment, with smaller moves for fine-tuning. It can test ratio for a weak, bitter cup or give a pour-count or agitation trial when the brew points to technique.
+- Dose and roast adjustments use a percentage of the starting grind setting. Set it per grinder and brew method, or use the automatic percentages.
 - For next time suggests one change at a time. AI chooses the grind movement for each brew, within grinder and trial limits, and Brewlab can split the difference when comparable brews land on opposite sides of the target.
 - Re-brew keeps the logged grind and pours. Follow-up checks for changes in coffee, gear, brew settings and pours before crediting a better rating. Rate a trial later in Brew Details or confirm a technique when logging it.
 

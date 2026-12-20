@@ -21,19 +21,18 @@ test("dose and roast use the actual starting grind and can move beyond the metho
   const g = { id: "test", name: "Test grinder", grindRanges: { step: 1, min: 0, max: 160, methods: { pourover: { low: 80, high: 90 } } } };
   const m = "pourover";
   const percentages = { test: { [m]: 5 } };
-  const dose = (dial, size, to, entered) =>
-    moveGrind(g, dial, doseGrindMove(g, m, dial, 30, to, { ...DEFAULT_DOSE_NUDGE, percentages: entered }, size))?.dial;
-  assert.equal(dose(85, "noticeable", 60), 94);
-  assert.equal(dose(85, "gentle", 60), 89);
-  assert.equal(dose(85, "noticeable", 60, percentages), 89);
-  assert.equal(dose(40, "noticeable", 60, percentages), 42);
-  assert.equal(dose(110, "noticeable", 60, percentages), 116);
-  assert.equal(dose(85, "gentle", 15, percentages), 81);
-  assert.equal(dose(159, "gentle", 60, percentages), 160);
+  const dose = (dial, to, entered) =>
+    moveGrind(g, dial, doseGrindMove(g, m, dial, 30, to, { ...DEFAULT_DOSE_NUDGE, percentages: entered }))?.dial;
+  assert.equal(dose(85, 60), 94);
+  assert.equal(dose(85, 60, percentages), 89);
+  assert.equal(dose(40, 60, percentages), 42);
+  assert.equal(dose(110, 60, percentages), 116);
+  assert.equal(dose(85, 15, percentages), 81);
+  assert.equal(dose(159, 60, percentages), 160);
   const levels = [{ id: "light" }, { id: "medium-light" }, { id: "medium" }];
   const cfg = { ...DEFAULT_ROAST_NUDGE, enabled: true, percentages };
-  assert.equal(roastGrindMove(g, m, 85, levels[0], levels[2], levels, cfg, "gentle").move, -8.5);
-  assert.equal(roastGrindMove(g, m, 40, levels[0], levels[2], levels, cfg, "gentle").move, -4);
+  assert.equal(roastGrindMove(g, m, 85, levels[0], levels[2], levels, cfg).move, -8.5);
+  assert.equal(roastGrindMove(g, m, 40, levels[0], levels[2], levels, cfg).move, -4);
 });
 
 test("freezing pauses age across multiple cycles and validates corrections", () => {

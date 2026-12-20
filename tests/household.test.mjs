@@ -676,6 +676,49 @@ test("photos: a bag's photo only for those who see the bag; a new upload only fo
   await admin("PUT", "/api/settings", { sharing: before });
 });
 
+test("brew photos follow the brew's visibility and only the brewer attaches them", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const users = (await admin("GET", "/api/users")).body;
+  const samId = users.find((u) => u.username === "sam").id;
+  const png = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082", "hex");
+  const upload = async (data) => {
+    const form = new FormData();
+    form.append("photo", new Blob([data], { type: "image/png" }), "photo.png");
+    return fetch(`${BASE}/api/brew-photos`, { method: "POST", headers: { cookie: admin.cookie(), "sec-fetch-site": "same-origin" }, body: form });
+  };
+  const get = (who, photo) => fetch(`${BASE}${photo}`, { headers: { cookie: who.cookie() } });
+  assert.equal((await upload("<html>not an image</html>")).status, 400);
+  const response = await upload(png);
+  assert.equal(response.status, 201);
+  const { photo } = await response.json();
+  const replacement = (await (await upload(png)).json()).photo;
+  assert.match(photo, /^\/uploads\/brew-u1-[a-f0-9]{32}\.png$/);
+  assert.equal((await get(admin, photo)).status, 200);
+  assert.equal((await get(sam, photo)).status, 404, "only its uploader before attachment");
+  await admin("PUT", "/api/settings", { sharing: { ...before, insights: false } });
+  const log = { doseG: 18, waterG: 38, photos: [photo, replacement] };
+  const added = await admin("POST", "/api/brews", log);
+  assert.equal(added.status, 200);
+  assert.deepEqual(added.body.photos, log.photos);
+  const url = `/api/brews/${added.body.id}`;
+  const view = await get(admin, photo);
+  assert.match(view.headers.get("cache-control"), /private.*no-store/);
+  assert.equal((await get(sam, photo)).status, 404);
+  assert.equal((await sam("POST", "/api/brews", log)).status, 403);
+  await admin("PUT", "/api/settings", { sharing: { ...before, insights: true } });
+  assert.equal((await get(sam, photo)).status, 200);
+  assert.equal((await sam("POST", "/api/brews", log)).status, 403, "seeing another person's photo doesn't allow attaching it");
+  await admin("PUT", "/api/settings", { sharing: { ...before, insights: false } });
+  await admin("PUT", url, { drinkers: [samId] });
+  assert.equal((await get(sam, photo)).status, 200, "a drinker keeps access to their shared cup");
+  assert.deepEqual((await sam("PUT", url, { photos: [], rating: 4 })).body.photos, log.photos, "a drinker can rate the brew without changing photos");
+  assert.deepEqual((await admin("PUT", url, { photos: [replacement] })).body.photos, [replacement]);
+  assert.equal((await get(sam, photo)).status, 404, "access ends when the photo is removed");
+  await admin("DELETE", url);
+  assert.equal((await get(sam, replacement)).status, 404);
+  await admin("PUT", "/api/settings", { sharing: before });
+});
+
 test("the household keeps an admin; removing a member keeps the stash right", async () => {
   const users = (await admin("GET", "/api/users")).body;
   const samId = users.find((u) => u.username === "sam").id;

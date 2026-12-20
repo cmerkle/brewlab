@@ -58,8 +58,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   The adjustment compares the bag's exact roast level with the recipe's level or the configured
   baseline (medium-light by default). Brew setup combines the dose and roast movements, then
   rounds once within the physical dial and operating limits. You can type a grind or restore the
-  recipe's setting. The per-person `adjustmentSize` (Noticeable by default, or Gentle) scales
-  automatic moves for dose, roast and brew advice.
+  recipe's setting. Brew advice sizes its trial from the current feedback and comparable brews.
 - **Prefer settings and data over constants.** Brewlab aims to be highly configurable: a
   behaviour with a tunable number or list belongs in `settings` (with a default) or in `catalog/`,
   not hard-coded. Library gear and custom gear share one shape — every field a library entry can
@@ -527,6 +526,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   bag photos per `visibleRow`, unreferenced photos only for their uploader (`bag-u<uid>-<random>`).
   Attaching a photo to a bag (create/edit) uses the same rule (`mayUsePhoto`), so a known photo URL
   can't be "borrowed" onto your own bag to open it.
+  Brew photos are uploaded to `POST /api/brew-photos` under uploader-owned filenames. Only the brewer
+  can attach them. Attached photos follow log access (brewer, drinkers and, with Insights sharing,
+  the household). The upload sweeper removes unreferenced photos.
   Water usage (`waterRow(db, r, uid)`) counts only the viewer's own log and visible recipes. Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
   counts once in the stash); `brews.brewerDrank` 0 = made for the others, not drunk by the brewer (owner's choice 2026-12-16: "Who drank
   this?" lets you untick yourself; then `brewValues` keeps no rating/tasteTags/sliders of the brewer's, someone else must be ticked

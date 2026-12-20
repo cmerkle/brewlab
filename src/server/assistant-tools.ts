@@ -435,7 +435,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const word = (list: typeof vocab.taste, t: string) => { const w = findWord(list, t); return w ? { tag: t, word: w.label, leans: w.leans ?? [], ...(w.tip ? { tip: w.tip } : {}) } : { tag: t, word: null }; };
         const stored = mine ? suggestionFor(db, mine.id, uid) : null;
         return { label: "brew troubleshooting", result: {
-          rulesOfThumb: adviseFromRules(input as any, vocab, settings.brewAdvice.belowRating, settings.adjustmentSize), matched: [...input.tasteTags.map((t) => word(vocab.taste, t)), ...input.processTags.map((t) => word(vocab.process, t))],
+          rulesOfThumb: adviseFromRules(input as any, vocab, settings.brewAdvice.belowRating), matched: [...input.tasteTags.map((t) => word(vocab.taste, t)), ...input.processTags.map((t) => word(vocab.process, t))],
           storedSuggestion: stored ? { advice: stored.advice, status: stored.status } : null,
           leans: Object.fromEntries(Object.entries(vocab.leans).map(([k, v]) => [k, { label: v.label, why: v.why }])),
           words: { taste: vocab.taste.map((w) => w.label), process: vocab.process.map((w) => w.label) },
@@ -475,8 +475,8 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const bagRow = a.bagId != null ? visibleRow(db, uid, "stash", a.bagId) : r.inventoryId != null ? visibleRow(db, uid, "stash", r.inventoryId) : null;
         if (a.bagId != null && !bagRow) return { label: "Brew setup", result: { error: "No bag with that id is visible to this person." } };
         if (target && method && setting != null) {
-          const roast = roastGrindMove(target, method, setting, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge, settings.adjustmentSize);
-          const doseMove = doseGrindMove(target, method, setting, r.doseG, dose, settings.doseNudge, settings.adjustmentSize);
+          const roast = roastGrindMove(target, method, setting, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge);
+          const doseMove = doseGrindMove(target, method, setting, r.doseG, dose, settings.doseNudge);
           const moved = moveGrind(target, setting, doseMove + (roast?.move ?? 0));
           const finerUp = effectiveRanges(target)?.direction === "finer-up";
           if (moved) { why.push(`Grind moved ${(moved.delta > 0) !== finerUp ? "coarser" : "finer"} for ${[doseMove ? "the dose" : null, roast?.move ? "the roast" : null].filter(Boolean).join(" and ")} (your Brew setup settings).`); setting = moved.dial; }
