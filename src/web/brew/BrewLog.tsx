@@ -1,7 +1,7 @@
 import { RoasterNoteFields, RoasterNoteResults } from "./RoasterNotes";
 import type { RoasterNoteScore } from "../../shared/roaster-notes";
 import { BrewPhotoFields, BrewPhotos } from "./BrewPhotos";
-import { BrewSteps, StepList } from "../cards";
+import { BrewSteps, StepList, brewCaffeineMetric } from "../cards";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
@@ -272,11 +272,13 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
   const bag = bags.find((x) => x.id === b.inventoryId);
   const grind = grindLabel(b, gear);
   const bt = b.targetSec ?? null;
+  const caffeine = brewCaffeineMetric(b);
   const facts: [string, string | null][] = [
     ["Brewer", b.brewerName],
     ["Grind category", b.method ? METHOD_LABELS[b.method] : null],
     ["Coffee", bag ? `${bag.name}${bag.roaster ? ` · ${bag.roaster}` : ""}` : b.coffee],
     ["Dose", `${b.doseG} g`],
+    ["Estimated caffeine", caffeine ? `${caffeine.value} mg${caffeine.sub ? ` · ${caffeine.sub}` : ""}` : null],
     [gear.find((g) => g.id === b.brewerId)?.defaultMethod === "espresso" || b.method === "espresso" ? "Yield" : "Water", `${b.waterG} g`],
     ["Ratio", fmtRatio(ratioOf(b.doseG, b.waterG))],
     ["Temp", b.tempC != null ? temp.fmt(b.tempC) : null],

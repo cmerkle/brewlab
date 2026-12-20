@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Insights → Overview shows estimated daily caffeine for the selected person. Shared brews split evenly, and a personal limit adds a dashed line and today’s total in the header.
-- Saved aroma scores have a visible name, and Insights uses **Aroma intensity** for its chart controls and headings. Wrapped scale readings stay in their own rows.
+- Show estimated caffeine on each brew’s details. Insights → Overview shows average daily caffeine for the selected period and daily bars with today’s intake and a dashed personal limit. Shared brews split evenly.
+- Saved brew scales and roaster-note scores have titles above full-width dot tracks. Insights names aroma **Aroma intensity** in its chart controls and headings.
 - In mobile Safari, the bottom tabs follow the visible browser height after resize and rotation.
 - Rate aroma intensity from faint to pronounced in the Brew Log and explore it in Insights.
 - Brew details show a seven-axis flavour radar for acidity, body, sweetness, clarity, extraction balance, strength, and how strongly you tasted the roaster’s notes. It uses the ratings already recorded for the cup.

@@ -1332,26 +1332,16 @@ li.card.entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 
 .water-chip svg { color: var(--muted); }
 .entry-notes { margin: 0; white-space: pre-wrap; line-height: 1.5; }
 .entry-actions { gap: 8px; }
-/* A brew's scales, one per row: low word, five dots, high word, then the words for where it landed. */
-ul.slider-dots { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .86rem; line-height: 1.35; container-type: inline-size; }
-/* Keep each row's height independent so a wrapped reading cannot overlap the next row. */
-ul.slider-dots > li {
-  display: grid; grid-template-columns: min(24%, 5.2em) max-content min(28%, 6.25em) minmax(0, 1fr);
-  align-items: center; gap: 4px 10px;
-}
-.slider-dots > li > span:not(.dots) { min-width: 0; overflow-wrap: anywhere; }
-.slider-dots .slider-low { text-align: right; }
-.slider-name { grid-column: 1 / -1; margin-top: 4px; }
-.slider-dots .dots { display: inline-flex; align-items: center; gap: 4px; }
-.slider-dots .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--fill); }
-.slider-dots .dots i.on { background: var(--chart-1); width: 10px; height: 10px; }
-.slider-said { color: var(--text); }
-ul.slider-dots.roaster-note-results > li { grid-template-columns: min(42%, 8em) max-content minmax(0, 1fr); }
-@container (max-width: 285px) {
-  ul.slider-dots:not(.roaster-note-results) > li { grid-template-columns: min(30%, 5.2em) max-content minmax(0, 1fr); column-gap: 8px; }
-  .slider-said { grid-column: 3; color: var(--muted); }
-}
-@media (max-width: 360px) { ul.slider-dots { font-size: .8rem; } }
+/* Saved scale readings: a name, a five-stop track, then the two endpoints. */
+ul.slider-dots { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; font-size: .86rem; line-height: 1.35; }
+ul.slider-dots > li { display: grid; gap: 3px; min-width: 0; }
+.slider-name { font-weight: 600; overflow-wrap: anywhere; }
+.slider-dots .dots { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 4px; min-height: 14px; }
+.slider-dots .dots::before { content: ""; position: absolute; inset-inline: 5px; top: 50%; border-top: 1px solid var(--line); }
+.slider-dots .dots i { position: relative; width: 10px; height: 10px; border-radius: 50%; background: var(--fill-2); }
+.slider-dots .dots i.on { background: var(--chart-1); }
+.slider-ends { display: flex; justify-content: space-between; gap: 8px; font-size: .78rem; overflow-wrap: anywhere; }
+.slider-ends > :last-child { text-align: right; }
 /* The scales in a form: a label, then five stops between two words (tap the chosen one again to clear). */
 div.group > .slider-fields { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 10px; padding-bottom: 12px; }
 .scale-row { display: flex; flex-direction: column; gap: 4px; }
@@ -1682,8 +1672,6 @@ a.taste-cup { text-decoration: none; }
 h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
-.cup-profile { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
-.cup-answers { flex: 1 1 300px; min-width: 0; gap: 12px; }
 .flavour-radar { display: block; width: min(100%, 320px); height: auto; margin-inline: auto; }
 .flavour-radar .radar-grid { stroke: var(--line); fill: none; }
 .flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }

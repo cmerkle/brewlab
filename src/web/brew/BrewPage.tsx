@@ -99,15 +99,11 @@ function BrewView({ b }: { b: Brew }) {
         <section className="card stack brew-section" data-testid="brew-page-cup">
           <h3 className="eyebrow">{b.brewedBy ? "Your cup" : "The cup"}</h3>
           {b.notes && <p className="entry-notes">{b.notes}</p>}
-          {hasCupDetails && <div className="cup-profile">
-            <FlavourRadar scores={b.sliders} roasterNoteScore={b.roasterNoteScore} />
-            <div className="stack cup-answers">
-              <SliderDots values={b.sliders} />
-              <RoasterNoteResults scores={b.roasterNoteScores} />
-              {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
-              {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
-            </div>
-          </div>}
+          <FlavourRadar scores={b.sliders} roasterNoteScore={b.roasterNoteScore} />
+          <SliderDots values={b.sliders} />
+          <RoasterNoteResults scores={b.roasterNoteScores} />
+          {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
+          {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
         </section>
       )}
 

@@ -149,7 +149,7 @@ When the household shares Insights, the person picker scopes the brew charts. **
 
 Every chart has a *Table* view, and hovering or tabbing to a bar shows its numbers.
 
-**Daily caffeine intake** in Insights → Overview totals estimated caffeine from the selected person’s logged brews. A brew is split evenly among the people checked in **Who drank this?**. Set a personal reference line in **Settings → Brewing → Daily caffeine limit**. The default is 400 mg, the FDA’s general reference for most adults. [FDA caffeine guidance](https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much)
+**Daily caffeine intake** in Insights → Overview totals estimated caffeine from the selected person’s logged brews. The average includes days without a logged cup in the selected period. Brew details show the drinker’s estimated share of each brew. A brew is split evenly among the people checked in **Who drank this?**. Set a personal reference line in **Settings → Brewing → Daily caffeine limit**. The default is 400 mg, the FDA’s general reference for most adults. [FDA caffeine guidance](https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much)
 
 Brewlab estimates caffeine from dose and representative dry-coffee values for Arabica and Robusta. It uses any identified decaf, half-caf and blend shares, assumes Arabica when species is unknown, and makes a rough extraction adjustment for espresso yield. It reads the linked bag’s current details where available. The chart covers logged coffee only, and actual caffeine varies by coffee and preparation. [IARC Coffee monograph](https://www.ncbi.nlm.nih.gov/books/NBK507020/) · [Review of caffeine in brewed coffee](https://pmc.ncbi.nlm.nih.gov/articles/PMC8228209/)
 

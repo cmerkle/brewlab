@@ -4,6 +4,7 @@
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
 import { groupText } from "./filters.js";
 import { coffeesIn } from "./taste.js";
+import { caffeineShareMg } from "./caffeine.js";
 
 /** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
 export const gramsOf = (b: { doseG: number | null; share?: number }) => (b.doseG ?? 0) * (b.share ?? 1);
@@ -308,6 +309,17 @@ export function eventTimeline<T>(events: InsightEvent<T>[], r: { from: Date; to:
   return periodBuckets(events, (e) => e.date, r, unit).map(({ items, ...bucket }) => ({
     ...bucket, value: items.reduce((sum, e) => sum + e.value, 0), items: items.map((e) => e.item),
   }));
+}
+
+/** A drinker's estimated caffeine on each day of the selected interval, including days with no cups. */
+export function dailyCaffeine<T extends { brewedAt: string; caffeineMg?: number | null; share?: number }>(cups: T[], range: { from: Date; to: Date }) {
+  const events = cups.flatMap((item) => {
+    const value = caffeineShareMg(item);
+    return value > 0 ? [{ date: brewDate(item.brewedAt), value, item }] : [];
+  });
+  const days = eventTimeline(events, range, "day");
+  const total = days.reduce((sum, day) => sum + day.value, 0);
+  return { days, average: days.length ? total / days.length : 0 };
 }
 
 /** Running total per day across the range, with the events that contributed that day. */

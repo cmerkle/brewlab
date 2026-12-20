@@ -74,12 +74,22 @@ export function ScaleRow({ label, low, high, middle, value, target, word, onSele
   );
 }
 
-export function ScaleDots({ value }: { value: number }) {
-  return <span className="dots" aria-hidden="true">{[1, 2, 3, 4, 5].map((n) => <i key={n} className={n === value ? "on" : ""} />)}</span>;
+export function ScaleReading({ label, low, high, value, reading }: {
+  label: string; low: string; high: string; value: number; reading: string;
+}) {
+  return (
+    <li role="img" aria-label={`${label}: ${reading}`}>
+      <span className="slider-name">{label}</span>
+      <span className="dots" aria-hidden="true">
+        {[1, 2, 3, 4, 5].map((stop) => <i key={stop} className={stop === value ? "on" : ""} />)}
+      </span>
+      <span className="slider-ends muted"><span>{low}</span><span>{high}</span></span>
+    </li>
+  );
 }
 
 /**
- * A brew's scale answers: each as a dot between its two words. `compact` (lists: Brew Log, a coffee's brews) is one line
+ * A brew's scale answers: each as a labelled track. `compact` (lists: Brew Log, a coffee's brews) is one line
  * of words instead ("A bit bitter · Just right · Clean · Leaning bright"), dial-in scales first, plain middles left out.
  */
 export function SliderDots({ values, defs, compact, offMiddle }: { values: Record<string, number> | undefined; defs?: SliderDef[]; compact?: boolean; offMiddle?: boolean }) {
@@ -101,16 +111,7 @@ export function SliderDots({ values, defs, compact, offMiddle }: { values: Recor
     <ul className="slider-dots" aria-label="How it brewed and tasted" data-testid="brew-sliders">
       {ordered.map((d) => {
         const value = values![d.id];
-        const word = stepWord(d, value);
-        return (
-          <li key={d.id} role="img" aria-label={`${d.label}: ${word}`}>
-            {d.id === "aroma" && <span className="slider-name muted">{d.label}</span>}
-            <span className="slider-low muted">{d.low}</span>
-            <ScaleDots value={value} />
-            <span className="muted">{d.high}</span>
-            <span className="slider-said">{value === 3 && !d.middle ? "In between" : word[0].toUpperCase() + word.slice(1)}</span>
-          </li>
-        );
+        return <ScaleReading key={d.id} label={d.label} low={d.low} high={d.high} value={value} reading={stepWord(d, value)} />;
       })}
     </ul>
   );

@@ -223,11 +223,14 @@ try {
     const rows = [...list.children].map((row) => ({
       box: row.getBoundingClientRect(),
       children: [...row.children].map((child) => child.getBoundingClientRect()),
+      title: row.querySelector(".slider-name")?.textContent,
+      track: row.querySelector(".dots")?.getBoundingClientRect(),
     }));
-    return rows.every(({ box, children }, index) =>
-      children.every((child) => child.top >= box.top - 1 && child.bottom <= box.bottom + 1)
+    return rows.length === 7 && rows.every(({ box, title, track, children }, index) =>
+      title && track && Math.abs(track.width - list.clientWidth) <= 1
+      && children.length === 3 && children.every((child) => child.top >= box.top - 1 && child.bottom <= box.bottom + 1)
       && (!rows[index + 1] || box.bottom <= rows[index + 1].box.top));
-  }), "wrapped readings stay inside their own rows");
+  }), "each saved scale has a title, full-width track, and endpoints within its row");
   const overflowingLabels = await radar.evaluate((chart) => {
     const { left, right } = chart.getBoundingClientRect();
     const { x: minX, y: minY, width, height } = chart.viewBox.baseVal;

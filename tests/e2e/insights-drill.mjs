@@ -73,10 +73,25 @@ try {
   await waitText(p.getByTestId("kpi-cup-cost"), "$1.20");
   const halfMg = Math.round(brew.caffeineMg / 2);
   await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
+  const average = p.getByTestId("kpi-caffeine");
+  await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 7)} mg`);
+  assert.equal(await made(p).evaluate((value) => getComputedStyle(value.closest(".num-tile")).gridColumnStart), "span 6",
+    "Brews made occupies half the headline row");
+  await p.getByRole("button", { name: "90 days" }).click();
+  const chart = p.getByTestId("chart-caffeine");
+  await p.waitForFunction(() => document.querySelectorAll('[data-testid="chart-caffeine"] .hit').length === 90);
+  assert.equal(await chart.locator(".hit").count(), 90, "long periods still show a bar position per day");
+  assert.equal(await chart.getByRole("button", { name: /earlier days|later days/i }).count(), 0);
+  await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 90)} mg`);
+  await p.getByRole("button", { name: period }).click();
   await p.getByTestId("chart-caffeine").getByTestId("column-reference").waitFor();
   await p.getByTestId("chart-caffeine").getByRole("button", { name: new RegExp(`${halfMg} mg.*Open details`) }).click();
   await waitText(details(p), `${halfMg} mg estimated`);
   await back(p);
+  await p.goto(`/#/brew/log/brew-${brew.id}`);
+  await waitText(p.getByTestId("brew-caffeine"), `${halfMg} mg`);
+  await waitText(p.getByTestId("brew-caffeine"), `${Math.round(brew.caffeineMg)} mg in the full brew`);
+  await p.goto("/#/brew/insights");
   console.log("✓ Pat drank 12 g and used 6 g, with no brews made");
 
   const dialog = p.getByRole("dialog");
