@@ -1334,18 +1334,16 @@ li.card.entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 
 .water-chip svg { color: var(--muted); }
 .entry-notes { margin: 0; white-space: pre-wrap; line-height: 1.5; }
 .entry-actions { gap: 8px; }
-/* Saved scale readings: a name, a five-stop track, then the two endpoints. */
-ul.slider-dots { list-style: none; width: min(100%, 240px); margin: 0; padding: 0; display: grid; gap: 14px; font-size: .86rem; line-height: 1.35; }
-ul.slider-dots > li { display: grid; gap: 4px; min-width: 0; }
-.slider-name { font-weight: 600; overflow-wrap: anywhere; }
-.slider-dots .dots { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 4px; min-height: 22px; }
-.slider-dots .dots::before { content: ""; position: absolute; inset-inline: 9px; top: 50%; border-top: 1px solid var(--line); }
-.slider-dots .dots i { position: relative; display: grid; place-items: center; flex: 0 0 18px; height: 18px; }
-.slider-dots .dots i::after { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--fill-2); }
-.slider-dots .dots i.on::after { width: 18px; height: 18px; background: var(--chart-1); }
-.slider-ends { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; font-size: .78rem; overflow-wrap: anywhere; }
-.slider-mid { text-align: center; }
-.slider-ends > :last-child { grid-column: 3; text-align: right; }
+ul.slider-dots { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px 24px; font-size: .86rem; line-height: 1.35; }
+ul.slider-dots > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.slider-copy { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.slider-name { font-weight: 600; }
+.slider-reading { font-size: .78rem; }
+.slider-reading::first-letter { text-transform: uppercase; }
+.slider-dots .dots { display: flex; align-items: center; gap: 6px; }
+.slider-dots .dots i { display: grid; place-items: center; width: 14px; height: 14px; }
+.slider-dots .dots i::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--fill-2); }
+.slider-dots .dots i.on::after { width: 14px; height: 14px; background: var(--chart-1); }
 /* The scales in a form: a label, then five stops between two words (tap the chosen one again to clear). */
 div.group > .slider-fields { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 10px; padding-bottom: 12px; }
 .scale-row { display: flex; flex-direction: column; gap: 4px; }
@@ -1677,7 +1675,8 @@ h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
 .cup-profile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
-.cup-scales { flex: 1 1 290px; min-width: 0; }
+.cup-scales { flex: 1 1 290px; min-width: 0; container-type: inline-size; }
+@container (width >= 480px) { .cup-scales .slider-dots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .flavour-radar { display: block; width: min(100%, 320px); height: auto; margin-inline: auto; }
 .flavour-radar .radar-grid { stroke: var(--line); fill: none; }
 .flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }

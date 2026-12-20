@@ -224,20 +224,18 @@ try {
   check(await scales.evaluate((list) => {
     const rows = [...list.children].map((row) => ({
       box: row.getBoundingClientRect(),
-      children: [...row.children].map((child) => child.getBoundingClientRect()),
-      title: row.querySelector(".slider-name")?.textContent,
-      track: row.querySelector(".dots")?.getBoundingClientRect(),
+      copy: row.querySelector(".slider-copy").getBoundingClientRect(),
+      dots: row.querySelector(".dots").getBoundingClientRect(),
     }));
-    return list.clientWidth <= 240 && rows.length === 7 && rows.every(({ box, title, track, children }, index) =>
-      title && track && Math.abs(track.width - list.clientWidth) <= 1
-      && children.length === 3 && children.every((child) => child.top >= box.top - 1 && child.bottom <= box.bottom + 1)
+    return rows.length === 7 && rows.every(({ box, copy, dots }, index) =>
+      copy.right <= dots.left && dots.right <= box.right + 1
       && (!rows[index + 1] || box.bottom <= rows[index + 1].box.top));
-  }), "each saved scale has a title, compact track, and endpoints within its row");
-  check(await scales.getByRole("img", { name: /^Sour or bitter:/ }).locator(".slider-mid").textContent() === "Balanced"
-    && await scales.getByRole("img", { name: /^Strength:/ }).locator(".slider-mid").textContent() === "Just right",
-    "only the named dial-in targets label their middle stop");
-  check(await aroma.evaluate((row) => getComputedStyle(row.querySelector(".dots i"), "::after").width === "14px"
-    && getComputedStyle(row.querySelector(".dots i.on"), "::after").width === "18px"),
+  }), "each saved reading sits next to its dots on a narrow screen");
+  check(await scales.getByRole("img", { name: /^Sour or bitter:/ }).locator(".slider-reading").textContent() === "a bit bitter"
+    && await aroma.locator(".slider-reading").textContent() === "pronounced",
+    "the saved scales describe each selected result");
+  check(await aroma.evaluate((row) => getComputedStyle(row.querySelector(".dots i"), "::after").width === "10px"
+    && getComputedStyle(row.querySelector(".dots i.on"), "::after").width === "14px"),
     "the selected dot is larger than the other stops");
   const overflowingLabels = await radar.evaluate((chart) => {
     const { left, right } = chart.getBoundingClientRect();
@@ -250,12 +248,17 @@ try {
     return left >= 0 && right <= window.innerWidth ? outsideChart : [...outsideChart, "chart exceeds the viewport"];
   });
   check(!overflowingLabels.length, `the radar and its labels fit a narrow screen${overflowingLabels.length ? `: ${overflowingLabels.join(", ")}` : ""}`);
-  await p.setViewportSize({ width: 890, height: 626 });
+  await p.setViewportSize({ width: 1024, height: 626 });
   check(await p.getByTestId("brew-page-cup").evaluate((card) => {
     const chart = card.querySelector(".flavour-radar").getBoundingClientRect();
     const scales = card.querySelector(".cup-scales").getBoundingClientRect();
     return chart.right < scales.left && Math.abs(chart.top - scales.top) < 2;
   }), "the radar sits to the left of the scales on a wide screen");
+  check(await scales.evaluate((list) => {
+    const first = list.children[0].getBoundingClientRect();
+    const second = list.children[1].getBoundingClientRect();
+    return first.top === second.top && first.right < second.left;
+  }), "the scales form two columns on a wide screen");
   await p.setViewportSize(viewport);
   await p.goto(`${BASE}/#/brew/insights/taste`);
   const rollup = await p.getByTestId("taste-roaster-notes").innerText();

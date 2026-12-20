@@ -74,26 +74,24 @@ export function ScaleRow({ label, low, high, middle, value, target, word, onSele
   );
 }
 
-export function ScaleReading({ label, low, high, middle, value, reading }: {
-  label: string; low: string; high: string; middle?: string; value: number; reading: string;
+export function ScaleReading({ label, value, reading }: {
+  label: string; value: number; reading: string;
 }) {
   return (
     <li role="img" aria-label={`${label}: ${reading}`}>
-      <span className="slider-name">{label}</span>
+      <span className="slider-copy">
+        <span className="slider-name">{label}</span>
+        <span className="slider-reading muted">{reading}</span>
+      </span>
       <span className="dots" aria-hidden="true">
         {[1, 2, 3, 4, 5].map((stop) => <i key={stop} className={stop === value ? "on" : ""} />)}
-      </span>
-      <span className="slider-ends muted">
-        <span>{low}</span>
-        {middle && <span className="slider-mid">{middle}</span>}
-        <span>{high}</span>
       </span>
     </li>
   );
 }
 
 /**
- * A brew's scale answers: each as a labelled track. `compact` (lists: Brew Log, a coffee's brews) is one line
+ * A brew's scale answers: each as a named reading with five dots. `compact` (lists: Brew Log, a coffee's brews) is one line
  * of words instead ("A bit bitter · Just right · Clean · Leaning bright"), dial-in scales first, plain middles left out.
  */
 export function SliderDots({ values, defs, compact, offMiddle }: { values: Record<string, number> | undefined; defs?: SliderDef[]; compact?: boolean; offMiddle?: boolean }) {
@@ -115,8 +113,7 @@ export function SliderDots({ values, defs, compact, offMiddle }: { values: Recor
     <ul className="slider-dots" aria-label="How it brewed and tasted" data-testid="brew-sliders">
       {ordered.map((d) => {
         const value = values![d.id];
-        return <ScaleReading key={d.id} label={d.label} low={d.low} high={d.high}
-          middle={d.target === "middle" ? d.middle : undefined} value={value} reading={stepWord(d, value)} />;
+        return <ScaleReading key={d.id} label={d.label} value={value} reading={stepWord(d, value)} />;
       })}
     </ul>
   );
