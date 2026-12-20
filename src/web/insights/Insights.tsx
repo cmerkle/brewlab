@@ -208,7 +208,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
   const usedTl = useMemo(() => eventTimeline(used, d.range, unit), [used, d, unit]);
-  const caffeine = useMemo(() => who !== "household" && tab === "overview" ? dailyCaffeine(d.drankInP, d.range) : null, [d, who, tab]);
+  const caffeine = useMemo(() => who !== "household" && tab === "overview" ? dailyCaffeine(d.drankInP, d.range, unit) : null, [d, who, tab, unit]);
   const costTl = useMemo(() => costTimeline(d.drankInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
   const nBrews = d.madeInP.length;
   const brewStreak = streak(d.made, now);
@@ -308,7 +308,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           spark: ratingTl.map((b) => (b.rated ? b.ratingSum / b.rated : null)),
           sub: delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`) },
         ...(caffeine ? [{ key: "caffeine" as const, label: "Avg daily caffeine", value: Math.round(caffeine.average).toLocaleString(),
-          unit: "mg", featured: true, testId: "kpi-caffeine" }] : []),
+          unit: "mg", featured: true, testId: "kpi-caffeine", spark: caffeine.buckets.map((b) => b.value) }] : []),
       ]} />
       <MetricCards label="Overview totals" max={3} tiles={[
         { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },
@@ -320,7 +320,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       ]} />
       </div>
 
-      {caffeine && <CaffeineChart key={who} days={caffeine.days} range={d.range} unit={unit} personId={person?.id}
+      {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} personId={person?.id}
         ownLimit={settings.dailyCaffeineLimitMg}
         onBucket={(label, cups) => openDrill("Caffeine intake", label, { cups, noun: "cup", caffeine: true })} />}
 

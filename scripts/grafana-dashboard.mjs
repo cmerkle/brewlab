@@ -308,6 +308,21 @@ pie("Tastings by verdict", m("tastings"), "verdict", { w: 8, h: 8 });
 stat("Brewlab version", m("info"), { w: 4, h: 8, format: "table", fields: "/^version$/", textMode: "value", colorMode: "none" });
 stat("AI provider", m("ai_configured"), { w: 4, h: 8, colorMode: "none", mappings: [{ type: "value", options: { 0: { text: "Off" }, 1: { text: "On" } } }] });
 
+row("Caffeine");
+const caffeineToday = "caffeine_estimated_window_milligrams", caffeineAvg = "caffeine_daily_average_window_milligrams";
+const caffeineForPerson = (name, window) => `max by (job, instance, person_id) (${m(name, `person_id!="household",window="${window}"`)})`;
+stat("Household caffeine today", m(caffeineToday, 'person_id="household",window="today"'), { w: 6, h: 7, unit: "suffix: mg", decimals: 0,
+  description: "Estimated caffeine in logged coffee since local midnight. A shared brew counts once." });
+stat("Household daily average (7 days)", m(caffeineAvg, 'person_id="household",window="7d"'), { w: 6, h: 7, unit: "suffix: mg/day", decimals: 0 });
+table("Personal caffeine intake", [
+  { expr: caffeineForPerson(caffeineToday, "today") },
+  { expr: caffeineForPerson(caffeineAvg, "7d") },
+  { expr: m("caffeine_daily_limit_milligrams") },
+], { w: 12, h: 7, decimals: 0, description: "Account IDs match Brewlab household members. Shared brews split evenly.",
+  rename: { person_id: "Account ID", "Value #A": "Today (mg)", "Value #B": "7-day avg (mg/day)", "Value #C": "Daily limit (mg)" } });
+bars("Estimated household caffeine by day", [{ expr: `sum by (day) (${m("caffeine_estimated_by_day_milligrams", 'person_id="household"')})` }], "day",
+  { w: 24, unit: "suffix: mg", decimals: 0, toTime: "YYYY-MM-DD", showValue: "never", spacing: 120, sortBy: "day", rename: { Value: "Estimated caffeine" } });
+
 /* ---------- the dashboard ---------- */
 const dashboard = {
   __inputs: [],

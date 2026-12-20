@@ -77,6 +77,25 @@ for (const [rating, day] of [[4, "2020-01-05"], [5, "2020-01-10"], [3, "2020-01-
   assert.equal((await call("POST", "/api/brews", { coffee: "Old lot", inventoryId: old.id, doseG: 15, waterG: 250, rating, grinderId: small.id, grinderName: small.name, brewedAt: `${day}T08:00:00.000Z` })).status, 200);
 const recipe = (await call("POST", "/api/recipes", { name: "Morning cone", doseG: 15, waterG: 250, steps: [{ label: "Bloom", atSec: 0, targetWaterG: 40 }] })).body;
 
+test("the assistant estimates a person's share of logged caffeine and respects brew visibility", () => {
+  const data = openDb(path.join(tmp, "caffeine.sqlite"));
+  const stamp = new Date().toISOString();
+  data.prepare("INSERT INTO users (id, name, createdAt, updatedAt) VALUES (2, 'Test Drinker', ?, ?)").run(stamp, stamp);
+  data.prepare("INSERT INTO user_settings (userId, key, value) VALUES (2, 'dailyCaffeineLimitMg', '275')").run();
+  const insert = data.prepare("INSERT INTO brews (userId, brewedAt, method, doseG, waterG, brewerDrank) VALUES (1, '2020-01-05', 'pourover', 20, 320, ?)");
+  const shared = Number(insert.run(1).lastInsertRowid);
+  const privateBrew = Number(insert.run(1).lastInsertRowid);
+  data.prepare("INSERT INTO brew_drinkers (brewId, userId) VALUES (?, 2)").run(shared);
+  const runner = new ToolRunner(assistantContext(data, 2, getSettings(data, 2)).tools);
+  const intake = JSON.parse(runner.run("caffeine_intake", { from: "2020-01-05", to: "2020-01-06" }));
+  assert.deepEqual([intake.estimatedTotalMg, intake.estimatedDailyAverageMg, intake.dailyLimitMg, intake.calendarDays], [108, 54, 275, 2]);
+  assert.deepEqual(intake.perDay, [{ date: "2020-01-05", estimatedCaffeineMg: 108 }]);
+  const brew = JSON.parse(runner.run("get_brew", { id: shared }));
+  assert.deepEqual([brew.estimatedCaffeineMg, brew.estimatedCaffeineFullBrewMg], [108, 216]);
+  assert.match(JSON.parse(runner.run("get_brew", { id: privateBrew })).error, /No brew/);
+  data.close();
+});
+
 test("the snapshot is small and the tools reach the rest", () => {
   const ctx = assistantContext(db, 1, getSettings(db, 1));
   const snap = ctx.snapshot();

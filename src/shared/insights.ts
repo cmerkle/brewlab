@@ -312,14 +312,21 @@ export function eventTimeline<T>(events: InsightEvent<T>[], r: { from: Date; to:
 }
 
 /** A drinker's estimated caffeine on each day of the selected interval, including days with no cups. */
-export function dailyCaffeine<T extends { brewedAt: string; caffeineMg?: number | null; share?: number }>(cups: T[], range: { from: Date; to: Date }) {
+export function dailyCaffeine<T extends { brewedAt: string; caffeineMg?: number | null; share?: number }>(
+  cups: T[], range: { from: Date; to: Date }, unit: Unit = "day",
+) {
   const events = cups.flatMap((item) => {
     const value = caffeineShareMg(item);
     return value > 0 ? [{ date: brewDate(item.brewedAt), value, item }] : [];
   });
   const days = eventTimeline(events, range, "day");
   const total = days.reduce((sum, day) => sum + day.value, 0);
-  return { days, average: days.length ? total / days.length : 0 };
+  // Average within each bucket (including partial weeks/months) to compare to a daily limit.
+  const buckets = unit === "day" ? days : periodBuckets(days, (day) => day.start, range, unit).map(({ items, ...bucket }) => ({
+    ...bucket, value: items.length ? items.reduce((sum, day) => sum + day.value, 0) / items.length : 0,
+    items: items.flatMap((day) => day.items),
+  }));
+  return { buckets, average: days.length ? total / days.length : 0, today: days.at(-1)?.value ?? 0 };
 }
 
 /** Running total per day across the range, with the events that contributed that day. */

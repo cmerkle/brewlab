@@ -75,6 +75,7 @@ try {
   await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
   const average = p.getByTestId("kpi-caffeine");
   await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 7)} mg`);
+  await average.getByTestId("sparkline").waitFor();
   assert.equal(await made(p).evaluate((value) => getComputedStyle(value.closest(".num-tile")).gridColumnStart), "span 6",
     "Brews made occupies half the headline row");
   await p.getByRole("button", { name: "90 days" }).click();

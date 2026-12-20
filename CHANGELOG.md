@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-- Show estimated caffeine on each brew’s details. The Overview chart follows Day, Week and Month and shows today’s intake and the personal limit. Shared brews split evenly.
+- Show estimated caffeine on each brew’s details. The Overview chart and average sparkline follow Day, Week and Month. Shared brews split evenly. Caffeine estimates are also available to the assistant and in Prometheus and Grafana.
 - Saved brew scales and roaster-note scores have titles above full-width dot tracks. Insights names aroma **Aroma intensity** in its chart controls and headings.
 - In mobile Safari, the bottom tabs follow the visible browser height after resize and rotation.
 - Rate aroma intensity from faint to pronounced in the Brew Log and explore it in Insights.
-- Brew details show a seven-axis flavour radar for acidity, body, sweetness, clarity, extraction balance, strength, and how strongly you tasted the roaster’s notes. It uses the ratings already recorded for the cup.
+- Brew details show an eight-axis flavour radar including aroma. The radar sits to the left of the scales on wide screens.
+- Insights uses scale names in table headings and menus, and puts the endpoint labels beneath the numbered stops.
 - Rate how clearly you tasted each of the roaster’s notes on a brew. Insights uses one combined scale across coffees for Taste charts and as an outcome on Coffee and Brewing.
 - Add and remove photos on Brew Log entries, including after a timed brew. Brew photos follow household access to the brew.
 - For next time sizes trials from the brew and its history. Poorly rated filter brews get a measurable first adjustment, with smaller moves for fine-tuning. It can test ratio for a weak, bitter cup or give a pour-count or agitation trial when the brew points to technique.

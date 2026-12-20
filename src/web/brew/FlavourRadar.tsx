@@ -2,20 +2,21 @@ import { useId } from "react";
 import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
 
 const AXES = [
-  { id: "acidity", label: "Acidity", anchor: "middle", labelX: 160, labelY: 17 },
-  { id: "body", label: "Body", anchor: "start", labelX: 230, labelY: 69 },
-  { id: "sweetness", label: "Sweetness", anchor: "start", labelX: 241, labelY: 133 },
-  { id: ROASTER_NOTE_SCALE.id, label: "Roaster notes", anchor: "start", labelX: 199, labelY: 206 },
-  { id: "extraction", label: "Extraction balance", anchor: "end", labelX: 136, labelY: 206 },
-  { id: "strength", label: "Strength", anchor: "end", labelX: 76, labelY: 133 },
-  { id: "clarity", label: "Clarity", anchor: "end", labelX: 90, labelY: 69 },
+  { id: "acidity", label: "Acidity", anchor: "middle", labelX: 160, labelY: 13 },
+  { id: "body", label: "Body", anchor: "start", labelX: 223, labelY: 53 },
+  { id: "sweetness", label: "Sweetness", anchor: "start", labelX: 245, labelY: 110 },
+  { id: ROASTER_NOTE_SCALE.id, label: "Roaster notes", anchor: "start", labelX: 223, labelY: 171 },
+  { id: "extraction", label: "Extraction balance", anchor: "middle", labelX: 160, labelY: 207 },
+  { id: "strength", label: "Strength", anchor: "end", labelX: 97, labelY: 171 },
+  { id: "clarity", label: "Clarity", anchor: "end", labelX: 75, labelY: 110 },
+  { id: "aroma", label: "Aroma", anchor: "end", labelX: 97, labelY: 53 },
 ] as const;
 const directions = AXES.map((axis, index) => {
   const angle = 2 * Math.PI * index / AXES.length;
   return { ...axis, dx: Math.sin(angle), dy: -Math.cos(angle) };
 });
 
-const CX = 160, CY = 123, RADIUS = 74;
+const CX = 160, CY = 117, RADIUS = 74;
 const STOPS = [1, 2, 3, 4, 5];
 const point = ({ dx, dy }: typeof directions[number], value: number) => ({
   x: CX + dx * RADIUS * value / 5,
@@ -40,7 +41,7 @@ export function FlavourRadar({ scores, roasterNoteScore }: { scores?: Record<str
   return (
     <svg className="flavour-radar" viewBox="-10 0 340 234" role="img" aria-labelledby={titleId} data-testid="flavour-radar">
       <title id={titleId}>Flavour profile. {axes.map(({ id, label, value }) => {
-        const name = id === ROASTER_NOTE_SCALE.id ? ROASTER_NOTE_SCALE.label : label;
+        const name = id === ROASTER_NOTE_SCALE.id ? ROASTER_NOTE_SCALE.label : id === "aroma" ? "Aroma intensity" : label;
         return `${name}: ${value == null ? "not rated" : `${displayScore(value)} of 5`}`;
       }).join(". ")}.</title>
       <g aria-hidden="true">

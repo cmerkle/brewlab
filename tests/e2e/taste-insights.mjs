@@ -116,6 +116,7 @@ try {
 
   await step("heatmap: difference from all cups, and a heading opens that scale across groups", async () => {
     const card = page.getByTestId("taste-matrix"); await card.scrollIntoViewIfNeeded();
+    assert.equal(await card.locator("button.heat-col").first().textContent(), "Sour / bitter");
     await card.getByRole("button", { name: "Against all cups", exact: true }).click();
     assert.match(await card.locator("button.heat-tile b").first().textContent(), /^[+−]?\d\.\d$/);
     await card.getByRole("button", { name: "Average", exact: true }).click();
@@ -193,6 +194,9 @@ try {
     await drill.waitFor({ state: "detached" });
     assert.match(await page.getByTestId("taste-profile").innerText(), /Roaster notes tasted/);
     assert.match(await page.getByTestId("taste-stops").getByTestId("taste-stop-chart").last().innerText(), /1 rated cup|2 rated cups/);
+    const stopChart = page.getByTestId("taste-stops").getByTestId("taste-stop-chart").last();
+    assert.deepEqual(await stopChart.locator(".taste-plot-ends span").allTextContents(), ["Not detected", "Dominant"]);
+    assert.equal(await stopChart.locator("svg text").filter({ hasText: /Not detected|Dominant/ }).count(), 0);
     await page.getByTestId("taste-matrix").getByRole("button", { name: /^Roaster notes tasted: show it/ }).click();
     assert.equal(await page.getByTestId("taste-break-scale").inputValue(), "roaster-notes");
     await page.getByTestId("taste-time-scales").selectOption("roaster-notes");

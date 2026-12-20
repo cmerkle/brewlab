@@ -209,11 +209,12 @@ try {
   check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
     && await aroma.locator(".dots i:nth-child(5).on").count() === 1, "the saved five-dot aroma scale has a visible name");
   const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
-  check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 7,
-    "the brew page shows all seven scored axes in the flavour radar");
+  check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 8,
+    "the brew page shows all eight scored axes in the flavour radar");
   const profile = await radar.locator("title").textContent() ?? "";
   check(/Roaster notes tasted: 4\.5 of 5\. Extraction balance: 3 of 5\. Strength: 5 of 5/.test(profile),
     "the radar uses the note average, maps a bit bitter to 3/5 balance, and keeps the strength score");
+  check(profile.includes("Aroma intensity: 5 of 5"), "the radar includes the aroma score");
   check(await savedNote.locator(".dots i").count() === 5 && await savedNote.locator(".dots i:nth-child(5).on").count() === 1,
     "the brew page marks the saved roaster note intensity on the five-dot scale");
   const viewport = p.viewportSize();
@@ -241,7 +242,13 @@ try {
     });
     return left >= 0 && right <= window.innerWidth ? outsideChart : [...outsideChart, "chart exceeds the viewport"];
   });
-  check(!overflowingLabels.length, `the seven-axis radar and its labels fit a narrow screen${overflowingLabels.length ? `: ${overflowingLabels.join(", ")}` : ""}`);
+  check(!overflowingLabels.length, `the radar and its labels fit a narrow screen${overflowingLabels.length ? `: ${overflowingLabels.join(", ")}` : ""}`);
+  await p.setViewportSize({ width: 890, height: 626 });
+  check(await p.getByTestId("brew-page-cup").evaluate((card) => {
+    const chart = card.querySelector(".flavour-radar").getBoundingClientRect();
+    const scales = card.querySelector(".cup-scales").getBoundingClientRect();
+    return chart.right < scales.left && Math.abs(chart.top - scales.top) < 2;
+  }), "the radar sits to the left of the scales on a wide screen");
   await p.setViewportSize(viewport);
   await p.goto(`${BASE}/#/brew/insights/taste`);
   const rollup = await p.getByTestId("taste-roaster-notes").innerText();

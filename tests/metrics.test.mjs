@@ -12,7 +12,7 @@ process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"))
 
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
-const { render } = await import("../dist/server/metrics.js");
+const { collect, render } = await import("../dist/server/metrics.js");
 
 /** name{labels} → value, for the lines that aren't comments. */
 function parse(text) {
@@ -28,6 +28,26 @@ function parse(text) {
 test("label values are escaped; missing ones read none", () => {
   const t = render([{ name: "x", help: "h", type: "gauge", samples: [{ labels: { a: 'say "hi"\\\n', b: null }, value: 1.23456 }] }]);
   assert.equal(t, '# HELP x h\n# TYPE x gauge\nx{a="say \\"hi\\"\\\\\\n",b="none"} 1.235\n');
+});
+
+test("caffeine metrics count the full brew once and split estimates by drinker", () => {
+  const db = openDb(path.join(tmp, "caffeine.sqlite"));
+  const now = new Date(2026, 11, 20, 12);
+  const timestamp = now.toISOString();
+  db.prepare("INSERT INTO users (id, name, createdAt, updatedAt) VALUES (2, 'Test Drinker', ?, ?)").run(timestamp, timestamp);
+  db.prepare("INSERT INTO user_settings (userId, key, value) VALUES (2, 'dailyCaffeineLimitMg', '275')").run();
+  const insert = db.prepare("INSERT INTO brews (userId, brewedAt, method, doseG, waterG, brewerDrank) VALUES (1, '2026-12-20', ?, ?, ?, ?)");
+  const add = db.prepare("INSERT INTO brew_drinkers (brewId, userId) VALUES (?, 2)");
+  add.run(insert.run("pourover", 20, 320, 1).lastInsertRowid);
+  add.run(insert.run("espresso", 18, 36, 0).lastInsertRowid);
+  const text = render(collect(db, now)), m = parse(text);
+  assert.equal(m.get('brewlab_caffeine_estimated_by_day_milligrams{person_id="household",day="2026-12-20"}'), 388.8);
+  assert.equal(m.get('brewlab_caffeine_estimated_window_milligrams{person_id="1",window="today"}'), 108);
+  assert.equal(m.get('brewlab_caffeine_estimated_window_milligrams{person_id="2",window="today"}'), 280.8);
+  assert.equal(m.get('brewlab_caffeine_daily_average_window_milligrams{person_id="2",window="7d"}'), 40.114);
+  assert.equal(m.get('brewlab_caffeine_daily_limit_milligrams{person_id="2"}'), 275);
+  assert.doesNotMatch(text, /Test Drinker/);
+  db.close();
 });
 
 test("/metrics: off by default, then brews, grams, dimensions and the stash", async () => {

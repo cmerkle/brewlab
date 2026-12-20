@@ -64,7 +64,8 @@ function BrewView({ b }: { b: Brew }) {
       } },
   ];
   const title = b.coffee ?? b.recipeName ?? "Brew";
-  const hasCupDetails = Boolean(b.tasteTags?.length || b.processTags?.length || b.roasterNoteScores?.length || Object.keys(b.sliders ?? {}).length);
+  const hasCupScales = Boolean(b.roasterNoteScores?.length || Object.keys(b.sliders ?? {}).length);
+  const hasCupDetails = b.notes || hasCupScales || b.tasteTags?.length || b.processTags?.length;
   // Just you drank it: the hero's stars already say it all.
   const others = household && !(people.length === 1 && people[0].you);
   return (
@@ -95,13 +96,17 @@ function BrewView({ b }: { b: Brew }) {
       <BrewPhotos photos={b.photos} />
       <BrewNumbers b={b} />
 
-      {(b.notes || hasCupDetails) && (
+      {Boolean(hasCupDetails) && (
         <section className="card stack brew-section" data-testid="brew-page-cup">
           <h3 className="eyebrow">{b.brewedBy ? "Your cup" : "The cup"}</h3>
           {b.notes && <p className="entry-notes">{b.notes}</p>}
-          <FlavourRadar scores={b.sliders} roasterNoteScore={b.roasterNoteScore} />
-          <SliderDots values={b.sliders} />
-          <RoasterNoteResults scores={b.roasterNoteScores} />
+          {hasCupScales && <div className="cup-profile">
+            <FlavourRadar scores={b.sliders} roasterNoteScore={b.roasterNoteScore} />
+            <div className="stack cup-scales">
+              <SliderDots values={b.sliders} />
+              <RoasterNoteResults scores={b.roasterNoteScores} />
+            </div>
+          </div>}
           {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
           {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
         </section>

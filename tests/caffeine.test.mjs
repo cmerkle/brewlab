@@ -26,7 +26,7 @@ test("daily average uses the entire person's interval, including days without a 
     { brewedAt: "2026-12-01", caffeineMg: 300 },
   ];
   const result = dailyCaffeine(cups, periodRange("7d", new Date(2026, 11, 20)));
-  assert.deepEqual(result.days.map((day) => day.value), [0, 0, 0, 0, 100, 0, 180]);
+  assert.deepEqual(result.buckets.map((day) => day.value), [0, 0, 0, 0, 100, 0, 180]);
   assert.equal(result.average, 40);
 });
 

@@ -831,6 +831,8 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .chart .column-reference { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; }
 .chart .axis { stroke: var(--muted); stroke-opacity: .5; stroke-width: 1; }
 .chart .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.taste-plot-ends { display: flex; justify-content: space-between; gap: 8px; font-size: .72rem; overflow-wrap: anywhere; }
+.taste-plot-ends > :last-child { text-align: right; }
 .chart .peak { fill: var(--text); font-size: 12px; font-weight: 700; }
 .chart .col { fill: var(--chart-1); transition: opacity .1s; }
 .chart .col.hot { opacity: .72; }
@@ -1672,6 +1674,8 @@ a.taste-cup { text-decoration: none; }
 h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
+.cup-profile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.cup-scales { flex: 1 1 290px; min-width: 0; }
 .flavour-radar { display: block; width: min(100%, 320px); height: auto; margin-inline: auto; }
 .flavour-radar .radar-grid { stroke: var(--line); fill: none; }
 .flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }

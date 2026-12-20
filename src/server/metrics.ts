@@ -14,12 +14,13 @@ import { getSettings, householdSettings } from "./settings.js";
 import { listBackups } from "./backup.js";
 import { loadVocab, loadBrewVocab } from "./catalog.js";
 import { llmConfig } from "./llm.js";
-import { inventoryRow } from "./routes-brew.js";
+import { decorateBrews, inventoryRow } from "./routes-brew.js";
 import { VERSION } from "./about.js";
 import { BREW_FACETS, withBags, type FilterBag, type FilterBrew } from "../shared/brewfilter.js";
 import { restState } from "../shared/stash.js";
 import { bagStats, effectiveWindow } from "../shared/coffee.js";
 import { stepWord } from "../shared/suggest.js";
+import { brewDate } from "../shared/insights.js";
 
 type Labels = Record<string, string | number | null | undefined>;
 interface Family { name: string; help: string; type: "gauge" | "counter"; samples: { labels: Labels; value: number }[] }
@@ -88,6 +89,42 @@ export function collect(db: DB, now = new Date()): Family[] {
   const inWindow = (days: number) => brews.filter((b) => new Date(b.brewedAt) >= since(days));
   add("brews_window", "Brews in the last N local days (today = since midnight).", "gauge", windows.map(([w, d]) => ({ labels: { window: w }, value: inWindow(d).length })));
   add("coffee_used_window_grams", "Coffee brewed in the last N local days, in grams.", "gauge", windows.map(([w, d]) => ({ labels: { window: w }, value: grams(inWindow(d)) })));
+
+  // Account IDs give scrapers a stable dimension without exporting names. The household counts each full brew once.
+  const caffeine = new Map<string, Map<string, number>>([["household", new Map()]]);
+  for (const { id } of db.prepare("SELECT id FROM users ORDER BY id").all() as { id: number }[]) caffeine.set(String(id), new Map());
+  const addCaffeine = (person: string, day: string, mg: number) => {
+    const intake = caffeine.get(person);
+    if (intake) intake.set(day, (intake.get(day) ?? 0) + mg);
+  };
+  for (const b of decorateBrews(db, brews, 1, true)) {
+    const date = brewDate(b.brewedAt);
+    if (b.caffeineMg == null || !Number.isFinite(date.getTime()) || localDay(date) > today) continue;
+    const day = localDay(date);
+    addCaffeine("household", day, b.caffeineMg);
+    const drinkers = (b.drinkers as { id: number; drank?: boolean }[]).filter((d) => d.drank !== false);
+    for (const drinker of drinkers) addCaffeine(String(drinker.id), day, b.caffeineMg / drinkers.length);
+  }
+  const oldestCaffeineDay = localDay(since(400));
+  const dailyCaffeine: Family["samples"] = [], caffeineWindows: Family["samples"] = [], caffeineAverages: Family["samples"] = [];
+  for (const [person_id, intake] of caffeine) {
+    // Include today's point even before the first cup.
+    if (!intake.has(today)) intake.set(today, 0);
+    for (const [day, value] of [...intake].sort(([a], [b]) => a.localeCompare(b))) {
+      if (day >= oldestCaffeineDay) dailyCaffeine.push({ labels: { person_id, day }, value });
+    }
+    for (const [window, days] of windows) {
+      const first = localDay(since(days));
+      const value = [...intake].reduce((sum, [day, mg]) => sum + (day >= first ? mg : 0), 0);
+      caffeineWindows.push({ labels: { person_id, window }, value });
+      caffeineAverages.push({ labels: { person_id, window }, value: value / days });
+    }
+  }
+  add("caffeine_estimated_by_day_milligrams", "Estimated caffeine on logged days in the last 400 local days, by account ID or household.", "gauge", dailyCaffeine);
+  add("caffeine_estimated_window_milligrams", "Estimated caffeine from logged coffee in the selected local-day window, split evenly among drinkers.", "gauge", caffeineWindows);
+  add("caffeine_daily_average_window_milligrams", "Estimated caffeine per calendar day in the selected window, including days without a cup.", "gauge", caffeineAverages);
+  add("caffeine_daily_limit_milligrams", "Configured personal daily caffeine limit by account ID.", "gauge", [...caffeine.keys()]
+    .filter((id) => id !== "household").map((person_id) => ({ labels: { person_id }, value: (person_id === "1" ? settings : getSettings(db, Number(person_id))).dailyCaffeineLimitMg })));
 
   const days = new Set(brews.map((b) => localDay(new Date(b.brewedAt))));
   let streak = 0;

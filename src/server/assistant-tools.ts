@@ -27,7 +27,8 @@ import { tasteSummary, describe } from "./taste.js";
 import { freshnessAge } from "../shared/stash.js";
 import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
-import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDate, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
+import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
+import { caffeineShareMg } from "../shared/caffeine.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
 import { httpUrl } from "../shared/url.js";
 import { blendWords } from "../shared/composition.js";
@@ -108,6 +109,10 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   const allRecipes = once(() => visibleRecipes(db, uid));
   const gearRows = visibleRows(db, uid, "gear", { order: "type, name" }).map(gearRow);
   const grinder = (id: string) => gearRows.find((g: any) => g.id === id && g.type === "grinder");
+  const caffeineBrief = (b: { caffeineMg?: number | null; share?: number }) => b.caffeineMg == null ? {} : {
+    estimatedCaffeineMg: Math.round(caffeineShareMg(b)),
+    estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
+  };
   const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod,
     ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null }, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
   // brewedOn is the local day, the one the log shows and from/to filter on.
@@ -205,17 +210,17 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         if (a.sort === "rating") list = [...list].sort((x: any, y: any) => (y.rating ?? -1) - (x.rating ?? -1));
         const rated = list.filter((b: any) => b.rating != null);
         const p = page(list, a.offset, a.limit);
-        return { label: "your brews", result: { ...p, items: p.items.map(brewBrief), avgRating: rated.length ? Math.round((rated.reduce((s: number, b: any) => s + b.rating, 0) / rated.length) * 10) / 10 : null } };
+        return { label: "your brews", result: { ...p, items: p.items.map((b) => ({ ...brewBrief(b), ...caffeineBrief(b) })), avgRating: rated.length ? Math.round((rated.reduce((s: number, b: any) => s + b.rating, 0) / rated.length) * 10) / 10 : null } };
       },
     },
     {
       name: "get_brew",
-      description: "One brew's full record: steps, each step as brewed (planned vs actual start and grams poured), water, everyone's ratings and notes.",
+      description: "One brew's full record: steps, water, estimated caffeine for this drinker and the full brew, and everyone's ratings and notes.",
       input: z.object({ id: z.number().int() }),
       run: (a) => {
         const b = brewLog(db, uid, " AND b.id=?", [a.id])[0];
         if (!b) return { label: "a brew", result: { error: "No brew with that id in this person's log." } };
-        return { label: `brew of ${localDayOf(b.brewedAt)}`, result: { ...brewBrief(b), notes: clip(b.notes, 2000), brewerId: b.brewerId, grinderId: b.grinderId,
+        return { label: `brew of ${localDayOf(b.brewedAt)}`, result: { ...brewBrief(b), ...caffeineBrief(b), notes: clip(b.notes, 2000), brewerId: b.brewerId, grinderId: b.grinderId,
           grindSecondary: b.grindSecondary, waterName: b.waterName ?? null, steps: b.steps,
           // Each step as brewed in words: planned vs actual start and grams poured (the timer's − / +, or corrected after brewing).
           ...(b.timeline ? { stepsAsBrewed: timelineLines(b.timeline, b.steps) } : {}), drinkers: b.drinkers, editable: Boolean(b.mine) } };
@@ -305,6 +310,44 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           groupedBy: by, groups: rankBy(items, (x) => x.value, (x) => x.rating, 15, (x) => x.grams, (x) => x.count, (x) => x.src)
             .rows.map(({ label, count, value, avgRating, rated, other }) => ({ label, count, grams: value, avgRating, rated, other })),
           bestRated: bestRated(ratedItems, (x) => x.value, (x) => x.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };
+      },
+    },
+    {
+      name: "caffeine_intake",
+      description: "The signed-in person's estimated caffeine from logged brews, with today's total, daily limit, period total, calendar-day average, and up to 30 recent days with intake. Shared brews count only their share. Defaults to today. Supply dates for a specific day or range.",
+      input: z.object({ period: z.enum(["today", "7d", "30d", "90d", "12m", "all"]).default("today"),
+        from: day.optional(), to: day.optional().describe("Inclusive last day") }),
+      preload: { period: "30d" },
+      preloadWhen: /\b(caffeine|caffeinated|decaf|half[ -]?caff?)\b/i,
+      run: (a) => {
+        const cups = cupsDrank(allBrews(), uid);
+        const end = a.to ? brewDate(a.to) : now;
+        if (!Number.isFinite(+end)) return { label: "your caffeine intake", result: { error: "Choose a valid end date." } };
+        const first = cups.reduce<Date>((d, b) => brewDate(b.brewedAt) < d ? brewDate(b.brewedAt) : d, end);
+        const from = a.from ? new Date(`${a.from}T00:00:00`)
+          : a.period === "today" ? new Date(end.getFullYear(), end.getMonth(), end.getDate()) : periodRange(a.period, end, first).from;
+        const to = nextLocalMidnight(dayKey(end));
+        if (!Number.isFinite(+from) || from >= to) return { label: "your caffeine intake", result: { error: "Choose a valid date range." } };
+
+        const days = new Map<string, number>();
+        const today = dayKey(now);
+        let todayMg = 0;
+        for (const cup of cups) {
+          const date = brewDate(cup.brewedAt), mg = caffeineShareMg(cup);
+          if (mg <= 0) continue;
+          const day = dayKey(date);
+          if (day === today) todayMg += mg;
+          if (date >= from && date < to) days.set(day, (days.get(day) ?? 0) + mg);
+        }
+        const calendarDays = Math.max(1, Math.round((+to - +from) / 86_400_000));
+        const total = [...days.values()].reduce((sum, mg) => sum + mg, 0);
+        const perDay = [...days].sort(([a], [b]) => b.localeCompare(a)).slice(0, 30)
+          .map(([date, mg]) => ({ date, estimatedCaffeineMg: Math.round(mg) }));
+        return { label: "your caffeine intake", result: {
+          from: dayKey(from), through: dayKey(end), calendarDays, estimatedTotalMg: Math.round(total),
+          estimatedDailyAverageMg: Math.round(total / calendarDays), today, estimatedTodayMg: Math.round(todayMg),
+          dailyLimitMg: settings.dailyCaffeineLimitMg, daysWithLoggedCaffeine: days.size, perDay,
+        } };
       },
     },
     {

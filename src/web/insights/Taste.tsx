@@ -36,8 +36,8 @@ const unitWord = (w: T.Weighting) => (w === "coffee" ? "each coffee counts once"
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const nWord = (s: { n: number; coffees: number }) => `${plural(s.n, "cup")} · ${plural(s.coffees, "coffee")}`;
 const roasterScale = (id: string) => id === ROASTER_NOTE_SCALE.id;
-const scaleLabel = (s: SliderDef) => roasterScale(s.id) || s.id === "aroma" ? s.label : `${s.low} / ${s.high}`;
-const scaleColumn = (s: { id: string; label: string; high: string }) => roasterScale(s.id) ? "Roaster notes" : s.id === "aroma" ? s.label : s.high;
+const scaleLabel = (s: { id: string; label: string }) => s.id === "extraction" ? "Sour / bitter" : s.label;
+const scaleColumn = (s: { id: string; label: string }) => roasterScale(s.id) ? "Roaster notes" : scaleLabel(s);
 const chartOutcomes = (scales: SliderDef[]) => {
   const labels = new Map(scales.map((s) => [s.id, scaleLabel(s)]));
   return outcomesOf(scales).map((o) => ({ ...o, label: labels.get(o.id) ?? o.label }));
@@ -275,9 +275,9 @@ const f2 = (v: number | null) => (v == null ? "—" : v.toFixed(2));
  * A small line/dot plot: dots at x positions, joined only where neighbours both have a value (gaps stay gaps).
  * Each dot is focusable, has a tooltip and opens its cups.
  */
-function MiniPlot({ points, xTicks, line, aria, height = 160, yMin = 1, refLine, counts }: {
+function MiniPlot({ points, xTicks, ends, line, aria, height = 160, yMin = 1, refLine, counts }: {
   points: { x: number; y: number | null; r?: number; few?: boolean; tip: string; sub?: string; onClick?: () => void }[];
-  xTicks: { x: number; label: string; anchor?: "start" | "middle" | "end" }[]; line?: boolean; aria: string; height?: number;
+  xTicks: { x: number; label: string }[]; ends?: [string, string]; line?: boolean; aria: string; height?: number;
   /** The y axis runs yMin–5 (½ when a half-star rating would fall below 1). */
   yMin?: number;
   /** A dashed reference line (e.g. the average rating) with a short label. */
@@ -301,7 +301,7 @@ function MiniPlot({ points, xTicks, line, aria, height = 160, yMin = 1, refLine,
         <svg width={W} height={H} role="group" aria-label={aria} onMouseLeave={() => setHover(null)}>
           {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={py(t)} y2={py(t)} className={t === ticks[0] ? "axis" : "grid"} /><text x={L - 8} y={py(t)} className="tick" textAnchor="end" dominantBaseline="middle">{t === 0.5 ? "½" : t}</text></g>)}
           {refLine && <g className="taste-ref" aria-label={refLine.label}><line x1={L} x2={W - R} y1={py(refLine.y)} y2={py(refLine.y)} /></g>}
-          {xTicks.map((t) => <text key={t.x} x={t.anchor === "start" ? px(t.x) - 10 : t.anchor === "end" ? px(t.x) + 10 : px(t.x)} y={H - 6} className="tick" textAnchor={t.anchor ?? "middle"}>{t.label}</text>)}
+          {xTicks.map((t) => <text key={t.x} x={px(t.x)} y={H - 6} className="tick" textAnchor="middle">{t.label}</text>)}
           {counts && points.map((p, i) => (roomy || labelled.has(p.x)) && counts[i] != null ? <text key={`n${i}`} x={px(p.x)} y={H - 22} className="tick taste-count" textAnchor="middle">{counts[i] ? `n=${counts[i]}` : "–"}</text> : null)}
           {line && points.map((p, i) => { const q = points[i + 1]; return q && p.y != null && q.y != null ? <line key={`s${i}`} x1={px(p.x)} y1={py(p.y)} x2={px(q.x)} y2={py(q.y)} className="taste-line" /> : null; })}
           {points.map((p, i) => p.y == null ? null : <circle key={i} cx={px(p.x)} cy={py(p.y)} r={(p.r ?? 5) + (hover === i ? 1.5 : 0)} className={`dot taste-dot${p.few ? " few" : ""}`} />)}
@@ -312,6 +312,7 @@ function MiniPlot({ points, xTicks, line, aria, height = 160, yMin = 1, refLine,
           ))}
         </svg>
       )}
+      {ends && <div className="taste-plot-ends muted small" style={{ marginInline: `${L}px ${R}px` }}><span>{ends[0]}</span><span>{ends[1]}</span></div>}
       {h && h.y != null && W > 0 && (
         <div className="tip" style={{ left: Math.min(Math.max(px(h.x), 80), W - 80), top: py(h.y) - 8 }} role="status">
           <strong>{h.tip}</strong>{h.sub && <div className="muted">{h.sub}</div>}
@@ -320,10 +321,7 @@ function MiniPlot({ points, xTicks, line, aria, height = 160, yMin = 1, refLine,
     </div>
   );
 }
-/** All five stops numbered, with the end words on 1 and 5 (the words for 2–4 are in the tooltip and the table). */
-const stopTicks = (def: SliderDef) => [
-  { x: 1, label: `1 ${def.low}`, anchor: "start" as const }, { x: 2, label: "2" }, { x: 3, label: "3" }, { x: 4, label: "4" }, { x: 5, label: `${def.high} 5`, anchor: "end" as const },
-];
+const stopTicks = [1, 2, 3, 4, 5].map((x) => ({ x, label: String(x) }));
 
 /** A heatmap tile's fill: the colour mixed into the card by strength (0–1), capped so text-colour numbers stay readable on it. */
 const tile = (color: string, strength: number) => ({ background: `color-mix(in oklab, ${color} ${Math.round(8 + Math.min(1, Math.max(0, strength)) * 47)}%, var(--surface))` });
@@ -411,7 +409,7 @@ function GreatCup({ c }: { c: Ctx }) {
             const n = stops.reduce((a, s) => a + s.rating.n, 0);
             return (
               <Panel key={def.id} title={def.label} foot={`${n} rated cup${n === 1 ? "" : "s"}${overall.mean != null ? ` · dashed: your average, ${overall.mean.toFixed(1)}★` : ""} · tap a dot`} testId="taste-stop-chart">
-                {n === 0 ? <p className="muted small">No answers yet.</p> : <MiniPlot line yMin={yMin} refLine={overall.mean != null ? { y: overall.mean, label: `avg ${overall.mean.toFixed(1)}★` } : null} aria={`${def.label}: average rating at each stop`} xTicks={stopTicks(def)}
+                {n === 0 ? <p className="muted small">No answers yet.</p> : <MiniPlot line yMin={yMin} refLine={overall.mean != null ? { y: overall.mean, label: `avg ${overall.mean.toFixed(1)}★` } : null} aria={`${def.label}: average rating at each stop`} xTicks={stopTicks} ends={[def.low, def.high]}
                   points={stops.map((s) => ({ x: s.stop, y: s.rating.mean, r: 3.5 + Math.sqrt(s.rating.n / max) * 6, few: isFew(s.rating, c.w),
                     tip: `${s.stop} · ${cap(T.scaleWord(def, s.stop))}: ${f1(s.rating.mean)}★`, sub: nWord(s.rating),
                     onClick: () => c.onDrill({ title: `${def.label}: ${T.scaleWord(def, s.stop)}`, cups: s.cups, scales: [def] }) }))} />}
@@ -498,7 +496,7 @@ function ProfileByGroup({ c }: { c: Ctx }) {
         <Pick label="Group by" value={g.id} onChange={setBy} options={GROUP_OPTS} testId="taste-matrix-by" />
         <SegPick label="Show" value={diff ? "diff" : "avg"} onChange={setShow} options={[["avg", "Average"], ["diff", "Against all cups"]] as const} />
       </>}
-      table={{ head: [g.label, "Coffees", ...c.scales.map((s) => s.label)], rows: [
+      table={{ head: [g.label, "Coffees", ...c.scales.map(scaleColumn)], rows: [
         ...(diff ? [["All these cups", T.coffeesIn(c.cups), ...c.scales.map((def) => f2(overall.get(def.id) ?? null))]] : []),
         ...groups.map((x) => [x.label, T.coffeesIn(x.cups), ...c.scales.map((def) => { const s = cell(x.cups, def), d = delta(s, def); return s.mean == null ? "—" : diff ? `${sd(d!)} (${s.n})` : `${s.mean.toFixed(1)} (${s.n})`; })]),
       ] }}>
@@ -791,7 +789,7 @@ function ScaleCorrelations({ c }: { c: Ctx }) {
   const cols = c.scales.slice(0, -1), rows = c.scales.slice(1);
   return (
     <ChartCard wide testId="taste-scorr" title="Scales that go together" sub={`Spearman rank correlation between your answers, per cup; shown from ${T.MIN_PAIRS} pairs`}
-      table={{ head: ["", ...c.scales.map((s) => s.label)], rows: c.scales.map((a, i) => [a.label, ...c.scales.map((b, j) => { if (j >= i) return ""; const k = T.spearman(c.cups, (x) => T.answerOf(x, a.id), (x) => T.answerOf(x, b.id)); return k.r == null ? `— (n=${k.n})` : `${sr(k.r)} (n=${k.n})`; })]) }}>
+      table={{ head: ["", ...c.scales.map(scaleColumn)], rows: c.scales.map((a, i) => [scaleColumn(a), ...c.scales.map((b, j) => { if (j >= i) return ""; const k = T.spearman(c.cups, (x) => T.answerOf(x, a.id), (x) => T.answerOf(x, b.id)); return k.r == null ? `— (n=${k.n})` : `${sr(k.r)} (n=${k.n})`; })]) }}>
       <CorrLegend />
       <div className="table-wrap heat-wrap" tabIndex={0} role="region" aria-label="Scales that go together">
         <table className="heat">
@@ -880,7 +878,7 @@ function GlobalCompass({ c }: { c: Ctx }) {
         <Pick label="Up" value={yDef.id} onChange={setY} options={opts} testId="taste-compass-y" />
         <SegPick label="Show" value={m} onChange={setMode} options={[["count", "Cups"], ["rating", "Avg rating"], ["share", `${T.HIGH_RATED}★+ share`]] as const} />
       </>}
-      table={{ head: [`${xDef.label}`, `${yDef.label}`, "Cups", "Rated", "Average rating", `Rated ${T.HIGH_RATED}★+`], rows: cells.filter((k) => k.cups.length).map((k) => [cap(T.scaleWord(xDef, k.x)), cap(T.scaleWord(yDef, k.y)), k.cups.length, k.rated, k.meanRating != null ? `${k.meanRating.toFixed(1)}★` : "—", k.highShare != null ? `${Math.round(k.highShare * 100)}%` : "—"]) }}>
+      table={{ head: [scaleLabel(xDef), scaleLabel(yDef), "Cups", "Rated", "Average rating", `Rated ${T.HIGH_RATED}★+`], rows: cells.filter((k) => k.cups.length).map((k) => [cap(T.scaleWord(xDef, k.x)), cap(T.scaleWord(yDef, k.y)), k.cups.length, k.rated, k.meanRating != null ? `${k.meanRating.toFixed(1)}★` : "—", k.highShare != null ? `${Math.round(k.highShare * 100)}%` : "—"]) }}>
       {placed ? <CompassGrid cells={cells} xDef={xDef} yDef={yDef} mode={m} onCell={(k) => c.onDrill({ title: `${cap(T.scaleWord(xDef, k.x))}, ${T.scaleWord(yDef, k.y)}`, cups: k.cups, scales: [xDef, yDef] })} />
         : <p className="muted small">No cups answered both {xDef.label} and {yDef.label} yet.</p>}
       <p className="muted small insight-foot">Bubble area = cups (per cup, whatever the weighting).{[xDef, yDef].some((s) => roasterScale(s.id)) ? " Roaster-note scores group by the nearest stop." : ""}{m === "rating" ? " Coloured by the average rating, red 1★ → green 5★." : ""}{m !== "count" ? ` A spot with fewer than ${T.MIN_CELL} rated cups shows no ${m === "rating" ? "average" : "share"} (hollow).` : ""} There's no ideal spot for everyone. Tap a bubble for its cups.</p>
@@ -943,7 +941,7 @@ function OverTime({ c }: { c: Ctx }) {
         <Pick label="Scales" value={shown.length > 1 ? "flavour" : shown[0]?.id ?? "flavour"} onChange={setPick} testId="taste-time-scales"
           options={[{ id: "flavour", label: defaults.map((d) => d.label).join(" / ") || "Three scales" }, ...c.scales.map((s) => ({ id: s.id, label: s.label }))]} />
       </>}
-      table={{ head: ["Period", ...series.map((s) => s.def.label), "Cups"], rows: (series[0]?.rows ?? []).map((r, i) => [r.label, ...series.map((s) => (s.rows[i]?.s.mean != null ? `${s.rows[i].s.mean!.toFixed(1)} (${s.rows[i].s.n})` : "—")), r.cups.length]) }}>
+      table={{ head: ["Period", ...series.map((s) => scaleLabel(s.def)), "Cups"], rows: (series[0]?.rows ?? []).map((r, i) => [r.label, ...series.map((s) => (s.rows[i]?.s.mean != null ? `${s.rows[i].s.mean!.toFixed(1)} (${s.rows[i].s.n})` : "—")), r.cups.length]) }}>
       <div className="taste-panels">
         {series.map(({ def, rows }) => {
           const every = Math.max(1, Math.ceil(rows.length / 6));
