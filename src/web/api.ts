@@ -1,3 +1,4 @@
+import type { RoasterNoteScore } from "../shared/roaster-notes";
 import type { Component } from "../shared/composition";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
@@ -220,6 +221,11 @@ export interface Brew {
   share?: number;
   /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */
   sliders?: Record<string, number>;
+  /** Advertised tasting notes captured with the brew and the viewer's own answers. */
+  roasterNotes?: string[] | null;
+  roasterNoteScores?: RoasterNoteScore[];
+  /** Average of answered notes, with drinkers weighted equally in the household view. */
+  roasterNoteScore?: number | null;
   /** How it tasted (yours) and how it went (the brewer's). */
   tasteTags: string[];
   processTags: string[];

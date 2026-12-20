@@ -102,6 +102,11 @@ export const TimelineSchema = z.object({
 const linkUrl = z.string().max(2000).nullable().optional()
   .refine((u) => u == null || u.trim() === "" || httpUrl(u) != null, "Links must start with http:// or https://")
   .transform((u) => (u == null || u.trim() === "" ? null : httpUrl(u)));
+export const RoasterNoteScoresSchema = z.array(z.object({
+  note: z.string().trim().toLowerCase().min(1).max(60),
+  score: z.number().int().min(1).max(5),
+})).max(40).refine((scores) => new Set(scores.map(({ note }) => note)).size === scores.length, "Rate each roaster note once.");
+
 export const BrewSchema = z.object({
   photos: z.array(z.string().regex(BREW_PHOTO_PATH)).max(MAX_BREW_PHOTOS).optional(),
   recipeId: z.number().int().nullable().optional(),
@@ -132,6 +137,7 @@ export const BrewSchema = z.object({
   processTags: tagList.optional(),
   /** Taste sliders, 1–5 by slider id (your own, like tasteTags). */
   sliders: z.record(z.string().regex(/^[a-z0-9-]{1,30}$/), z.number().int().min(1).max(5)).refine((o) => Object.keys(o).length <= 10, "Too many sliders").optional(),
+  roasterNoteScores: RoasterNoteScoresSchema.optional(),
   timeline: TimelineSchema.nullable().optional(),
   /** This brew followed the suggestion made for that earlier brew (its id). */
   suggestionFrom: z.number().int().nullable().optional(),

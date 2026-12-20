@@ -79,6 +79,8 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
   const avgRating = T.summarize(cups, (b) => b.rating, w).mean;
   const brewers = new Set(cups.map((b) => b.brewerName).filter(Boolean)).size, grinders = new Set(cups.map((b) => b.grinderName).filter(Boolean)).size;
   const answered = cups.filter((b) => scales.some((s) => T.answerOf(b, s.id) != null)).length;
+  const roaster = view === "taste" ? T.summarize(cups, (b) => b.roasterNoteScore ?? null, w) : null;
+  const hasRoasterScores = roaster?.mean != null;
   const whoseCups = person ? `cups ${person} drank` : "cups you drank";
   const results = household ? "Each brew combines its drinkers’ ratings and scale answers. Ratings round to the nearest half star and scale answers to the nearest stop."
     : view === "taste" ? `Scale answers and ratings for the ${whoseCups}.` : `Brew settings and outcomes for the ${whoseCups}.`;
@@ -113,6 +115,10 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
         { key: "dose", label: "Coffees", value: String(coffees), testId: "taste-coffees", sub: unknown ? `+ ${plural(unknown, "cup")} with no coffee recorded` : null },
         { key: "rating", label: "Average rating", value: avgRating != null ? `${avgRating.toFixed(2)}★` : "—" },
         { key: "scales", label: "With scale answers", value: String(answered) },
+        ...(hasRoasterScores ? [{
+          key: "scales" as const, label: "Roaster notes tasted", value: f1(roaster.mean), unit: "/5",
+          sub: plural(roaster.n, household ? "brew" : "cup"), testId: "taste-roaster-notes",
+        }] : []),
       ]} />
       <div className="muted small inline-info" data-testid="taste-mix">
         <span>Averages: {unitWord(w)}.</span>
@@ -122,7 +128,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
           {" "}These show what goes together, not what causes what.
         </Info>
       </div>
-      {!vocab ? <p className="muted small">Loading…</p> : !rated.length && !answered ? (
+      {!vocab ? <p className="muted small">Loading…</p> : !rated.length && !answered && !hasRoasterScores ? (
         <p className="muted card">{cups.length ? "Rate your cups and answer How it brewed / Flavour, and these fill in." : activeCount(filters ?? NO_FILTERS) ? "No cups match these filters in this period." : "No cups in this period."}</p>
       ) : view === "brewing" ? (
         <div className="insights-grid">
@@ -131,7 +137,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
           <SettingCorrelations c={ctx} />
         </div>
       ) : !answered ? (
-        <p className="muted card taste-note" data-testid="taste-no-scales">None of these cups has How it brewed / Flavour answers yet. Answer them when you rate a cup (Details &amp; rating) and this tab fills in; the Brewing tab already works from ratings.</p>
+        hasRoasterScores ? null : <p className="muted card taste-note" data-testid="taste-no-scales">None of these cups has How it brewed / Flavour answers yet. Answer them when you rate a cup (Details &amp; rating) and this tab fills in; the Brewing tab already works from ratings.</p>
       ) : (
         <div className="insights-grid">
           <TasteFindings c={ctx} />

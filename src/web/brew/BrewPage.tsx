@@ -1,3 +1,4 @@
+import { RoasterNoteResults } from "./RoasterNotes";
 import { BrewPhotos } from "./BrewPhotos";
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
@@ -92,11 +93,12 @@ function BrewView({ b }: { b: Brew }) {
       <BrewPhotos photos={b.photos} />
       <BrewNumbers b={b} />
 
-      {(b.notes || b.tasteTags?.length || b.processTags?.length || Object.keys(b.sliders ?? {}).length > 0) && (
+      {(b.notes || b.tasteTags?.length || b.processTags?.length || b.roasterNoteScores?.length || Object.keys(b.sliders ?? {}).length > 0) && (
         <section className="card stack brew-section" data-testid="brew-page-cup">
           <h3 className="eyebrow">{b.brewedBy ? "Your cup" : "The cup"}</h3>
           {b.notes && <p className="entry-notes">{b.notes}</p>}
           <SliderDots values={b.sliders} />
+          <RoasterNoteResults scores={b.roasterNoteScores} />
           {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
           {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
         </section>

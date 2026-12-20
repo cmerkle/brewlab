@@ -133,7 +133,7 @@ try {
 
   // Re-brew uses the recorded grind despite automatic roast adjustment for a different recipe roast.
   const setup = (await api("GET", "/api/setup")).settings;
-  const bag = await api("POST", "/api/inventory", { name: "Roast Replay Fixture", roastLevel: "medium", amountG: 250 });
+  const bag = await api("POST", "/api/inventory", { name: "Roast Replay Fixture", roastLevel: "medium", amountG: 250, tastingNotes: ["Blueberry", "Vanilla"] });
   await api("PUT", "/api/settings", { roastNudge: { ...setup.roastNudge, enabled: true } });
   await api("PUT", "/api/recipes/1002", { ...recipe, roastLevel: "medium-light" });
   const past = await api("POST", "/api/brews", { recipeId: recipe.id, inventoryId: bag.id, method: "pourover",
@@ -147,6 +147,14 @@ try {
 
   // A manual entry can attach several photos and remove an individual photo in Edit brew.
   await p.getByRole("button", { name: "Log a brew" }).click();
+  await p.locator("#bl-bag").selectOption(String(bag.id));
+  const note = (name) => p.getByTestId("roaster-note-fields").getByRole("group", { name: new RegExp(`^${name}:`) });
+  await note("Blueberry").getByRole("button", { name: "1/5 · Not detected" }).click();
+  const vanilla = note("Vanilla").getByRole("button", { name: "5/5 · Dominant" });
+  await vanilla.click();
+  await vanilla.click();
+  check(await vanilla.getAttribute("aria-pressed") === "false", "tapping a selected roaster note score clears it");
+  await vanilla.click();
   await p.fill("#bl-dose", "18");
   await p.fill("#bl-water", "36");
   await p.locator("#bl-photos-choose").setInputFiles(samplePhoto);
@@ -156,6 +164,7 @@ try {
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.getByRole("heading", { name: "Log a brew" }).waitFor({ state: "detached" });
   const manual = (await api("GET", "/api/brews"))[0];
+  check(manual.roasterNoteScore === 3 && manual.roasterNoteScores?.length === 2, "a manual brew saves both roaster note scores");
   check(manual.photos?.length === 2, "a manual log entry keeps both photos");
   const entry = p.getByTestId(`brew-${manual.id}`);
   await entry.getByRole("button", { name: /More actions/ }).click();
@@ -169,6 +178,21 @@ try {
   // Put things back.
   await api("PUT", `/api/recipes/1002`, recipe);
   await api("PUT", "/api/settings", { brewAdvice: before });
+  await openRecipe();
+  await p.locator("#sd-bag").selectOption(String(bag.id));
+  await p.getByRole("button", { name: "Ready to brew" }).click();
+  await p.getByRole("button", { name: "Start timer" }).click();
+  await p.getByRole("button", { name: "Finish" }).click();
+  await note("Vanilla").getByRole("button", { name: "5/5 · Dominant" }).click();
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.getByRole("button", { name: "Save brew" }).waitFor({ state: "detached" });
+  const timed = (await api("GET", "/api/brews"))[0];
+  check(timed.roasterNoteScore === 5 && timed.roasterNoteScores?.length === 1, "the timer saves a note score and leaves skipped notes unanswered");
+  await p.goto(`${BASE}/#/brew/log/brew-${timed.id}`);
+  check(/Vanilla/.test(await p.getByTestId("roaster-note-results").innerText()), "the brew page shows the note that was scored");
+  await p.goto(`${BASE}/#/brew/insights/taste`);
+  const rollup = await p.getByTestId("taste-roaster-notes").innerText();
+  check(/4\.0\s*\/5/.test(rollup) && /2 cups/.test(rollup) && !/Blueberry|Vanilla/.test(rollup), "Insights shows a single average across scored cups");
 } catch (e) {
   check(false, e.message.split("\n")[0]);
   await p.screenshot({ path: "advice-fail.png" }).catch(() => {});

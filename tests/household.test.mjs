@@ -719,6 +719,44 @@ test("brew photos follow the brew's visibility and only the brewer attaches them
   await admin("PUT", "/api/settings", { sharing: before });
 });
 
+test("roaster note scores belong to each drinker and give the household one result per brew", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  await admin("PUT", "/api/settings", { sharing: { ...before, stash: false, insights: true } });
+  try {
+    const bag = (await admin("POST", "/api/inventory", { name: "Tasting Lot", tastingNotes: ["Blueberry", "Vanilla", "Cacao"] })).body;
+    const scores = [{ note: "blueberry", score: 1 }, { note: "vanilla", score: 3 }];
+    const made = await admin("POST", "/api/brews", { doseG: 18, waterG: 300, inventoryId: bag.id, drinkers: [samId], roasterNoteScores: scores });
+    assert.equal(made.status, 200);
+    assert.deepEqual(made.body.roasterNotes, ["blueberry", "vanilla", "cacao"]);
+    const url = `/api/brews/${made.body.id}`;
+    const read = async (browser, suffix = "") => (await browser("GET", "/api/brews" + suffix)).body.find((b) => b.id === made.body.id);
+    assert.equal((await sam("GET", `/api/inventory/${bag.id}`)).status, 404);
+    assert.equal((await read(sam)).roasterNoteScore, null);
+    for (const roasterNoteScores of [
+      [{ note: "lemon", score: 5 }], [{ note: "blueberry", score: 0 }],
+      [{ note: "blueberry", score: 2 }, { note: "Blueberry", score: 3 }],
+    ]) assert.equal((await sam("PUT", url, { roasterNoteScores })).status, 400);
+    const theirScores = [{ note: "blueberry", score: 5 }];
+    assert.deepEqual((await sam("PUT", url, { roasterNoteScores: theirScores })).body.roasterNoteScores, theirScores);
+    assert.equal((await read(admin)).roasterNoteScore, 2, "two answers, with cacao skipped");
+    assert.equal((await read(admin, `?who=${samId}`)).roasterNoteScore, 5);
+    assert.equal((await read(admin, "?who=household")).roasterNoteScore, 3.5, "each drinker's mean counts once");
+    await admin("PUT", `/api/inventory/${bag.id}`, { name: bag.name, tastingNotes: ["Citrus"] });
+    await sam("PUT", url, { rating: 4 });
+    assert.deepEqual((await read(sam)).roasterNoteScores, theirScores, "editing an unrelated field keeps scores");
+    await admin("DELETE", `/api/inventory/${bag.id}`);
+    assert.deepEqual((await read(sam)).roasterNotes, made.body.roasterNotes, "the recorded notes survive bag changes and deletion");
+    assert.equal((await admin("PUT", url, { brewerDrank: false })).body.roasterNoteScore, null);
+    assert.equal((await read(admin, "?who=household")).roasterNoteScore, 5);
+    assert.equal((await sam("PUT", url, { roasterNoteScores: [] })).body.roasterNoteScore, null);
+    assert.equal((await read(admin, "?who=household")).roasterNoteScore, null);
+    await admin("DELETE", url);
+  } finally {
+    await admin("PUT", "/api/settings", { sharing: before });
+  }
+});
+
 test("the household keeps an admin; removing a member keeps the stash right", async () => {
   const users = (await admin("GET", "/api/users")).body;
   const samId = users.find((u) => u.username === "sam").id;

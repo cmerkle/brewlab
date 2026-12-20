@@ -97,6 +97,9 @@ where they add their own rating and notes (only the brewer edits the dose, grind
   **Average rating**. The Household view counts each brew once, at its full dose. It averages the
   ratings and scale answers from the people who drank that brew, rounding to the nearest half
   star and scale stop. An unanswered rating or scale is left out of its average.
+- Each drinker can score the roaster’s tasting notes from 1 to 5. Insights averages their answered
+  notes into a single score per cup. The Household view averages those drinker scores to get
+  one score per brew, with the same weight for each drinker who answered.
 - The Coffee tab's bag table uses the stash you can see and your own brew history, even when
   you select someone else. Bag spending and finished counts also follow stash sharing.
 - Each drinker's rating feeds their own Discover taste.

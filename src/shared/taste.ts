@@ -56,8 +56,8 @@ export interface Summary { mean: number | null; n: number; coffees: number; unit
  * One value's summary over some cups: mean and interquartile range in the chosen weighting (by coffee: over each
  * coffee's own mean, so the range and the mean are in the same unit), with the cups and coffees it rests on.
  */
-export function summarize(cups: TasteBrew[], value: (b: TasteBrew) => number | null, weighting: Weighting): Summary {
-  const got = cups.map((b) => ({ b, v: value(b) })).filter((x): x is { b: TasteBrew; v: number } => x.v != null);
+export function summarize<T extends TasteBrew>(cups: T[], value: (b: T) => number | null, weighting: Weighting): Summary {
+  const got = cups.map((b) => ({ b, v: value(b) })).filter((x): x is { b: T; v: number } => x.v != null);
   const coffees = coffeesIn(got.map((x) => x.b)), units = new Set(got.map((x) => coffeeKey(x.b))).size;
   let values: number[];
   if (weighting === "coffee") {

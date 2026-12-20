@@ -325,6 +325,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Ratings are half stars** (0.5–5, step 0.5; `ratingSchema` in schemas.ts, stored as-is in the INTEGER columns).
   `Stars` input: each star has a left (x.5) and right (x) tap zone. Display with `fmtRating`; Insights shows half
   columns only once a half rating exists (`ratingCounts`).
+- **Roaster’s tasting notes** use the linked bag’s advertised notes. The brew saves the labels and
+  each drinker saves their own optional 1–5 scores. Insights averages answered notes within each cup,
+  then averages drinkers within a household brew before applying the usual cup or coffee weighting.
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
   `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).

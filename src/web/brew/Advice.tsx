@@ -33,20 +33,9 @@ export function SliderFields({ idPrefix, value, onChange }: { idPrefix: string; 
   };
   const dial = defs.filter((d) => d.kind === "dialIn"), flavour = defs.filter((d) => d.kind !== "dialIn");
   const row = (d: SliderDef) => (
-    <div key={d.id} className="scale-row" role="group" aria-label={`${d.label}: from ${d.low} to ${d.high}`} data-testid={`scale-${d.id}`}>
-      <div className="scale-head"><span>{d.label}</span>{value[d.id] != null && <span className="muted small">{stepWord(d, value[d.id])}</span>}</div>
-      <div className="scale-line">
-        <span className="scale-end">{d.low}</span>
-        <span className="scale-stops">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} type="button" className={`scale-stop${value[d.id] === n ? " on" : ""}${(d.target === "high" ? n === 5 : d.kind === "dialIn" && n === 3) ? " target" : ""}`}
-              aria-pressed={value[d.id] === n} aria-label={stepWord(d, n)} onClick={() => set(d.id, n)} />
-          ))}
-        </span>
-        <span className="scale-end">{d.high}</span>
-      </div>
-      {d.middle && <div className="scale-middle muted small" aria-hidden="true">{d.middle}</div>}
-    </div>
+    <ScaleRow key={d.id} label={d.label} low={d.low} high={d.high} value={value[d.id]} middle={d.middle}
+      target={d.target === "high" ? 5 : d.kind === "dialIn" ? 3 : undefined}
+      word={(n) => stepWord(d, n)} onSelect={(n) => set(d.id, n)} testId={`scale-${d.id}`} />
   );
   return (
     <div className="field slider-fields" data-testid={`${idPrefix}-sliders`}>
@@ -59,6 +48,28 @@ export function SliderFields({ idPrefix, value, onChange }: { idPrefix: string; 
         <span className="label-row scale-section"><span>Flavour</span><span className="muted small">optional</span></span>
         {flavour.map(row)}
       </>}
+    </div>
+  );
+}
+
+export function ScaleRow({ label, low, high, middle, value, target, word, onSelect, testId }: {
+  label: string; low: string; high: string; middle?: string; value?: number; target?: number;
+  word: (n: number) => string; onSelect: (n: number) => void; testId?: string;
+}) {
+  return (
+    <div className="scale-row" role="group" aria-label={`${label}: from ${low} to ${high}`} data-testid={testId}>
+      <div className="scale-head"><span>{label}</span>{value != null && <span className="muted small">{word(value)}</span>}</div>
+      <div className="scale-line">
+        <span className="scale-end">{low}</span>
+        <span className="scale-stops">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button key={n} type="button" className={`scale-stop${value === n ? " on" : ""}${target === n ? " target" : ""}`}
+              aria-pressed={value === n} aria-label={word(n)} onClick={() => onSelect(n)} />
+          ))}
+        </span>
+        <span className="scale-end">{high}</span>
+      </div>
+      {middle && <div className="scale-middle muted small" aria-hidden="true">{middle}</div>}
     </div>
   );
 }

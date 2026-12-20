@@ -1,3 +1,5 @@
+import { RoasterNoteFields } from "./RoasterNotes";
+import type { RoasterNoteScore } from "../../shared/roaster-notes";
 import { BrewPhotoFields } from "./BrewPhotos";
 import { StepList } from "../cards";
 import { WhoDrank } from "../Auth";
@@ -81,7 +83,7 @@ export interface ActiveBrew {
   own?: { steps: Step[]; water: number; targetSec?: number | null } | null;
   /** Save to Brew Log as filled in so far. */
   log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
-    dose: number | null; water: number | null; time: number | null; tempC: number | null; timeline?: Timeline | null; photos?: string[] };
+    dose: number | null; water: number | null; time: number | null; tempC: number | null; timeline?: Timeline | null; photos?: string[]; roasterNoteScores?: RoasterNoteScore[] };
   endAt: number | null;
   /** "Next step now" moves (older versions: none). */
   shifts?: StepShift[];
@@ -398,6 +400,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const [brewerDrank, setBrewerDrank] = useState(kept?.brewerDrank !== false);
   const [tasteTags, setTasteTags] = useState<string[]>(kept?.tasteTags ?? []);
   const [processTags, setProcessTags] = useState<string[]>(kept?.processTags ?? []);
+  const [roasterNoteScores, setRoasterNoteScores] = useState<RoasterNoteScore[]>(kept?.roasterNoteScores ?? []);
   const [sliders, setSliders] = useState<Record<string, number>>(kept?.sliders ?? {});
   // "For next time": after saving, the new suggestion (and a follow-up on the one this brew applied).
   const [saved, setSaved] = useState<{ brew: Brew; advice: Suggestion | null; thinking: boolean; followUp: FollowUp | null } | null>(null);
@@ -420,13 +423,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const savedToLog = useRef(false);
   useEffect(() => {
     if (savedToLog.current || phase === "done") { persisted.current = false; return; }
-    const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
+    const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
     const snap = { origin: origin ?? resume?.origin, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, techniqueTip, techniqueTried, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
   }, [phase, startAt, endAt, shifts, waitFor, pours, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, techniqueTip, techniqueTried, grindMigrationMarker, planGrindMigrationMarker, timePct,
-    rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, logDose, logWater, logTime, logTemp, logTl, own]);
+    rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. */
   const ready = () => {
@@ -503,7 +506,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         photos, steps: timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
         totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank,
-        tasteTags, processTags, sliders, timeline, suggestionFrom, techniqueTried,
+        tasteTags, processTags, sliders, roasterNoteScores, timeline, suggestionFrom, techniqueTried,
       });
       savedToLog.current = true;
       clearActiveBrew();
@@ -554,7 +557,10 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   );
   const bagPicker = (id: string) => (
     <Field label="Coffee from your Stash" htmlFor={id}>
-      <select id={id} value={inventoryId ?? ""} onChange={(e) => setInventoryId(e.target.value ? Number(e.target.value) : null)}>
+      <select id={id} value={inventoryId ?? ""} onChange={(e) => {
+        setInventoryId(e.target.value ? Number(e.target.value) : null);
+        setRoasterNoteScores([]);
+      }}>
         <option value="">— none{plan.coffee ? ` (${plan.coffee})` : ""} —</option>
         {bags.filter((b) => b.status !== "finished" || b.id === inventoryId).map((b) => (
           <option key={b.id} value={b.id}>{b.name}{b.roaster ? ` — ${b.roaster}` : ""}{b.remainingG != null ? ` · ${Math.max(0, b.remainingG)} g left` : ""}</option>
@@ -812,7 +818,10 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} />
           <div className="group">
           {brewerDrank && <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>}
-          {brewerDrank && <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />}
+          {brewerDrank && <>
+            <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />
+            <RoasterNoteFields notes={bag?.tastingNotes ?? []} scores={roasterNoteScores} onChange={setRoasterNoteScores} />
+          </>}
           <BrewTagFields idPrefix="lg" taste={tasteTags} onTaste={setTasteTags} process={processTags} onProcess={setProcessTags} bagNotes={bag?.tastingNotes ?? []} showTaste={brewerDrank} />
           <Field label="Notes" htmlFor="lg-notes"><textarea id="lg-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
           </div>

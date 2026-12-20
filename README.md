@@ -163,7 +163,9 @@ With an AI provider connected, **Recommend a brew…** in a Stash bag's ⋯ menu
 
 ## For next time (brew improvement suggestions)
 
-When you log a brew, mark **How it brewed** on the scales, then add **Tasting notes** (the bag's own notes come first; words like sour, bitter, hollow also count toward For next time) and **How it went** (stalled, fast drawdown, channeling…) as tags. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags; how it went is the brewer's.
+When you log a brew, mark **How it brewed** on the scales, then add **Tasting notes** (the bag's own notes come first; words like sour, bitter, hollow also count toward For next time) and **How it went** (stalled, fast drawdown, channeling…) as tags. The timer also records when each step actually started. Both tags are brew-log filters. In a household, everyone a brew was for adds their own taste tags.
+
+When a linked Stash bag lists the roaster’s tasting notes, each drinker can score them from **1 (not detected)** to **5 (dominant)**. Skip any note you didn’t assess. The brew keeps the note names with its ratings. **Insights → Taste → Roaster notes tasted** averages the scores you entered, with one result per cup or household brew.
 
 Turn on **Brew improvement suggestions** in Settings → AI & Discover (off by default) and, after a brew, Brewlab suggests one trial at a time, such as a change to grind, temperature, ratio, or pouring technique. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
 
