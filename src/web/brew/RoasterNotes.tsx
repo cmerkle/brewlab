@@ -1,7 +1,6 @@
-import { roasterNotes, type RoasterNoteScore } from "../../shared/roaster-notes";
+import { ROASTER_NOTE_INTENSITY as prominence, roasterNotes, type RoasterNoteScore } from "../../shared/roaster-notes";
 import { ScaleRow } from "./Advice";
 
-const prominence = ["Not detected", "Faint", "Moderate", "Clear", "Dominant"];
 const labelOf = (note: string) => note.charAt(0).toUpperCase() + note.slice(1);
 
 export function RoasterNoteFields({ notes, scores, onChange }: {

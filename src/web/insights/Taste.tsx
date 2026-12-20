@@ -18,7 +18,8 @@ import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { outcomesOf, ratioOf, onDial, type Outcome } from "../../shared/dialin";
 import { agesAt, type BagLife } from "../../shared/coffee";
 import { dialToValue, valueToDial, fmtGrind, METHOD_LABELS, type Method } from "../../shared/grind";
-import { stepWord, type SliderDef } from "../../shared/suggest";
+import type { SliderDef } from "../../shared/suggest";
+import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
 import * as T from "../../shared/taste";
 import { DIST_STEPS } from "../../shared/theme";
 
@@ -34,6 +35,13 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const unitWord = (w: T.Weighting) => (w === "coffee" ? "each coffee counts once" : "each cup counts");
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const nWord = (s: { n: number; coffees: number }) => `${plural(s.n, "cup")} · ${plural(s.coffees, "coffee")}`;
+const roasterScale = (id: string) => id === ROASTER_NOTE_SCALE.id;
+const scaleLabel = (s: SliderDef) => roasterScale(s.id) ? s.label : `${s.low} / ${s.high}`;
+const scaleColumn = (s: { id: string; high: string }) => roasterScale(s.id) ? "Roaster notes" : s.high;
+const chartOutcomes = (scales: SliderDef[]) => outcomesOf(scales).map((o) => roasterScale(o.id) ? { ...o, label: ROASTER_NOTE_SCALE.label } : o);
+const outcomeWord = (v: number, def: SliderDef | null) => def
+  ? roasterScale(def.id) ? `${Number(v.toFixed(2))}/5 · ${cap(T.scaleWord(def, Math.round(v)))}` : cap(T.scaleWord(def, Math.round(v)))
+  : `${fmtRating(Math.round(v * 2) / 2)}★`;
 const f1 = (v: number | null) => (v == null ? "—" : v.toFixed(1));
 /** Below this many cups (or, by coffee, coffees) a summary is drawn paler: the coffee page's rule. */
 const FEW = 3;
@@ -46,7 +54,7 @@ export function CoffeeSettings({ brews, onDrill, onOpen }: { brews: Brew[]; onDr
   const { gear } = useData();
   const bags = useBandedBags();
   const vocab = useBrewVocab();
-  const scales: SliderDef[] = useMemo(() => (vocab?.sliders ?? []).filter((s) => !s.retired), [vocab]);
+  const scales: SliderDef[] = useMemo(() => vocab ? [...vocab.sliders.filter((s) => !s.retired), ROASTER_NOTE_SCALE] : [], [vocab]);
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as unknown as FilterBag])), [bags]);
   const cups = useMemo(() => withBags(brews, bagMap), [brews, bagMap]);
   // Any outcome will do: a rating or an answer to a scale (the card picks which).
@@ -60,7 +68,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
   const { gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (filters, group-by)
   const vocab = useBrewVocab();
-  const scales: SliderDef[] = useMemo(() => (vocab?.sliders ?? []).filter((s) => !s.retired), [vocab]);
+  const scales: SliderDef[] = useMemo(() => vocab ? [...vocab.sliders.filter((s) => !s.retired), ROASTER_NOTE_SCALE] : [], [vocab]);
   const [filters, setFilters] = usePref<Filters>("insights.tasteFilters", NO_FILTERS);
   const [weighting, setWeighting] = usePref<T.Weighting>("insights.tasteWeight", "brew");
   const w: T.Weighting = weighting === "coffee" ? "coffee" : "brew";
@@ -79,10 +87,10 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
   const avgRating = T.summarize(cups, (b) => b.rating, w).mean;
   const brewers = new Set(cups.map((b) => b.brewerName).filter(Boolean)).size, grinders = new Set(cups.map((b) => b.grinderName).filter(Boolean)).size;
   const answered = cups.filter((b) => scales.some((s) => T.answerOf(b, s.id) != null)).length;
-  const roaster = view === "taste" ? T.summarize(cups, (b) => b.roasterNoteScore ?? null, w) : null;
+  const roaster = view === "taste" ? T.summarize(cups, (b) => T.answerOf(b, ROASTER_NOTE_SCALE.id), w) : null;
   const hasRoasterScores = roaster?.mean != null;
   const whoseCups = person ? `cups ${person} drank` : "cups you drank";
-  const results = household ? "Each brew combines its drinkers’ ratings and scale answers. Ratings round to the nearest half star and scale answers to the nearest stop."
+  const results = household ? "Each brew combines its drinkers’ ratings and scale answers. Ratings round to half stars and individual scales to whole stops. Roaster-note averages keep their precision."
     : view === "taste" ? `Scale answers and ratings for the ${whoseCups}.` : `Brew settings and outcomes for the ${whoseCups}.`;
 
   const ctx: Ctx = { cups, scales, w, gear, bags, onDrill, onOpen, comparison, setComparison: setCmp,
@@ -116,7 +124,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
         { key: "rating", label: "Average rating", value: avgRating != null ? `${avgRating.toFixed(2)}★` : "—" },
         { key: "scales", label: "With scale answers", value: String(answered) },
         ...(hasRoasterScores ? [{
-          key: "scales" as const, label: "Roaster notes tasted", value: f1(roaster.mean), unit: "/5",
+          key: "scales" as const, label: ROASTER_NOTE_SCALE.label, value: f1(roaster.mean), unit: "/5",
           sub: plural(roaster.n, household ? "brew" : "cup"), testId: "taste-roaster-notes",
         }] : []),
       ]} />
@@ -128,7 +136,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
           {" "}These show what goes together, not what causes what.
         </Info>
       </div>
-      {!vocab ? <p className="muted small">Loading…</p> : !rated.length && !answered && !hasRoasterScores ? (
+      {!vocab ? <p className="muted small">Loading…</p> : !rated.length && !answered ? (
         <p className="muted card">{cups.length ? "Rate your cups and answer How it brewed / Flavour, and these fill in." : activeCount(filters ?? NO_FILTERS) ? "No cups match these filters in this period." : "No cups in this period."}</p>
       ) : view === "brewing" ? (
         <div className="insights-grid">
@@ -137,7 +145,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
           <SettingCorrelations c={ctx} />
         </div>
       ) : !answered ? (
-        hasRoasterScores ? null : <p className="muted card taste-note" data-testid="taste-no-scales">None of these cups has How it brewed / Flavour answers yet. Answer them when you rate a cup (Details &amp; rating) and this tab fills in; the Brewing tab already works from ratings.</p>
+        <p className="muted card taste-note" data-testid="taste-no-scales">None of these cups has scale answers yet. Answer them when you rate a cup (Details &amp; rating) and this tab fills in; the Brewing tab already works from ratings.</p>
       ) : (
         <div className="insights-grid">
           <TasteFindings c={ctx} />
@@ -209,7 +217,7 @@ function Legend2({ a, b }: { a: string; b: string }) {
 /** A scale's 1–5 slider with two markers: b (grey, above the line) and a (the chart colour, below), so close values never hide each other. */
 function ProfileTrack({ def, a, b, aLabel, bLabel, onA, onB }: { def: SliderDef; a: number | null; b: number | null; aLabel: string; bLabel: string; onA?: () => void; onB?: () => void }) {
   const pos = (v: number) => `${((v - 1) / 4) * 100}%`;
-  const lbl = (who: string, v: number) => `${who}: ${v.toFixed(2)}, ${stepWord(def, Math.round(v))}. Show these cups`;
+  const lbl = (who: string, v: number) => `${who}: ${v.toFixed(2)}, ${T.scaleWord(def, Math.round(v))}. Show these cups`;
   return (
     <div className="tp-track">
       <i className="tp-line" />
@@ -346,13 +354,17 @@ function TasteFindings({ c }: { c: Ctx }) {
   const details: string[] = [];
   const items: ReactNode[] = [
     ...T.scaleFindings(g, ids, c.w).map((f) => {
-      const d = def(f.scale), word = (f.diff > 0 ? d.high : d.low).toLowerCase();
+      const d = def(f.scale), word = roasterScale(d.id) ? (f.diff > 0 ? "more strongly detected roaster notes" : "less strongly detected roaster notes") : (f.diff > 0 ? d.high : d.low).toLowerCase();
       details.push(`${aw} on ${d.label}: ${f.a.mean!.toFixed(1)} (${nWord(f.a)}) against ${f.b.mean!.toFixed(1)} for ${bw} (${nWord(f.b)}).`);
       return <span data-testid="finding">{aw} lean <b>{word}</b>: {f.a.mean!.toFixed(1)} vs {f.b.mean!.toFixed(1)}<span className="sr-only"> on {d.label} for {bw} ({nWord(f.a)} vs {nWord(f.b)})</span></span>;
     }),
     ...T.pairFindings(c.cups, ids).map((f) => {
       const x = def(f.x), y = def(f.y);
       details.push(`${x.high} and ${y.high.toLowerCase()}: rank correlation ${sr(f.r)} over ${f.n} cups.`);
+      if (roasterScale(x.id) || roasterScale(y.id)) {
+        const other = roasterScale(x.id) ? y : x;
+        return <span data-testid="finding">More strongly detected roaster notes tend to go with <b>{(f.r > 0 ? other.high : other.low).toLowerCase()}</b> cups.</span>;
+      }
       return <span data-testid="finding">{x.high} cups tend to be {f.r > 0 ? "" : "less "}<b>{y.high.toLowerCase()}</b><span className="sr-only"> (rank correlation {sr(f.r)} over {f.n} cups)</span></span>;
     }),
   ];
@@ -388,7 +400,7 @@ function GreatCup({ c }: { c: Ctx }) {
   const yMin = T.ratingFloor([overall.mean, ...rows.flatMap((x) => x.stops.map((s) => s.rating.mean))]);
   return (
     <ChartCard wide testId="taste-stops" title="What makes a great cup?" sub={`Your average rating at each stop of each scale · bigger dot = more cups · dashed: your average across these cups · averages: ${unitWord(c.w)}`}
-      table={{ head: ["Scale", "Stop", "Average rating", "Rated cups", "Coffees"], rows: rows.flatMap(({ def, stops }) => stops.map((s) => [def.label, cap(stepWord(def, s.stop)), s.rating.mean != null ? `${s.rating.mean.toFixed(2)}★` : "—", s.rating.n, s.rating.coffees])) }}>
+      table={{ head: ["Scale", "Stop", "Average rating", "Rated cups", "Coffees"], rows: rows.flatMap(({ def, stops }) => stops.map((s) => [def.label, cap(T.scaleWord(def, s.stop)), s.rating.mean != null ? `${s.rating.mean.toFixed(2)}★` : "—", s.rating.n, s.rating.coffees])) }}>
       {!any ? <p className="muted small">No rated cups with scale answers yet: rate a cup and answer How it brewed / Flavour.</p> : (
         <div className="taste-panels">
           {rows.map(({ def, stops }) => {
@@ -398,14 +410,14 @@ function GreatCup({ c }: { c: Ctx }) {
               <Panel key={def.id} title={def.label} foot={`${n} rated cup${n === 1 ? "" : "s"}${overall.mean != null ? ` · dashed: your average, ${overall.mean.toFixed(1)}★` : ""} · tap a dot`} testId="taste-stop-chart">
                 {n === 0 ? <p className="muted small">No answers yet.</p> : <MiniPlot line yMin={yMin} refLine={overall.mean != null ? { y: overall.mean, label: `avg ${overall.mean.toFixed(1)}★` } : null} aria={`${def.label}: average rating at each stop`} xTicks={stopTicks(def)}
                   points={stops.map((s) => ({ x: s.stop, y: s.rating.mean, r: 3.5 + Math.sqrt(s.rating.n / max) * 6, few: isFew(s.rating, c.w),
-                    tip: `${s.stop} · ${cap(stepWord(def, s.stop))}: ${f1(s.rating.mean)}★`, sub: nWord(s.rating),
-                    onClick: () => c.onDrill({ title: `${def.label}: ${stepWord(def, s.stop)}`, cups: s.cups, scales: [def] }) }))} />}
+                    tip: `${s.stop} · ${cap(T.scaleWord(def, s.stop))}: ${f1(s.rating.mean)}★`, sub: nWord(s.rating),
+                    onClick: () => c.onDrill({ title: `${def.label}: ${T.scaleWord(def, s.stop)}`, cups: s.cups, scales: [def] }) }))} />}
               </Panel>
             );
           })}
         </div>
       )}
-      <p className="muted small insight-foot">Empty stops stay empty and aren't joined; paler dots rest on fewer than {FEW} {c.w === "coffee" ? "coffees" : "cups"}, so take them lightly.</p>
+      <p className="muted small insight-foot">Roaster-note scores group by the nearest stop. Empty stops stay empty and aren't joined; paler dots rest on fewer than {FEW} {c.w === "coffee" ? "coffees" : "cups"}, so take them lightly.</p>
     </ChartCard>
   );
 }
@@ -436,13 +448,13 @@ function Distributions({ c }: { c: Ctx }) {
               {d.n ? (
                 <div className="dist-bar" role="group" aria-label={`${def.label}: ${d.n} answers`}>
                   {d.counts.map((n, i) => {
-                    const word = cap(stepWord(def, i + 1)), pct = (n / d.n) * 100;
+                    const word = cap(T.scaleWord(def, i + 1)), pct = (n / d.n) * 100;
                     // A stop nobody picked keeps a narrow dashed slot, so every bar has all five stops in order.
                     if (!n) return <span key={i} className="dist-seg empty" title={`${i + 1} · ${word}: no cups`} role="img" aria-label={`${i + 1}, ${word}: no cups`}><b>{i + 1}</b></span>;
                     return (
                       <button key={i} type="button" className="dist-seg" style={{ flexGrow: n, background: shade(i), color: `var(--dist-ink-${i + 1})` }}
                         title={`${i + 1} · ${word}: ${n} cup${n === 1 ? "" : "s"} (${Math.round(pct)}%)`} aria-label={`${i + 1}, ${word}: ${n} cup${n === 1 ? "" : "s"}, ${Math.round(pct)}%. Show these cups`}
-                        onClick={() => c.onDrill({ title: `${def.label}: ${stepWord(def, i + 1)}`, cups: c.cups.filter((b) => T.answerOf(b, def.id) === i + 1), scales: [def] })}>
+                        onClick={() => c.onDrill({ title: `${def.label}: ${T.scaleWord(def, i + 1)}`, cups: c.cups.filter((b) => T.answerStop(b, def.id) === i + 1), scales: [def] })}>
                         <b>{i + 1}</b>
                         {pct >= 9 && <span>{m === "percent" ? `${Math.round(pct)}%` : n}</span>}
                       </button>
@@ -455,7 +467,7 @@ function Distributions({ c }: { c: Ctx }) {
           );
         })}
       </div>
-      <p className="muted small insight-foot">Each bar runs from stop 1 (left, lightest) to stop 5 (right, strongest); a dashed slot is a stop no cup landed on. Narrow segments show only their stop: tap one, or see the table, for its numbers.</p>
+      <p className="muted small insight-foot">Roaster-note scores group by the nearest stop. Each bar runs from stop 1 (left, lightest) to stop 5 (right, strongest); a dashed slot is a stop no cup landed on. Narrow segments show only their stop: tap one, or see the table, for its numbers.</p>
     </ChartCard>
   );
 }
@@ -494,7 +506,7 @@ function ProfileByGroup({ c }: { c: Ctx }) {
             <thead><tr><th />{c.scales.map((s) => (
               <th key={s.id} scope="col">
                 <button type="button" className="heat-col" title={`${s.label}: 1 ${s.low} → 5 ${s.high}. Show this scale across groups`} aria-label={`${s.label}: show it across ${g.label.toLowerCase()}`}
-                  onClick={() => c.showScale(g.id, s.id)}>{s.high}</button>
+                  onClick={() => c.showScale(g.id, s.id)}>{scaleColumn(s)}</button>
               </th>
             ))}</tr></thead>
             <tbody>{groups.map((x) => {
@@ -510,8 +522,8 @@ function ProfileByGroup({ c }: { c: Ctx }) {
                       <td key={def.id}>
                         <button type="button" className="heat-tile"
                           style={diff ? tile(d! >= 0 ? "var(--corr-pos)" : "var(--corr-neg)", Math.abs(d!)) : tile("var(--chart-1)", (s.mean - 1) / 4)}
-                          title={`${x.label}, ${def.label}: ${s.mean.toFixed(1)} (${stepWord(def, Math.round(s.mean))})${vs}, ${nWord(s)}`}
-                          aria-label={`${x.label}, ${def.label}: ${s.mean.toFixed(1)}, ${stepWord(def, Math.round(s.mean))}${vs}, ${nWord(s)}. Show these cups`}
+                          title={`${x.label}, ${def.label}: ${s.mean.toFixed(1)} (${T.scaleWord(def, Math.round(s.mean))})${vs}, ${nWord(s)}`}
+                          aria-label={`${x.label}, ${def.label}: ${s.mean.toFixed(1)}, ${T.scaleWord(def, Math.round(s.mean))}${vs}, ${nWord(s)}. Show these cups`}
                           onClick={() => c.onDrill({ title: `${x.label} · ${def.label}`, cups: x.cups.filter((b) => T.answerOf(b, def.id) != null), scales: [def] })}>
                           <b>{diff ? sd(d!) : s.mean.toFixed(1)}</b><span>n={s.n}</span>
                         </button>
@@ -544,7 +556,7 @@ function ScaleByGroup({ c }: { c: Ctx }) {
     <ChartCard wide testId="taste-breakdown" title="One scale across groups" sub={`The average (dot) and the middle half of ${c.w === "coffee" ? "coffees" : "cups"} (bar) · averages: ${unitWord(c.w)}`}
       controls={<>
         <Pick label="Group by" value={g.id} onChange={setBy} options={GROUP_OPTS} testId="taste-break-by" />
-        <Pick label="Scale" value={def.id} onChange={setScale} options={c.scales.map((s) => ({ id: s.id, label: `${s.low} / ${s.high}` }))} testId="taste-break-scale" />
+        <Pick label="Scale" value={def.id} onChange={setScale} options={c.scales.map((s) => ({ id: s.id, label: scaleLabel(s) }))} testId="taste-break-scale" />
       </>}
       table={{ head: [g.label, "Average", "Middle half", "Cups", "Coffees"], rows: rows.map((x) => [x.label, f2(x.s.mean), x.s.q1 != null ? `${f1(x.s.q1)}–${f1(x.s.q3)}` : "—", x.s.n, x.s.coffees]) }}>
       {rows.length ? (
@@ -552,7 +564,7 @@ function ScaleByGroup({ c }: { c: Ctx }) {
           {rows.map((x) => (
             <button key={x.label} type="button" role="listitem" className={`bd-row${isFew(x.s, c.w) ? " few" : ""}`}
               onClick={() => c.onDrill({ title: `${x.label} · ${def.label}`, cups: x.cups.filter((b) => T.answerOf(b, def.id) != null), scales: [def] })}
-              aria-label={`${x.label}: ${x.s.mean!.toFixed(2)}, ${stepWord(def, Math.round(x.s.mean!))}; middle half ${f1(x.s.q1)} to ${f1(x.s.q3)}; ${nWord(x.s)}. Show these cups`}>
+              aria-label={`${x.label}: ${x.s.mean!.toFixed(2)}, ${T.scaleWord(def, Math.round(x.s.mean!))}; middle half ${f1(x.s.q1)} to ${f1(x.s.q3)}; ${nWord(x.s)}. Show these cups`}>
               <span className="bd-name">{x.label}</span>
               <span className="bd-track" aria-hidden="true">
                 {grid}
@@ -618,11 +630,11 @@ function useSettings(cups: Item[], gear: Gear[], bags: Bag[]): Setting[] {
 }
 
 function useOutcome(key: string, scales: SliderDef[]) {
-  const outcomes = useMemo(() => outcomesOf(scales), [scales]);
+  const outcomes = useMemo(() => chartOutcomes(scales), [scales]);
   const [id, setId] = usePref<string>(key, "rating");
   const outcome: Outcome = outcomes.find((o) => o.id === id) ?? outcomes[0];
   const def = scales.find((s) => s.id === outcome.id) ?? null;
-  const say = (v: number) => (def ? cap(stepWord(def, Math.round(v))) : `${fmtRating(Math.round(v * 2) / 2)}★`);
+  const say = (v: number) => outcomeWord(v, def);
   return { outcomes, outcome, setId, def, say };
 }
 
@@ -742,7 +754,7 @@ function SettingCorrelations({ c }: { c: Ctx }) {
   const grinds = settings.filter((s) => s.id.startsWith("grind-"));
   const [grindPick, setGrind] = useState<string>("none");
   const rows = settings.filter((s) => !s.id.startsWith("grind-") || s.id === grindPick);
-  const outcomes = useMemo(() => outcomesOf(c.scales), [c.scales]);
+  const outcomes = useMemo(() => chartOutcomes(c.scales), [c.scales]);
   return (
     <ChartCard wide testId="taste-corr" title="Brewing correlations" sub={`Spearman rank correlation of each setting with each outcome, per cup; pairs with both values only, shown from ${T.MIN_PAIRS}`}
       controls={<Pick label="Grind" value={grindPick} onChange={setGrind} options={[{ id: "none", label: "Leave grind out" }, ...grinds.map((g) => ({ id: g.id, label: g.unit }))]} testId="taste-corr-grind" />}
@@ -750,7 +762,7 @@ function SettingCorrelations({ c }: { c: Ctx }) {
       <CorrLegend />
       <div className="table-wrap heat-wrap" tabIndex={0} role="region" aria-label="Brewing correlations">
         <table className="heat">
-          <thead><tr><th />{outcomes.map((o) => <th key={o.id} scope="col" title={o.label}>{o.scale ? o.high : "Rating"}</th>)}</tr></thead>
+          <thead><tr><th />{outcomes.map((o) => <th key={o.id} scope="col" title={o.label}>{o.scale ? scaleColumn(o) : "Rating"}</th>)}</tr></thead>
           <tbody>{rows.map((s) => (
             <tr key={s.id}>
               <th scope="row">{s.label}{s.label === "Grind" && <span>{s.unit}</span>}</th>
@@ -758,7 +770,7 @@ function SettingCorrelations({ c }: { c: Ctx }) {
                 const k = T.spearman(s.cups, s.x, (b) => T.answerOf(b, o.id));
                 const sc = pointsOf(s, (b) => T.answerOf(b, o.id));
                 const def = c.scales.find((d) => d.id === o.id) ?? null;
-                const say = (v: number) => (def ? cap(stepWord(def, Math.round(v))) : `${fmtRating(Math.round(v * 2) / 2)}★`);
+                const say = (v: number) => outcomeWord(v, def);
                 return <CorrCell key={o.id} r={k.r} n={k.n} label={`${s.label} and ${o.label}`}
                   onClick={() => c.onDrill({ title: `${s.label} and ${o.label}`, sub: `Spearman ${sr(k.r!)} over ${k.n} cups.`, cups: k.pairs as Item[], scales: def ? [def] : undefined,
                     chart: <Scatter mono id={`corr-${s.id}-${o.id}`} points={sc.points} groups={sc.groups} show={s.show} outcome={o} say={say} onOpen={c.onOpen} /> })} />;
@@ -780,10 +792,10 @@ function ScaleCorrelations({ c }: { c: Ctx }) {
       <CorrLegend />
       <div className="table-wrap heat-wrap" tabIndex={0} role="region" aria-label="Scales that go together">
         <table className="heat">
-          <thead><tr><th />{cols.map((s) => <th key={s.id} scope="col" title={s.label}>{s.high}</th>)}</tr></thead>
+          <thead><tr><th />{cols.map((s) => <th key={s.id} scope="col" title={s.label}>{scaleColumn(s)}</th>)}</tr></thead>
           <tbody>{rows.map((a, ii) => (
             <tr key={a.id}>
-              <th scope="row" title={a.label}>{a.high}</th>
+              <th scope="row" title={a.label}>{scaleColumn(a)}</th>
               {cols.map((b, j) => {
                 if (j > ii) return <td key={b.id} className="heat-blank" />;
                 const k = T.spearman(c.cups, (x) => T.answerOf(x, a.id), (x) => T.answerOf(x, b.id));
@@ -813,7 +825,7 @@ function CompassGrid({ cells, xDef, yDef, mode, onCell }: { cells: T.Cell<Item>[
   const cx = (x: number) => ox + (x - 1) * step, cy = (y: number) => oy + (5 - y) * step;
   const max = Math.max(1, ...cells.map((x) => x.cups.length));
   const value = (k: T.Cell<Item>) => mode === "count" ? String(k.cups.length) : mode === "rating" ? (k.meanRating != null ? k.meanRating.toFixed(1) : "–") : k.highShare != null ? `${Math.round(k.highShare * 100)}%` : "–";
-  const tip = (k: T.Cell<Item>) => `${cap(stepWord(xDef, k.x))}, ${stepWord(yDef, k.y)}: ${k.cups.length} cup${k.cups.length === 1 ? "" : "s"}${mode === "count" ? "" : k.meanRating == null ? ` (fewer than ${T.MIN_CELL} rated: no summary)` : mode === "rating" ? `, ${k.meanRating.toFixed(1)}★ on average` : `, ${Math.round(k.highShare! * 100)}% rated ${T.HIGH_RATED}★ or more`}`;
+  const tip = (k: T.Cell<Item>) => `${cap(T.scaleWord(xDef, k.x))}, ${T.scaleWord(yDef, k.y)}: ${k.cups.length} cup${k.cups.length === 1 ? "" : "s"}${mode === "count" ? "" : k.meanRating == null ? ` (fewer than ${T.MIN_CELL} rated: no summary)` : mode === "rating" ? `, ${k.meanRating.toFixed(1)}★ on average` : `, ${Math.round(k.highShare! * 100)}% rated ${T.HIGH_RATED}★ or more`}`;
   const h = hover != null ? cells[hover] : null;
   const mid = W / 2, midY = cy(3);
   return (
@@ -857,7 +869,7 @@ function GlobalCompass({ c }: { c: Ctx }) {
   const cells = T.compassGrid(c.cups, xDef.id, yDef.id);
   const placed = cells.reduce((a, k) => a + k.cups.length, 0);
   const m: CompassMode = mode === "rating" || mode === "share" ? mode : "count";
-  const opts = c.scales.map((s) => ({ id: s.id, label: `${s.low} / ${s.high}` }));
+  const opts = c.scales.map((s) => ({ id: s.id, label: scaleLabel(s) }));
   return (
     <ChartCard wide testId="taste-compass" title="Where your cups land" sub={`Two scales as a 5 × 5 grid · ${placed} cups answered both`}
       controls={<>
@@ -865,10 +877,10 @@ function GlobalCompass({ c }: { c: Ctx }) {
         <Pick label="Up" value={yDef.id} onChange={setY} options={opts} testId="taste-compass-y" />
         <SegPick label="Show" value={m} onChange={setMode} options={[["count", "Cups"], ["rating", "Avg rating"], ["share", `${T.HIGH_RATED}★+ share`]] as const} />
       </>}
-      table={{ head: [`${xDef.label}`, `${yDef.label}`, "Cups", "Rated", "Average rating", `Rated ${T.HIGH_RATED}★+`], rows: cells.filter((k) => k.cups.length).map((k) => [cap(stepWord(xDef, k.x)), cap(stepWord(yDef, k.y)), k.cups.length, k.rated, k.meanRating != null ? `${k.meanRating.toFixed(1)}★` : "—", k.highShare != null ? `${Math.round(k.highShare * 100)}%` : "—"]) }}>
-      {placed ? <CompassGrid cells={cells} xDef={xDef} yDef={yDef} mode={m} onCell={(k) => c.onDrill({ title: `${cap(stepWord(xDef, k.x))}, ${stepWord(yDef, k.y)}`, cups: k.cups, scales: [xDef, yDef] })} />
+      table={{ head: [`${xDef.label}`, `${yDef.label}`, "Cups", "Rated", "Average rating", `Rated ${T.HIGH_RATED}★+`], rows: cells.filter((k) => k.cups.length).map((k) => [cap(T.scaleWord(xDef, k.x)), cap(T.scaleWord(yDef, k.y)), k.cups.length, k.rated, k.meanRating != null ? `${k.meanRating.toFixed(1)}★` : "—", k.highShare != null ? `${Math.round(k.highShare * 100)}%` : "—"]) }}>
+      {placed ? <CompassGrid cells={cells} xDef={xDef} yDef={yDef} mode={m} onCell={(k) => c.onDrill({ title: `${cap(T.scaleWord(xDef, k.x))}, ${T.scaleWord(yDef, k.y)}`, cups: k.cups, scales: [xDef, yDef] })} />
         : <p className="muted small">No cups answered both {xDef.label} and {yDef.label} yet.</p>}
-      <p className="muted small insight-foot">Bubble area = cups (per cup, whatever the weighting).{m === "rating" ? " Coloured by the average rating, red 1★ → green 5★." : ""}{m !== "count" ? ` A spot with fewer than ${T.MIN_CELL} rated cups shows no ${m === "rating" ? "average" : "share"} (hollow).` : ""} There's no ideal spot for everyone. Tap a bubble for its cups.</p>
+      <p className="muted small insight-foot">Bubble area = cups (per cup, whatever the weighting).{[xDef, yDef].some((s) => roasterScale(s.id)) ? " Roaster-note scores group by the nearest stop." : ""}{m === "rating" ? " Coloured by the average rating, red 1★ → green 5★." : ""}{m !== "count" ? ` A spot with fewer than ${T.MIN_CELL} rated cups shows no ${m === "rating" ? "average" : "share"} (hollow).` : ""} There's no ideal spot for everyone. Tap a bubble for its cups.</p>
     </ChartCard>
   );
 }
@@ -938,7 +950,7 @@ function OverTime({ c }: { c: Ctx }) {
               {rows.some((r) => r.s.mean != null) ? <MiniPlot line aria={`${def.label} per ${p}`}
                 xTicks={rows.map((r, i) => ({ x: i, label: i % every === 0 || i === rows.length - 1 ? r.label : "" })).filter((t) => t.label)}
                 counts={rows.map((r) => r.s.n)}
-                points={rows.map((r, i) => ({ x: i, y: r.s.mean, few: isFew(r.s, c.w), tip: `${r.label}: ${f1(r.s.mean)}${r.s.mean != null ? `, ${stepWord(def, Math.round(r.s.mean))}` : ""}`, sub: nWord(r.s),
+                points={rows.map((r, i) => ({ x: i, y: r.s.mean, few: isFew(r.s, c.w), tip: `${r.label}: ${f1(r.s.mean)}${r.s.mean != null ? `, ${T.scaleWord(def, Math.round(r.s.mean))}` : ""}`, sub: nWord(r.s),
                   onClick: () => c.onDrill({ title: `${def.label}: ${r.label}`, cups: r.cups.filter((b) => T.answerOf(b, def.id) != null), scales: [def] }) }))} />
                 : <p className="muted small">No answers yet.</p>}
             </Panel>

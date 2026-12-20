@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Rate how clearly you tasted each of the roaster’s notes on a brew. Insights → Taste reports one combined score across coffees.
+- Rate how clearly you tasted each of the roaster’s notes on a brew. Insights uses one combined scale across coffees for Taste charts and as an outcome on Coffee and Brewing.
 - Add and remove photos on Brew Log entries, including after a timed brew. Brew photos follow household access to the brew.
 - For next time sizes trials from the brew and its history. Poorly rated filter brews get a measurable first adjustment, with smaller moves for fine-tuning. It can test ratio for a weak, bitter cup or give a pour-count or agitation trial when the brew points to technique.
 - Dose and roast adjustments use a percentage of the starting grind setting. Set it per grinder and brew method, or use the automatic percentages.

@@ -21,6 +21,19 @@ test("weighting: by brew every cup counts, by coffee each coffee's mean counts o
   assert.deepEqual([byCoffee.q1, byCoffee.q3], [3, 4], "the range is over coffee means, the same unit as the mean");
 });
 
+test("roaster-note averages keep their precision and share one set of five-stop chart buckets", () => {
+  const low = cup({ roasterNoteScore: 2.25, rating: 3, sliders: { extraction: 2 } });
+  const high = cup({ roasterNoteScore: 4.5, rating: 4, sliders: { extraction: 3 } });
+  const skipped = cup({ rating: 5, sliders: { extraction: 3 } });
+  const cups = [low, high, skipped];
+  const scale = "roaster-notes";
+  assert.deepEqual(cups.map((b) => T.answerOf(b, scale)), [2.25, 4.5, null]);
+  assert.equal(T.summarize(cups, (b) => T.answerOf(b, scale), "brew").mean, 3.375);
+  assert.deepEqual(T.distributionOf(cups, scale), { counts: [0, 1, 0, 0, 1], n: 2, unanswered: 1 });
+  assert.deepEqual(T.stopsOf(cups, scale, "brew")[4].cups, [high]);
+  assert.deepEqual(T.compassGrid(cups, scale, "extraction").find((c) => c.x === 5 && c.y === 3).cups, [high]);
+});
+
 test("a coffee is its bag, else its name (case and accents aside); a cup with neither is never counted as a coffee", () => {
   assert.equal(T.coffeeKey(cup({ inventoryId: 7, coffee: "X" })), "bag:7");
   assert.equal(T.coffeeKey(cup({ coffee: " Café Lot " })), T.coffeeKey(cup({ coffee: "cafe lot" })));

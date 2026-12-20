@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import type { Brew } from "../api";
 import { fmtDate, fmtRating, FullScreen } from "../ui";
 import { SliderDots } from "../brew/Advice";
-import { stepWord, type SliderDef } from "../../shared/suggest";
+import type { SliderDef } from "../../shared/suggest";
+import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
 import { gramsOf, type InsightBag, type InsightUse } from "../../shared/insights";
 import * as T from "../../shared/taste";
 import { blendWords } from "../../shared/composition";
@@ -42,7 +43,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
             {d.scales.map((def, i) => {
               const v = list.map((b) => T.answerOf(b, def.id)).filter((x): x is number => x != null);
               const m = v.length ? v.reduce((a, x) => a + x, 0) / v.length : null;
-              return <span key={def.id}>{i ? " · " : ""}{def.label}: <strong>{m != null ? m.toFixed(1) : "—"}</strong>{m != null ? ` across these cups (${stepWord(def, Math.round(m))})` : ""}</span>;
+              return <span key={def.id}>{i ? " · " : ""}{def.label}: <strong>{m != null ? m.toFixed(1) : "—"}</strong>{m != null ? ` across these cups (${T.scaleWord(def, Math.round(m))})` : ""}</span>;
             })}
           </p>
         ) : null}
@@ -71,7 +72,9 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
                 <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}</span>
                   {d.scales?.length ? (
                     <span className="taste-cup-scale" data-testid="drill-scale">
-                      <SliderDots values={b.sliders ?? undefined} defs={d.scales} />
+                      <SliderDots values={b.sliders ?? undefined} defs={d.scales.filter((def) => def.id !== ROASTER_NOTE_SCALE.id)} />
+                      {d.scales.some((def) => def.id === ROASTER_NOTE_SCALE.id) && b.roasterNoteScore != null &&
+                        <span className="muted small">{ROASTER_NOTE_SCALE.label}: {Number(b.roasterNoteScore.toFixed(2))}/5</span>}
                       {d.scales.filter((def) => T.answerOf(b, def.id) == null).map((def) => <span key={def.id} className="muted small">{def.label}: not answered</span>)}
                     </span>
                   ) : null}
