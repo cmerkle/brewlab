@@ -79,8 +79,17 @@ try {
     "Brews made occupies half the headline row");
   await p.getByRole("button", { name: "90 days" }).click();
   const chart = p.getByTestId("chart-caffeine");
-  await p.waitForFunction(() => document.querySelectorAll('[data-testid="chart-caffeine"] .hit').length === 90);
-  assert.equal(await chart.locator(".hit").count(), 90, "long periods still show a bar position per day");
+  const sameGrouping = () => p.waitForFunction(() => {
+    const caffeine = document.querySelectorAll('[data-testid="chart-caffeine"] .hit').length;
+    const brews = document.querySelectorAll('[data-testid="chart-timeline"] .hit').length;
+    return caffeine > 0 && caffeine === brews;
+  });
+  await chart.getByRole("heading", { name: "Average daily caffeine by week" }).waitFor();
+  await sameGrouping();
+  await chart.getByRole("button", { name: /mg\/day.*Open details/ }).waitFor();
+  await p.getByTestId("insights-unit").getByRole("button", { name: "Month", exact: true }).click();
+  await chart.getByRole("heading", { name: "Average daily caffeine by month" }).waitFor();
+  await sameGrouping();
   assert.equal(await chart.getByRole("button", { name: /earlier days|later days/i }).count(), 0);
   await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 90)} mg`);
   await p.getByRole("button", { name: period }).click();

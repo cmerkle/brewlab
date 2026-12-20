@@ -320,9 +320,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       ]} />
       </div>
 
-      {caffeine && <CaffeineChart key={`${who}:${p}`} days={caffeine.days} personId={person?.id}
+      {caffeine && <CaffeineChart key={who} days={caffeine.days} range={d.range} unit={unit} personId={person?.id}
         ownLimit={settings.dailyCaffeineLimitMg}
-        onDay={(label, cups) => openDrill("Daily caffeine intake", label, { cups, noun: "cup", caffeine: true })} />}
+        onBucket={(label, cups) => openDrill("Caffeine intake", label, { cups, noun: "cup", caffeine: true })} />}
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">

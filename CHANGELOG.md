@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Show estimated caffeine on each brew’s details. Insights → Overview shows average daily caffeine for the selected period and daily bars with today’s intake and a dashed personal limit. Shared brews split evenly.
+- Show estimated caffeine on each brew’s details. The Overview chart follows Day, Week and Month and shows today’s intake and the personal limit. Shared brews split evenly.
 - Saved brew scales and roaster-note scores have titles above full-width dot tracks. Insights names aroma **Aroma intensity** in its chart controls and headings.
 - In mobile Safari, the bottom tabs follow the visible browser height after resize and rotation.
 - Rate aroma intensity from faint to pronounced in the Brew Log and explore it in Insights.
