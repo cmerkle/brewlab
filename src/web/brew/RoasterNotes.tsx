@@ -33,10 +33,10 @@ export function RoasterNoteResults({ scores }: { scores?: RoasterNoteScore[] }) 
   return (
     <div className="stack tight">
       <span className="eyebrow">Roaster’s tasting notes</span>
-      <ul className="slider-dots roaster-note-results" aria-label="Roaster’s tasting notes" data-testid="roaster-note-results">
+      <ul className="slider-dots" aria-label="Roaster’s tasting notes" data-testid="roaster-note-results">
         {scores.map(({ note, score }) => (
-          <ScaleReading key={note} label={labelOf(note)} value={score}
-            reading={`${score} of 5, ${prominence[score - 1]}`} summary={prominence[score - 1]} />
+          <ScaleReading key={note} label={labelOf(note)} low={prominence[0]} high={prominence[4]} value={score}
+            reading={`${score} of 5, ${prominence[score - 1]}`} />
         ))}
       </ul>
     </div>

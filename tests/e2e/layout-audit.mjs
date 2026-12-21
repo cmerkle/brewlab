@@ -75,7 +75,7 @@ const PAGES = [
     // Navigate with a fresh load so the brew is in the app's local log.
     await p.goto(`${BASE}/#/brew/log/brew-${id}`);
     await p.reload();
-    await p.getByTestId("brew-sliders").getByText("Faint aroma", { exact: true }).waitFor();
+    await p.getByTestId("brew-sliders").getByText("Aroma intensity", { exact: true }).waitFor();
   } },
   { name: "Gear", hash: "brew/gear" },
   { name: "Water", hash: "brew/water" },
