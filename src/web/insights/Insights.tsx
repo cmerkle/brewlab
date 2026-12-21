@@ -18,7 +18,7 @@ import { StashTable } from "./StashTable";
 import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
 import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
-import { CaffeineChart } from "./Caffeine";
+import { CaffeineChart, caffeineTodayWords, useCaffeineLimit } from "./Caffeine";
 import { CaffeineInfo } from "../CaffeineInfo";
 
 export const INSIGHT_TABS = [
@@ -221,6 +221,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     }, today) : null;
     return dailyCaffeine(d.drank, periodRange(p, today, first), unit, caffeineDate);
   }, [d.drank, who, tab, p, unit, caffeineDate, caffeineDay]);
+  // The same limit the caffeine chart shows (another person's is fetched; none for the household).
+  const caffeineLimit = useCaffeineLimit(person?.id, settings.dailyCaffeineLimitMg);
   const costTl = useMemo(() => costTimeline(d.drankInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
   const nBrews = d.madeInP.length;
   const brewStreak = streak(d.made, now);
@@ -320,7 +322,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           spark: ratingTl.map((b) => (b.rated ? b.ratingSum / b.rated : null)),
           sub: delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`) },
         ...(caffeine ? [{ key: "caffeine" as const, label: "Avg daily caffeine", value: Math.round(caffeine.average).toLocaleString(),
-          unit: "mg", featured: true, testId: "kpi-caffeine", action: <CaffeineInfo />, spark: caffeine.buckets.map((b) => b.value) }] : []),
+          unit: "mg", featured: true, testId: "kpi-caffeine", action: <CaffeineInfo />, spark: caffeine.buckets.map((b) => b.value),
+          sub: caffeineTodayWords(caffeine.today, caffeineLimit) }] : []),
       ]} />
       <MetricCards label="Overview totals" max={3} tiles={[
         { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Insights → Overview's *Avg daily caffeine* card also shows today's estimate against your daily limit (or the selected person's).
 - Caffeine estimates use measured values for low-caffeine coffees: *Eugenioides* (5.1 mg/g) and the Laurina / Bourbon Pointu variety (7 mg/g, about half of Arabica), from a bag's or blend component's species and variety. The caffeine ⓘ lists them.
 
 ## 0.21.0

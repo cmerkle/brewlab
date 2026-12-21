@@ -84,9 +84,10 @@ try {
   await waitText(grams(p), "18 g");
   await waitText(p.getByTestId("kpi-cup-cost"), "$1.20");
   const halfMg = Math.round(brew.caffeineMg / 2);
-  await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
+  await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275\u00a0mg estimated`);
   const average = p.getByTestId("kpi-caffeine");
   await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 7)} mg`);
+  await waitText(average, `Today · ${halfMg} / 275\u00a0mg`); // the card says today's total against the limit too
   await caffeineHelp(average);
   await average.getByTestId("sparkline").waitFor();
   assert.equal(await made(p).evaluate((value) => getComputedStyle(value.closest(".num-tile")).gridColumnStart), "span 6",
@@ -208,7 +209,7 @@ try {
   await a.reload();
   await waitText(made(a), /^1$/);
   await waitText(grams(a), "18 g");
-  await waitText(a.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
+  await waitText(a.getByTestId("caffeine-today"), `${halfMg} / 275\u00a0mg estimated`);
   await a.getByTestId("chart-when").locator('[role="button"]').tap();
   await waitText(details(a), "North Slope");
   assert.equal(await details(a).locator(".taste-cup").count(), 1);
