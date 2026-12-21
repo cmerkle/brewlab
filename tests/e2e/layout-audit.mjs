@@ -488,6 +488,20 @@ if (!ONLY || ONLY.test("fold")) {
     if (issues.length) report.push({ viewport: `fold/rotate → ${w}×${h}`, page: "Recipes (live resize)", issues });
   }
   if (ENGINE === chromium) {
+    // During an unfold the visible viewport can keep the old panel's height while the layout has resized.
+    await p.setViewportSize({ width: 466, height: 678 });
+    await p.waitForFunction(() => document.documentElement.style.getPropertyValue("--browser-viewport-height") === "678px");
+    await p.evaluate(() => Object.defineProperty(window.visualViewport, "height", { configurable: true, value: 678 }));
+    await p.setViewportSize({ width: 1000, height: 700 });
+    await p.waitForTimeout(200);
+    const issues = await navChecks(p, { w: 1000, h: 700, touch: true });
+    total++;
+    if (issues.length) report.push({ viewport: "unfold with stale visible height", page: "Recipes", issues });
+    await p.evaluate(() => {
+      delete window.visualViewport.height;
+      window.visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await p.waitForFunction(() => document.documentElement.style.getPropertyValue("--browser-viewport-height") === "700px");
     // Model a fold/browser-toolbar resize where CSS viewport units and the visible area temporarily disagree.
     await p.evaluate(() => {
       const viewport = window.visualViewport;

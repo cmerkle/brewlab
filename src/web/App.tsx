@@ -108,10 +108,23 @@ function useRelayoutOnResize() {
     const root = document.documentElement;
     const viewport = window.visualViewport;
     const timers: number[] = [];
+    let lastViewport: { width: number; height: number; visibleHeight: number } | undefined;
     const nudge = () => {
       // Safari's dynamic viewport units can lag behind the visible browser area after resizing.
-      if (viewport && viewport.height > 0 && viewport.scale === 1 && !root.classList.contains("keyboard"))
-        root.style.setProperty("--browser-viewport-height", `${viewport.height}px`);
+      if (viewport && viewport.height > 0 && viewport.scale === 1 && !root.classList.contains("keyboard")) {
+        const width = root.clientWidth;
+        const height = window.innerHeight;
+        const visibleHeight = viewport.height;
+        // After a fold, the visible viewport can still describe the old panel, even if its width has updated.
+        const oldHeight = lastViewport && width !== lastViewport.width && height !== lastViewport.height
+          && Math.abs(visibleHeight - lastViewport.visibleHeight) <= 1 && Math.abs(visibleHeight - height) > 1;
+        if (Math.abs(viewport.width - width) > 1 || oldHeight) {
+          root.style.removeProperty("--browser-viewport-height");
+        } else {
+          root.style.setProperty("--browser-viewport-height", `${visibleHeight}px`);
+          lastViewport = { width, height, visibleHeight };
+        }
+      }
       const b = document.body;
       b.style.transform = "translateZ(0)";
       void b.offsetHeight; // force layout
