@@ -40,6 +40,7 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   const synced = syncGearWithLibrary(db);
   for (const id of synced.updated) console.log(`[catalog] ${id}: ranges updated from the gear library`);
   for (const m of synced.merged) console.log(`[catalog] ${m}: methods added from the gear library (your own ranges kept)`);
+  for (const id of synced.contact) console.log(`[catalog] ${id}: burr contact point added from the gear library`);
   for (const id of migrateEspressoCapable(db)) console.log(`[gear] ${id}: "not espresso-capable" is now "can't do espresso"`);
   const cj = fillGearCoffeeJson(db);
   if (cj.length) console.log(`[catalog] CoffeeJSON ids added to ${cj.length} gear item(s) from the library`);

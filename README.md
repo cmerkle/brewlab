@@ -258,7 +258,7 @@ Set a provider in the app under **Settings → AI & Discover → AI provider**: 
 
 Everything lives in the `brewlab-data` volume at `/data`: the database (`brewlab.db`), bag and brew photos (`uploads/`), nightly snapshots (`backups/`, newest 14 kept unless you change it) and `secrets.json` if you saved an AI key.
 
-Under **Settings → Data → Backups** you can *Back up now*, download or delete a snapshot, set how many to keep, or *Export all data (JSON)*. An export can be restored from the first-run setup of a fresh install. Tick *Include bag and brew photos* to include the image files in the JSON export. Nightly snapshots and standard JSON exports contain only the records. If your photos are too large for a JSON export, or you want a copy of the whole installation, copy the data volume:
+Under **Settings → Data → Backups** you can *Back up now*, download or delete a snapshot, set how many to keep, or *Export all data (JSON)*. An export can be restored from the first-run setup of a fresh install. Tick *Include bag and brew photos* to include the image files in the JSON export. Nightly snapshots and standard JSON exports contain only the records. Turn on *Keep a copy of photos with the backups* to keep `backups/uploads/` up to date with each snapshot (only new and changed photos are copied; a deleted photo stays while an older kept snapshot may need it); to restore, put a snapshot back and copy that folder into `uploads/`. If your photos are too large for a JSON export, or you want a copy of the whole installation, copy the data volume:
 
 ```bash
 docker compose cp brewlab:/data ./brewlab-data-copy

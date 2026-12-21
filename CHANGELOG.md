@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Grind moves for dose, roast and trials are a percentage of the distance from where the burrs touch. Library grinders whose dial counts from closed burrs have it filled in (installed copies too, keeping your ranges); set *Burrs touch at* in the gear editor for others. Until then 0 is assumed and Brew setup and Settings say so. Settings and Brew setup show moves in the grinder's units, and percentages can be negative.
+- *Save to recipe* after a better trial changes only what was tested (grind by the trial's step, temperature, the tested ratio at the recipe's amounts, a technique into the notes) and lists each change. *Save as a new recipe* keeps the whole setup as brewed.
+- A trial that rated the same or lower offers *Go back next time*: Brew setup then offers the earlier settings.
+- After saving a brew, see about how much caffeine you've had that day against your limit.
+- The coffee page shows *Notes you found*: the roaster's notes averaged over the cups where you scored them.
+- Optionally keep a copy of photos with the backups (Settings → Data → Backups), updated with only what changed.
+- When Brew setup's trial is for another coffee, it says which and offers to switch to it.
+- Decaffeination methods are no longer listed as processes; caffeine estimate numbers are catalog data with sources.
+- Fixes: For next time uses your own rating threshold everywhere; the assistant sees only suggestions you can see; a confirmed technique trial is remembered; roaster-note scales use the same end words everywhere.
+
 - Keep past caffeine estimates after deleting a bag. Bag photo, product page and online imports read decaffeination separately, and the Stash and Brew setup identify decaf coffees.
 - Preview and undo a trial in Brew setup. Pending grind trials respect the grinder’s current settings. Revisit rated trials under Dialing in → Compare on the coffee page.
 - Include bag and brew photos when exporting to a new installation. Show a fallback for photos that are unavailable.

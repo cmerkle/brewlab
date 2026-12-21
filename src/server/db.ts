@@ -248,6 +248,7 @@ CREATE TABLE IF NOT EXISTS brew_suggestions (
   advice TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'new',
   appliedBrewId INTEGER REFERENCES brews(id) ON DELETE SET NULL,
+  techniqueTried INTEGER NOT NULL DEFAULT 0,
   createdAt TEXT NOT NULL,
   PRIMARY KEY (brewId, userId)
 );
@@ -406,6 +407,8 @@ function migrate(db: DB) {
   if (!has("brews", "brewerDrank")) db.exec("ALTER TABLE brews ADD COLUMN brewerDrank INTEGER NOT NULL DEFAULT 1");
   if (!has("brew_drinkers", "sliders")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   // The coffee's advertised notes are saved with the brew. NULL marks a brew logged before this feature.
+  // Whether the brew that applied a suggestion confirmed its technique ("I tried this technique").
+  if (!has("brew_suggestions", "techniqueTried")) db.exec("ALTER TABLE brew_suggestions ADD COLUMN techniqueTried INTEGER NOT NULL DEFAULT 0");
   if (!has("brews", "roasterNotes")) db.exec("ALTER TABLE brews ADD COLUMN roasterNotes TEXT");
   for (const t of ["brews", "brew_drinkers"]) {
     if (!has(t, "roasterNoteScores")) db.exec(`ALTER TABLE ${t} ADD COLUMN roasterNoteScores TEXT NOT NULL DEFAULT '[]'`);
@@ -438,7 +441,7 @@ function migrateHousehold(db: DB) {
 }
 
 /** Settings that are the household's (one value for the install), not each person's. */
-export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "sharing", "sessions"];
+export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "backupPhotos", "sharing", "sessions"];
 
 export const nowIso = () => new Date().toISOString();
 

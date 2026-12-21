@@ -500,6 +500,7 @@ try {
       if (r.step != null) await p.fill("#ge-step", numText(r.step));
       if (r.min != null) await p.fill("#ge-min", numText(r.min));
       if (r.max != null) await p.fill("#ge-max", numText(r.max));
+      if (r.contactDial != null) await p.fill("#ge-contact", numText(r.contactDial));
       if (r.safeMin != null || r.safeMax != null) {
         await p.getByText("Advanced grind adjustments", { exact: true }).click();
         if (r.safeMin != null) await p.fill("#ge-safe-min", numText(r.safeMin));

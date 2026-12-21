@@ -195,8 +195,8 @@ try {
     assert.match(await page.getByTestId("taste-profile").innerText(), /Roaster notes tasted/);
     assert.match(await page.getByTestId("taste-stops").getByTestId("taste-stop-chart").last().innerText(), /1 rated cup|2 rated cups/);
     const stopChart = page.getByTestId("taste-stops").getByTestId("taste-stop-chart").last();
-    assert.deepEqual(await stopChart.locator(".taste-plot-ends span").allTextContents(), ["Not detected", "Dominant"]);
-    assert.equal(await stopChart.locator("svg text").filter({ hasText: /Not detected|Dominant/ }).count(), 0);
+    assert.deepEqual(await stopChart.locator(".taste-plot-ends span").allTextContents(), ["None", "Dominant"]);
+    assert.equal(await stopChart.locator("svg text").filter({ hasText: /None|Dominant/ }).count(), 0);
     await page.getByTestId("taste-matrix").getByRole("button", { name: /^Roaster notes tasted: show it/ }).click();
     assert.equal(await page.getByTestId("taste-break-scale").inputValue(), "roaster-notes");
     await page.getByTestId("taste-time-scales").selectOption("roaster-notes");

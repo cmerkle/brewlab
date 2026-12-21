@@ -1,7 +1,7 @@
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
 import { estimateCaffeineMg, type CaffeineCoffee } from "../shared/caffeine.js";
 import { bagBase } from "../shared/coffeejson.js";
-import { separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
+import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 import express, { type Request, type Response } from "express";
 import { coffeeWithComponents, componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
 import { readElevation, tidyElevation } from "../shared/elevation.js";
@@ -33,7 +33,7 @@ import { imageKind, uidOf } from "./auth.js";
 import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
-import type { AdviceChange } from "../shared/suggest.js";
+import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { changedTrialFields, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 
@@ -375,13 +375,14 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
       }
     }
   }
+  const caffeineModel = loadVocab().vocab.caffeine;
   return rows.map((b) => {
     const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { rating: null, tasteTags: [], sliders: {}, roasterNoteScore: null }) }, ...(others.get(b.id) ?? [])];
     // A brew made for others (brewerDrank 0) still lists its brewer first, marked as not having drunk it.
     const drank = b.brewerDrank !== 0 || people.length < 2;
     return {
       ...brewRow(b), ...(whole ? householdOutcome(drank ? people : people.slice(1)) : {}),
-      caffeineMg: estimateCaffeineMg({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineBags.get(b.inventoryId) ?? parseJ(b.caffeineCoffee) ?? undefined),
+      caffeineMg: estimateCaffeineMg({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineBags.get(b.inventoryId) ?? parseJ(b.caffeineCoffee) ?? undefined, caffeineModel),
       ...(b.userId === uid && trialSources.has(b.id) ? { trialFrom: trialSources.get(b.id) } : {}),
       mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
       drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, ...(i === 0 && !drank ? { drank: false } : {}) })),
@@ -878,9 +879,43 @@ export function brewRouter(db: DB) {
   /* ---------- "For next time": brew improvement suggestions (advice.ts) ---------- */
   r.get("/brews/:id/follow-up", (req, res) => {
     const id = Number(req.params.id), uid = uidOf(req);
-    const applied = db.prepare("SELECT brewId FROM brew_suggestions WHERE appliedBrewId=? AND userId=? AND status='applied' ORDER BY brewId DESC LIMIT 1")
-      .get(id, uid) as { brewId: number } | undefined;
-    res.json(applied ? followSuggestion(applied.brewId, id, uid, true) : null);
+    const applied = db.prepare("SELECT brewId, techniqueTried FROM brew_suggestions WHERE appliedBrewId=? AND userId=? AND status='applied' ORDER BY brewId DESC LIMIT 1")
+      .get(id, uid) as { brewId: number; techniqueTried: number } | undefined;
+    res.json(applied ? followSuggestion(applied.brewId, id, uid, applied.techniqueTried === 1) : null);
+  });
+  /**
+   * A trial that rated the same or lower: "Go back next time" stores, as this brew's suggestion, the tested changes reversed
+   * (back to the earlier brew's values), so Brew setup offers them like any other. A technique-only trial has nothing to set
+   * back; it's just marked tried. The trial's own suggestion is marked dismissed either way.
+   */
+  r.post("/brews/:id/follow-up/revert", (req, res) => {
+    const id = Number(req.params.id), uid = uidOf(req);
+    const applied = db.prepare("SELECT brewId, techniqueTried FROM brew_suggestions WHERE appliedBrewId=? AND userId=? AND status='applied' ORDER BY brewId DESC LIMIT 1")
+      .get(id, uid) as { brewId: number; techniqueTried: number } | undefined;
+    const f = applied ? followSuggestion(applied.brewId, id, uid, applied.techniqueTried === 1) : null;
+    if (!f || f.better || f.before == null || f.after == null) return bad(res, "There's no trial to go back from for this brew.", 404);
+    const before = asTrial(db, db.prepare("SELECT * FROM brews WHERE id=? AND userId=?").get(f.fromBrewId, uid) as any);
+    const prior = db.prepare("SELECT tempC, doseG, waterG FROM brews WHERE id=?").get(f.fromBrewId) as { tempC: number | null; doseG: number; waterG: number };
+    const back = f.changes.flatMap((c): AdviceChange[] => {
+      if (c.kind === "technique" || c.to == null) return [];
+      const to = c.kind === "grind" ? before.grindSetting : c.kind === "temp" ? prior.tempC : c.kind === "dose" ? prior.doseG : prior.waterG;
+      if (to == null || to === c.to) return [];
+      const word = { grind: "grind", temp: "water temperature", dose: "dose", water: "water" }[c.kind];
+      return [{ ...c, from: c.to, to, text: `Go back to the ${word} you had before the trial`,
+        why: `The trial rated ${f.after! < f.before! ? "lower" : "the same"} (${f.before}★ → ${f.after}★).` }];
+    });
+    db.transaction(() => {
+      db.prepare("UPDATE brew_suggestions SET status='dismissed' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);
+      if (back.length) {
+        const advice: Advice = { basis: "rules", diagnosis: "unclear", headline: "Go back to what you had", changes: back,
+          note: "Or try the other direction once you're back where you started." };
+        db.prepare(`INSERT INTO brew_suggestions (brewId, userId, basis, model, advice, status, createdAt) VALUES (?, ?, 'rules', NULL, ?, 'new', ?)
+          ON CONFLICT(brewId, userId) DO UPDATE SET basis='rules', model=NULL, advice=excluded.advice, status='new', appliedBrewId=NULL, createdAt=excluded.createdAt
+            WHERE brew_suggestions.appliedBrewId IS NULL`)
+          .run(id, uid, JSON.stringify(advice), nowIso());
+      }
+    })();
+    res.json(visibleSuggestionFor(db, id, uid));
   });
   r.get("/brews/:id/suggestion", (req, res) => res.json(visibleSuggestionFor(db, Number(req.params.id), uidOf(req))));
   /** Make one now (`auto`: only if the setting says so — after logging a brew). Your own brews only. */
@@ -936,8 +971,8 @@ export function brewRouter(db: DB) {
       setDrinkers(Number(info.lastInsertRowid), drinkers);
       openOnBrew(db, v.inventoryId, v.brewedAt);
       const followUp = followSuggestion(p.data.suggestionFrom, Number(info.lastInsertRowid), uidOf(req), p.data.techniqueTried === true);
-      if (followUp) db.prepare("UPDATE brew_suggestions SET status='applied', appliedBrewId=? WHERE brewId=? AND userId=?")
-        .run(info.lastInsertRowid, followUp.fromBrewId, uidOf(req));
+      if (followUp) db.prepare("UPDATE brew_suggestions SET status='applied', appliedBrewId=?, techniqueTried=? WHERE brewId=? AND userId=?")
+        .run(info.lastInsertRowid, p.data.techniqueTried === true ? 1 : 0, followUp.fromBrewId, uidOf(req));
       res.json({ ...one(info.lastInsertRowid, uidOf(req)), followUp });
     } catch (e: any) {
       bad(res, e.message);
@@ -1154,7 +1189,7 @@ export function brewRouter(db: DB) {
           ? "You can search the web. Search only for what the records don't cover and the person wants, such as a coffee's details on its roaster's or seller's page, or a piece of gear's specifications; never search for the household's own data. State facts about a coffee or gear only from a page you found (never from memory), prefer the roaster's or manufacturer's own page, and list every page you used in sources (title and https URL). For a coffee draft from a search, set url to the product page and fill price (USD) and amountG (grams) from it when the page shows them. Do not put links or citations in the answer text: sources lists them. Grinder ranges are still never filled in from search. When search finds nothing reliable, say so and leave the fields empty."
           : "You cannot look anything up online: say so when the records don't cover something, and leave sources empty. For coffee details, the Add a bag form can look a coffee up online when the AI provider supports search.",
         `Write the answer as plain text: short paragraphs, and lists as lines starting with "- ". No Markdown emphasis, headings, tables or links. In the answer text, give temperatures in ${units.temperature} and water in ${units.water}. Today is ${todayLocal()}.`,
-        `Drafts: brews (brew logs), recipes, gear, bags (coffee) and waters (water recipes). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags and waters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")}; species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
+        `Drafts: brews (brew logs), recipes, gear, bags (coffee) and waters (water recipes). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags and waters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")} (decaffeination is its own field, not a process: ${Object.keys(DECAFFEINATION_METHODS).join(", ")}; keep the original process, e.g. Washed with swiss-water); species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
         `Brews have scales (where the cup landed between two words, stops 1 to 5, 3 = the middle): ${loadBrewVocab().vocab.sliders.filter((s) => !s.retired).map((s) => `${s.id} = ${s.label} (1 ${s.low}${s.middle ? `, 3 ${s.middle}` : ""}, 5 ${s.high}${s.kind === "dialIn" ? `; aim ${s.target === "high" ? "5" : "3"}` : ""})`).join("; ")}. Lookups show a brew's answers in words. In a brew draft, put what the person says about how the cup brewed or tasted on these scales (for example "a bit sour" = extraction 2, "way too strong" = strength 5) and keep other taste words as tasteTags. For a coffee's dialing in (what to brew next, its best cup, how each setting went against the rating or a scale (outcome: e.g. what made cups sour = extraction), the latest cup against the previous and the best, what changed cup to cup, where recent cups landed) call dial_in; it weighs the cups like the coffee page (Same setup = the latest cup's brewer and grinder, when 4+). For a bag's use (coffee used, cups left, cost per cup, usual recipe) call get_bag.`,
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
         "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew. Treat the limit as their tracking preference.",

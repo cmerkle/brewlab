@@ -15,7 +15,7 @@
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
-import { DECAFFEINATION_METHODS, type Decaffeination } from "./decaffeination.js";
+import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "./decaffeination.js";
 import { M_PER_FT, MAX_ELEVATION_M, tidyElevation } from "./elevation.js";
 import { pruneToSchema, realDate } from "./jsonschema.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumber, type GrinderLike, type Method } from "./grind.js";
@@ -308,7 +308,7 @@ export interface CjVocab {
   /** Brewlab's species (coffee-vocab.json): CoffeeJSON has no species field, so they travel as varietals (owner's choice 2026-12-16). */
   species?: string[];
   map?: {
-    roastTo: Record<string, string>; roastFrom: Record<string, string>; processes: Record<string, string[]>; decaf: string[];
+    roastTo: Record<string, string>; roastFrom: Record<string, string>; processes: Record<string, string[]>;
     origins: Record<string, { blend?: true; country?: string; region?: string }>;
   };
 }
@@ -619,7 +619,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     const list = texts(raw, 40).filter((p) => (CJ_PROCESSES as readonly string[]).includes(p));
     const set = [...new Set(list.filter((p) => p !== "other"))].sort().join(",");
     if (!set) return null;
-    const hit = map ? Object.entries(map.processes).find(([name, ps]) => ps.length && [...ps].sort().join(",") === set && !map.decaf.includes(name)) : undefined;
+    const hit = map ? Object.entries(map.processes).find(([name, ps]) => ps.length && [...ps].sort().join(",") === set) : undefined;
     return hit?.[0] ?? set.split(",").map((p) => p.replace(/_/g, " ")).join(", ").replace(/^./, (c) => c.toUpperCase());
   };
   const producersOf = (it: Obj) => (Array.isArray(it.producers) ? it.producers.filter(isObj).map((p) => [text(p.name, 100), text(p.role, 40) ? `(${text(p.role, 40)})` : null].filter(Boolean).join(" ")).filter(Boolean) : []);
@@ -1022,7 +1022,7 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   if (parts.length < 2) { const vs = varietalsOf(b.variety, b.species); if (vs.length) fresh.varietals = vs; }
   if (proc && parts.length < 2) {
     const p = own(map?.processes, proc);
-    const decaf = !!map?.decaf.includes(proc);
+    const decaf = separateDecaffeination(proc).decaffeination != null;
     if (p?.length) fresh.process = p;
     else if (!decaf) left.push(["processMethod", `the process "${proc}" (not one of CoffeeJSON's processes)`]);
     if (decaf) fresh.decaf = true;

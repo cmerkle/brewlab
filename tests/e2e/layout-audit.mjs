@@ -235,7 +235,7 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
     if ((r.right > vw + 1 || r.left < -1) && !clipped(el)) issues.push(`off-screen ${Math.round(r.left)}..${Math.round(r.right)}: ${desc(el)}`);
     // 3. text spilling out of its own box
     const cs = getComputedStyle(el);
-    if (el.children.length === 0 && el.textContent.trim() && cs.overflowX === "visible" && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && !["INPUT", "TEXTAREA", "SELECT", "svg", "path", "OPTION"].includes(el.tagName))
+    if (el.children.length === 0 && el.textContent.trim() && cs.overflowX === "visible" && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && !["INPUT", "TEXTAREA", "SELECT", "svg", "path", "OPTION"].includes(el.tagName) && !(el instanceof SVGElement))
       issues.push(`text overflows its box (${el.scrollWidth}>${el.clientWidth}): ${desc(el)}`);
     // 4. overlapping siblings in a row
     if (cs.display.includes("flex") || cs.display.includes("grid")) {

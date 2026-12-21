@@ -5,32 +5,35 @@ import { calendarDateForZone, dailyCaffeine, dayKey, periodRange } from "../dist
 import { separateDecaffeination } from "../dist/shared/decaffeination.js";
 import { openDb } from "../dist/server/db.js";
 import { tidyBags } from "../dist/server/bags.js";
+import { loadVocab } from "../dist/server/catalog.js";
+
+const model = loadVocab().vocab.caffeine;
 
 test("caffeine estimates use the dose, bean species, decaf and blend composition", () => {
   const brew = { doseG: 20, method: "pourover" };
-  assert.equal(estimateCaffeineMg(brew), 216);
-  assert.equal(estimateCaffeineMg(brew, { species: "Coffea canephora" }), 396);
-  assert.equal(estimateCaffeineMg(brew, { processMethod: "Decaf (Swiss Water)" }), 10.8);
-  assert.equal(estimateCaffeineMg(brew, { decaf: true, species: "Robusta" }), 10.8);
-  assert.equal(estimateCaffeineMg({ ...brew, coffee: "Half-caff" }), 113.4);
-  assert.equal(estimateCaffeineMg({ ...brew, coffee: "Old Decaf Name" }, { name: "Corrected Regular Coffee", processMethod: "Washed" }), 216);
-  assert.equal(estimateCaffeineMg(brew, { components: [{ species: "Robusta", pct: 25 }, { species: "Arabica" }] }), 261);
+  assert.equal(estimateCaffeineMg(brew, undefined, model), 216);
+  assert.equal(estimateCaffeineMg(brew, { species: "Coffea canephora" }, model), 396);
+  assert.equal(estimateCaffeineMg(brew, { processMethod: "Decaf (Swiss Water)" }, model), 10.8);
+  assert.equal(estimateCaffeineMg(brew, { decaf: true, species: "Robusta" }, model), 10.8);
+  assert.equal(estimateCaffeineMg({ ...brew, coffee: "Half-caff" }, undefined, model), 113.4);
+  assert.equal(estimateCaffeineMg({ ...brew, coffee: "Old Decaf Name" }, { name: "Corrected Regular Coffee", processMethod: "Washed" }, model), 216);
+  assert.equal(estimateCaffeineMg(brew, { components: [{ species: "Robusta", pct: 25 }, { species: "Arabica" }] }, model), 261);
   assert.equal(estimateCaffeineMg(brew, {
     processMethod: "Washed, Decaf (Swiss Water)",
     components: [{ processMethod: "Washed" }, { processMethod: "Decaf (Swiss Water)" }],
-  }), 113.4);
-  assert.equal(estimateCaffeineMg({ doseG: null }), null);
+  }, model), 113.4);
+  assert.equal(estimateCaffeineMg({ doseG: null }, undefined, model), null);
 });
 
 test("decaffeination is independent of processing and can be set per component", () => {
   const brew = { doseG: 20, method: "pourover" };
   assert.deepEqual(separateDecaffeination("Natural, then EA Decaf"), { processMethod: "Natural", decaffeination: "ea" });
   assert.deepEqual(separateDecaffeination("Decaf (Swiss Water)"), { processMethod: null, decaffeination: "swiss-water" });
-  assert.equal(estimateCaffeineMg(brew, { processMethod: "Natural", decaffeination: "ea" }), 10.8);
-  assert.equal(estimateCaffeineMg(brew, { name: "Old Decaf Label", processMethod: "Natural", decaffeination: "none" }), 216);
+  assert.equal(estimateCaffeineMg(brew, { processMethod: "Natural", decaffeination: "ea" }, model), 10.8);
+  assert.equal(estimateCaffeineMg(brew, { name: "Old Decaf Label", processMethod: "Natural", decaffeination: "none" }, model), 216);
   assert.equal(estimateCaffeineMg(brew, { components: [
     { processMethod: "Natural", decaffeination: "ea", pct: 50 }, { processMethod: "Washed", pct: 50 },
-  ] }), 113.4);
+  ] }, model), 113.4);
 });
 
 test("caffeine day boundaries follow the configured zone, while date-only logs keep their day", () => {
@@ -79,10 +82,10 @@ test("daily average uses the entire person's interval, including days without a 
 
 test("espresso yield and drinkers' equal shares affect the estimate", () => {
   const brew = { doseG: 20, method: "espresso" };
-  const caffeineMg = estimateCaffeineMg({ ...brew, waterG: 40 });
+  const caffeineMg = estimateCaffeineMg({ ...brew, waterG: 40 }, undefined, model);
   assert.equal(caffeineMg, 192);
-  assert.ok(estimateCaffeineMg({ ...brew, waterG: 20 }) < caffeineMg);
-  assert.ok(estimateCaffeineMg({ ...brew, waterG: 60 }) > caffeineMg);
+  assert.ok(estimateCaffeineMg({ ...brew, waterG: 20 }, undefined, model) < caffeineMg);
+  assert.ok(estimateCaffeineMg({ ...brew, waterG: 60 }, undefined, model) > caffeineMg);
   assert.equal(caffeineShareMg({ caffeineMg, share: 0.5 }), 96);
   assert.equal(caffeineShareMg({ caffeineMg, share: 0 }), 0);
 });

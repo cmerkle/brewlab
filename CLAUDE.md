@@ -51,7 +51,13 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Dose nudge** (`doseGrindMove`, `settings.doseNudge`): on by default for rapid, pour-over and batch.
   Set a percentage of the starting grind setting per doubling, per grinder and method. Legacy
   percentage coefficients calibrate the automatic values. The starting setting is read on the
-  linear scale, including for dials marked in thirds.
+  linear scale, including for dials marked in thirds, as its distance from **burr contact** (owner's choice 2026-12-21:
+  `grindRanges.contactDial`, `grindMagnitude`; library value only where the entry's scale counts from closed burrs, else
+  blank; gear editor *Burrs touch at*). Unknown contact = burrs assumed to touch at 0, and Settings' grind sections and
+  Brew setup's grind note say so (`contactAssumed`, `ContactAssumedNote`) and point to calibrating it. Method ranges are starting points and conversion data: they never clamp or size a move,
+  only the dial's physical/safe limits do; a trial moves at least one step. `syncGearWithLibrary` fills a missing
+  `contactDial` into linked grinders once, edited ones too; null (cleared by the person) or their own value is kept.
+  Settings and Brew setup show moves in the grinder's units (`fmtGrindMove`).
 - **Roast nudge** (`roastGrindMove`, `settings.roastNudge`): off by default. An entered percentage
   is applied to the starting grind setting per roast level. Otherwise the offsets come from the
   vocab or `roastNudge.shifts`.
@@ -334,7 +340,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Caffeine estimates** (`src/shared/caffeine.ts`) are shared by the Brew Log, Insights, the assistant
   and metrics. Each drinker gets an equal share. Daily totals use the server’s configured time zone.
   The linked bag provides species, blend shares and decaffeination where available. An explicit
-  decaffeination value takes precedence over name-based inference.
+  decaffeination value takes precedence over name-based inference. The numbers (mg/g per species, decaf, extraction)
+  are data: `caffeine` in catalog/coffee-vocab.json, with sources; `estimateCaffeineMg` takes that model.
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
   `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).
@@ -350,7 +357,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `GET /api/recipes/:id/suggestion` (the latest brew of that recipe); Apply fills fields only and the saved brew
   carries `suggestionFrom` → `followUp` after checking the recorded setup. Re-brew carries the recorded
   grind and pours. Confirm technique trials in the log. The Brew Details follow-up also evaluates
-  later ratings from the same taster or tasters. Save the tested setup and roast together. Tag facets (`tasted`, `went`) are left out of metrics (free text).
+  later ratings from the same taster or tasters. *Save to recipe* (owner's choice 2026-12-21) writes only the tested change onto the recipe as it is
+  (`recipeEditsFromTrial`: grind by the trial's step, never the dose/roast-adjusted setting; temperature; the tested ratio at the
+  recipe's own amounts; a technique into the notes) and lists each field before → after; *Save as a new recipe* keeps the whole
+  brewed setup, coffee and pours. The follow-up's technique confirmation is stored (`brew_suggestions.techniqueTried`). Tag facets (`tasted`, `went`) are left out of metrics (free text).
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
   (`settings.metrics`, Settings → Data); 404 while off. Computed per scrape from the DB; per-dimension
   families reuse `BREW_FACETS`; per-bag gauges only for bags not finished (bounded labels). Missing label
@@ -494,7 +504,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   README screenshots are all dark (`tests/e2e/screenshots.mjs`).
   Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (styles.css "Foundations"); small
   capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
-  metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared; `leadWide` puts it first) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
+  metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
   cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
   favourite star; `--accent-soft` + `--accent-text`, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
 - **Library recipes** (`templatesByBrewer` in catalog.ts: `compatibleTemplates` per owned brewer, so two V60s each get theirs;

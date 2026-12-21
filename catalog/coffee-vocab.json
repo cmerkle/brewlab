@@ -174,11 +174,7 @@
     "Lactic fermentation",
     "Double fermentation",
     "Thermal shock",
-    "Co-fermented / infused",
-    "Decaf (Swiss Water)",
-    "Decaf (Mountain Water)",
-    "Decaf (sugarcane / EA)",
-    "Decaf (CO₂)"
+    "Co-fermented / infused"
   ],
   "origins": [
     "Blend (several origins)",
@@ -309,8 +305,25 @@
     "sweet",
     "clean"
   ],
+  "caffeine": {
+    "about": "How Brewlab estimates caffeine (src/shared/caffeine.ts): dose × mg of caffeine per gram of dry coffee × the share that ends up in the cup. Representative values, not measurements of any coffee. species: words found in the bag's name, species or process pick the value; several matches are averaged; none uses unknownMgPerGram (Arabica). decafMgPerGram applies to decaffeinated coffee. extraction: other = every method but espresso; espresso starts at base at a 1:baseRatio dose-to-yield ratio and moves perRatio for each extra (or missing) gram of yield per gram of coffee, kept between min and max.",
+    "sources": [
+      "https://www.ncbi.nlm.nih.gov/books/NBK507020/",
+      "https://pmc.ncbi.nlm.nih.gov/articles/PMC8228209/"
+    ],
+    "species": [
+      { "label": "Robusta", "words": ["robusta", "canephora"], "mgPerGram": 22 },
+      { "label": "Arabica", "words": ["arabica"], "mgPerGram": 12 }
+    ],
+    "unknownMgPerGram": 12,
+    "decafMgPerGram": 0.6,
+    "extraction": {
+      "other": 0.9,
+      "espresso": { "baseRatio": 2, "base": 0.8, "perRatio": 0.08, "min": 0.6, "max": 0.9 }
+    }
+  },
   "coffeejson": {
-    "about": "How these words map to CoffeeJSON's vocabularies (https://coffeejson.org, docs/COFFEEJSON.md). roastTo: roast level id -> CoffeeJSON roast_level; roastFrom: the reverse. processes: a process -> CoffeeJSON process values ([] = says nothing CoffeeJSON can state; a process not listed is left out rather than sent as 'other'); decaf marks it decaf. origins: an origin -> ISO 3166-1 country and region (blend = a blend of origins).",
+    "about": "How these words map to CoffeeJSON's vocabularies (https://coffeejson.org, docs/COFFEEJSON.md). roastTo: roast level id -> CoffeeJSON roast_level; roastFrom: the reverse. processes: a process -> CoffeeJSON process values ([] = says nothing CoffeeJSON can state; a process not listed is left out rather than sent as 'other'). Decaffeination is a separate bag field (src/shared/decaffeination.ts) and goes out as CoffeeJSON's decaf. origins: an origin -> ISO 3166-1 country and region (blend = a blend of origins).",
     "roastTo": {
       "ultra-light": "light",
       "light": "light",
@@ -369,18 +382,8 @@
       ],
       "Carbonic maceration": [
         "carbonic_maceration"
-      ],
-      "Decaf (Swiss Water)": [],
-      "Decaf (Mountain Water)": [],
-      "Decaf (sugarcane / EA)": [],
-      "Decaf (CO₂)": []
+      ]
     },
-    "decaf": [
-      "Decaf (Swiss Water)",
-      "Decaf (Mountain Water)",
-      "Decaf (sugarcane / EA)",
-      "Decaf (CO₂)"
-    ],
     "origins": {
       "Blend (several origins)": {
         "blend": true

@@ -1,4 +1,4 @@
-import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
@@ -98,6 +98,7 @@ export interface Settings {
   updateCheck: boolean;
   metrics: boolean;
   backupKeep: number | null;
+  backupPhotos: boolean;
   restWindows: RestOverrides;
   freshness: FreshnessSettings;
   /** What the household shares (the admin's choice; Settings → Household → Sharing). */
@@ -144,6 +145,7 @@ export const DEFAULT_SETTINGS: Settings = {
   updateCheck: false,
   metrics: false,
   backupKeep: null,
+  backupPhotos: false,
   restWindows: {},
   freshness: DEFAULT_FRESHNESS,
   sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false },
@@ -153,7 +155,9 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /* ------------------------------ coffee words (catalog/coffee-vocab.json) ------------------------------ */
 
-export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; varieties: (Suggestion & { species: string })[]; processes: string[]; origins: string[]; tastingNotes: string[] }
+export type { CaffeineModel } from "../shared/caffeine";
+import type { CaffeineModel } from "../shared/caffeine";
+export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; varieties: (Suggestion & { species: string })[]; processes: string[]; origins: string[]; tastingNotes: string[]; caffeine?: CaffeineModel & { sources: string[] } }
 const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], varieties: [], processes: [], origins: [], tastingNotes: [] };
 /**
  * Data that's the same for the whole session (coffee and brew words, the water library), loaded once and shared.
@@ -1205,4 +1209,13 @@ export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className
   return <textarea ref={ref} rows={1} value={value} enterKeyHint={singleLine ? "done" : undefined} className={`auto-grow ${className ?? ""}`} {...rest}
     onKeyDown={(e) => { if (singleLine && e.key === "Enter") e.preventDefault(); onKeyDown?.(e); }}
     onChange={(e) => { if (singleLine && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, " "); onChange?.(e); }} />;
+}
+
+/** Shown where grind moves are sized while a grinder's burr contact point isn't set (0 is assumed). */
+export function ContactAssumedNote({ grinder }: { grinder: { name: string; grindRanges?: unknown } | null | undefined }) {
+  if (!grinder || !contactAssumed(grinder as Parameters<typeof contactAssumed>[0])) return null;
+  return <p className="muted small" data-testid="contact-assumed">
+    Grind moves assume {grinder.name}'s burrs touch at 0. If they touch at another setting, set <em>Burrs touch at</em> in{" "}
+    <a href="#/brew/gear">Gear</a> → {grinder.name} → Edit so the moves are sized right.
+  </p>;
 }

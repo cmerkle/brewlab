@@ -11,6 +11,7 @@
   "burrs": "Stock K-Ultra burrs",
   "grindRanges": {
     "scale": "clicks from zero (burrs closed); dial number = clicks ÷ 10",
+    "contactDial": 0,
     "min": 0,
     "safeMin": 1,
     "step": 1,

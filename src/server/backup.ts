@@ -3,7 +3,7 @@
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { type DB, DATA_DIR, nowIso } from "./db.js";
+import { type DB, DATA_DIR, UPLOAD_DIR, nowIso } from "./db.js";
 import { isAdmin } from "./auth.js";
 import { exportPhotos, RESTORE_LIMIT } from "./backup-photos.js";
 import { householdSettings, setSettings } from "./settings.js";
@@ -50,7 +50,37 @@ export async function createBackup(db: DB, kind: "nightly" | "manual") {
   await db.backup(tmp);
   fs.renameSync(tmp, file);
   pruneBackups(keepFor(db));
-  return { name, bytes: fs.statSync(file).size };
+  const photos = householdSettings(db).backupPhotos ? mirrorUploads() : null;
+  return { name, bytes: fs.statSync(file).size, ...(photos ? { photos } : {}) };
+}
+
+/** Where `settings.backupPhotos` keeps its copy of the uploads (photos, avatars). */
+export const PHOTO_MIRROR = path.join(BACKUP_DIR, "uploads");
+
+/**
+ * Bring the photo copy up to date: new or changed files are copied (not the whole folder each night). A file gone from the
+ * uploads stays until it's older than the oldest kept snapshot, so every snapshot still kept can find its photos.
+ */
+export function mirrorUploads(): { copied: number; removed: number; files: number } {
+  fs.mkdirSync(PHOTO_MIRROR, { recursive: true });
+  const live = fs.existsSync(UPLOAD_DIR) ? fs.readdirSync(UPLOAD_DIR, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name) : [];
+  let copied = 0, removed = 0;
+  for (const name of live) {
+    const from = path.join(UPLOAD_DIR, name), to = path.join(PHOTO_MIRROR, name);
+    const a = fs.statSync(from), b = fs.existsSync(to) ? fs.statSync(to) : null;
+    if (b && b.size === a.size && b.mtimeMs >= a.mtimeMs) continue;
+    fs.copyFileSync(from, `${to}.partial`);
+    fs.renameSync(`${to}.partial`, to);
+    copied++;
+  }
+  const oldest = listBackups().at(-1)?.createdAt;
+  const keep = new Set(live);
+  for (const name of fs.readdirSync(PHOTO_MIRROR)) {
+    if (keep.has(name)) continue;
+    const st = fs.statSync(path.join(PHOTO_MIRROR, name));
+    if (name.endsWith(".partial") || !oldest || st.mtime.toISOString() < oldest) { fs.rmSync(path.join(PHOTO_MIRROR, name), { force: true }); removed++; }
+  }
+  return { copied, removed, files: live.length };
 }
 
 const TABLES = ["gear_items", "water_recipes", "recipes", "brews", "inventory_items", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses"];
@@ -66,7 +96,8 @@ export function exportAll(db: DB) {
 
 export function backupRouter(db: DB) {
   const r = express.Router();
-  const state = () => ({ dir: BACKUP_DIR, keep: keepFor(db), keepDefault: BACKUP_KEEP, custom: householdSettings(db).backupKeep != null, backups: listBackups() });
+  const state = () => ({ dir: BACKUP_DIR, keep: keepFor(db), keepDefault: BACKUP_KEEP, custom: householdSettings(db).backupKeep != null, backups: listBackups(),
+    photos: householdSettings(db).backupPhotos, photoDir: PHOTO_MIRROR });
   r.get("/backups", (_req, res) => res.json(state()));
   // Retention: { keep: number } or { keep: null } for the BACKUP_KEEP default. Applies right away.
   r.put("/backups/retention", (req, res) => {
@@ -75,6 +106,16 @@ export function backupRouter(db: DB) {
     setSettings(db, 1, { backupKeep: keep }); // a household setting (user id doesn't matter)
     const removed = pruneBackups(keepFor(db));
     res.json({ ...state(), removed });
+  });
+  // Keep a copy of the uploads alongside the snapshots ({ photos: boolean }); turning it on copies them right away.
+  r.put("/backups/photos", (req, res) => {
+    if (typeof req.body?.photos !== "boolean") return res.status(400).json({ error: "photos must be true or false" });
+    setSettings(db, 1, { backupPhotos: req.body.photos });
+    try {
+      res.json({ ...state(), ...(req.body.photos ? { mirrored: mirrorUploads() } : {}) });
+    } catch (e: any) {
+      res.status(500).json({ error: `Couldn't copy the photos: ${e.message}` });
+    }
   });
   r.post("/backups", async (_req, res) => {
     try {

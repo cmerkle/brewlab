@@ -5,9 +5,9 @@ import { THEME_PRESETS, ACCENT_SWATCHES, DEFAULT_APPEARANCE, palette, type Appea
 import { BrewAdviceSettings } from "./brew/Advice";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Gear } from "./api";
-import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, fmtRating } from "./ui";
+import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, fmtRating, ContactAssumedNote } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
-import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, doseGrindMove, roastGrindMove, fmtGrind, fmtGrindMove, rangeFor, safeRecommendedDial, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
 import { HouseholdSettings, AccountSettings } from "./Household";
 import { useIsAdmin, useMe, signOut, Avatar, type Me } from "./Auth";
@@ -21,7 +21,7 @@ interface Health {
   counts: Record<string, number>;
   tz: string | null;
 }
-interface Backups { dir: string; keep: number; keepDefault: number; custom: boolean; backups: { name: string; bytes: number; createdAt: string }[] }
+interface Backups { dir: string; keep: number; keepDefault: number; custom: boolean; photos: boolean; photoDir: string; backups: { name: string; bytes: number; createdAt: string }[] }
 
 const standalone = () => window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true;
 
@@ -615,7 +615,7 @@ function BackupsCard() {
   const changed = b != null && keep != null && keep !== b.keep;
   return (
     <section className="card" data-testid="backups">
-      <CardHead title="Backups" info={<>A snapshot of the database is saved every night at 3 a.m. Photos aren't included — back up the whole data volume for those.</>} />
+      <CardHead title="Backups" info={<>A snapshot of the database is saved every night at 3 a.m. Photos are kept only with “Keep a copy of photos” below, or in an export with photos.</>} />
       <div className="row wrap">
         <button className="primary" disabled={busy} onClick={backupNow}>{busy ? "Backing up…" : "Back up now"}</button>
         {withPhotos
@@ -623,7 +623,17 @@ function BackupsCard() {
           : <a className="button" href="/api/export" download>Export all data (JSON)</a>}
         <label className="row small"><input type="checkbox" checked={withPhotos} onChange={(e) => setWithPhotos(e.target.checked)} /> Include bag and brew photos</label>
       </div>
-      <p className="muted small">Nightly snapshots and standard JSON exports only contain records. Copy the whole data volume to keep photos when they are too large for a JSON export.</p>
+      <p className="muted small">Snapshots and standard JSON exports only contain records. Copy the whole data volume to keep photos when they are too large for a JSON export.</p>
+      {b && (
+        <label className="row small" data-testid="backup-photos">
+          <input type="checkbox" checked={b.photos} onChange={(e) => {
+            const on = e.target.checked;
+            act(async () => { await api.put("/api/backups/photos", { photos: on }); await load(); await reloadSetup(); }, on ? "Photos copied; kept up to date with each backup" : "Saved");
+          }} />
+          Keep a copy of photos with the backups
+        </label>
+      )}
+      {b?.photos && <p className="muted small">Each backup copies new and changed photos to {b.photoDir} (only what changed, not all of them each night). A deleted photo stays there as long as the oldest backup you keep is older than it. To restore, put a snapshot back and copy that folder into the uploads folder.</p>}
       {b && (
         <div className="pref-row" data-testid="backup-keep">
           <label htmlFor="backup-keep">Keep the newest</label>
@@ -697,6 +707,7 @@ function GrindPercentageFields({ label, percentages, automatic, save, children }
         <GrindPercentageInput key={JSON.stringify([grinder.id, method, entered])} label={label} value={entered ?? null}
           automatic={auto} save={(percent) => save(grinder, method, percent)} />
         {children({ grinder, method, amount: entered ?? auto })}
+        <ContactAssumedNote grinder={grinder} />
       </> : <p className="muted small">This grinder can't grind for {METHOD_LABELS[method]}.</p>}
     </>
   );
@@ -707,15 +718,15 @@ function GrindPercentageInput({ label, value, automatic, save }: {
 }) {
   const id = useId();
   const [draft, setDraft] = useState(value);
-  const valid = draft != null && draft >= 0 && draft <= 100;
+  const valid = draft != null && draft >= -100 && draft <= 100;
   return <form className="row wrap" onSubmit={(event) => {
     event.preventDefault();
     if (valid && draft !== value) save(draft);
   }}>
     <label htmlFor={id}>{label}</label>
-    <NumInput id={id} className="short" value={draft} min={0} max={100} decimals={2}
+    <NumInput id={id} className="short" value={draft} min={-100} max={100} decimals={2}
       placeholder={automatic == null ? "—" : fmtGrindNumber(automatic)} onChange={setDraft} />
-    <span className="muted">% of grind setting{value == null && " · automatic"}</span>
+    <span className="muted">% of grind setting{value == null && " · automatic"}{draft != null && draft < 0 && " · negative turns the direction around"}</span>
     {draft != null && draft !== value && <button type="submit" disabled={!valid}>Save</button>}
     {value != null && <button type="button" className="link" onClick={() => save(null)}>Use automatic</button>}
   </form>;
@@ -723,6 +734,12 @@ function GrindPercentageInput({ label, value, automatic, save }: {
 
 const grindPercentLabel = (percent: number) =>
   percent ? `${fmtGrindNumber(Math.abs(percent))}% ${percent > 0 ? "coarser" : "finer"}` : "—";
+
+/** A typical setting for the worked examples: the middle of the grinder's range for the method, on its dial. */
+function exampleSetting(g: Gear, m: Method): number | null {
+  const r = rangeFor(g, m);
+  return r ? safeRecommendedDial(g, (r.low + r.high) / 2) : null;
+}
 
 /** Brew setup's "grind for the roast" adjustment. */
 function RoastNudgeSettings() {
@@ -791,18 +808,23 @@ function RoastNudgeSettings() {
             }}
             save={(g, method, percent) => save({ percentages: updateGrindPercentages(latest.current.percentages, g.id, method, percent) })}
           >
-            {({ grinder, method }) => base && cfg.methods.includes(method) && (
-              <table className="rest-table roast-table" data-testid="roast-nudge-table">
-                <caption className="muted small">Recipe for {base.label.toLowerCase()}</caption>
-                <thead><tr><th>Bag roast</th><th>Grind movement</th></tr></thead>
-                <tbody>
-                  {vocab.roastLevels.map((level) => <tr key={level.id}>
-                    <td>{level.label}</td>
-                    <td>{grindPercentLabel(roastNudgePercentage(grinder, method, level, base, vocab.roastLevels, cfg)?.percent ?? 0)}</td>
-                  </tr>)}
-                </tbody>
-              </table>
-            )}
+            {({ grinder, method }) => {
+              if (!base || !cfg.methods.includes(method)) return null;
+              const at = exampleSetting(grinder, method);
+              return (
+                <table className="rest-table roast-table" data-testid="roast-nudge-table">
+                  <caption className="muted small">Recipe for {base.label.toLowerCase()}{at != null && `, at ${fmtGrind(at, grinder)}`}</caption>
+                  <thead><tr><th>Bag roast</th><th>Grind movement</th>{at != null && <th>On {grinder.name}</th>}</tr></thead>
+                  <tbody>
+                    {vocab.roastLevels.map((level) => <tr key={level.id}>
+                      <td>{level.label}</td>
+                      <td>{grindPercentLabel(roastNudgePercentage(grinder, method, level, base, vocab.roastLevels, cfg)?.percent ?? 0)}</td>
+                      {at != null && <td>{fmtGrindMove(roastGrindMove(grinder, method, at, level, base, vocab.roastLevels, cfg)?.move ?? 0, grinder) || "—"}</td>}
+                    </tr>)}
+                  </tbody>
+                </table>
+              );
+            }}
           </GrindPercentageFields>
           <details>
             <summary>Automatic roast offsets</summary>
@@ -1009,7 +1031,7 @@ function DoseNudgeSettings() {
     <section className="card stack" data-testid="dose-nudge-settings">
       <CardHead title="Grind for a different dose" info={<>
         <p>When you brew more or less coffee than the recipe, Brew setup adjusts the grind. A bigger dose gets a coarser grind because a deeper bed drains more slowly. A smaller dose gets a finer grind. You can always type your own number.</p>
-        <p>Set the movement as a percentage of the starting grind setting. At 5%, doubling from 30 g to 60 g moves an 85-click setting about 4 clicks coarser.</p>
+        <p>Set the movement as a percentage of the starting grind setting, per grinder and brew method. For example, at 10% per doubling, going from 30 g to 60 g moves an 85-click setting about 8 clicks coarser. The table shows what that means on your grinder.</p>
       </>} />
       <div className="pref-row">
         <span>Adjust the grind</span>
@@ -1027,18 +1049,25 @@ function DoseNudgeSettings() {
             automatic={(g, method) => dosePercentagePerDoubling(g, method, cfg)}
             save={(g, method, percent) => save({ percentages: updateGrindPercentages(latest.current.percentages, g.id, method, percent) })}
           >
-            {({ method, amount }) => cfg.methods.includes(method) && amount != null && (
-              <div className="hint" data-testid="dose-nudge-explain">
-                <table className="guide" data-testid="dose-nudge-table">
-                  <thead><tr><th>Dose vs recipe</th><th>Grind movement</th></tr></thead>
-                  <tbody>
-                    {[[0.5, "½×"], [0.75, "¾×"], [1.25, "1¼×"], [1.5, "1½×"], [2, "2×"], [3, "3×"]].map(([factor, label]) => (
-                      <tr key={label}><td>{label}</td><td>{grindPercentLabel(amount * Math.log2(Number(factor)))}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            {({ grinder, method, amount }) => {
+              if (!cfg.methods.includes(method) || amount == null) return null;
+              const at = exampleSetting(grinder, method);
+              const one = { ...cfg, enabled: true, methods: [method] };
+              return (
+                <div className="hint" data-testid="dose-nudge-explain">
+                  <table className="guide" data-testid="dose-nudge-table">
+                    {at != null && <caption className="muted small">{grinder.name} at {fmtGrind(at, grinder)}</caption>}
+                    <thead><tr><th>Dose vs recipe</th><th>Grind movement</th>{at != null && <th>On the grinder</th>}</tr></thead>
+                    <tbody>
+                      {[[0.5, "½×"], [0.75, "¾×"], [1.25, "1¼×"], [1.5, "1½×"], [2, "2×"], [3, "3×"]].map(([factor, label]) => (
+                        <tr key={label}><td>{label}</td><td>{grindPercentLabel(amount * Math.log2(Number(factor)))}</td>
+                          {at != null && <td>{fmtGrindMove(doseGrindMove(grinder, method, at, 1, Number(factor), one), grinder) || "—"}</td>}</tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              );
+            }}
           </GrindPercentageFields>
           <fieldset className="checks">
             <legend>Applies to</legend>

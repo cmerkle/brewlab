@@ -26,7 +26,7 @@ const PrefTagSchema = z.object({
 });
 const PrefListSchema = z.array(PrefTagSchema).max(150).refine((l) => new Set(l.map((t) => t.id)).size === l.length, "Two tags in one list have the same id");
 const SectionSchema = z.object({ prefer: PrefListSchema, avoid: PrefListSchema, exclude: PrefListSchema });
-const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)));
+const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(-100).max(100)));
 export const SettingsSchema = z.object({
   dailyCaffeineLimitMg: z.number().int().positive(),
   tempUnit: z.enum(["C", "F"]),
@@ -109,6 +109,8 @@ export const SettingsSchema = z.object({
   }),
   /** Backups: how many snapshots to keep (newest first). null = the BACKUP_KEEP default. */
   backupKeep: z.number().int().min(1).max(365).nullable(),
+  /** Household: keep a copy of the uploads (photos) in the backup folder with each snapshot (backup.ts `mirrorUploads`). */
+  backupPhotos: z.boolean(),
   /**
    * What the household shares (the admin's choice): gear, stash and water on/off (off = each
    * person's own); recipes off / recipe by recipe / all; Insights (see the household's or one
@@ -143,7 +145,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
   tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: { ...DEFAULT_APPEARANCE },
-  prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null,
+  prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null, backupPhotos: false,
   restWindows: {},
   freshness: { ...DEFAULT_FRESHNESS },
   sharing: { ...DEFAULT_SHARING },

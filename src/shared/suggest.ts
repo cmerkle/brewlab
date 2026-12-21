@@ -36,6 +36,8 @@ export interface BrewVocab {
 export interface SliderDef {
   id: string; label: string; low: string; high: string;
   kind?: "dialIn" | "flavour"; middle?: string; target?: "middle" | "high"; lowLeans?: Lean[]; highLeans?: Lean[]; retired?: boolean;
+  /** Its end words don't say what it measures ("faint" … "pronounced"): lists and pickers show the label with them. */
+  named?: boolean;
 }
 /** The words for a stop on a scale (1–5): "very sour", "a bit sour", "balanced", …; a flavour scale: "light", "leaning light", … */
 export function stepWord(d: SliderDef, n: number): string {
@@ -114,7 +116,8 @@ export function findWord(words: BrewWord[], tag: string): BrewWord | null {
 }
 
 /** Which causes the tags point to, with the words behind each (most mentioned first). */
-export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders" | "totalTimeSec" | "targetSec" | "targetMarginPct"> & Partial<Pick<AdviceInput, "method" | "ratings">>, vocab: BrewVocab): { lean: Lean; words: string[] }[] {
+export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "sliders" | "totalTimeSec" | "targetSec" | "targetMarginPct"> & Partial<Pick<AdviceInput, "method" | "ratings">>, vocab: BrewVocab,
+  belowRating = DEFAULT_BREW_ADVICE.belowRating): { lean: Lean; words: string[] }[] {
   const m = new Map<Lean, string[]>();
   const add = (tags: string[], words: BrewWord[]) => {
     for (const tag of tags) {
@@ -136,7 +139,7 @@ export function leansOf(input: Pick<AdviceInput, "tasteTags" | "processTags" | "
   // Timing can support other evidence or guide a poorly rated brew with no tasting notes.
   const ratings = input.ratings ?? [];
   const tastedWell = (input.sliders ?? []).some((scores) => scores.extraction === 3 && (scores.strength == null || scores.strength === 3))
-    || ratings.some((rating) => rating >= DEFAULT_BREW_ADVICE.belowRating)
+    || ratings.some((rating) => rating >= belowRating)
     || input.tasteTags.some((tag) => findWord(vocab.taste, tag)?.good);
   if (!tastedWell && input.method && vocab.flowMethods?.includes(input.method) && input.targetSec != null && input.totalTimeSec != null) {
     const at = againstTarget(input.totalTimeSec, input.targetSec, input.targetMarginPct);
@@ -170,7 +173,7 @@ const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.le
 /** Whether a brew needs a suggestion under "only when something's off". */
 export function somethingOff(input: AdviceInput, vocab: BrewVocab, s: Pick<BrewAdviceSettings, "belowRating">): boolean {
   const r = avg(input.ratings);
-  return (r != null && r < s.belowRating) || leansOf(input, vocab).length > 0;
+  return (r != null && r < s.belowRating) || leansOf(input, vocab, s.belowRating).length > 0;
 }
 
 const list = (ws: string[]) => (ws.length <= 1 ? ws.join("") : `${ws.slice(0, -1).join(", ")} and ${ws.at(-1)}`);
@@ -187,7 +190,7 @@ export function adviceTrialScale(input: AdviceInput, belowRating = DEFAULT_BREW_
 /** The rules-of-thumb suggestion (no AI). */
 export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRating = DEFAULT_BREW_ADVICE.belowRating,
   scale = adviceTrialScale(input, belowRating)): Advice {
-  const leans = leansOf(input, vocab);
+  const leans = leansOf(input, vocab, belowRating);
   const r = avg(input.ratings);
   if (!leans.length) {
     const good = [...input.tasteTags.map((t) => findWord(vocab.taste, t)), ...input.processTags.map((t) => findWord(vocab.process, t))].some((w) => w?.good);

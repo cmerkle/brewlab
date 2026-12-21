@@ -152,7 +152,7 @@ function credibleGrindTrial(g: GrinderLike, m: Method, from: number, to: number,
 export function checkAiAdvice(out: { diagnosis: string; headline: string; changes: { kind: AdviceChange["kind"]; to: number | null; text: string; why: string }[]; note: string | null },
   input: AdviceInput, vocab: BrewVocab, scale = adviceTrialScale(input), reference?: AdviceChange, belowRating = DEFAULT_BREW_ADVICE.belowRating): Advice {
   const changes: AdviceChange[] = [];
-  const evidence = new Set(leansOf(input, vocab).map(({ lean }) => lean));
+  const evidence = new Set(leansOf(input, vocab, belowRating).map(({ lean }) => lean));
   const needsMoreExtraction = evidence.has("under") || evidence.has("fast");
   const needsLessExtraction = evidence.has("over") || evidence.has("slow");
   const extractionDirection = needsMoreExtraction === needsLessExtraction ? 0 : needsMoreExtraction ? 1 : -1;

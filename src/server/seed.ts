@@ -339,7 +339,7 @@ export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; f
       const ranges = JSON.parse(row.grindRanges) as GrindRanges;
       if (ranges.notation === "thirds") return false;
       const defaultStep = !manual && "defaultStepFrom" in m && ranges.step === m.defaultStepFrom;
-      for (const key of ["min", "max", "safeMin", "safeMax", "step"] as const) if (typeof ranges[key] === "number") ranges[key] = scale(ranges[key]!, m.factor);
+      for (const key of ["min", "max", "safeMin", "safeMax", "step", "contactDial"] as const) if (typeof ranges[key] === "number") ranges[key] = scale(ranges[key]!, m.factor);
       if (defaultStep && "defaultStepTo" in m && typeof m.defaultStepTo === "number") ranges.step = m.defaultStepTo;
       if (ranges.safeMin == null && lib.grindRanges?.safeMin != null) ranges.safeMin = lib.grindRanges.safeMin;
       if (ranges.safeMax == null && lib.grindRanges?.safeMax != null) ranges.safeMax = lib.grindRanges.safeMax;
@@ -414,9 +414,9 @@ export function fillGearCoffeeJson(db: DB): string[] {
   return out;
 }
 
-export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string[] } {
+export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string[]; contact: string[] } {
   const rows = db.prepare("SELECT id, units, grindRanges, rangeInfo, catalogId, catalogVersion FROM gear_items WHERE type='grinder' AND catalogId IS NOT NULL").all() as any[];
-  const out = { updated: [] as string[], merged: [] as string[] };
+  const out = { updated: [] as string[], merged: [] as string[], contact: [] as string[] };
   const upd = db.prepare("UPDATE gear_items SET grindRanges=?, rangeInfo=?, catalogVersion=?, updatedAt=? WHERE id=?");
   const t = nowIso();
   db.transaction(() => {
@@ -438,7 +438,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
       const newer = (r.catalogVersion ?? 0) < c.version;
       if (newer && untouched) {
         // Personal adjustment calibration is independent of the library's brewing ranges.
-        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}) };
+        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}), ...(mine?.contactDial !== undefined ? { contactDial: mine.contactDial } : {}) };
         upd.run(JSON.stringify(calibrated), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
         out.updated.push(r.id);
       } else if (newer) {
@@ -450,8 +450,13 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
         const libEst = c.rangeInfo?.estimated ?? [];
         const next: GearRangeInfo = { ...(info ?? {}), estimated: [...new Set([...(info?.estimated ?? []), ...add.filter((m) => libEst.includes(m))])] };
         if (add.length) next.note = [info?.note, `Added from the gear library (v${c.version}): ${add.join(", ")}.`].filter(Boolean).join(" ");
-        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
+        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, ...(mine!.contactDial === undefined && lib.contactDial != null ? { contactDial: lib.contactDial } : {}), methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
         if (add.length) out.merged.push(`${r.id} (+${add.join(", ")})`);
+      } else if (mine && mine.contactDial === undefined && lib.contactDial != null) {
+        // The burr contact point arrived in the library after this grinder was installed. It's filled in on edited copies too:
+        // it changes no range. A contact point you've cleared (null) or set yourself is never replaced.
+        upd.run(JSON.stringify({ ...mine, contactDial: lib.contactDial }), r.rangeInfo, r.catalogVersion, t, r.id);
+        out.contact.push(r.id);
       } else if (!info && untouched && mine) {
         const li = rangeInfoFromCatalog(c);
         if (li) li.estimated = (li.estimated ?? []).filter((m) => mine.methods?.[m]);

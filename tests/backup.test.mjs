@@ -84,3 +84,37 @@ test("backups: delete one, change how many are kept, back to the default", async
     db.close();
   }
 });
+
+test("backups: keep a copy of photos, updated with each backup", async () => {
+  const db = openDb(path.join(tmp, "brewlab.db"));
+  const { app } = createApp(db);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  const uploads = path.join(tmp, "uploads"), mirror = path.join(process.env.BACKUP_DIR, "uploads");
+  try {
+    fs.mkdirSync(uploads, { recursive: true });
+    fs.writeFileSync(path.join(uploads, "bag-a.jpg"), "a");
+    assert.equal((await call("GET", "/api/backups")).body.photos, false, "off by default");
+    assert.equal((await call("POST", "/api/backups")).status, 200);
+    assert.ok(!fs.existsSync(path.join(mirror, "bag-a.jpg")), "nothing copied while off");
+    assert.equal((await call("PUT", "/api/backups/photos", { photos: "yes" })).status, 400);
+    const on = await call("PUT", "/api/backups/photos", { photos: true });
+    assert.equal(on.status, 200);
+    assert.deepEqual([on.body.photos, on.body.mirrored.copied], [true, 1], "turning it on copies right away");
+    fs.writeFileSync(path.join(uploads, "bag-b.jpg"), "b");
+    const backup = await call("POST", "/api/backups");
+    assert.deepEqual([backup.body.photos.copied, backup.body.photos.files], [1, 2], "only new photos are copied");
+    // A deleted photo stays while a kept snapshot may refer to it.
+    fs.rmSync(path.join(uploads, "bag-a.jpg"));
+    assert.equal((await call("POST", "/api/backups")).body.photos.removed, 0);
+    assert.ok(fs.existsSync(path.join(mirror, "bag-a.jpg")));
+    assert.ok(!(await call("GET", "/api/backups")).body.backups.some((b) => b.name === "uploads"), "the copy isn't listed as a backup");
+    await call("PUT", "/api/backups/photos", { photos: false });
+  } finally {
+    server.close();
+  }
+});

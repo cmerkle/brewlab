@@ -196,6 +196,26 @@ test("Brew setup's pending suggestion, Use next time, and the follow-up when it 
   assert.equal((await call("GET", `/api/recipes/${recipe.id}/suggestion`)).body, null, "the latest brew of the recipe has no suggestion waiting");
 });
 
+test("a trial that rated lower offers to go back to the earlier setup next time", async () => {
+  const base = { method: "pourover", rating: 3, doseG: 20, waterG: 320, tempC: 91, sliders: { extraction: 4, strength: 2 },
+    steps: [{ label: "Pour", atSec: 0, targetWaterG: 320 }], brewedAt: "2026-11-27T08:00:00.000Z" };
+  const first = (await call("POST", "/api/brews", base)).body;
+  const advice = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body.advice;
+  const change = advice.changes[0];
+  assert.ok(change && change.kind !== "technique", JSON.stringify(advice));
+  const field = { grind: "grindSetting", temp: "tempC", dose: "doseG", water: "waterG" }[change.kind];
+  const { scaleSteps } = await import("../dist/shared/brew.js");
+  const trial = (await call("POST", "/api/brews", { ...base, [field]: change.to, rating: 2, suggestionFrom: first.id, brewedAt: "2026-11-28T08:00:00.000Z",
+    ...(field === "waterG" ? { steps: scaleSteps(base.steps, 320, change.to) } : {}) })).body;
+  assert.deepEqual([trial.followUp?.better, trial.followUp?.before, trial.followUp?.after], [false, 3, 2]);
+  const back = await call("POST", `/api/brews/${trial.id}/follow-up/revert`, {});
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  assert.deepEqual(back.body.advice.changes.map(({ kind, from, to }) => [kind, from, to]), [[change.kind, change.to, base[field]]]);
+  assert.equal((await call("GET", `/api/brews/${first.id}/suggestion`)).body.status, "dismissed");
+  assert.equal((await call("POST", `/api/brews/${trial.id}/follow-up/revert`, {})).status, 404, "only once");
+  for (const b of [first, trial]) await call("DELETE", `/api/brews/${b.id}`);
+});
+
 test("comparable brews on opposite sides of the target lead to a smaller trial", async () => {
   const bag = (await call("POST", "/api/inventory", { name: "Bracket Test Lot", amountG: 250 })).body;
   const run = async (day, grindSetting, extraction, extra = {}) => {
@@ -444,4 +464,22 @@ test("stash recommendations use selected gear and brew history, and reject unsaf
   AI_REPLY = { ...AI_REPLY, grindSetting: 5, method: "espresso" };
   assert.equal((await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).status, 502);
   for (const k of ["LLM_PROVIDER", "LLM_MODEL", "LLM_BASE_URL"]) delete process.env[k];
+});
+
+test("Save to recipe applies only the tested change to the recipe as it is", async () => {
+  const { recipeEditsFromTrial } = await import("../dist/shared/brew-trial.js");
+  const grinder = { id: "clicks", name: "Example click grinder", grindRanges: { min: 0, max: 150, step: 1, methods: { pourover: { low: 80, high: 90 } } } };
+  const recipe = { grinderId: "clicks", grindSetting: 85, tempC: 93, doseG: 15, waterG: 250, steps: [], notes: "Bloom 30 s" };
+  // The trial brew was at double dose: its 88 already held the dose adjustment. The recipe moves by the trial's step only.
+  const grind = recipeEditsFromTrial(recipe, { doseG: 30, waterG: 500 }, [{ kind: "grind", from: 88, to: 86, grinderId: "clicks", text: "Grind finer", why: "" }], grinder);
+  assert.deepEqual(grind.edits, [{ field: "grindSetting", from: 85, to: 83 }]);
+  // A water trial keeps the recipe's dose and takes the tested ratio (1:16), not the brew's grams.
+  const water = recipeEditsFromTrial(recipe, { doseG: 30, waterG: 480 }, [{ kind: "water", from: 500, to: 480, text: "Less water", why: "" }], grinder);
+  assert.deepEqual(water.edits, [{ field: "waterG", from: 250, to: 240 }]);
+  const dose = recipeEditsFromTrial(recipe, { doseG: 16, waterG: 250 }, [{ kind: "dose", from: 15, to: 16, text: "More coffee", why: "" }], grinder);
+  assert.deepEqual(dose.edits, [{ field: "doseG", from: 15, to: 16 }]);
+  const tech = recipeEditsFromTrial(recipe, { doseG: 15, waterG: 250 }, [{ kind: "technique", from: null, to: null, text: "Swirl the bloom once.", why: "" }], grinder);
+  assert.deepEqual(tech.edits, [{ field: "notes", from: "Bloom 30 s", to: "Bloom 30 s\nSwirl the bloom once." }]);
+  const other = recipeEditsFromTrial({ ...recipe, grinderId: "another" }, { doseG: 15, waterG: 250 }, [{ kind: "grind", from: 88, to: 86, grinderId: "clicks", text: "", why: "" }], grinder);
+  assert.deepEqual(other, { edits: [], skipped: ["grind"] });
 });

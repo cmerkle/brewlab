@@ -52,6 +52,11 @@ export interface GrindRanges {
   /** Physical min/max of the adjustment, used for clamping. */
   min?: number | null;
   max?: number | null;
+  /**
+   * The dial reading where the burrs touch (zero grind), on the dial as written. Grind moves for dose, roast and trials are a
+   * percentage of the distance from here. Null or missing = not known: moves are sized from the method's range instead.
+   */
+  contactDial?: number | null;
   /** Operating limits for automatic recommendations, separate from the physical zero. */
   safeMin?: number | null;
   safeMax?: number | null;
@@ -198,6 +203,28 @@ export function fmtGrind(dial: number | null | undefined, g?: GrinderLike | null
   if (dial == null || Number.isNaN(dial)) return "";
   const n = fmtGrindNumber(dial, g);
   return g?.units ? `${n} ${g.units}` : n;
+}
+
+/**
+ * A grind movement in the grinder's own units ("4 clicks coarser", "0.3 rotations finer", "2/3 setting coarser"). `move` is on the
+ * linear scale with positive = coarser (as dose and roast moves are), rounded to the grinder's step; "" when it rounds to nothing.
+ */
+export function fmtGrindMove(move: number, g?: GrinderLike | null): string {
+  if (!Number.isFinite(move) || !move) return "";
+  const r = g ? effectiveRanges(g) : null;
+  const word = move > 0 ? "coarser" : "finer";
+  const unit = g?.units ? ` ${g.units}` : "";
+  if (r?.notation === "thirds") {
+    const thirds = Math.round(Math.abs(move) * 3);
+    if (!thirds) return "";
+    const whole = Math.floor(thirds / 3), rest = thirds % 3;
+    return `${whole ? whole : ""}${rest ? `${whole ? " " : ""}${rest}/3` : ""}${unit} ${word}`;
+  }
+  const step = r?.step || 0.01;
+  const amount = Math.round(Math.abs(move) / step) * step;
+  if (!amount) return "";
+  const d = stepDecimals(g);
+  return `${d == null ? String(Math.round(amount * 100) / 100) : amount.toFixed(d)}${unit} ${word}`;
 }
 
 /** Optional continuous numbered-dial reading for grinders whose clicks map to dial numbers. */
@@ -389,7 +416,22 @@ export function doseGrindMove(g: GrinderLike, m: Method, dial: number, from: num
   return grindMagnitude(g, dial) * dosePercentagePerDoubling(g, m, cfg) * doseDoublings(from, to) / 100;
 }
 
-const grindMagnitude = (g: GrinderLike, dial: number) => Math.abs(dialToValue(g, dial));
+/** The burr-contact reading, if known (null = not set: 0 is assumed, see `grindMagnitude`). */
+export function contactDial(g: GrinderLike): number | null {
+  const c = effectiveRanges(g)?.contactDial;
+  return c != null && Number.isFinite(c) ? c : null;
+}
+
+/** True when grind moves for this grinder rest on the assumed contact point of 0 (Brew setup and Settings say so). */
+export const contactAssumed = (g: GrinderLike | null | undefined): boolean => !!g && contactDial(g) == null;
+
+/**
+ * The size of a setting that percentages are taken of: the distance from burr contact on the linear scale. Owner's choice
+ * 2026-12-21: when the contact point isn't known, the burrs are assumed to touch at 0 (the person is told to calibrate it).
+ */
+export function grindMagnitude(g: GrinderLike, dial: number): number {
+  return Math.abs(dialToValue(g, dial) - dialToValue(g, contactDial(g) ?? 0));
+}
 
 /** Size a trial from the actual setting, rounding to a move the grinder can make. */
 export function trialGrindMove(g: GrinderLike, m: Method, dial: number, percent: number): number | null {

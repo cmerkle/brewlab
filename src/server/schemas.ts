@@ -286,6 +286,7 @@ export const GrindRangesSchema = z
     scale: z.string().max(300).optional(),
     min: z.number().nullable().optional(),
     max: z.number().nullable().optional(),
+    contactDial: z.number().nullable().optional(),
     safeMin: z.number().nullable().optional(),
     safeMax: z.number().nullable().optional(),
     step: z.number().positive().nullable().optional(),

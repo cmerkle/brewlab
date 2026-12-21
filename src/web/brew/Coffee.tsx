@@ -15,6 +15,7 @@ import { BagForm, Remaining, useBagActions, useAiReady, dayLabel, durationLabel 
 import { BrewEntry, useBrewDialogs } from "./BrewLog";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
 import { FreshnessBar, MetricCards } from "../cards";
+import { RoasterNotesFound } from "./RoasterNotes";
 import { DialIn } from "./DialIn";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -155,6 +156,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       </div>
 
       <DialIn key={b.id} bag={b} brews={brews} win={win} dialogs={dialogs} />
+      <RoasterNotesFound cups={brews} notes={b.tastingNotes} />
 
       {(brews.length > 0 || uses.length > 0) && (
         <MetricCards label="Coffee stats" className="coffee-stats" testId="coffee-stats" tiles={[

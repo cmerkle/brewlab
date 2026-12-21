@@ -1,8 +1,8 @@
 // A bracket is evidence from two comparable brews that differed in one measured setting.
-import { dialToValue, effectiveRanges, safeRecommendedDial } from "./grind.js";
+import { dialToValue, effectiveRanges, safeRecommendedDial, type GrinderLike } from "./grind.js";
 import { stepLabelWithoutTarget, type Step } from "./brew.js";
 import { brewedSteps, STEP_LATE_SEC, type Timeline } from "./timeline.js";
-import type { Advice, AdviceInput, BrewVocab } from "./suggest.js";
+import type { Advice, AdviceChange, AdviceInput, BrewVocab } from "./suggest.js";
 
 export interface TrialBrew {
   id: number;
@@ -112,4 +112,53 @@ export function bracketAdvice(latest: TrialBrew, older: readonly TrialBrew[], gr
     } };
   }
   return closest?.advice ?? null;
+}
+
+/** The recipe fields "Save to recipe" may change. */
+export interface TrialRecipe {
+  grinderId: string | null; grindSetting: number | null; tempC: number | null; doseG: number; waterG: number; steps: Step[]; notes?: string | null;
+}
+export type TrialRecipeEdit =
+  | { field: "grindSetting" | "tempC" | "doseG" | "waterG"; from: number | null; to: number }
+  | { field: "notes"; from: string | null; to: string };
+
+/**
+ * What "Save to recipe" writes: the tested change applied to the recipe as it is, never the brew's whole setup.
+ * - Grind moves by the trial's step (the brew's setting included the dose and roast adjustments, which the recipe must not keep),
+ *   only when the recipe uses that grinder and has a setting.
+ * - Temperature takes the tested value.
+ * - Dose or water keeps the recipe's other amount and takes the tested ratio, so a brew at another dose doesn't rescale the recipe.
+ * - A technique trial is added to the recipe's notes.
+ * `skipped` names tested changes that couldn't be carried over.
+ */
+export function recipeEditsFromTrial(recipe: TrialRecipe, brew: { doseG: number; waterG: number }, changes: readonly AdviceChange[],
+  grinder: GrinderLike | null): { edits: TrialRecipeEdit[]; skipped: AdviceChange["kind"][] } {
+  const edits: TrialRecipeEdit[] = [], skipped: AdviceChange["kind"][] = [];
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const ratio = brew.doseG > 0 ? brew.waterG / brew.doseG : null;
+  for (const c of changes) {
+    if (c.kind === "technique") {
+      const notes = recipe.notes?.trim() ?? "";
+      if (!notes.includes(c.text)) edits.push({ field: "notes", from: recipe.notes ?? null, to: notes ? `${notes}\n${c.text}` : c.text });
+      continue;
+    }
+    if (c.to == null) continue;
+    if (c.kind === "grind") {
+      if (c.from == null || !grinder || recipe.grinderId !== c.grinderId || grinder.id !== c.grinderId || recipe.grindSetting == null) { skipped.push("grind"); continue; }
+      const to = safeRecommendedDial(grinder, dialToValue(grinder, recipe.grindSetting) + dialToValue(grinder, c.to) - dialToValue(grinder, c.from));
+      if (to == null) { skipped.push("grind"); continue; }
+      if (Math.abs(to - recipe.grindSetting) > 1e-9) edits.push({ field: "grindSetting", from: recipe.grindSetting, to });
+    } else if (c.kind === "temp") {
+      if (recipe.tempC == null || Math.abs(recipe.tempC - c.to) > 1e-9) edits.push({ field: "tempC", from: recipe.tempC, to: c.to });
+    } else if (ratio == null) {
+      skipped.push(c.kind);
+    } else if (c.kind === "dose") {
+      const to = round1(recipe.waterG / ratio);
+      if (to > 0 && Math.abs(to - recipe.doseG) >= 0.05) edits.push({ field: "doseG", from: recipe.doseG, to });
+    } else {
+      const to = round1(recipe.doseG * ratio);
+      if (to > 0 && Math.abs(to - recipe.waterG) >= 0.05) edits.push({ field: "waterG", from: recipe.waterG, to });
+    }
+  }
+  return { edits, skipped };
 }

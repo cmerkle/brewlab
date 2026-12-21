@@ -13,7 +13,7 @@ import { visibleRow, visibleRows, recipeScope } from "./sharing.js";
 import { brewCount, brewLog, gearRow, inventoryRow, recipeRow } from "./routes-brew.js";
 import { waterRow, concentrateMap } from "./routes-water.js";
 import { loadCatalog, loadVocab, loadBrewVocab, loadWaterCatalog } from "./catalog.js";
-import { adviceInput, suggestionFor } from "./advice.js";
+import { adviceInput, visibleSuggestionFor } from "./advice.js";
 import { adviseFromRules, findWord, stepWord } from "../shared/suggest.js";
 import { agesAt, bagStats, effectiveWindow, openDaysLeft } from "../shared/coffee.js";
 import { applyFilter, bestCup, changesBetween, comparableTo, comparePair, compassPoints, dialSteps, outcomeOf, ratioOf, nextCup, onDial } from "../shared/dialin.js";
@@ -477,7 +477,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const input = { ...base, tasteTags: [...base.tasteTags, ...a.tasteTags], processTags: [...base.processTags, ...a.processTags],
           sliders: [...((base as any).sliders ?? []), ...(Object.keys(told).length ? [told] : [])] };
         const word = (list: typeof vocab.taste, t: string) => { const w = findWord(list, t); return w ? { tag: t, word: w.label, leans: w.leans ?? [], ...(w.tip ? { tip: w.tip } : {}) } : { tag: t, word: null }; };
-        const stored = mine ? suggestionFor(db, mine.id, uid) : null;
+        const stored = mine ? visibleSuggestionFor(db, mine.id, uid) : null;
         return { label: "brew troubleshooting", result: {
           rulesOfThumb: adviseFromRules(input as any, vocab, settings.brewAdvice.belowRating), matched: [...input.tasteTags.map((t) => word(vocab.taste, t)), ...input.processTags.map((t) => word(vocab.process, t))],
           storedSuggestion: stored ? { advice: stored.advice, status: stored.status } : null,

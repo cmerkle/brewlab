@@ -86,10 +86,14 @@ try {
   const follow = p.locator('[data-testid="follow-up"]');
   await follow.waitFor();
   check(/3★ → 4.5★/.test(await follow.innerText()), "a better brew offers to keep the change");
+  const edits = await follow.getByTestId("follow-up-edits").innerText();
+  check(/^Grind:/m.test(edits) && !/temperature/i.test(edits), `Save to recipe lists only the tested grind change (${edits.replace(/\n/g, "; ")})`);
   await p.getByTestId("follow-up-save").click();
   let saved = null;
   for (let i = 0; i < 20 && !(saved?.grindSetting < recipe.grindSetting); i++) { await p.waitForTimeout(250); saved = (await api("GET", "/api/recipes")).find((r) => r.id === 1002); }
-  check(saved.tempC === 91 && saved.grindSetting < recipe.grindSetting, `Save to recipe updates the recipe (${recipe.tempC} → ${saved.tempC}°C, grind ${recipe.grindSetting} → ${saved.grindSetting})`);
+  check(saved.tempC === recipe.tempC && saved.grindSetting < recipe.grindSetting && JSON.stringify(saved.steps) === JSON.stringify(recipe.steps)
+    && saved.inventoryId === recipe.inventoryId && saved.doseG === recipe.doseG,
+    `Save to recipe moves only the grind (${recipe.grindSetting} → ${saved.grindSetting}); temperature, steps, dose and coffee stay as they were`);
   await p.getByTestId("advice-done").click();
 
   // On the brew's Details page.

@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
+import { useBrewVocab } from "./Advice";
 
 const AXES = [
   { id: "acidity", label: "Acidity", anchor: "middle", labelX: 160, labelY: 13 },
@@ -22,6 +23,7 @@ const displayScore = (value: number) => Number(value.toFixed(1));
 
 export function FlavourRadar({ scores, roasterNoteScore }: { scores?: Record<string, number>; roasterNoteScore?: number | null }) {
   const titleId = useId();
+  const defs = useBrewVocab()?.sliders ?? [];
   const rated = AXES.flatMap((axis) => {
     const score = axis.id === ROASTER_NOTE_SCALE.id ? roasterNoteScore : scores?.[axis.id];
     const validScore = score != null && score >= 1 && score <= 5 ? score : null;
@@ -41,7 +43,8 @@ export function FlavourRadar({ scores, roasterNoteScore }: { scores?: Record<str
   return (
     <svg className="flavour-radar" viewBox="-40 -10 400 254" role="img" aria-labelledby={titleId} data-testid="flavour-radar">
       <title id={titleId}>Flavour profile. {axes.map(({ id, label, value }) => {
-        const name = id === ROASTER_NOTE_SCALE.id ? ROASTER_NOTE_SCALE.label : id === "aroma" ? "Aroma intensity" : label;
+        const def = defs.find((d) => d.id === id);
+        const name = id === ROASTER_NOTE_SCALE.id ? ROASTER_NOTE_SCALE.label : def?.named ? def.label : label;
         return `${name}: ${value == null ? "not rated" : `${displayScore(value)} of 5`}`;
       }).join(". ")}.</title>
       <g aria-hidden="true">

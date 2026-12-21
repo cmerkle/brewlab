@@ -19,6 +19,7 @@ const GrindRangesSchema = z.object({
   scale: z.string().optional(),
   min: z.number().nullable().optional(),
   max: z.number().nullable().optional(),
+  contactDial: z.number().nullable().optional(),
   safeMin: z.number().nullable().optional(),
   safeMax: z.number().nullable().optional(),
   step: z.number().positive().nullable().optional(),
@@ -98,6 +99,7 @@ export const CatalogGear = z.object({
     }
     if (r.min != null && r.max != null && r.min > r.max) issue("grindRanges.min is above max", ["grindRanges"]);
     if (r.safeMin != null && r.safeMax != null && r.safeMin > r.safeMax) issue("safe operating minimum is above maximum", ["grindRanges"]);
+    if (r.contactDial != null && ((r.min != null && r.contactDial < r.min) || (r.max != null && r.contactDial > r.max))) issue("burr contact point is outside the dial", ["grindRanges"]);
     if (r.safeMin != null && r.max != null && r.safeMin > r.max) issue("safe operating minimum is above the physical maximum", ["grindRanges"]);
     if (r.safeMax != null && r.min != null && r.safeMax < r.min) issue("safe operating maximum is below the physical minimum", ["grindRanges"]);
     for (const [m, v] of Object.entries(r.methods)) {
@@ -510,13 +512,25 @@ const VocabSchema = z.object({
   processes: z.array(z.string().min(1)),
   origins: z.array(z.string().min(1)),
   tastingNotes: z.array(z.string().min(1)),
+  /** The caffeine estimate's numbers (src/shared/caffeine.ts), with their sources. */
+  caffeine: z.object({
+    about: z.string().optional(),
+    sources: z.array(z.string().url().startsWith("https://")).min(1),
+    species: z.array(z.object({ label: z.string().min(1), words: z.array(z.string().min(1)).min(1), mgPerGram: z.number().positive().max(60) })).min(1),
+    unknownMgPerGram: z.number().positive().max(60),
+    decafMgPerGram: z.number().min(0).max(5),
+    extraction: z.object({
+      other: z.number().gt(0).max(1),
+      espresso: z.object({ baseRatio: z.number().positive(), base: z.number().gt(0).max(1), perRatio: z.number().min(0).max(1), min: z.number().gt(0).max(1), max: z.number().gt(0).max(1) })
+        .refine((e) => e.min <= e.base && e.base <= e.max, "espresso extraction: min ≤ base ≤ max"),
+    }),
+  }).optional(),
   /** How these words map to CoffeeJSON's vocabularies (docs/COFFEEJSON.md). */
   coffeejson: z.object({
     about: z.string().optional(),
     roastTo: z.record(z.string(), z.enum(CJ_ROAST_LEVELS)),
     roastFrom: z.record(z.enum(CJ_ROAST_LEVELS), z.string()),
     processes: z.record(z.string(), z.array(z.enum(CJ_PROCESSES))),
-    decaf: z.array(z.string()),
     origins: z.record(z.string(), z.union([
       z.object({ blend: z.literal(true) }),
       z.object({ country: z.string().regex(/^[A-Z]{2}$/), region: z.string().min(1).optional() }),
@@ -537,7 +551,7 @@ const VocabSchema = z.object({
   const ids = new Set(v.roastLevels.map((l) => l.id));
   for (const id of Object.keys(cj.roastTo)) if (!ids.has(id)) ctx.addIssue({ code: "custom", path: ["coffeejson", "roastTo", id], message: "not a roast level id" });
   for (const [k, id] of Object.entries(cj.roastFrom)) if (!ids.has(id)) ctx.addIssue({ code: "custom", path: ["coffeejson", "roastFrom", k], message: "not a roast level id" });
-  for (const p of [...Object.keys(cj.processes), ...cj.decaf]) if (!v.processes.includes(p)) ctx.addIssue({ code: "custom", path: ["coffeejson", "processes", p], message: "not one of the processes" });
+  for (const p of Object.keys(cj.processes)) if (!v.processes.includes(p)) ctx.addIssue({ code: "custom", path: ["coffeejson", "processes", p], message: "not one of the processes" });
   for (const o of Object.keys(cj.origins)) if (!v.origins.includes(o)) ctx.addIssue({ code: "custom", path: ["coffeejson", "origins", o], message: "not one of the origins" });
 });
 export type CoffeeVocab = z.infer<typeof VocabSchema>;
@@ -618,7 +632,7 @@ const BrewVocabSchema = z.object({
   sliders: z.array(z.object({
     id: z.string().regex(/^[a-z0-9-]{1,30}$/), label: z.string().min(1).max(30), low: z.string().min(1).max(30), high: z.string().min(1).max(30),
     kind: z.enum(["dialIn", "flavour"]).optional(), middle: z.string().min(1).max(30).optional(), target: z.enum(["middle", "high"]).optional(),
-    lowLeans: z.array(z.enum(LEANS)).max(3).optional(), highLeans: z.array(z.enum(LEANS)).max(3).optional(), retired: z.boolean().optional(),
+    lowLeans: z.array(z.enum(LEANS)).max(3).optional(), highLeans: z.array(z.enum(LEANS)).max(3).optional(), retired: z.boolean().optional(), named: z.boolean().optional(),
   }).refine((d) => d.kind !== "dialIn" || d.target != null, "a dialIn scale needs a target")).max(10)
     .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "slider ids must be unique").default([]),
 }).superRefine((v, ctx) => {
