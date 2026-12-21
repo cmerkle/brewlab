@@ -32,7 +32,7 @@ export function RoasterNoteResults({ scores }: { scores?: RoasterNoteScore[] }) 
   if (!scores?.length) return null;
   return (
     <div className="stack tight">
-      <span className="eyebrow">Roaster’s tasting notes</span>
+      <h4 className="eyebrow scale-group-title">Roaster’s tasting notes</h4>
       <ul className="slider-dots" aria-label="Roaster’s tasting notes" data-testid="roaster-note-results">
         {scores.map(({ note, score }) => (
           <ScaleReading key={note} label={labelOf(note)} low={prominence[0]} high={prominence[4]} value={score}

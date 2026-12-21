@@ -1676,6 +1676,8 @@ h3.eyebrow { margin: 0; }
 .brew-section { gap: 12px; }
 .cup-profile { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
 .cup-scales { flex: 1 1 290px; min-width: 0; }
+.scale-group-title { margin: 0; }
+.cup-scales .scale-group-title { text-align: center; }
 .flavour-radar { display: block; width: min(100%, 320px); height: auto; margin-inline: auto; }
 .flavour-radar .radar-grid { stroke: var(--line); fill: none; }
 .flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }

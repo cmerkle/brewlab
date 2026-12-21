@@ -64,7 +64,9 @@ function BrewView({ b }: { b: Brew }) {
       } },
   ];
   const title = b.coffee ?? b.recipeName ?? "Brew";
-  const hasCupScales = Boolean(b.roasterNoteScores?.length || Object.keys(b.sliders ?? {}).length);
+  const hasTastingScales = Object.keys(b.sliders ?? {}).length > 0;
+  const hasRoasterNotes = Boolean(b.roasterNoteScores?.length);
+  const hasCupScales = hasTastingScales || hasRoasterNotes;
   const hasCupDetails = b.notes || hasCupScales || b.tasteTags?.length || b.processTags?.length;
   // Just you drank it: the hero's stars already say it all.
   const others = household && !(people.length === 1 && people[0].you);
@@ -103,7 +105,10 @@ function BrewView({ b }: { b: Brew }) {
           {hasCupScales && <div className="cup-profile">
             <FlavourRadar scores={b.sliders} roasterNoteScore={b.roasterNoteScore} />
             <div className="stack cup-scales">
-              <SliderDots values={b.sliders} />
+              {hasTastingScales && <div className="stack tight">
+                {hasRoasterNotes && <h4 className="eyebrow scale-group-title">Tasting scales</h4>}
+                <SliderDots values={b.sliders} />
+              </div>}
               <RoasterNoteResults scores={b.roasterNoteScores} />
             </div>
           </div>}

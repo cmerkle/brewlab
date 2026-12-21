@@ -205,6 +205,11 @@ try {
   await p.goto(`${BASE}/#/brew/log/brew-${timed.id}`);
   const savedNote = p.getByTestId("roaster-note-results").getByRole("img", { name: "Vanilla: 5 of 5, Dominant" });
   await savedNote.waitFor();
+  const cup = p.getByTestId("brew-page-cup");
+  const headings = cup.getByRole("heading", { level: 4 });
+  check((await headings.allTextContents()).join(" / ") === "Tasting scales / Roaster’s tasting notes"
+    && await headings.evaluateAll((items) => items.every((item) => getComputedStyle(item).textAlign === "center")),
+    "tasting scales and roaster notes have matching headings when both are present");
   const aroma = p.getByTestId("brew-sliders").getByRole("img", { name: "Aroma intensity: leaning pronounced" });
   check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
     && await aroma.locator(".dots i:nth-child(4).on").count() === 1, "the saved five-dot aroma scale has a visible name");
