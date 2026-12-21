@@ -3,6 +3,7 @@
 // Once it's on, every API request needs a session cookie or an API token, and personal data is
 // the signed-in person's. See docs/HOUSEHOLD.md.
 import express, { type Request, type Response, type NextFunction } from "express";
+import { routePath } from "./route-path.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -155,7 +156,7 @@ const ADMIN_ONLY: [method: string, re: RegExp][] = [
   ["POST", /^\/api\/about\/check$/],
   ["*", /^\/metrics$/],
 ];
-const matches = (list: [string, RegExp][], method: string, p: string) => list.some(([m, re]) => (m === "*" || m === method) && re.test(p));
+const matches = (list: [string, RegExp][], method: string, p: string) => { const at = routePath(p); return list.some(([m, re]) => (m === "*" || m === method) && re.test(at)); };
 export const isAdminOnly = (method: string, p: string) => matches(ADMIN_ONLY, method, p);
 
 /**
@@ -193,7 +194,9 @@ export function authenticate(db: DB) {
       return next();
     }
     if (matches(PUBLIC, req.method, req.path)) return next();
-    if (req.path === "/metrics" || req.path.startsWith("/api/") || req.path.startsWith("/uploads/"))
+    // As the router matches it (any case, trailing slash): "/API/backups" must not slip past as a page.
+    const at = routePath(req.path);
+    if (at === "/metrics" || at === "/api" || at.startsWith("/api/") || at === "/uploads" || at.startsWith("/uploads/"))
       return res.status(401).json({ error: "Sign in to Brewlab first.", signin: true });
     next(); // the web app's pages and assets: it shows the sign-in screen
   };

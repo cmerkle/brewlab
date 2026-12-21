@@ -1,6 +1,7 @@
 // Backups: consistent SQLite snapshots (online backup API, safe while the app runs)
 // into /data/backups with rotation, plus a full JSON export of every table.
 import express from "express";
+import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { type DB, DATA_DIR, UPLOAD_DIR, nowIso } from "./db.js";
@@ -50,35 +51,65 @@ export async function createBackup(db: DB, kind: "nightly" | "manual") {
   await db.backup(tmp);
   fs.renameSync(tmp, file);
   pruneBackups(keepFor(db));
-  const photos = householdSettings(db).backupPhotos ? mirrorUploads() : null;
+  const photos = householdSettings(db).backupPhotos ? mirrorUploads(db) : null;
   return { name, bytes: fs.statSync(file).size, ...(photos ? { photos } : {}) };
 }
 
 /** Where `settings.backupPhotos` keeps its copy of the uploads (photos, avatars). */
 export const PHOTO_MIRROR = path.join(BACKUP_DIR, "uploads");
 
+/** The uploads a database refers to, relative to the uploads folder ("bag-….jpg", "brew-….jpg", "avatars/….jpg"). */
+function uploadsUsedBy(db: Database.Database): string[] {
+  const out: string[] = [];
+  const rel = (v: unknown) => { if (typeof v === "string" && v.startsWith("/uploads/")) out.push(v.slice("/uploads/".length)); };
+  const each = (sql: string, f: (row: any) => void) => { try { for (const row of db.prepare(sql).all()) f(row); } catch { /* an older snapshot without that column */ } };
+  each("SELECT photo FROM inventory_items WHERE photo IS NOT NULL", (r) => rel(r.photo));
+  each("SELECT avatar FROM users WHERE avatar IS NOT NULL", (r) => rel(r.avatar));
+  each("SELECT photos FROM brews WHERE photos IS NOT NULL AND photos <> '[]'", (r) => {
+    try { const list = JSON.parse(r.photos); if (Array.isArray(list)) list.forEach(rel); } catch { /* not JSON */ }
+  });
+  return out;
+}
+
+/** Files under a folder, relative to it, including one level of subfolders (avatars/). */
+function filesUnder(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => d.isFile() ? [d.name]
+    : d.isDirectory() ? fs.readdirSync(path.join(dir, d.name), { withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${d.name}/${f.name}`) : []);
+}
+
 /**
- * Bring the photo copy up to date: new or changed files are copied (not the whole folder each night). A file gone from the
- * uploads stays until it's older than the oldest kept snapshot, so every snapshot still kept can find its photos.
+ * Bring the photo copy up to date: new or changed uploads (bag and brew photos, profile pictures) are copied, not the whole
+ * folder each time. A file gone from the uploads stays while the live database or any kept snapshot still refers to it, so
+ * restoring any snapshot you keep finds its photos.
  */
-export function mirrorUploads(): { copied: number; removed: number; files: number } {
+export function mirrorUploads(db: DB): { copied: number; removed: number; files: number } {
   fs.mkdirSync(PHOTO_MIRROR, { recursive: true });
-  const live = fs.existsSync(UPLOAD_DIR) ? fs.readdirSync(UPLOAD_DIR, { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name) : [];
+  const live = filesUnder(UPLOAD_DIR);
   let copied = 0, removed = 0;
   for (const name of live) {
     const from = path.join(UPLOAD_DIR, name), to = path.join(PHOTO_MIRROR, name);
     const a = fs.statSync(from), b = fs.existsSync(to) ? fs.statSync(to) : null;
     if (b && b.size === a.size && b.mtimeMs >= a.mtimeMs) continue;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
     fs.copyFileSync(from, `${to}.partial`);
     fs.renameSync(`${to}.partial`, to);
     copied++;
   }
-  const oldest = listBackups().at(-1)?.createdAt;
-  const keep = new Set(live);
-  for (const name of fs.readdirSync(PHOTO_MIRROR)) {
-    if (keep.has(name)) continue;
-    const st = fs.statSync(path.join(PHOTO_MIRROR, name));
-    if (name.endsWith(".partial") || !oldest || st.mtime.toISOString() < oldest) { fs.rmSync(path.join(PHOTO_MIRROR, name), { force: true }); removed++; }
+  const keep = new Set([...live, ...uploadsUsedBy(db)]);
+  for (const b of listBackups()) {
+    let snap: Database.Database | null = null;
+    try {
+      snap = new Database(path.join(BACKUP_DIR, b.name), { readonly: true, fileMustExist: true });
+      for (const name of uploadsUsedBy(snap)) keep.add(name);
+    } catch {
+      return { copied, removed, files: live.length }; // a snapshot we can't read: remove nothing this time
+    } finally { snap?.close(); }
+  }
+  for (const name of filesUnder(PHOTO_MIRROR)) {
+    if (keep.has(name) && !name.endsWith(".partial")) continue;
+    fs.rmSync(path.join(PHOTO_MIRROR, name), { force: true });
+    removed++;
   }
   return { copied, removed, files: live.length };
 }
@@ -112,7 +143,7 @@ export function backupRouter(db: DB) {
     if (typeof req.body?.photos !== "boolean") return res.status(400).json({ error: "photos must be true or false" });
     setSettings(db, 1, { backupPhotos: req.body.photos });
     try {
-      res.json({ ...state(), ...(req.body.photos ? { mirrored: mirrorUploads() } : {}) });
+      res.json({ ...state(), ...(req.body.photos ? { mirrored: mirrorUploads(db) } : {}) });
     } catch (e: any) {
       res.status(500).json({ error: `Couldn't copy the photos: ${e.message}` });
     }

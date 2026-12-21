@@ -27,15 +27,15 @@ import { llmEnabled, recommendRecipe, askAssistant, AssistantTooLong, normUrl, r
 import { httpUrl } from "../shared/url.js";
 import { assistantContext, visibleRecipe } from "./assistant-tools.js";
 import { canGrind, dialToValue, rangeFor, safeRecommendedDial } from "../shared/grind.js";
-import { validateBrewPlan } from "../shared/brew.js";
+import { scaleSteps, validateBrewPlan } from "../shared/brew.js";
 import { publicResearchUrl } from "./imports.js";
 import { imageKind, uidOf } from "./auth.js";
 import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
-import { changedTrialFields, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
-import { asTrial, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
+import { changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
+import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -444,11 +444,22 @@ export function brewRouter(db: DB) {
         if (v && v.low != null && v.high != null && !unsupported.has(m as Method)) methods[m] = { low: v.low, high: v.high };
       ranges = { ...ranges, methods, unsupported: METHODS.filter((m) => unsupported.has(m)) };
       if (!ranges.unsupported!.length) delete ranges.unsupported;
-      if (!Object.keys(methods).length && !ranges.unsupported && ranges.secondaryLabel === undefined) ranges = null;
+      // A grinder with only its dial described (limits, step, burr contact) keeps that, even without method ranges.
+      const calibrated = ["min", "max", "step", "safeMin", "safeMax", "contactDial", "dialDivisor"].some((k) => (ranges as any)[k] != null);
+      if (!Object.keys(methods).length && !ranges.unsupported && ranges.secondaryLabel === undefined && !calibrated) ranges = null;
+      if (ranges?.contactDial != null && ((ranges.min != null && ranges.contactDial < ranges.min) || (ranges.max != null && ranges.contactDial > ranges.max)))
+        return bad(res, "The burr contact point must be on the dial (between the physical min and max).");
     } else if (g.type === "grinder" && g.espressoCapable === false) {
       ranges = { methods: {}, unsupported: ["espresso"] };
     }
     if (g.type !== "grinder") ranges = null;
+    // An older client doesn't send contactDial: keep the grinder's own (a number, or null = cleared by the person, which the
+    // library mustn't refill), rather than dropping it.
+    if (id && ranges && !Object.hasOwn(ranges, "contactDial")) {
+      const was = db.prepare("SELECT grindRanges FROM gear_items WHERE id=?").get(id) as { grindRanges: string | null } | undefined;
+      const old = was?.grindRanges ? JSON.parse(was.grindRanges) : null;
+      if (old && Object.hasOwn(old, "contactDial")) ranges = { ...ranges, contactDial: old.contactDial };
+    }
     const t = nowIso();
     const row = {
       name: g.name, type: g.type, brand: g.brand ?? null, details: g.details ?? null, units: g.units ?? null, burrs: g.burrs ?? null,
@@ -789,7 +800,7 @@ export function brewRouter(db: DB) {
     }
     res.json(db.prepare(`${q} WHERE userId=? ORDER BY usedAt DESC`).all(uid));
   });
-  const brewValues = (d: z.infer<typeof BrewSchema>, userId: number, keptRoasterNotes?: string[]) => {
+  const brewValues = (d: z.infer<typeof BrewSchema>, userId: number, keptRoasterNotes?: string[], legacyNotes = false) => {
     const names = gearNames();
     let coffee = d.coffee ?? null;
     let bagNotes: string[] = [];
@@ -824,7 +835,9 @@ export function brewRouter(db: DB) {
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
       ...targetValues(d),
-      roasterNotes: notes.length ? JSON.stringify(notes) : null, roasterNoteScores: JSON.stringify(drank ? checkedNoteScores(notes, d.roasterNoteScores) : []),
+      // A bag's notes as brewed, an empty list included (so notes added to the bag later aren't offered on this brew); null = an
+      // older brew from before the snapshot, left as it is unless there are notes to keep.
+      roasterNotes: notes.length || (inventoryId != null && !legacyNotes) ? JSON.stringify(notes) : null, roasterNoteScores: JSON.stringify(drank ? checkedNoteScores(notes, d.roasterNoteScores) : []),
       tasteTags: JSON.stringify(drank ? cleanTags(d.tasteTags) : []), processTags: JSON.stringify(cleanTags(d.processTags)), sliders: JSON.stringify(drank ? d.sliders ?? {} : {}), timeline: d.timeline ? JSON.stringify(d.timeline) : null,
     };
   };
@@ -866,6 +879,10 @@ export function brewRouter(db: DB) {
       const value = c.kind === "grind" ? a.grindSetting : c.kind === "temp" ? after.tempC : c.kind === "dose" ? after.doseG : after.waterG;
       const tolerance = c.kind === "grind" ? 1e-6 : c.kind === "water" ? 0.5 : 0.05;
       if (c.kind === "grind" && (a.grinderId == null || a.grinderId !== c.grinderId)) return [];
+      // The earlier brew as it is now: the trial counts only if the setting really moved from it, the way the suggestion said
+      // (an edit to the earlier brew can leave nothing tested).
+      const was = c.kind === "grind" ? b.grindSetting : c.kind === "temp" ? before.tempC : c.kind === "dose" ? before.doseG : before.waterG;
+      if (was == null || near(was, c.to, tolerance) || (c.from != null && Math.sign(c.to - Number(was)) !== Math.sign(c.to - c.from))) return [];
       return near(value, c.to, tolerance) ? [{ ...c, to: Number(value) }] : [];
     });
     if (!tested.length) return null;
@@ -882,6 +899,40 @@ export function brewRouter(db: DB) {
     const applied = db.prepare("SELECT brewId, techniqueTried FROM brew_suggestions WHERE appliedBrewId=? AND userId=? AND status='applied' ORDER BY brewId DESC LIMIT 1")
       .get(id, uid) as { brewId: number; techniqueTried: number } | undefined;
     res.json(applied ? followSuggestion(applied.brewId, id, uid, applied.techniqueTried === 1) : null);
+  });
+  /**
+   * "Save to recipe" after a better trial: in one transaction, check the trial still stands, apply only its tested change to the
+   * recipe as it is now (`recipeEditsFromTrial`), and mark the trial kept. `edits` = what the card showed; if the recipe changed
+   * since, nothing is saved (409) and the card shows the new preview. A repeat (already kept) changes nothing (409).
+   */
+  r.post("/brews/:id/follow-up/keep", (req, res) => {
+    const id = Number(req.params.id), uid = uidOf(req);
+    const shown = Array.isArray(req.body?.edits) ? req.body.edits : null;
+    if (!shown) return bad(res, "edits must be a list");
+    const result = db.transaction(() => {
+      const applied = db.prepare("SELECT brewId, techniqueTried FROM brew_suggestions WHERE appliedBrewId=? AND userId=? AND status='applied' ORDER BY brewId DESC LIMIT 1")
+        .get(id, uid) as { brewId: number; techniqueTried: number } | undefined;
+      const f = applied ? followSuggestion(applied.brewId, id, uid, applied.techniqueTried === 1) : null;
+      if (!f || !f.better) return { status: 409, error: "This trial has already been saved or isn't one to keep." };
+      const rec = f.recipeId == null ? null : db.prepare("SELECT * FROM recipes WHERE id=? AND userId=?").get(f.recipeId, uid) as any;
+      if (!rec) return { status: 404, error: "Recipe not found" };
+      const brew = db.prepare("SELECT doseG, waterG FROM brews WHERE id=?").get(id) as { doseG: number; waterG: number };
+      const recipe = recipeRow(rec); // numbers as the client has them (grind settings are stored as text)
+      const { edits } = recipeEditsFromTrial(recipe, brew, f.changes, grinderOf(db, rec.grinderId));
+      if (!edits.length) return { status: 409, error: "The recipe already has this change." };
+      if (JSON.stringify(edits) !== JSON.stringify(shown)) return { status: 409, error: "The recipe changed since this was shown. Check the changes again.", edits };
+      const next: any = { ...recipe };
+      for (const e of edits) {
+        if (e.field === "waterG") { next.steps = scaleSteps(recipe.steps, recipe.waterG, e.to); next.waterG = e.to; }
+        else next[e.field] = e.to;
+      }
+      db.prepare("UPDATE recipes SET grindSetting=@grindSetting, tempC=@tempC, doseG=@doseG, waterG=@waterG, steps=@steps, notes=@notes, updatedAt=@updatedAt WHERE id=@id")
+        .run({ id: rec.id, grindSetting: next.grindSetting, tempC: next.tempC, doseG: next.doseG, waterG: next.waterG, steps: JSON.stringify(next.steps), notes: next.notes ?? null, updatedAt: nowIso() });
+      db.prepare("UPDATE brew_suggestions SET status='kept' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);
+      return { status: 200, edits };
+    })();
+    if (result.status !== 200) return res.status(result.status).json({ error: result.error, ...(result.edits ? { edits: result.edits } : {}) });
+    res.json({ edits: result.edits });
   });
   /**
    * A trial that rated the same or lower: "Go back next time" stores, as this brew's suggestion, the tested changes reversed
@@ -1022,7 +1073,7 @@ export function brewRouter(db: DB) {
     try {
       const bagChanged = (p.data.inventoryId ?? null) !== ex.inventoryId;
       const keptNotes = bagChanged || ex.roasterNotes == null ? undefined : parseTags(ex.roasterNotes);
-      const v = brewValues(bagChanged && req.body?.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes);
+      const v = brewValues(bagChanged && req.body?.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null);
       const oldBag = bagChanged && v.inventoryId == null && (req.body?.coffee === undefined || v.coffee === ex.coffee)
         ? db.prepare("SELECT * FROM inventory_items WHERE id=?").get(ex.inventoryId) as Parameters<typeof caffeineCoffee>[0] | undefined
         : undefined;

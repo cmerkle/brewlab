@@ -11,14 +11,15 @@ export function CaffeineChart({ intake, unit, personId, ownLimit, onBucket }: {
   intake: ReturnType<typeof dailyCaffeine<Brew>>; unit: Unit;
   personId?: number; ownLimit: number; onBucket: (label: string, cups: Brew[]) => void;
 }) {
-  const [otherLimit, setOtherLimit] = useState<number | null>(null);
-  const limit = personId == null ? ownLimit : otherLimit;
+  // Kept with whose it is, so switching people never shows the last person's limit while the new one loads.
+  const [otherLimit, setOtherLimit] = useState<{ personId: number; limitMg: number } | null>(null);
+  const limit = personId == null ? ownLimit : otherLimit?.personId === personId ? otherLimit.limitMg : null;
   const { today, buckets } = intake;
   useEffect(() => {
     if (personId == null) return;
     let live = true;
     api.get<{ limitMg: number }>(`/api/caffeine-limit?who=${personId}`)
-      .then(({ limitMg }) => { if (live) setOtherLimit(limitMg); }, () => { if (live) setOtherLimit(null); });
+      .then(({ limitMg }) => { if (live) setOtherLimit({ personId, limitMg }); }, () => { if (live) setOtherLimit(null); });
     return () => { live = false; };
   }, [personId]);
   const title = unit === "day" ? "Daily caffeine intake" : `Average daily caffeine by ${unit}`;

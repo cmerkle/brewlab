@@ -456,8 +456,8 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     assert.deepEqual(out.beans[0], docIn.beans[0]);
     assert.equal(out.recipes.length, 1);
     assert.equal(out.recipes[0].recommended, true);
-    const text = JSON.stringify(out);
-    for (const personal of ["250, \"unit\"", "21", "2026-12-01", "my own notes", "4.5"]) assert.ok(!text.includes(personal) || personal === "250, \"unit\"", personal);
+    const text = JSON.stringify({ ...out, generator: undefined }); // the app's version number could contain any digits
+    for (const personal of ["250, \"unit\"", "21", "2026-12-01", "my own notes", "4.5"]) assert.ok(!text.includes(personal) || personal === "250, \"unit\"", `${personal} in ${text.slice(Math.max(0, text.indexOf(personal) - 80), text.indexOf(personal) + 40)}`);
     assert.ok(!/purchase|price|amountG|rating|my own notes/.test(text));
     assert.equal(r.body.recipeCount, 1);
     assert.deepEqual(r.body.recipeNames, ["Bag Cup"]);

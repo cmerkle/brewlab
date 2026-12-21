@@ -89,3 +89,14 @@ test("espresso yield and drinkers' equal shares affect the estimate", () => {
   assert.equal(caffeineShareMg({ caffeineMg, share: 0.5 }), 96);
   assert.equal(caffeineShareMg({ caffeineMg, share: 0 }), 0);
 });
+
+test("blend components with a 0% share don't count, and the bag name guides only components without their own status", () => {
+  const brew = { method: "pourover", doseG: 20, waterG: 320 };
+  const half = { name: "Fictional Half Caff", components: [{ species: "Arabica", pct: 100 }] };
+  assert.equal(estimateCaffeineMg(brew, half, model), 113.4);
+  assert.equal(estimateCaffeineMg(brew, { ...half, components: [...half.components, { species: "Arabica", pct: 0, decaffeination: "swiss-water" }] }, model), 113.4,
+    "a 0% decaf component changes nothing");
+  // One component regular by its own status, the other without: the name's half-caf applies only to the second.
+  const mixed = estimateCaffeineMg(brew, { name: "Fictional Half Caff", components: [{ species: "Arabica", pct: 50, decaffeination: "none" }, { species: "Arabica", pct: 50 }] }, model);
+  assert.equal(Math.round(mixed * 10) / 10, Math.round((216 + 113.4) / 2 * 10) / 10);
+});

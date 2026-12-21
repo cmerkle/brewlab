@@ -198,6 +198,12 @@ base("table", "Answers per stop", 12, 9, [target(m("brew_scale_answers_total", '
   transformations: [{ id: "groupingToMatrix", options: { columnField: "stop", rowField: "scale_label", valueField: "Value", emptyValue: "zero" } }],
   overrides: [{ matcher: { id: "byName", options: "scale_label\\stop" }, properties: [{ id: "displayName", value: "Scale" }, { id: "custom.cellOptions", value: { type: "auto" } }, { id: "custom.width", value: 130 }] }],
 });
+// Roaster's tasting notes as tasted: one combined score (no note names, so labels stay bounded) and answers per stop.
+stat("Roaster notes tasted (1–5)", m("brew_roaster_note_score_average"), { w: 4, h: 8, decimals: 2,
+  description: "Average of each drinker's mean score per cup: 1 = not detected … 5 = dominant." });
+stat("Brews with roaster notes scored", m("brews_with_roaster_note_scores_total"), { w: 4, h: 8 });
+bars("Roaster note answers per stop", [{ expr: m("brew_roaster_note_answers_total") }], "word", { w: 16, h: 8, sortBy: "stop", rename: { Value: "Answers" },
+  description: "How clearly each roaster's note came through, every note and drinker." });
 base("table", "Average rating at each stop", 24, 9, [target(m("brew_rating_average_by_scale_stop", 'retired!="1"'), { instant: true, format: "table" })], {
   description: "The average rating of the cups at each stop: where your best cups land. Red → green like the coffee page's dots.",
   color: { mode: "continuous-RdYlGr" }, unit: "none", decimals: 2, min: 1, max: 5,

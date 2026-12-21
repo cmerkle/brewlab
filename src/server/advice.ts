@@ -12,7 +12,7 @@ import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
 import { adviceTrialScale, adviseFromRules, leansOf, somethingOff, stepWord, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
 import { bracketAdvice, changedTrialFields, sameTrialPours, sameTrialSetup, type TrialBrew } from "../shared/brew-trial.js";
 import { timelineLines, type Timeline } from "../shared/timeline.js";
-import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, trialGrindMove, type GrinderLike, type Method } from "../shared/grind.js";
+import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, trialGrindMove, grindMagnitude, safeRecommendedDial, contactDial, type GrinderLike, type Method } from "../shared/grind.js";
 
 export interface Suggestion { brewId: number; basis: "rules" | "ai"; model: string | null; advice: Advice; status: string; appliedBrewId: number | null; createdAt: string }
 
@@ -20,7 +20,7 @@ const numberOrNull = (v: unknown) => v == null || v === "" ? null : Number(v);
 const parse = (v: unknown) => { try { return JSON.parse(String(v)); } catch { return null; } };
 
 /** The grinder a brew used, as the grind maths needs it. */
-function grinderOf(db: DB, id: string | null): GrinderLike | null {
+export function grinderOf(db: DB, id: string | null): GrinderLike | null {
   if (!id) return null;
   const g = db.prepare("SELECT id, name, units, grindRanges FROM gear_items WHERE id=?").get(id) as any;
   return g ? { id: g.id, name: g.name, units: g.units, grindRanges: parse(g.grindRanges) } : null;
@@ -85,7 +85,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     "## The brew",
     `- Recipe: ${b.recipeName ?? "none"}; grind category: ${input.method ?? "unknown"}; brewer: ${b.brewerName ?? "unknown"}`,
     `- Coffee: ${input.doseG ?? "?"} g; water: ${input.waterG ?? "?"} g${input.doseG && input.waterG ? ` (1:${(input.waterG / input.doseG).toFixed(1)})` : ""}; water temperature: ${input.tempC != null ? `${input.tempC} °C` : "not recorded"}`,
-    `- Grinder: ${g?.name ?? b.grinderName ?? "unknown"}; setting: ${grind(input.grindSetting)}${range ? `; the grinder's range for this category: ${grind(range.low)} to ${grind(range.high)}` : ""}${er?.min != null && er?.max != null ? `; the dial goes from ${grind(er.min)} to ${grind(er.max)}` : ""}`,
+    `- Grinder: ${g?.name ?? b.grinderName ?? "unknown"}; setting: ${grind(input.grindSetting)}${range ? `; the grinder's range for this category: ${grind(range.low)} to ${grind(range.high)}` : ""}${er?.min != null && er?.max != null ? `; the dial goes from ${grind(er.min)} to ${grind(er.max)}` : ""}${er ? `; ${er.direction === "finer-up" ? "higher numbers are finer" : "higher numbers are coarser"}` : ""}${er?.notation === "thirds" ? "; it moves in thirds of a number" : er?.step ? `; it moves in steps of ${grind(er.step)}` : ""}${er?.safeMin != null || er?.safeMax != null ? `; stay ${[er?.safeMin != null ? `at or above ${grind(er.safeMin)}` : "", er?.safeMax != null ? `at or below ${grind(er.safeMax)}` : ""].filter(Boolean).join(" and ")}` : ""}${g ? `; trials are sized from burr contact, ${contactDial(g) != null ? `at ${grind(contactDial(g)!)}` : "assumed at 0 (not calibrated)"}` : ""}`,
     `- Water recipe: ${b.waterName ?? "not recorded"}; total time: ${b.totalTimeSec != null ? fmtSec(b.totalTimeSec) : "not recorded"}${b.targetSec != null ? `; target time ${fmtSec(b.targetSec)}${b.totalTimeSec != null ? ` (${targetWords(b.totalTimeSec, b.targetSec, input.targetMarginPct)})` : ""}` : ""}`,
     bag ? `- Bag: ${bag.name}${bag.roaster ? ` from ${bag.roaster}` : ""}${bag.origin ? `, ${bag.origin}` : ""}${bag.processMethod ? `, ${bag.processMethod}` : ""}${bag.roastLevel ? `, ${bag.roastLevel} roast` : ""}${days != null ? `, ${days} days off roast` : ""}` : `- Coffee: ${b.coffee ?? "not recorded"}`,
   ];
@@ -136,7 +136,10 @@ function validGrindTrial(g: GrinderLike, m: Method, to: number): boolean {
   const target = dialToValue(g, to);
   const min = Math.max(ranges?.min ?? -Infinity, ranges?.safeMin ?? -Infinity);
   const max = Math.min(ranges?.max ?? Infinity, ranges?.safeMax ?? Infinity);
-  return Number.isFinite(target) && target >= min && target <= max && !(ranges?.min === 0 && target <= 0);
+  if (!(Number.isFinite(target) && target >= min && target <= max && !(ranges?.min === 0 && target <= 0))) return false;
+  // A setting the dial can make as it is now (the step or notation may have changed since the trial was suggested).
+  const onDial = safeRecommendedDial(g, target);
+  return onDial != null && Math.abs(dialToValue(g, onDial) - target) < 1e-6;
 }
 
 function credibleGrindTrial(g: GrinderLike, m: Method, from: number, to: number, vocab: BrewVocab): boolean {
@@ -145,7 +148,8 @@ function credibleGrindTrial(g: GrinderLike, m: Method, from: number, to: number,
   const current = dialToValue(g, from), target = dialToValue(g, to);
   const step = ranges?.notation === "thirds" ? 1 / 3 : ranges?.step ?? 0.01;
   const maxPct = m === "espresso" ? vocab.limits.grindTrialMaxPct?.espresso ?? 10 : vocab.limits.grindTrialMaxPct?.other ?? 20;
-  return Math.abs(target - current) <= Math.max(step, Math.abs(current) * maxPct / 100) + 1e-9;
+  // Sized from burr contact like every other grind move (a dial that doesn't count from contact isn't capped by its numbering).
+  return Math.abs(target - current) <= Math.max(step, grindMagnitude(g, from) * maxPct / 100) + 1e-9;
 }
 
 /** The model's answer made safe: numbers inside the grinder's dial and sensible limits, `from` filled in. */
@@ -257,12 +261,15 @@ export function visibleSuggestionFor(db: DB, brewId: number, uid: number): Sugge
   const { grinder, method, grindSetting } = input;
   const { vocab } = loadBrewVocab();
   const { brewAdvice } = getSettings(db, uid);
-  const changes = s.advice.changes.filter((c) => c.kind !== "grind" || c.to == null ||
+  // Temperature, dose and water: only while the brew still has the value the trial starts from (an edit to it voids the trial).
+  const startOf = { temp: brew.tempC, dose: brew.doseG, water: brew.waterG } as Record<string, number | null>;
+  const changes = s.advice.changes.filter((c) => c.kind === "technique" || c.to == null || (c.kind !== "grind"
+    ? c.from == null || (startOf[c.kind] != null && Math.abs(Number(startOf[c.kind]) - c.from) < 0.05) :
     (grinder && method && grindSetting != null && c.grinderId === grinder.id && c.from === grindSetting && validGrindTrial(grinder, method, c.to)
       && (s.basis !== "ai" || (credibleGrindTrial(grinder, method, grindSetting, c.to, vocab)
-        && Math.abs(dialToValue(grinder, c.to) - dialToValue(grinder, grindSetting)) + 1e-9 >= grindTrialMinimum(input, grinder, method, vocab, brewAdvice.belowRating)))));
+        && Math.abs(dialToValue(grinder, c.to) - dialToValue(grinder, grindSetting)) + 1e-9 >= grindTrialMinimum(input, grinder, method, vocab, brewAdvice.belowRating))))));
   return changes.length === s.advice.changes.length ? s : {
-    ...s, advice: { ...s.advice, changes, note: "This grind trial no longer fits the saved brew or grinder. Request a fresh suggestion." },
+    ...s, advice: { ...s.advice, changes, note: "This trial no longer fits the saved brew or grinder. Request a fresh suggestion." },
   };
 }
 

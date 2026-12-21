@@ -218,6 +218,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
       for (const m of METHODS) if (notes[m]?.trim()) cleanNotes[m] = notes[m]!.trim();
       const unsupported = METHODS.filter((m) => cannot.includes(m));
       grindRanges = Object.keys(methods).length || unsupported.length || f.secondaryEnabled || base?.secondaryLabel !== undefined
+        || [f.min, f.max, f.step, f.safeMin, f.safeMax, f.contactDial, f.dialDivisor].some((v) => v != null)
         ? { methods, ...(unsupported.length ? { unsupported } : {}), step: f.step, min: f.min, max: f.max, safeMin: f.safeMin, safeMax: f.safeMax, scale: f.scale || undefined,
             // Left unset (not null) while still unknown, so the library can fill it in later; null = cleared by you.
             contactDial: f.contactDial ?? (base?.contactDial === undefined ? undefined : null),

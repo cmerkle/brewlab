@@ -22,7 +22,7 @@ try {
   assert.equal(await page.locator("#c-price").inputValue(), "33");
   assert.match(await page.getByTestId("cand-link-result").innerText(), /AI web search reported: USD price, roaster/);
   page.once("dialog", d => d.accept());
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
   await page.goto(`${base}/#/brew/stash`);
   await page.getByRole("button", { name: "Add a bag" }).click().then(() => page.getByTestId("add-new").click());
   await page.locator("#bf-link").fill("https://roaster.example/products/morning");

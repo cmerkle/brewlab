@@ -26,7 +26,8 @@ import { unitsFor } from "../shared/water.js";
 import { tasteSummary, describe } from "./taste.js";
 import { freshnessAge } from "../shared/stash.js";
 import { fold } from "../shared/filters.js";
-import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
+import { METHODS, METHOD_LABELS, contactDial, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
+import { ROASTER_NOTE_INTENSITY } from "../shared/roaster-notes.js";
 import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
 import { caffeineShareMg } from "../shared/caffeine.js";
 import { decafWords } from "../shared/decaffeination.js";
@@ -115,7 +116,9 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
   };
   const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod,
-    ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null }, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
+    ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },
+      // Grind moves (dose, roast, trials) are a percentage of the distance from here; null = not calibrated, 0 assumed.
+      burrContact: g.grindRanges?.contactDial ?? null, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
   // brewedOn is the local day, the one the log shows and from/to filter on.
   const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
     grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, rating: b.rating, tasteTags: b.tasteTags,
@@ -224,7 +227,11 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         return { label: `brew of ${localDayOf(b.brewedAt)}`, result: { ...brewBrief(b), ...caffeineBrief(b), notes: clip(b.notes, 2000), brewerId: b.brewerId, grinderId: b.grinderId,
           grindSecondary: b.grindSecondary, waterName: b.waterName ?? null, steps: b.steps,
           // Each step as brewed in words: planned vs actual start and grams poured (the timer's − / +, or corrected after brewing).
-          ...(b.timeline ? { stepsAsBrewed: timelineLines(b.timeline, b.steps) } : {}), drinkers: b.drinkers, editable: Boolean(b.mine) } };
+          ...(b.timeline ? { stepsAsBrewed: timelineLines(b.timeline, b.steps) } : {}),
+          // How clearly the roaster's notes came through (this person's answers, 1 = not detected … 5 = dominant) and their mean.
+          ...(b.roasterNoteScores?.length ? { roasterNotesTasted: b.roasterNoteScores.map((x: { note: string; score: number }) => ({ note: x.note, score: x.score, word: ROASTER_NOTE_INTENSITY[x.score - 1].toLowerCase() })),
+            roasterNotesMean: b.roasterNoteScore == null ? null : Math.round(b.roasterNoteScore * 10) / 10 } : {}),
+          drinkers: b.drinkers, editable: Boolean(b.mine) } };
       },
     },
     {
@@ -523,7 +530,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           const doseMove = doseGrindMove(target, method, setting, r.doseG, dose, settings.doseNudge);
           const moved = moveGrind(target, setting, doseMove + (roast?.move ?? 0));
           const finerUp = effectiveRanges(target)?.direction === "finer-up";
-          if (moved) { why.push(`Grind moved ${(moved.delta > 0) !== finerUp ? "coarser" : "finer"} for ${[doseMove ? "the dose" : null, roast?.move ? "the roast" : null].filter(Boolean).join(" and ")} (your Brew setup settings).`); setting = moved.dial; }
+          if (moved) { why.push(`Grind moved ${(moved.delta > 0) !== finerUp ? "coarser" : "finer"} for ${[doseMove ? "the dose" : null, roast?.move ? "the roast" : null].filter(Boolean).join(" and ")} (your Brew setup settings)${contactDial(target) == null ? `, sized assuming ${target.name}'s burrs touch at 0 (not calibrated)` : ""}.`); setting = moved.dial; }
         }
         const factor = timeFactor(r.doseG, dose, settings.timeNudge.enabled ? settings.timeNudge.percent : null);
         if (factor !== 1) why.push(`Step times × ${factor.toFixed(2)} for the dose (your timing setting).`);

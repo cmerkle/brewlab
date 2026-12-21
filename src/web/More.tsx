@@ -629,12 +629,13 @@ function BackupsCard() {
         <label className="row small" data-testid="backup-photos">
           <input type="checkbox" checked={b.photos} onChange={(e) => {
             const on = e.target.checked;
-            act(async () => { await api.put("/api/backups/photos", { photos: on }); await load(); await reloadSetup(); }, on ? "Photos copied; kept up to date with each backup" : "Saved");
+            setB({ ...b, photos: on }); // shown at once; load() puts back what the server has if saving fails
+            act(async () => { try { await api.put("/api/backups/photos", { photos: on }); } finally { await load(); } await reloadSetup(); }, on ? "Photos copied; kept up to date with each backup" : "Saved");
           }} />
           Keep a copy of photos with the backups
         </label>
       )}
-      {b?.photos && <p className="muted small">Each backup copies new and changed photos to {b.photoDir} (only what changed, not all of them each night). A deleted photo stays there as long as the oldest backup you keep is older than it. To restore, put a snapshot back and copy that folder into the uploads folder.</p>}
+      {b?.photos && <p className="muted small">Each backup copies new and changed photos to {b.photoDir} (only what changed, not all of them each night). A deleted photo stays there as long as the oldest backup you keep is older than it. To restore, put a snapshot back and copy that folder into the uploads folder. This setting belongs to this install: a JSON export doesn't carry it.</p>}
       {b && (
         <div className="pref-row" data-testid="backup-keep">
           <label htmlFor="backup-keep">Keep the newest</label>

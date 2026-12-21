@@ -483,3 +483,22 @@ test("Save to recipe applies only the tested change to the recipe as it is", asy
   const other = recipeEditsFromTrial({ ...recipe, grinderId: "another" }, { doseG: 15, waterG: 250 }, [{ kind: "grind", from: 88, to: 86, grinderId: "clicks", text: "", why: "" }], grinder);
   assert.deepEqual(other, { edits: [], skipped: ["grind"] });
 });
+
+test("Save to recipe applies the trial once, on the server, and refuses a stale preview", async () => {
+  const rec = (await call("POST", "/api/recipes", { name: "Keep once", method: "pourover", doseG: 20, waterG: 320, tempC: 91,
+    steps: [{ label: "Pour", atSec: 0, targetWaterG: 320 }] })).body;
+  const base = { recipeId: rec.id, method: "pourover", doseG: 20, waterG: 320, tempC: 91, steps: rec.steps, sliders: { extraction: 4, strength: 2 } };
+  const first = (await call("POST", "/api/brews", { ...base, rating: 2.5, brewedAt: "2026-11-29T08:00:00.000Z" })).body;
+  const change = (await call("POST", `/api/brews/${first.id}/suggestion`, {})).body.advice.changes[0];
+  assert.equal(change.kind, "water");
+  const { scaleSteps } = await import("../dist/shared/brew.js");
+  const trial = (await call("POST", "/api/brews", { ...base, waterG: change.to, steps: scaleSteps(base.steps, 320, change.to), rating: 4, suggestionFrom: first.id, brewedAt: "2026-11-30T08:00:00.000Z" })).body;
+  const edits = [{ field: "waterG", from: 320, to: change.to }];
+  assert.equal((await call("POST", `/api/brews/${trial.id}/follow-up/keep`, { edits: [{ field: "waterG", from: 300, to: change.to }] })).status, 409, "a preview that no longer matches saves nothing");
+  const kept = await call("POST", `/api/brews/${trial.id}/follow-up/keep`, { edits });
+  assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  const saved = (await call("GET", "/api/recipes")).body.find((r) => r.id === rec.id);
+  assert.deepEqual([saved.waterG, saved.steps[0].targetWaterG, saved.doseG, saved.tempC], [change.to, change.to, 20, 91]);
+  assert.equal((await call("POST", `/api/brews/${trial.id}/follow-up/keep`, { edits })).status, 409, "a retry doesn't apply it twice");
+  assert.equal((await call("GET", "/api/recipes")).body.find((r) => r.id === rec.id).waterG, change.to);
+});

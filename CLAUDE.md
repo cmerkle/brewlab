@@ -335,11 +335,12 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `Stars` input: each star has a left (x.5) and right (x) tap zone. Display with `fmtRating`; Insights shows half
   columns only once a half rating exists (`ratingCounts`).
 - **Roaster’s tasting notes** use the linked bag’s advertised notes. The brew saves the labels and
-  each drinker saves their own optional 1–5 scores. Insights averages answered notes within each cup,
+  each drinker saves their own optional 1–5 scores. A brew from a bag without notes saves `[]` (notes added later aren't offered on it). Insights averages answered notes within each cup,
   then averages drinkers within a household brew before applying the usual cup or coffee weighting.
 - **Caffeine estimates** (`src/shared/caffeine.ts`) are shared by the Brew Log, Insights, the assistant
   and metrics. Each drinker gets an equal share. Daily totals use the server’s configured time zone.
-  The linked bag provides species, blend shares and decaffeination where available. An explicit
+  The linked bag provides species, blend shares and decaffeination where available (components with a 0% share don't count;
+  the bag's name guides only components without their own decaf status, owner's choice 2026-12-21). An explicit
   decaffeination value takes precedence over name-based inference. The numbers (mg/g per species, decaf, extraction)
   are data: `caffeine` in catalog/coffee-vocab.json, with sources; `estimateCaffeineMg` takes that model.
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
@@ -359,8 +360,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   grind and pours. Confirm technique trials in the log. The Brew Details follow-up also evaluates
   later ratings from the same taster or tasters. *Save to recipe* (owner's choice 2026-12-21) writes only the tested change onto the recipe as it is
   (`recipeEditsFromTrial`: grind by the trial's step, never the dose/roast-adjusted setting; temperature; the tested ratio at the
-  recipe's own amounts; a technique into the notes) and lists each field before → after; *Save as a new recipe* keeps the whole
-  brewed setup, coffee and pours. The follow-up's technique confirmation is stored (`brew_suggestions.techniqueTried`). Tag facets (`tasted`, `went`) are left out of metrics (free text).
+  recipe's own amounts; a technique into the notes) and lists each field before → after, applied by the server in one transaction with marking the trial kept (`POST /api/brews/:id/follow-up/keep`
+  with the edits shown: a stale preview or a repeat is a 409, nothing saved); *Save as a new recipe…* opens `RecipeEditor` with the whole
+  brewed setup, coffee and pours (also without a recipe of yours). A trial counts only if the setting moved from the earlier brew as suggested. The follow-up's technique confirmation is stored (`brew_suggestions.techniqueTried`). Tag facets (`tasted`, `went`) are left out of metrics (free text).
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
   (`settings.metrics`, Settings → Data); 404 while off. Computed per scrape from the DB; per-dimension
   families reuse `BREW_FACETS`; per-bag gauges only for bags not finished (bounded labels). Missing label
@@ -418,7 +420,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, `log-without-timer.mjs`, `trial-paths.mjs` (a worse trial → Go back next time, a trial for another coffee, Save to recipe for a water trial, caffeine after saving, the photo-backup toggle), `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:

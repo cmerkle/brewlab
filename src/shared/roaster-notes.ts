@@ -22,15 +22,17 @@ export function roasterNoteAverage(scores: readonly RoasterNoteScore[] = []): nu
  * the latest score. Ordered by the bag's notes (`order`), then the rest by name. Cups are averaged as given (a household brew's
  * drinkers already combined into the cup's `roasterNoteScores`).
  */
-export function roasterNoteSummary(cups: readonly { brewedAt: string; roasterNoteScores?: readonly RoasterNoteScore[] }[], order: readonly string[] = []):
+export function roasterNoteSummary(cups: readonly { id?: number; brewedAt: string; roasterNoteScores?: readonly RoasterNoteScore[] }[], order: readonly string[] = []):
   { note: string; mean: number; n: number; latest: number }[] {
-  const by = new Map<string, { sum: number; n: number; latest: number; at: string }>();
+  const by = new Map<string, { sum: number; n: number; latest: number; at: string; id: number }>();
   for (const cup of cups) for (const { note, score } of cup.roasterNoteScores ?? []) {
     if (!(score >= 1 && score <= 5)) continue;
     const key = note.trim().toLowerCase();
-    const e = by.get(key) ?? { sum: 0, n: 0, latest: score, at: "" };
+    const e = by.get(key) ?? { sum: 0, n: 0, latest: score, at: "", id: -Infinity };
     e.sum += score; e.n += 1;
-    if (cup.brewedAt >= e.at) { e.latest = score; e.at = cup.brewedAt; }
+    // Latest by time, then by id (the Brew Log's order), whatever order the cups come in.
+    const id = cup.id ?? -Infinity;
+    if (cup.brewedAt > e.at || (cup.brewedAt === e.at && id >= e.id)) { e.latest = score; e.at = cup.brewedAt; e.id = id; }
     by.set(key, e);
   }
   const rank = (note: string) => { const i = order.map((o) => o.trim().toLowerCase()).indexOf(note); return i < 0 ? Infinity : i; };

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
 
 - Grind moves for dose, roast and trials are a percentage of the distance from where the burrs touch. Library grinders whose dial counts from closed burrs have it filled in (installed copies too, keeping your ranges); set *Burrs touch at* in the gear editor for others. Until then 0 is assumed and Brew setup and Settings say so. Settings and Brew setup show moves in the grinder's units, and percentages can be negative.
 - *Save to recipe* after a better trial changes only what was tested (grind by the trial's step, temperature, the tested ratio at the recipe's amounts, a technique into the notes) and lists each change. *Save as a new recipe* keeps the whole setup as brewed.
@@ -10,6 +10,12 @@
 - Optionally keep a copy of photos with the backups (Settings → Data → Backups), updated with only what changed.
 - When Brew setup's trial is for another coffee, it says which and offers to switch to it.
 - Decaffeination methods are no longer listed as processes; caffeine estimate numbers are catalog data with sources.
+- *Save to recipe* is applied by the server in one step and only once: a retry or a second device can't apply it twice, and if the recipe changed since the card was shown it asks you to check again. A better trial without a recipe of yours offers *Save as a new recipe…*, opening the recipe editor with the brewed setup.
+- A trial counts only if the setting really moved from the earlier brew in the suggested direction; pending trials are rechecked against the brew and the grinder's current dial (step and notation). AI grind suggestions are capped from burr contact and the prompt gives the dial's direction, step, safe limits and contact point.
+- The assistant sees a brew's roaster-note scores and a grinder's burr contact point (and says when 0 is assumed). Prometheus has the combined roaster-note score and answers per stop (no note names in labels); the Grafana dashboard shows them.
+- Security: paths written in capitals (for example `/API/…`, `/UPLOADS/…`) were served without sign-in while sign-in was on, and could bypass the online demo's blocked list. They are now treated like their lower-case form. Update if sign-in is on and the instance is reachable by others.
+- Photo copy with the backups keeps photos that the database or any kept snapshot still uses, includes profile pictures, and removes nothing if a snapshot can't be read. The setting belongs to the install (not in JSON exports).
+- Fixes: a custom grinder with only its dial (limits, step, burr contact) and no method ranges keeps it; an older client's edit keeps the grinder's burr contact; a JSON restore brings gear up to the library like a restart; brews from a bag without tasting notes don't offer notes added to the bag later; a blend component with a 0% share doesn't count for caffeine, and a bag name like "Half Caff" applies only to components without their own decaf status; *Notes you found* shows each average and breaks ties by brew; Brew setup's calibrate note shows even when a dose or roast move rounds to nothing; trial previews show oz when that's your unit; the caffeine limit no longer shows the previous person's while switching.
 - Fixes: For next time uses your own rating threshold everywhere; the assistant sees only suggestions you can see; a confirmed technique trial is remembered; roaster-note scales use the same end words everywhere.
 
 - Keep past caffeine estimates after deleting a bag. Bag photo, product page and online imports read decaffeination separately, and the Stash and Brew setup identify decaf coffees.

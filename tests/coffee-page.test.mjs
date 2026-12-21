@@ -311,3 +311,10 @@ test("trend line: a point per value when few, else up to six groups that never s
   assert.ok(trendOf(tied).filter((g) => g.lo <= 0 && g.hi >= 0).length === 1, "the shared value stays in one group");
   assert.deepEqual(trendOf(Array.from({ length: 9 }, (_, i) => ({ x: i, y: 4 }))), [], "too few cups to group");
 });
+
+test("Notes you found: the latest score breaks ties by brew id", async () => {
+  const { roasterNoteSummary } = await import("../dist/shared/roaster-notes.js");
+  const at = "2026-11-01T08:00:00.000Z";
+  const [row] = roasterNoteSummary([{ id: 9, brewedAt: at, roasterNoteScores: [{ note: "plum", score: 5 }] }, { id: 3, brewedAt: at, roasterNoteScores: [{ note: "plum", score: 1 }] }]);
+  assert.deepEqual([row.latest, row.mean, row.n], [5, 3, 2]);
+});

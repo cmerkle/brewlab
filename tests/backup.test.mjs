@@ -108,10 +108,24 @@ test("backups: keep a copy of photos, updated with each backup", async () => {
     fs.writeFileSync(path.join(uploads, "bag-b.jpg"), "b");
     const backup = await call("POST", "/api/backups");
     assert.deepEqual([backup.body.photos.copied, backup.body.photos.files], [1, 2], "only new photos are copied");
-    // A deleted photo stays while a kept snapshot may refer to it.
+    // A deleted photo stays while a kept snapshot refers to it, however long ago it was copied (H1).
+    const bagId = db.prepare("INSERT INTO inventory_items (name, photo, createdAt, updatedAt) VALUES ('Mirror test', '/uploads/bag-a.jpg', '2026-01-01', '2026-01-01')").run().lastInsertRowid;
+    fs.mkdirSync(path.join(uploads, "avatars"), { recursive: true });
+    fs.writeFileSync(path.join(uploads, "avatars", "face.jpg"), "f");
+    const withRef = await call("POST", "/api/backups");
+    assert.ok(fs.existsSync(path.join(mirror, "avatars", "face.jpg")), "profile pictures are copied too");
+    const old = new Date(Date.now() - 400 * 86400_000);
+    fs.utimesSync(path.join(mirror, "bag-a.jpg"), old, old);
+    db.prepare("DELETE FROM inventory_items WHERE id=?").run(bagId);
     fs.rmSync(path.join(uploads, "bag-a.jpg"));
+    await new Promise((r) => setTimeout(r, 1100)); // manual snapshots are named to the second
     assert.equal((await call("POST", "/api/backups")).body.photos.removed, 0);
-    assert.ok(fs.existsSync(path.join(mirror, "bag-a.jpg")));
+    assert.ok(fs.existsSync(path.join(mirror, "bag-a.jpg")), "kept: the earlier snapshot still has the bag");
+    // Once no kept snapshot refers to it, it goes.
+    for (const b of (await call("GET", "/api/backups")).body.backups) await call("DELETE", `/api/backups/${b.name}`);
+    assert.equal((await call("POST", "/api/backups")).body.photos.removed, 1);
+    assert.ok(!fs.existsSync(path.join(mirror, "bag-a.jpg")));
+    assert.ok(withRef.body.name);
     assert.ok(!(await call("GET", "/api/backups")).body.backups.some((b) => b.name === "uploads"), "the copy isn't listed as a backup");
     await call("PUT", "/api/backups/photos", { photos: false });
   } finally {

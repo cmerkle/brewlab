@@ -44,7 +44,7 @@ export function RoasterNoteResults({ scores }: { scores?: RoasterNoteScore[] }) 
 }
 
 /** The coffee page's "Notes you found": the roaster's notes as you tasted them over this coffee's cups. */
-export function RoasterNotesFound({ cups, notes }: { cups: readonly { brewedAt: string; roasterNoteScores?: RoasterNoteScore[] }[]; notes?: string[] | null }) {
+export function RoasterNotesFound({ cups, notes }: { cups: readonly { id?: number; brewedAt: string; roasterNoteScores?: RoasterNoteScore[] }[]; notes?: string[] | null }) {
   const rows = roasterNoteSummary(cups, notes ?? []);
   if (!rows.length) return null;
   return (
@@ -54,7 +54,7 @@ export function RoasterNotesFound({ cups, notes }: { cups: readonly { brewedAt: 
       <ul className="slider-dots" aria-label="Roaster’s tasting notes, averaged">
         {rows.map(({ note, mean, n, latest }) => {
           const stop = Math.min(5, Math.max(1, Math.round(mean)));
-          return <ScaleReading key={note} label={`${labelOf(note)} · ${n} ${n === 1 ? "cup" : "cups"}`} low={ROASTER_NOTE_SCALE.low} high={ROASTER_NOTE_SCALE.high} value={stop}
+          return <ScaleReading key={note} label={`${labelOf(note)} · ${(Math.round(mean * 10) / 10).toFixed(1)} · ${n} ${n === 1 ? "cup" : "cups"}`} low={ROASTER_NOTE_SCALE.low} high={ROASTER_NOTE_SCALE.high} value={stop}
             reading={`averages ${Math.round(mean * 10) / 10} of 5, ${prominence[stop - 1]}, over ${n} ${n === 1 ? "cup" : "cups"}; latest ${latest} of 5`} />;
         })}
       </ul>

@@ -30,7 +30,7 @@ function caffeinePerGram(brew: CaffeineBrew, bag: CaffeineCoffee | undefined, mo
   const marked = (mg: number, text: string, method?: Beans["decaffeination"]) => method
     ? method === "none" ? mg : DECAF_MG_G
     : HALF_CAFF.test(text) ? (mg + DECAF_MG_G) / 2 : DECAF.test(text) ? DECAF_MG_G : mg;
-  let regular = amount(bagText);
+  const regular = amount(bagText);
   const parts = bag?.components;
   if (bag?.decaffeination ? bag.decaffeination !== "none" : bag?.decaf) return DECAF_MG_G;
   if (parts?.length) {
@@ -39,13 +39,17 @@ function caffeinePerGram(brew: CaffeineBrew, bag: CaffeineCoffee | undefined, mo
     const unspecifiedPct = unknown ? Math.max(0, 100 - knownPct) / unknown : 0;
     const weight = knownPct + unknown * unspecifiedPct;
     if (weight > 0) {
+      // Only components that make up some of the bag count (a declared 0% share doesn't). Each uses its own decaf status or
+      // words; one with neither follows the bag's (its decaffeination, else words in its name, not its process summary, such as "Half Caff").
+      // Owner's choice 2026-12-21.
       const blend = parts.reduce((sum, part) => {
+        const share = part.pct ?? unspecifiedPct;
+        if (!(share > 0)) return sum;
         const text = describe(part);
-        return sum + marked(amount(text), text, part.decaffeination) * (part.pct ?? unspecifiedPct);
+        const own = part.decaffeination || DECAF.test(text) || HALF_CAFF.test(text);
+        return sum + (own ? marked(amount(text), text, part.decaffeination) : marked(amount(text), bag?.name ?? brew.coffee ?? "", bag?.decaffeination)) * share;
       }, 0) / weight;
-      // Bag process text can be a summary such as "Washed, Decaf (Swiss Water)".
-      if (parts.some((part) => part.decaffeination || DECAF.test(describe(part)) || HALF_CAFF.test(describe(part)))) return blend;
-      regular = blend;
+      return blend;
     }
   }
   return marked(regular, bagText, bag?.decaffeination);

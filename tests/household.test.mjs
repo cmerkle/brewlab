@@ -122,6 +122,9 @@ test("the admin turns sign-in on and stays signed in on that device", async () =
   assert.equal((await (await plain("GET", "/api/recipes")).json()).signin, true);
   assert.equal((await plain("GET", "/uploads/bag-1.jpg")).status, 401);
   assert.equal((await plain("GET", "/metrics")).status, 401);
+  // The router matches any case and a trailing slash; so must the sign-in check (an uppercase path once reached the backups).
+  for (const path of ["/API/backups", "/Api/backups/", "/API/brews", "/api/BREWS/", "/UPLOADS/avatars/x.jpg", "/METRICS", "/API/users"])
+    assert.equal((await plain("GET", path)).status, 401, path);
   assert.deepEqual(Object.keys(await (await plain("GET", "/api/health")).json()).sort(), ["ok", "version"]);
   assert.equal((await plain("GET", "/api/about")).status, 200);
   assert.equal((await (await plain("GET", "/api/auth/me")).json()).user, null);
@@ -773,6 +776,14 @@ test("roaster note scores belong to each drinker and give the household one resu
     assert.equal((await sam("PUT", url, { roasterNoteScores: [] })).body.roasterNoteScore, null);
     assert.equal((await read(admin, "?who=household")).roasterNoteScore, null);
     await admin("DELETE", url);
+    // A bag with no notes yet: the brew keeps that empty list, so notes added to the bag later aren't offered on it.
+    const plain = (await admin("POST", "/api/inventory", { name: "No Notes Lot" })).body;
+    const early = (await admin("POST", "/api/brews", { doseG: 18, waterG: 300, inventoryId: plain.id })).body;
+    assert.deepEqual(early.roasterNotes, []);
+    await admin("PUT", `/api/inventory/${plain.id}`, { name: plain.name, tastingNotes: ["Plum"] });
+    assert.equal((await admin("PUT", `/api/brews/${early.id}`, { roasterNoteScores: [{ note: "plum", score: 4 }] })).status, 400);
+    await admin("DELETE", `/api/brews/${early.id}`);
+    await admin("DELETE", `/api/inventory/${plain.id}`);
   } finally {
     await admin("PUT", "/api/settings", { sharing: before });
   }

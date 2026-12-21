@@ -2,11 +2,12 @@
 // card after a brew and on its Details page, the banner in Brew setup, and the follow-up that
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
 import { useEffect, useMemo, useState } from "react";
-import { api, type Brew, type FollowUp, type Suggestion } from "../api";
-import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo } from "../ui";
+import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
+import { RecipeEditor } from "./Recipes";
+import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo, usePref } from "../ui";
+import { G_PER_OZ } from "../../shared/brew";
 import { fmtGrind } from "../../shared/grind";
 import { brewedSteps } from "../../shared/timeline";
-import { scaleSteps } from "../../shared/brew";
 import { recipeEditsFromTrial, type TrialRecipeEdit } from "../../shared/brew-trial";
 import { stepWord, type AdviceChange, type BrewVocab, type SliderDef } from "../../shared/suggest";
 
@@ -319,6 +320,7 @@ export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId,
 export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onDone: () => void }) {
   const { recipes, gear, bags, reload, act } = useData();
   const temp = useTemp();
+  const [waterUnit] = usePref<"g" | "oz">("waterUnit", "g");
   const recipe = recipes.find((x) => x.id === f.recipeId) ?? null;
   const roastLevel = bags.find((bag) => bag.id === brew.inventoryId)?.roastLevel ?? null;
   const grinder = gear.find((g) => g.id === brew.grinderId) ?? null;
@@ -329,34 +331,29 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   const done = (status: string) => api.put(`/api/brews/${f.fromBrewId}/suggestion`, { status });
   const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: brew.method === "espresso" ? "Yield" : "Water", notes: "Notes" } as const;
   const show = (e: TrialRecipeEdit, n: number | string | null) => n == null || n === "" ? "—" : e.field === "notes" ? String(n).split("\n").at(-1)
-    : e.field === "grindSetting" ? fmtGrind(Number(n), recipeGrinder) : e.field === "tempC" ? temp.fmt(Number(n)) : `${n} g`;
+    : e.field === "grindSetting" ? fmtGrind(Number(n), recipeGrinder) : e.field === "tempC" ? temp.fmt(Number(n))
+    : waterUnit === "oz" ? `${(Number(n) / G_PER_OZ).toFixed(1)} oz (${n} g)` : `${n} g`;
+  // The server applies the change and marks the trial kept together; a repeat or a recipe changed since changes nothing.
   const saveToRecipe = () => act(async () => {
     if (!recipe) return;
-    const { id, mine: _m, owner: _o, starter: _st, ...body } = recipe as typeof recipe & { owner?: unknown };
-    const next: Record<string, unknown> = { ...body };
-    for (const e of edits) {
-      if (e.field === "waterG") { next.steps = scaleSteps(recipe.steps, recipe.waterG, e.to); next.waterG = e.to; }
-      else next[e.field] = e.to;
+    try {
+      await api.post(`/api/brews/${brew.id}/follow-up/keep`, { edits });
+    } finally {
+      await reload(["recipes"]);
     }
-    await api.put(`/api/recipes/${id}`, { ...next, favorite: Boolean(recipe.favorite) });
-    await done("kept");
-    await reload(["recipes"]);
     onDone();
   }, "Saved to the recipe");
-  const saveAsNew = () => act(async () => {
-    if (!recipe) return;
-    await api.post("/api/recipes", {
-      name: `${recipe.name} (adjusted)`, favorite: false,
-      brewerId: brew.brewerId, brewerName: brew.brewerName, method: brew.method, coffee: brew.coffee,
-      doseG: brew.doseG, waterG: brew.waterG, tempC: brew.tempC, grindSetting: brew.grindSetting,
-      grinderId: brew.grinderId, grinderName: brew.grinderName, grindSecondary: brew.grindSecondary,
-      steps: brewedSteps(brew.steps ?? [], brew.timeline), notes: [recipe.notes, ...f.changes.filter((c) => c.kind === "technique").map((c) => c.text)].filter(Boolean).join("\n") || null,
-      inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, targetSec: brew.targetSec,
-    });
-    await done("kept");
-    await reload(["recipes"]);
-    onDone();
-  }, "Saved as a new recipe");
+  // A new recipe opens the editor with the brewed setup filled in (name it, check it, save); nothing is saved until then.
+  const [drafting, setDrafting] = useState(false);
+  const newRecipe: Partial<Recipe> = {
+    name: recipe ? `${recipe.name} (adjusted)` : `${brew.coffee ?? brew.brewerName ?? "Brew"} (trial)`,
+    brewerId: brew.brewerId, brewerName: brew.brewerName, method: brew.method, coffee: brew.coffee,
+    doseG: brew.doseG, waterG: brew.waterG, tempC: brew.tempC, grindSetting: brew.grindSetting,
+    grinderId: brew.grinderId, grinderName: brew.grinderName, grindSecondary: brew.grindSecondary,
+    steps: brewedSteps(brew.steps ?? [], brew.timeline),
+    notes: [recipe?.notes, ...f.changes.filter((c) => c.kind === "technique").map((c) => c.text)].filter(Boolean).join("\n") || null,
+    inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, targetSec: brew.targetSec,
+  };
   if (!f.better) return <TrialDidNotHelp f={f} brew={brew} onDone={onDone} />;
   const setup = [fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,
     brew.tempC != null && temp.fmt(brew.tempC), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
@@ -371,11 +368,13 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
       {recipe && !edits.length && !skipped.length && <p className="muted small">{recipe.name} already has this change.</p>}
       {skipped.includes("grind") && <p className="muted small">The grind change was on another grinder than the recipe's (or the recipe has no grind), so it isn't saved to the recipe.</p>}
       {!recipe && <p className="muted small">This brew has no recipe of yours; you can keep the whole setup as a new recipe.</p>}
+      {drafting && <RecipeEditor recipe={null} initial={newRecipe} sourceNote="From the trial brew that rated higher: check the name and save." onClose={() => setDrafting(false)}
+        onSaved={() => { void done("kept").then(() => { setDrafting(false); onDone(); }); }} />}
       <p className="muted small">A new recipe keeps the whole setup you brewed: {setup}.</p>
       <div className="row wrap">
         {mine && edits.length > 0 && <button className="primary" onClick={saveToRecipe} data-testid="follow-up-save">Save to recipe</button>}
-        {recipe && <button onClick={saveAsNew} data-testid="follow-up-save-new">Save as a new recipe</button>}
-        <button className="link" onClick={() => act(async () => { await done("declined"); onDone(); })}>{edits.length || recipe ? "No thanks" : "OK"}</button>
+        <button onClick={() => setDrafting(true)} data-testid="follow-up-save-new">Save as a new recipe…</button>
+        <button className="link" onClick={() => act(async () => { await done("declined"); onDone(); })}>No thanks</button>
       </div>
     </section>
   );

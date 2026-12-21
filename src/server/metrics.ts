@@ -6,6 +6,7 @@
 // brew log's facets (src/shared/brewfilter.ts), so "roaster", "origin" … mean the same everywhere.
 // Per-bag gauges cover bags not finished yet, so label sets stay bounded. Nothing here leaves the
 // instance unless you point a scraper at it.
+import { ROASTER_NOTE_INTENSITY, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf } from "../shared/composition.js";
 import fs from "node:fs";
 import type express from "express";
@@ -155,6 +156,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   add("coffee_used_without_brew_by_month_grams_total", "Coffee used without a brew per calendar month (local time), in grams.", "counter",
     [...useMonths].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => ({ labels: { month: k }, value: v })));
 
+  const parseScores = (j: unknown): RoasterNoteScore[] => { try { const o = typeof j === "string" ? JSON.parse(j) : j; return Array.isArray(o) ? o.filter((x) => x && typeof x.score === "number") : []; } catch { return []; } };
   // Scales (How it brewed / Flavour): every answer, the brewer's and each other drinker's. Bounded: scales × 5 stops.
   const scaleDefs = loadBrewVocab().vocab.sliders;
   const parse = (j: unknown): Record<string, number> => { try { const o = typeof j === "string" ? JSON.parse(j) : j; return o && typeof o === "object" ? o as Record<string, number> : {}; } catch { return {}; } };
@@ -177,6 +179,23 @@ export function collect(db: DB, now = new Date()): Family[] {
   add("brew_scale_answers_total", "Scale answers by scale and stop (1–5, 3 = the middle), the brewer's and other drinkers'.", "counter", stopRows);
   add("brew_scale_average", "Average stop on each scale (1–5, 3 = the middle).", "gauge", avgRows);
   add("brew_rating_average_by_scale_stop", "Average brew rating of the cups at each stop of each scale (rated cups).", "gauge", rateRows);
+
+  // Roaster's tasting notes as tasted: one combined scale like Insights' (each drinker's mean over the notes they scored), and
+  // answers per stop. Bounded: no note text in labels.
+  const noteLists: RoasterNoteScore[][] = [
+    ...brews.map((b: any) => parseScores(b.roasterNoteScores)),
+    ...(db.prepare("SELECT roasterNoteScores FROM brew_drinkers WHERE roasterNoteScores IS NOT NULL").all() as { roasterNoteScores: string }[]).map((d) => parseScores(d.roasterNoteScores)),
+  ].filter((list) => list.length);
+  const noteMeans = noteLists.map((list) => roasterNoteAverage(list)!);
+  const scoredBrews = new Set([
+    ...brews.filter((b: any) => parseScores(b.roasterNoteScores).length).map((b) => b.id),
+    ...(db.prepare("SELECT brewId, roasterNoteScores FROM brew_drinkers WHERE roasterNoteScores IS NOT NULL").all() as { brewId: number; roasterNoteScores: string }[])
+      .filter((d) => parseScores(d.roasterNoteScores).length).map((d) => d.brewId),
+  ]);
+  one("brews_with_roaster_note_scores_total", "Brews where the roaster's tasting notes were scored (by the brewer or another drinker).", scoredBrews.size, "counter");
+  one("brew_roaster_note_score_average", "Roaster notes tasted: average of each drinker's mean score per cup (1 = not detected … 5 = dominant).", noteMeans.length ? noteMeans.reduce((a, x) => a + x, 0) / noteMeans.length : NaN, "gauge");
+  add("brew_roaster_note_answers_total", "Roaster note scores by stop (1 = not detected … 5 = dominant), every note and drinker.", "counter",
+    [1, 2, 3, 4, 5].map((stop) => ({ labels: { stop: String(stop), word: ROASTER_NOTE_INTENSITY[stop - 1] }, value: noteLists.reduce((a, list) => a + list.filter((x) => x.score === stop).length, 0) })));
 
   // One family per dimension: brews, grams and average rating. "none" = not recorded.
   for (const f of BREW_FACETS) {
