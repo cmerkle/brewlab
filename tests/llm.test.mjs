@@ -184,6 +184,6 @@ test("complete brew recipes use structured output with each supported provider",
     { LLM_PROVIDER: "openai-compatible", LLM_MODEL: "test", LLM_BASE_URL: `${base}/v1` },
   ]) {
     setEnv(env);
-    assert.deepEqual(await recommendRecipe("Recommend one detailed coffee brewing recipe"), RECIPE);
+    assert.deepEqual(await recommendRecipe("Recommend one detailed coffee brewing recipe"), { drink: null, milkG: null, milkType: null, ...RECIPE }, "a reply without a drink has none");
   }
 });

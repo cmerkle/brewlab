@@ -3,6 +3,7 @@
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
 import type { Step } from "./brew.js";
+import type { DrinkWord, MilkWord } from "./drinks.js";
 import { againstTarget, targetWords } from "./target.js";
 import { dialToValue, moveGrind, trialGrindMove, type GrinderLike, type Method } from "./grind.js";
 
@@ -27,6 +28,10 @@ export interface BrewVocab {
   limits: { tempMinC: number; tempMaxC: number; maxChanges: number; grindTrialMaxPct?: { espresso: number; other: number }; grindTrialMinPct?: number; espressoGrindFactor?: number; pairedFilterWaterPct?: number };
   /** Scales a cup is placed on, between two words (stored 1–5, 3 = the middle): sour ↔ bitter, weak ↔ strong … */
   sliders: SliderDef[];
+  /** Milk drinks (src/shared/drinks.ts). */
+  drinkMethods?: Method[];
+  drinks?: DrinkWord[];
+  milkTypes?: MilkWord[];
 }
 /**
  * A scale between two words. `dialIn` scales have a target (the `middle`, or the `high` end) and say what being off it

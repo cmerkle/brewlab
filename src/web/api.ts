@@ -160,6 +160,10 @@ export interface Recipe {
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
   grindSecondary?: string | null;
+  /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */
+  drink?: string | null;
+  milkG?: number | null;
+  milkType?: string | null;
   steps: Step[];
   notes: string | null;
   favorite: boolean;
@@ -202,6 +206,10 @@ export interface Brew {
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
   grindSecondary?: string | null;
+  /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */
+  drink?: string | null;
+  milkG?: number | null;
+  milkType?: string | null;
   steps: Step[] | null;
   inventoryId: number | null;
   rating: number | null;

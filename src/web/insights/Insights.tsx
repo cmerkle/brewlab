@@ -5,6 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useData, useBandedBags, usePref } from "../ui";
 import { api, type Brew } from "../api";
 import { useBrewDialogs } from "../brew/BrewLog";
+import { useBrewVocab } from "../brew/Advice";
+import { methodOf } from "../grindui";
+import { asksDrink, hasMilk } from "../../shared/drinks";
 import { DrillSheet, type Drill } from "./Drill";
 import { groupText, textKey } from "../../shared/filters";
 import { useMe } from "../Auth";
@@ -123,7 +126,7 @@ function EventChart<T>({ title, testId, events, range, unit, format, sub, onDay,
 
 export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const tab = insightTab(tabArg);
-  const { brews: myBrews, loaded, settings, setup } = useData();
+  const { brews: myBrews, loaded, settings, setup, gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (Your coffee, What you rate highest)
   const { me } = useMe();
   // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
@@ -161,6 +164,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   // Bars or donuts, per section, remembered on this device.
   const [coffeeChart, setCoffeeChart] = usePref<"bars" | "donut">("insights.coffeeChart", "bars");
   const [gearChart, setGearChart] = usePref<"bars" | "donut">("insights.gearChart", "bars");
+  const brewVocab = useBrewVocab();
   const p: Period = period in PERIODS ? period : "30d";
   const [clock, setClock] = useState(() => new Date());
   useEffect(() => {
@@ -258,17 +262,20 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const stashSpend = sharedStash ? "Household spend" : "Spent on bags";
   const stashSubject = sharedStash ? "the shared stash" : "your stash";
 
-  const gearCards: { title: string; key: (b: Brew) => string | null }[] = [
+  // Drinks and milk: among the espresso / moka brews, and the milk drinks; shown once some brew records one.
+  const gearCards: { title: string; key: (b: Brew) => string | null; only?: (b: Brew) => boolean }[] = [
     { title: "Brewers", key: (b) => b.brewerName },
     { title: "Grinders", key: (b) => b.grinderName },
     { title: "Recipes", key: (b) => b.recipeName },
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
+    { title: "Drinks", key: (b) => b.drink ?? null, only: (b) => Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab)) },
+    { title: "Milks", key: (b) => b.milkType ?? null, only: (b) => Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab) && hasMilk(b, brewVocab)) },
   ];
   // Waters only when some brew recorded one; an odd card out spans the row.
   const gearShown = gearCards
-    .map((g) => ({ g, r: rankBy(d.madeInP, g.key, (b) => b.rating, 8, measure === "grams" ? (b) => b.doseG ?? 0 : undefined) }))
-    .filter(({ g, r }) => g.title !== "Waters" || r.rows.length > 0);
+    .map((g) => ({ g, r: rankBy(g.only ? d.madeInP.filter(g.only) : d.madeInP, g.key, (b) => b.rating, 8, measure === "grams" ? (b) => b.doseG ?? 0 : undefined) }))
+    .filter(({ g, r }) => !["Waters", "Drinks", "Milks"].includes(g.title) || r.rows.length > 0);
   // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
   // several counts toward each), the recipe, brewer, grinder or water; optionally for one recipe (which coffee / water
   // suits it best). Each value against the average of the same brews; values with one or two cups are drawn paler.

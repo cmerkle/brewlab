@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Brew Log → *Photos*: every photo on your brews as a grid by month, newest first, each dated (and rated). The log's search and filters apply. Tap one to see it large and step through newer and older photos (arrows or a swipe); *Open brew* goes to the brew. Good for following latte art over time.
+- Milk drinks: espresso and moka brews and recipes can say what they were made into (espresso, ristretto, lungo, americano, macchiato, cortado, flat white, cappuccino, latte, mocha, iced latte or your own) and the milk (grams and type). Brew setup and the log start from the recipe's drink, Re-brew keeps it, the log card and brew page show it, and the Log and Insights can filter by drink and milk. For next time keeps judging the shot, and the assistant sees and drafts drinks. CoffeeJSON shares the milk as a `milk` addition and reads one back. Recipes can be searched and filtered by drink, Insights → Gear counts drinks and milks, the timer shows the drink, Recommend a brew can suggest one, the assistant can search by drink, and the Grafana dashboard has a Milk drinks row. The drink and milk lists are catalog data (`catalog/brew-vocab.json`); seed files can carry them.
+- The online demo and README screenshots have espresso drinks and a few cup photos (drawn, fictional).
 - Insights → Overview's *Avg daily caffeine* card also shows today's estimate against your daily limit (or the selected person's).
 - Caffeine estimates use measured values for low-caffeine coffees: *Eugenioides* (5.1 mg/g) and the Laurina / Bourbon Pointu variety (7 mg/g, about half of Arabica), from a bag's or blend component's species and variety. The caffeine ⓘ lists them.
 

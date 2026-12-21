@@ -637,8 +637,13 @@ const BrewVocabSchema = z.object({
     lowLeans: z.array(z.enum(LEANS)).max(3).optional(), highLeans: z.array(z.enum(LEANS)).max(3).optional(), retired: z.boolean().optional(), named: z.boolean().optional(),
   }).refine((d) => d.kind !== "dialIn" || d.target != null, "a dialIn scale needs a target")).max(10)
     .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "slider ids must be unique").default([]),
+  drinksAbout: z.string().optional(),
+  drinkMethods: z.array(z.enum(METHODS)).optional(),
+  drinks: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional(), milk: z.boolean().optional(),
+    milkG: z.number().positive().max(1000).optional() }).refine((d) => d.milk || d.milkG == null, "milkG is for milk drinks")).max(40).default([]),
+  milkTypes: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional() })).max(40).default([]),
 }).superRefine((v, ctx) => {
-  for (const k of ["taste", "process"] as const) {
+  for (const k of ["taste", "process", "drinks", "milkTypes"] as const) {
     const seen = new Set<string>();
     for (const w of v[k]) for (const n of [w.label, ...(w.aliases ?? [])].map((x) => x.toLowerCase())) {
       if (seen.has(n)) ctx.addIssue({ code: "custom", path: [k], message: `"${n}" is listed twice` });

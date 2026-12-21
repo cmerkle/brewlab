@@ -242,6 +242,13 @@ ranked("Average rating by recipe", m("brew_rating_average_by_recipe"), "recipe",
 ranked("Brews by water", m("brews_by_water_total"), "water", { w: 6, h: 11 });
 ranked("Average rating by water", m("brew_rating_average_by_water"), "water", { w: 6, h: 11, decimals: 2, max: 5 });
 
+row("Milk drinks");
+// What espresso and moka brews were made into, and the milk ("none" = not a drink or not recorded, left out).
+ranked("Brews by drink", m("brews_by_drink_total", 'drink!="none"'), "drink", { w: 6, h: 9 });
+ranked("Average rating by drink", m("brew_rating_average_by_drink", 'drink!="none"'), "drink", { w: 6, h: 9, decimals: 2, max: 5 });
+ranked("Brews by milk", m("brews_by_milk_total", 'milk!="none"'), "milk", { w: 6, h: 9 });
+ranked("Average rating by milk", m("brew_rating_average_by_milk", 'milk!="none"'), "milk", { w: 6, h: 9, decimals: 2, max: 5 });
+
 row("Your coffee: what you brew and how you rate it");
 // Five dimensions: three to a row, then two wider ones, so every row is full.
 // Three across, and the last row's leftovers share it (8 dims: 3 + 3 + 2).

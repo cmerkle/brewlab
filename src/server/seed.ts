@@ -1,4 +1,6 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
+import { loadBrewVocab } from "./catalog.js";
 import { readElevation, strictElevation, tidyElevation } from "../shared/elevation.js";
 import { coffeeWithComponents, componentsProblem, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
@@ -8,6 +10,15 @@ import { type DB, nowIso, deriveStatus } from "./db.js";
 import { toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
 import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, type OwnedGear, type GearRangeInfo } from "./catalog.js";
+
+/** A seed recipe's or brew's drink and milk (only when the file has them), like the API: the list's spelling, none for a method that isn't a drink method. */
+function seedDrink(x: { drink?: unknown; milkG?: unknown; milkType?: unknown }, method: string | null) {
+  if (x.drink == null && x.milkG == null && x.milkType == null) return {};
+  const v = loadBrewVocab().vocab;
+  if (method != null && !asksDrink(method, v)) return { drink: null, milkG: null, milkType: null };
+  const milkG = typeof x.milkG === "number" && x.milkG >= 0 && x.milkG <= 2000 ? x.milkG : null;
+  return { drink: normalizeDrink(typeof x.drink === "string" ? x.drink : null, v), milkG, milkType: normalizeMilk(typeof x.milkType === "string" ? x.milkType : null, v) };
+}
 import type { GrindRanges, Method } from "../shared/grind.js";
 
 export const SEED_DIR = process.env.SEED_DIR || path.resolve("seed-data");
@@ -164,6 +175,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         steps: JSON.stringify(r.steps ?? []), notes: r.notes ?? null, favorite: r.favorite ? 1 : 0, starter: 0,
         inventoryId: r.inventoryId ?? null, waterId: r.waterId ?? null, waterName: waterName(r.waterId) ?? r.waterName ?? null,
         createdAt: r.createdAt ?? t, updatedAt: r.updatedAt ?? t,
+        ...seedDrink(r, r.method ?? brewerMethod.get(r.brewerId) ?? null),
       });
       report.recipes++;
     }
@@ -179,6 +191,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         inventoryId: x.inventoryId ?? null, rating: x.rating ?? null, notes: x.notes ?? null,
         totalTimeSec: x.totalTimeSec ?? null, brewedAt: x.brewedAt ?? t,
         waterId: x.waterId ?? null, waterName: waterName(x.waterId) ?? x.waterName ?? null,
+        ...seedDrink(x, x.method ?? brewerMethod.get(x.brewerId) ?? null),
       });
       report.brews++;
     }

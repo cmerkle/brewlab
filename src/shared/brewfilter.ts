@@ -22,6 +22,9 @@ export interface FilterBrew {
   inventoryId: number | null;
   tasteTags?: string[];
   processTags?: string[];
+  /** Espresso / moka: what it was made into, and the milk (src/shared/drinks.ts). */
+  drink?: string | null;
+  milkType?: string | null;
 }
 export interface FilterBag {
   id: number;
@@ -66,6 +69,8 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   { id: "brewer", label: "Brewer", get: (b) => b.brewerName },
   { id: "grinder", label: "Grinder", get: (b) => b.grinderName },
   { id: "water", label: "Water", get: (b) => b.waterName },
+  { id: "drink", label: "Drink", get: (b) => b.drink },
+  { id: "milk", label: "Milk", get: (b) => b.milkType },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
   { id: "tasted", label: "How it tasted", get: (b) => b.tasteTags ?? [] },
   { id: "went", label: "How it went", get: (b) => b.processTags ?? [] },

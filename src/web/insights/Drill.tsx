@@ -21,7 +21,7 @@ export type Drill = {
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /** Let FullScreen remove the drill's history entry before opening the selected item. */
-function afterDrill(close: () => void, open: () => void) {
+export function afterDrill(close: () => void, open: () => void) {
   const go = () => {
     window.clearTimeout(fallback);
     window.removeEventListener("popstate", go);

@@ -1,6 +1,7 @@
 // CoffeeJSON (src/shared/coffeejson.ts, docs/COFFEEJSON.md): open what someone sent, share a recipe or a bag.
 // All of it only reads: opening returns drafts for the bag and recipe editors (nothing is saved until the person saves),
 // sharing returns the document and its link. Nothing here calls out, so the online demo can use them too.
+import { loadBrewVocab } from "./catalog.js";
 import express, { type Request, type Response } from "express";
 import zlib from "node:zlib";
 import { type DB, todayLocal } from "./db.js";
@@ -106,7 +107,8 @@ export function coffeeJsonRouter(db: DB) {
     try {
       const registry = registryLookup();
       const today = realDate(req.body?.today) ? req.body.today : todayLocal(); // the device's local day, else the server's
-      const ctx: ReadContext = { gear: myGear(req), libraryGrinder: (id) => libraryGrinder(registry(id)?.id ?? id), registry, langs, vocab: cjVocab(), countryName, today };
+      const ctx: ReadContext = { gear: myGear(req), libraryGrinder: (id) => libraryGrinder(registry(id)?.id ?? id), registry, langs, vocab: cjVocab(), countryName, today,
+        milkTypes: (loadBrewVocab().vocab.milkTypes ?? []).map((m) => m.label), drinks: (loadBrewVocab().vocab.drinks ?? []).map((d) => d.label), drinkMethods: loadBrewVocab().vocab.drinkMethods };
       const out = readCoffeeJson(decodeCoffeeJsonInput(input), ctx);
       // The Stash's own rule for the same coffee: name + roaster, among bags not finished.
       const open = visibleRows(db, uid, "stash", { where: "finishedDate IS NULL", cols: "id, name, roaster" }) as { id: number; name: string; roaster: string | null }[];
@@ -129,6 +131,7 @@ export function coffeeJsonRouter(db: DB) {
     name: rec.name, method: isMethod(rec.method) ? rec.method : null, doseG: rec.doseG, waterG: rec.waterG, tempC: rec.tempC ?? null,
     grindSetting: rec.grindSetting ?? null, steps: rec.steps ?? [], notes: rec.notes ?? null,
     brewerId: rec.brewerId, brewerName: rec.brewerName, grinderId: rec.grinderId, grinderName: rec.grinderName, targetSec: rec.targetSec ?? null,
+    drink: rec.drink ?? null, milkG: rec.milkG ?? null, milkType: rec.milkType ?? null,
   });
   const gearFor = (gear: Grinder[], rec: any) => {
     // Gear you can't see goes by its name only.

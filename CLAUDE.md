@@ -326,6 +326,32 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`useBrewDialogs().open`; someone else's log keeps the Details dialog). Rating, tags, sliders and notes stay in Details & rating
   (`brew-rate`), the brew in Edit (`edit-brew`, in the page's ⋯ menu), so the page has nothing to leave unsaved. App keeps each hash's scroll
   position for the session, so Back returns to the same place in a list.
+- **Photos** (Brew Log's List / Photos switch, per-device pref `log.view`; `PhotoLibrary.tsx`): one tile per brew photo of the brews the log
+  shows (its search and filters apply), newest first, by month (`byMonth`), the date and rating on each; a tap opens it large (`FullScreen`) with
+  Newer / Older (←/→, a sideways swipe away from the Back edge) and *Open brew* (`afterDrill` closes it first, then `useBrewDialogs().open`).
+  `tests/e2e/photo-library.mjs`.
+- **Milk drinks** (`src/shared/drinks.ts`, `DrinkFields` in Drink.tsx; owner-approved scope 2026-12-21: drink + milk amount + milk type, no
+  steaming timer, foam scales or latte-art scores): recipes and brews have `drink`, `milkG`, `milkType` (text). The words are data
+  (`catalog/brew-vocab.json` `drinks` (label, aliases, `milk`, a typical `milkG` shown only as a hint, never filled in), `milkTypes`,
+  `drinkMethods` = espresso, moka); saving matches aliases to the list's spelling ("oat milk" → Oat), keeps other text as typed, and drops all
+  three for a method that isn't a drink method (`drinkValues` in routes-brew.ts; a brew without a method, as Log a brew sends, goes by its
+  brewer's `defaultMethod`, and Log a brew sends no drink while its fields are hidden). The fields show only for drink methods; milk shows for a milk
+  drink, a drink of your own, or milk already recorded (`hasMilk`). Recipe editor, Brew setup (persisted with the active brew) → Save to Brew Log,
+  Log a brew / Edit brew (prefilled from the picked recipe), Re-brew (`planFromBrew`). A recipe PUT without them keeps the recipe's; copies keep
+  them; they're in the duplicate check and items files. Shown by `drinkWords` on the log card, brew facts, recipe card and the photo viewer;
+  `drink`/`milk` facets (Log, Insights' Taste filters, metrics). The advice prompt says what it was made into and to judge the shot; the
+  assistant's briefs and brew/recipe drafts carry them. CoffeeJSON: a `milk` addition (amount in grams, note "Latte, Oat milk"); reading takes
+  the first milk addition of an espresso/moka recipe into milkG and, when a note part is one of the lists', milkType and drink (`milkTypes`,
+  `drinks` in ReadContext; a milk addition said in full by the fields isn't repeated in the notes; a drink without milk goes out as a `Drink: X.` notes
+  paragraph (owner's choice 2026-12-21: the format has no drink) and comes back from it); a carried element's milk is replaced only when the milk changed (`RecipeBase.milk`), other additions stay.
+  Also: recipe search and the Recipes Drink / Milk filters; the assistant's search_brews (`drink`, `milk`) and search_recipes; Apply is
+  withheld (`needsReview`) for a drink on a method that isn't a drink method; Recommend a brew may suggest a drink (`BrewRecipeOut`, the
+  prompt lists the drinks with their typical milk; `drinkValues` applied); Insights → Gear's Drinks and Milks cards (among drink-method
+  brews / milk drinks, shown once one is recorded); the Grafana "Milk drinks" row (`none` left out); the timer's summary (`timer-drink`);
+  seed files (`seedDrink`). The demo history (`demo/history.mjs`) adds a Bambino, a flat white recipe and espresso drinks; six milk drinks
+  get the drawn cup photos in `demo/photos` (`PHOTOS`): the online demo links them in the template and serves exactly those files
+  read-only before `blocked()`, `screenshot-data.mjs` uploads them through `/api/brew-photos`.
+  `tests/drinks.test.mjs`, `tests/e2e/milk-drinks.mjs`.
 - **Brew Log is a journal** (`byMonth`, `BrewEntry` in BrewLog.tsx): month groups, a date block, the coffee as title (the recipe on a
   coffee's page), notes in full. **Scales** (the UI's "How it brewed" / "Flavour"; stored as `brews.sliders` / `brew_drinkers.sliders`, JSON `{id: 1–5}`, 3 = the middle,
   each drinker's own like `tasteTags`): data in `catalog/brew-vocab.json` `sliders` (`low`/`high` words, `middle`, `kind` dialIn | flavour,
@@ -423,7 +449,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`, `log-without-timer.mjs`, `trial-paths.mjs` (a worse trial → Go back next time, a trial for another coffee, Save to recipe for a water trial, caffeine after saving, the photo-backup toggle), `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, `log-without-timer.mjs`, `trial-paths.mjs` (a worse trial → Go back next time, a trial for another coffee, Save to recipe for a water trial, caffeine after saving, the photo-backup toggle), `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `photo-library.mjs`, `milk-drinks.mjs`, `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:

@@ -1,0 +1,113 @@
+// Milk drinks, on a fresh demo install (it adds an espresso recipe on the AeroPress):
+// - the recipe editor asks for the drink for espresso, shows milk for a milk drink with its typical amount as a hint;
+// - Brew setup and Save to Brew Log start from the recipe's drink, and the brew saves it;
+// - the log card and the brew page show it, search finds it; Log a brew asks only for espresso / moka recipes;
+// - recipe search, the timer and Insights' Drinks / Milks cards.
+//   BASE=http://localhost:3110 node milk-drinks.mjs   (BROWSER=webkit for WebKit)
+import { chromium, webkit, devices } from "playwright";
+
+const BASE = process.env.BASE ?? "http://localhost:3103";
+const browser = await (process.env.BROWSER === "webkit" ? webkit : chromium).launch();
+const p = await (await browser.newContext({ ...devices["iPhone 13"] })).newPage();
+const errors = [];
+p.on("pageerror", (e) => errors.push(e.message));
+let pass = 0, fail = 0;
+const check = (ok, what) => { console.log(`${ok ? "✓" : "✗"} ${what}`); ok ? pass++ : fail++; };
+const api = (method, url, body) => fetch(BASE + url, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
+
+try {
+  const rec = await api("POST", "/api/recipes", { name: "Test Shot", brewerId: "aeropress", method: "espresso", doseG: 18, waterG: 36, tempC: 93, steps: [] });
+  check(rec.id > 0, "an espresso recipe to start from");
+
+  // The recipe editor: Drink → Latte; milk appears with a hint; 180 g of oat milk.
+  await p.goto(`${BASE}/#/brew/recipes`);
+  await p.locator(`[data-testid="recipe-${rec.id}"] [data-testid="recipe-toggle"]`).click();
+  await p.locator(`[data-testid="recipe-${rec.id}"]`).getByRole("button", { name: "Edit", exact: true }).click();
+  await p.locator("#re-drink").waitFor();
+  check(await p.locator("#re-milk").count() === 0, "no milk fields before a milk drink is picked");
+  await p.locator("#re-drink").selectOption("Espresso");
+  check(await p.locator("#re-milk").count() === 0, "an espresso has no milk");
+  await p.locator("#re-drink").selectOption("Latte");
+  await p.locator("#re-milk").waitFor();
+  check(await p.getByText(/usually takes about 200 g of milk/).count() === 1, "a latte's typical milk is a hint");
+  check(await p.locator("#re-milk").inputValue() === "", "…and isn't filled in");
+  await p.locator("#re-milk").fill("180");
+  await p.locator("#re-milk-type").selectOption("Oat");
+  await p.getByRole("button", { name: "Save recipe" }).click();
+  await p.waitForFunction(async (id) => (await (await fetch(`/api/recipes`)).json()).find((r) => r.id === id)?.drink === "Latte", rec.id);
+  const saved = (await api("GET", "/api/recipes")).find((r) => r.id === rec.id);
+  check(saved.drink === "Latte" && saved.milkG === 180 && saved.milkType === "Oat", `the recipe saves it (${saved.drink}, ${saved.milkG}, ${saved.milkType})`);
+  check((await p.locator(`[data-testid="recipe-${rec.id}"] [data-testid="recipe-drink"]`).innerText()) === "Latte · 180 g oat milk", "the recipe card says it");
+
+  // Brew setup → Log brew → Save brew: the drink carries through, editable.
+  await p.locator(`[data-testid="recipe-${rec.id}"] [data-testid="recipe-brew"]`).click();
+  await p.locator("#sd-drink").waitFor();
+  check(await p.locator("#sd-drink").inputValue() === "Latte" && await p.locator("#sd-milk").inputValue() === "180", "Brew setup starts from the recipe's drink");
+  await p.getByTestId("log-without-timer").click();
+  await p.locator("#lg-drink").waitFor();
+  check(await p.locator("#lg-milk-type").inputValue() === "Oat", "Save to Brew Log shows it");
+  await p.locator("#lg-drink").selectOption("Flat white");
+  await p.locator("#lg-milk").fill("120");
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.waitForFunction(async () => (await (await fetch("/api/brews")).json()).some((b) => b.drink === "Flat white"));
+  const brew = (await api("GET", "/api/brews")).find((b) => b.drink === "Flat white");
+  check(brew.milkG === 120 && brew.milkType === "Oat" && brew.recipeId === rec.id, "the brew saves the drink as changed");
+  const after = (await api("GET", "/api/recipes")).find((r) => r.id === rec.id);
+  check(after.drink === "Latte" && after.milkG === 180, "the recipe keeps its own");
+
+  // The log card, search, the brew page (once the save has closed its dialog and its history entry).
+  await p.getByRole("dialog").waitFor({ state: "detached" });
+  await p.waitForTimeout(300);
+  await p.goto(`${BASE}/#/brew/log`);
+  const card = p.getByTestId(`brew-${brew.id}`);
+  await card.waitFor();
+  check((await card.getByTestId("brew-drink").innerText()) === "Flat white · 120 g oat milk", "the log card says it");
+  await p.getByLabel("Search brews").fill("flat white");
+  await p.waitForFunction(() => document.querySelectorAll('[data-testid="brew-details-open"]').length === 1);
+  check(true, "search finds it");
+  await card.getByTestId("brew-details-open").click();
+  await p.getByText("Flat white · 120 g oat milk").first().waitFor();
+  check(true, "the brew page lists it");
+
+  // Log a brew: nothing for a pour-over recipe, the drink for the espresso one (prefilled from it).
+  await p.goto(`${BASE}/#/brew/log`);
+  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  await p.locator("#bl-recipe").waitFor();
+  await p.locator("#bl-recipe").selectOption({ label: "Hoffmann V60" }).catch(async () => p.locator("#bl-recipe").selectOption({ index: 1 }));
+  check(await p.locator("#bl-drink").count() === 0, "no drink for a pour-over");
+  await p.locator("#bl-recipe").selectOption(String(rec.id));
+  await p.locator("#bl-drink").waitFor();
+  check(await p.locator("#bl-drink").inputValue() === "Latte", "the espresso recipe's drink fills it");
+  // Back to the pour-over recipe: the latte, now hidden, doesn't go onto its brew.
+  const beforeLog = await (await p.request.get(`${BASE}/api/brews`)).json();
+  await p.locator("#bl-recipe").selectOption({ label: "Hoffmann V60" }).catch(async () => p.locator("#bl-recipe").selectOption({ index: 1 }));
+  await p.locator("#bl-dose").fill("15").catch(() => {});
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.locator("#bl-recipe").waitFor({ state: "detached" });
+  const afterLog = await (await p.request.get(`${BASE}/api/brews`)).json();
+  const logged = afterLog.find((b) => !beforeLog.some((x) => x.id === b.id));
+  check(logged && logged.drink == null && logged.milkG == null, `a pour-over brew logged after picking the latte has no drink (${logged?.drink})`);
+  await p.waitForTimeout(300);
+
+  // Recipes: search and the Drink filter find it; the timer says it; Insights counts it.
+  await p.goto(`${BASE}/#/brew/recipes`);
+  await p.getByLabel("Search recipes").fill("latte");
+  await p.waitForFunction(() => document.querySelectorAll('[data-testid="recipe-toggle"]').length === 1);
+  check(true, "recipe search finds the drink");
+  await p.getByLabel("Search recipes").fill("");
+  await p.locator(`[data-testid="recipe-${rec.id}"] [data-testid="recipe-brew"]`).click();
+  await p.getByRole("button", { name: "Ready to brew" }).click();
+  check((await p.getByTestId("timer-drink").innerText()) === "Latte · 180 g oat milk", "the timer says the drink");
+  await p.goto(`${BASE}/#/brew/insights/gear`);
+  await p.getByTestId("chart-drinks").waitFor();
+  check((await p.getByTestId("chart-drinks").innerText()).includes("Flat white"), "Insights → Gear has a Drinks card");
+  check(await p.getByTestId("chart-milks").count() === 1, "…and a Milks card");
+} catch (e) {
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
+  check(false, `unexpected: ${e.message}`);
+} finally {
+  check(!errors.length, `no page errors${errors.length ? `: ${errors.join("; ")}` : ""}`);
+  console.log(`\n${pass} passed, ${fail} failed`);
+  await browser.close();
+  process.exit(fail ? 1 : 0);
+}

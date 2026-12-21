@@ -1,3 +1,4 @@
+import { asksDrink } from "../../shared/drinks";
 import { DECAFFEINATION_METHODS, type Decaffeination } from "../../shared/decaffeination";
 import { blendWords } from "../../shared/composition";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -18,11 +19,11 @@ import { ACTION_TTL_MS, forgetConversation, loadConversation, saveConversation }
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { plainText } from "../../shared/assistant";
-import { grindFor } from "../grindui";
+import { grindFor, methodOf } from "../grindui";
 import { useBrewVocab } from "./Advice";
 import { stepWord } from "../../shared/suggest";
 
-type RecipeDraft = { name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; targetSec?: number | null; notes: string | null; steps: Step[] };
+type RecipeDraft = { name: string | null; brewerId: string | null; grinderId: string | null; inventoryId: number | null; method: Method | null; roastLevel: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; targetSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null; notes: string | null; steps: Step[] };
 /** Every draft can be new (editId null) or the changes for an existing item (null/empty = unchanged). */
 type Drafts = {
   brews: (AssistantBrewDraft & { editId: number | null })[];
@@ -59,9 +60,9 @@ const only = (d: Record<string, unknown>, keys: string[]) => Object.fromEntries(
 /** The fields a change summary names, per kind, with how to show each value. */
 const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "usd" | "time" | "text" | "blend" | "elev" | "decaf"][]> = {
   brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
-    ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["notes", "Notes", "text"]],
+    ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
   recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"],
-    ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["notes", "Notes", "text"]],
+    ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
   gear: [["name", "Name"], ["type", "Type"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["defaultMethod", "Grind category"]],
   bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["decaffeination", "Decaffeination", "decaf"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
     ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "usd"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
@@ -286,7 +287,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   /** A change draft as the editor's starting state (the item itself plus the changes). */
   const changes = (kind: Kind, d: any, was: any): Record<string, any> => {
     if (kind === "brews") {
-      const f = only(d, ["coffee", "inventoryId", "recipeId", "brewerId", "grinderId", "doseG", "waterG", "tempC", "grindSetting", "rating", "notes", "totalTimeSec", "tasteTags", "processTags"]);
+      const f = only(d, ["coffee", "inventoryId", "recipeId", "brewerId", "grinderId", "doseG", "waterG", "tempC", "grindSetting", "rating", "notes", "totalTimeSec", "tasteTags", "processTags", "drink", "milkG", "milkType"]);
       switchGrinder(f, d, was);
       if (d.inventoryId != null && d.coffee == null) f.coffee = bagName(d.inventoryId) ?? "";
       if (d.recipeId != null) f.recipeName = recipes.find((r) => r.id === d.recipeId)?.name ?? "";
@@ -296,7 +297,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       return { f, ...(d.brewedOn ? { brewedOn: d.brewedOn } : {}) };
     }
     if (kind === "recipes") {
-      const f = only(d, ["name", "brewerId", "grinderId", "inventoryId", "method", "roastLevel", "doseG", "waterG", "tempC", "grindSetting", "targetSec", "notes"]);
+      const f = only(d, ["name", "brewerId", "grinderId", "inventoryId", "method", "roastLevel", "doseG", "waterG", "tempC", "grindSetting", "targetSec", "drink", "milkG", "milkType", "notes"]);
       switchGrinder(f, d, was);
       if (d.inventoryId != null) f.coffee = bagName(d.inventoryId) ?? "";
       else if (d.coffee) { f.coffee = d.coffee; f.inventoryId = null; }
@@ -368,6 +369,9 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if (!was || !summary(kind, d, was).length) return "nothing to apply";
     const f = changes(kind, d, was).f as Record<string, any>;
     if (kind === "gear" && f.type && f.type !== was.type) return "another kind of gear";
+    // A drink for a brew or recipe that isn't espresso or moka would be dropped on saving: the editor shows why.
+    const method = f.method ?? was.method ?? methodOf({ method: null, brewerId: f.brewerId ?? was.brewerId ?? null }, gear);
+    if ((kind === "brews" || kind === "recipes") && (f.drink || f.milkG != null || f.milkType) && brewVocab && !asksDrink(method, brewVocab)) return "a drink for a method that isn't espresso or moka";
     if (kind === "recipes" && f.steps) return validateBrewPlan(f.name ?? was.name, f.doseG ?? was.doseG, f.waterG ?? was.waterG, f.steps);
     if (kind === "recipes" && stepsFollowWater(f, was) && hasUnscaledQuantities(was.steps ?? [])) return "steps with written quantities";
     return null;
@@ -413,7 +417,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     warnings: cur?.warnings ?? [], aiEdit: Boolean(was), changes: summary(editing.kind, cur, was), onSaved: saved, onClose: () => setEditing(null),
     savedId: savedAs.current[editKey(editing)] ?? null,
   } : null;
-  const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, targetSec: cur.targetSec ?? null, notes: cur.notes, steps: cur.steps } : undefined;
+  const initial: Partial<Recipe> | undefined = editing?.kind === "recipes" && !was && cur ? { name: cur.name ?? "", brewerId: cur.brewerId, grinderId: cur.grinderId, inventoryId: cur.inventoryId, coffee: cur.inventoryId != null ? bagName(cur.inventoryId) ?? null : cur.coffee ?? null, method: cur.method, roastLevel: cur.roastLevel, doseG: cur.doseG ?? undefined, waterG: cur.waterG ?? undefined, tempC: cur.tempC, grindSetting: cur.grindSetting, targetSec: cur.targetSec ?? null, drink: cur.drink ?? null, milkG: cur.milkG ?? null, milkType: cur.milkType ?? null, notes: cur.notes, steps: cur.steps } : undefined;
 
   const privacy = <details className="assistant-privacy small"><summary>What gets sent?</summary><p>Your last 20 messages and a short summary go to your AI provider: your gear, the bags in your Stash, your recipe names, your 5 latest brews and your Brew setup settings, plus the bag, recipe or brew you asked about. The assistant looks up anything else it needs (only what you can see in Brewlab) and each reply says what it looked at. It can't change anything: drafts are saved only when you choose Save, changes only when you tap Apply or Save, and actions only when you tap them. {keepDays > 0 ? `This conversation is kept on this device for ${keepDays === 1 ? "a day" : `${keepDays} days`} (Settings → AI & Discover), never on the server.` : "Conversations last only while open."} {search ? "When your records don't cover something, the assistant may search the web; pages it used are listed under its answer." : "The assistant does not search the web."}</p></details>;
   return <InsideAssistant.Provider value={true}>
