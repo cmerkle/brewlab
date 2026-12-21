@@ -105,8 +105,29 @@ function useKeyboardHidesTabBar(tabbar: boolean) {
  */
 function useRelayoutOnResize() {
   useEffect(() => {
+    const root = document.documentElement;
+    const viewport = window.visualViewport;
     const timers: number[] = [];
+    let lastViewport: { width: number; height: number; visibleHeight: number } | undefined;
     const nudge = () => {
+      // Safari's dynamic viewport units can lag behind the visible browser area after resizing.
+      if (viewport?.scale !== 1) {
+        // Safari can zoom out on unfold. Use the dynamic layout height instead of the old pixel override.
+        root.style.removeProperty("--browser-viewport-height");
+      } else if (viewport.height > 0 && !root.classList.contains("keyboard")) {
+        const width = root.clientWidth;
+        const height = window.innerHeight;
+        const visibleHeight = viewport.height;
+        // After a fold, the visible viewport can still describe the old panel, even if its width has updated.
+        const oldHeight = lastViewport && width !== lastViewport.width && height !== lastViewport.height
+          && Math.abs(visibleHeight - lastViewport.visibleHeight) <= 1 && Math.abs(visibleHeight - height) > 1;
+        if (Math.abs(viewport.width - width) > 1 || oldHeight) {
+          root.style.removeProperty("--browser-viewport-height");
+        } else {
+          root.style.setProperty("--browser-viewport-height", `${visibleHeight}px`);
+          lastViewport = { width, height, visibleHeight };
+        }
+      }
       const b = document.body;
       b.style.transform = "translateZ(0)";
       void b.offsetHeight; // force layout
@@ -114,9 +135,8 @@ function useRelayoutOnResize() {
       // A layout alone can leave stale tiles on screen (WebKit only repaints what it thinks changed; after an unfold the
       // scrolling <main> showed part of the old frame). Giving it its own layer for one frame, then taking it away,
       // makes WebKit repaint all of it.
-      const h = document.documentElement;
-      h.classList.add("repaint");
-      requestAnimationFrame(() => requestAnimationFrame(() => h.classList.remove("repaint")));
+      root.classList.add("repaint");
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("repaint")));
     };
     const schedule = () => {
       timers.splice(0).forEach(clearTimeout);
@@ -128,12 +148,14 @@ function useRelayoutOnResize() {
     window.addEventListener("orientationchange", schedule);
     window.visualViewport?.addEventListener("resize", schedule);
     document.addEventListener("visibilitychange", vis);
+    schedule();
     return () => {
       timers.forEach(clearTimeout);
       window.removeEventListener("resize", schedule);
       window.removeEventListener("orientationchange", schedule);
       window.visualViewport?.removeEventListener("resize", schedule);
       document.removeEventListener("visibilitychange", vis);
+      root.style.removeProperty("--browser-viewport-height");
     };
   }, []);
 }

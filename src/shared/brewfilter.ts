@@ -3,6 +3,7 @@
 import { METHOD_LABELS, type Method } from "./grind.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
 import { fold, localDay, matchesFilters, ratingValue, type DateDef, type FacetDef, type Filters } from "./filters.js";
+import { decafWords, type Decaffeination } from "./decaffeination.js";
 
 export interface FilterBrew {
   brewedAt: string;
@@ -28,6 +29,7 @@ export interface FilterBag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  decaffeination?: Decaffeination | null;
   roastLevel: string | null;
   variety?: string | null;
   species?: string | null;
@@ -78,6 +80,7 @@ export function brewMatchesQuery(b: BrewItem, query: string): boolean {
   const month = new Date(day + "T12:00:00").toLocaleDateString("en-US", { month: "long" });
   const hay = fold([
     ...BREW_FACETS.map((f) => f.get(b)).flat(), b.coffee, b.notes, ...(b.bag?.tastingNotes ?? []),
+    decafWords(b.bag?.decaffeination), ...(b.bag?.components ?? []).map((part) => decafWords(part.decaffeination)),
     b.grindSetting != null ? String(b.grindSetting) : "", b.doseG != null ? `${b.doseG}g` : "", b.waterG != null ? `${b.waterG}g` : "",
     day, month,
   ].filter(Boolean).join(" \u0000 "));

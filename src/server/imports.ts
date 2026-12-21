@@ -1,3 +1,4 @@
+import { readDecaffeination, separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 // "Import the details". Both paths only return a DRAFT; nothing is saved.
 // Never invent a field the source does not state — leave it blank.
 import * as cheerio from "cheerio";
@@ -18,6 +19,7 @@ export interface BagDraft {
   roaster?: string;
   origin?: string;
   processMethod?: string;
+  decaffeination?: Decaffeination;
   roastLevel?: string;
   roastDate?: string;
   amountG?: number;
@@ -95,6 +97,7 @@ const LABELS = {
   farm: ["washing station", "farm", "estate", "producers?", "farmer", "mill"],
   variety: ["varietals?", "varieties", "variety", "cultivars?"],
   altitude: ["altitude", "elevation"],
+  decaffeination: ["decaffeination method", "decaf method", "decaffeination", "decaf"],
   process: ["processing method", "process method", "processing", "process"],
   tasting: ["tasting notes", "cupping notes", "cup notes", "flavou?r notes", "flavou?r profile", "tastes like", "we taste", "in the cup", "cup profile", "notes"],
   roast: ["roast level", "roast profile", "roast"],
@@ -116,6 +119,7 @@ function fieldsFromText(text: string, desc = "", productContext = true) {
     variety: L(LABELS.variety),
     altitude: L(LABELS.altitude),
     process: L(LABELS.process) || (desc.match(PROCESS_RE)?.[0] ?? ""),
+    decaffeination: readDecaffeination(L(LABELS.decaffeination)),
     tasting: L(LABELS.tasting),
     roast: (roastLbl || (roastM ? (roastM[1] || roastM[2] || "") : "")).replace(/\s*roast$/i, "").trim(),
     sizeText: L(LABELS.size),
@@ -141,8 +145,9 @@ function htmlToText(html: string): string {
 }
 
 function finalize(draft: BagDraft, source: string, rawText?: string, coffeeEvidence = true): ImportResult {
+  const processing = separateDecaffeination(draft.processMethod, draft.decaffeination);
   const d: BagDraft = {};
-  for (const [k, v] of Object.entries(draft)) {
+  for (const [k, v] of Object.entries({ ...draft, ...processing })) {
     if (v === undefined || v === null) continue;
     if (typeof v === "string" && !v.trim()) continue;
     if (typeof v === "number" && !Number.isFinite(v)) continue;
@@ -231,7 +236,7 @@ export function extractFromHtml(html: string, url: string): ImportResult {
       name: evidence ? name : undefined,
       roaster: evidence ? roaster : undefined,
       origin,
-      processMethod: process,
+      processMethod: process, decaffeination: f.decaffeination ?? undefined,
       roastLevel,
       tastingNotes: tasting,
       details: detailsLine(f),
@@ -398,6 +403,7 @@ export function extractFromShopify(prod: any, url: string): BagDraft & { evidenc
     roaster: clean(prod.vendor),
     origin,
     processMethod: f.process || tagProcess,
+    decaffeination: f.decaffeination ?? undefined,
     roastLevel: f.roast || tagRoast,
     tastingNotes: f.tasting,
     details: detailsLine(f),
@@ -512,8 +518,9 @@ export async function importLinkWithSearch(url: string, deps = {
   if (!/^https?:$/.test(found.protocol) || found.username || found.password || found.hostname.toLowerCase() !== target.hostname.toLowerCase() || found.port !== target.port || normalizedPath(found.pathname) !== normalizedPath(target.pathname)) return page;
   const draft: BagDraft = page.found ? { ...page.draft } : { url: target.href };
   const aiFields: string[] = [];
-  for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) {
-    const value = hit[k];
+  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination) };
+  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) {
+    const value = searched[k];
     if ((draft as any)[k] != null || value == null || (typeof value === "string" && !value.trim()) || (typeof value === "number" && !Number.isFinite(value))) continue;
     (draft as any)[k] = typeof value === "string" ? value.trim() : value;
     if (k === "price") draft.priceCurrency = "USD";
@@ -532,7 +539,7 @@ export function importFromProductText(text: string): ImportResult {
   const t = text.replace(/\r/g, "");
   const f = fieldsFromText(t, t);
   return finalize({ name: labelled(t, ["coffee", "name", "lot"]), roaster: labelled(t, ["roaster", "roasted by"]),
-    origin: f.origin || findOrigins(t), processMethod: f.process, roastLevel: f.roast,
+    origin: f.origin || findOrigins(t), processMethod: f.process, decaffeination: f.decaffeination ?? undefined, roastLevel: f.roast,
     tastingNotes: f.tasting, amountG: findBagSize(f.sizeText), details: detailsLine(f), ...originFields(f) }, "text");
 }
 
@@ -548,13 +555,15 @@ export function draftFromOcrText(text: string): BagDraft {
     const d = parseLooseDate(dateM[1]);
     if (d) roastDate = d;
   }
-  const process = labelled(t, ["process", "processing"]) || (t.match(PROCESS_RE)?.[0] ?? "");
+  const process = labelled(t, LABELS.process) || (t.match(PROCESS_RE)?.[0] ?? "");
+  const processing = separateDecaffeination(process, readDecaffeination(labelled(t, LABELS.decaffeination)));
   const roastM = t.match(ROAST_RE);
   return {
     name: labelled(t, ["coffee", "name", "lot"]),
     roaster: labelled(t, ["roaster", "roasted by"]),
     origin: labelled(t, ["origin", "country", "region"]) || findOrigins(t),
-    processMethod: process,
+    processMethod: processing.processMethod ?? undefined,
+    decaffeination: processing.decaffeination ?? undefined,
     roastLevel: roastM ? (roastM[1] || roastM[2] || "").trim() : "",
     roastDate,
     amountG: findBagSize(t),
@@ -591,7 +600,7 @@ export async function importFromPhoto(file: { path: string; buffer: Buffer; mime
       const d = await readLabelWithVision(file.buffer, mediaType);
       return finalize(
         {
-          name: d.name, roaster: d.roaster, origin: d.origin, processMethod: d.processMethod, roastLevel: d.roastLevel,
+          name: d.name, roaster: d.roaster, origin: d.origin, processMethod: d.processMethod, decaffeination: d.decaffeination ?? undefined, roastLevel: d.roastLevel,
           roastDate: /^\d{4}-\d{2}-\d{2}$/.test(d.roastDate) ? d.roastDate : undefined, amountG: d.amountG ?? undefined,
         },
         "vision",
@@ -660,7 +669,8 @@ export async function lookupOnline(known: LookupInput, deps = { search: lookupBa
     /* the search result below still helps */
   }
   // 2. What the search reported from that page fills the gaps.
-  for (const k of ["name", "roaster", "origin", "processMethod", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) put(k, (hit as any)[k], "search");
+  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination) };
+  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) put(k, searched[k], "search");
   if (sources.price === "search") { draft.priceCurrency = "USD"; sources.priceCurrency = "search"; }
   else if (!draft.priceCurrency && draft.price != null && hit.price != null && draft.price === hit.price) { draft.priceCurrency = "USD"; sources.priceCurrency = "search"; }
   draft.url = url;

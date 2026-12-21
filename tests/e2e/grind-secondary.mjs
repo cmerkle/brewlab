@@ -12,11 +12,28 @@ assert.equal(updated.status, 200);
 const response = await fetch(`${base}/api/recipes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: `Secondary setting test ${Date.now()}`, doseG: 15, waterG: 250, method: "pourover", grinderId: grinders[0].id, grindSetting: 5, grindSecondary: "E", steps: [] }) });
 assert.equal(response.status, 200);
 const recipe = await response.json();
+const blank = await fetch(`${base}/api/recipes`, {
+  method: "POST", headers: { "content-type": "application/json" },
+  body: JSON.stringify({ name: "Recipe without a grinder", doseG: 15, waterG: 250, method: "pourover", steps: [] }),
+});
+assert.equal(blank.status, 200);
+const withoutGrinder = await blank.json();
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices["iPhone 13"] });
 const page = await ctx.newPage();
 try {
   await page.goto(`${base}/#/brew/recipes`);
+  const blankCard = page.getByTestId(`recipe-${withoutGrinder.id}`);
+  await blankCard.getByTestId("recipe-toggle").click();
+  const picker = blankCard.getByLabel("Grinder", { exact: true });
+  const result = blankCard.getByTestId(`rc${withoutGrinder.id}-grind`);
+  assert.equal(await picker.inputValue(), "");
+  assert.equal(await result.count(), 0, "no empty grind message under the picker");
+  await picker.selectOption(grinders[0].id);
+  assert.match(await result.textContent(), /nothing to convert from/);
+  await picker.selectOption("");
+  assert.equal(await result.count(), 0, "returning to the original removes the message");
+
   const card = page.getByTestId(`recipe-${recipe.id}`);
   await card.getByTestId("recipe-brew").click();
   const secondary = page.locator("#sd-grind-secondary");

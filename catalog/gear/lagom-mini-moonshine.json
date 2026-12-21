@@ -10,6 +10,7 @@
   "burrs": "48 mm Moonshine conical burrs",
   "grindRanges": {
     "scale": "dots from zero (burrs closed)",
+    "contactDial": 0,
     "min": 0,
     "step": 1,
     "methods": {

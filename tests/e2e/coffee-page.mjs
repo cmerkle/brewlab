@@ -150,6 +150,13 @@ try {
     await card.getByTestId("dial-tab-compass").click();
     const compass = card.getByTestId("dial-compass");
     await compass.waitFor();
+    const across = card.getByTestId("dial-compass-x"), up = card.getByTestId("dial-compass-y");
+    await across.selectOption("aroma");
+    assert.equal(await across.inputValue(), "aroma", "the horizontal axis can use another scale");
+    await across.selectOption("extraction");
+    await up.selectOption("clarity");
+    assert.equal(await up.inputValue(), "clarity", "the vertical axis can use another scale");
+    await up.selectOption("strength");
     if (top[1].some((x) => x.sliders?.extraction != null && x.sliders?.strength != null)) {
       assert.ok((await compass.locator(".compass-dot").count()) >= 1);
       await card.getByTestId("dial-next").waitFor();

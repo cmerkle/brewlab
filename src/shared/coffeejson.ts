@@ -15,6 +15,7 @@
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
+import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "./decaffeination.js";
 import { M_PER_FT, MAX_ELEVATION_M, tidyElevation } from "./elevation.js";
 import { pruneToSchema, realDate } from "./jsonschema.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumber, type GrinderLike, type Method } from "./grind.js";
@@ -258,19 +259,20 @@ export interface ImportedRecipe {
 
 export interface BagDraft {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
+  decaffeination?: Decaffeination | null;
   tastingNotes: string[]; url: string | null; notes: string | null; restWindow: { rest: number; peakEnd: number } | null;
   variety: string | null; producer: string | null; elevationLow: number | null; elevationHigh: number | null; species: string | null;
   /** A blend's origin items as components (src/shared/composition.ts), else null. */
   components: Component[] | null;
 }
 /** The fields a bag share compares to tell what was changed after opening. */
-export interface BagBase { name: string; roaster: string; origin: string; processMethod: string; roastLevel: string; roastDate: string; url: string; tastingNotes: string;
+export interface BagBase { name: string; roaster: string; origin: string; processMethod: string; roastLevel: string; roastDate: string; url: string; tastingNotes: string; decaffeination?: Decaffeination | null;
   /** Added with blends (2026-12-16): a base kept before then lacks them, and a missing key compares as "". */
   species?: string; variety?: string; producer?: string; elevation?: string; components?: string; restWindow?: string }
 /** Metres as a BagBase value ("1800-2000"; "" when none), so a bag saved unchanged compares equal. */
 const elevKey = (b: { elevationLow?: number | null; elevationHigh?: number | null }) => (b.elevationLow == null ? "" : `${Math.round(b.elevationLow)}-${b.elevationHigh == null ? "" : Math.round(b.elevationHigh)}`);
 const restKey = (window: BagDraft["restWindow"] | undefined) => window ? `${window.rest}-${window.peakEnd}` : "";
-export function bagBase(b: { name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; roastDate?: string | null; url?: string | null; tastingNotes?: string[] | null;
+export function bagBase(b: { name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; roastDate?: string | null; url?: string | null; tastingNotes?: string[] | null; decaffeination?: Decaffeination | null;
   species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null; restWindow?: BagDraft["restWindow"] }): BagBase {
   const s = (x: string | null | undefined) => (x ?? "").trim();
   // Tidied the way a saved bag is (links through httpUrl, tags trimmed, lowercased and de-duplicated: cleanTags in
@@ -281,6 +283,7 @@ export function bagBase(b: { name?: string | null; roaster?: string | null; orig
   const blend = parts.length >= 2;
   const flat = (x: string | null | undefined) => (blend ? "" : s(x));
   return { name: s(b.name), roaster: s(b.roaster), origin: flat(b.origin), processMethod: flat(b.processMethod), roastLevel: s(b.roastLevel), roastDate: s(b.roastDate), url: httpUrl(b.url) ?? s(b.url), tastingNotes: JSON.stringify(tags),
+    ...(b.decaffeination ? { decaffeination: b.decaffeination } : {}),
     species: flat(b.species), variety: flat(b.variety), producer: flat(b.producer), elevation: blend ? "" : elevKey(b), components: blend ? JSON.stringify(parts) : "", restWindow: restKey(b.restWindow) };
 }
 
@@ -305,7 +308,7 @@ export interface CjVocab {
   /** Brewlab's species (coffee-vocab.json): CoffeeJSON has no species field, so they travel as varietals (owner's choice 2026-12-16). */
   species?: string[];
   map?: {
-    roastTo: Record<string, string>; roastFrom: Record<string, string>; processes: Record<string, string[]>; decaf: string[];
+    roastTo: Record<string, string>; roastFrom: Record<string, string>; processes: Record<string, string[]>;
     origins: Record<string, { blend?: true; country?: string; region?: string }>;
   };
 }
@@ -616,7 +619,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     const list = texts(raw, 40).filter((p) => (CJ_PROCESSES as readonly string[]).includes(p));
     const set = [...new Set(list.filter((p) => p !== "other"))].sort().join(",");
     if (!set) return null;
-    const hit = map ? Object.entries(map.processes).find(([name, ps]) => ps.length && [...ps].sort().join(",") === set && !map.decaf.includes(name)) : undefined;
+    const hit = map ? Object.entries(map.processes).find(([name, ps]) => ps.length && [...ps].sort().join(",") === set) : undefined;
     return hit?.[0] ?? set.split(",").map((p) => p.replace(/_/g, " ")).join(", ").replace(/^./, (c) => c.toUpperCase());
   };
   const producersOf = (it: Obj) => (Array.isArray(it.producers) ? it.producers.filter(isObj).map((p) => [text(p.name, 100), text(p.role, 40) ? `(${text(p.role, 40)})` : null].filter(Boolean).join(" ")).filter(Boolean) : []);
@@ -719,6 +722,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
   }
   const draft: BagDraft = {
     name, roaster, origin, processMethod, roastLevel, roastDate, tastingNotes: roasterNotes, url: webUrl(b.url), restWindow, ...own1, components,
+    ...(typeof b.decaf === "boolean" ? { decaffeination: b.decaf ? "decaf" : "none" } : {}),
     notes: lines.length ? `From a CoffeeJSON file:\n${lines.join("\n")}`.slice(0, 5000) : null,
   };
   return { draft, warnings, existing: null, carried: keep(b, bagBase(draft)) };
@@ -953,6 +957,7 @@ export function toCoffeeJson(r: RecipeOut, gear: GearIn, generator: { name: stri
 
 export interface BagOut {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
+  decaffeination?: Decaffeination | null;
   url: string | null; tastingNotes: string[];
   variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; species?: string | null; components?: Component[] | null;
   restWindow?: BagDraft["restWindow"];
@@ -1017,11 +1022,19 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   if (parts.length < 2) { const vs = varietalsOf(b.variety, b.species); if (vs.length) fresh.varietals = vs; }
   if (proc && parts.length < 2) {
     const p = own(map?.processes, proc);
-    const decaf = !!map?.decaf.includes(proc);
+    const decaf = separateDecaffeination(proc).decaffeination != null;
     if (p?.length) fresh.process = p;
     else if (!decaf) left.push(["processMethod", `the process "${proc}" (not one of CoffeeJSON's processes)`]);
     if (decaf) fresh.decaf = true;
   }
+  if (b.decaffeination) {
+    fresh.decaf = b.decaffeination !== "none";
+    if (b.decaffeination !== "none" && b.decaffeination !== "decaf")
+      left.push(["decaffeination", `the decaffeination method (${DECAFFEINATION_METHODS[b.decaffeination]})`]);
+  } else if (parts.length >= 2 && parts.every((part) => part.decaffeination && part.decaffeination !== "none")) {
+    fresh.decaf = true;
+  }
+  if (parts.some((part) => part.decaffeination)) left.push(["decaffeination", "individual blend components’ decaffeination details"]);
   if (b.roastLevel?.trim()) {
     const lvl = roastLevelOf(b.roastLevel, vocab.roastLevels);
     const cj = lvl ? map?.roastTo[lvl.id] : null;
@@ -1073,7 +1086,8 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   // and taken out of the item, so the old value can't come back on reading.
   const item1 = theirItems?.length === 1 && isObj(theirItems[0]) && parts.length < 2 ? theirItems[0] as Obj : null;
   if (changed("variety") || changed("species") || (wasParts.length >= 2) !== (parts.length >= 2)) { overlay(out, fresh, ["varietals"]); if (item1 && isObj(out.origin) && out.origin.items === theirItems) delete item1.varietals; }
-  if (changed("processMethod")) { overlay(out, fresh, ["process", "decaf"]); if (item1 && isObj(out.origin) && out.origin.items === theirItems) delete item1.process; }
+  if (changed("processMethod")) { overlay(out, fresh, ["process"]); if (item1 && isObj(out.origin) && out.origin.items === theirItems) delete item1.process; }
+  if (changed("decaffeination") || changed("components") || (changed("processMethod") && !b.decaffeination)) overlay(out, fresh, ["decaf"]);
   if (changed("roastLevel")) overlay(out, fresh, ["roast_level", "roast_agtron"]);
   if (changed("roastDate")) overlay(out, fresh, ["roast_date"]);
   if (now.restWindow !== (was.restWindow ?? restKey(readRestWindow(out.rest_days)))) {

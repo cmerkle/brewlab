@@ -11,6 +11,7 @@
   "burrs": "Stock K6 burrs",
   "grindRanges": {
     "scale": "clicks from zero (adjustment nut turned clockwise until it stops)",
+    "contactDial": 0,
     "min": 0,
     "step": 1,
     "methods": {

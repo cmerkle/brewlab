@@ -26,6 +26,7 @@ try {
   await page.fill("#c-origin-custom", "Custom Region");
   await page.selectOption("#c-processMethod", "__custom");
   await page.fill("#c-processMethod-custom", "Custom Process");
+  await page.selectOption("#c-decaffeination", "ea");
   await page.selectOption("#c-roastLevel", { label: "Light" });
   await page.fill("#c-price", "25");
   // The coffee itself, like the bag editor: species, variety (suggestions), producer, elevation; tasting notes as tags; roaster autofill.
@@ -47,19 +48,22 @@ try {
   const board = await (await fetch(`${base}/api/discover/board`)).json();
   const saved = board.candidates.filter(c => c.name === "Morning Lot").at(-1);
   assert.equal(saved.origin, "Custom Region"); assert.equal(saved.processMethod, "Custom Process");
+  assert.equal(saved.decaffeination, "ea");
   assert.equal(saved.roastLevel, "Light"); assert.equal(saved.priceAmount, 25);
   assert.deepEqual([saved.species, saved.variety, saved.producer, saved.elevationLow, saved.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
   assert.match(saved.tastingNotes, /jasmine, peach/);
   const card = page.getByTestId(`candidate-${saved.id}`);
   assert.match(await card.innerText(), /Custom Region/);
   assert.match(await card.innerText(), /Custom Process/);
+  assert.match(await card.innerText(), /Sugarcane \/ EA/);
   assert.match(await card.innerText(), /\$25/);
   assert.match(await card.innerText(), /Arabica · Gesha · Example Farm · 1,900–2,100 m/);
   assert.equal(await card.getByRole("link", { name: /Roaster page/ }).getAttribute("href"), "https://roaster.example/products/morning");
   await card.getByRole("button", { name: "Edit", exact: true }).click();
+  assert.equal(await page.locator("#c-decaffeination").inputValue(), "ea");
   await page.locator("#c-price").fill("27");
   page.once("dialog", (d) => d.dismiss());
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
   assert.equal(await page.getByTestId("candidate-form").isVisible(), true);
   await page.getByRole("button", { name: "Save candidate" }).click();
   await page.getByTestId("candidate-form").waitFor({ state: "detached" });
@@ -104,11 +108,11 @@ try {
   await page.getByTestId("c-part-remove-0").click();
   assert.equal(await page.locator("#c-origin").inputValue(), "Ethiopia");
   page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
   await page.getByTestId("candidate-form").waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Add candidate", exact: true }).click();
   await page.getByTestId("candidate-form").waitFor();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
   await page.getByTestId("candidate-form").waitFor({ state: "detached" });
   console.log("Candidate dialog saves custom fields; cards display details and support removal.");
 } finally { await browser.close(); }

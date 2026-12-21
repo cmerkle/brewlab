@@ -3,6 +3,7 @@
 // internet: the endpoints that would (photo and link import, AI keys, backups, restore, the update
 // check, metrics) answer 403. See docs/DEMO.md.
 import express, { type Request, type Response, type NextFunction } from "express";
+import { routePath } from "./route-path.js";
 import crypto from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -24,6 +25,7 @@ const ID_RE = /^[A-Za-z0-9_-]{24}$/;
 const BLOCKED: [method: string, re: RegExp][] = [
   ["*", /^\/api\/import\//], // bag photos (shared disk, OCR), link import and AI lookup (outbound)
   ["POST", /^\/api\/inventory\/[^/]+\/recommend-brew$/], // AI calls are unavailable in the public demo
+  ["POST", /^\/api\/brew-photos$/],
   ["POST", /^\/api\/assistant$/], // no external AI calls from the public demo
   ["*", /^\/api\/ai(\/|$)/], // the AI key lives in a shared file
   ["*", /^\/api\/backups(\/|$)/], // backup files are on the shared disk
@@ -37,7 +39,7 @@ const BLOCKED: [method: string, re: RegExp][] = [
   ["*", /^\/api\/auth\/(smtp|forgot)(\/|$)/], // no email from the demo
   ["*", /^\/uploads\//],
 ];
-export const blocked = (method: string, p: string) => BLOCKED.some(([m, re]) => (m === "*" || m === method) && re.test(p));
+export const blocked = (method: string, p: string) => { const at = routePath(p); return BLOCKED.some(([m, re]) => (m === "*" || m === method) && re.test(at)); };
 
 interface Sandbox { db: DB; app: express.Express; last: number }
 

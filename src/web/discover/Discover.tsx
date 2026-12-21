@@ -3,7 +3,8 @@ import { splitTags, statedText } from "../../shared/stash";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readElevation, type Elevation } from "../../shared/elevation";
 import { blendWords, varietySuggestions, type Component } from "../../shared/composition";
-import { BlendFields, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
+import { decafWords, separateDecaffeination, type Decaffeination } from "../../shared/decaffeination";
+import { BlendFields, DecaffeinationField, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
 import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
 import { Taste } from "./Taste";
@@ -160,7 +161,7 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
         {p.kind === "wildcard" && <span className="tag wild">wildcard</span>}
         {p.status !== "new" && <span className={`tag st-${p.status}`}>{p.status}</span>}
       </header>
-      <div className="muted">{[p.roaster, p.origin, stated(p.processMethod), roastText(p.roastLevel), p.priceAmount != null ? `$${p.priceAmount}` : null].filter(Boolean).join(" · ")}</div>
+      <div className="muted">{[p.roaster, p.origin, stated(p.processMethod), decafWords(p.decaffeination), roastText(p.roastLevel), p.priceAmount != null ? `$${p.priceAmount}` : null].filter(Boolean).join(" · ")}</div>
       {coffeeLine(p, elev.fmt) && <div className="muted small" data-testid="pick-coffee">{coffeeLine(p, elev.fmt)}</div>}
       {p.tastingNotes && <p className="pick-notes">{p.tastingNotes}</p>}
       {!compact && p.whyFit && <p className="small muted"><LinkedText text={p.whyFit} /></p>}
@@ -350,6 +351,7 @@ function Avoids({ scrollTo }: { scrollTo?: boolean } = {}) {
 
 const EMPTY_CAND = {
   kind: "pick", name: "", roaster: "", origin: "", processMethod: "", tastingNotes: "", roastLevel: "",
+  decaffeination: null as Decaffeination | null,
   species: "", variety: "", producer: "", elevationLow: null as number | null, elevationHigh: null as number | null,
   priceAmount: null as number | null, url: "", whyFit: "",
   /** A blend's component cards, as typed (the bag editor's); empty = a single origin. */
@@ -417,7 +419,7 @@ function CandidateCard({ candidate: c, reload, onEdit }: { candidate: Record<str
   return <article className={`card pick ${c.kind}`} data-testid={`candidate-${c.id}`}>
     <header><h3>{c.name}</h3>{c.kind === "wildcard" && <span className="tag wild">wildcard</span>}</header>
     <div className="muted">{c.roaster}{c.origin ? ` · ${c.origin}` : ""}</div>
-    <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div><div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price (USD)</dt><dd>{c.priceAmount != null ? `$${c.priceAmount}` : "—"}</dd></div></dl>
+    <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div>{decafWords(c.decaffeination) && <div><dt>Decaffeination</dt><dd>{decafWords(c.decaffeination)}</dd></div>}<div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price (USD)</dt><dd>{c.priceAmount != null ? `$${c.priceAmount}` : "—"}</dd></div></dl>
     {coffeeLine(c as Pick, elev.fmt) && <div className="muted small">{coffeeLine(c as Pick, elev.fmt)}</div>}
     {c.tastingNotes && <p><strong>Notes:</strong> {c.tastingNotes}</p>}
     {c.whyFit && <p className="small"><strong>Why it fits:</strong> <LinkedText text={c.whyFit} /></p>}
@@ -432,8 +434,13 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
   const { bags } = useData();
   const varieties = useMemo(() => varietySuggestions(bags, vocab.varieties), [bags, vocab.varieties]);
   const noteSuggestions = useMemo(() => [...new Set([...bags.flatMap((b) => b.tastingNotes ?? []), ...vocab.tastingNotes])], [bags, vocab.tastingNotes]);
-  const [f, setF] = useState(() => candidate ? { ...EMPTY_CAND, ...Object.fromEntries(Object.keys(EMPTY_CAND).map((k) => [k, candidate[k] ?? (EMPTY_CAND as any)[k]])),
-    components: Array.isArray(candidate.components) ? (candidate.components as Component[]).map(formPart) : [] } as typeof EMPTY_CAND : EMPTY_CAND);
+  const [f, setF] = useState(() => {
+    if (!candidate) return EMPTY_CAND;
+    const processing = separateDecaffeination(candidate.processMethod, candidate.decaffeination);
+    return { ...EMPTY_CAND, ...Object.fromEntries(Object.keys(EMPTY_CAND).map((k) => [k, candidate[k] ?? (EMPTY_CAND as any)[k]])),
+      decaffeination: processing.decaffeination, processMethod: processing.processMethod ?? "",
+      components: Array.isArray(candidate.components) ? (candidate.components as Component[]).map(formPart) : [] };
+  });
   const [err, setErr] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = (k: keyof typeof EMPTY_CAND, v: any) => setF((x) => ({ ...x, [k]: v }));
@@ -458,8 +465,11 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
       if (!fromText) setRateLimited(Boolean(r.rateLimited));
       setF((x) => {
         const n = { ...x }, d = r.found ? r.draft : undefined;
-        for (const k of ["name", "roaster", "origin", "processMethod", "tastingNotes", "roastLevel", "species", "variety", "producer"] as const)
+        for (const k of ["name", "roaster", "origin", "tastingNotes", "roastLevel", "species", "variety", "producer"] as const)
           if (d?.[k] != null && x[k] === before[k]) n[k] = String(d[k]);
+        const processing = separateDecaffeination(d?.processMethod, d?.decaffeination);
+        if (processing.processMethod && x.processMethod === before.processMethod) n.processMethod = processing.processMethod;
+        if (processing.decaffeination && x.decaffeination === before.decaffeination) n.decaffeination = processing.decaffeination;
         // The importer gives elevation as the page's text ("1,900 masl"): read as metres, like the bag editor (only a plain number).
         const e = d?.elevation != null ? readElevation(String(d.elevation)) : null;
         if (e?.elevationLow != null && x.elevationLow === before.elevationLow && x.elevationHigh === before.elevationHigh) { n.elevationLow = e.elevationLow; n.elevationHigh = e.elevationHigh; }
@@ -515,17 +525,19 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
           <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">—</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel}</option>}</select></Field>
         </div>
         {/* The coffee itself, like the bag editor's card (a blend's component cards too): carried to the board pick and into the Stash when it's added. */}
-        {f.components.length >= 2 ? <BlendFields prefix="c" parts={f.components} onChange={(c) => set("components", c)} varieties={varieties} producers={asSuggestions(used?.producers)}
-          onSingle={(c) => setF((x) => ({ ...x, components: [], origin: c.origin, processMethod: c.processMethod, variety: c.variety, species: c.species, producer: c.producer, elevationLow: c.elevationLow, elevationHigh: c.elevationHigh }))} />
+        {f.components.length >= 2 ? <><BlendFields prefix="c" parts={f.components} onChange={(c) => set("components", c)} varieties={varieties} producers={asSuggestions(used?.producers)}
+          onSingle={(c) => setF((x) => ({ ...x, components: [], origin: c.origin, processMethod: c.processMethod, decaffeination: c.decaffeination ?? x.decaffeination, variety: c.variety, species: c.species, producer: c.producer, elevationLow: c.elevationLow, elevationHigh: c.elevationHigh }))} />
+          <div className="group"><DecaffeinationField id="c-decaffeination" label="Decaffeination (whole blend)" value={f.decaffeination} onChange={(v) => set("decaffeination", v)} /></div></>
         : <><div className="group">
           <ChoiceField id="c-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => set("origin", v)} />
-          <ChoiceField id="c-processMethod" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => set("processMethod", v)} />
+          <ChoiceField id="c-processMethod" label="Process" value={f.processMethod} options={vocab.processes.filter((process) => !separateDecaffeination(process).decaffeination)} onChange={(v) => set("processMethod", v)} />
+          <DecaffeinationField id="c-decaffeination" value={f.decaffeination} onChange={(v) => set("decaffeination", v)} />
           <ChoiceField id="c-species" label="Species" value={f.species} options={vocab.species} onChange={(v) => set("species", v)} />
           <Field label="Variety" htmlFor="c-variety"><ListTextInput id="c-variety" value={f.variety} maxLength={200} placeholder="e.g. Caturra, Castillo" suggestions={varieties} onChange={(v) => set("variety", v)} /></Field>
           <Field label="Producer" htmlFor="c-producer"><ListTextInput single id="c-producer" value={f.producer} maxLength={200} placeholder="Farm or person" suggestions={asSuggestions(used?.producers)} onChange={(v) => set("producer", v)} /></Field>
           <Field label="Elevation" htmlFor="c-elevationLow"><ElevationInput id="c-elevation" low={f.elevationLow} high={f.elevationHigh} onChange={(lo, hi) => setF((x) => ({ ...x, elevationLow: lo, elevationHigh: hi }))} /></Field>
         </div>
-        <button type="button" className="blend-add" data-testid="c-make-blend" onClick={() => set("components", [{ ...EMPTY_PART, origin: f.origin, processMethod: f.processMethod, variety: f.variety, species: f.species, producer: f.producer, elevationLow: f.elevationLow, elevationHigh: f.elevationHigh }, { ...EMPTY_PART }])}>Make it a blend (several origins)</button></>}
+        <button type="button" className="blend-add" data-testid="c-make-blend" onClick={() => setF((x) => ({ ...x, decaffeination: null, components: [{ ...EMPTY_PART, origin: x.origin, processMethod: x.processMethod, decaffeination: x.decaffeination, variety: x.variety, species: x.species, producer: x.producer, elevationLow: x.elevationLow, elevationHigh: x.elevationHigh }, { ...EMPTY_PART }] }))}>Make it a blend (several origins)</button></>}
         <div className="group">
           <TagInput id="c-tastingNotes" label="Tasting notes" tags={splitTags(f.tastingNotes)} onChange={(t) => set("tastingNotes", t.join(", "))}
             suggestions={noteSuggestions} placeholder="e.g. strawberry, then Enter" />

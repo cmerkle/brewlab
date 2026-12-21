@@ -5,6 +5,8 @@
 // Every tag can be switched on or off and removed. Built-in tags (catalog/taste-defaults.json)
 // start off. A tag matches when one of its words starts a word in the section's fields.
 
+import { decafWords, type Decaffeination } from "./decaffeination.js";
+
 export const PREF_SECTIONS = ["roasters", "processes", "roasts", "origins", "notes"] as const;
 export type PrefSection = (typeof PREF_SECTIONS)[number];
 export const PREF_LISTS = ["prefer", "avoid", "exclude"] as const;
@@ -28,7 +30,8 @@ const pad = (s: string) => ` ${s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ
 export interface CoffeeLike {
   name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null;
   roastLevel?: string | null; tastingNotes?: string | null; notes?: string | null;
-  components?: readonly { origin?: string | null; processMethod?: string | null }[] | null;
+  decaffeination?: Decaffeination | null;
+  components?: readonly { origin?: string | null; processMethod?: string | null; decaffeination?: Decaffeination | null }[] | null;
 }
 
 /** What each section looks at in a coffee. */
@@ -37,7 +40,7 @@ export function sectionText(c: CoffeeLike, s: PrefSection): string {
   switch (s) {
     case "roasters": return `${c.roaster ?? ""}`;
     case "origins": return `${c.origin ?? ""} ${components("origin")} ${c.name ?? ""}`;
-    case "processes": return `${c.processMethod ?? ""} ${components("processMethod")} ${c.name ?? ""} ${c.tastingNotes ?? ""} ${c.notes ?? ""}`;
+    case "processes": return `${c.processMethod ?? ""} ${components("processMethod")} ${decafWords(c.decaffeination)} ${c.components?.map((part) => decafWords(part.decaffeination)).join(" ") ?? ""} ${c.name ?? ""} ${c.tastingNotes ?? ""} ${c.notes ?? ""}`;
     case "roasts": return `${c.roastLevel ? `${c.roastLevel} roast` : ""} ${c.name ?? ""} ${c.notes ?? ""}`;
     // Process too: infusions are often described there ("cinnamon co-ferment").
     case "notes": return `${c.tastingNotes ?? ""} ${c.notes ?? ""} ${c.name ?? ""} ${c.processMethod ?? ""} ${components("processMethod")}`;

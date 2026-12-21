@@ -1,11 +1,13 @@
 // First-run setup ("onboarding") and settings.
+import fs from "node:fs";
+import { photosToRestore, restorePhotos, RESTORE_LIMIT } from "./backup-photos.js";
 import express, { type Response } from "express";
 import path from "node:path";
 import { type DB, nowIso } from "./db.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { getSettings, setSettings, isOnboarded, setOnboarded } from "./settings.js";
 import { templatesByBrewer, renderTemplate, catalogRecipe, LIBRARY_REPO } from "./catalog.js";
-import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable, fillGearCoffeeJson } from "./seed.js";
+import { ownedGear, runSeed, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, migrateEspressoCapable, fillGearCoffeeJson, syncGearWithLibrary } from "./seed.js";
 import { recipeRow } from "./routes-brew.js";
 import { llmConfig, pingLlm, PROVIDERS, ownKey, setOwnKey, aiUse } from "./llm.js";
 import { readSecrets, writeSecrets } from "./secrets.js";
@@ -27,6 +29,7 @@ export function setupRouter(db: DB) {
 
   r.get("/setup", (req, res) => res.json({
     onboarded: isOnboarded(db), empty: isEmpty(db), settings: getSettings(db, uidOf(req)),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     // The online demo (DEMO=1): the app shows a banner and leaves out what the demo can't do.
     demo: process.env.DEMO === "1" ? { idleMinutes: Number(process.env.DEMO_IDLE_MIN) || 60, repo: `https://github.com/${LIBRARY_REPO}` } : null,
   }));
@@ -199,12 +202,19 @@ export function setupRouter(db: DB) {
   });
 
   /** Restore a Brewlab JSON export (More → Settings → Backups → Export all data) — only into an empty instance. */
-  r.post("/setup/restore", express.json({ limit: "50mb" }), (req, res) => {
+  r.post("/setup/restore", (req, res, next) => {
+    if (!isAdmin(req) || process.env.DEMO === "1") return bad(res, "Only an admin on a self-hosted install can restore a backup.", 403);
+    if (!isEmpty(db)) return bad(res, "A backup can only be restored into an empty Brewlab.", 409);
+    next();
+  }, express.json({ limit: RESTORE_LIMIT }), (req, res) => {
+    // Another restore could have completed while this request body was uploading.
     if (!isEmpty(db)) return bad(res, "A backup can only be restored into an empty Brewlab.", 409);
     const ex = req.body;
     if (!ex || ex.app !== "brewlab") return bad(res, "That file isn't a Brewlab export (More → Settings → Backups → Export all data).");
     const counts: Record<string, number> = {};
+    const writtenPhotos: string[] = [];
     try {
+      const files = photosToRestore(ex);
       db.transaction(() => {
         db.pragma("defer_foreign_keys = ON"); // checked at commit, after every table is in
         // The household's people first (exports since 0.9; no passwords — sign-in starts off).
@@ -233,15 +243,18 @@ export function setupRouter(db: DB) {
         fillGearCoffeeJson(db); // … and from before gear had CoffeeJSON ids
         normalizeGrindSettings(db); // exports from before numeric grind settings
         migrateGrindUnits(db); // old library grinder settings and linked records move together
+        syncGearWithLibrary(db); // the same as at startup: newer library data such as the burr contact point
+        tidyBags(db);
+        moveBagNotes(db);
+        migrateEspressoCapable(db);
+        setOnboarded(db, true);
+        restorePhotos(files, writtenPhotos);
       })();
-      tidyBags(db); // … and from before roast-level lists and tasting-note tags
-      moveBagNotes(db); // … and from before each person had their own bag rating and notes
-      migrateEspressoCapable(db); // … and from before per-method "can do"
-      setOnboarded(db, true);
-      res.json({ ok: true, counts });
     } catch (e: any) {
-      bad(res, `Restore failed — nothing was changed: ${e.message}`, 500);
+      for (const file of writtenPhotos) fs.rmSync(file, { force: true });
+      return bad(res, `Restore failed — nothing was changed: ${e.message}`, 500);
     }
+    res.json({ ok: true, counts });
   });
 
   return r;

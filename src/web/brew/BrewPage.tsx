@@ -1,3 +1,5 @@
+import { RoasterNoteResults } from "./RoasterNotes";
+import { Photo, BrewPhotos } from "./BrewPhotos";
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
 import { useMemo } from "react";
@@ -9,6 +11,7 @@ import { BrewNumbers, BrewSteps, FreshnessBar } from "../cards";
 import { agesAt, effectiveWindow } from "../../shared/coffee";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { AdviceCard, SliderDots } from "./Advice";
+import { FlavourRadar } from "./FlavourRadar";
 import { dateBits, peopleLine, nameList as list, useBrewDialogs } from "./BrewLog";
 
 const days = (n: number) => `${Math.floor(n)} day${Math.floor(n) === 1 ? "" : "s"}`;
@@ -61,6 +64,10 @@ function BrewView({ b }: { b: Brew }) {
       } },
   ];
   const title = b.coffee ?? b.recipeName ?? "Brew";
+  const hasTastingScales = Object.keys(b.sliders ?? {}).length > 0;
+  const hasRoasterNotes = Boolean(b.roasterNoteScores?.length);
+  const hasCupScales = hasTastingScales || hasRoasterNotes;
+  const hasCupDetails = b.notes || hasCupScales || b.tasteTags?.length || b.processTags?.length;
   // Just you drank it: the hero's stars already say it all.
   const others = household && !(people.length === 1 && people[0].you);
   return (
@@ -68,7 +75,7 @@ function BrewView({ b }: { b: Brew }) {
       <section className="card coffee-hero brew-hero">
         <div className="coffee-title">
           <div className="row hero-name">
-            {bag?.photo && <img className="entry-thumb" src={bag.photo} alt="" />}
+            {bag?.photo && <Photo className="entry-thumb" src={bag.photo} fallback={false} alt="" />}
             <div className="stack tight">
               <span className="eyebrow">{when.weekday} {fmtDate(b.brewedAt)} · {when.time}</span>
               <h2 className="display" data-testid="brew-page-title">{bag ? <a href={`#/brew/stash/bag-${bag.id}`}>{title}</a> : title}</h2>
@@ -88,13 +95,23 @@ function BrewView({ b }: { b: Brew }) {
         </div>
       </section>
 
+      <BrewPhotos photos={b.photos} />
       <BrewNumbers b={b} />
 
-      {(b.notes || b.tasteTags?.length || b.processTags?.length || Object.keys(b.sliders ?? {}).length > 0) && (
+      {Boolean(hasCupDetails) && (
         <section className="card stack brew-section" data-testid="brew-page-cup">
           <h3 className="eyebrow">{b.brewedBy ? "Your cup" : "The cup"}</h3>
           {b.notes && <p className="entry-notes">{b.notes}</p>}
-          <SliderDots values={b.sliders} />
+          {hasCupScales && <div className="cup-profile">
+            <FlavourRadar scores={b.sliders} roasterNoteScore={b.roasterNoteScore} />
+            <div className="stack cup-scales">
+              {hasTastingScales && <div className="stack tight">
+                {hasRoasterNotes && <h4 className="eyebrow scale-group-title">Tasting scales</h4>}
+                <SliderDots values={b.sliders} />
+              </div>}
+              <RoasterNoteResults scores={b.roasterNoteScores} />
+            </div>
+          </div>}
           {b.tasteTags?.length > 0 && <TagRow label="Tasted" tags={b.tasteTags} />}
           {b.processTags?.length > 0 && <TagRow label="How it went" tags={b.processTags} />}
         </section>

@@ -45,3 +45,6 @@ All files are optional.
   { "water": [{ "id": 1, "library": "lotus-rao-perger" }, { "id": 2, "name": "My soft water", "baseId": "distilled", "volume": 1, "volumeUnit": "L", "additives": [{ "additiveId": "epsom-salt", "name": "Epsom salt", "amount": 0.1, "unit": "g" }] }] }
   ```
 - **`assistant-inventory.json`** (bags in the Stash; `tastingNotes` can be a list of tags or text like "peach, jasmine"), **`assistant-recipes.json`** (your own recipes), **`assistant-brews.json`** (the brew log) and **`recommendations-board.json`** (a Discover board). `demo/` has an example of each format except recipes, with fictional data.
+  Stash bags, Discover picks and their blend components can include `decaffeination` alongside `processMethod`.
+  Use `none`, `decaf` (method unknown), `swiss-water`, `mountain-water`, `ea`, `co2` or `methylene-chloride`.
+  Leave it out if it’s unknown.

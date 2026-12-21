@@ -304,16 +304,18 @@ test("elevation bands: in the person's unit and band size, ordered low to high; 
 });
 
 test("Discover: a candidate's species, variety, producer and elevation go to its pick and into the Stash", async () => {
-  const c = await call("POST", "/api/discover/candidates", { name: "Elev Candidate", roaster: "Example Roasters", species: "Arabica", variety: "Gesha", producer: "Example Farm", elevationLow: 1900, elevationHigh: 2100 });
+  const c = await call("POST", "/api/discover/candidates", { name: "Elev Candidate", roaster: "Example Roasters", processMethod: "Natural", decaffeination: "ea", species: "Arabica", variety: "Gesha", producer: "Example Farm", elevationLow: 1900, elevationHigh: 2100 });
   assert.equal(c.status, 200);
   assert.equal((await call("POST", "/api/discover/candidates", { name: "X", roaster: "Y", elevationLow: 9000 })).status, 400);
   await call("PUT", "/api/settings", { discoverEnabled: true });
   const r = await call("POST", "/api/discover/refresh", {});
   assert.ok(r.status < 300, JSON.stringify(r.body));
   const pick = db.prepare("SELECT * FROM picks WHERE name='Elev Candidate' ORDER BY id DESC").get();
+  assert.deepEqual([pick.processMethod, pick.decaffeination], ["Natural", "ea"]);
   assert.deepEqual([pick.species, pick.variety, pick.producer, pick.elevationLow, pick.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
   const added = await call("POST", `/api/discover/picks/${pick.id}/add-to-inventory`, {});
   const bag = added.body.item;
+  assert.deepEqual([bag.processMethod, bag.decaffeination], ["Natural", "ea"]);
   assert.deepEqual([bag.species, bag.variety, bag.producer, bag.elevationLow, bag.elevationHigh], ["Arabica", "Gesha", "Example Farm", 1900, 2100]);
 });
 

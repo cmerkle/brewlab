@@ -1,6 +1,8 @@
+import { Photo } from "./BrewPhotos";
 // A coffee's page (#/brew/stash/bag-<id>, from its Stash or Archive card): everything about one bag — its details,
 // a freshness bar, how it has been brewed and rated, its recipes, and a timeline of everything that happened to it.
 import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/composition";
+import { DECAFFEINATION_METHODS } from "../../shared/decaffeination";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
 import { useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel } from "../ui";
@@ -13,6 +15,7 @@ import { BagForm, Remaining, useBagActions, useAiReady, dayLabel, durationLabel 
 import { BrewEntry, useBrewDialogs } from "./BrewLog";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
 import { FreshnessBar, MetricCards } from "../cards";
+import { RoasterNotesFound } from "./RoasterNotes";
 import { DialIn } from "./DialIn";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -70,6 +73,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
 
   const blend = isBlend(b);
   const chips = (blend ? [b.roastLevel, "Blend", ...speciesOf(b)] : [b.roastLevel, b.processMethod, b.origin, b.variety, b.species]).filter(Boolean) as string[];
+  if (b.decaffeination && b.decaffeination !== "none") chips.push(b.decaffeination === "decaf" ? "Decaf" : `Decaf · ${DECAFFEINATION_METHODS[b.decaffeination]}`);
   const facts: [string, React.ReactNode, string?][] = [
     ["Roasted", b.roastDate ? <>{fmtDate(b.roastDate)}<span className="muted"> · {dayLabel(daysSince(b.roastDate) ?? 0).toLowerCase()} ago</span></> : "—", "coffee-roasted"],
     ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && `$${b.price}`, b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
@@ -78,7 +82,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
     ...(b.finishedDate ? [["Finished", fmtDate(b.finishedDate)] as [string, React.ReactNode]] : []),
     // A blend: one line per component (its own process, species, variety, producer, elevation); a single origin: the bag's fields.
     ...(blend ? [["Blend", <ul className="blend-parts" data-testid="coffee-blend">
-      {b.components!.map((c, i) => <li key={i}><strong>{componentWords(c)}</strong>{[c.name && c.origin ? c.name : null, c.processMethod, c.species, c.variety, c.producer, elev.fmt(c)].filter(Boolean).map((x) => <span key={x} className="muted"> · {x}</span>)}</li>)}
+      {b.components!.map((c, i) => <li key={i}><strong>{componentWords(c)}</strong>{[c.name && c.origin ? c.name : null, c.processMethod, c.decaffeination ? DECAFFEINATION_METHODS[c.decaffeination] : null, c.species, c.variety, c.producer, elev.fmt(c)].filter(Boolean).map((x) => <span key={x} className="muted"> · {x}</span>)}</li>)}
       {unstatedWords(b.components!) && <li className="muted">{unstatedWords(b.components!)}</li>}
     </ul>] as [string, React.ReactNode]] : [
       ...(b.species ? [["Species", b.species] as [string, React.ReactNode]] : []),
@@ -92,14 +96,14 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   return (
     <div className="stack coffee-page" data-testid={`coffee-${b.id}`}>
       {photoOpen && b.photo && <FullScreen title={b.name} onClose={() => setPhotoOpen(false)}>
-        <img className="photo-large" src={b.photo} alt={`Photo of ${b.name}`} data-testid="coffee-photo-large" />
+        <Photo className="photo-large" src={b.photo} alt={`Photo of ${b.name}`} data-testid="coffee-photo-large" />
       </FullScreen>}
       <section className="card coffee-hero">
         <div className="coffee-hero-text stack tight">
           <div className="coffee-title">
             <div className="row hero-name">
               {/* The bag photo: tap for a large view (to read a photographed label). */}
-              {b.photo && <button type="button" className="photo-thumb-btn" onClick={() => setPhotoOpen(true)} aria-label={`Show the photo of ${b.name}`} data-testid="coffee-photo"><img className="entry-thumb" src={b.photo} alt="" /></button>}
+              {b.photo && <button type="button" className="photo-thumb-btn" onClick={() => setPhotoOpen(true)} aria-label={`Show the photo of ${b.name}`} data-testid="coffee-photo"><Photo className="entry-thumb" src={b.photo} alt="" /></button>}
               <div className="stack tight">
                 <h2 className="display" data-testid="coffee-name">{b.name}</h2>
                 {b.roaster && <span className="eyebrow quiet">{b.roaster}</span>}
@@ -152,6 +156,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       </div>
 
       <DialIn key={b.id} bag={b} brews={brews} win={win} dialogs={dialogs} />
+      <RoasterNotesFound cups={brews} notes={b.tastingNotes} />
 
       {(brews.length > 0 || uses.length > 0) && (
         <MetricCards label="Coffee stats" className="coffee-stats" testId="coffee-stats" tiles={[

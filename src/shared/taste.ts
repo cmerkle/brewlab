@@ -11,6 +11,8 @@
 //   different unrecorded coffees are never averaged together (owner's choice, 2026-12-15).
 import { bandOrder } from "./elevation.js";
 import { fold, groupText } from "./filters.js";
+import { ROASTER_NOTE_INTENSITY, ROASTER_NOTE_SCALE } from "./roaster-notes.js";
+import { stepWord, type SliderDef } from "./suggest.js";
 
 export type Weighting = "brew" | "coffee";
 /** What a taste chart reads from a brew. `sliders` are the viewer's own answers (the brew log already swaps in a drinker's). */
@@ -19,6 +21,7 @@ export interface TasteBrew {
   brewedAt: string;
   rating: number | null;
   sliders?: Record<string, number> | null;
+  roasterNoteScore?: number | null;
   inventoryId?: number | null;
   coffee?: string | null;
 }
@@ -29,11 +32,21 @@ export const knownCoffee = (b: Pick<TasteBrew, "inventoryId" | "coffee">): strin
 /** The unit a cup is averaged in by coffee: its coffee, or the cup itself when no coffee was recorded. */
 export const coffeeKey = (b: TasteBrew): string => knownCoffee(b) ?? `cup:${b.id}`;
 
-/** The rating, or one scale's stop (1–5); null = no answer. */
+/** The rating or scale value; the combined roaster-note score can lie between stops. */
 export function answerOf(b: TasteBrew, id: string): number | null {
   if (id === "rating") return b.rating ?? null;
-  const v = b.sliders?.[id];
+  const v = id === ROASTER_NOTE_SCALE.id ? b.roasterNoteScore : b.sliders?.[id];
   return typeof v === "number" && v >= 1 && v <= 5 ? v : null;
+}
+
+/** Stop-based charts share the same buckets and use the same buckets for drill-downs. */
+export function answerStop(b: TasteBrew, id: string): number | null {
+  const value = answerOf(b, id);
+  return value == null ? null : Math.round(value);
+}
+
+export function scaleWord(def: SliderDef, stop: number): string {
+  return def.id === ROASTER_NOTE_SCALE.id ? ROASTER_NOTE_INTENSITY[stop - 1].toLowerCase() : stepWord(def, stop);
 }
 
 /** How many coffees the cups came from (cups without a recorded coffee aren't counted: see `noCoffee`). */
@@ -56,8 +69,8 @@ export interface Summary { mean: number | null; n: number; coffees: number; unit
  * One value's summary over some cups: mean and interquartile range in the chosen weighting (by coffee: over each
  * coffee's own mean, so the range and the mean are in the same unit), with the cups and coffees it rests on.
  */
-export function summarize(cups: TasteBrew[], value: (b: TasteBrew) => number | null, weighting: Weighting): Summary {
-  const got = cups.map((b) => ({ b, v: value(b) })).filter((x): x is { b: TasteBrew; v: number } => x.v != null);
+export function summarize<T extends TasteBrew>(cups: T[], value: (b: T) => number | null, weighting: Weighting): Summary {
+  const got = cups.map((b) => ({ b, v: value(b) })).filter((x): x is { b: T; v: number } => x.v != null);
   const coffees = coffeesIn(got.map((x) => x.b)), units = new Set(got.map((x) => coffeeKey(x.b))).size;
   let values: number[];
   if (weighting === "coffee") {
@@ -167,7 +180,7 @@ export interface Stop { stop: number; cups: TasteBrew[]; rating: Summary }
 /** For one scale: the cups at each stop, and their rating summary (empty stops stay empty: mean null). */
 export function stopsOf<T extends TasteBrew>(cups: T[], scale: string, weighting: Weighting): (Stop & { cups: T[] })[] {
   return [1, 2, 3, 4, 5].map((stop) => {
-    const at = cups.filter((b) => answerOf(b, scale) === stop);
+    const at = cups.filter((b) => answerStop(b, scale) === stop);
     return { stop, cups: at, rating: summarize(at, (b) => b.rating, weighting) };
   });
 }
@@ -175,7 +188,7 @@ export function stopsOf<T extends TasteBrew>(cups: T[], scale: string, weighting
 export function distributionOf(cups: TasteBrew[], scale: string): { counts: number[]; n: number; unanswered: number } {
   const counts = [0, 0, 0, 0, 0];
   let n = 0;
-  for (const b of cups) { const v = answerOf(b, scale); if (v != null) { counts[Math.round(v) - 1]++; n++; } }
+  for (const b of cups) { const stop = answerStop(b, scale); if (stop != null) { counts[stop - 1]++; n++; } }
   return { counts, n, unanswered: cups.length - n };
 }
 
@@ -243,7 +256,7 @@ export interface Cell<T> { x: number; y: number; cups: T[]; rated: number; meanR
 export function compassGrid<T extends TasteBrew>(cups: T[], xId: string, yId: string): Cell<T>[] {
   const out: Cell<T>[] = [];
   for (let y = 5; y >= 1; y--) for (let x = 1; x <= 5; x++) {
-    const at = cups.filter((b) => answerOf(b, xId) === x && answerOf(b, yId) === y), rated = at.filter((b) => b.rating != null);
+    const at = cups.filter((b) => answerStop(b, xId) === x && answerStop(b, yId) === y), rated = at.filter((b) => b.rating != null);
     const enough = rated.length >= MIN_CELL;
     out.push({ x, y, cups: at, rated: rated.length, meanRating: enough ? avg(rated.map((b) => b.rating!)) : null,
       highShare: enough ? rated.filter((b) => b.rating! >= HIGH_RATED).length / rated.length : null });

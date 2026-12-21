@@ -228,6 +228,20 @@ test("matching rules drop tried, avoided, and whatever switched-on Do-not-includ
 
 import { extractFromHtml, draftFromOcrText, importFromProductText, importLinkWithSearch } from "../dist/server/imports.js";
 
+test("label and product imports keep processing and explicit decaffeination", () => {
+  const label = "Coffee: Test Lot\nOrigin: Colombia\nProcess: Washed\nDecaffeination: Swiss Water";
+  const url = "https://roaster.example/products/test";
+  const results = [
+    draftFromOcrText(label),
+    importFromProductText(label).draft,
+    extractFromHtml(label.split("\n").map((line) => `<p>${line}</p>`).join(""), url).draft,
+  ];
+  for (const draft of results) {
+    assert.equal(draft?.processMethod, "Washed");
+    assert.equal(draft?.decaffeination, "swiss-water");
+  }
+});
+
 test("link import: JSON-LD product with a one-paragraph description splits fields at sentence ends", () => {
   const h = `<html><head><meta property="og:type" content="product"><script type="application/ld+json">{"@type":"Product","name":"Kenya Kiambu AA","brand":{"name":"Example Roasters"},"description":"Tasting notes: blackcurrant, grapefruit, demerara. Origin: Kenya. Process: Washed. Roast level: Light. 12 oz bag.","offers":{"price":"24.00"}}</script></head><body><main>x</main></body></html>`;
   const r = extractFromHtml(h, "http://x");

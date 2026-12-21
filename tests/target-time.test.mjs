@@ -90,7 +90,7 @@ test("For next time: short of the target (past the margin) points to fast flow, 
   assert.deepEqual(leansOf({ ...base, totalTimeSec: 40 }, vocab).map((l) => l.lean), ["slow"]);
   assert.deepEqual(leansOf({ ...base, totalTimeSec: 33 }, vocab), []);
   assert.deepEqual(leansOf({ ...base, totalTimeSec: 33, targetMarginPct: 5 }, vocab).map((l) => l.lean), ["slow"], "a tighter margin");
-  assert.equal(somethingOff({ ...base, totalTimeSec: 22, ratings: [5] }, vocab, { belowRating: 4 }), true, "off target counts as something off");
+  assert.equal(somethingOff({ ...base, totalTimeSec: 22, ratings: [5] }, vocab, { belowRating: 4 }), false, "the clock alone does not outweigh a well-rated brew");
   const advice = adviseFromRules({ ...base, totalTimeSec: 22 }, vocab);
   assert.equal(advice.diagnosis, "fast");
   assert.match(advice.changes[0]?.why ?? "", /^8 s short of 0:30/);

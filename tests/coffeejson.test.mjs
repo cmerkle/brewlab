@@ -420,6 +420,20 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     const bag = (await call("POST", "/api/inventory", { ...b.draft, amountG: 250, price: 21, purchaseDate: "2026-12-01", coffeejson: b.carried })).body;
     assert.equal(bag.fromCoffeeJson, true, JSON.stringify(bag).slice(0, 300));
     assert.equal(bag.coffeejson, undefined, "the kept element isn't sent with the bag");
+    const imported = (await call("POST", "/api/coffeejson/read", { text: JSON.stringify({
+      coffeejson: "1.3", beans: [{ name: "Example Decaffeinated Lot", decaf: true }],
+    }) })).body.beans[0];
+    const importedBag = (await call("POST", "/api/inventory", { ...imported.draft, coffeejson: imported.carried })).body;
+    const importedBrew = (await call("POST", "/api/brews", { inventoryId: importedBag.id, doseG: 20, waterG: 320, method: "pourover" })).body;
+    assert.equal(importedBrew.caffeineMg, 10.8);
+    assert.equal(importedBag.decaffeination, "decaf");
+    assert.equal((await call("PUT", `/api/inventory/${importedBag.id}`, { name: "Example Corrected Lot", processMethod: "Natural", decaffeination: "ea" })).status, 200);
+    const naturalDecaf = (await call("GET", `/api/inventory/${importedBag.id}/coffeejson`)).body.document.beans[0];
+    assert.equal(naturalDecaf.decaf, true);
+    assert.deepEqual(naturalDecaf.process, ["natural"]);
+    assert.equal((await call("PUT", `/api/inventory/${importedBag.id}`, { decaffeination: "none" })).status, 200);
+    const corrected = (await call("GET", "/api/brews")).body.find((brew) => brew.id === importedBrew.id);
+    assert.equal(corrected.caffeineMg, 216, "correcting the bag overrides its imported decaf flag and old brew name");
     assert.deepEqual(bag.restWindow, { rest: 7, peakEnd: 30 });
     r = await call("POST", "/api/coffeejson/read", { text: JSON.stringify(docIn) });
     assert.deepEqual(r.body.beans[0].existing, { id: bag.id, name: "Gatomboya AA" });
@@ -442,8 +456,8 @@ test("API: a coffee opens matched to your Stash; its recipes link to it; a bag s
     assert.deepEqual(out.beans[0], docIn.beans[0]);
     assert.equal(out.recipes.length, 1);
     assert.equal(out.recipes[0].recommended, true);
-    const text = JSON.stringify(out);
-    for (const personal of ["250, \"unit\"", "21", "2026-12-01", "my own notes", "4.5"]) assert.ok(!text.includes(personal) || personal === "250, \"unit\"", personal);
+    const text = JSON.stringify({ ...out, generator: undefined }); // the app's version number could contain any digits
+    for (const personal of ["250, \"unit\"", "21", "2026-12-01", "my own notes", "4.5"]) assert.ok(!text.includes(personal) || personal === "250, \"unit\"", `${personal} in ${text.slice(Math.max(0, text.indexOf(personal) - 80), text.indexOf(personal) + 40)}`);
     assert.ok(!/purchase|price|amountG|rating|my own notes/.test(text));
     assert.equal(r.body.recipeCount, 1);
     assert.deepEqual(r.body.recipeNames, ["Bag Cup"]);

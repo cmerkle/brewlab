@@ -4,6 +4,7 @@
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
 import { groupText } from "./filters.js";
 import { coffeesIn } from "./taste.js";
+import { caffeineShareMg } from "./caffeine.js";
 
 /** The coffee a brew counts for: its dose, or your share of it when it was for several people. */
 export const gramsOf = (b: { doseG: number | null; share?: number }) => (b.doseG ?? 0) * (b.share ?? 1);
@@ -71,6 +72,18 @@ const startOfWeek = (d: Date) => addDays(startOfDay(d), -((d.getDay() + 6) % 7))
 const startOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
 /** A brew's date (a plain "YYYY-MM-DD" is that local day; a timestamp is local time). */
 export const brewDate = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso));
+
+/** Represent the calendar day in another zone as a local date for the chart's day/week/month buckets. */
+export function calendarDateForZone(timeZone?: string): (iso: string) => Date {
+  if (!timeZone) return brewDate;
+  const formatter = new Intl.DateTimeFormat("en", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+  return (iso) => {
+    const date = brewDate(iso);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(iso) || !Number.isFinite(+date)) return date;
+    const { year, month, day } = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
+    return brewDate(`${year.padStart(4, "0")}-${month}-${day}`);
+  };
+}
 
 /** [from, to) for a period ending today; "all" starts at the first brew (or today). */
 export function periodRange(period: Period, now: Date, firstBrew?: Date | null): { from: Date; to: Date } {
@@ -308,6 +321,24 @@ export function eventTimeline<T>(events: InsightEvent<T>[], r: { from: Date; to:
   return periodBuckets(events, (e) => e.date, r, unit).map(({ items, ...bucket }) => ({
     ...bucket, value: items.reduce((sum, e) => sum + e.value, 0), items: items.map((e) => e.item),
   }));
+}
+
+/** A drinker's estimated caffeine on each day of the selected interval, including days with no cups. */
+export function dailyCaffeine<T extends { brewedAt: string; caffeineMg?: number | null; share?: number }>(
+  cups: T[], range: { from: Date; to: Date }, unit: Unit = "day", dateOf = brewDate,
+) {
+  const events = cups.flatMap((item) => {
+    const value = caffeineShareMg(item);
+    return value > 0 ? [{ date: dateOf(item.brewedAt), value, item }] : [];
+  });
+  const days = eventTimeline(events, range, "day");
+  const total = days.reduce((sum, day) => sum + day.value, 0);
+  // Average within each bucket (including partial weeks/months) to compare to a daily limit.
+  const buckets = unit === "day" ? days : periodBuckets(days, (day) => day.start, range, unit).map(({ items, ...bucket }) => ({
+    ...bucket, value: items.length ? items.reduce((sum, day) => sum + day.value, 0) / items.length : 0,
+    items: items.flatMap((day) => day.items),
+  }));
+  return { buckets, average: days.length ? total / days.length : 0, today: days.at(-1)?.value ?? 0 };
 }
 
 /** Running total per day across the range, with the events that contributed that day. */

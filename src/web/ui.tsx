@@ -1,9 +1,10 @@
-import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
+import { DEFAULT_CAFFEINE_LIMIT_MG } from "../shared/caffeine";
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
@@ -78,6 +79,7 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 
 
 export interface Settings {
+  dailyCaffeineLimitMg: number;
   tempUnit: "C" | "F"; elevationUnit: ElevationUnit; elevationBand: number | null; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
   /** Settings → App → Appearance colours (per person; light/dark is per device). */
   appearance: Appearance;
@@ -96,6 +98,7 @@ export interface Settings {
   updateCheck: boolean;
   metrics: boolean;
   backupKeep: number | null;
+  backupPhotos: boolean;
   restWindows: RestOverrides;
   freshness: FreshnessSettings;
   /** What the household shares (the admin's choice; Settings → Household → Sharing). */
@@ -108,7 +111,7 @@ export interface Settings {
 export interface Sharing { gear: boolean; stash: boolean; water: boolean; recipes: "off" | "per-recipe" | "all"; insights: boolean; ai: boolean }
 /** Set on the online demo (DEMO=1): each visitor's copy is dropped after `idleMinutes` idle. */
 export interface DemoInfo { idleMinutes: number; repo: string }
-export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; demo?: DemoInfo | null }
+export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; timeZone?: string; demo?: DemoInfo | null }
 
 interface Data {
   loaded: boolean;
@@ -130,6 +133,7 @@ interface Data {
 }
 const Ctx = createContext<Data | null>(null);
 export const DEFAULT_SETTINGS: Settings = {
+  dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
   tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: DEFAULT_APPEARANCE,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
@@ -141,6 +145,7 @@ export const DEFAULT_SETTINGS: Settings = {
   updateCheck: false,
   metrics: false,
   backupKeep: null,
+  backupPhotos: false,
   restWindows: {},
   freshness: DEFAULT_FRESHNESS,
   sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false },
@@ -150,7 +155,9 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /* ------------------------------ coffee words (catalog/coffee-vocab.json) ------------------------------ */
 
-export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; varieties: (Suggestion & { species: string })[]; processes: string[]; origins: string[]; tastingNotes: string[] }
+export type { CaffeineModel } from "../shared/caffeine";
+import type { CaffeineModel } from "../shared/caffeine";
+export interface CoffeeVocab { roastLevels: RoastLevelDef[]; species: string[]; varieties: (Suggestion & { species: string })[]; processes: string[]; origins: string[]; tastingNotes: string[]; caffeine?: CaffeineModel & { sources: string[] } }
 const EMPTY_VOCAB: CoffeeVocab = { roastLevels: [], species: [], varieties: [], processes: [], origins: [], tastingNotes: [] };
 /**
  * Data that's the same for the whole session (coffee and brew words, the water library), loaded once and shared.
@@ -631,17 +638,18 @@ export function ChoiceField({ id, label, value, options, onChange }: { id: strin
   </Field>;
 }
 
-/**
- * "Tap for more": a small ⓘ next to a title or label that shows a longer explanation underneath.
- * Screens keep at most one short line visible; the why and how live behind this.
- */
+export function InfoIcon() {
+  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>;
+}
+
+/** A small ⓘ next to a title or label that reveals an explanation inline. */
 export function useInfo(about: string, body: React.ReactNode) {
   const [open, setOpen] = useState(false);
   const id = useId();
   if (!body) return { button: null, panel: null };
   const button = (
     <button type="button" className="info-btn" aria-label="More info" title={`More about ${about.toLowerCase()}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>
+      <InfoIcon />
     </button>
   );
   const panel = <div id={id} className="info-panel" hidden={!open}>{body}</div>;
@@ -649,12 +657,12 @@ export function useInfo(about: string, body: React.ReactNode) {
 }
 
 /** A card title with an optional ⓘ explanation and an optional one-line subtitle. */
-export function CardHead({ title, info, sub, level = 2, children }: { title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; children?: React.ReactNode }) {
+export function CardHead({ title, info, sub, level = 2, titleAction, children }: { title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; titleAction?: React.ReactNode; children?: React.ReactNode }) {
   const { button, panel } = useInfo(typeof title === "string" ? title : "this", info);
   const H = level === 2 ? "h2" : "h3";
   return (
     <>
-      <div className="card-head"><span className="card-title"><H>{title}</H>{button}</span>{children}</div>
+      <div className="card-head"><span className="card-title"><H>{title}</H>{button}{titleAction}</span>{children}</div>
       {sub && <p className="sub">{sub}</p>}
       {panel}
     </>
@@ -1201,4 +1209,13 @@ export function AutoTextarea({ value, singleLine, onChange, onKeyDown, className
   return <textarea ref={ref} rows={1} value={value} enterKeyHint={singleLine ? "done" : undefined} className={`auto-grow ${className ?? ""}`} {...rest}
     onKeyDown={(e) => { if (singleLine && e.key === "Enter") e.preventDefault(); onKeyDown?.(e); }}
     onChange={(e) => { if (singleLine && /[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/\s*[\r\n]+\s*/g, " "); onChange?.(e); }} />;
+}
+
+/** Shown where grind moves are sized while a grinder's burr contact point isn't set (0 is assumed). */
+export function ContactAssumedNote({ grinder }: { grinder: { name: string; grindRanges?: unknown } | null | undefined }) {
+  if (!grinder || !contactAssumed(grinder as Parameters<typeof contactAssumed>[0])) return null;
+  return <p className="muted small" data-testid="contact-assumed">
+    Grind moves assume {grinder.name}'s burrs touch at 0. If they touch at another setting, set <em>Burrs touch at</em> in{" "}
+    <a href="#/brew/gear">Gear</a> → {grinder.name} → Edit so the moves are sized right.
+  </p>;
 }

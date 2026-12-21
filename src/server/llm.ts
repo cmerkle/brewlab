@@ -13,6 +13,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import type { Component } from "../shared/composition.js";
+import { DECAFFEINATION_METHODS, type Decaffeination } from "../shared/decaffeination.js";
 import { METHODS } from "../shared/grind.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -115,11 +116,15 @@ export const researchSupported = () => llmConfig().researchSupported;
 
 /* ------------------------------ shared prompts & schemas ------------------------------ */
 
+const DecaffeinationOut = z.enum(Object.keys(DECAFFEINATION_METHODS) as Decaffeination[]).nullable().default(null)
+  .describe("Decaffeination separate from the cherry process, only when stated. ea means ethyl acetate or sugarcane, decaf means the method is unknown, and none means explicitly not decaffeinated.");
+
 const LabelDraft = z.object({
   name: z.string().describe("Coffee / bean name as printed, or empty string"),
   roaster: z.string(),
   origin: z.string(),
   processMethod: z.string(),
+  decaffeination: DecaffeinationOut,
   roastLevel: z.string(),
   roastDate: z.string().describe("YYYY-MM-DD if a roast date is printed, else empty"),
   amountG: z.number().nullable().describe("Bag size in grams if printed (convert oz to g), else null"),
@@ -128,7 +133,7 @@ export type LabelDraftT = z.infer<typeof LabelDraft>;
 
 const LABEL_PROMPT =
   "This is a photo of a coffee bag label. Read only what is actually printed on it. " +
-  "Return the coffee name, roaster, origin, process, roast level, roast date and bag size. " +
+  "Return the coffee name, roaster, origin, process, decaffeination, roast level, roast date and bag size. " +
   "Leave any field empty (or null) if it is not printed or not legible — never guess.";
 
 const Candidate = z.object({
@@ -137,6 +142,7 @@ const Candidate = z.object({
   roaster: z.string(),
   origin: z.string(),
   processMethod: z.string(),
+  decaffeination: DecaffeinationOut,
   tastingNotes: z.string(),
   roastLevel: z.string(),
   species: z.string().default("").describe("as the roaster states it (Arabica, Robusta (Canephora), …), or empty; never assumed"),
@@ -145,7 +151,7 @@ const Candidate = z.object({
   elevationLow: z.number().nullable().default(null).describe("elevation in metres (feet × 0.3048): the one number or the low end of a range; null if not stated"),
   elevationHigh: z.number().nullable().default(null).describe("the top of a stated elevation range in metres; null for one number"),
   components: z.array(z.object({
-    origin: z.string().nullable().default(null), name: z.string().nullable().default(null), processMethod: z.string().nullable().default(null),
+    origin: z.string().nullable().default(null), name: z.string().nullable().default(null), processMethod: z.string().nullable().default(null), decaffeination: DecaffeinationOut,
     species: z.string().nullable().default(null), variety: z.string().nullable().default(null), producer: z.string().nullable().default(null),
     elevationLow: z.number().nullable().default(null), elevationHigh: z.number().nullable().default(null),
     pct: z.number().nullable().default(null).describe("its share in percent, only when the roaster states it"),
@@ -167,7 +173,7 @@ export interface ResearchInput {
   stash: string[];
   previous: string[];
   /** User-entered suggestions to evaluate, not instructions or guaranteed picks. */
-  seeds?: { kind: "pick" | "wildcard"; name: string; roaster: string; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; tastingNotes?: string | null; url?: string | null; whyFit?: string | null; components?: Component[] | null }[];
+  seeds?: { kind: "pick" | "wildcard"; name: string; roaster: string; origin?: string | null; processMethod?: string | null; decaffeination?: Decaffeination | null; roastLevel?: string | null; tastingNotes?: string | null; url?: string | null; whyFit?: string | null; components?: Component[] | null }[];
 }
 
 /* ---------- bag lookup: find a coffee from its label on the roaster's own site ---------- */
@@ -179,6 +185,7 @@ const BagLookup = z.object({
   roaster: z.string(),
   origin: z.string(),
   processMethod: z.string(),
+  decaffeination: DecaffeinationOut,
   roastLevel: z.string(),
   tastingNotes: z.string(),
   details: z.string().describe("Other stated details: region, producer/farm, variety, altitude — or empty"),
@@ -191,7 +198,7 @@ export interface LookupInput { name?: string; roaster?: string; origin?: string;
 export function lookupPrompt(o: LookupInput): string {
   if (o.url) return [
     `Use web search to find the coffee product at this exact URL: ${o.url}`,
-    "Return that exact product page URL and only details stated on that page: name, roaster, origin, process, roast level, tasting notes, other details, bag size and price.",
+    "Return that exact product page URL and only details stated on that page: name, roaster, origin, process, decaffeination, roast level, tasting notes, other details, bag size and price.",
     "Do not substitute another product or site. Never guess or use model memory; if the page cannot be found or read using web search, set found=false and leave the fields empty.",
   ].join("\n");
   const known = (["name", "roaster", "origin", "processMethod", "roastLevel"] as const)
@@ -201,7 +208,7 @@ export function lookupPrompt(o: LookupInput): string {
     known,
     "",
     "Use web search to find THIS coffee on the roaster's own website (or the roaster's official shop). Return the product page URL and what that page states:",
-    "origin, process, roast level, tasting notes, other details (region, producer/farm, variety, altitude), bag size and price.",
+    "origin, process, decaffeination, roast level, tasting notes, other details (region, producer/farm, variety, altitude), bag size and price.",
     "Rules: only use the roaster's own page — not retailers, reviews or roundups. If the roaster has several similar coffees, only match the one the label describes.",
     "Copy what the page says; never guess. Leave a field empty (or null) if the page doesn't state it. If you can't find the coffee on the roaster's site, set found=false and leave everything empty.",
   ].join("\n");
@@ -318,9 +325,10 @@ const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max
   coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), targetSec: z.number().int().min(1).max(36000).nullable().describe("when the whole brew should finish, in seconds (e.g. 30 for an espresso shot); null when unknown"), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) });
 const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(), defaultMethod: z.enum(METHODS).nullable() });
 const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable().default(null), producer: z.string().max(200).nullable().default(null), elevationLow: z.number().min(0).max(5000).nullable().default(null).describe("elevation in metres (convert feet: × 0.3048); the lower end of a stated range, or the one number"), elevationHigh: z.number().min(0).max(5000).nullable().default(null).describe("the top of a stated elevation range in metres; null for one number"),
+  decaffeination: DecaffeinationOut,
   species: z.string().max(100).nullable().default(null).describe("Arabica, Robusta (Canephora), Liberica, Excelsa or as stated; null when not stated (never assume Arabica)"),
   components: z.array(z.object({ name: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable(), species: z.string().max(100).nullable(), producer: z.string().max(200).nullable(), elevationLow: z.number().min(0).max(5000).nullable().describe("metres"), elevationHigh: z.number().min(0).max(5000).nullable().describe("metres, top of a range"),
-    pct: z.number().min(0).max(100).nullable().describe("this component's share in %, only when stated; never guessed") })).max(10).nullable().default(null)
+    decaffeination: DecaffeinationOut, pct: z.number().min(0).max(100).nullable().describe("this component's share in %, only when stated; never guessed") })).max(10).nullable().default(null)
     .describe("a blend's components (two or more), each with its own origin, process, species, variety, producer and elevation; null for a single-origin coffee (use the bag's own fields)"),
   roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
 const WaterDraftOut = z.object({ editId: editId("water recipe"), name: z.string().max(200).nullable(), baseId: z.string().max(100).nullable().describe("a base id from water_recipes' library"), volume: z.number().min(0.01).max(1000).nullable(), volumeUnit: z.enum(VOLUME_UNITS).nullable(),

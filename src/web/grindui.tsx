@@ -83,7 +83,7 @@ export function GrinderSwitcher({
           </option>
         ))}
       </select>
-      <div className="grind-out" data-testid={`${idPrefix}-grind`}>
+      {(choice.setting != null || choice.message) && <div className="grind-out" data-testid={`${idPrefix}-grind`}>
         {choice.setting != null ? (
           <>
             <strong>{fmtGrind(choice.setting, target)}</strong>
@@ -103,7 +103,7 @@ export function GrinderSwitcher({
             )}
           </span>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

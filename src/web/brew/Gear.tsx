@@ -111,6 +111,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     min: base?.min ?? null as number | null,
     max: base?.max ?? null as number | null,
     safeMin: base?.safeMin ?? null as number | null,
+    contactDial: base?.contactDial ?? null as number | null,
     safeMax: base?.safeMax ?? null as number | null,
     scale: base?.scale ?? "",
     notation: (base?.notation ?? "decimal") as "decimal" | "thirds",
@@ -203,6 +204,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     if (f.type === "grinder") {
       if (f.secondaryEnabled && !f.secondaryLabel.trim()) return setError("Name the secondary adjustment, such as Micro setting.");
       if (f.safeMin != null && f.safeMax != null && f.safeMin > f.safeMax) return setError("The safe operating minimum must not exceed the maximum.");
+      if (f.contactDial != null && ((f.min != null && f.contactDial < f.min) || (f.max != null && f.contactDial > f.max))) return setError("The burr contact point must be on the dial (between the physical min and max).");
       if (f.safeMin != null && f.max != null && f.safeMin > f.max) return setError("The safe operating minimum must not exceed the physical maximum.");
       if (f.safeMax != null && f.min != null && f.safeMax < f.min) return setError("The safe operating maximum must not be below the physical minimum.");
       const err = validateRanges(ranges);
@@ -216,7 +218,10 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
       for (const m of METHODS) if (notes[m]?.trim()) cleanNotes[m] = notes[m]!.trim();
       const unsupported = METHODS.filter((m) => cannot.includes(m));
       grindRanges = Object.keys(methods).length || unsupported.length || f.secondaryEnabled || base?.secondaryLabel !== undefined
+        || [f.min, f.max, f.step, f.safeMin, f.safeMax, f.contactDial, f.dialDivisor].some((v) => v != null)
         ? { methods, ...(unsupported.length ? { unsupported } : {}), step: f.step, min: f.min, max: f.max, safeMin: f.safeMin, safeMax: f.safeMax, scale: f.scale || undefined,
+            // Left unset (not null) while still unknown, so the library can fill it in later; null = cleared by you.
+            contactDial: f.contactDial ?? (base?.contactDial === undefined ? undefined : null),
             notation: f.notation === "thirds" ? "thirds" : undefined, dialDivisor: f.dialDivisor, secondaryLabel: f.secondaryEnabled ? f.secondaryLabel.trim() : (base?.secondaryLabel !== undefined ? "" : undefined),
             notes: Object.keys(cleanNotes).length ? cleanNotes : undefined,
             adjustmentSpans: Object.keys(spans).length ? spans : undefined, direction: f.direction === "finer-up" ? f.direction : undefined }
@@ -249,7 +254,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
           await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template.name ? copy.name : f.name });
       }
       else created = await api.post<GearT>("/api/gear", body);
-      await reload(["gear", "recipes"]);
+      await reload(item?.type === "brewer" ? ["gear", "recipes", "brews"] : ["gear", "recipes"]);
       toast(`${f.name} saved`);
       onSaved?.();
       if (created) onCreated?.(created);
@@ -422,6 +427,9 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div></div>
+            <Field label="Burrs touch at" htmlFor="ge-contact" hint={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
+              <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} fractions={f.notation === "thirds"} placeholder="not known" />
+            </Field>
             <details><summary>Advanced grind adjustments</summary>
               <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
               <div className="grid2"><Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field><Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field></div>

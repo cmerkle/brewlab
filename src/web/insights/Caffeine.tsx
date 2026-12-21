@@ -1,0 +1,38 @@
+import { useEffect, useState } from "react";
+import { api, type Brew } from "../api";
+import type { dailyCaffeine, Unit } from "../../shared/insights";
+import { CaffeineInfo } from "../CaffeineInfo";
+import { ChartCard, ColumnChart } from "./charts";
+
+const mg = (value: number) => Math.round(value).toLocaleString();
+const fullDate = (date: Date) => date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+export function CaffeineChart({ intake, unit, personId, ownLimit, onBucket }: {
+  intake: ReturnType<typeof dailyCaffeine<Brew>>; unit: Unit;
+  personId?: number; ownLimit: number; onBucket: (label: string, cups: Brew[]) => void;
+}) {
+  // Kept with whose it is, so switching people never shows the last person's limit while the new one loads.
+  const [otherLimit, setOtherLimit] = useState<{ personId: number; limitMg: number } | null>(null);
+  const limit = personId == null ? ownLimit : otherLimit?.personId === personId ? otherLimit.limitMg : null;
+  const { today, buckets } = intake;
+  useEffect(() => {
+    if (personId == null) return;
+    let live = true;
+    api.get<{ limitMg: number }>(`/api/caffeine-limit?who=${personId}`)
+      .then(({ limitMg }) => { if (live) setOtherLimit({ personId, limitMg }); }, () => { if (live) setOtherLimit(null); });
+    return () => { live = false; };
+  }, [personId]);
+  const title = unit === "day" ? "Daily caffeine intake" : `Average daily caffeine by ${unit}`;
+  const amountUnit = unit === "day" ? "mg" : "mg/day";
+  const bucketTitle = (bucket: (typeof buckets)[number]) => unit === "week" ? `Week of ${fullDate(bucket.start)}`
+    : unit === "day" ? fullDate(bucket.start) : bucket.label;
+  return <ChartCard wide title={title} testId="chart-caffeine"
+    sub={<span data-testid="caffeine-today">Today · {mg(today)}{limit != null ? ` / ${mg(limit)}` : ""} mg estimated</span>}
+    action={<CaffeineInfo />}
+    table={{ head: [unit, `Estimated caffeine (${amountUnit})`, "Cups"], rows: buckets.map((bucket) => [bucketTitle(bucket), mg(bucket.value), bucket.items.length]) }}>
+    <ColumnChart unit={[amountUnit, amountUnit]} format={mg} ariaLabel={title}
+      reference={limit != null ? { value: limit, label: `${mg(limit)} mg daily limit` } : undefined}
+      data={buckets.map((bucket) => ({ label: bucket.label, value: bucket.value,
+        open: bucket.items.length ? () => onBucket(bucketTitle(bucket), bucket.items) : undefined }))} />
+  </ChartCard>;
+}

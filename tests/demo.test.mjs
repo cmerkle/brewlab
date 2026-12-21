@@ -69,7 +69,13 @@ test("what would write outside the copy or call out is turned away", async () =>
     assert.match(r.json.error, /online demo/);
   }
   assert.ok(blocked("GET", "/api/backups/brewlab-x.db"));
+  // Express matches routes in any case and with a trailing slash; the block list must too.
+  assert.ok(blocked("POST", "/api/brew-photos/"));
+  assert.ok(blocked("POST", "/API/Brew-Photos"));
+  assert.ok(blocked("GET", "/API/BACKUPS"));
+  assert.ok(blocked("GET", "/Metrics/"));
   assert.ok(blocked("POST", "/api/inventory/1/recommend-brew"));
+  assert.ok(blocked("POST", "/api/brew-photos"));
   assert.ok(!blocked("GET", "/api/export") && !blocked("POST", "/api/discover/refresh") && !blocked("GET", "/api/about"));
   assert.equal((await a("GET", "/api/export")).status, 200, "exporting your own copy still works");
 });

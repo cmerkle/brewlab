@@ -67,6 +67,16 @@ const PAGES = [
   { name: "Coffee page log brew", hash: "brew/stash/bag-1", act: async (p) => { await p.getByTestId("coffee-log").click(); await p.getByTestId("bl-sliders").waitFor(); } },
   { name: "Brew page", hash: "brew/log", act: async (p) => { await p.locator('[data-testid="brew-details-open"]').first().click(); await p.getByTestId("brew-rate").waitFor(); } },
   { name: "Brew details", hash: "brew/log", act: async (p) => { await p.locator('[data-testid="brew-details-open"]').first().click(); await p.getByTestId("brew-rate").click(); await p.getByTestId("brew-details").waitFor(); } },
+  { name: "Brew details with rated scales", hash: "brew/log", act: async (p) => {
+    const id = await p.evaluate(async () => (await (await fetch("/api/brews", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ doseG: 20, waterG: 320, sliders: { extraction: 3, strength: 3, clarity: 5, acidity: 2, body: 2, sweetness: 4, aroma: 4 } }),
+    })).json()).id);
+    // Navigate with a fresh load so the brew is in the app's local log.
+    await p.goto(`${BASE}/#/brew/log/brew-${id}`);
+    await p.reload();
+    await p.getByTestId("brew-sliders").getByText("Aroma intensity", { exact: true }).waitFor();
+  } },
   { name: "Gear", hash: "brew/gear" },
   { name: "Water", hash: "brew/water" },
   { name: "Stash archive", hash: "brew/stash/archive" },
@@ -225,7 +235,7 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
     if ((r.right > vw + 1 || r.left < -1) && !clipped(el)) issues.push(`off-screen ${Math.round(r.left)}..${Math.round(r.right)}: ${desc(el)}`);
     // 3. text spilling out of its own box
     const cs = getComputedStyle(el);
-    if (el.children.length === 0 && el.textContent.trim() && cs.overflowX === "visible" && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && !["INPUT", "TEXTAREA", "SELECT", "svg", "path", "OPTION"].includes(el.tagName))
+    if (el.children.length === 0 && el.textContent.trim() && cs.overflowX === "visible" && el.scrollWidth > el.clientWidth + 2 && el.clientWidth > 0 && !["INPUT", "TEXTAREA", "SELECT", "svg", "path", "OPTION"].includes(el.tagName) && !(el instanceof SVGElement))
       issues.push(`text overflows its box (${el.scrollWidth}>${el.clientWidth}): ${desc(el)}`);
     // 4. overlapping siblings in a row
     if (cs.display.includes("flex") || cs.display.includes("grid")) {
@@ -321,6 +331,8 @@ async function runPage(ctx, pg, v, errs) {
 async function runPageInner(ctx, pg, v, errs) {
     // A fresh tab per screen keeps memory flat across the run.
     const p = await ctx.newPage();
+    // Measure the settled layout without sampling dialog entry animations.
+    await p.emulateMedia({ reducedMotion: "reduce" });
     p.on("dialog", (d) => d.dismiss().catch(() => {}));
     p.on("pageerror", (e) => errs.push(e.message));
     // A running brew left by an earlier screen would reopen its timer over this one. Clear it
@@ -476,6 +488,45 @@ if (!ONLY || ONLY.test("fold")) {
     const issues = await navChecks(p, { w, h, touch: true });
     total++;
     if (issues.length) report.push({ viewport: `fold/rotate → ${w}×${h}`, page: "Recipes (live resize)", issues });
+  }
+  if (ENGINE === chromium) {
+    // During an unfold the visible viewport can keep the old panel's height while the layout has resized.
+    await p.setViewportSize({ width: 466, height: 678 });
+    await p.waitForFunction(() => document.documentElement.style.getPropertyValue("--browser-viewport-height") === "678px");
+    await p.evaluate(() => Object.defineProperty(window.visualViewport, "height", { configurable: true, value: 678 }));
+    await p.setViewportSize({ width: 1000, height: 700 });
+    await p.waitForTimeout(200);
+    const issues = await navChecks(p, { w: 1000, h: 700, touch: true });
+    total++;
+    if (issues.length) report.push({ viewport: "unfold with stale visible height", page: "Recipes", issues });
+    await p.evaluate(() => {
+      delete window.visualViewport.height;
+      window.visualViewport.dispatchEvent(new Event("resize"));
+    });
+    await p.waitForFunction(() => document.documentElement.style.getPropertyValue("--browser-viewport-height") === "700px");
+    // Model a fold/browser-toolbar resize where CSS viewport units and the visible area temporarily disagree.
+    await p.evaluate(() => {
+      const viewport = window.visualViewport;
+      const visibleHeight = viewport.height - 80;
+      Object.defineProperty(viewport, "height", { configurable: true, value: visibleHeight });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    await p.waitForTimeout(200);
+    const gap = await p.evaluate(() => Math.abs(document.querySelector(".shell > .nav").getBoundingClientRect().bottom - window.visualViewport.height));
+    total++;
+    if (gap > 1) report.push({ viewport: "visible viewport resize", page: "Recipes", issues: [`tab bar misses the visible viewport by ${gap}px`] });
+
+    // An unfold can also change Safari's page scale. A previous pixel override must not pin the shell short.
+    await p.evaluate(() => {
+      const viewport = window.visualViewport;
+      delete viewport.height;
+      Object.defineProperty(viewport, "scale", { configurable: true, value: 0.85 });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    await p.waitForTimeout(200);
+    const zoomIssues = await navChecks(p, { w: 1000, h: 700, touch: true });
+    total++;
+    if (zoomIssues.length) report.push({ viewport: "unfold at 85% scale", page: "Recipes", issues: zoomIssues });
   }
   await ctx.close();
 }

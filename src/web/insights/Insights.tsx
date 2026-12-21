@@ -12,12 +12,14 @@ import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
   ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
-  usesInRange, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
+  usesInRange, dailyCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
 import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
 import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
+import { CaffeineChart } from "./Caffeine";
+import { CaffeineInfo } from "../CaffeineInfo";
 
 export const INSIGHT_TABS = [
   { id: "overview", label: "Overview" }, { id: "coffee", label: "Coffee" }, { id: "gear", label: "Gear" }, { id: "taste", label: "Taste" }, { id: "brewing", label: "Brewing" },
@@ -121,7 +123,7 @@ function EventChart<T>({ title, testId, events, range, unit, format, sub, onDay,
 
 export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const tab = insightTab(tabArg);
-  const { brews: myBrews, loaded, settings } = useData();
+  const { brews: myBrews, loaded, settings, setup } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (Your coffee, What you rate highest)
   const { me } = useMe();
   // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
@@ -160,7 +162,17 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const [coffeeChart, setCoffeeChart] = usePref<"bars" | "donut">("insights.coffeeChart", "bars");
   const [gearChart, setGearChart] = usePref<"bars" | "donut">("insights.gearChart", "bars");
   const p: Period = period in PERIODS ? period : "30d";
-  const now = new Date();
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const update = () => setClock(new Date());
+    const interval = window.setInterval(update, 60_000);
+    window.addEventListener("focus", update);
+    return () => { window.clearInterval(interval); window.removeEventListener("focus", update); };
+  }, []);
+  const day = dayKey(clock);
+  const now = brewDate(day);
+  const caffeineDate = useMemo(() => calendarDateForZone(setup?.timeZone), [setup?.timeZone]);
+  const caffeineDay = dayKey(caffeineDate(clock.toISOString()));
 
   const fromBrews = scope === "brewed" || scope === "grams";
   const d = useMemo(() => {
@@ -188,8 +200,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     }));
     const cost = costPerCup(drankInP, bagMap);
     const costPrev = prev ? costPerCup(inRange(drank, prev), bagMap) : null;
-    return { range, made, madeInP, drankInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
-  }, [brews, subject, bags, p, scope, uses]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { range, made, madeInP, drank, drankInP, taps, k, kPrev, coffeeItems, ratedWithBag, bagMap, cost, costPrev };
+  }, [brews, subject, bags, p, scope, uses, day]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const unit = unitPick ?? autoUnit(d.range);
   const tl = useMemo(() => timeline(d.madeInP, d.range, unit, (b) => b.doseG ?? 0), [d, unit]);
@@ -200,6 +212,15 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
   const usedTl = useMemo(() => eventTimeline(used, d.range, unit), [used, d, unit]);
+  const caffeine = useMemo(() => {
+    if (who === "household" || tab !== "overview") return null;
+    const today = brewDate(caffeineDay);
+    const first = p === "all" ? d.drank.reduce((earliest, brew) => {
+      const date = caffeineDate(brew.brewedAt);
+      return date < earliest ? date : earliest;
+    }, today) : null;
+    return dailyCaffeine(d.drank, periodRange(p, today, first), unit, caffeineDate);
+  }, [d.drank, who, tab, p, unit, caffeineDate, caffeineDay]);
   const costTl = useMemo(() => costTimeline(d.drankInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
   const nBrews = d.madeInP.length;
   const brewStreak = streak(d.made, now);
@@ -287,9 +308,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       </div>
 
       {viewingLoading ? <p className="muted" role="status">Loading Insights…</p> : tab === "overview" && <>
-      {/* Brews made leads full width on a phone (its sparkline gets the room), then Coffee used + Average rating, then six in pairs/threes. */}
       <div className="insight-kpis" data-testid="insight-kpis">
-      <MetricCards label="Headline numbers" className="insight-hero" leadWide tiles={[
+      <MetricCards label="Headline numbers" className="insight-hero" max={2} tiles={[
         { key: "cup", label: `Brews made · ${periodLabel.toLowerCase()}`, value: nBrews.toLocaleString(), valueTestId: "hero-brews", featured: true,
           spark: tl.map((b) => b.brews),
           sub: delta(d.k.brews, d.kPrev?.brews ?? null, p) ?? `Since ${d.range.from.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` },
@@ -299,7 +319,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         { key: "rating", label: "Average rating", value: d.k.avgRating != null ? `${d.k.avgRating}★` : "—", featured: true,
           spark: ratingTl.map((b) => (b.rated ? b.ratingSum / b.rated : null)),
           sub: delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`) },
-]} />
+        ...(caffeine ? [{ key: "caffeine" as const, label: "Avg daily caffeine", value: Math.round(caffeine.average).toLocaleString(),
+          unit: "mg", featured: true, testId: "kpi-caffeine", action: <CaffeineInfo />, spark: caffeine.buckets.map((b) => b.value) }] : []),
+      ]} />
       <MetricCards label="Overview totals" max={3} tiles={[
         { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },
         { key: "dose", label: "Coffees", value: String(d.k.coffees), testId: "kpi-coffees" },
@@ -309,6 +331,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         { key: "time", label: "Brewing streak", value: String(brewStreak), unit: brewStreak === 1 ? "day" : "days" },
       ]} />
       </div>
+
+      {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} personId={person?.id}
+        ownLimit={settings.dailyCaffeineLimitMg}
+        onBucket={(label, cups) => openDrill("Caffeine intake", label, { cups, noun: "cup", caffeine: true })} />}
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}
       <div className="insights-grid">

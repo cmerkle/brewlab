@@ -209,7 +209,7 @@ html:not(.tabbar) .nav .mobile-only { display: none; }
 html.tabbar body { overflow: hidden; overscroll-behavior: none; }
 /* Backstop: if iOS ever leaves a gap below the bar, it matches the bar instead of a dark strip. */
 html.tabbar, html.tabbar body { background: var(--bar); }
-html.tabbar .shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); }
+html.tabbar .shell { display: flex; flex-direction: column; height: 100vh; height: var(--browser-viewport-height, 100dvh); background: var(--bg); }
 /* iOS 26 home-screen apps report 100dvh / 100% short by the status-bar height when the page is
    shorter than the screen (WebKit bug 301108) — the "tall bar / gap" seen on the unfolded iPhone
    Duo. 100lvh reads the full height there; keep the document at least screen-tall too.
@@ -828,8 +828,11 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .chart { position: relative; width: 100%; min-width: 0; }
 .chart svg { display: block; overflow: visible; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .column-reference { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; }
 .chart .axis { stroke: var(--muted); stroke-opacity: .5; stroke-width: 1; }
 .chart .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.taste-plot-ends { display: flex; justify-content: space-between; gap: 8px; font-size: .72rem; overflow-wrap: anywhere; }
+.taste-plot-ends > :last-child { text-align: right; }
 .chart .peak { fill: var(--text); font-size: 12px; font-weight: 700; }
 .chart .col { fill: var(--chart-1); transition: opacity .1s; }
 .chart .col.hot { opacity: .72; }
@@ -1331,21 +1334,23 @@ li.card.entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 
 .water-chip svg { color: var(--muted); }
 .entry-notes { margin: 0; white-space: pre-wrap; line-height: 1.5; }
 .entry-actions { gap: 8px; }
-/* A brew's scales, one per row: low word, five dots, high word, then the words for where it landed. */
-ul.slider-dots { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: auto auto auto 1fr; align-items: center; gap: 6px 10px; font-size: .86rem; }
-ul.slider-dots > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
-.slider-dots > li > .muted:first-child { text-align: right; }
-.slider-dots .dots { display: inline-flex; align-items: center; gap: 4px; }
-.slider-dots .dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--fill); }
-.slider-dots .dots i.on { background: var(--chart-1); width: 10px; height: 10px; }
-.slider-said { color: var(--text); padding-left: 6px; }
-@media (max-width: 360px) { ul.slider-dots { font-size: .8rem; gap: 6px 6px; } .slider-said { display: none; } }
+ul.slider-dots { list-style: none; width: min(100%, 22rem); margin: 0 auto; padding: 0; display: grid; gap: 10px; font-size: .86rem; line-height: 1.35; }
+ul.slider-dots > li { position: relative; display: grid; grid-template-columns: min(31%, 4.8rem) minmax(0, 1fr) min(31%, 4.8rem); align-items: center; gap: 3px 8px; }
+.slider-name { grid-column: 1 / -1; text-align: center; font-weight: 600; overflow-wrap: anywhere; }
+.slider-low, .slider-high { font-size: .8rem; overflow-wrap: anywhere; }
+.slider-low { text-align: right; }
+.slider-dots .dots { position: relative; display: flex; align-items: center; justify-content: space-between; }
+.slider-dots .dots::before { content: ""; position: absolute; inset-inline: 6px; top: 50%; border-top: 1px solid var(--line); }
+.slider-dots .dots i { position: relative; display: grid; place-items: center; width: 12px; height: 12px; }
+.slider-dots .dots i::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--fill-2); }
+.slider-dots .dots i.on::after { width: 12px; height: 12px; background: var(--chart-1); }
 /* The scales in a form: a label, then five stops between two words (tap the chosen one again to clear). */
 div.group > .slider-fields { flex-direction: column; align-items: stretch; gap: 10px; padding-top: 10px; padding-bottom: 12px; }
 .scale-row { display: flex; flex-direction: column; gap: 4px; }
 .scale-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.roaster-note-fields .scale-head > span:first-child { overflow-wrap: anywhere; min-width: 0; }
 .scale-line { display: grid; grid-template-columns: minmax(52px, 1fr) auto minmax(52px, 1fr); align-items: center; gap: 8px; max-width: 420px; width: 100%; margin: 0 auto; }
-.scale-end { font-size: .82rem; color: var(--muted); }
+.scale-end { font-size: .82rem; color: var(--muted); hyphens: auto; overflow-wrap: anywhere; }
 .scale-end:first-child { text-align: right; }
 .scale-stops { display: inline-flex; align-items: center; gap: 6px; position: relative; }
 .scale-stops::before { content: ""; position: absolute; left: 14px; right: 14px; top: 50%; border-top: 2px solid var(--fill); z-index: 0; }
@@ -1654,7 +1659,7 @@ ul.taste-cups > li + li { border-top: 1px solid var(--line); }
   border-radius: 8px; color: inherit; font: inherit; font-weight: 400; text-align: left; cursor: pointer; }
 @media (hover: hover) { .taste-cup:hover { background: var(--fill); } }
 a.taste-cup { text-decoration: none; }
-.taste-cup > span:first-child { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.taste-cup > span:first-child { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .taste-cup-rating { font-weight: 600; white-space: nowrap; }
 .taste-cup-scale { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 
@@ -1669,6 +1674,21 @@ a.taste-cup { text-decoration: none; }
 h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
+.cup-profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); align-items: start; gap: 16px; }
+.cup-scales { min-width: 0; }
+.scale-group-title { margin: 0; }
+.cup-scales .scale-group-title { text-align: start; }
+.cup-scales .slider-dots, .cup-scales .scale-group-title { width: calc(100% - clamp(8px, 5%, 32px)); margin-inline: auto; }
+.flavour-radar { display: block; width: min(100%, 420px); height: auto; margin-inline: auto; }
+.flavour-radar .radar-grid { stroke: var(--line); fill: none; }
+.flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }
+.flavour-radar .radar-profile,
+.flavour-radar .radar-segment { stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.flavour-radar .radar-point { fill: var(--chart-1); stroke: var(--surface); stroke-width: 1.5; }
+.flavour-radar .radar-label { fill: var(--text); font-size: 13px; font-weight: 600; }
+.flavour-radar .radar-label.unrated,
+.flavour-radar .radar-value { fill: var(--muted); }
+.flavour-radar .radar-value { font-size: 11px; font-weight: 500; }
 /* Metric cards: a 12-track grid; MetricCards gives each card its span per container width (--sp-s / --sp-m / --sp-w), sharing a
    short row evenly so a row never ends ragged. A card alone in its row (.lone-*) is a strip: label left, number right. */
 .metric-cards { container-type: inline-size; min-width: 0; }
@@ -1694,6 +1714,7 @@ h3.eyebrow { margin: 0; }
 .tile-recipe .num { font-size: 1.2rem; }
 .coffee-stats .tile-time .num { font-size: 1.3rem; }
 .tile-head svg { flex: none; }
+.tile-head > .caffeine-info, .fact-with-action > .caffeine-info { width: 26px; height: 26px; min-height: 26px; margin-block: -4px; }
 .range-bar { position: relative; height: 8px; border-radius: 999px; background: var(--fill); margin: 6px 0; }
 .range-segment { position: absolute; inset-block: 0; left: 0; border-radius: inherit; }
 .range-fill { background: var(--accent-text); }
@@ -1719,6 +1740,7 @@ dl.rows > div, ul.rows > li { display: flex; justify-content: space-between; ali
 dl.rows > div:first-child, ul.rows > li:first-child { border-top: 0; padding-top: 0; }
 dl.rows > div:last-child, ul.rows > li:last-child { padding-bottom: 0; }
 dl.rows dt, .recipe .switcher > label { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); flex: none; white-space: nowrap; }
+dl.rows dt.fact-with-action { display: flex; flex: 0 1 auto; align-items: center; gap: 3px; white-space: normal; }
 dl.rows dd { flex: 1; margin: 0; text-align: right; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 dl.rows > .water-additive-group { display: block; }
 .water-additive-group dt { margin-bottom: 4px; }
@@ -1903,10 +1925,15 @@ div.group > :is(label.check, .check-info) input[type="checkbox"]:checked::after 
 .bag-remaining-bar .range-bar { height: 6px; margin: 2px 0 0; }
 .insight-kpis { display: flex; flex-direction: column; gap: 10px; }
 /* Brewing / Coffee tab settings charts: two a row on wide screens (an even 2 × 2), one on phones; Grind sits above them, full width. */
-.taste-panels-even { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
-@media (min-width: 700px) { .taste-panels-even { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.taste-panels-even, .taste-grind .taste-panels { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 280px), calc(50% - 6px)), 1fr)); }
+:is(.taste-panels-even, .taste-grind .taste-panels) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .taste-grind { margin-bottom: 4px; }
-.taste-grind .taste-panels:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.taste-profile .taste-figs { position: relative; }
 .finding-details { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .photo-thumb-btn { padding: 0; margin: 0; border: 0; background: none; min-height: 0; border-radius: 10px; cursor: zoom-in; flex: none; }
+.brew-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 120px)); gap: 10px; }
+.brew-photos img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; }
+.brew-photos .photo-thumb-btn { display: block; width: 100%; }
 .photo-large { display: block; max-width: 100%; max-height: calc(100dvh - 140px); margin: 0 auto; border-radius: 12px; object-fit: contain; }
+
+.photo-unavailable { display: block; padding: 6px; overflow-wrap: anywhere; }

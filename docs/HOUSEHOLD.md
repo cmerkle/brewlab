@@ -97,6 +97,12 @@ where they add their own rating and notes (only the brewer edits the dose, grind
   **Average rating**. The Household view counts each brew once, at its full dose. It averages the
   ratings and scale answers from the people who drank that brew, rounding to the nearest half
   star and scale stop. An unanswered rating or scale is left out of its average.
+- Each drinker can score the roaster’s tasting notes from 1 to 5. Insights averages their answered
+  notes into a single score per cup. The Household view averages those drinker scores to get
+  one score per brew, with the same weight for each drinker who answered.
+- **Daily caffeine intake** shows each person’s share of the estimated caffeine from their logged brews.
+  Each person sets their own daily limit in Brewing settings. People who can view that person’s
+  shared Insights can see the limit on their chart.
 - The Coffee tab's bag table uses the stash you can see and your own brew history, even when
   you select someone else. Bag spending and finished counts also follow stash sharing.
 - Each drinker's rating feeds their own Discover taste.
@@ -273,9 +279,10 @@ password), and unticked otherwise. Tokens you keep go on working; tokens you del
 - Signing out happens on the server first. If Brewlab can't be reached, a bar says you're still
   signed in, with **Try again**; nothing pretends otherwise. A brew in progress on the device is only
   discarded after asking.
-- Uploaded photos follow sharing: a bag's photo opens only for people who can see that bag, and a
-  photo not yet on a bag only for whoever uploaded it; a bag can only be given a photo its editor may
-  open. Profile pictures are for everyone signed in.
+- Uploaded photos follow sharing. A bag photo follows stash access. A brew photo is visible to its
+  brewer and recorded drinkers, and to the whole household when brew logs are shared. Only the
+  brewer can add or remove photos from that brew.
+  Profile pictures are visible to everyone signed in.
 - Links stored with bags, Discover picks and avoids (typed, imported or from an AI answer) must be
   http(s); nothing else is saved or shown as a link.
 - Sign-in protects your data from other people on your network. It isn't a reason to put Brewlab

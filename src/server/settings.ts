@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
 import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
+import { DEFAULT_CAFFEINE_LIMIT_MG } from "../shared/caffeine.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
@@ -25,7 +26,9 @@ const PrefTagSchema = z.object({
 });
 const PrefListSchema = z.array(PrefTagSchema).max(150).refine((l) => new Set(l.map((t) => t.id)).size === l.length, "Two tags in one list have the same id");
 const SectionSchema = z.object({ prefer: PrefListSchema, avoid: PrefListSchema, exclude: PrefListSchema });
+const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(-100).max(100)));
 export const SettingsSchema = z.object({
+  dailyCaffeineLimitMg: z.number().int().positive(),
   tempUnit: z.enum(["C", "F"]),
   /** A coffee's elevation, shown and typed in metres or feet (stored in metres). */
   elevationUnit: z.enum(["m", "ft"]),
@@ -52,10 +55,11 @@ export const SettingsSchema = z.object({
   /** Brew setup: move the grind when the dose differs from the recipe's. */
   doseNudge: z.object({
     enabled: z.boolean(),
-    /** % of the grinder's range for the method, per doubling of the dose. */
+    /** Legacy coefficient used to calibrate automatic movements. */
     percent: z.number().min(0).max(100),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
     coefficients: z.partialRecord(z.enum(METHODS), z.number().min(0).max(100)).optional(),
+    percentages: GrindPercentagesSchema.optional(),
   }),
   /** Brew setup: stretch or shorten the step times when the dose differs from the recipe's (Brew setup's field starts here). */
   timeNudge: z.object({
@@ -77,6 +81,7 @@ export const SettingsSchema = z.object({
     baseline: z.string().regex(/^[a-z0-9-]{1,40}$/),
     shifts: z.record(z.string().regex(/^[a-z0-9-]{1,40}$/), z.number().min(-50).max(50)),
     methods: z.array(z.enum(METHODS)).max(METHODS.length),
+    percentages: GrindPercentagesSchema.optional(),
   }),
   /**
    * Brew improvement suggestions (off by default): after a brew, what to change next time, from how
@@ -104,6 +109,8 @@ export const SettingsSchema = z.object({
   }),
   /** Backups: how many snapshots to keep (newest first). null = the BACKUP_KEEP default. */
   backupKeep: z.number().int().min(1).max(365).nullable(),
+  /** Household: keep a copy of the uploads (photos) in the backup folder with each snapshot (backup.ts `mirrorUploads`). */
+  backupPhotos: z.boolean(),
   /**
    * What the household shares (the admin's choice): gear, stash and water on/off (off = each
    * person's own); recipes off / recipe by recipe / all; Insights (see the household's or one
@@ -135,9 +142,10 @@ export type Settings = z.infer<typeof SettingsSchema>;
 export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Settings["sessions"];
 export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
+  dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
   tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: { ...DEFAULT_APPEARANCE },
-  prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null,
+  prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null, backupPhotos: false,
   restWindows: {},
   freshness: { ...DEFAULT_FRESHNESS },
   sharing: { ...DEFAULT_SHARING },

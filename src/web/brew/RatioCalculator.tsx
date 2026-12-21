@@ -19,7 +19,7 @@ export function useHeldRatio(initDose: number | null, initWater: number | null, 
     setS((cur) => ratioEdit(cur, field, n, lock, last));
   };
   /** Both at once (e.g. a suggestion's new dose with the same water); the ratio follows. */
-  const setBoth = (d: number | null, w: number | null) => setS((cur) => ({ dose: d, water: w, ratio: d && w ? ratioOf(d, w) : cur.ratio }));
+  const setBoth = (d: number | null, w: number | null, ratio?: number | null) => setS((cur) => ({ dose: d, water: w, ratio: ratio === undefined ? (d && w ? ratioOf(d, w) : cur.ratio) : ratio }));
   return {
     dose: s.dose, water: s.water, ratio: s.ratio, last, lock, setLock,
     setDoseTyped: (n: number | null) => edit("dose", n),

@@ -59,6 +59,23 @@ try {
 
   const p = await member.newPage();
   p.setDefaultTimeout(8000);
+  async function caffeineHelp(scope, limit = false) {
+    const title = "How caffeine is estimated";
+    const button = scope.getByRole("button", { name: title });
+    await button.click();
+    const dialog = p.getByRole("dialog", { name: title });
+    await waitText(dialog, "12 mg/g for Arabica");
+    await waitText(dialog, "Who drank this?");
+    if (limit) await waitText(dialog, "Your daily limit is a personal reference");
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+  }
+  await p.goto("/#/more/settings/brewing");
+  const limit = p.getByTestId("caffeine-limit-settings");
+  await caffeineHelp(limit, true);
+  await limit.getByLabel("Daily limit").fill("275");
+  await limit.getByRole("button", { name: "Save", exact: true }).click();
+  await waitText(p.getByText("Caffeine limit saved", { exact: true }), "Caffeine limit saved");
   await p.goto("/#/brew/insights");
   await p.getByRole("button", { name: period }).click();
   assert.equal(await made(p).textContent(), "0");
@@ -66,6 +83,41 @@ try {
   await waitText(p.getByTestId("chart-when"), "No brews in this period.");
   await waitText(grams(p), "18 g");
   await waitText(p.getByTestId("kpi-cup-cost"), "$1.20");
+  const halfMg = Math.round(brew.caffeineMg / 2);
+  await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
+  const average = p.getByTestId("kpi-caffeine");
+  await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 7)} mg`);
+  await caffeineHelp(average);
+  await average.getByTestId("sparkline").waitFor();
+  assert.equal(await made(p).evaluate((value) => getComputedStyle(value.closest(".num-tile")).gridColumnStart), "span 6",
+    "Brews made occupies half the headline row");
+  await p.getByRole("button", { name: "90 days" }).click();
+  const chart = p.getByTestId("chart-caffeine");
+  await caffeineHelp(chart);
+  const sameGrouping = () => p.waitForFunction(() => {
+    const caffeine = document.querySelectorAll('[data-testid="chart-caffeine"] .hit').length;
+    const brews = document.querySelectorAll('[data-testid="chart-timeline"] .hit').length;
+    return caffeine > 0 && caffeine === brews;
+  });
+  await chart.getByRole("heading", { name: "Average daily caffeine by week" }).waitFor();
+  await sameGrouping();
+  await chart.getByRole("button", { name: /mg\/day.*Open details/ }).waitFor();
+  await p.getByTestId("insights-unit").getByRole("button", { name: "Month", exact: true }).click();
+  await chart.getByRole("heading", { name: "Average daily caffeine by month" }).waitFor();
+  await sameGrouping();
+  assert.equal(await chart.getByRole("button", { name: /earlier days|later days/i }).count(), 0);
+  await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 90)} mg`);
+  await p.getByRole("button", { name: period }).click();
+  await p.getByTestId("chart-caffeine").getByTestId("column-reference").waitFor();
+  await p.getByTestId("chart-caffeine").getByRole("button", { name: new RegExp(`${halfMg} mg.*Open details`) }).click();
+  await waitText(details(p), `${halfMg} mg estimated`);
+  await caffeineHelp(details(p));
+  await back(p);
+  await p.goto(`/#/brew/log/brew-${brew.id}`);
+  await waitText(p.getByTestId("brew-caffeine"), `${halfMg} mg`);
+  await waitText(p.getByTestId("brew-caffeine"), `${Math.round(brew.caffeineMg)} mg in the full brew`);
+  await caffeineHelp(p.getByTestId("brew-caffeine"));
+  await p.goto("/#/brew/insights");
   console.log("✓ Pat drank 12 g and used 6 g, with no brews made");
 
   const dialog = p.getByRole("dialog");
@@ -156,6 +208,7 @@ try {
   await a.reload();
   await waitText(made(a), /^1$/);
   await waitText(grams(a), "18 g");
+  await waitText(a.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
   await a.getByTestId("chart-when").locator('[role="button"]').tap();
   await waitText(details(a), "North Slope");
   assert.equal(await details(a).locator(".taste-cup").count(), 1);
@@ -188,6 +241,7 @@ try {
   await who(a, "Household").click();
   await tab(a, "Overview");
   await waitText(a.getByTestId("chart-ratings"), "household brews");
+  assert.equal(await a.getByTestId("chart-caffeine").count(), 0, "there is no household-wide caffeine limit");
   await a.getByTestId("chart-ratings").getByRole("button", { name: /^4★:.*brew/ }).click();
   await details(a).getByRole("button", { name: /Twin Hills/ }).click();
   const householdDetails = a.getByTestId("brew-details");
@@ -221,6 +275,21 @@ try {
   await a.getByTestId("chart-best").waitFor();
   assert.equal(await a.getByTestId("insights-who").count(), 0);
   console.log("✓ Shared topics and drill-downs agree across all five tabs. Stash and Insights sharing work independently.");
+
+  const editBag = await call(admin, "/inventory", "POST", { name: "Example Caffeine Lot" });
+  const editBrew = await call(admin, "/brews", "POST", { inventoryId: editBag.id, doseG: 20, waterG: 320, method: "pourover" });
+  await a.goto(`/#/brew/stash/bag-${editBag.id}`);
+  await a.reload();
+  await a.getByTestId("coffee-edit").click();
+  const species = a.locator("#bf-species");
+  const robusta = (await species.locator("option").allTextContents()).find((label) => /robusta/i.test(label));
+  assert.ok(robusta);
+  await species.selectOption({ label: robusta });
+  await a.getByRole("dialog").getByRole("button", { name: "Save bag", exact: true }).click();
+  await waitText(a.getByText("Bag updated", { exact: true }), "Bag updated");
+  await a.evaluate((id) => { location.hash = `#/brew/log/brew-${id}`; }, editBrew.id);
+  await waitText(a.getByTestId("brew-caffeine").locator(".num"), "396 mg");
+  console.log("✓ Editing a bag updates caffeine estimates without reloading the page.");
 } finally {
   try {
     if (enabled) {

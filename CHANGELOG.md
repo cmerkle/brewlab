@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.21.0
+
+- Grind moves for dose, roast and trials are a percentage of the distance from where the burrs touch. Library grinders whose dial counts from closed burrs have it filled in (installed copies too, keeping your ranges); set *Burrs touch at* in the gear editor for others. Until then 0 is assumed and Brew setup and Settings say so. Settings and Brew setup show moves in the grinder's units, and percentages can be negative.
+- *Save to recipe* after a better trial changes only what was tested (grind by the trial's step, temperature, the tested ratio at the recipe's amounts, a technique into the notes) and lists each change. *Save as a new recipe* keeps the whole setup as brewed.
+- A trial that rated the same or lower offers *Go back next time*: Brew setup then offers the earlier settings.
+- After saving a brew, see about how much caffeine you've had that day against your limit.
+- The coffee page shows *Notes you found*: the roaster's notes averaged over the cups where you scored them.
+- Optionally keep a copy of photos with the backups (Settings → Data → Backups), updated with only what changed.
+- When Brew setup's trial is for another coffee, it says which and offers to switch to it.
+- Decaffeination methods are no longer listed as processes; caffeine estimate numbers are catalog data with sources.
+- *Save to recipe* is applied by the server in one step and only once: a retry or a second device can't apply it twice, and if the recipe changed since the card was shown it asks you to check again. A better trial without a recipe of yours offers *Save as a new recipe…*, opening the recipe editor with the brewed setup.
+- A trial counts only if the setting really moved from the earlier brew in the suggested direction; pending trials are rechecked against the brew and the grinder's current dial (step and notation). AI grind suggestions are capped from burr contact and the prompt gives the dial's direction, step, safe limits and contact point.
+- The assistant sees a brew's roaster-note scores and a grinder's burr contact point (and says when 0 is assumed). Prometheus has the combined roaster-note score and answers per stop (no note names in labels); the Grafana dashboard shows them.
+- Security: paths written in capitals (for example `/API/…`, `/UPLOADS/…`) were served without sign-in while sign-in was on, and could bypass the online demo's blocked list. They are now treated like their lower-case form. Update if sign-in is on and the instance is reachable by others.
+- Photo copy with the backups keeps photos that the database or any kept snapshot still uses, includes profile pictures, and removes nothing if a snapshot can't be read. The setting belongs to the install (not in JSON exports).
+- Fixes: a custom grinder with only its dial (limits, step, burr contact) and no method ranges keeps it; an older client's edit keeps the grinder's burr contact; a JSON restore brings gear up to the library like a restart; brews from a bag without tasting notes don't offer notes added to the bag later; a blend component with a 0% share doesn't count for caffeine, and a bag name like "Half Caff" applies only to components without their own decaf status; *Notes you found* shows each average and breaks ties by brew; Brew setup's calibrate note shows even when a dose or roast move rounds to nothing; trial previews show oz when that's your unit; the caffeine limit no longer shows the previous person's while switching.
+- Fixes: For next time uses your own rating threshold everywhere; the assistant sees only suggestions you can see; a confirmed technique trial is remembered; roaster-note scales use the same end words everywhere.
+
+- Keep past caffeine estimates after deleting a bag. Bag photo, product page and online imports read decaffeination separately, and the Stash and Brew setup identify decaf coffees.
+- Preview and undo a trial in Brew setup. Pending grind trials respect the grinder’s current settings. Revisit rated trials under Dialing in → Compare on the coffee page.
+- Include bag and brew photos when exporting to a new installation. Show a fallback for photos that are unavailable.
+- Fill the last Insights chart row at every width and preserve list semantics for saved tasting scales.
+
+- Set decaffeination separately from the original coffee process on bags, Discover suggestions and blend components. Imports and assistant drafts carry both fields into the Stash. Caffeine estimates use the explicit setting when available.
+- Show estimated caffeine on each brew’s details. The Overview chart and average sparkline follow Day, Week and Month. Shared brews split evenly. Caffeine estimates are also available to the assistant and in Prometheus and Grafana.
+- Caffeine info buttons in the Brew Log, Insights and Brewing settings explain the dose, bean, blend and extraction assumptions and how shares and daily limits work.
+- Saved brew scales and roaster-note scores show a title above centered, connected dots with an endpoint label on each side. Insights names aroma **Aroma intensity** in its chart controls and headings.
+- In mobile Safari, the bottom tabs follow the visible browser height and use the layout height when unfolding leaves stale dimensions or changes the page scale.
+- Rate aroma intensity from faint to pronounced in the Brew Log and explore it in Insights.
+- Brew details show an eight-axis flavour radar including aroma. The radar sits to the left of the scales on wide screens.
+- Insights uses scale names in table headings and menus, and puts the endpoint labels beneath the numbered stops.
+- Rate how clearly you tasted each of the roaster’s notes on a brew. Insights uses one combined scale across coffees for Taste charts and as an outcome on Coffee and Brewing.
+- Add and remove photos on Brew Log entries, including after a timed brew. Brew photos follow household access to the brew.
+- For next time sizes trials from the brew and its history. Poorly rated filter brews get a measurable first adjustment, with smaller moves for fine-tuning. It can test ratio for a weak, bitter cup or give a pour-count or agitation trial when the brew points to technique.
+- Dose and roast adjustments use a percentage of the starting grind setting. Set it per grinder and brew method, or use the automatic percentages.
+- For next time suggests one change at a time. AI chooses the grind movement for each brew, within grinder and trial limits, and Brewlab can split the difference when comparable brews land on opposite sides of the target.
+- Re-brew keeps the logged grind and pours. Follow-up checks for changes in coffee, gear, brew settings and pours before crediting a better rating. Rate a trial later in Brew Details or confirm a technique when logging it.
+- Hide the empty grinder conversion warning on recipes without a grinder.
+- Keep automatic 1Zpresso K-Ultra suggestions above the grinder’s closed-burr calibration point.
+
 ## 0.20.1
 
 - Household Insights counts each brew once and averages ratings and scale answers from the people who drank it. Household brew details are read-only and still show each drinker's rating.

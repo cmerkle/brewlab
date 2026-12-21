@@ -1,3 +1,4 @@
+import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { CATEGORIES } from "./catalog.js";
 import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
@@ -10,6 +11,8 @@ const carried = z.object({ raw: z.record(z.string(), z.unknown()), base: z.recor
   .refine((c) => JSON.stringify(c).length <= CARRIED_MAX_BYTES, "That CoffeeJSON entry is too big to keep with it.").nullable().optional();
 
 import { MAX_COMPONENTS, componentsProblem, tidyComponents } from "../shared/composition.js";
+import { DECAFFEINATION_METHODS, type Decaffeination } from "../shared/decaffeination.js";
+const decaffeination = z.enum(Object.keys(DECAFFEINATION_METHODS) as Decaffeination[]).nullable().optional();
 import { MAX_ELEVATION_M, strictElevation } from "../shared/elevation.js";
 
 /** Numeric limits — the single source for server validation AND form inputs (served at /api/schema). */
@@ -101,7 +104,13 @@ export const TimelineSchema = z.object({
 const linkUrl = z.string().max(2000).nullable().optional()
   .refine((u) => u == null || u.trim() === "" || httpUrl(u) != null, "Links must start with http:// or https://")
   .transform((u) => (u == null || u.trim() === "" ? null : httpUrl(u)));
+export const RoasterNoteScoresSchema = z.array(z.object({
+  note: z.string().trim().toLowerCase().min(1).max(60),
+  score: z.number().int().min(1).max(5),
+})).max(40).refine((scores) => new Set(scores.map(({ note }) => note)).size === scores.length, "Rate each roaster note once.");
+
 export const BrewSchema = z.object({
+  photos: z.array(z.string().regex(BREW_PHOTO_PATH)).max(MAX_BREW_PHOTOS).optional(),
   recipeId: z.number().int().nullable().optional(),
   recipeName: str(200),
   brewerId: str(100),
@@ -130,9 +139,11 @@ export const BrewSchema = z.object({
   processTags: tagList.optional(),
   /** Taste sliders, 1–5 by slider id (your own, like tasteTags). */
   sliders: z.record(z.string().regex(/^[a-z0-9-]{1,30}$/), z.number().int().min(1).max(5)).refine((o) => Object.keys(o).length <= 10, "Too many sliders").optional(),
+  roasterNoteScores: RoasterNoteScoresSchema.optional(),
   timeline: TimelineSchema.nullable().optional(),
   /** This brew followed the suggestion made for that earlier brew (its id). */
   suggestionFrom: z.number().int().nullable().optional(),
+  techniqueTried: z.boolean().optional(),
   /** false = you made it for the people in `drinkers` and didn't drink it yourself (default true). */
   brewerDrank: z.boolean().optional(),
 });
@@ -180,6 +191,7 @@ const elevNeedsLow: typeof elevOrder = [
 const ComponentFields = z.object({
   coffeejsonIndex,
   name: str(200), origin: str(200), processMethod: str(200), variety: str(200), species: str(100), producer: str(200),
+  decaffeination,
   elevationLow: elev, elevationHigh: elev, elevation: str(100),
   pct: z.number().min(0).max(100).nullable().optional(),
 });
@@ -189,7 +201,7 @@ const ComponentSchema = ComponentFields.refine(...elevOrder).refine(...elevNeeds
 export function researchComponents(input: unknown, warn: (what: string) => void): z.infer<typeof ComponentSchema>[] | null {
   if (input == null) return null;
   if (!Array.isArray(input)) { warn("the malformed blend components"); return null; }
-  const fields = ComponentFields.pick({ name: true, origin: true, processMethod: true, species: true, variety: true, producer: true, pct: true }).shape;
+  const fields = ComponentFields.pick({ name: true, origin: true, processMethod: true, decaffeination: true, species: true, variety: true, producer: true, pct: true }).shape;
   const parts = input.flatMap((x, i) => {
     const label = `component ${i + 1}`;
     if (!x || typeof x !== "object" || Array.isArray(x)) { warn(label); return []; }
@@ -215,6 +227,7 @@ export const InventorySchema = z.object({
   roaster: str(200),
   origin: str(200),
   processMethod: str(200),
+  decaffeination,
   /** Variety or cultivar ("Caturra, Castillo") and producer (farm or person): free text. */
   variety: str(200),
   producer: str(200),
@@ -251,6 +264,7 @@ export const RecommendationSchema = z
     roaster: z.string().max(200).nullable().optional(),
     origin: z.string().max(200).nullable().optional(),
     processMethod: z.string().max(200).nullable().optional(),
+    decaffeination,
     tastingNotes: z.string().max(1000).nullable().optional(),
     roastLevel: z.string().max(100).nullable().optional(),
     priceAmount: z.number().nullable().optional(),
@@ -272,6 +286,7 @@ export const GrindRangesSchema = z
     scale: z.string().max(300).optional(),
     min: z.number().nullable().optional(),
     max: z.number().nullable().optional(),
+    contactDial: z.number().nullable().optional(),
     safeMin: z.number().nullable().optional(),
     safeMax: z.number().nullable().optional(),
     step: z.number().positive().nullable().optional(),
@@ -340,6 +355,7 @@ export const CandidateSchema = z.object({
   roaster: z.string().trim().min(1, "Roaster is required").max(200),
   origin: str(200),
   processMethod: str(200),
+  decaffeination,
   tastingNotes: str(1000),
   roastLevel: str(100),
   ...coffeeExtras,

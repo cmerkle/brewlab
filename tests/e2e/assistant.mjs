@@ -255,7 +255,7 @@ try {
   await page.getByRole("button", { name: "Review brew" }).waitFor();
   // Closing keeps the conversation (no question), and opening continues it, also after a reload, with an unsent message.
   let asked = 0; const countDialogs = () => { asked++; }; page.on("dialog", countDialogs);
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.getByTestId("assistant").waitFor({ state: "detached" });
   page.off("dialog", countDialogs); assert.equal(asked, 0, "closing a kept conversation doesn't ask");
   await page.getByRole("button", { name: "Brewlab assistant" }).click();
@@ -272,12 +272,12 @@ try {
   await page.getByTestId("assistant-continued").getByRole("button", { name: "New conversation" }).click();
   await page.getByRole("heading", { name: "What would you like to brew?" }).waitFor();
   assert.equal(await page.locator("#assistant-message").inputValue(), "");
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.getByTestId("assistant").waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Brewlab assistant" }).click();
   await page.getByRole("heading", { name: "What would you like to brew?" }).waitFor();
   assert.equal(await page.getByTestId("assistant-continued").count(), 0);
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.getByTestId("assistant").waitFor({ state: "detached" });
   // Ask the assistant about a bag: it opens about that bag, and the request says so (and which page).
   await page.getByTestId(`bag-${sized.id}`).getByRole("button", { name: `More actions for ${sized.name}` }).click();
@@ -290,7 +290,7 @@ try {
   assert.equal(await page.getByTestId("assistant-lookups").innerText(), `Looked at bag: ${sized.name}`, "a streamed reply is read to the end");
   await page.getByRole("button", { name: `Stop asking about ${sized.name}` }).click();
   assert.equal(await page.getByTestId("assistant-about").count(), 0);
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.getByTestId("assistant").waitFor({ state: "detached" });
   // The other ways in: a brew's details, a recipe, and Brew setup (with what's on screen).
   const closeAssistant = async () => { await page.getByRole("button", { name: "Back", exact: true }).last().click(); await page.getByTestId("assistant").waitFor({ state: "detached" }); };
@@ -320,7 +320,7 @@ try {
   const setupFocus = bodies.at(-1).focus;
   assert.equal(setupFocus.kind, "setup"); assert.ok(setupFocus.setup.doseG > 0, "what's on screen goes with it");
   await closeAssistant();
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.goto(`${base}/#/more/settings/discover`);
   const toggle = page.getByTestId("assistant-settings").getByRole("group", { name: "Brewlab assistant" });
   await toggle.getByRole("button", { name: "Off" }).click();
@@ -336,11 +336,11 @@ try {
   await page.locator(".assistant-button").click();
   await page.locator("#assistant-message").fill("Not kept");
   page.once("dialog", (d) => { assert.match(d.message(), /hasn't been sent/); d.accept(); });
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
   await page.getByTestId("assistant").waitFor({ state: "detached" });
   await page.locator(".assistant-button").click();
   assert.equal(await page.locator("#assistant-message").inputValue(), "", "nothing kept");
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await keep.getByRole("button", { name: "7 days" }).click();
   await keep.getByRole("button", { name: "7 days", pressed: true }).waitFor();
   console.log("Header assistant, draft, change, action, water and Ask-about flows passed.");

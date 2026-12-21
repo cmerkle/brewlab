@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fmtG, fmtRatio, pourWeights, ratioOf, type Pours, type Step } from "../shared/brew";
 import { fmtTarget, marginSec, targetWords } from "../shared/target";
+import { caffeineShareMg } from "../shared/caffeine";
+import { CaffeineInfo } from "./CaffeineInfo";
 import type { Brew } from "./api";
 import { grindLabel } from "./grindui";
 import { fmtTime, Glyph, useData, useTemp } from "./ui";
@@ -16,6 +18,7 @@ const TILE_ICONS = {
   cost: "M12 3v18M16 7.5c0-2-8-3-8 1 0 3 8 2 8 6 0 4-8 3-8 1",
   recipe: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
   cup: "M4 5h13v6a6.5 6.5 0 0 1-13 0V5ZM17 6h3v3a3 3 0 0 1-3 3M3 20h16",
+  caffeine: "M13 2 5 14h6l-1 8 9-13h-6l1-7Z",
   time: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 7.5V12l3 2",
   rating: "M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z",
   bag: "M7 3h10l3 7v11H4V10l3-7ZM4 10h16M9 15h6",
@@ -31,6 +34,7 @@ export type Metric = {
   valueTestId?: string;
   bar?: RangeBarProps;
   featured?: boolean;
+  action?: React.ReactNode;
   /** A tiny trend line (no axes) of the period's values, one per day/week/month; null = a gap. Decoration only: the number says it. */
   spark?: (number | null)[];
 };
@@ -64,7 +68,7 @@ export function MetricIcon({ name }: { name: Metric["key"] }) {
 export function MetricTile({ tile: t, children, place }: { tile: Metric; children?: React.ReactNode; place?: Place }) {
   return (
     <div className={`num-tile tile-${t.key}${t.featured ? " featured" : ""}${place?.lone ?? ""}`} style={place?.style} data-testid={t.testId}>
-      <span className="tile-head"><MetricIcon name={t.key} />{t.label}</span>
+      <span className="tile-head"><MetricIcon name={t.key} /><span>{t.label}</span>{t.action}</span>
       <span className="num" data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
       {t.bar && <RangeBar {...t.bar} />}
       {t.spark && <Sparkline values={t.spark} />}
@@ -76,7 +80,7 @@ export function MetricTile({ tile: t, children, place }: { tile: Metric; childre
 
 /**
  * Where each card sits, per width (the container's: s < 410 px, m < 700 px, w wider): cards per row, and the short row
- * (last, or first with leadWide) shared evenly so no row ends ragged. A card alone in its row spans it as a strip (label
+ * at the end shared evenly so no row ends ragged. A card alone in its row spans it as a strip (label
  * left, number right). The grid has 12 tracks, so rows hold 1, 2, 3, 4 or 6 cards.
  */
 type Place = { style: React.CSSProperties; lone: string };
@@ -90,12 +94,12 @@ function perRow(n: number, bp: (typeof BP)[number], max: number): number {
   return pick;
 }
 const score = (r: number) => (r === 0 ? 2 : r >= 2 ? 1 : 0);
-function places(n: number, max: number, leadWide: boolean): Place[] {
+function places(n: number, max: number): Place[] {
   const out: Place[] = Array.from({ length: n }, () => ({ style: {}, lone: "" }));
   for (const bp of BP) {
     const k = perRow(n, bp, max), r = n % k;
     for (let i = 0; i < n; i++) {
-      const short = r !== 0 && (leadWide ? i < r : i >= n - r);
+      const short = r !== 0 && i >= n - r;
       const span = 12 / (short ? r : k);
       (out[i].style as Record<string, string>)[`--sp-${bp}`] = String(span);
       if (span === 12 && n > 1) out[i].lone += ` lone-${bp}`;
@@ -104,12 +108,11 @@ function places(n: number, max: number, leadWide: boolean): Place[] {
   return out;
 }
 
-export function MetricCards({ tiles, label, testId, className, max = 6, leadWide = false }: {
+export function MetricCards({ tiles, label, testId, className, max = 6 }: {
   tiles: Metric[]; label: string; testId?: string; className?: string;
   /** Most cards in a row on wide screens. */ max?: number;
-  /** An odd one out goes first, full width (a headline), instead of last. */ leadWide?: boolean;
 }) {
-  const at = places(tiles.length, max, leadWide);
+  const at = places(tiles.length, max);
   return (
     <section className={className ? `metric-cards ${className}` : "metric-cards"} data-testid={testId} aria-label={label}>
       <div className="brew-numbers">{tiles.map((t, i) => <MetricTile key={t.label} tile={t} place={at[i]} />)}</div>
@@ -133,6 +136,7 @@ export function BrewNumbers({ b }: { b: Brew }) {
   const bt = b.targetSec ?? null;
   // An older or imported brew may have its finish only in the timer's timeline.
   const total = b.totalTimeSec ?? b.timeline?.finishSec ?? null;
+  const caffeine = brewCaffeineMetric(b);
   const tiles: Metric[] = [
     { key: "dose", label: "Dose", value: fmtG(b.doseG), unit: "g" },
     { key: "water", label: espresso ? "Yield" : "Water", value: fmtG(b.waterG), unit: "g", sub: b.waterName },
@@ -143,8 +147,17 @@ export function BrewNumbers({ b }: { b: Brew }) {
       ? [{ key: "time" as const, label: "Time", value: fmtTime(total), sub: bt != null ? targetWords(total, bt, settings.targetMarginPct) : null,
         bar: bt != null ? targetRange(total, bt, marginSec(bt, settings.targetMarginPct)) : undefined }]
       : bt != null ? [{ key: "time" as const, label: "Target", value: fmtTarget(bt) }] : []),
+    ...(caffeine ? [caffeine] : []),
   ];
   return <MetricCards tiles={tiles} label="The numbers" testId="brew-facts" />;
+}
+
+export function brewCaffeineMetric(b: Brew): Metric | null {
+  if (b.caffeineMg == null) return null;
+  return {
+    key: "caffeine", label: "Estimated caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine", action: <CaffeineInfo />,
+    sub: b.share != null && b.share < 1 ? `${Math.round(b.caffeineMg).toLocaleString()} mg in the full brew` : undefined,
+  };
 }
 
 type RangeBarProps = {

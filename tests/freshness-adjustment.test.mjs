@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { freshnessAge, validateFrozenPeriods, restState } from "../dist/shared/stash.js";
-import { dosePercent, shiftGrind } from "../dist/shared/grind.js";
+import { DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, dosePercent, shiftGrind, doseGrindMove, moveGrind, roastGrindMove } from "../dist/shared/grind.js";
 
 test("dose adjustments are symmetric, method-specific, and use grinder reference spans and direction", () => {
   assert.equal(dosePercent("pourover", 15, 30), 40);
@@ -15,6 +15,24 @@ test("dose adjustments are symmetric, method-specific, and use grinder reference
   assert.equal(shiftGrind({ ...g, grindRanges: { ...g.grindRanges, direction: "finer-up" } }, "pourover", 85, 40).dial, 81);
   assert.equal(shiftGrind({ ...g, grindRanges: { ...g.grindRanges, adjustmentSpans: {} } }, "pourover", 85, 40).dial, 97);
   assert.equal(shiftGrind(g, "pourover", 99, 40).dial, 100);
+});
+
+test("dose and roast use the actual starting grind and can move beyond the method range", () => {
+  const g = { id: "test", name: "Test grinder", grindRanges: { step: 1, min: 0, max: 160, methods: { pourover: { low: 80, high: 90 } } } };
+  const m = "pourover";
+  const percentages = { test: { [m]: 5 } };
+  const dose = (dial, to, entered) =>
+    moveGrind(g, dial, doseGrindMove(g, m, dial, 30, to, { ...DEFAULT_DOSE_NUDGE, percentages: entered }))?.dial;
+  assert.equal(dose(85, 60), 94);
+  assert.equal(dose(85, 60, percentages), 89);
+  assert.equal(dose(40, 60, percentages), 42);
+  assert.equal(dose(110, 60, percentages), 116);
+  assert.equal(dose(85, 15, percentages), 81);
+  assert.equal(dose(159, 60, percentages), 160);
+  const levels = [{ id: "light" }, { id: "medium-light" }, { id: "medium" }];
+  const cfg = { ...DEFAULT_ROAST_NUDGE, enabled: true, percentages };
+  assert.equal(roastGrindMove(g, m, 85, levels[0], levels[2], levels, cfg).move, -8.5);
+  assert.equal(roastGrindMove(g, m, 40, levels[0], levels[2], levels, cfg).move, -4);
 });
 
 test("freezing pauses age across multiple cycles and validates corrections", () => {

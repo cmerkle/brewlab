@@ -11,6 +11,7 @@
   "burrs": "64 mm flat burrs (stock)",
   "grindRanges": {
     "scale": "dial numbers from zero, 0–16, stepless",
+    "contactDial": 0,
     "min": 0,
     "max": 16,
     "step": 0.1,

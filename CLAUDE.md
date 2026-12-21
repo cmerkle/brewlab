@@ -48,17 +48,23 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the grinder; the unit word comes from the grinder (`fmtGrind`). Conversion math runs on the
   linear scale (`dialToValue`/`valueToDial`; they differ only for Ode-style `thirds`: dial 5.1 = 5⅓).
   Legacy text is converted by `normalizeGrindSettings` (startup, seed, restore) and the API schema.
-- **Dose nudge** (`doseAdjustedGrind`) is a setting (`settings.doseNudge`, Settings → Brewing → "Grind for a
-  different dose"): on/off, `percent` of the method range per doubling of dose vs the recipe, and
-  which methods (default on, 20%, rapid/pourover/batch — `DEFAULT_DOSE_NUDGE`). Shown with a
-  one-tap "Use <recipe grind>"; typing a grind turns it off.
-- **Roast nudge** (`roastPercent`, `settings.roastNudge`, "Grind for the roast"; off by default; the
-  vocab's shifts are an unsourced rule of thumb and are labelled that way in the app): each roast level has a
-  `grindShift` (% of the method range, negative = finer) in `catalog/coffee-vocab.json`, overridable in
-  `roastNudge.shifts`. The grind moves by the bag's shift minus the shift of the recipe's own `roastLevel`
-  (recipes column; else `roastNudge.baseline`, default medium-light). Only exact roast levels count
-  (`roastLevelOf`; "as entered" text isn't adjusted). Roast and dose percents are added, then
-  `shiftGrind` applies them once (one rounding); Brew setup's note names each reason.
+- **Dose nudge** (`doseGrindMove`, `settings.doseNudge`): on by default for rapid, pour-over and batch.
+  Set a percentage of the starting grind setting per doubling, per grinder and method. Legacy
+  percentage coefficients calibrate the automatic values. The starting setting is read on the
+  linear scale, including for dials marked in thirds, as its distance from **burr contact** (owner's choice 2026-12-21:
+  `grindRanges.contactDial`, `grindMagnitude`; library value only where the entry's scale counts from closed burrs, else
+  blank; gear editor *Burrs touch at*). Unknown contact = burrs assumed to touch at 0, and Settings' grind sections and
+  Brew setup's grind note say so (`contactAssumed`, `ContactAssumedNote`) and point to calibrating it. Method ranges are starting points and conversion data: they never clamp or size a move,
+  only the dial's physical/safe limits do; a trial moves at least one step. `syncGearWithLibrary` fills a missing
+  `contactDial` into linked grinders once, edited ones too; null (cleared by the person) or their own value is kept.
+  Settings and Brew setup show moves in the grinder's units (`fmtGrindMove`).
+- **Roast nudge** (`roastGrindMove`, `settings.roastNudge`): off by default. An entered percentage
+  is applied to the starting grind setting per roast level. Otherwise the offsets come from the
+  vocab or `roastNudge.shifts`.
+  The adjustment compares the bag's exact roast level with the recipe's level or the configured
+  baseline (medium-light by default). Brew setup combines the dose and roast movements, then
+  rounds once within the physical dial and operating limits. You can type a grind or restore the
+  recipe's setting. Brew advice sizes its trial from the current feedback and comparable brews.
 - **Prefer settings and data over constants.** Brewlab aims to be highly configurable: a
   behaviour with a tunable number or list belongs in `settings` (with a default) or in `catalog/`,
   not hard-coded. Library gear and custom gear share one shape — every field a library entry can
@@ -163,7 +169,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Coffee words are data** (`catalog/coffee-vocab.json`, `GET /api/vocab`): roast levels (id, label,
   aliases, rest, peakEnd), species, processes, origins, tasting-note suggestions. Roast level is a list
   (`normalizeRoastLevel` matches aliases on save; unknown text kept "as entered"); process/origin
-  are lists + Custom. `settings.restWindows` = your overrides by level id (defaults from the vocab);
+  are lists + Custom. Bags, Discover picks and blend components store `decaffeination` alongside
+  `processMethod`. `separateDecaffeination` moves recognized legacy decaf labels into the separate field
+  and keeps the original process when it was recorded. Brewlab exports preserve both fields. CoffeeJSON
+  carries whole-bag decaf status. `settings.restWindows` = your overrides by level id (defaults from the vocab);
   `freshnessNote` uses the nearest level. Bags have `tastingNotes` tags (JSON array); imports and
   Discover adds split tasting-note text into tags; `tidyBags` (startup, restore) matches roast
   levels and moves a "Tasting notes: …" notes part into tags once. Tags feed `ratedCoffees` as notes.
@@ -325,18 +334,35 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Ratings are half stars** (0.5–5, step 0.5; `ratingSchema` in schemas.ts, stored as-is in the INTEGER columns).
   `Stars` input: each star has a left (x.5) and right (x) tap zone. Display with `fmtRating`; Insights shows half
   columns only once a half rating exists (`ratingCounts`).
+- **Roaster’s tasting notes** use the linked bag’s advertised notes. The brew saves the labels and
+  each drinker saves their own optional 1–5 scores. A brew from a bag without notes saves `[]` (notes added later aren't offered on it). Insights averages answered notes within each cup,
+  then averages drinkers within a household brew before applying the usual cup or coffee weighting.
+- **Caffeine estimates** (`src/shared/caffeine.ts`) are shared by the Brew Log, Insights, the assistant
+  and metrics. Each drinker gets an equal share. Daily totals use the server’s configured time zone.
+  The linked bag provides species, blend shares and decaffeination where available (components with a 0% share don't count;
+  the bag's name guides only components without their own decaf status, owner's choice 2026-12-21). An explicit
+  decaffeination value takes precedence over name-based inference. The numbers (mg/g per species, decaf, extraction)
+  are data: `caffeine` in catalog/coffee-vocab.json, with sources; `estimateCaffeineMg` takes that model.
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
   `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).
   Words and rules of thumb are data: `catalog/brew-vocab.json` (`taste`/`process` words with `leans` → `leans`
-  causes with `changes`: grind % of the method range, temp ΔC, dose %, technique text; `limits`), validated in
+  causes with `changes`: automatic grind amounts,
+  temperature Δ°C, dose or water %, and technique text), validated in
   catalog.ts and `check:catalog`. `settings.brewAdvice` (per person, off by default): `when` "off" (rated below
   `belowRating` or a tag leans somewhere) / "always", `useAi`. `makeSuggestion` → AI (`adviseBrew`, no web search;
-  `checkAiAdvice` clamps grind to the dial, temp ≤ 100, dose/water within ½–2×) else rules; stored in
-  `brew_suggestions` (brewer only; status new → applied/dismissed/kept/declined). Brew setup's banner =
+  `checkAiAdvice` keeps the AI-selected grind target within the dial and operating limits and checks direction against the brew feedback and rejects outsized moves) else rules; stored in
+  `brew_suggestions` (brewer only; status new → applied/dismissed/kept/declined). Advice proposes one variable at a time.
+  `bracketAdvice` can propose an intermediate value when the brewer's scale answers straddle the target across comparable
+  brews with only one measured variable changed and the recorded pours are comparable. Brew setup's banner =
   `GET /api/recipes/:id/suggestion` (the latest brew of that recipe); Apply fills fields only and the saved brew
-  carries `suggestionFrom` → `followUp` (rated higher → offer Save to recipe / as new). Never changes a recipe
-  by itself. Tag facets (`tasted`, `went`) are left out of metrics (free text).
+  carries `suggestionFrom` → `followUp` after checking the recorded setup. Re-brew carries the recorded
+  grind and pours. Confirm technique trials in the log. The Brew Details follow-up also evaluates
+  later ratings from the same taster or tasters. *Save to recipe* (owner's choice 2026-12-21) writes only the tested change onto the recipe as it is
+  (`recipeEditsFromTrial`: grind by the trial's step, never the dose/roast-adjusted setting; temperature; the tested ratio at the
+  recipe's own amounts; a technique into the notes) and lists each field before → after, applied by the server in one transaction with marking the trial kept (`POST /api/brews/:id/follow-up/keep`
+  with the edits shown: a stale preview or a repeat is a 409, nothing saved); *Save as a new recipe…* opens `RecipeEditor` with the whole
+  brewed setup, coffee and pours (also without a recipe of yours). A trial counts only if the setting moved from the earlier brew as suggested. The follow-up's technique confirmation is stored (`brew_suggestions.techniqueTried`). Tag facets (`tasted`, `went`) are left out of metrics (free text).
 - **Prometheus metrics** (`src/server/metrics.ts`, `GET /metrics`, text format 0.0.4): off by default
   (`settings.metrics`, Settings → Data); 404 while off. Computed per scrape from the DB; per-dimension
   families reuse `BREW_FACETS`; per-bag gauges only for bags not finished (bounded labels). Missing label
@@ -394,7 +420,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `BASE=… node household.mjs`, `BASE=… node advice.mjs`, `BASE=… node keyboard.mjs` (dialogs and menus
     by keyboard), and Recommend a brew / timing (they stub the AI): `recommend-brew.mjs`,
     `recommend-brew-without-saving.mjs`, `recommend-cancel.mjs`, `recommend-layout.mjs`, `recommend-audit.mjs`,
-    `time-nudge.mjs`, `log-without-timer.mjs`, `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
+    `time-nudge.mjs`, `log-without-timer.mjs`, `trial-paths.mjs` (a worse trial → Go back next time, a trial for another coffee, Save to recipe for a water trial, caffeine after saving, the photo-backup toggle), `coffee-page.mjs`, `items.mjs`, `stash-picker-reload.mjs`, `brew-adjust.mjs` (ratio locks, the timer's − / +, steps as brewed), `setup-steps.mjs`, `menus.mjs` (⋯ menus on screen and above other cards), `library-recipes.mjs`, `keyboard-tabbar.mjs` (the tab bar stays behind the keyboard), `fold-swipe.mjs` (a fold or rotation mid-touch isn't the Back swipe), `taste-insights.mjs`, `coffeejson.mjs` (open a link and a file, convert, save, share; a roaster's bag into the Stash, its recipe linked, the bag shared) and `coffeejson-scan.mjs` (QR codes: live via Chromium's fake camera, photo, hosted/other codes refused). The layout audit also covers the signed-in screens (it turns sign-in on and off
     again itself; `NO_AUTH=1` skips them).
   - layout audit on an install with demo data (`POST /api/setup/demo` then
     `POST /api/setup/complete`), one viewport per process to avoid OOM kills:
@@ -480,7 +506,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   README screenshots are all dark (`tests/e2e/screenshots.mjs`).
   Type and cards (owner-approved card design, 2026-12-18): one type scale as `--fs-*` variables (styles.css "Foundations"); small
   capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
-  metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared; `leadWide` puts it first) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
+  metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
   cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
   favourite star; `--accent-soft` + `--accent-text`, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
 - **Library recipes** (`templatesByBrewer` in catalog.ts: `compatibleTemplates` per owned brewer, so two V60s each get theirs;
@@ -522,6 +548,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   bag photos per `visibleRow`, unreferenced photos only for their uploader (`bag-u<uid>-<random>`).
   Attaching a photo to a bag (create/edit) uses the same rule (`mayUsePhoto`), so a known photo URL
   can't be "borrowed" onto your own bag to open it.
+  Brew photos are uploaded to `POST /api/brew-photos` under uploader-owned filenames. Only the brewer
+  can attach them. Attached photos follow log access (brewer, drinkers and, with Insights sharing,
+  the household). The upload sweeper removes unreferenced photos.
   Water usage (`waterRow(db, r, uid)`) counts only the viewer's own log and visible recipes. Shared brews: `brew_drinkers` (other drinkers' own rating/notes; the brew is the brewer's and
   counts once in the stash); `brews.brewerDrank` 0 = made for the others, not drunk by the brewer (owner's choice 2026-12-16: "Who drank
   this?" lets you untick yourself; then `brewValues` keeps no rating/tasteTags/sliders of the brewer's, someone else must be ticked

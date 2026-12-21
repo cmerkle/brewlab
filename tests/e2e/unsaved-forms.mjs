@@ -7,10 +7,10 @@ const page = await (await browser.newContext({ ...devices["iPhone SE"] })).newPa
 async function checkDiscard(field) {
   await page.locator(field).fill("Unsaved edit");
   page.once("dialog", d => d.dismiss());
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
   assert.equal(await page.locator(field).inputValue(), "Unsaved edit");
   page.once("dialog", d => d.accept());
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.locator(field).waitFor({ state: "detached" });
 }
 try {

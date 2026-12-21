@@ -14,6 +14,14 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 /** What was poured by the end of the step: the record, else the plan. */
 export const actualG = (s: TimelineStep): number | null => s.pouredG ?? s.plannedG ?? null;
 
+/** Replay the recorded starts and pours, falling back to the recipe where there is no record. */
+export function brewedSteps(steps: readonly Step[], timeline: Timeline | null | undefined): Step[] {
+  return steps.map((step, i) => {
+    const actual = timeline?.steps[i];
+    return actual ? { ...step, atSec: actual.startSec, targetWaterG: step.targetWaterG == null ? null : actualG(actual) ?? step.targetWaterG } : step;
+  });
+}
+
 /** The plan as a record (nothing measured): for a brew logged without the timer. */
 export function plannedTimeline(steps: Step[], finishSec: number | null = null): Timeline | null {
   if (!steps.length) return null;
