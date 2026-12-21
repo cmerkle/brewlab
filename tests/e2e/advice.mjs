@@ -224,7 +224,8 @@ try {
     "the brew page marks the saved roaster note intensity on the five-dot scale");
   const viewport = p.viewportSize();
   await p.setViewportSize({ width: 313, height: viewport.height });
-  check(await savedNote.evaluate((row) => row.scrollWidth <= row.clientWidth), "the saved scale fits a narrow screen");
+  check(await savedNote.locator(".slider-low").textContent() === "None"
+    && await savedNote.evaluate((row) => row.scrollWidth <= row.clientWidth), "the saved note scale uses a short endpoint and fits a narrow screen");
   const scales = p.getByTestId("brew-sliders");
   function centeredScale(row) {
     if (row.children.length !== 4 || row.scrollWidth > row.clientWidth) return false;

@@ -35,7 +35,7 @@ export function RoasterNoteResults({ scores }: { scores?: RoasterNoteScore[] }) 
       <h4 className="eyebrow scale-group-title">Roaster’s tasting notes</h4>
       <ul className="slider-dots" aria-label="Roaster’s tasting notes" data-testid="roaster-note-results">
         {scores.map(({ note, score }) => (
-          <ScaleReading key={note} label={labelOf(note)} low={prominence[0]} high={prominence[4]} value={score}
+          <ScaleReading key={note} label={labelOf(note)} low="None" high={prominence[4]} value={score}
             reading={`${score} of 5, ${prominence[score - 1]}`} />
         ))}
       </ul>
