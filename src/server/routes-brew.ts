@@ -136,9 +136,9 @@ function bagProcessing(bag: { processMethod?: string | null; decaffeination?: De
   return { ...separated, decaffeination: separated.decaffeination ?? (imported ? "decaf" as const : null) };
 }
 
-function caffeineCoffee(bag: { name?: string; species?: string | null; processMethod?: string | null; decaffeination?: Decaffeination | null; components?: string | null; coffeejson?: string | null }): CaffeineCoffee {
+function caffeineCoffee(bag: { name?: string; species?: string | null; variety?: string | null; processMethod?: string | null; decaffeination?: Decaffeination | null; components?: string | null; coffeejson?: string | null }): CaffeineCoffee {
   const components = tidyComponents(parseJ(bag.components));
-  return { name: bag.name, species: bag.species, components, ...bagProcessing(bag, components) };
+  return { name: bag.name, species: bag.species, variety: bag.variety ?? null, components, ...bagProcessing(bag, components) };
 }
 
 export function recipeRow(r0: any) {
@@ -363,7 +363,7 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
       others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, ...tasting(d) }]);
     for (const r of db.prepare("SELECT id, rating, tasteTags, sliders, roasterNoteScores FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, tasting(r));
     const bagIds = JSON.stringify([...new Set(rows.flatMap((r) => r.inventoryId == null ? [] : [r.inventoryId]))]);
-    for (const bag of db.prepare("SELECT id, name, species, processMethod, decaffeination, components, coffeejson FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))").all(bagIds) as any[]) {
+    for (const bag of db.prepare("SELECT id, name, species, variety, processMethod, decaffeination, components, coffeejson FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))").all(bagIds) as any[]) {
       caffeineBags.set(bag.id, caffeineCoffee(bag));
     }
     const brewerIds = [...new Set(rows.flatMap((r) => !r.method && r.brewerId ? [r.brewerId] : []))];

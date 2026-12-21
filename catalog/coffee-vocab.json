@@ -306,14 +306,18 @@
     "clean"
   ],
   "caffeine": {
-    "about": "How Brewlab estimates caffeine (src/shared/caffeine.ts): dose × mg of caffeine per gram of dry coffee × the share that ends up in the cup. Representative values, not measurements of any coffee. species: words found in the bag's name, species or process pick the value; several matches are averaged; none uses unknownMgPerGram (Arabica). decafMgPerGram applies to decaffeinated coffee. extraction: other = every method but espresso; espresso starts at base at a 1:baseRatio dose-to-yield ratio and moves perRatio for each extra (or missing) gram of yield per gram of coffee, kept between min and max.",
+    "about": "How Brewlab estimates caffeine (src/shared/caffeine.ts): dose × mg of caffeine per gram of dry coffee × the share that ends up in the cup. Representative values, not measurements of any coffee. species: words found in the bag's name, species or process pick the value; several matches are averaged; none uses unknownMgPerGram (Arabica). varieties: a variety measured apart from its species replaces the species value when the bag (or blend component) lists it; several varieties listed are averaged, the unknown ones at the species value. Entries with their own source cite green-bean measurements as % of dry matter (x 10 = mg/g). decafMgPerGram applies to decaffeinated coffee. extraction: other = every method but espresso; espresso starts at base at a 1:baseRatio dose-to-yield ratio and moves perRatio for each extra (or missing) gram of yield per gram of coffee, kept between min and max.",
     "sources": [
       "https://www.ncbi.nlm.nih.gov/books/NBK507020/",
       "https://pmc.ncbi.nlm.nih.gov/articles/PMC8228209/"
     ],
     "species": [
       { "label": "Robusta", "words": ["robusta", "canephora"], "mgPerGram": 22 },
-      { "label": "Arabica", "words": ["arabica"], "mgPerGram": 12 }
+      { "label": "Arabica", "words": ["arabica"], "mgPerGram": 12 },
+      { "label": "Eugenioides", "words": ["eugenioides"], "mgPerGram": 5.1, "source": "https://doi.org/10.1016/j.foodchem.2004.10.015" }
+    ],
+    "varieties": [
+      { "label": "Laurina", "words": ["laurina", "bourbon pointu"], "mgPerGram": 7, "source": "https://agris.fao.org/search/en/records/65de42937c7033e84bea577b" }
     ],
     "unknownMgPerGram": 12,
     "decafMgPerGram": 0.6,

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Caffeine estimates use measured values for low-caffeine coffees: *Eugenioides* (5.1 mg/g) and the Laurina / Bourbon Pointu variety (7 mg/g, about half of Arabica), from a bag's or blend component's species and variety. The caffeine ⓘ lists them.
+
 ## 0.21.0
 
 - Grind moves for dose, roast and trials are a percentage of the distance from where the burrs touch. Library grinders whose dial counts from closed burrs have it filled in (installed copies too, keeping your ranges); set *Burrs touch at* in the gear editor for others. Until then 0 is assumed and Brew setup and Settings say so. Settings and Brew setup show moves in the grinder's units, and percentages can be negative.

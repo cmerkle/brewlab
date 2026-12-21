@@ -343,6 +343,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the bag's name guides only components without their own decaf status, owner's choice 2026-12-21). An explicit
   decaffeination value takes precedence over name-based inference. The numbers (mg/g per species, decaf, extraction)
   are data: `caffeine` in catalog/coffee-vocab.json, with sources; `estimateCaffeineMg` takes that model.
+  A species or variety measured apart (`species[].source`, `varieties` with a required https source: e.g. Eugenioides, Laurina) replaces
+  the species value when the bag or blend component names it (several varieties averaged, unknown ones at the species value); never add
+  a value without a measurement to cite (a seller's own claim isn't one).
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
   `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).

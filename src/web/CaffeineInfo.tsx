@@ -18,6 +18,7 @@ export function CaffeineInfo({ forLimit = false }: { forLimit?: boolean }) {
         <section className="card stack">
           <h3>Dose and coffee</h3>
           <p>The model uses {model.species.map((s) => `${s.mgPerGram} mg/g for ${s.label}`).join(", ")}, and {model.decafMgPerGram} mg/g for decaf. Other or unknown species use {model.unknownMgPerGram} mg/g, the Arabica value.</p>
+          {model.varieties?.length ? <p>Some varieties are measured apart from their species: {model.varieties.map((v) => `${v.label} ${v.mgPerGram} mg/g`).join(", ")}. Set the bag's <strong>Variety</strong> (or a blend component's) to use it.</p> : null}
           <p>Set <strong>Decaffeination</strong> on the linked bag or on individual blend components. Brewlab also recognizes decaf and half-caf in older descriptions. Half-caf averages regular and decaf. The model weights blend components by their shares and splits any remaining percentage evenly among components without a share.</p>
         </section>
         <section className="card stack">

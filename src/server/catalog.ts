@@ -516,7 +516,9 @@ const VocabSchema = z.object({
   caffeine: z.object({
     about: z.string().optional(),
     sources: z.array(z.string().url().startsWith("https://")).min(1),
-    species: z.array(z.object({ label: z.string().min(1), words: z.array(z.string().min(1)).min(1), mgPerGram: z.number().positive().max(60) })).min(1),
+    species: z.array(z.object({ label: z.string().min(1), words: z.array(z.string().min(1)).min(1), mgPerGram: z.number().positive().max(60), source: z.string().url().startsWith("https://").optional() })).min(1),
+    /** Varieties measured apart from their species; each needs its own source. */
+    varieties: z.array(z.object({ label: z.string().min(1), words: z.array(z.string().min(1)).min(1), mgPerGram: z.number().positive().max(60), source: z.string().url().startsWith("https://") })).default([]),
     unknownMgPerGram: z.number().positive().max(60),
     decafMgPerGram: z.number().min(0).max(5),
     extraction: z.object({
