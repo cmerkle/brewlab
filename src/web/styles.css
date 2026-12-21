@@ -1335,11 +1335,11 @@ li.card.entry { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 
 .entry-notes { margin: 0; white-space: pre-wrap; line-height: 1.5; }
 .entry-actions { gap: 8px; }
 ul.slider-dots { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 10px; width: min(100%, 22rem); font-size: .86rem; line-height: 1.35; }
-ul.slider-dots > li { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr); align-items: center; gap: 3px 8px; }
+ul.slider-dots > li { display: grid; grid-template-columns: minmax(0, 1fr) clamp(92px, 100% - 10rem, 120px) minmax(0, 1fr); align-items: center; gap: 3px 8px; }
 .slider-name { grid-column: 1 / -1; text-align: center; font-weight: 600; overflow-wrap: anywhere; }
 .slider-low, .slider-high { font-size: .8rem; overflow-wrap: anywhere; }
 .slider-low { text-align: right; }
-.slider-dots .dots { position: relative; display: flex; align-items: center; gap: 8px; }
+.slider-dots .dots { position: relative; display: flex; align-items: center; justify-content: space-between; }
 .slider-dots .dots::before { content: ""; position: absolute; inset-inline: 6px; top: 50%; border-top: 1px solid var(--line); }
 .slider-dots .dots i { position: relative; display: grid; place-items: center; width: 12px; height: 12px; }
 .slider-dots .dots i::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--fill-2); }

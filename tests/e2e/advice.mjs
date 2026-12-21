@@ -230,6 +230,7 @@ try {
   }
   check(await scales.getByRole("img").count() === 7 && await aroma.evaluate(centeredScale)
     && await savedNote.evaluate(centeredScale), "standard and roaster scales have titles and endpoints around centered dots on a narrow screen");
+  const narrowTrackWidth = await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth);
   check(await aroma.evaluate((row) => getComputedStyle(row.querySelector(".dots"), "::before").borderTopWidth === "1px"
     && getComputedStyle(row.querySelector(".dots i"), "::after").width === "8px"
     && getComputedStyle(row.querySelector(".dots i.on"), "::after").width === "12px"),
@@ -245,6 +246,10 @@ try {
     return left >= 0 && right <= window.innerWidth ? outsideChart : [...outsideChart, "chart exceeds the viewport"];
   });
   check(!overflowingLabels.length, `the radar and its labels fit a narrow screen${overflowingLabels.length ? `: ${overflowingLabels.join(", ")}` : ""}`);
+  await p.setViewportSize({ width: 375, height: viewport.height });
+  check(await aroma.evaluate(centeredScale) && narrowTrackWidth < 120
+    && await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth) === 120,
+    "the centered track widens when the phone has room for its endpoints");
   await p.setViewportSize({ width: 1024, height: 626 });
   check(await p.getByTestId("brew-page-cup").evaluate((card) => {
     const chart = card.querySelector(".flavour-radar").getBoundingClientRect();
