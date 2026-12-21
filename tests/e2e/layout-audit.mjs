@@ -513,6 +513,18 @@ if (!ONLY || ONLY.test("fold")) {
     const gap = await p.evaluate(() => Math.abs(document.querySelector(".shell > .nav").getBoundingClientRect().bottom - window.visualViewport.height));
     total++;
     if (gap > 1) report.push({ viewport: "visible viewport resize", page: "Recipes", issues: [`tab bar misses the visible viewport by ${gap}px`] });
+
+    // An unfold can also change Safari's page scale. A previous pixel override must not pin the shell short.
+    await p.evaluate(() => {
+      const viewport = window.visualViewport;
+      delete viewport.height;
+      Object.defineProperty(viewport, "scale", { configurable: true, value: 0.85 });
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    await p.waitForTimeout(200);
+    const zoomIssues = await navChecks(p, { w: 1000, h: 700, touch: true });
+    total++;
+    if (zoomIssues.length) report.push({ viewport: "unfold at 85% scale", page: "Recipes", issues: zoomIssues });
   }
   await ctx.close();
 }

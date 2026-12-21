@@ -259,10 +259,10 @@ try {
   check(await p.getByTestId("brew-page-cup").evaluate((card) => {
     const chart = card.querySelector(".flavour-radar").getBoundingClientRect();
     const scales = card.querySelector(".cup-scales").getBoundingClientRect();
-    return chart.right < scales.left && Math.abs(chart.top - scales.top) < 2;
-  }), "the radar sits to the left of the scales on a wide screen");
+    return chart.right < scales.left && chart.width > 320 && Math.abs(chart.top - scales.top) < 2;
+  }), "the larger radar sits to the left of the scales on a wide screen");
   check(await scales.getByRole("img", { name: /^Sour or bitter:/ }).evaluate(centeredScale), "the dots stay centered on a wide screen");
-  check(await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth) === 200, "wide screens use the full track width");
+  check(await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth) > 200, "tasting tracks expand to fill the wider column");
   await p.setViewportSize(viewport);
   await p.goto(`${BASE}/#/brew/insights/taste`);
   const rollup = await p.getByTestId("taste-roaster-notes").innerText();

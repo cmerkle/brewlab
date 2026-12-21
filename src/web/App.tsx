@@ -111,7 +111,10 @@ function useRelayoutOnResize() {
     let lastViewport: { width: number; height: number; visibleHeight: number } | undefined;
     const nudge = () => {
       // Safari's dynamic viewport units can lag behind the visible browser area after resizing.
-      if (viewport && viewport.height > 0 && viewport.scale === 1 && !root.classList.contains("keyboard")) {
+      if (viewport?.scale !== 1) {
+        // Safari can zoom out on unfold. Use the dynamic layout height instead of the old pixel override.
+        root.style.removeProperty("--browser-viewport-height");
+      } else if (viewport.height > 0 && !root.classList.contains("keyboard")) {
         const width = root.clientWidth;
         const height = window.innerHeight;
         const visibleHeight = viewport.height;
