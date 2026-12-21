@@ -134,12 +134,13 @@ export function Settings({ tab = "" }: { tab?: string }) {
         <PrefsForm />
       </section>
       <CaffeineLimitSettings />
-      <DoseNudgeSettings />
-      <TimeNudgeSettings />
       <PourStepSettings />
       <TargetMarginSettings />
+      <TimeNudgeSettings />
+      <DoseNudgeSettings />
       <RoastNudgeSettings />
-      <RestSettings /><FreshnessSettingsCard />
+      <RestSettings />
+      <FreshnessSettingsCard />
       </>}
 
       {t === "discover" && <>
