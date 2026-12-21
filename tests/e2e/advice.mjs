@@ -208,8 +208,8 @@ try {
   const cup = p.getByTestId("brew-page-cup");
   const headings = cup.getByRole("heading", { level: 4 });
   check((await headings.allTextContents()).join(" / ") === "Tasting scales / Roaster’s tasting notes"
-    && await headings.evaluateAll((items) => items.every((item) => getComputedStyle(item).textAlign === "center")),
-    "tasting scales and roaster notes have matching headings when both are present");
+    && await headings.evaluateAll((items) => items.every((item) => getComputedStyle(item).textAlign === "start")),
+    "tasting scales and roaster notes have matching left-aligned group headings");
   const aroma = p.getByTestId("brew-sliders").getByRole("img", { name: "Aroma intensity: leaning pronounced" });
   check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
     && await aroma.locator(".dots i:nth-child(4).on").count() === 1, "the saved five-dot aroma scale has a visible name");
@@ -252,8 +252,8 @@ try {
   });
   check(!overflowingLabels.length, `the radar and its labels fit a narrow screen${overflowingLabels.length ? `: ${overflowingLabels.join(", ")}` : ""}`);
   await p.setViewportSize({ width: 375, height: viewport.height });
-  check(await aroma.evaluate(centeredScale) && narrowTrackWidth < 120
-    && await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth) === 120,
+  const phoneTrackWidth = await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth);
+  check(await aroma.evaluate(centeredScale) && phoneTrackWidth > 120 && phoneTrackWidth > narrowTrackWidth,
     "the centered track widens when the phone has room for its endpoints");
   await p.setViewportSize({ width: 1024, height: 626 });
   check(await p.getByTestId("brew-page-cup").evaluate((card) => {
@@ -262,6 +262,7 @@ try {
     return chart.right < scales.left && Math.abs(chart.top - scales.top) < 2;
   }), "the radar sits to the left of the scales on a wide screen");
   check(await scales.getByRole("img", { name: /^Sour or bitter:/ }).evaluate(centeredScale), "the dots stay centered on a wide screen");
+  check(await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth) === 200, "wide screens use the full track width");
   await p.setViewportSize(viewport);
   await p.goto(`${BASE}/#/brew/insights/taste`);
   const rollup = await p.getByTestId("taste-roaster-notes").innerText();
