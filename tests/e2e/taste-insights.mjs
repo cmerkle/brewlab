@@ -135,7 +135,7 @@ try {
     const rows = await drill.locator("button.taste-cup").count();
     assert.ok(rows > 0 && (await drill.getByTestId("drill-scale").count()) === rows, "every cup shows its answer");
     const dots = drill.getByTestId("drill-scale").first().locator("ul.slider-dots li");
-    assert.match(await dots.getAttribute("aria-label"), /^.+: .+/, "the scale drawn as dots, labelled");
+    assert.match(await dots.locator(".sr-only").textContent(), /^.+: .+/, "the scale drawn as dots, labelled");
     assert.equal(await dots.locator(".dots i.on").count(), 1, "one dot marks the answer");
     const avg = await drill.getByTestId("drill-scale-avg").textContent();
     assert.ok(avg.includes(`${shown.toFixed(1)} across these cups`), `the list's average matches the tile (${shown}): ${avg}`);

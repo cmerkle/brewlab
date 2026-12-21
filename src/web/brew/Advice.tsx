@@ -78,13 +78,14 @@ export function ScaleReading({ label, low, high, value, reading }: {
   label: string; low: string; high: string; value: number; reading: string;
 }) {
   return (
-    <li role="img" aria-label={`${label}: ${reading}`}>
-      <span className="slider-name">{label}</span>
-      <span className="slider-low muted">{low}</span>
+    <li>
+      <span className="sr-only">{label}: {reading}</span>
+      <span className="slider-name" aria-hidden="true">{label}</span>
+      <span className="slider-low muted" aria-hidden="true">{low}</span>
       <span className="dots" aria-hidden="true">
         {[1, 2, 3, 4, 5].map((stop) => <i key={stop} className={stop === value ? "on" : ""} />)}
       </span>
-      <span className="slider-high muted">{high}</span>
+      <span className="slider-high muted" aria-hidden="true">{high}</span>
     </li>
   );
 }
@@ -230,16 +231,18 @@ export function AdviceCard({ brew, initial, auto = false, offerAsk = true, unsav
 }
 
 /** Brew setup: last time's suggestion for this recipe, with Apply. */
-export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId, brewerId, method, onApply }: {
+export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId, brewerId, method, appliedId, preview, onApply }: {
   sourceBrewId?: number; recipeId: number | null; inventoryId: number | null; grinderId: string | null;
   brewerId: string | null; method: Brew["method"];
+  appliedId: number | null;
+  preview: (source: Brew, changes: AdviceChange[]) => string[];
   onApply: (s: Suggestion, changes: AdviceChange[], source: Brew) => void;
 }) {
   const { act, brews } = useData();
   const text = useChangeText();
   const [p, setP] = useState<(Suggestion & { brew: { brewedAt: string; inventoryId: number | null; coffee: string | null; grinderId: string | null } }) | null>(null);
   const [hidden, setHidden] = useState(false);
-  const [applied, setApplied] = useState(false);
+  const [checking, setChecking] = useState(false);
   const rebrewSource = sourceBrewId == null ? null : brews.find((b) => b.id === sourceBrewId && b.mine !== false);
   useEffect(() => {
     let active = true;
@@ -252,27 +255,47 @@ export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId,
     }
     return () => { active = false; };
   }, [recipeId, rebrewSource, sourceBrewId]);
-  if (!p || hidden) return null;
+  if (!p || hidden || p.brewId === appliedId) return null;
   const source = brews.find((b) => b.id === p.brewId && b.mine !== false);
   const otherBag = p.brew.inventoryId !== inventoryId;
   const otherSetup = source && (source.grinderId !== grinderId || source.brewerId !== brewerId || (source.method != null && source.method !== method));
   const usable = p.advice.changes.filter((c) => c.kind === "technique" || (c.to != null && (c.kind !== "grind" || c.grinderId === grinderId)));
   const technique = usable.some((c) => c.kind === "technique");
+  const ready = source && !otherBag && !otherSetup && usable.length > 0;
+  const previewLines = ready ? preview(source, usable) : [];
+  const apply = () => {
+    if (!ready || checking) return;
+    setChecking(true);
+    act(async () => {
+      const current = await api.get<Suggestion | null>(`/api/brews/${p.brewId}/suggestion`);
+      if (!current || !["new", "next"].includes(current.status)) {
+        setP(null);
+        throw new Error("This trial is no longer available. Check the previous brew for a new suggestion.");
+      }
+      if (JSON.stringify(current.advice.changes) !== JSON.stringify(p.advice.changes)) {
+        setP({ ...current, brew: p.brew });
+        return;
+      }
+      onApply(current, usable, source);
+    }).finally(() => setChecking(false));
+  };
   const grinderDiffers = p.advice.changes.some((c) => c.kind === "grind" && c.to != null && c.grinderId !== grinderId);
   return (
-    <section className="note stack tight next-time" role="status" data-testid="next-time">
+    <section className="note stack tight next-time" aria-label="Last time’s suggestion" data-testid="next-time">
       <strong>Last time's suggestion · {p.advice.headline}</strong>
       <ul className="advice-changes small">{p.advice.changes.map((c, i) => <li key={i}>{text(c)}</li>)}</ul>
       {otherBag && <span className="small">It was for {p.brew.coffee ?? "another coffee"}.</span>}
       {grinderDiffers && <span className="small">The grind change was for another grinder, so it isn't applied.</span>}
       {otherSetup && !grinderDiffers && <span className="small">Use the previous brew's gear to apply this trial.</span>}
-      {applied ? <span className="small">{technique ? "Confirm at the end if you tried the technique." : "Applied to this brew."}</span> : (
-        <div className="row wrap">
-          {source && !otherBag && !otherSetup && usable.length > 0 && <button className="small-btn primary" onClick={() => { onApply(p, usable, source); setApplied(true); }} data-testid="next-time-apply">{technique ? "Try this technique" : "Apply"}</button>}
-          <button className="small-btn" onClick={() => setHidden(true)}>Not now</button>
-          <button className="small-btn link" onClick={() => act(async () => { await api.put(`/api/brews/${p.brewId}/suggestion`, { status: "dismissed" }); setHidden(true); })}>Dismiss</button>
-        </div>
-      )}
+      {!usable.length && p.advice.note && <p className="small" role="status">{p.advice.note}</p>}
+      {previewLines.length > 0 && <ul className="advice-changes small" aria-label="Changes to this brew setup" data-testid="trial-preview">
+        {previewLines.map((line) => <li key={line}>{line}</li>)}
+      </ul>}
+      <div className="row wrap">
+        {ready && <button className="small-btn primary" onClick={apply} disabled={checking} data-testid="next-time-apply">{checking ? "Checking…" : technique ? "Try this technique" : "Apply"}</button>}
+        <button className="small-btn" onClick={() => setHidden(true)}>Not now</button>
+        <button className="small-btn link" onClick={() => act(async () => { await api.put(`/api/brews/${p.brewId}/suggestion`, { status: "dismissed" }); setHidden(true); })}>Dismiss</button>
+      </div>
     </section>
   );
 }

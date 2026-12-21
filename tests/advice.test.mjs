@@ -179,12 +179,20 @@ test("suggestions are off by default; on, 'only when something's off' uses the r
 test("Brew setup's pending suggestion, Use next time, and the follow-up when it worked", async () => {
   const p = (await call("GET", `/api/recipes/${recipe.id}/suggestion`)).body;
   assert.equal(p.brewId, first.id);
+  const calibrated = await call("PUT", `/api/gear/${grinder.id}`, { ...grinder, grindRanges: { ...grinder.grindRanges, safeMin: 5 } });
+  assert.equal(calibrated.status, 200);
+  assert.equal((await call("GET", `/api/recipes/${recipe.id}/suggestion`)).body, null, "a pending rule cannot suggest a setting below the new minimum");
+  assert.deepEqual((await call("GET", `/api/brews/${first.id}/suggestion`)).body.advice.changes, []);
+  assert.equal((await call("PUT", `/api/gear/${grinder.id}`, grinder)).status, 200);
   assert.equal((await call("PUT", `/api/brews/${first.id}/suggestion`, { status: "next" })).body.status, "next");
   assert.equal((await call("PUT", `/api/brews/${first.id}/suggestion`, { status: "nope" })).status, 400);
   const second = (await call("POST", "/api/brews", { recipeId: recipe.id, doseG: 18, waterG: 300, tempC: 94, grinderId: grinder.id, grindSetting: 4.7, rating: 4.5, steps: recipe.steps, timeline: first.timeline, suggestionFrom: first.id, brewedAt: "2026-11-21T08:00:00.000Z" })).body;
   assert.deepEqual([second.followUp.better, second.followUp.before, second.followUp.after, second.followUp.recipeId], [true, 3, 4.5, recipe.id]);
   assert.equal(second.followUp.changes.length, 1);
+  assert.equal(second.trialFrom, first.id);
   assert.deepEqual([(await call("GET", `/api/brews/${first.id}/suggestion`)).body.status, (await call("GET", `/api/brews/${first.id}/suggestion`)).body.appliedBrewId], ["applied", second.id]);
+  await call("PUT", `/api/brews/${first.id}/suggestion`, { status: "kept" });
+  assert.equal((await call("GET", "/api/brews")).body.find((b) => b.id === second.id).trialFrom, first.id, "the comparison link survives resolving the follow-up");
   assert.equal((await call("GET", `/api/recipes/${recipe.id}/suggestion`)).body, null, "the latest brew of the recipe has no suggestion waiting");
 });
 

@@ -29,6 +29,7 @@ import { fold } from "../shared/filters.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
 import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
 import { caffeineShareMg } from "../shared/caffeine.js";
+import { decafWords } from "../shared/decaffeination.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
 import { httpUrl } from "../shared/url.js";
 import { blendWords } from "../shared/composition.js";
@@ -102,7 +103,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   };
   /** Rated brews of these bags, for their freshness windows (one query). */
   const ratedOf = (ids: number[]) => ids.length ? brewLog(db, uid, ` AND b.rating IS NOT NULL AND b.inventoryId IN (${ids.map(() => "?").join(",")})`, ids) : [];
-  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, variety: b.variety, producer: b.producer, elevation: fmtElevation(b, settings.elevationUnit ?? "m"), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes,
+  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, decaffeination: b.decaffeination ?? undefined, variety: b.variety, producer: b.producer, elevation: fmtElevation(b, settings.elevationUnit ?? "m"), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes,
     status: b.status, roastDate: b.roastDate, openedDate: b.openedDate, amountG: b.amountG, remainingG: b.remainingG, rating: b.rating, ...freshness(b, rated) });
   const bags = once(() => visibleRows(db, uid, "stash", { order: STASH_ORDER }).map((r: any) => inventoryRow(db, r, uid)));
   const allBrews = once(() => brewLog(db, uid));
@@ -157,7 +158,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       preloadWhen: /\b(bags?|coffees?|beans?|roast(s|ed|er|ers)?|stash|archive|finished|bought|origins?|process(es|ed)?|tasting notes?)\b/i,
       run: (a) => {
         let list = bags().filter((b: any) => (a.status === "all" ? true : a.status === "stash" ? b.status !== "finished" : b.status === a.status))
-          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.species, b.roastLevel, b.tastingNotes, ...(b.components ?? []).map((c: any) => [c.name, c.origin, c.processMethod, c.variety, c.species].filter(Boolean).join(" "))));
+          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, decafWords(b.decaffeination), b.variety, b.producer, b.species, b.roastLevel, b.tastingNotes, ...(b.components ?? []).map((c: any) => [c.name, c.origin, c.processMethod, c.variety, c.species, decafWords(c.decaffeination)].filter(Boolean).join(" "))));
         const by = (k: string) => (x: any, y: any) => String(y[k] ?? "").localeCompare(String(x[k] ?? ""));
         if (a.sort === "added") list = [...list].sort(by("createdAt"));
         if (a.sort === "roastDate") list = [...list].sort(by("roastDate"));
@@ -357,7 +358,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       run: () => {
         const e = db.prepare("SELECT * FROM board_editions WHERE userId=? ORDER BY createdAt DESC, id DESC LIMIT 1").get(uid) as any;
         const picks = e ? (db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id) as any[]).map((p) => ({ kind: p.kind, name: p.name, roaster: p.roaster, origin: p.origin,
-          processMethod: p.processMethod, roastLevel: p.roastLevel, tastingNotes: p.tastingNotes, price: p.priceAmount ?? p.priceText, url: httpUrl(p.url), whyFit: clip(p.whyFit, 600), brewTip: clip(p.brewTip, 300), status: p.status,
+          processMethod: p.processMethod, decaffeination: p.decaffeination ?? undefined, roastLevel: p.roastLevel, tastingNotes: p.tastingNotes, price: p.priceAmount ?? p.priceText, url: httpUrl(p.url), whyFit: clip(p.whyFit, 600), brewTip: clip(p.brewTip, 300), status: p.status,
           ...(blendWords({ components: parseJson(p.components) }) ? { blend: blendWords({ components: parseJson(p.components) }) } : {}) })) : [];
         const t = tasteSummary(db, uid);
         const tried = db.prepare("SELECT name, roaster, origin, processMethod, verdict, notes FROM tastings WHERE userId=? ORDER BY createdAt DESC LIMIT 30").all(uid);

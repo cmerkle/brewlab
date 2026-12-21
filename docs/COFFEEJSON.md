@@ -114,7 +114,8 @@ region), validated with the vocab.
 | `rest_days` | both ends → the bag's own rest window; one end only → notes (the other end is never assumed) |
 | `roaster_notes` | tasting notes, with "Tasting notes are <roaster>'s" in the notes |
 | `description` | quoted in the notes as the roaster's words, never read for facts |
-| `drying_method`, `roast_agtron`, `production_roaster`, `decaf`, `form`, `preferred_extraction` | notes, as stated |
+| `decaf` | the bag’s separate Decaffeination setting, independent of Process. CoffeeJSON carries the flag for the whole bag |
+| `drying_method`, `roast_agtron`, `production_roaster`, `form`, `preferred_extraction` | notes, as stated |
 | `certifications` | notes, as "the roaster states (not checked)" |
 
 ### What came in is kept
@@ -146,6 +147,8 @@ written in Brewlab are written fresh, and the share sheet says which it is.
   elevation as `altitude` on the origin's item (in metres: `value`, or `min`/`max` for a range). A saved rest window goes out as `rest_days`. A blend goes out as `origin.type: "blend"` with an item per
   component (country/region from the Stash's origin, else the origin as its region; its own process, varietals,
   producer, altitude, and `percentage` when the share is given), and no bean-level `process`.
+  CoffeeJSON shares decaf status as a single flag for the whole coffee. Named decaffeination methods and
+  component decaffeination details appear under “Not included”. Brewlab’s own data export preserves them.
 
 Both give a **link** on `coffeejson.org` with the document compressed inside it (left out past 8 KB) and a
 **file** (`<name>.json`). Whoever opens the link in a browser sends what's in it to that site; Brewlab itself

@@ -4,6 +4,8 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { type DB, DATA_DIR, nowIso } from "./db.js";
+import { isAdmin } from "./auth.js";
+import { exportPhotos, RESTORE_LIMIT } from "./backup-photos.js";
 import { householdSettings, setSettings } from "./settings.js";
 
 export const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, "backups");
@@ -92,9 +94,20 @@ export function backupRouter(db: DB) {
     fs.rmSync(path.join(BACKUP_DIR, name));
     res.json(state());
   });
-  r.get("/export", (_req, res) => {
-    res.setHeader("Content-Disposition", `attachment; filename="brewlab-export-${stamp(false)}.json"`);
-    res.json(exportAll(db));
+  r.get("/export", (req, res) => {
+    if (!isAdmin(req)) return res.status(403).json({ error: "Only the household’s admin can export all data." });
+    try {
+      const out = exportAll(db);
+      const withPhotos = req.query.photos === "1" && process.env.DEMO !== "1";
+      if (withPhotos) out.photos = exportPhotos(out);
+      const json = JSON.stringify(out);
+      if (withPhotos && Buffer.byteLength(json) > RESTORE_LIMIT)
+        return res.status(413).json({ error: "The export is too large to restore as JSON. Copy the whole data volume to keep your photos." });
+      res.setHeader("Content-Disposition", `attachment; filename="brewlab-export-${stamp(false)}${withPhotos ? "-with-photos" : ""}.json"`);
+      res.type("json").send(json);
+    } catch (e) {
+      res.status(422).json({ error: e instanceof Error ? e.message : "Couldn't export the photos." });
+    }
   });
   return r;
 }

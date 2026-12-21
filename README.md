@@ -116,7 +116,7 @@ Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Detail
 In the **Stash**, each card shows the coffee, its freshness and how much is left. **Brew** opens a recipe picker, with recipes linked to the bag first and the ones you use most with it next. Back from Brew setup returns to the picker and keeps your search, even after a reload. The card’s ⋯ menu has **Mark finished** and **Use coffee…** when applicable.
 
 Tap a bag in the Stash or Archive to open its coffee page:
-- everything recorded about it (roaster, origin, process, roast, variety, producer, elevation, dates, price, what's left);
+- everything recorded about it (roaster, origin, process, decaffeination, roast, variety, producer, elevation, dates, price, what's left);
 - a **freshness bar** with amber for resting, green for the peak window and red for past the peak, and a marker for the current age;
 - how long it has been open, leaving out frozen time;
 - your best cup with it;
@@ -130,7 +130,7 @@ The rest and peak windows are rules of thumb you can change (*Settings → Brewi
 
 *Insights* turns your brew log and Stash into charts, for the last 7, 30 or 90 days, a year, or all time:
 
-- **Headline numbers:** Brews made, Coffee used and Average rating lead with small trend lines. More cards show average ratio, coffees, bags finished, money spent on bags and your brewing streak.
+- **Headline numbers:** Brews made, Average daily caffeine, Coffee used and Average rating lead with small trend lines. More cards show average ratio, coffees, bags finished, money spent on bags and your brewing streak.
 - **Brews per day / week / month,** and **when you brew** (weekday × hour).
 - **Running totals** of coffee used (grams from your brews) and money spent on beans (bag prices, by purchase date) across the period.
 - **Rating and ratio** distributions.
@@ -151,7 +151,7 @@ Every chart has a *Table* view, and hovering or tabbing to a bar shows its numbe
 
 **Daily caffeine intake** in Insights → Overview estimates caffeine from the selected person’s logged brews. It follows **Day / Week / Month**. Week and month bars show estimated caffeine per day so you can compare them with the daily limit. Averages include days without a logged cup. Brew details show the drinker’s estimated share of each brew. A brew is split evenly among the people checked in **Who drank this?**. Set a personal reference line in **Settings → Brewing → Daily caffeine limit**. The default is 400 mg, the FDA’s general reference for most adults. [FDA caffeine guidance](https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much)
 
-Brewlab estimates caffeine from dose and representative dry-coffee values for Arabica and Robusta. It uses any identified decaf, half-caf and blend shares, assumes Arabica when species is unknown, and makes a rough extraction adjustment for espresso yield. It reads the linked bag’s current details where available. The chart covers logged coffee only, and actual caffeine varies by coffee and preparation. [IARC Coffee monograph](https://www.ncbi.nlm.nih.gov/books/NBK507020/) · [Review of caffeine in brewed coffee](https://pmc.ncbi.nlm.nih.gov/articles/PMC8228209/)
+Brewlab estimates caffeine from dose and representative dry-coffee values for Arabica and Robusta. Set **Decaffeination** separately from **Process** on the bag or its blend components. For example, a coffee can be Natural and decaffeinated with sugarcane EA. Each estimate uses the linked bag’s current details. A brew keeps those details for caffeine estimates if the bag is deleted. It also recognizes older decaf and half-caf descriptions, uses any blend shares, assumes Arabica when species is unknown, and adjusts espresso estimates for yield. Daily caffeine totals in Insights, the assistant, and Prometheus use the server’s configured `TZ`. The chart covers logged coffee only, and actual caffeine varies by coffee and preparation. [IARC Coffee monograph](https://www.ncbi.nlm.nih.gov/books/NBK507020/) · [Review of caffeine in brewed coffee](https://pmc.ncbi.nlm.nih.gov/articles/PMC8228209/)
 
 ## Search and filters (Brew Log, Stash and Archive)
 
@@ -258,7 +258,7 @@ Set a provider in the app under **Settings → AI & Discover → AI provider**: 
 
 Everything lives in the `brewlab-data` volume at `/data`: the database (`brewlab.db`), bag and brew photos (`uploads/`), nightly snapshots (`backups/`, newest 14 kept unless you change it) and `secrets.json` if you saved an AI key.
 
-Under **Settings → Data → Backups** you can *Back up now*, download or delete a snapshot, set how many to keep, or *Export all data (JSON)*. An export can be restored from the first-run setup of a fresh install. For off-machine copies:
+Under **Settings → Data → Backups** you can *Back up now*, download or delete a snapshot, set how many to keep, or *Export all data (JSON)*. An export can be restored from the first-run setup of a fresh install. Tick *Include bag and brew photos* to include the image files in the JSON export. Nightly snapshots and standard JSON exports contain only the records. If your photos are too large for a JSON export, or you want a copy of the whole installation, copy the data volume:
 
 ```bash
 docker compose cp brewlab:/data ./brewlab-data-copy

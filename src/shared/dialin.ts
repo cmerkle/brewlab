@@ -120,9 +120,9 @@ export function onDial(setting: number, g: DialLimits | null | undefined): boole
 /** An outcome a chart can show on its vertical axis: the overall rating or one scale (1–5 between two words). */
 export interface Outcome { id: string; label: string; low: string; high: string; scale: boolean; middle?: string }
 /** Overall rating, then the scales Brewlab still asks about, in the vocab's order ("Sour / Bitter", …). */
-export function outcomesOf(scales: { id: string; low: string; high: string; middle?: string; retired?: boolean }[]): Outcome[] {
+export function outcomesOf(scales: { id: string; label?: string; low: string; high: string; middle?: string; retired?: boolean }[]): Outcome[] {
   return [{ id: "rating", label: "Overall rating", low: "1★", high: "5★", scale: false },
-    ...scales.filter((s) => !s.retired).map((s) => ({ id: s.id, label: `${s.low} / ${s.high}`, low: s.low, high: s.high, scale: true, ...(s.middle ? { middle: s.middle } : {}) }))];
+    ...scales.filter((s) => !s.retired).map((s) => ({ id: s.id, label: s.id === "aroma" ? (s.label ?? "Aroma intensity") : `${s.low} / ${s.high}`, low: s.low, high: s.high, scale: true, ...(s.middle ? { middle: s.middle } : {}) }))];
 }
 /** A cup's value for an outcome: its rating, or its answer on that scale; null when not given (never a neutral 3). */
 export const outcomeOf = (b: Pick<DialBrew, "rating" | "sliders">, id: string): number | null =>

@@ -331,6 +331,8 @@ async function runPage(ctx, pg, v, errs) {
 async function runPageInner(ctx, pg, v, errs) {
     // A fresh tab per screen keeps memory flat across the run.
     const p = await ctx.newPage();
+    // Measure the settled layout without sampling dialog entry animations.
+    await p.emulateMedia({ reducedMotion: "reduce" });
     p.on("dialog", (d) => d.dismiss().catch(() => {}));
     p.on("pageerror", (e) => errs.push(e.message));
     // A running brew left by an earlier screen would reopen its timer over this one. Clear it

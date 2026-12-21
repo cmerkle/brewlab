@@ -70,6 +70,13 @@ try {
   const banner = p.locator('[data-testid="next-time"]');
   await banner.waitFor();
   check(/Last time's suggestion/.test(await banner.innerText()), "Brew setup shows last time's suggestion");
+  const preview = p.getByTestId("trial-preview");
+  check((await preview.innerText()).includes("Temperature:"), "the preview shows that the temperature will change");
+  const originalTemp = await p.locator("#sd-temp").inputValue();
+  await p.getByTestId("next-time-apply").click();
+  await p.getByRole("button", { name: "Undo trial" }).click();
+  await p.waitForFunction((expected) => document.querySelector("#sd-temp")?.value === expected, originalTemp);
+  check(await p.locator("#sd-temp").inputValue() === originalTemp, "Undo restores the pre-trial temperature");
   await p.getByTestId("next-time-apply").click();
   await p.waitForFunction((expected) => Number(document.querySelector("#sd-temp")?.value) === expected, 91);
   const tempField = Number(await p.locator("#sd-temp").inputValue());
@@ -179,9 +186,14 @@ try {
   await p.goto(`${BASE}/#/brew/log/brew-${manual.id}`);
   const partialRadar = p.getByTestId("flavour-radar");
   await partialRadar.waitFor();
-  check(await partialRadar.locator(".radar-point").count() === 3 && await partialRadar.locator(".radar-profile").count() === 0
-    && await partialRadar.locator(".radar-segment").count() === 1,
-  "a partial flavour profile leaves missing answers out of the shape");
+  check(await partialRadar.locator(".radar-point").count() === 3 && await partialRadar.locator(".radar-profile").count() === 1
+    && await partialRadar.locator(".radar-segment").count() === 0,
+  "three rated flavour axes form one connected radar shape");
+  await api("PUT", `/api/brews/${manual.id}`, { sliders: { acidity: 4, body: 2 }, roasterNoteScores: [] });
+  await p.reload();
+  await p.getByTestId("flavour-radar").waitFor({ state: "detached" });
+  check(await p.getByTestId("flavour-radar").count() === 0, "the radar is hidden when fewer than three scales are rated");
+  await api("PUT", `/api/brews/${manual.id}`, { roasterNoteScores: manual.roasterNoteScores });
 
   // Put things back.
   await api("PUT", `/api/recipes/1002`, recipe);
@@ -203,14 +215,14 @@ try {
   check(timed.roasterNoteScore === 4.5 && timed.roasterNoteScores?.length === 2, "the timer saves both roaster note scores and their average");
   check(timed.sliders.aroma === 4 && manual.sliders.aroma == null, "aroma saves as an optional scale");
   await p.goto(`${BASE}/#/brew/log/brew-${timed.id}`);
-  const savedNote = p.getByTestId("roaster-note-results").getByRole("img", { name: "Vanilla: 5 of 5, Dominant" });
+  const savedNote = p.getByTestId("roaster-note-results").getByRole("listitem").filter({ hasText: "Vanilla: 5 of 5, Dominant" });
   await savedNote.waitFor();
   const cup = p.getByTestId("brew-page-cup");
   const headings = cup.getByRole("heading", { level: 4 });
   check((await headings.allTextContents()).join(" / ") === "Tasting scales / Roaster’s tasting notes"
     && await headings.evaluateAll((items) => items.every((item) => getComputedStyle(item).textAlign === "start")),
     "tasting scales and roaster notes have matching left-aligned group headings");
-  const aroma = p.getByTestId("brew-sliders").getByRole("img", { name: "Aroma intensity: leaning pronounced" });
+  const aroma = p.getByTestId("brew-sliders").getByRole("listitem").filter({ hasText: "Aroma intensity: leaning pronounced" });
   check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
     && await aroma.locator(".dots i:nth-child(4).on").count() === 1, "the saved five-dot aroma scale has a visible name");
   const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
@@ -228,13 +240,13 @@ try {
     && await savedNote.evaluate((row) => row.scrollWidth <= row.clientWidth), "the saved note scale uses a short endpoint and fits a narrow screen");
   const scales = p.getByTestId("brew-sliders");
   function centeredScale(row) {
-    if (row.children.length !== 4 || row.scrollWidth > row.clientWidth) return false;
-    const [title, low, dots, high] = [...row.children].map((item) => item.getBoundingClientRect());
+    if (row.scrollWidth > row.clientWidth) return false;
+    const [title, low, dots, high] = [...row.children].filter((item) => !item.classList.contains("sr-only")).map((item) => item.getBoundingClientRect());
     const box = row.getBoundingClientRect();
     return title.bottom <= dots.top && low.right <= dots.left && dots.right <= high.left
       && Math.abs((box.left + box.right) - (dots.left + dots.right)) < 2;
   }
-  check(await scales.getByRole("img").count() === 7 && await aroma.evaluate(centeredScale)
+  check(await scales.getByRole("listitem").count() === 7 && await aroma.evaluate(centeredScale)
     && await savedNote.evaluate(centeredScale), "standard and roaster scales have titles and endpoints around centered dots on a narrow screen");
   const narrowTrackWidth = await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth);
   check(await aroma.evaluate((row) => getComputedStyle(row.querySelector(".dots"), "::before").borderTopWidth === "1px"
@@ -262,7 +274,7 @@ try {
     const scales = card.querySelector(".cup-scales").getBoundingClientRect();
     return chart.right < scales.left && chart.width > 320 && Math.abs(chart.top - scales.top) < 2;
   }), "the larger radar sits to the left of the scales on a wide screen");
-  check(await scales.getByRole("img", { name: /^Sour or bitter:/ }).evaluate(centeredScale), "the dots stay centered on a wide screen");
+  check(await scales.getByRole("listitem").filter({ hasText: /^Sour or bitter:/ }).evaluate(centeredScale), "the dots stay centered on a wide screen");
   check(await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth) > 200, "tasting tracks expand to fill the wider column");
   await p.setViewportSize(viewport);
   await p.goto(`${BASE}/#/brew/insights/taste`);
@@ -276,6 +288,20 @@ try {
   }
   await p.goto(`${BASE}/#/brew/insights/brewing`);
   check(await p.getByTestId("taste-outcome").locator("option[value=aroma]").textContent() === "Aroma intensity", "Brewing names the aroma outcome");
+
+  const trialBase = { inventoryId: bag.id, method: "pourover", doseG: 18, waterG: 300, tempC: 92, grinderId: recipe.grinderId, grindSetting: 6 };
+  const trialStart = await api("POST", "/api/brews", { ...trialBase, rating: 3, tasteTags: ["sour"] });
+  const trialAdvice = await api("POST", `/api/brews/${trialStart.id}/suggestion`, {});
+  const change = trialAdvice.advice.changes.find((c) => c.kind === "grind");
+  const trialCup = await api("POST", "/api/brews", { ...trialBase, grindSetting: change.to, rating: 4.5, suggestionFrom: trialStart.id });
+  await api("PUT", `/api/brews/${trialStart.id}/suggestion`, { status: "kept" });
+  await p.goto(`${BASE}/#/brew/stash/bag-${bag.id}`);
+  await p.reload();
+  await p.getByTestId("dial-tab-compare").click();
+  await p.getByTestId("dial-trial-pick").selectOption(String(trialCup.id));
+  const compared = await p.getByTestId("dial-compare-table").innerText();
+  check(compared.includes("Trial brew") && compared.includes("Before trial") && compared.includes("4.5★"),
+    "the coffee page can revisit a saved trial and compare it with the original brew");
 } catch (e) {
   check(false, e.message.split("\n")[0]);
   await p.screenshot({ path: "advice-fail.png" }).catch(() => {});

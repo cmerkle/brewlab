@@ -3,7 +3,7 @@
 //  Settings  each number setting against an outcome (the rating or one scale) as a scatter of cups, over comparable
 //            cups (filters), and the choices (recipe, water, brewer, grinder) against the coffee's average;
 //  Compare the latest cup next to the previous one like it or the best one: settings, rating and scales side by side;
-//  Compass   cups placed by their dial-in scales (sour ↔ bitter, weak ↔ strong; clarity as the ring), with For next time;
+//  Compass   cups placed by two chosen taste scales (with clarity as the ring), with For next time;
 //  Progress  the ratings cup by cup, numbered like the list of what changed before each.
 // The logic is src/shared/dialin.ts; scales and rules are data (catalog/brew-vocab.json).
 import { useMemo, useState } from "react";
@@ -518,9 +518,16 @@ export function Scatter({ id, points, show, outcome, say, band, onOpen, yAxis, m
 
 function CompassTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: Brew[]; gear: Gear[]; fmt: Fmt; dialogs: { open: (b: Brew) => void; rebrew: (b: Brew) => void } }) {
   const vocab = useBrewVocab();
-  const defs = vocab?.sliders ?? [];
-  const xd = defs.find((d) => d.id === "extraction"), yd = defs.find((d) => d.id === "strength"), rd = defs.find((d) => d.id === "clarity");
-  const all = useMemo(() => compassPoints(brews), [brews]);
+  const defs = (vocab?.sliders ?? []).filter((d) => !d.retired);
+  const [xId, setXId] = usePref("coffee.dialCompassX", "extraction");
+  const [yId, setYId] = usePref("coffee.dialCompassY", "strength");
+  const xd = defs.find((d) => d.id === xId) ?? defs.find((d) => d.id === "extraction") ?? defs[0];
+  const yd = defs.find((d) => d.id === yId && d.id !== xd?.id) ?? defs.find((d) => d.id === "strength" && d.id !== xd?.id) ?? defs.find((d) => d.id !== xd?.id);
+  const rd = defs.find((d) => d.id === "clarity");
+  const ring = rd && xd?.id !== rd.id && yd?.id !== rd.id ? rd : undefined;
+  const chooseX = (id: string) => { setXId(id); if (id === yd?.id && xd) setYId(xd.id); };
+  const chooseY = (id: string) => { setYId(id); if (id === xd?.id && yd) setXId(yd.id); };
+  const all = useMemo(() => xd && yd ? compassPoints(brews, { x: xd.id, y: yd.id, ring: ring?.id ?? "" }) : [], [brews, xd?.id, yd?.id, ring?.id]);
   const steps = useMemo(() => new Map(dialSteps(brews, fmt).map((s) => [s.n, s])), [brews, fmt]);
   const [every, setEvery] = useState(false);
   const [allRows, setAllRows] = useState(false);
@@ -529,8 +536,12 @@ function CompassTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   if (!xd || !yd) return null;
+  const controls = <div className="row" style={{ flexWrap: "wrap", gap: 10 }}>
+    <label className="taste-pick"><span>Across</span><select className="pill-select small-select" value={xd.id} onChange={(e) => chooseX(e.target.value)} data-testid="dial-compass-x">{defs.filter((d) => d.id !== yd.id).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
+    <label className="taste-pick"><span>Up</span><select className="pill-select small-select" value={yd.id} onChange={(e) => chooseY(e.target.value)} data-testid="dial-compass-y">{defs.filter((d) => d.id !== xd.id).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
+  </div>;
   if (!all.length) return (
-    <p className="muted" data-testid="dial-compass">When you rate a cup, mark <strong>{xd.label}</strong> and <strong>{yd.label}</strong> under "How it brewed", and your cups show here, with what to change next.</p>
+    <div className="stack" data-testid="dial-compass">{controls}<p className="muted">No rated cups have both <strong>{xd.label}</strong> and <strong>{yd.label}</strong> yet. Rate both scales on a cup to place it here.</p></div>
   );
   const last = pts[pts.length - 1];
   // A square plot with the left/right words in their own margins.
@@ -541,15 +552,16 @@ function CompassTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
     const a = (i / Math.max(1, same.length)) * Math.PI * 2 - Math.PI / 2, r = same.length > 1 ? 7 + 2.2 * same.length : 0;
     return { cx: c + p.x * unit + Math.cos(a) * r, cy: c - p.y * unit + Math.sin(a) * r };
   };
-  const words = (b: Brew) => [xd, yd, rd].filter((d): d is SliderDef => !!d && b.sliders?.[d.id] != null).map((d) => stepWord(d, b.sliders![d.id])).join(", ");
+  const words = (b: Brew) => [...new Map([xd, yd, ring].filter((d): d is SliderDef => !!d && b.sliders?.[d.id] != null).map((d) => [d.id, d])).values()].map((d) => stepWord(d, b.sliders![d.id])).join(", ");
   const h = hover != null ? pts[hover] : null;
   return (
     <div className="stack" data-testid="dial-compass">
-      <p className="muted small">Where each cup landed (How it brewed), numbered in the order you brewed them. The middle is what you're after{rd ? `; a filled dot was ${rd.high.toLowerCase()}, a hollow one ${rd.low.toLowerCase()}` : ""}.</p>
+      {controls}
+      <p className="muted small">Where each cup landed on the selected scales, numbered in the order you brewed them. The center is the middle of both scales{ring ? `; a filled dot was ${ring.high.toLowerCase()} in ${ring.label}, a hollow one ${ring.low.toLowerCase()}` : ""}.</p>
       <div className="dial-legend muted small" aria-hidden="true" data-testid="dial-compass-legend"><span>Dot colour: 1★</span><i className="rate-ramp" /><span>5★</span></div>
       <div className="chart dial-compass" ref={ref}>
         {S > 0 && (
-          <svg width={S + 2 * side} height={S} viewBox={`${-side} 0 ${S + 2 * side} ${S}`} role="group" aria-label={`Compass: ${xd.low} to ${xd.high} across, ${yd.low} to ${yd.high} up`} style={{ display: "block", margin: "0 auto" }}>
+          <svg width={S + 2 * side} height={S} viewBox={`${-side} 0 ${S + 2 * side} ${S}`} role="group" aria-label={`Compass: ${xd.label}, ${xd.low} to ${xd.high} across; ${yd.label}, ${yd.low} to ${yd.high} up`} style={{ display: "block", margin: "0 auto" }}>
             <rect x={pad - 8} y={pad - 8} width={S - 2 * pad + 16} height={S - 2 * pad + 16} rx={14} className="compass-ground" />
             <circle cx={c} cy={c} r={unit * 0.6} className="compass-target" />
             <line x1={pad} x2={S - pad} y1={c} y2={c} className="grid" /><line x1={c} x2={c} y1={pad} y2={S - pad} className="grid" />
@@ -605,7 +617,17 @@ function CompassTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
 function CompareTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: Brew[]; gear: Gear[]; fmt: Fmt; dialogs: { open: (b: Brew) => void } }) {
   const vocab = useBrewVocab();
   const [mode, setMode] = usePref<"previous" | "best">("coffee.dialCompare", "previous");
-  const pair = useMemo(() => comparePair(brews, mode), [brews, mode]);
+  const [trialId, setTrialId] = useState<number | null>(null);
+  const trialPairs = useMemo(() => {
+    const rated = new Map(brews.filter((b) => b.rating != null).map((b) => [b.id, b]));
+    return brews.flatMap((latest) => {
+      const other = latest.trialFrom != null ? rated.get(latest.trialFrom) : undefined;
+      return other && latest.rating != null ? [{ latest, other, comparable: true }] : [];
+    }).sort((a, b) => b.latest.brewedAt.localeCompare(a.latest.brewedAt) || b.latest.id - a.latest.id);
+  }, [brews]);
+  const trialPair = trialPairs.find((t) => t.latest.id === trialId);
+  const latestPair = useMemo(() => comparePair(brews, mode), [brews, mode]);
+  const pair = trialPair ?? latestPair;
   const otherPair = useMemo(() => comparePair(brews, mode === "previous" ? "best" : "previous"), [brews, mode]);
   if (!pair) return <p className="muted" data-testid="dial-compare">Rate a second cup of this coffee to compare it with the first.</p>;
   const { latest: a, other: b, comparable } = pair;
@@ -615,22 +637,32 @@ function CompareTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
   const diff = changesBetween(b, a, fmt);
   const d = a.rating! - b.rating!;
   const scales = (vocab?.sliders ?? []).filter((s) => !s.retired && (a.sliders?.[s.id] != null || b.sliders?.[s.id] != null));
-  const otherWord = mode === "previous" ? "Previous" : "Best";
+  const otherWord = trialPair ? "Before trial" : mode === "previous" ? "Previous" : "Best";
+  const primaryWord = trialPair ? "Trial brew" : "Latest";
   return (
     <div className="stack" data-testid="dial-compare">
-      <div className="dial-compare-pick"><span className="muted small">Your latest cup</span>
+      {trialPairs.length > 0 && <label className="row wrap small">
+        Compare cups
+        <select value={trialPair?.latest.id ?? ""} onChange={(e) => setTrialId(e.target.value ? Number(e.target.value) : null)} data-testid="dial-trial-pick">
+          <option value="">Latest cup</option>
+          {trialPairs.map(({ latest, other }) => <option key={latest.id} value={latest.id}>
+            Trial on {fmtDate(latest.brewedAt)} · {fmtRating(other.rating!)}★ → {fmtRating(latest.rating!)}★
+          </option>)}
+        </select>
+      </label>}
+      {!trialPair && <div className="dial-compare-pick"><span className="muted small">Your latest cup</span>
       <div className="seg dial-filter-mode" role="group" aria-label="Compare your latest cup with">
         {([["previous", "vs previous"], ["best", "vs best"]] as const).map(([m, l]) => (
           <button key={m} type="button" className={mode === m ? "on" : ""} aria-pressed={mode === m} onClick={() => setMode(m)} data-testid={`dial-compare-${m}`}>{l}</button>
         ))}
-      </div></div>
+      </div></div>}
       {same ? <p className="muted">Your latest cup is your best one like it.</p> : <>
-        <p className="muted small">{comparable ? `${otherWord === "Previous" ? "The previous cup" : "The best cup"} made with the same brewer and grinder.` : `No earlier cup used the same brewer and grinder, so this is the ${mode === "previous" ? "one just before" : "best earlier cup"}.`}</p>
-        {otherPair && otherPair.other.id === b.id && <p className="muted small" data-testid="dial-compare-also">{mode === "previous" ? "Your previous cup was also your best." : "Your best cup was also your previous one."}</p>}
+        {!trialPair && <p className="muted small">{comparable ? `${otherWord === "Previous" ? "The previous cup" : "The best cup"} made with the same brewer and grinder.` : `No earlier cup used the same brewer and grinder, so this is the ${mode === "previous" ? "one just before" : "best earlier cup"}.`}</p>}
+        {!trialPair && otherPair && otherPair.other.id === b.id && <p className="muted small" data-testid="dial-compare-also">{mode === "previous" ? "Your previous cup was also your best." : "Your best cup was also your previous one."}</p>}
         <div className="table-wrap">
           <table className="data-table dial-compare" data-testid="dial-compare-table">
             <thead><tr><th />
-              <th><button className="link" onClick={() => dialogs.open(a)}>Latest</button><span className="muted small block">{fmtDate(a.brewedAt)}</span></th>
+              <th><button className="link" onClick={() => dialogs.open(a)}>{primaryWord}</button><span className="muted small block">{fmtDate(a.brewedAt)}</span></th>
               <th><button className="link" onClick={() => dialogs.open(b)}>{otherWord}</button><span className="muted small block">{fmtDate(b.brewedAt)}</span></th>
               <th className="cmp-change-col">Change</th>
             </tr></thead>
@@ -648,14 +680,14 @@ function CompareTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
         {scales.length > 0 && (
           <div>
             <h4 className="eyebrow">How they tasted</h4>
-            <div className="dial-legend muted small" aria-hidden="true"><i className="cmp-key a" /> Latest <i className="cmp-key b" /> {otherWord}</div>
+            <div className="dial-legend muted small" aria-hidden="true"><i className="cmp-key a" /> {primaryWord} <i className="cmp-key b" /> {otherWord}</div>
             {!scales.some((x) => a.sliders?.[x.id] != null) && <p className="muted small">Your latest cup has no answers for How it brewed or Flavour yet: add them in its Details & rating.</p>}
             <ul className="cmp-scales" data-testid="dial-compare-scales">
               {scales.map((s) => {
                 const va = a.sliders?.[s.id], vb = b.sliders?.[s.id];
                 const pos = (v: number) => `${((v - 1) / 4) * 100}%`;
                 return (
-                  <li key={s.id} tabIndex={0} aria-label={`${s.label}: latest ${va != null ? stepWord(s, va) : "not answered"}, ${otherWord.toLowerCase()} ${vb != null ? stepWord(s, vb) : "not answered"}`}>
+                  <li key={s.id} tabIndex={0} aria-label={`${s.label}: ${primaryWord.toLowerCase()} ${va != null ? stepWord(s, va) : "not answered"}, ${otherWord.toLowerCase()} ${vb != null ? stepWord(s, vb) : "not answered"}`}>
                     <span className="cmp-name">{s.label}</span>
                     <span className="cmp-track" aria-hidden="true">
                       <span className="cmp-end muted small">{s.low}</span>
@@ -668,7 +700,7 @@ function CompareTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: B
                       </span>
                       <span className="cmp-end muted small">{s.high}</span>
                     </span>
-                    <span className="cmp-words small" aria-hidden="true">Latest: {va != null ? stepWord(s, va) : <span className="muted">no answer</span>} <span className="muted">· {otherWord}: {vb != null ? stepWord(s, vb) : "no answer"}</span></span>
+                    <span className="cmp-words small" aria-hidden="true">{primaryWord}: {va != null ? stepWord(s, va) : <span className="muted">no answer</span>} <span className="muted">· {otherWord}: {vb != null ? stepWord(s, vb) : "no answer"}</span></span>
                   </li>
                 );
               })}

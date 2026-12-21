@@ -5,6 +5,7 @@
 // where each component's values count once and percentages never weight anything.
 
 import { fold as foldWord, type Suggestion } from "./filters.js";
+import { separateDecaffeination, type Decaffeination } from "./decaffeination.js";
 import { readElevation, tidyElevation, elevationMid, elevationBand, type ElevationUnit } from "./elevation.js";
 const fold = (s: string) => foldWord(s.trim());
 /** A bag's varieties as a list: "Caturra, Castillo & Colombia" → ["Caturra", "Castillo", "Colombia"] (case kept). */
@@ -24,6 +25,7 @@ export type Component = {
   name?: string | null;
   origin?: string | null;
   processMethod?: string | null;
+  decaffeination?: Decaffeination | null;
   /** Free text like the bag's ("Caturra, Castillo"). */
   variety?: string | null;
   species?: string | null;
@@ -41,6 +43,7 @@ export type Component = {
 export type Composed = {
   origin?: string | null;
   processMethod?: string | null;
+  decaffeination?: Decaffeination | null;
   variety?: string | null;
   species?: string | null;
   producer?: string | null;
@@ -64,6 +67,9 @@ export function tidyComponents(list: Component[] | null | undefined, unread?: st
   return (list ?? []).map((c) => {
     const out: Component = c.coffeejsonIndex == null ? {} : { coffeejsonIndex: c.coffeejsonIndex };
     for (const k of TEXT_FIELDS) out[k] = clean(c[k]);
+    const separated = separateDecaffeination(out.processMethod, c.decaffeination);
+    out.processMethod = separated.processMethod;
+    if (separated.decaffeination) out.decaffeination = separated.decaffeination;
     let e = tidyElevation(c.elevationLow, c.elevationHigh);
     const old = clean(c.elevation);
     if (e.elevationLow == null && old) {
@@ -74,7 +80,7 @@ export function tidyComponents(list: Component[] | null | undefined, unread?: st
     out.elevationLow = e.elevationLow; out.elevationHigh = e.elevationHigh;
     out.pct = typeof c.pct === "number" && Number.isFinite(c.pct) ? Math.round(c.pct * 10) / 10 : null;
     return out;
-  }).filter((c) => TEXT_FIELDS.some((k) => c[k]) || c.pct != null || c.elevationLow != null);
+  }).filter((c) => TEXT_FIELDS.some((k) => c[k]) || c.decaffeination || c.pct != null || c.elevationLow != null);
 }
 
 /** Percentages: how much is stated and whether every component has one. */

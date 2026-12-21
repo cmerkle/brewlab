@@ -239,8 +239,8 @@ test("dialing in: settings that can't exist on the dial are left out, never rewr
 
 test("dialing in: outcomes, scatter points, group averages and filters", async () => {
   const { outcomesOf, outcomeOf, scatterOf, bestGroup, applyFilter, comparableTo, filterOptions, ANY } = await import("../dist/shared/dialin.js");
-  const outs = outcomesOf([{ id: "extraction", low: "Sour", high: "Bitter", middle: "Balanced" }, { id: "bitterness", low: "Not bitter", high: "Bitter", retired: true }]);
-  assert.deepEqual(outs.map((o) => o.label), ["Overall rating", "Sour / Bitter"], "retired scales aren't offered");
+  const outs = outcomesOf([{ id: "extraction", low: "Sour", high: "Bitter", middle: "Balanced" }, { id: "aroma", label: "Aroma intensity", low: "Faint", high: "Pronounced", middle: "Moderate" }, { id: "bitterness", low: "Not bitter", high: "Bitter", retired: true }]);
+  assert.deepEqual(outs.map((o) => o.label), ["Overall rating", "Sour / Bitter", "Aroma intensity"], "retired scales aren't offered and aroma uses its scale name");
   const cup = (id, o) => ({ id, brewedAt: `2026-01-0${id}T08:00:00Z`, rating: 4, doseG: 15, waterG: 250, tempC: 94, grinderId: "g1", grinderName: "G1", grindSetting: 20, brewerId: "v60", brewerName: "V60", recipeName: "R", recipeId: 1, waterId: null, waterName: null, sliders: {}, ...o });
   const brews = [cup(1, { grindSetting: 18, rating: 3, sliders: { extraction: 2 } }), cup(2, { grindSetting: 20, rating: 4.5, sliders: { extraction: 3 } }), cup(3, { grindSetting: 20, rating: 3.5 }),
     cup(4, { grindSetting: null, rating: 5 }), cup(5, { grindSetting: 22, rating: null, brewerId: "kalita", brewerName: "Kalita" })];

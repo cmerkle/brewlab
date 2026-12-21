@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { estimateCaffeineMg, caffeineShareMg } from "../dist/shared/caffeine.js";
-import { dailyCaffeine, periodRange } from "../dist/shared/insights.js";
+import { calendarDateForZone, dailyCaffeine, dayKey, periodRange } from "../dist/shared/insights.js";
+import { separateDecaffeination } from "../dist/shared/decaffeination.js";
+import { openDb } from "../dist/server/db.js";
+import { tidyBags } from "../dist/server/bags.js";
 
 test("caffeine estimates use the dose, bean species, decaf and blend composition", () => {
   const brew = { doseG: 20, method: "pourover" };
@@ -10,12 +13,56 @@ test("caffeine estimates use the dose, bean species, decaf and blend composition
   assert.equal(estimateCaffeineMg(brew, { processMethod: "Decaf (Swiss Water)" }), 10.8);
   assert.equal(estimateCaffeineMg(brew, { decaf: true, species: "Robusta" }), 10.8);
   assert.equal(estimateCaffeineMg({ ...brew, coffee: "Half-caff" }), 113.4);
+  assert.equal(estimateCaffeineMg({ ...brew, coffee: "Old Decaf Name" }, { name: "Corrected Regular Coffee", processMethod: "Washed" }), 216);
   assert.equal(estimateCaffeineMg(brew, { components: [{ species: "Robusta", pct: 25 }, { species: "Arabica" }] }), 261);
   assert.equal(estimateCaffeineMg(brew, {
     processMethod: "Washed, Decaf (Swiss Water)",
     components: [{ processMethod: "Washed" }, { processMethod: "Decaf (Swiss Water)" }],
   }), 113.4);
   assert.equal(estimateCaffeineMg({ doseG: null }), null);
+});
+
+test("decaffeination is independent of processing and can be set per component", () => {
+  const brew = { doseG: 20, method: "pourover" };
+  assert.deepEqual(separateDecaffeination("Natural, then EA Decaf"), { processMethod: "Natural", decaffeination: "ea" });
+  assert.deepEqual(separateDecaffeination("Decaf (Swiss Water)"), { processMethod: null, decaffeination: "swiss-water" });
+  assert.equal(estimateCaffeineMg(brew, { processMethod: "Natural", decaffeination: "ea" }), 10.8);
+  assert.equal(estimateCaffeineMg(brew, { name: "Old Decaf Label", processMethod: "Natural", decaffeination: "none" }), 216);
+  assert.equal(estimateCaffeineMg(brew, { components: [
+    { processMethod: "Natural", decaffeination: "ea", pct: 50 }, { processMethod: "Washed", pct: 50 },
+  ] }), 113.4);
+});
+
+test("caffeine day boundaries follow the configured zone, while date-only logs keep their day", () => {
+  const utc = calendarDateForZone("UTC");
+  const ny = calendarDateForZone("America/New_York");
+  const brew = { brewedAt: "2026-12-21T03:00:00Z", caffeineMg: 216 };
+  const now = "2026-12-21T05:30:00Z";
+  assert.equal(dayKey(ny("2026-12-21")), "2026-12-21");
+  assert.equal(dailyCaffeine([brew], periodRange("7d", utc(now)), "day", utc).today, 216);
+  const newYork = dailyCaffeine([brew], periodRange("7d", ny(now)), "day", ny);
+  assert.equal(newYork.today, 0);
+  assert.equal(newYork.buckets.at(-2).value, 216);
+});
+
+test("legacy decaf processes split on upgrade and keep the original blend process", () => {
+  const db = openDb(":memory:");
+  try {
+    const insert = db.prepare("INSERT INTO inventory_items (name, processMethod, components, createdAt, updatedAt) VALUES (?, ?, ?, 't', 't')");
+    insert.run("Example Single", "Natural EA Decaf", null);
+    insert.run("Example Blend", "Natural, Decaf (Swiss Water)", JSON.stringify([
+      { name: "First", processMethod: "Natural" }, { name: "Second", processMethod: "Decaf (Swiss Water)" },
+    ]));
+    tidyBags(db);
+    const read = () => db.prepare("SELECT processMethod, decaffeination, components FROM inventory_items ORDER BY id").all();
+    const [single, blend] = read();
+    assert.deepEqual(single, { processMethod: "Natural", decaffeination: "ea", components: null });
+    assert.equal(blend.processMethod, "Natural");
+    assert.equal(blend.decaffeination, null);
+    assert.equal(JSON.parse(blend.components)[1].decaffeination, "swiss-water");
+    tidyBags(db);
+    assert.deepEqual(read(), [single, blend], "running the migration again keeps both settings");
+  } finally { db.close(); }
 });
 
 test("daily average uses the entire person's interval, including days without a cup", () => {

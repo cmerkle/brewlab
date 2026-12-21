@@ -1007,7 +1007,7 @@ try {
   await cg.locator("svg").focus();
   await p.keyboard.press("ArrowLeft");
   check(/so far/.test(await cg.locator(".tip").innerText()), "the running total's crosshair moves with the arrow keys");
-  const spentTile = await p.getByText("Spent on bags").locator("..").innerText();
+  const spentTile = await p.locator(".num-tile").filter({ hasText: "Spent on bags" }).locator(".num").innerText();
   const spentSub = await p.getByTestId("chart-cum-spend").locator(".insight-title .muted").innerText();
   check(spentTile.includes(spentSub.split("· ")[1] ?? "?") || (/—/.test(spentTile) && /\$0/.test(spentSub)), `spent on beans agrees with the headline (${spentSub.split("· ")[1]})`);
   // Your coffee by grams (the Coffee tab): each roaster's coffee adds up to the brews made from Stash bags with a roaster.

@@ -1,6 +1,7 @@
 import { httpUrl } from "../shared/url.js";
 import { strictElevation, tidyElevation } from "../shared/elevation.js";
-import { coffeeWithComponents, type Component } from "../shared/composition.js";
+import { coffeeWithComponents, summaryOf, tidyComponents, type Component } from "../shared/composition.js";
+import { separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 import { statedText } from "../shared/stash.js";
 import { publicResearchUrl } from "./imports.js";
 import express, { type Response } from "express";
@@ -19,10 +20,11 @@ import { tasteSummary, tasteProfileText, scoreCandidate, avoidSuggestions, descr
 const PICK_STATUSES = ["new", "saved", "passed", "tried"] as const;
 
 /** A pick as the client sees it: its blend components parsed (null for a single origin or unreadable JSON). */
-export function pickRow<T extends { components?: string | null } | undefined>(p: T): T & { components: Component[] | null } {
+export function pickRow<T extends { components?: string | null; processMethod?: string | null; decaffeination?: Decaffeination | null } | undefined>(p: T): T & { components: Component[] | null; processMethod: string | null; decaffeination: Decaffeination | null } {
   let components: Component[] | null = null;
-  try { const x = p?.components ? JSON.parse(p.components) : null; components = Array.isArray(x) && x.length >= 2 ? x : null; } catch { /* left as none */ }
-  return { ...(p as any), components };
+  try { const x = p?.components ? JSON.parse(p.components) : null; components = Array.isArray(x) && x.length >= 2 ? tidyComponents(x) : null; } catch { /* left as none */ }
+  const process = components && components.length >= 2 ? summaryOf(components).processMethod : p?.processMethod;
+  return { ...(p as any), ...separateDecaffeination(process, p?.decaffeination), components };
 }
 
 export function weekLabelFor(d = new Date()) {
@@ -90,11 +92,11 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
     const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt, userId) VALUES (?, ?, ?, ?)").run(weekLabel, seasonNote, nowIso(), uid);
     ordered.forEach((c, i) => {
       db.prepare(
-        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
-         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
+        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, decaffeination, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
+         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @decaffeination, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
       ).run({ uid,
         editionId: e.lastInsertRowid, rank: i + 1, kind: c.kind ?? "pick", name: c.name, roaster: c.roaster, origin: c.origin ?? null,
-        processMethod: c.processMethod ?? null, tastingNotes: c.tastingNotes ?? null, roastLevel: c.roastLevel ?? null,
+        ...separateDecaffeination(c.processMethod, c.decaffeination), tastingNotes: c.tastingNotes ?? null, roastLevel: c.roastLevel ?? null,
         species: c.species || null, variety: c.variety || null, producer: c.producer || null, ...tidyElevation(c.elevationLow, c.elevationHigh),
         components: c.components ? JSON.stringify(c.components) : null,
         priceAmount: c.priceAmount ?? null, priceText: c.priceText ?? null, url: httpUrl(c.url), whyFit: c.whyFit ?? null,
@@ -139,7 +141,7 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
         avoid: ctx.avoids.map(fmt),
         stash: ctx.stash.filter((s) => s.status !== "finished").map(fmt),
         previous: prev.map(fmt),
-        seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, url, components }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, roastLevel, tastingNotes, whyFit, components, url: await publicResearchUrl(url) }))),
+        seeds: await Promise.all(queuedCandidates.map(async ({ kind, name, roaster, origin, processMethod, decaffeination, roastLevel, tastingNotes, whyFit, url, components }) => ({ kind: kind ?? "pick", name, roaster, origin, processMethod, decaffeination, roastLevel, tastingNotes, whyFit, components, url: await publicResearchUrl(url) }))),
       });
       cands = out.candidates.map((c) => {
         const omitted: string[] = [];
@@ -253,7 +255,7 @@ export function discoverRouter(db: DB) {
     db.prepare("UPDATE picks SET inventoryState='adding' WHERE id=?").run(pick.id);
     try {
       const result = addToInventory(db, uidOf(req), {
-        name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: statedText(pick.processMethod), tastingNotes: pick.tastingNotes,
+        name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: statedText(pick.processMethod), decaffeination: pick.decaffeination, tastingNotes: pick.tastingNotes,
         roastLevel: statedText(pick.roastLevel), priceAmount: pick.priceAmount, priceText: pick.priceText, url: httpUrl(pick.url),
         species: pick.species, variety: pick.variety, producer: pick.producer, elevationLow: pick.elevationLow, elevationHigh: pick.elevationHigh,
         components: pickRow(pick).components,

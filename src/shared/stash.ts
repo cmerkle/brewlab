@@ -3,6 +3,7 @@ export { varietiesOf } from "./composition.js";
 import { elevationMid, inUnit } from "./elevation.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
 import { fold, ratingValue, type DateDef, type FacetDef } from "./filters.js";
+import { decafWords, type Decaffeination } from "./decaffeination.js";
 
 export interface SortableBag {
   id: number;
@@ -10,6 +11,7 @@ export interface SortableBag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  decaffeination?: Decaffeination | null;
   /** Free text (optional so older callers and tests needn't pass them). */
   variety?: string | null;
   producer?: string | null;
@@ -96,8 +98,8 @@ export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) =
   const dates = [b.roastDate, b.purchaseDate, b.openedDate, b.finishedDate].filter(Boolean) as string[];
   const monthNames = dates.map((d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "long" }));
   const hay = fold([
-    b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
-    ...(b.components ?? []).flatMap((c) => [c.name, c.origin, c.processMethod, c.variety, c.species, c.producer]), (b.components?.length ?? 0) >= 2 ? "blend" : "",
+    b.name, b.roaster, b.origin, b.processMethod, decafWords(b.decaffeination), b.variety, b.producer, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
+    ...(b.components ?? []).flatMap((c) => [c.name, c.origin, c.processMethod, decafWords(c.decaffeination), c.variety, c.species, c.producer]), (b.components?.length ?? 0) >= 2 ? "blend" : "",
     ...dates, ...dates.map(fmtDate), ...monthNames,
     ...elevationWords(b), ...((b as { elevationBands?: string[] }).elevationBands ?? []),
     b.rating != null ? `${b.rating} ${b.rating}★ ${b.rating} stars` : "",

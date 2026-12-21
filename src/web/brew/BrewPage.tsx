@@ -1,5 +1,5 @@
 import { RoasterNoteResults } from "./RoasterNotes";
-import { BrewPhotos } from "./BrewPhotos";
+import { Photo, BrewPhotos } from "./BrewPhotos";
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
 // are changed in Details & rating (the Rate button), the brew itself in Edit; nothing here can be left unsaved.
 import { useMemo } from "react";
@@ -75,7 +75,7 @@ function BrewView({ b }: { b: Brew }) {
       <section className="card coffee-hero brew-hero">
         <div className="coffee-title">
           <div className="row hero-name">
-            {bag?.photo && <img className="entry-thumb" src={bag.photo} alt="" />}
+            {bag?.photo && <Photo className="entry-thumb" src={bag.photo} fallback={false} alt="" />}
             <div className="stack tight">
               <span className="eyebrow">{when.weekday} {fmtDate(b.brewedAt)} · {when.time}</span>
               <h2 className="display" data-testid="brew-page-title">{bag ? <a href={`#/brew/stash/bag-${bag.id}`}>{title}</a> : title}</h2>

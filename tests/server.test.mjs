@@ -150,6 +150,22 @@ test("backups are valid SQLite copies and rotate to BACKUP_KEEP", async () => {
 /* ---------- look a bag up online after reading the label ---------- */
 import { lookupOnline } from "../dist/server/imports.js";
 
+test("online lookup fills in decaffeination alongside the page's original process", async () => {
+  const saved = { ...process.env };
+  process.env.LLM_API_KEY = "k"; delete process.env.LLM_PROVIDER; delete process.env.LLM_BASE_URL;
+  try {
+    const r = await lookupOnline({ name: "Test Lot" }, {
+      fetchPage: async () => ({ found: true, draft: { processMethod: "Washed" } }),
+      search: async () => ({ found: true, url: "https://roaster.example/products/test", decaffeination: "swiss-water" }),
+    });
+    assert.equal(r.draft.processMethod, "Washed");
+    assert.equal(r.draft.decaffeination, "swiss-water");
+    assert.equal(r.sources.decaffeination, "search");
+  } finally {
+    process.env = saved;
+  }
+});
+
 test("lookup: product page beats the search summary; empty stays empty; only fields with a source", async () => {
   const saved = { ...process.env };
   process.env.LLM_API_KEY = "k"; delete process.env.LLM_PROVIDER; delete process.env.LLM_BASE_URL; // anthropic default → search supported

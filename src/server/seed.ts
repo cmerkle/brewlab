@@ -143,7 +143,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       const i = coffeeWithComponents({ ...i0, ...baseElevation, components: parts.length > 1 && componentsProblem(parts) ? null : parts });
       const elev = tidyElevation(i.elevationLow, i.elevationHigh);
       upsert(db, "inventory_items", {
-        id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null,
+        id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null, decaffeination: i.decaffeination ?? null,
         variety: i.variety ?? null, producer: i.producer ?? null, ...elev, elevation: null, species: i.species ?? null, components: j(i.components),
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
@@ -193,7 +193,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
           const p = coffeeWithComponents({ ...p0, components: seedComponents(p0.components) }, true);
           upsert(db, "picks", {
             id: p.id, editionId: e.id, rank: p.rank ?? null, kind: p.kind ?? "pick", name: p.name, roaster: p.roaster ?? null,
-            origin: p.origin ?? null, processMethod: p.processMethod ?? null, tastingNotes: p.tastingNotes ?? null,
+            origin: p.origin ?? null, processMethod: p.processMethod ?? null, decaffeination: p.decaffeination ?? null, tastingNotes: p.tastingNotes ?? null,
             roastLevel: p.roastLevel ?? null, species: p.species ?? null, variety: p.variety ?? null, producer: p.producer ?? null,
             ...tidyElevation(p.elevationLow, p.elevationHigh), components: j(p.components), priceAmount: p.priceAmount ?? null, priceText: p.priceText ?? null,
             url: p.url ?? null, whyFit: p.whyFit ?? null, brewTip: p.brewTip ?? null, funkRisk: p.funkRisk ?? null,

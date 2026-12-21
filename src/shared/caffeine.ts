@@ -2,7 +2,7 @@ import type { Component } from "./composition.js";
 
 export const DEFAULT_CAFFEINE_LIMIT_MG = 400;
 
-type Beans = Pick<Component, "name" | "species" | "processMethod">;
+type Beans = Pick<Component, "name" | "species" | "processMethod" | "decaffeination">;
 export type CaffeineCoffee = Beans & { decaf?: boolean; components?: Component[] | null };
 type CaffeineBrew = { coffee?: string | null; method?: string | null; doseG?: number | null; waterG?: number | null };
 
@@ -21,14 +21,16 @@ const { arabica: ARABICA_MG_G, robusta: ROBUSTA_MG_G, decaf: DECAF_MG_G } = CAFF
 
 function caffeinePerGram(brew: CaffeineBrew, bag?: CaffeineCoffee): number {
   const describe = ({ name, species, processMethod }: Beans) => [name, species, processMethod].filter(Boolean).join(" ");
-  const bagText = `${brew.coffee ?? ""} ${describe(bag ?? {})}`;
+  const bagText = bag ? describe(bag) : brew.coffee ?? "";
   const amount = (text: string) => ROBUSTA.test(text)
     ? ARABICA.test(text) ? (ARABICA_MG_G + ROBUSTA_MG_G) / 2 : ROBUSTA_MG_G
     : ARABICA_MG_G;
-  const marked = (mg: number, text: string) => HALF_CAFF.test(text) ? (mg + DECAF_MG_G) / 2 : DECAF.test(text) ? DECAF_MG_G : mg;
+  const marked = (mg: number, text: string, method?: Beans["decaffeination"]) => method
+    ? method === "none" ? mg : DECAF_MG_G
+    : HALF_CAFF.test(text) ? (mg + DECAF_MG_G) / 2 : DECAF.test(text) ? DECAF_MG_G : mg;
   let regular = amount(bagText);
   const parts = bag?.components;
-  if (bag?.decaf) return DECAF_MG_G;
+  if (bag?.decaffeination ? bag.decaffeination !== "none" : bag?.decaf) return DECAF_MG_G;
   if (parts?.length) {
     const knownPct = parts.reduce((sum, part) => sum + (part.pct ?? 0), 0);
     const unknown = parts.filter((part) => part.pct == null).length;
@@ -37,14 +39,14 @@ function caffeinePerGram(brew: CaffeineBrew, bag?: CaffeineCoffee): number {
     if (weight > 0) {
       const blend = parts.reduce((sum, part) => {
         const text = describe(part);
-        return sum + marked(amount(text), text) * (part.pct ?? unspecifiedPct);
+        return sum + marked(amount(text), text, part.decaffeination) * (part.pct ?? unspecifiedPct);
       }, 0) / weight;
       // Bag process text can be a summary such as "Washed, Decaf (Swiss Water)".
-      if (parts.some((part) => DECAF.test(describe(part)) || HALF_CAFF.test(describe(part)))) return blend;
+      if (parts.some((part) => part.decaffeination || DECAF.test(describe(part)) || HALF_CAFF.test(describe(part)))) return blend;
       regular = blend;
     }
   }
-  return marked(regular, bagText);
+  return marked(regular, bagText, bag?.decaffeination);
 }
 
 /** Estimate the caffeine in the entire brew in mg. Espresso's recorded water is its yield. */

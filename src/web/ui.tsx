@@ -110,7 +110,7 @@ export interface Settings {
 export interface Sharing { gear: boolean; stash: boolean; water: boolean; recipes: "off" | "per-recipe" | "all"; insights: boolean; ai: boolean }
 /** Set on the online demo (DEMO=1): each visitor's copy is dropped after `idleMinutes` idle. */
 export interface DemoInfo { idleMinutes: number; repo: string }
-export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; demo?: DemoInfo | null }
+export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; timeZone?: string; demo?: DemoInfo | null }
 
 interface Data {
   loaded: boolean;

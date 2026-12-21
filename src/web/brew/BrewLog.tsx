@@ -1,6 +1,6 @@
 import { RoasterNoteFields, RoasterNoteResults } from "./RoasterNotes";
 import type { RoasterNoteScore } from "../../shared/roaster-notes";
-import { BrewPhotoFields, BrewPhotos } from "./BrewPhotos";
+import { Photo, BrewPhotoFields, BrewPhotos } from "./BrewPhotos";
 import { BrewSteps, StepList, brewCaffeineMetric } from "../cards";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NAV_ICONS } from "../icons";
@@ -210,7 +210,7 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
         <div className="entry-top">
         <button type="button" className="brew-open" onClick={() => actions.open(b)} data-testid="brew-details-open" aria-label={`Details: ${b.recipeName ?? "Brew"}, ${fmtDate(b.brewedAt)} ${when.time}`}>
           <span className="entry-head">
-            {thumbnail && <img className="entry-thumb" src={thumbnail} alt="" loading="lazy" />}
+            {thumbnail && <Photo className="entry-thumb" src={thumbnail} fallback={false} alt="" loading="lazy" />}
             <span className="entry-titles">
               {coffee && bag?.roaster && <span className="eyebrow">{bag.roaster}</span>}
               <span className="brew-title">{title}</span>

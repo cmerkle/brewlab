@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Keep past caffeine estimates after deleting a bag. Bag photo, product page and online imports read decaffeination separately, and the Stash and Brew setup identify decaf coffees.
+- Preview and undo a trial in Brew setup. Pending grind trials respect the grinder’s current settings. Revisit rated trials under Dialing in → Compare on the coffee page.
+- Include bag and brew photos when exporting to a new installation. Show a fallback for photos that are unavailable.
+- Fill the last Insights chart row at every width and preserve list semantics for saved tasting scales.
+
+- Set decaffeination separately from the original coffee process on bags, Discover suggestions and blend components. Imports and assistant drafts carry both fields into the Stash. Caffeine estimates use the explicit setting when available.
 - Show estimated caffeine on each brew’s details. The Overview chart and average sparkline follow Day, Week and Month. Shared brews split evenly. Caffeine estimates are also available to the assistant and in Prometheus and Grafana.
 - Caffeine info buttons in the Brew Log, Insights and Brewing settings explain the dose, bean, blend and extraction assumptions and how shares and daily limits work.
 - Saved brew scales and roaster-note scores show a title above centered, connected dots with an endpoint label on each side. Insights names aroma **Aroma intensity** in its chart controls and headings.
@@ -15,6 +21,8 @@
 - Dose and roast adjustments use a percentage of the starting grind setting. Set it per grinder and brew method, or use the automatic percentages.
 - For next time suggests one change at a time. AI chooses the grind movement for each brew, within grinder and trial limits, and Brewlab can split the difference when comparable brews land on opposite sides of the target.
 - Re-brew keeps the logged grind and pours. Follow-up checks for changes in coffee, gear, brew settings and pours before crediting a better rating. Rate a trial later in Brew Details or confirm a technique when logging it.
+- Hide the empty grinder conversion warning on recipes without a grinder.
+- Keep automatic 1Zpresso K-Ultra suggestions above the grinder’s closed-burr calibration point.
 
 ## 0.20.1
 

@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   roaster TEXT,
   origin TEXT,
   processMethod TEXT,
+  decaffeination TEXT,
   roastLevel TEXT,
   roastDate TEXT,
   purchaseDate TEXT,
@@ -324,6 +325,7 @@ function migrate(db: DB) {
   if (!has("recipes", "grindSecondary")) db.exec("ALTER TABLE recipes ADD COLUMN grindSecondary TEXT");
   if (!has("brews", "grindSecondary")) db.exec("ALTER TABLE brews ADD COLUMN grindSecondary TEXT");
   if (!has("inventory_items", "photo")) db.exec("ALTER TABLE inventory_items ADD COLUMN photo TEXT");
+  if (!has("inventory_items", "decaffeination")) db.exec("ALTER TABLE inventory_items ADD COLUMN decaffeination TEXT");
   if (!has("avoids", "origin")) db.exec("ALTER TABLE avoids ADD COLUMN origin TEXT");
   if (!has("avoids", "processMethod")) db.exec("ALTER TABLE avoids ADD COLUMN processMethod TEXT");
   if (!has("gear_items", "catalogId")) db.exec("ALTER TABLE gear_items ADD COLUMN catalogId TEXT");
@@ -356,6 +358,7 @@ function migrate(db: DB) {
   for (const c of ["elevationLow", "elevationHigh"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} REAL`);
   // …and a blend's components (JSON, like inventory_items.components).
   if (!has("picks", "components")) db.exec("ALTER TABLE picks ADD COLUMN components TEXT");
+  if (!has("picks", "decaffeination")) db.exec("ALTER TABLE picks ADD COLUMN decaffeination TEXT");
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
@@ -393,6 +396,7 @@ function migrate(db: DB) {
   // and the timer's record of when each step actually started (JSON; see BrewTimeline).
   if (!has("brews", "tasteTags")) db.exec("ALTER TABLE brews ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "processTags")) db.exec("ALTER TABLE brews ADD COLUMN processTags TEXT NOT NULL DEFAULT '[]'");
+  if (!has("brews", "caffeineCoffee")) db.exec("ALTER TABLE brews ADD COLUMN caffeineCoffee TEXT");
   if (!has("brews", "photos")) db.exec("ALTER TABLE brews ADD COLUMN photos TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "timeline")) db.exec("ALTER TABLE brews ADD COLUMN timeline TEXT");
   if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");

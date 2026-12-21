@@ -163,7 +163,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Coffee words are data** (`catalog/coffee-vocab.json`, `GET /api/vocab`): roast levels (id, label,
   aliases, rest, peakEnd), species, processes, origins, tasting-note suggestions. Roast level is a list
   (`normalizeRoastLevel` matches aliases on save; unknown text kept "as entered"); process/origin
-  are lists + Custom. `settings.restWindows` = your overrides by level id (defaults from the vocab);
+  are lists + Custom. Bags, Discover picks and blend components store `decaffeination` alongside
+  `processMethod`. `separateDecaffeination` moves recognized legacy decaf labels into the separate field
+  and keeps the original process when it was recorded. Brewlab exports preserve both fields. CoffeeJSON
+  carries whole-bag decaf status. `settings.restWindows` = your overrides by level id (defaults from the vocab);
   `freshnessNote` uses the nearest level. Bags have `tastingNotes` tags (JSON array); imports and
   Discover adds split tasting-note text into tags; `tidyBags` (startup, restore) matches roast
   levels and moves a "Tasting notes: …" notes part into tags once. Tags feed `ratedCoffees` as notes.
@@ -328,6 +331,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Roaster’s tasting notes** use the linked bag’s advertised notes. The brew saves the labels and
   each drinker saves their own optional 1–5 scores. Insights averages answered notes within each cup,
   then averages drinkers within a household brew before applying the usual cup or coffee weighting.
+- **Caffeine estimates** (`src/shared/caffeine.ts`) are shared by the Brew Log, Insights, the assistant
+  and metrics. Each drinker gets an equal share. Daily totals use the server’s configured time zone.
+  The linked bag provides species, blend shares and decaffeination where available. An explicit
+  decaffeination value takes precedence over name-based inference.
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
   `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).

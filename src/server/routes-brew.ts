@@ -1,5 +1,7 @@
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
 import { estimateCaffeineMg, type CaffeineCoffee } from "../shared/caffeine.js";
+import { bagBase } from "../shared/coffeejson.js";
+import { separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 import express, { type Request, type Response } from "express";
 import { coffeeWithComponents, componentsProblem, summaryOf, tidyComponents } from "../shared/composition.js";
 import { readElevation, tidyElevation } from "../shared/elevation.js";
@@ -33,7 +35,7 @@ import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
 import type { AdviceChange } from "../shared/suggest.js";
 import { changedTrialFields, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
-import { asTrial, makeSuggestion, suggestionFor, visibleSuggestionFor, pendingFor } from "./advice.js";
+import { asTrial, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -126,6 +128,19 @@ export function carriedOf(row: { coffeejson?: string | null }): { raw: Record<st
   try { const c = JSON.parse(row.coffeejson ?? "null"); return c && typeof c.raw === "object" && typeof c.base === "object" ? c : null; } catch { return null; }
 }
 
+function bagProcessing(bag: { processMethod?: string | null; decaffeination?: Decaffeination | null; coffeejson?: string | null }, components: CaffeineCoffee["components"]) {
+  const kept = carriedOf(bag);
+  const process = bagBase({ processMethod: bag.processMethod, components }).processMethod;
+  const imported = kept?.raw?.decaf === true && process === (kept.base?.processMethod ?? "");
+  const separated = separateDecaffeination(bag.processMethod, bag.decaffeination);
+  return { ...separated, decaffeination: separated.decaffeination ?? (imported ? "decaf" as const : null) };
+}
+
+function caffeineCoffee(bag: { name?: string; species?: string | null; processMethod?: string | null; decaffeination?: Decaffeination | null; components?: string | null; coffeejson?: string | null }): CaffeineCoffee {
+  const components = tidyComponents(parseJ(bag.components));
+  return { name: bag.name, species: bag.species, components, ...bagProcessing(bag, components) };
+}
+
 export function recipeRow(r0: any) {
   const r = dropCarried(r0);
   return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared) };
@@ -150,7 +165,8 @@ function checkedNoteScores(notes: string[], scores: RoasterNoteScore[] = []) {
 
 export function brewRow(r: any) {
   const roasterNoteScores = readRoasterNoteScores(r.roasterNoteScores);
-  return { ...r, roasterNotes: r.roasterNotes == null ? null : parseTags(r.roasterNotes),
+  const { caffeineCoffee: _snapshot, ...publicRow } = r;
+  return { ...publicRow, roasterNotes: r.roasterNotes == null ? null : parseTags(r.roasterNotes),
     roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null };
 }
 
@@ -160,11 +176,13 @@ export function brewRow(r: any) {
  */
 export function inventoryRow(db: DB, r0: any, uid?: number) {
   const r = dropCarried(r0);
+  const components = tidyComponents(parseJ(r.components));
   const used = (db.prepare("SELECT COALESCE(SUM(doseG),0) s FROM brews WHERE inventoryId=?").get(r.id) as { s: number }).s;
   const mine = uid == null ? null : (db.prepare("SELECT rating, notes FROM bag_notes WHERE bagId=? AND userId=?").get(r.id, uid) as any);
   const avg = uid == null ? (db.prepare("SELECT AVG(rating) a FROM bag_notes WHERE bagId=? AND rating IS NOT NULL").get(r.id) as { a: number | null }).a : null;
   return {
     ...r,
+    ...bagProcessing(r0, components),
     rating: uid == null ? (avg == null ? null : Math.round(avg * 2) / 2) : mine?.rating ?? null,
     notes: uid == null ? null : mine?.notes ?? null,
     // Everyone else's ratings on it (names and stars; their notes are in the bag's details).
@@ -172,7 +190,7 @@ export function inventoryRow(db: DB, r0: any, uid?: number) {
     tastingNotes: parseTags(r.tastingNotes),
     frozenPeriods: parseJ(r.frozenPeriods) ?? [],
     restWindow: parseJ(r.restWindow),
-    components: parseJ(r.components) ?? null,
+    components: components.length ? components : null,
     status: deriveStatus(r),
     usedG: used,
     unloggedG: r.unloggedG ?? 0,
@@ -265,11 +283,11 @@ export function addToInventory(db: DB, uid: number, rec0: Recommendation): { add
   const t = nowIso();
   const info = db
     .prepare(
-      `INSERT INTO inventory_items (name, roaster, origin, processMethod, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, purchaseDate, amountG, price, url, notes, tastingNotes, source, status, ownerId, createdAt, updatedAt)
-       VALUES (@name, @roaster, @origin, @processMethod, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @purchaseDate, NULL, @price, @url, NULL, @tags, 'Coffee Recommendations', 'unopened', @uid, @t, @t)`,
+      `INSERT INTO inventory_items (name, roaster, origin, processMethod, decaffeination, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, purchaseDate, amountG, price, url, notes, tastingNotes, source, status, ownerId, createdAt, updatedAt)
+       VALUES (@name, @roaster, @origin, @processMethod, @decaffeination, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @purchaseDate, NULL, @price, @url, NULL, @tags, 'Coffee Recommendations', 'unopened', @uid, @t, @t)`,
     )
     .run({
-      name: rec.name, roaster: rec.roaster ?? null, origin: rec.origin ?? null, processMethod: rec.processMethod ?? null,
+      name: rec.name, roaster: rec.roaster ?? null, origin: rec.origin ?? null, ...separateDecaffeination(rec.processMethod, rec.decaffeination),
       roastLevel: normalizeRoastLevel(rec.roastLevel), species: rec.species || null, variety: rec.variety || null, producer: rec.producer || null,
       ...tidyElevation(rec.elevationLow, rec.elevationHigh), components: rec.components ? JSON.stringify(rec.components) : null, purchaseDate: todayLocal(), tags: JSON.stringify(splitTags(rec.tastingNotes)), price: rec.priceAmount ?? null, url: rec.url || null,
       t, uid,
@@ -328,6 +346,7 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   // A brew gets the same estimate for all drinkers, including those who cannot see its bag.
   const caffeineBags = new Map<number, CaffeineCoffee>();
   const brewerMethods = new Map<string, string>();
+  const trialSources = new Map<number, number>();
   // Everyone's own rating on a shared brew (the household sees each other's, like on a shared bag).
   const others = new Map<number, ({ id: number } & BrewTasting)[]>();
   const brewerRating = new Map<number, BrewTasting>();
@@ -335,13 +354,18 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
     ({ rating: row.rating ?? null, tasteTags: parseTags(row.tasteTags), sliders: whole ? parseSliders(row.sliders) : {},
       roasterNoteScore: whole ? roasterNoteAverage(readRoasterNoteScores(row.roasterNoteScores)) : null });
   if (rows.length) {
+    if (!whole) {
+      const trials = db.prepare(`SELECT brewId, appliedBrewId FROM brew_suggestions
+        WHERE userId=? AND appliedBrewId IN (SELECT value FROM json_each(?)) ORDER BY brewId`).all(uid, ids) as { brewId: number; appliedBrewId: number }[];
+      for (const trial of trials) trialSources.set(trial.appliedBrewId, trial.brewId);
+    }
     for (const d of db.prepare("SELECT brewId, userId, rating, tasteTags, sliders, roasterNoteScores FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
       others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, ...tasting(d) }]);
     for (const r of db.prepare("SELECT id, rating, tasteTags, sliders, roasterNoteScores FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, tasting(r));
     const bagIds = JSON.stringify([...new Set(rows.flatMap((r) => r.inventoryId == null ? [] : [r.inventoryId]))]);
-    for (const bag of db.prepare("SELECT id, name, species, processMethod, components, coffeejson FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))").all(bagIds) as any[])
-      caffeineBags.set(bag.id, { name: bag.name, species: bag.species, processMethod: bag.processMethod,
-        components: tidyComponents(parseJ(bag.components)), decaf: carriedOf(bag)?.raw.decaf === true });
+    for (const bag of db.prepare("SELECT id, name, species, processMethod, decaffeination, components, coffeejson FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))").all(bagIds) as any[]) {
+      caffeineBags.set(bag.id, caffeineCoffee(bag));
+    }
     const brewerIds = [...new Set(rows.flatMap((r) => !r.method && r.brewerId ? [r.brewerId] : []))];
     if (brewerIds.length) {
       for (const gear of db.prepare("SELECT id, defaultMethod, category FROM gear_items WHERE id IN (SELECT value FROM json_each(?))")
@@ -357,7 +381,8 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
     const drank = b.brewerDrank !== 0 || people.length < 2;
     return {
       ...brewRow(b), ...(whole ? householdOutcome(drank ? people : people.slice(1)) : {}),
-      caffeineMg: estimateCaffeineMg({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineBags.get(b.inventoryId)),
+      caffeineMg: estimateCaffeineMg({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineBags.get(b.inventoryId) ?? parseJ(b.caffeineCoffee) ?? undefined),
+      ...(b.userId === uid && trialSources.has(b.id) ? { trialFrom: trialSources.get(b.id) } : {}),
       mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
       drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, ...(i === 0 && !drank ? { drank: false } : {}) })),
       share: whole ? 1 : b.userId === uid && !drank ? 0 : 1 / Math.max(1, people.length - (drank ? 0 : 1)),
@@ -549,6 +574,8 @@ export function brewRouter(db: DB) {
     const g = visibleRow(db, uidOf(req), "gear", id);
     if (!g) return bad(res, "Gear not found", 404);
     db.transaction(() => {
+      const method = g.defaultMethod ?? CATEGORY_METHOD[g.category as keyof typeof CATEGORY_METHOD];
+      if (g.type === "brewer" && method) db.prepare("UPDATE brews SET method=? WHERE brewerId=? AND method IS NULL").run(method, id);
       // Recipes and brews keep their recorded names and lose the link (gear amendment).
       for (const t of ["recipes", "brews"]) {
         db.prepare(`UPDATE ${t} SET brewerName=COALESCE(brewerName, ?), brewerId=NULL WHERE brewerId=?`).run(g.name, id);
@@ -871,7 +898,7 @@ export function brewRouter(db: DB) {
     if (!["new", "next", "dismissed", "kept", "declined"].includes(status)) return bad(res, "status must be new, next, dismissed, kept or declined");
     const n = db.prepare("UPDATE brew_suggestions SET status=? WHERE brewId=? AND userId=?").run(status, Number(req.params.id), uidOf(req)).changes;
     if (!n) return bad(res, "No suggestion for that brew", 404);
-    res.json(suggestionFor(db, Number(req.params.id), uidOf(req)));
+    res.json(visibleSuggestionFor(db, Number(req.params.id), uidOf(req)));
   });
   /** The suggestion waiting for your next brew of a recipe (Brew setup's banner), or null. */
   r.get("/recipes/:id/suggestion", (req, res) => res.json(pendingFor(db, uidOf(req), Number(req.params.id))));
@@ -961,13 +988,17 @@ export function brewRouter(db: DB) {
       const bagChanged = (p.data.inventoryId ?? null) !== ex.inventoryId;
       const keptNotes = bagChanged || ex.roasterNotes == null ? undefined : parseTags(ex.roasterNotes);
       const v = brewValues(bagChanged && req.body?.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes);
+      const oldBag = bagChanged && v.inventoryId == null && (req.body?.coffee === undefined || v.coffee === ex.coffee)
+        ? db.prepare("SELECT * FROM inventory_items WHERE id=?").get(ex.inventoryId) as Parameters<typeof caffeineCoffee>[0] | undefined
+        : undefined;
+      const caffeineSnapshot = oldBag ? j(caffeineCoffee(oldBag)) : bagChanged || v.coffee !== ex.coffee ? null : ex.caffeineCoffee;
       db.transaction(() => {
         db.prepare(
             `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
            doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, photos=@photos,
-           inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName,
+           inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, caffeineCoffee=@caffeineSnapshot,
            tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, brewerDrank=@brewerDrank, targetSec=@targetSec WHERE id=@id`,
-        ).run({ ...v, id });
+        ).run({ ...v, id, caffeineSnapshot });
         if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
         if (drinkers) setDrinkers(id, drinkers);
         openOnBrew(db, v.inventoryId, v.brewedAt);
@@ -1243,6 +1274,7 @@ export function brewRouter(db: DB) {
     out.bags = each(out.bags, (d) => {
       const was: any = d.editId != null ? visibleRow(db, uid, "stash", d.editId) : null;
       if (d.editId != null && !was) { warn("A change to a bag you can't see was left out."); return false; }
+      Object.assign(d, separateDecaffeination(d.processMethod, d.decaffeination));
       // A coffee found by search keeps its page: the link the model gave when the search returned that page (or the
       // person wrote it, or the bag already has it), else (one new bag, one page used) that page. With several bags or
       // pages which page is whose isn't known, so the link stays empty. A link from the model's memory isn't kept, and
@@ -1323,7 +1355,9 @@ export function brewRouter(db: DB) {
     const own = parts.length >= 2 ? summaryOf(parts) : parts.length === 1 ? { ...single, ...Object.fromEntries(Object.entries(parts[0]).filter(([k, v]) => k !== "pct" && k !== "name" && v != null)) } : single;
     const notes = unread.length ? [d.notes, ...unread].filter(Boolean).join("\n") : d.notes ?? null;
     return {
-      name: d.name, roaster: d.roaster ?? null, origin: own.origin ?? null, processMethod: own.processMethod ?? null, roastLevel: normalizeRoastLevel(d.roastLevel),
+      name: d.name, roaster: d.roaster ?? null, origin: own.origin ?? null,
+      ...separateDecaffeination(own.processMethod, d.decaffeination ?? (parts.length === 1 ? parts[0].decaffeination : null)),
+      roastLevel: normalizeRoastLevel(d.roastLevel),
       variety: own.variety ?? null, producer: own.producer ?? null, elevationLow: own.elevationLow ?? null, elevationHigh: own.elevationHigh ?? null, species: own.species ?? null,
       components: parts.length >= 2 ? JSON.stringify(parts) : null,
       tastingNotes: JSON.stringify(cleanTags(d.tastingNotes)),
@@ -1343,8 +1377,8 @@ export function brewRouter(db: DB) {
       const t = nowIso();
       const info = db
         .prepare(
-          `INSERT INTO inventory_items (name, roaster, origin, processMethod, variety, producer, elevationLow, elevationHigh, species, components, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
-           VALUES (@name, @roaster, @origin, @processMethod, @variety, @producer, @elevationLow, @elevationHigh, @species, @components, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
+          `INSERT INTO inventory_items (name, roaster, origin, processMethod, decaffeination, variety, producer, elevationLow, elevationHigh, species, components, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
+           VALUES (@name, @roaster, @origin, @processMethod, @decaffeination, @variety, @producer, @elevationLow, @elevationHigh, @species, @components, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
         )
         .run({ ...v, ownerId: uidOf(req), t });
       if (p.data.coffeejson) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(JSON.stringify(p.data.coffeejson), info.lastInsertRowid);
@@ -1368,7 +1402,7 @@ export function brewRouter(db: DB) {
     try {
       const v = invValues(p.data);
       db.prepare(
-        `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, variety=@variety, producer=@producer, elevationLow=@elevationLow, elevationHigh=@elevationHigh, elevation=NULL, species=@species, components=@components, roastLevel=@roastLevel, roastDate=@roastDate,
+        `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, decaffeination=@decaffeination, variety=@variety, producer=@producer, elevationLow=@elevationLow, elevationHigh=@elevationHigh, elevation=NULL, species=@species, components=@components, roastLevel=@roastLevel, roastDate=@roastDate,
          purchaseDate=@purchaseDate, openedDate=@openedDate, finishedDate=@finishedDate, amountG=@amountG, price=@price, url=@url, rating=NULL,
          notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, frozenPeriods=@frozenPeriods, restWindow=@restWindow, updatedAt=@t WHERE id=@id`,
       ).run({ ...v, id, t: nowIso() });
@@ -1468,6 +1502,8 @@ export function brewRouter(db: DB) {
     const bag = visibleRow(db, uidOf(req), "stash", id);
     if (!bag) return bad(res, "Bag not found", 404);
     db.transaction(() => {
+      // Keep caffeine inputs with the brew when its live bag record goes away.
+      db.prepare("UPDATE brews SET caffeineCoffee=? WHERE inventoryId=?").run(j(caffeineCoffee(bag)), id);
       // Linked recipes/brews keep their coffee name and lose the link.
       for (const t of ["recipes", "brews", "coffee_uses"]) db.prepare(`UPDATE ${t} SET coffee=COALESCE(coffee, ?), inventoryId=NULL WHERE inventoryId=?`).run(bag.name, id);
       db.prepare("DELETE FROM inventory_items WHERE id=?").run(id);

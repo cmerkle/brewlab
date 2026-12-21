@@ -78,7 +78,12 @@ export function apiApp(db: ReturnType<typeof openDb>) {
   app.disable("x-powered-by");
   // Behind a reverse proxy: req.secure (secure cookies) and req.ip (sign-in limits) from its headers.
   if (Number(process.env.TRUST_PROXY_HOPS) > 0) app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS));
-  app.use(express.json({ limit: "2mb" }));
+  const json = express.json({ limit: "2mb" });
+  app.use((req, res, next) => {
+    // Restore has its own parser and size limit after authentication.
+    if (req.method === "POST" && /^\/api\/setup\/restore\/?$/i.test(req.path)) return next();
+    json(req, res, next);
+  });
   app.use(authenticate(db)); // req.user on everything below (the admin while sign-in is off)
   // AI calls in this request use this person's key (or the household's, when they may).
   app.use((req, _res, next) => {
@@ -109,7 +114,7 @@ export function apiApp(db: ReturnType<typeof openDb>) {
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
   app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error(err);
-    res.status(err?.status || 500).json({ error: err?.type === "entity.parse.failed" ? "Malformed JSON" : "Server error" });
+    res.status(err?.status || 500).json({ error: err?.type === "entity.parse.failed" ? "Malformed JSON" : err?.type === "entity.too.large" ? "This file is too large to restore as JSON. Restore the data volume instead." : "Server error" });
   });
   return app;
 }

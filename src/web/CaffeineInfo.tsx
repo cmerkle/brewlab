@@ -20,7 +20,7 @@ export function CaffeineInfo({ forLimit = false }: { forLimit?: boolean }) {
         <section className="card stack">
           <h3>Dose and coffee</h3>
           <p>The model uses {arabica} mg/g for Arabica, {robusta} mg/g for Robusta, and {decaf} mg/g for decaf. If the bean species is unknown, it assumes Arabica.</p>
-          <p>Brewlab uses the linked bag’s current details and recognizes entries marked decaf or half-caf. Half-caf averages regular and decaf. For blends with listed components, it weights each component by its share. Components with no share listed split any remaining percentage evenly.</p>
+          <p>Set <strong>Decaffeination</strong> on the linked bag or on individual blend components. Brewlab also recognizes decaf and half-caf in older descriptions. Half-caf averages regular and decaf. The model weights blend components by their shares and splits any remaining percentage evenly among components without a share.</p>
         </section>
         <section className="card stack">
           <h3>Brewing method</h3>
@@ -29,7 +29,7 @@ export function CaffeineInfo({ forLimit = false }: { forLimit?: boolean }) {
         </section>
         <section className="card stack">
           <h3>Your share and daily totals</h3>
-          <p>A shared brew is split evenly among the people marked in <strong>Who drank this?</strong> Insights adds up each person’s share of logged brews. Week and month bars show a daily average, including days with no logged brews.</p>
+          <p>A shared brew is split evenly among the people marked in <strong>Who drank this?</strong> Insights adds up each person’s share of logged brews using the server’s configured timezone. Week and month bars show a daily average, including days with no logged brews.</p>
           {!forLimit && <p>The dashed line is the selected person’s daily limit, which they can set in Brewing settings.</p>}
         </section>
         <p className="muted small">Actual caffeine varies with the coffee and how it was brewed. The chart covers coffee logged in Brewlab.</p>

@@ -249,7 +249,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
           await api.put(`/api/gear/${copy.id}`, { ...body, name: f.name === template.name ? copy.name : f.name });
       }
       else created = await api.post<GearT>("/api/gear", body);
-      await reload(["gear", "recipes"]);
+      await reload(item?.type === "brewer" ? ["gear", "recipes", "brews"] : ["gear", "recipes"]);
       toast(`${f.name} saved`);
       onSaved?.();
       if (created) onCreated?.(created);

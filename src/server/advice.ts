@@ -130,13 +130,19 @@ function grindTrialMinimum(input: AdviceInput, grinder: GrinderLike, method: Met
 }
 
 /** Check the target against dial limits and keep the trial in the neighborhood of the last brew. */
-function credibleGrindTrial(g: GrinderLike, m: Method, from: number, to: number, vocab: BrewVocab): boolean {
+function validGrindTrial(g: GrinderLike, m: Method, to: number): boolean {
   if (!canGrind(g, m)) return false;
   const ranges = effectiveRanges(g);
-  const current = dialToValue(g, from), target = dialToValue(g, to);
+  const target = dialToValue(g, to);
   const min = Math.max(ranges?.min ?? -Infinity, ranges?.safeMin ?? -Infinity);
   const max = Math.min(ranges?.max ?? Infinity, ranges?.safeMax ?? Infinity);
-  if (!Number.isFinite(target) || target < min || target > max || (ranges?.min === 0 && target <= 0)) return false;
+  return Number.isFinite(target) && target >= min && target <= max && !(ranges?.min === 0 && target <= 0);
+}
+
+function credibleGrindTrial(g: GrinderLike, m: Method, from: number, to: number, vocab: BrewVocab): boolean {
+  if (!validGrindTrial(g, m, to)) return false;
+  const ranges = effectiveRanges(g);
+  const current = dialToValue(g, from), target = dialToValue(g, to);
   const step = ranges?.notation === "thirds" ? 1 / 3 : ranges?.step ?? 0.01;
   const maxPct = m === "espresso" ? vocab.limits.grindTrialMaxPct?.espresso ?? 10 : vocab.limits.grindTrialMaxPct?.other ?? 20;
   return Math.abs(target - current) <= Math.max(step, Math.abs(current) * maxPct / 100) + 1e-9;
@@ -241,10 +247,10 @@ export function suggestionRow(r: any): Suggestion | null {
 export const suggestionFor = (db: DB, brewId: number, uid: number) =>
   suggestionRow(db.prepare("SELECT * FROM brew_suggestions WHERE brewId=? AND userId=?").get(brewId, uid));
 
-/** A pending AI recommendation may have been recorded before the current grinder checks. */
+/** Recheck pending trials when the saved brew or grinder has changed. */
 export function visibleSuggestionFor(db: DB, brewId: number, uid: number): Suggestion | null {
   const s = suggestionFor(db, brewId, uid);
-  if (!s || s.basis !== "ai" || s.appliedBrewId != null || !["new", "next"].includes(s.status)) return s;
+  if (!s || s.appliedBrewId != null || !["new", "next"].includes(s.status)) return s;
   const brew = db.prepare("SELECT * FROM brews WHERE id=? AND userId=?").get(brewId, uid) as any;
   if (!brew) return null;
   const input = adviceInput(db, brew);
@@ -252,10 +258,11 @@ export function visibleSuggestionFor(db: DB, brewId: number, uid: number): Sugge
   const { vocab } = loadBrewVocab();
   const { brewAdvice } = getSettings(db, uid);
   const changes = s.advice.changes.filter((c) => c.kind !== "grind" || c.to == null ||
-    (grinder && method && grindSetting != null && c.grinderId === grinder.id && credibleGrindTrial(grinder, method, grindSetting, c.to, vocab)
-      && Math.abs(dialToValue(grinder, c.to) - dialToValue(grinder, grindSetting)) + 1e-9 >= grindTrialMinimum(input, grinder, method, vocab, brewAdvice.belowRating)));
+    (grinder && method && grindSetting != null && c.grinderId === grinder.id && c.from === grindSetting && validGrindTrial(grinder, method, c.to)
+      && (s.basis !== "ai" || (credibleGrindTrial(grinder, method, grindSetting, c.to, vocab)
+        && Math.abs(dialToValue(grinder, c.to) - dialToValue(grinder, grindSetting)) + 1e-9 >= grindTrialMinimum(input, grinder, method, vocab, brewAdvice.belowRating)))));
   return changes.length === s.advice.changes.length ? s : {
-    ...s, advice: { ...s.advice, changes, note: "This grind trial is outside the suggested adjustment size. Request a fresh suggestion." },
+    ...s, advice: { ...s.advice, changes, note: "This grind trial no longer fits the saved brew or grinder. Request a fresh suggestion." },
   };
 }
 

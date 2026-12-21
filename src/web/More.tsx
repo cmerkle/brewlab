@@ -574,6 +574,27 @@ function BackupsCard() {
   const [keep, setKeep] = useState<number | null>(null);
   const load = useCallback(() => api.get<Backups>("/api/backups").then((x) => { setB(x); setKeep(x.keep); }).catch(() => {}), []);
   useEffect(() => { load(); }, [load]);
+  const [withPhotos, setWithPhotos] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const exportWithPhotos = async () => {
+    setExporting(true);
+    await act(async () => {
+      const response = await fetch("/api/export?photos=1");
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || "Couldn't export the photos.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? "brewlab-export-with-photos.json";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    });
+    setExporting(false);
+  };
   const backupNow = async () => {
     setBusy(true);
     await act(async () => { await api.post("/api/backups"); await load(); }, "Backup created");
@@ -597,8 +618,12 @@ function BackupsCard() {
       <CardHead title="Backups" info={<>A snapshot of the database is saved every night at 3 a.m. Photos aren't included — back up the whole data volume for those.</>} />
       <div className="row wrap">
         <button className="primary" disabled={busy} onClick={backupNow}>{busy ? "Backing up…" : "Back up now"}</button>
-        <a className="button" href="/api/export" download>Export all data (JSON)</a>
+        {withPhotos
+          ? <button onClick={exportWithPhotos} disabled={exporting}>{exporting ? "Preparing export…" : "Export all data (JSON)"}</button>
+          : <a className="button" href="/api/export" download>Export all data (JSON)</a>}
+        <label className="row small"><input type="checkbox" checked={withPhotos} onChange={(e) => setWithPhotos(e.target.checked)} /> Include bag and brew photos</label>
       </div>
+      <p className="muted small">Nightly snapshots and standard JSON exports only contain records. Copy the whole data volume to keep photos when they are too large for a JSON export.</p>
       {b && (
         <div className="pref-row" data-testid="backup-keep">
           <label htmlFor="backup-keep">Keep the newest</label>

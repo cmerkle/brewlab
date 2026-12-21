@@ -275,6 +275,21 @@ try {
   await a.getByTestId("chart-best").waitFor();
   assert.equal(await a.getByTestId("insights-who").count(), 0);
   console.log("✓ Shared topics and drill-downs agree across all five tabs. Stash and Insights sharing work independently.");
+
+  const editBag = await call(admin, "/inventory", "POST", { name: "Example Caffeine Lot" });
+  const editBrew = await call(admin, "/brews", "POST", { inventoryId: editBag.id, doseG: 20, waterG: 320, method: "pourover" });
+  await a.goto(`/#/brew/stash/bag-${editBag.id}`);
+  await a.reload();
+  await a.getByTestId("coffee-edit").click();
+  const species = a.locator("#bf-species");
+  const robusta = (await species.locator("option").allTextContents()).find((label) => /robusta/i.test(label));
+  assert.ok(robusta);
+  await species.selectOption({ label: robusta });
+  await a.getByRole("dialog").getByRole("button", { name: "Save bag", exact: true }).click();
+  await waitText(a.getByText("Bag updated", { exact: true }), "Bag updated");
+  await a.evaluate((id) => { location.hash = `#/brew/log/brew-${id}`; }, editBrew.id);
+  await waitText(a.getByTestId("brew-caffeine").locator(".num"), "396 mg");
+  console.log("✓ Editing a bag updates caffeine estimates without reloading the page.");
 } finally {
   try {
     if (enabled) {

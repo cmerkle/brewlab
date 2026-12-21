@@ -1,5 +1,6 @@
 import type { RoasterNoteScore } from "../shared/roaster-notes";
 import type { Component } from "../shared/composition";
+import type { Decaffeination } from "../shared/decaffeination";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
@@ -182,6 +183,7 @@ export interface Recipe {
 export interface Brew {
   /** Estimated caffeine in the full brew. A personal view applies the drinker's share. */
   caffeineMg?: number | null;
+  trialFrom?: number;
   id: number;
   photos?: string[];
   /** The person who made the brew, even when viewing another person's log. */
@@ -248,6 +250,7 @@ export interface Bag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  decaffeination?: Decaffeination | null;
   /** Free text: variety or cultivar, and the farm or person who grew it. */
   variety: string | null;
   producer: string | null;
@@ -302,6 +305,7 @@ export interface Pick {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  decaffeination?: Decaffeination | null;
   tastingNotes: string | null;
   roastLevel: string | null;
   priceAmount: number | null;
