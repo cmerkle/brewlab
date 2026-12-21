@@ -5,6 +5,7 @@ import { SliderDots } from "../brew/Advice";
 import type { SliderDef } from "../../shared/suggest";
 import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
 import { caffeineShareMg } from "../../shared/caffeine";
+import { CaffeineInfo } from "../CaffeineInfo";
 import { gramsOf, type InsightBag, type InsightUse } from "../../shared/insights";
 import * as T from "../../shared/taste";
 import { blendWords } from "../../shared/composition";
@@ -38,8 +39,8 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     <FullScreen title={d.title} onClose={onClose}>
       <div className="stack" data-testid={d.testId ?? "taste-drill"}>
         {d.sub && <p className="muted small">{d.sub}</p>}
-        <p className="muted small">{[d.period, d.bags ? plural(d.bags.length, "bag") : plural(list.length, d.noun ?? "cup"),
-          !d.period ? plural(T.coffeesIn(list), "coffee") : null].filter(Boolean).join(" · ")}</p>
+        <p className={d.caffeine ? "row muted small" : "muted small"}>{[d.period, d.bags ? plural(d.bags.length, "bag") : plural(list.length, d.noun ?? "cup"),
+          !d.period ? plural(T.coffeesIn(list), "coffee") : null].filter(Boolean).join(" · ")}{d.caffeine && <CaffeineInfo />}</p>
         {d.scales?.length ? (
           <p className="small" data-testid="drill-scale-avg">
             {d.scales.map((def, i) => {

@@ -12,9 +12,12 @@ const ROBUSTA = /\b(?:robusta|canephora)\b/i;
 const ARABICA = /\barabica\b/i;
 
 // Representative dry-coffee concentrations. See the caffeine model and sources in README.md.
-const ARABICA_MG_G = 12;
-const ROBUSTA_MG_G = 22;
-const DECAF_MG_G = 0.6;
+export const CAFFEINE_MG_PER_GRAM = { arabica: 12, robusta: 22, decaf: 0.6 } as const;
+export const CAFFEINE_EXTRACTION = {
+  other: 0.9,
+  espresso: { baseRatio: 2, base: 0.8, perRatio: 0.08, min: 0.6, max: 0.9 },
+} as const;
+const { arabica: ARABICA_MG_G, robusta: ROBUSTA_MG_G, decaf: DECAF_MG_G } = CAFFEINE_MG_PER_GRAM;
 
 function caffeinePerGram(brew: CaffeineBrew, bag?: CaffeineCoffee): number {
   const describe = ({ name, species, processMethod }: Beans) => [name, species, processMethod].filter(Boolean).join(" ");
@@ -48,8 +51,9 @@ function caffeinePerGram(brew: CaffeineBrew, bag?: CaffeineCoffee): number {
 export function estimateCaffeineMg(brew: CaffeineBrew, bag?: CaffeineCoffee): number | null {
   const dose = brew.doseG;
   if (dose == null || !Number.isFinite(dose) || dose <= 0) return null;
-  const ratio = brew.waterG != null && brew.waterG > 0 ? brew.waterG / dose : 2;
-  const extracted = brew.method === "espresso" ? Math.min(0.9, Math.max(0.6, 0.8 + (ratio - 2) * 0.08)) : 0.9;
+  const { espresso, other } = CAFFEINE_EXTRACTION;
+  const ratio = brew.waterG != null && brew.waterG > 0 ? brew.waterG / dose : espresso.baseRatio;
+  const extracted = brew.method === "espresso" ? Math.min(espresso.max, Math.max(espresso.min, espresso.base + (ratio - espresso.baseRatio) * espresso.perRatio)) : other;
   return dose * caffeinePerGram(brew, bag) * extracted;
 }
 

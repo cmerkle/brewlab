@@ -634,17 +634,18 @@ export function ChoiceField({ id, label, value, options, onChange }: { id: strin
   </Field>;
 }
 
-/**
- * "Tap for more": a small ⓘ next to a title or label that shows a longer explanation underneath.
- * Screens keep at most one short line visible; the why and how live behind this.
- */
+export function InfoIcon() {
+  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>;
+}
+
+/** A small ⓘ next to a title or label that reveals an explanation inline. */
 export function useInfo(about: string, body: React.ReactNode) {
   const [open, setOpen] = useState(false);
   const id = useId();
   if (!body) return { button: null, panel: null };
   const button = (
     <button type="button" className="info-btn" aria-label="More info" title={`More about ${about.toLowerCase()}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>
+      <InfoIcon />
     </button>
   );
   const panel = <div id={id} className="info-panel" hidden={!open}>{body}</div>;
@@ -652,12 +653,12 @@ export function useInfo(about: string, body: React.ReactNode) {
 }
 
 /** A card title with an optional ⓘ explanation and an optional one-line subtitle. */
-export function CardHead({ title, info, sub, level = 2, children }: { title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; children?: React.ReactNode }) {
+export function CardHead({ title, info, sub, level = 2, titleAction, children }: { title: React.ReactNode; info?: React.ReactNode; sub?: React.ReactNode; level?: 2 | 3; titleAction?: React.ReactNode; children?: React.ReactNode }) {
   const { button, panel } = useInfo(typeof title === "string" ? title : "this", info);
   const H = level === 2 ? "h2" : "h3";
   return (
     <>
-      <div className="card-head"><span className="card-title"><H>{title}</H>{button}</span>{children}</div>
+      <div className="card-head"><span className="card-title"><H>{title}</H>{button}{titleAction}</span>{children}</div>
       {sub && <p className="sub">{sub}</p>}
       {panel}
     </>

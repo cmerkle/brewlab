@@ -2,7 +2,7 @@ import { RoasterNoteFields, RoasterNoteResults } from "./RoasterNotes";
 import type { RoasterNoteScore } from "../../shared/roaster-notes";
 import { BrewPhotoFields, BrewPhotos } from "./BrewPhotos";
 import { BrewSteps, StepList, brewCaffeineMetric } from "../cards";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
@@ -273,12 +273,12 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
   const grind = grindLabel(b, gear);
   const bt = b.targetSec ?? null;
   const caffeine = brewCaffeineMetric(b);
-  const facts: [string, string | null][] = [
+  const facts: [string, string | null, ReactNode?][] = [
     ["Brewer", b.brewerName],
     ["Grind category", b.method ? METHOD_LABELS[b.method] : null],
     ["Coffee", bag ? `${bag.name}${bag.roaster ? ` · ${bag.roaster}` : ""}` : b.coffee],
     ["Dose", `${b.doseG} g`],
-    ["Estimated caffeine", caffeine ? `${caffeine.value} mg${caffeine.sub ? ` · ${caffeine.sub}` : ""}` : null],
+    ["Estimated caffeine", caffeine ? `${caffeine.value} mg${caffeine.sub ? ` · ${caffeine.sub}` : ""}` : null, caffeine?.action],
     [gear.find((g) => g.id === b.brewerId)?.defaultMethod === "espresso" || b.method === "espresso" ? "Yield" : "Water", `${b.waterG} g`],
     ["Ratio", fmtRatio(ratioOf(b.doseG, b.waterG))],
     ["Temp", b.tempC != null ? temp.fmt(b.tempC) : null],
@@ -290,7 +290,7 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
   return (
     <>
       <dl className="rows" data-testid="brew-facts">
-        {facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        {facts.filter(([, v]) => v).map(([k, v, action]) => <div key={k}><dt className={action ? "fact-with-action" : undefined}>{k}{action}</dt><dd>{v}</dd></div>)}
       </dl>
       {(b.steps?.length ?? 0) > 0 && (
         <details className="their-steps" open={stepsOpen}>

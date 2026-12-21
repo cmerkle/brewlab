@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Show estimated caffeine on each brew’s details. The Overview chart and average sparkline follow Day, Week and Month. Shared brews split evenly. Caffeine estimates are also available to the assistant and in Prometheus and Grafana.
+- Caffeine info buttons in the Brew Log, Insights and Brewing settings explain the dose, bean, blend and extraction assumptions and how shares and daily limits work.
 - Saved brew scales and roaster-note scores show a title above centered, connected dots with an endpoint label on each side. Insights names aroma **Aroma intensity** in its chart controls and headings.
 - In mobile Safari, the bottom tabs follow the visible browser height and use the layout height when unfolding leaves stale dimensions or changes the page scale.
 - Rate aroma intensity from faint to pronounced in the Brew Log and explore it in Insights.

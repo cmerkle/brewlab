@@ -19,6 +19,7 @@ import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rate
 import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
 import { CaffeineChart } from "./Caffeine";
+import { CaffeineInfo } from "../CaffeineInfo";
 
 export const INSIGHT_TABS = [
   { id: "overview", label: "Overview" }, { id: "coffee", label: "Coffee" }, { id: "gear", label: "Gear" }, { id: "taste", label: "Taste" }, { id: "brewing", label: "Brewing" },
@@ -308,7 +309,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           spark: ratingTl.map((b) => (b.rated ? b.ratingSum / b.rated : null)),
           sub: delta(d.k.avgRating, d.kPrev?.avgRating ?? null, p, (x) => `${x}★`) },
         ...(caffeine ? [{ key: "caffeine" as const, label: "Avg daily caffeine", value: Math.round(caffeine.average).toLocaleString(),
-          unit: "mg", featured: true, testId: "kpi-caffeine", spark: caffeine.buckets.map((b) => b.value) }] : []),
+          unit: "mg", featured: true, testId: "kpi-caffeine", action: <CaffeineInfo />, spark: caffeine.buckets.map((b) => b.value) }] : []),
       ]} />
       <MetricCards label="Overview totals" max={3} tiles={[
         { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },

@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { fmtG, fmtRatio, pourWeights, ratioOf, type Pours, type Step } from "../shared/brew";
 import { fmtTarget, marginSec, targetWords } from "../shared/target";
 import { caffeineShareMg } from "../shared/caffeine";
+import { CaffeineInfo } from "./CaffeineInfo";
 import type { Brew } from "./api";
 import { grindLabel } from "./grindui";
 import { fmtTime, Glyph, useData, useTemp } from "./ui";
@@ -33,6 +34,7 @@ export type Metric = {
   valueTestId?: string;
   bar?: RangeBarProps;
   featured?: boolean;
+  action?: React.ReactNode;
   /** A tiny trend line (no axes) of the period's values, one per day/week/month; null = a gap. Decoration only: the number says it. */
   spark?: (number | null)[];
 };
@@ -66,7 +68,7 @@ export function MetricIcon({ name }: { name: Metric["key"] }) {
 export function MetricTile({ tile: t, children, place }: { tile: Metric; children?: React.ReactNode; place?: Place }) {
   return (
     <div className={`num-tile tile-${t.key}${t.featured ? " featured" : ""}${place?.lone ?? ""}`} style={place?.style} data-testid={t.testId}>
-      <span className="tile-head"><MetricIcon name={t.key} />{t.label}</span>
+      <span className="tile-head"><MetricIcon name={t.key} /><span>{t.label}</span>{t.action}</span>
       <span className="num" data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
       {t.bar && <RangeBar {...t.bar} />}
       {t.spark && <Sparkline values={t.spark} />}
@@ -153,7 +155,7 @@ export function BrewNumbers({ b }: { b: Brew }) {
 export function brewCaffeineMetric(b: Brew): Metric | null {
   if (b.caffeineMg == null) return null;
   return {
-    key: "caffeine", label: "Estimated caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine",
+    key: "caffeine", label: "Estimated caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine", action: <CaffeineInfo />,
     sub: b.share != null && b.share < 1 ? `${Math.round(b.caffeineMg).toLocaleString()} mg in the full brew` : undefined,
   };
 }

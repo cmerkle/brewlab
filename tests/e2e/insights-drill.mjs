@@ -59,8 +59,20 @@ try {
 
   const p = await member.newPage();
   p.setDefaultTimeout(8000);
+  async function caffeineHelp(scope, limit = false) {
+    const title = "How caffeine is estimated";
+    const button = scope.getByRole("button", { name: title });
+    await button.click();
+    const dialog = p.getByRole("dialog", { name: title });
+    await waitText(dialog, "12 mg/g for Arabica");
+    await waitText(dialog, "Who drank this?");
+    if (limit) await waitText(dialog, "Your daily limit is a personal reference");
+    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.waitFor({ state: "detached" });
+  }
   await p.goto("/#/more/settings/brewing");
   const limit = p.getByTestId("caffeine-limit-settings");
+  await caffeineHelp(limit, true);
   await limit.getByLabel("Daily limit").fill("275");
   await limit.getByRole("button", { name: "Save", exact: true }).click();
   await waitText(p.getByText("Caffeine limit saved", { exact: true }), "Caffeine limit saved");
@@ -75,11 +87,13 @@ try {
   await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275 mg estimated`);
   const average = p.getByTestId("kpi-caffeine");
   await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 7)} mg`);
+  await caffeineHelp(average);
   await average.getByTestId("sparkline").waitFor();
   assert.equal(await made(p).evaluate((value) => getComputedStyle(value.closest(".num-tile")).gridColumnStart), "span 6",
     "Brews made occupies half the headline row");
   await p.getByRole("button", { name: "90 days" }).click();
   const chart = p.getByTestId("chart-caffeine");
+  await caffeineHelp(chart);
   const sameGrouping = () => p.waitForFunction(() => {
     const caffeine = document.querySelectorAll('[data-testid="chart-caffeine"] .hit').length;
     const brews = document.querySelectorAll('[data-testid="chart-timeline"] .hit').length;
@@ -97,10 +111,12 @@ try {
   await p.getByTestId("chart-caffeine").getByTestId("column-reference").waitFor();
   await p.getByTestId("chart-caffeine").getByRole("button", { name: new RegExp(`${halfMg} mg.*Open details`) }).click();
   await waitText(details(p), `${halfMg} mg estimated`);
+  await caffeineHelp(details(p));
   await back(p);
   await p.goto(`/#/brew/log/brew-${brew.id}`);
   await waitText(p.getByTestId("brew-caffeine"), `${halfMg} mg`);
   await waitText(p.getByTestId("brew-caffeine"), `${Math.round(brew.caffeineMg)} mg in the full brew`);
+  await caffeineHelp(p.getByTestId("brew-caffeine"));
   await p.goto("/#/brew/insights");
   console.log("✓ Pat drank 12 g and used 6 g, with no brews made");
 

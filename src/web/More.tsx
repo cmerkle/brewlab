@@ -1,4 +1,5 @@
 import { ItemsTransferCard } from "./ItemsTransfer";
+import { CaffeineInfo } from "./CaffeineInfo";
 import { httpUrl } from "../shared/url";
 import { THEME_PRESETS, ACCENT_SWATCHES, DEFAULT_APPEARANCE, palette, type Appearance } from "../shared/theme";
 import { BrewAdviceSettings } from "./brew/Advice";
@@ -848,7 +849,7 @@ function CaffeineLimitSettings() {
   const valid = value != null && Number.isSafeInteger(value) && value > 0;
   return (
     <section className="card stack" data-testid="caffeine-limit-settings">
-      <CardHead title="Daily caffeine limit" info="Your personal reference line in Insights. The chart estimates caffeine from coffee logged in Brewlab." />
+      <CardHead title="Daily caffeine limit" titleAction={<CaffeineInfo forLimit />} />
       <form className="pref-row" onSubmit={async (e) => {
         e.preventDefault();
         if (!valid || saving) return;

@@ -1714,6 +1714,7 @@ h3.eyebrow { margin: 0; }
 .tile-recipe .num { font-size: 1.2rem; }
 .coffee-stats .tile-time .num { font-size: 1.3rem; }
 .tile-head svg { flex: none; }
+.tile-head > .caffeine-info, .fact-with-action > .caffeine-info { width: 26px; height: 26px; min-height: 26px; margin-block: -4px; }
 .range-bar { position: relative; height: 8px; border-radius: 999px; background: var(--fill); margin: 6px 0; }
 .range-segment { position: absolute; inset-block: 0; left: 0; border-radius: inherit; }
 .range-fill { background: var(--accent-text); }
@@ -1739,6 +1740,7 @@ dl.rows > div, ul.rows > li { display: flex; justify-content: space-between; ali
 dl.rows > div:first-child, ul.rows > li:first-child { border-top: 0; padding-top: 0; }
 dl.rows > div:last-child, ul.rows > li:last-child { padding-bottom: 0; }
 dl.rows dt, .recipe .switcher > label { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); flex: none; white-space: nowrap; }
+dl.rows dt.fact-with-action { display: flex; flex: 0 1 auto; align-items: center; gap: 3px; white-space: normal; }
 dl.rows dd { flex: 1; margin: 0; text-align: right; font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 dl.rows > .water-additive-group { display: block; }
 .water-additive-group dt { margin-bottom: 4px; }

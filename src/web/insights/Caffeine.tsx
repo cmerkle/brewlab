@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Brew } from "../api";
 import type { dailyCaffeine, Unit } from "../../shared/insights";
-import { Info } from "../ui";
+import { CaffeineInfo } from "../CaffeineInfo";
 import { ChartCard, ColumnChart } from "./charts";
 
 const mg = (value: number) => Math.round(value).toLocaleString();
@@ -27,7 +27,7 @@ export function CaffeineChart({ intake, unit, personId, ownLimit, onBucket }: {
     : unit === "day" ? fullDate(bucket.start) : bucket.label;
   return <ChartCard wide title={title} testId="chart-caffeine"
     sub={<span data-testid="caffeine-today">Today · {mg(today)}{limit != null ? ` / ${mg(limit)}` : ""} mg estimated</span>}
-    action={<Info about="the caffeine estimate">Estimated from coffee dose, bean type, decaf or blend information when available, and brew method. Shared brews are split evenly. Only logged brews count.</Info>}
+    action={<CaffeineInfo />}
     table={{ head: [unit, `Estimated caffeine (${amountUnit})`, "Cups"], rows: buckets.map((bucket) => [bucketTitle(bucket), mg(bucket.value), bucket.items.length]) }}>
     <ColumnChart unit={[amountUnit, amountUnit]} format={mg} ariaLabel={title}
       reference={limit != null ? { value: limit, label: `${mg(limit)} mg daily limit` } : undefined}
