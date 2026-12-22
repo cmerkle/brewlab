@@ -85,6 +85,24 @@ await page.getByRole("button", { name: "Save", exact: true }).click();
 await page.getByTestId(`care-${machine.id}-descale`).waitFor({ state: "detached" });
 assert.equal(await page.getByTestId(`care-${machine.id}`).locator(".care-line").count(), 2);
 
+// Two due at once: Done on one line leaves the other, Undo puts it back, and the keyboard keeps its place.
+await api("PUT", `/api/gear/${machine.id}`, { name: "Test Machine", type: "brewer", category: "espresso-machine", defaultMethod: "espresso", care: { machine: { amount: 1, days: null }, backflush: { amount: 1, days: null } } });
+await api("POST", "/api/brews", { doseG: 18, waterG: 36, brewerId: machine.id });
+await page.reload();
+const both = page.getByTestId(`care-${machine.id}`);
+await both.getByText("Due", { exact: true }).nth(1).waitFor();
+await both.getByRole("button", { name: "Done: Backflush with detergent" }).click();
+const undo = both.getByRole("button", { name: "Undo: Backflush with detergent" });
+await undo.waitFor();
+await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Undo: Backflush with detergent");
+assert.equal(await both.getByText("Due", { exact: true }).count(), 1);
+const at = async () => (await api("GET", "/api/care")).items.filter((i) => i.gearId === machine.id).map((i) => [i.task, i.due, i.history.length]);
+assert.deepEqual(await at(), [["machine", true, 0], ["backflush", false, 1]]);
+if (process.env.SHOTS) await both.screenshot({ path: `${process.env.SHOTS}/care-done.png` });
+await undo.click();
+await both.getByRole("button", { name: "Done: Backflush with detergent" }).waitFor();
+assert.deepEqual(await at(), [["machine", true, 0], ["backflush", true, 0]]);
+
 // Off in Settings: gone from the Gear tab, and the gear keeps its own interval for next time.
 await page.goto(`${BASE}/#/more/settings/brewing`);
 await card.getByRole("button", { name: "Off" }).click();

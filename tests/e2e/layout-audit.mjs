@@ -102,7 +102,7 @@ const PAGES = [
     });
     await p.reload();
     await p.getByTestId("care-ode-gen2-grinder").getByText("Due").waitFor();
-    if (name.startsWith("dialog")) { await p.getByTestId("care-ode-gen2").getByRole("button").click(); await p.getByTestId("care-dialog").waitFor(); }
+    if (name.startsWith("dialog")) { await p.getByTestId("care-ode-gen2").getByRole("button", { name: "Care log" }).click(); await p.getByTestId("care-dialog").waitFor(); }
   } })),
   { name: "dialog: Gear editor care", hash: "brew/gear", dialog: true, act: async (p) => {
     await p.getByTestId("gear-ode-gen2").getByRole("button", { name: "Edit" }).click();

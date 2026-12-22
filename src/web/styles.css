@@ -1832,6 +1832,8 @@ html:not(.tabbar) .nav-dot { top: -4px; left: auto; right: -3px; width: 8px; hei
 .care-line > .muted { display: block; margin-top: 4px; }
 .care-added { min-height: 44px; }
 .care-remove { align-self: flex-start; min-height: 40px; }
+.care-line .care-done { margin-top: 8px; }
+.care-line .row.care-done { align-items: center; gap: 12px; }
 .care-history li { align-items: center; min-height: 36px; }
 .care-setting { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .care-inputs { gap: 6px 10px; }

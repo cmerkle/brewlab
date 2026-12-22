@@ -1,6 +1,6 @@
 // Gear care reminders (src/shared/care.ts): the lines on a gear card, the dialog behind them, the gear editor's own
 // intervals and the Settings card.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Gear } from "../api";
 import { CardHead, ErrorBox, Field, FullScreen, Info, NumInput, fmtDate, useData } from "../ui";
 import { RangeBar } from "../cards";
@@ -13,23 +13,48 @@ export interface CareState { tasks: CareTask[]; items: CareItem[] }
 /** How many care tasks are due on the gear you see. */
 export const useCareDue = () => useData().care.items.filter((i) => i.due).length;
 
-/** A gear card's care: one line per task, with Done right there once it's due. */
+/** A gear card's care: one line per task, each with its own Done once it's due, then Undo for as long as the page stays open. */
 export function GearCareLines({ gear }: { gear: Gear }) {
-  const { care, settings } = useData();
+  const { care, settings, setCare, act } = useData();
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [doneIds, setDoneIds] = useState<Record<string, number>>({}); // marked here: task → its entry in the log
+  const focus = useRef<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  // The tapped button is replaced by its opposite: keep the keyboard's place.
+  useEffect(() => { if (focus.current && !busy) { box.current?.querySelector<HTMLElement>(`[data-care="${focus.current}"]`)?.focus(); focus.current = null; } }, [busy]);
+  const change = async (task: string, fn: () => Promise<CareState>, ok: string, done: boolean) => {
+    setBusy(true);
+    await act(async () => {
+      const next = await fn();
+      const entry = done ? next.items.find((i) => i.gearId === gear.id && i.task === task)?.history[0]?.id : undefined;
+      setDoneIds((d) => { const { [task]: _, ...rest } = d; return entry == null ? rest : { ...rest, [task]: entry }; });
+      setCare(next);
+      focus.current = task;
+    }, ok);
+    setBusy(false);
+  };
   const items = care.items.filter((i) => i.gearId === gear.id);
   if (!settings.gearCare.enabled || !items.length) return null;
   return (
     <>
-      <div className="care-lines" data-testid={`care-${gear.id}`}>
-        {items.map((i) => (
+      <div className="care-lines" ref={box} data-testid={`care-${gear.id}`}>
+        {items.map((i) => {
+          const justDone = !i.due && i.history[0]?.id === doneIds[i.task] ? i.history[0]?.id : undefined;
+          return (
             <div key={i.task} className={`care-line ${i.due ? "due" : ""}`} data-testid={`care-${gear.id}-${i.task}`}>
               <div className="care-words"><span>{i.label}</span>{i.due && <strong className="care-due">Due</strong>}</div>
               <RangeBar max={1} fill={Math.min(1, careProgress(i.interval, i.used, i.days))} />
               <span className="muted small">{careProgressWords(i.interval, i.used, i.days, i.unit)}</span>
+              {i.due && <button type="button" className="small-btn care-done" data-care={i.task} disabled={busy} aria-label={`Done: ${i.label}`}
+                onClick={() => change(i.task, () => api.post<CareState>(`/api/gear/${encodeURIComponent(gear.id)}/care`, { task: i.task }), `${i.label}: done`, true)}>Done</button>}
+              {justDone != null && <span className="row care-done"><span className="small">Done today</span>
+                <button type="button" className="link small" data-care={i.task} disabled={busy} aria-label={`Undo: ${i.label}`}
+                  onClick={() => change(i.task, () => api.del<CareState>(`/api/care/${justDone}`), `${i.label}: not done after all`, false)}>Undo</button></span>}
             </div>
-        ))}
-        <button type="button" className={items.some((i) => i.due) ? "small-btn" : "link small"} onClick={() => setOpen(true)}>{items.some((i) => i.due) ? "Mark as done…" : "Care log"}</button>
+          );
+        })}
+        <button type="button" className="link small" onClick={() => setOpen(true)}>Care log</button>
       </div>
       {open && <CareDialog gear={gear} onClose={() => setOpen(false)} />}
     </>
