@@ -321,7 +321,7 @@ try {
     await card.locator(".barlist").waitFor();
   });
 
-  await step("Gear: its own Bars / Donut switch", async () => {
+  await step("Setup: its own Bars / Donut switch", async () => {
     await tab("Setup");
     await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Donut" }).click();
     await page.getByTestId("chart-brewers").locator(".donut").waitFor();

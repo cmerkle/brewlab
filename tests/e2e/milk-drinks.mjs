@@ -66,7 +66,8 @@ try {
   await p.waitForFunction(() => document.querySelectorAll('[data-testid="brew-details-open"]').length === 1);
   check(true, "search finds it");
   await card.getByTestId("brew-details-open").click();
-  await p.getByText("Flat white · 120 g oat milk").first().waitFor();
+  await p.getByTestId("brew-page-title").waitFor();
+  await p.locator('[aria-label="Brewed with"]').getByText("Flat white · 120 g oat milk").waitFor({ timeout: 5000 });
   check(true, "the brew page lists it");
 
   // Log a brew: nothing for a pour-over recipe, the drink for the espresso one (prefilled from it).
@@ -87,6 +88,30 @@ try {
   const afterLog = await (await p.request.get(`${BASE}/api/brews`)).json();
   const logged = afterLog.find((b) => !beforeLog.some((x) => x.id === b.id));
   check(logged && logged.drink == null && logged.milkG == null, `a pour-over brew logged after picking the latte has no drink (${logged?.drink})`);
+  await p.waitForTimeout(300);
+
+  // Log a brew from the espresso recipe, whose AeroPress brewer isn't an espresso brewer: the drink shown is the drink saved.
+  // And another recipe replaces drink values still as the last recipe left them, never ones typed.
+  const capp = await api("POST", "/api/recipes", { name: "Test Cappuccino", brewerId: "aeropress", method: "espresso", doseG: 18, waterG: 36, steps: [], drink: "Cappuccino", milkG: 90, milkType: "Whole" });
+  await p.reload();
+  await p.getByRole("button", { name: "Log a brew manually" }).click();
+  await p.locator("#bl-recipe").selectOption(String(rec.id));
+  await p.locator("#bl-drink").waitFor();
+  await p.locator("#bl-recipe").selectOption(String(capp.id));
+  check(await p.locator("#bl-drink").inputValue() === "Cappuccino" && await p.locator("#bl-milk").inputValue() === "90" && await p.locator("#bl-milk-type").inputValue() === "Whole",
+    "picking another recipe replaces the first recipe's drink");
+  await p.locator("#bl-milk").fill("100");
+  await p.locator("#bl-recipe").selectOption(String(rec.id));
+  check(await p.locator("#bl-drink").inputValue() === "Cappuccino" && await p.locator("#bl-milk").inputValue() === "100", "…but not a drink you changed");
+  await p.locator("#bl-drink").selectOption("Latte");
+  await p.locator("#bl-milk").fill("180");
+  await p.locator("#bl-milk-type").selectOption("Oat");
+  const beforeShot = await (await p.request.get(`${BASE}/api/brews`)).json();
+  await p.getByRole("button", { name: "Save brew" }).click();
+  await p.locator("#bl-recipe").waitFor({ state: "detached" });
+  const shotLog = (await (await p.request.get(`${BASE}/api/brews`)).json()).find((b) => !beforeShot.some((x) => x.id === b.id));
+  check(shotLog?.drink === "Latte" && shotLog.milkG === 180 && shotLog.milkType === "Oat" && shotLog.method === "espresso",
+    `a log from the espresso recipe on a non-espresso brewer keeps its drink (${shotLog?.drink}, ${shotLog?.method})`);
   await p.waitForTimeout(300);
 
   // Recipes: search and the Drink filter find it; the timer says it; Insights counts it.

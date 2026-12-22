@@ -40,6 +40,9 @@ const BLOCKED: [method: string, re: RegExp][] = [
   ["*", /^\/api\/auth\/(smtp|forgot)(\/|$)/], // no email from the demo
   ["*", /^\/uploads\//],
 ];
+/** The demo history's photo files (demo/history.mjs `PHOTOS`), served read-only. */
+let demoPhotos = new Set<string>();
+
 export const blocked = (method: string, p: string) => { const at = routePath(p); return BLOCKED.some(([m, re]) => (m === "*" || m === method) && re.test(at)); };
 
 interface Sandbox { db: DB; app: express.Express; last: number }
@@ -60,7 +63,8 @@ async function buildTemplate(): Promise<Buffer> {
   try {
     await api("POST", "/api/setup/demo");
     await api("POST", "/api/setup/complete");
-    const { addHistory } = await import(pathToFileURL(path.join(DEMO_DIR, "history.mjs")).href);
+    const { addHistory, PHOTOS } = await import(pathToFileURL(path.join(DEMO_DIR, "history.mjs")).href);
+    demoPhotos = new Set<string>(Array.isArray(PHOTOS) ? PHOTOS : []);
     const added = await addHistory(api);
     // The history's cup photos are files shipped in demo/photos (never written to /data): linked directly, served read-only below.
     for (const { brewId, file } of added.photos ?? []) db.prepare("UPDATE brews SET photos=? WHERE id=?").run(JSON.stringify([`/uploads/${file}`]), brewId);
@@ -127,8 +131,10 @@ export async function demoApp() {
 
   // The demo history's drawn cup photos (demo/photos): the same for every visitor, read-only; other uploads stay blocked.
   app.get(/^\/uploads\/(brew-u1-[a-f0-9]{32}\.jpg)$/, (req, res, next) => {
-    const file = path.join(DEMO_DIR, "photos", path.basename(req.path));
-    if (!fs.existsSync(file)) return next();
+    // Only the files the history lists, not whatever else matches the pattern in that folder.
+    const name = path.basename(req.path);
+    const file = path.join(DEMO_DIR, "photos", name);
+    if (!demoPhotos.has(name) || !fs.existsSync(file)) return next();
     res.set("Cache-Control", "public, max-age=86400").sendFile(file);
   });
 

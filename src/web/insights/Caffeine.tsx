@@ -24,11 +24,11 @@ export const caffeineTodayWords = (today: number, limit: number | null) => `Toda
 
 const fullDate = (date: Date) => date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
-export function CaffeineChart({ intake, unit, personId, ownLimit, onBucket }: {
+/** `limit`: the page's `useCaffeineLimit` (one lookup, so the Overview card and the chart agree). */
+export function CaffeineChart({ intake, unit, limit, onBucket }: {
   intake: ReturnType<typeof dailyCaffeine<Brew>>; unit: Unit;
-  personId?: number; ownLimit: number; onBucket: (label: string, cups: Brew[]) => void;
+  limit: number | null; onBucket: (label: string, cups: Brew[]) => void;
 }) {
-  const limit = useCaffeineLimit(personId, ownLimit);
   const { today, buckets } = intake;
   const title = unit === "day" ? "Daily caffeine intake" : `Average daily caffeine by ${unit}`;
   const amountUnit = unit === "day" ? "mg" : "mg/day";

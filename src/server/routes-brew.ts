@@ -631,11 +631,16 @@ export function brewRouter(db: DB) {
   const targetValues = (d: { targetSec?: number | null }) => ({ targetSec: d.targetSec == null ? null : Math.round(d.targetSec) });
   /** The drink and its milk, in the list's spelling; none for a method that doesn't make drinks (a pour-over isn't a latte). */
   // Without a method of its own (Log a brew sends none), the brewer's grind category decides.
-  const drinkValues = (d: { method?: string | null; brewerId?: string | null; drink?: string | null; milkG?: number | null; milkType?: string | null }) => {
+  // The drink's method: the item's own, else (a brew) its recipe's, else its brewer's usual one. None known (no brewer or recipe
+  // left) keeps what was recorded (owner's choice 2026-12-21: a drink counts wherever one is recorded). 0 g milk = no amount
+  // (owner's choice 2026-12-21; CoffeeJSON needs a positive mass).
+  const drinkValues = (d: { method?: string | null; recipeId?: number | null; brewerId?: string | null; drink?: string | null; milkG?: number | null; milkType?: string | null }) => {
     const v = loadBrewVocab().vocab;
-    const method = d.method ?? (d.brewerId ? (db.prepare("SELECT defaultMethod FROM gear_items WHERE id=?").get(d.brewerId) as { defaultMethod: string | null } | undefined)?.defaultMethod ?? null : null);
+    const recipeMethod = d.recipeId != null ? (db.prepare("SELECT method FROM recipes WHERE id=?").get(d.recipeId) as { method: string | null } | undefined)?.method : null;
+    const brewerMethod = d.brewerId ? (db.prepare("SELECT defaultMethod FROM gear_items WHERE id=?").get(d.brewerId) as { defaultMethod: string | null } | undefined)?.defaultMethod : null;
+    const method = d.method || recipeMethod || brewerMethod || null;
     if (method != null && !asksDrink(method, v)) return { drink: null, milkG: null, milkType: null };
-    return { drink: normalizeDrink(d.drink, v), milkG: d.milkG == null ? null : Math.round(d.milkG * 10) / 10, milkType: normalizeMilk(d.milkType, v) };
+    return { drink: normalizeDrink(d.drink, v), milkG: d.milkG == null || d.milkG <= 0 ? null : Math.round(d.milkG * 10) / 10, milkType: normalizeMilk(d.milkType, v) };
   };
   const recipeValues = (d: z.infer<typeof RecipeSchema>, userId: number) => {
     const names = gearNames();
@@ -847,7 +852,7 @@ export function brewRouter(db: DB) {
       steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
-      ...targetValues(d), ...drinkValues(d),
+      ...targetValues(d), ...drinkValues({ ...d, recipeId }),
       // A bag's notes as brewed, an empty list included (so notes added to the bag later aren't offered on this brew); null = an
       // older brew from before the snapshot, left as it is unless there are notes to keep.
       roasterNotes: notes.length || (inventoryId != null && !legacyNotes) ? JSON.stringify(notes) : null, roasterNoteScores: JSON.stringify(drank ? checkedNoteScores(notes, d.roasterNoteScores) : []),

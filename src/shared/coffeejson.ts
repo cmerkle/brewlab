@@ -555,9 +555,16 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     if (m) {
       milkG = m.amount != null ? grams(m.amount, "Milk") : null;
       // Its note may name the drink and the milk ("Latte, Oat milk", how Brewlab writes it): parts that are one of Brewlab's.
-      const parts = (text(m.note, 200) ?? "").split(/[,;]/).map((x) => x.replace(/\bmilk\b/gi, "").trim().toLowerCase()).filter(Boolean);
+      const raw = (text(m.note, 200) ?? "").split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+      const parts = raw.map((x) => x.replace(/\bmilk\b/gi, "").trim().toLowerCase()).filter(Boolean);
       milkType = (ctx.milkTypes ?? []).find((t) => parts.includes(t.toLowerCase())) ?? null;
       drink = (ctx.drinks ?? []).find((t) => parts.includes(t.toLowerCase())) ?? drink;
+      // Words of your own, as Brewlab writes them: "<drink>, <milk> milk" (two parts, the second ending in "milk").
+      const own = raw.length === 2 && /\S\s+milk$/i.test(raw[1]) && !/\bmilk$/i.test(raw[0]) ? raw : raw.length === 1 && /\S\s+milk$/i.test(raw[0]) ? [null, raw[0]] : null;
+      if (own) {
+        if (!milkType) milkType = own[1]!.replace(/\s+milk$/i, "").trim().slice(0, 60) || null;
+        if (own[0] && !drink) drink = own[0].slice(0, 60);
+      }
       // Said in full by the fields (its amount read, every part of its note known, no temperature): not repeated in the notes.
       inFields = (m.amount == null || milkG != null) && stated(m.temperature) == null
         && parts.every((x) => x === milkType?.toLowerCase() || x === drink?.toLowerCase());
@@ -803,7 +810,9 @@ const stepKind = (label: string, water: number | null) => water != null && water
 
 /** A Brewlab recipe as a CoffeeJSON recipe element, written fresh from its fields. */
 function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
-  const espresso = r.method === "espresso";
+  // "Brewer default" goes out as the brewer's method, so a reader knows a shot (yield) and a milk drink.
+  const method = r.method ?? gear.brewer?.defaultMethod ?? null;
+  const espresso = method === "espresso";
   // A Finish step without water (how Brewlab read finish_s before the target time) still goes out as finish_s when there's no target.
   const last = r.steps.at(-1);
   const lastFinish = r.steps.length > 1 && last && finishCue(last.label, last.targetWaterG, last.atSec);
@@ -824,10 +833,13 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   const brewer = gearObj(gear.brewer, gear.brewerName, ctx);
   const setting = r.grindSetting != null ? fmtGrind(r.grindSetting, gear.grinder) : null;
   const french = gear.brewer?.category === "french-press";
-  const notes = [withoutDrinkLine(r.notes?.replace(OPENED_LINE, "").trim() ?? ""), drinkNote(r)].filter(Boolean).join("\n\n");
+  // The drink's paragraph once (a copy already in the notes isn't repeated); a note of the person's own stays as written.
+  const dn = drinkNote(r);
+  const own = r.notes?.replace(OPENED_LINE, "").trim() ?? "";
+  const notes = [dn ? own.split("\n\n").filter((p) => p.trim() !== dn).join("\n\n").trim() : own, dn].filter(Boolean).join("\n\n");
   return {
     title: r.name,
-    ...(r.method ? { method: french && r.method === "immersion" ? "french_press" : TO_METHOD[r.method] } : {}),
+    ...(method ? { method: french && method === "immersion" ? "french_press" : TO_METHOD[method] } : {}),
     ...(espresso ? { basis: "yield" } : {}),
     ...(brewer ? { brewer } : {}),
     coffee: { value: r.doseG, unit: "gram" },
@@ -840,11 +852,15 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
     ...(notes ? { notes } : {}),
   };
 }
+/** Paragraphs reading writes from an element's structured members (see readRecipe). */
+const GENERATED_BLOCK = /^(?:(?:Iced\. )?Add: .+\.|Shot: .+\.|Filter: .+\.|Recipe by .+\.|Based on \S+)$/s;
 /** A drink without milk, which no addition carries: its own paragraph of the notes (the format has no drink). */
 const drinkNote = (r: { drink?: string | null; milkG?: number | null; milkType?: string | null }) =>
   r.drink && !milkAddition(r) ? `Drink: ${r.drink}.` : null;
 const DRINK_LINE = /(?:^|\n\n)Drink: ([^\n]{1,60}?)\.(?=\n\n|$)/;
 const withoutDrinkLine = (notes: string) => notes.replace(DRINK_LINE, "").trim();
+/** Notes without one paragraph (the drink's as Brewlab wrote it). */
+const withoutBlock = (notes: string, block: string | null) => block ? notes.split("\n\n").filter((p) => p.trim() !== block).join("\n\n").trim() : notes.trim();
 /** The milk as a CoffeeJSON addition (the format has no drink: the drink and the milk go in its note). */
 function milkAddition(r: { drink?: string | null; milkG?: number | null; milkType?: string | null }): Obj | null {
   if (r.milkG == null && !r.milkType) return null;
@@ -987,21 +1003,36 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
   }
   if (targetChanged || (stepsChanged && now.targetSec == null)) overlay(out, fresh, ["finish_s"]);
   if ((now.milk ?? "") !== (was.milk ?? "")) {
-    // The milk is Brewlab's to change; the sender's other additions (ice, syrup …) stay.
-    const others = (Array.isArray(out.additions) ? out.additions : []).filter((a) => !(isObj(a) && a.type === "milk"));
-    const all = [...others, ...(Array.isArray(fresh.additions) ? fresh.additions : [])];
-    if (all.length) out.additions = all; else delete out.additions;
+    // The milk is Brewlab's to change, on the addition it was read from (the first milk one), in place: only what changed is
+    // replaced (amount, or the note naming drink and milk); its temperature, the other milk additions and the sender's other
+    // additions (ice, syrup …) stay.
+    const wasM = was.milk ? milkOf(was.milk) : { drink: null, milkG: null, milkType: null };
+    const nowM = now.milk ? milkOf(now.milk) : { drink: null, milkG: null, milkType: null };
+    const adds = Array.isArray(out.additions) ? [...out.additions] : [];
+    const at = adds.findIndex((a) => isObj(a) && a.type === "milk");
+    const ours = milkAddition(nowM);
+    if (!ours) { if (at >= 0) adds.splice(at, 1); }
+    else if (at < 0) adds.push(ours);
+    else {
+      const theirs: Obj = { ...(adds[at] as Obj) };
+      if (nowM.milkG !== wasM.milkG) overlay(theirs, ours, ["amount"]);
+      if (nowM.drink !== wasM.drink || nowM.milkType !== wasM.milkType) overlay(theirs, ours, ["note"]);
+      adds[at] = theirs;
+    }
+    if (adds.length) out.additions = adds; else delete out.additions;
     // A drink without milk rides in the notes: its paragraph follows the drink, the rest of the sender's notes stay.
     if (!notesChanged) {
-      const kept = [withoutDrinkLine(typeof out.notes === "string" ? out.notes : ""), drinkNote(now.milk ? milkOf(now.milk) : {})].filter(Boolean).join("\n\n");
+      const kept = [withoutBlock(typeof out.notes === "string" ? out.notes : "", drinkNote(wasM)), drinkNote(nowM)].filter(Boolean).join("\n\n");
       if (kept) out.notes = kept; else delete out.notes;
     }
   }
   if (notesChanged) {
     // The editor includes a copy of the prep steps. Keep the structured steps and omit their unchanged copy.
-    const prep = was.notes.split("\n\n").find((block) => block.startsWith("Before you start:\n- "));
-    if (prep && typeof fresh.notes === "string") {
-      const notes = fresh.notes.split("\n\n").filter((block) => block !== prep).join("\n\n").trim();
+    // So are the other paragraphs reading wrote from structured members the element still carries (additions, the shot,
+    // the filter, the author, based on): an unchanged copy would read back twice.
+    const generated = was.notes.split("\n\n").filter((block) => block.startsWith("Before you start:\n- ") || GENERATED_BLOCK.test(block));
+    if (generated.length && typeof fresh.notes === "string") {
+      const notes = fresh.notes.split("\n\n").filter((block) => !generated.includes(block)).join("\n\n").trim();
       if (notes) fresh.notes = notes; else delete fresh.notes;
     }
     overlay(out, fresh, ["notes", "description"]); // the opened notes held the description

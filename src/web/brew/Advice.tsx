@@ -353,6 +353,8 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
     steps: brewedSteps(brew.steps ?? [], brew.timeline),
     notes: [recipe?.notes, ...f.changes.filter((c) => c.kind === "technique").map((c) => c.text)].filter(Boolean).join("\n") || null,
     inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, targetSec: brew.targetSec,
+    // What the shot was made into, as Re-brew carries it.
+    drink: brew.drink ?? null, milkG: brew.milkG ?? null, milkType: brew.milkType ?? null,
   };
   if (!f.better) return <TrialDidNotHelp f={f} brew={brew} onDone={onDone} />;
   const setup = [fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,

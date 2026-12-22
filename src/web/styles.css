@@ -1949,3 +1949,9 @@ ul.plain.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, mi
 .log-view { align-self: flex-start; }
 /* The large view leaves room for the caption above the footer. */
 .photo-viewer-img { max-height: calc(100dvh - 300px); }
+/* Short landscape (a phone on its side, the Duo's outer screen): the photo beside its caption, as tall as the dialog allows. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .photo-viewer { flex-direction: row; align-items: flex-start; }
+  .photo-viewer .photo-viewer-img { max-height: calc(100dvh - 150px); max-width: 62%; margin: 0; flex: none; }
+  .photo-viewer > .stack { flex: 1; min-width: 0; }
+}

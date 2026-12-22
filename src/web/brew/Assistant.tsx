@@ -1,4 +1,6 @@
-import { asksDrink } from "../../shared/drinks";
+import { asksDrink, drinkWords } from "../../shared/drinks";
+
+const CLEARS_DRINK = "the saved drink and milk would be cleared";
 import { DECAFFEINATION_METHODS, type Decaffeination } from "../../shared/decaffeination";
 import { blendWords } from "../../shared/composition";
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -372,6 +374,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     // A drink for a brew or recipe that isn't espresso or moka would be dropped on saving: the editor shows why.
     const method = f.method ?? was.method ?? methodOf({ method: null, brewerId: f.brewerId ?? was.brewerId ?? null }, gear);
     if ((kind === "brews" || kind === "recipes") && (f.drink || f.milkG != null || f.milkType) && brewVocab && !asksDrink(method, brewVocab)) return "a drink for a method that isn't espresso or moka";
+    // A new method or brewer that isn't espresso or moka would clear the drink already saved, which the summary doesn't list.
+    if ((kind === "brews" || kind === "recipes") && ("method" in f || "brewerId" in f) && (was.drink || was.milkG != null || was.milkType) && brewVocab && !asksDrink(method, brewVocab)) return CLEARS_DRINK;
     if (kind === "recipes" && f.steps) return validateBrewPlan(f.name ?? was.name, f.doseG ?? was.doseG, f.waterG ?? was.waterG, f.steps);
     if (kind === "recipes" && stepsFollowWater(f, was) && hasUnscaledQuantities(was.steps ?? [])) return "steps with written quantities";
     return null;
@@ -443,6 +447,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
                 {match && <button className="assistant-review primary" onClick={() => fromLibrary(i, j, match)}>Review {match.name} from the library →</button>}
                 <button className="assistant-review" onClick={() => setEditing({ kind: k, index: i, item: j })}>{match ? "Review as custom gear" : label} →</button>
                 {(() => { const lines = summary(k, d, target(k, d)); return lines.length ? <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul> : null; })()}
+                {(() => { const was = target(k, d); return was && needsReview(k, d, was) === CLEARS_DRINK
+                  ? <p className="muted small" data-testid="assistant-review-why">Open it to check: {drinkWords(was as { drink?: string | null; milkG?: number | null; milkType?: string | null }) || "the drink"} would be cleared, since the new method isn't espresso or moka.</p> : null; })()}
                 {!!d.warnings?.length && <ul className="assistant-warnings muted small">{d.warnings.map((w: string, n: number) => <li key={n}>{w}</li>)}</ul>}
                 {(() => {
                   // Edited in its editor already: those edits are saved there, not replaced by the suggestion.

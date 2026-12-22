@@ -546,7 +546,9 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: r.tempC,
           grinder: target ? { id: target.id, name: target.name } : null, grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
           hasRange: Boolean(target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, why, steps,
-          ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}) } };
+          ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}),
+          // The drink it makes, as the recipe has it: Brew setup scales the shot, not the milk.
+          ...(r.drink || r.milkG != null || r.milkType ? { drink: r.drink ?? null, milkG: r.milkG ?? null, milkType: r.milkType ?? null, milkNote: "The recipe's drink and milk as saved; scaling the shot doesn't scale the milk." } : {}) } };
       },
     },
     {

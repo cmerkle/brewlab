@@ -1,3 +1,4 @@
+import { drinkWords } from "../../shared/drinks";
 import { RoasterNoteResults } from "./RoasterNotes";
 import { Photo, BrewPhotos } from "./BrewPhotos";
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
@@ -176,6 +177,7 @@ function BrewGear({ b }: { b: Brew }) {
   const rows: [string, string | null, string | null][] = [
     ["Brewer", b.brewerName, b.method && b.method !== usual ? METHOD_LABELS[b.method] : null],
     ["Recipe", b.recipeName, null],
+    ["Drink", drinkWords(b) || null, null],
     ...(b.grindSetting == null ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);

@@ -266,15 +266,18 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const stashSpend = sharedStash ? "Household spend" : "Spent on bags";
   const stashSubject = sharedStash ? "the shared stash" : "your stash";
 
-  // Drinks and milk: among the espresso / moka brews, and the milk drinks; shown once some brew records one.
+  // Drinks and milk: among the espresso / moka brews, and the milk drinks; shown once some brew records one. A recorded drink
+  // counts as it is (the server keeps one only for those methods, or when none is known), so a brew on someone's private brewer
+  // isn't guessed to be a pour-over (owner's choice 2026-12-21).
+  const drinkBrew = (b: Brew) => Boolean(b.drink || b.milkG != null || b.milkType) || Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab));
   const setupCards: { title: string; key: (b: Brew) => string | null; only?: (b: Brew) => boolean }[] = [
     { title: "Brewers", key: (b) => b.brewerName },
     { title: "Grinders", key: (b) => b.grinderName },
     { title: "Recipes", key: (b) => b.recipeName },
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
-    { title: "Drinks", key: (b) => b.drink ?? null, only: (b) => Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab)) },
-    { title: "Milks", key: (b) => b.milkType ?? null, only: (b) => Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab) && hasMilk(b, brewVocab)) },
+    { title: "Drinks", key: (b) => b.drink ?? null, only: drinkBrew },
+    { title: "Milks", key: (b) => b.milkType ?? null, only: (b) => drinkBrew(b) && Boolean(brewVocab && hasMilk(b, brewVocab)) },
   ];
   // Waters only when some brew recorded one; an odd card out spans the row.
   const setupShown = setupCards
@@ -346,8 +349,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       ]} />
       </div>
 
-      {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} personId={person?.id}
-        ownLimit={settings.dailyCaffeineLimitMg}
+      {caffeine && <CaffeineChart key={who} intake={caffeine} unit={unit} limit={caffeineLimit}
         onBucket={(label, cups) => openDrill("Caffeine intake", label, { cups, noun: "cup", caffeine: true })} />}
 
       {/* Eight half-width cards in pairs: activity, running totals, the per-day/week/month money and rating, then the two spreads. */}

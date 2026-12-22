@@ -270,7 +270,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   values, with each brew or bag counted once per group. Free-text origins stay as entered. Charts are hand-built SVG/HTML, one hue `--chart-1` (exception, owner's choice 2026-12-16: the Coffee and Setup tabs' ranked charts switch Bars / Donut per section (prefs `insights.coffeeChart`, `insights.gearChart` (Setup's, kept under the tab's old name); `RankChart`/`Donut` in charts.tsx); donut slices take `--cat-1…8` in fixed order (the dataviz reference palette, validated for colour-blind separation on every theme's cards; light mode leans on the legend and Table view), `rankBy`'s folded Other is `--cat-other`; where a blend counts in several groups the slices are shares of the memberships (they add to 100%: `sliceValue`/`sliceBasis`, Other by its folded value) and the drill, hover/focus or the Table gives the share of brews/bags/coffee (`coverage`; owner's choice 2026-12-17), a legend names every slice in text colours and a focused/hovered slice shows in the middle)
   (from the person's accent via `palette()`: 3:1 on cards and chroma ≥ 0.1 (`chartBase`) — a muted accent is too low-chroma for marks;
   Copper's (the default) hand-tuned light #a85a22 / dark #cf7f3e), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
-  `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (Overview: eight half-width cards in pairs — Brews per day + When you brew, Coffee used + Spent on beans, Cost per day + Average rating per day, Brew ratings + Brew ratios; Day/Week/Month sits with the period); an odd gear card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
+  `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (Overview: eight half-width cards in pairs — Brews per day + When you brew, Coffee used + Spent on beans, Cost per day + Average rating per day, Brew ratings + Brew ratios; Day/Week/Month sits with the period); an odd Setup card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
   share of each brew's coffee priced by its bag ÷ your cups; a brew you made for someone else (`share` 0) isn't your cup; taps aren't cups) and the
   *Cost of your coffee per day/week/month* card = `costTimeline` (brews' share + Use coffee taps); coffee without a price or size is left out
   and counted, never guessed. Running totals
@@ -327,31 +327,41 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`useBrewDialogs().open`; someone else's log keeps the Details dialog). Rating, tags, sliders and notes stay in Details & rating
   (`brew-rate`), the brew in Edit (`edit-brew`, in the page's ⋯ menu), so the page has nothing to leave unsaved. App keeps each hash's scroll
   position for the session, so Back returns to the same place in a list.
-- **Photos** (Brew Log's List / Photos switch, per-device pref `log.view`; `PhotoLibrary.tsx`): one tile per brew photo of the brews the log
-  shows (its search and filters apply), newest first, by month (`byMonth`), the date and rating on each; a tap opens it large (`FullScreen`) with
+- **Photos** (Brew Log's List / Photos switch (pressed buttons), per-device pref `log.view`; `PhotoLibrary.tsx`): one tile per brew photo of the brews the log
+  shows (its search and filters apply), newest first by instant, by month (`byMonth`), the date and rating on each; a tap opens it large (`FullScreen`) with
   Newer / Older (←/→, a sideways swipe away from the Back edge) and *Open brew* (`afterDrill` closes it first, then `useBrewDialogs().open`).
+  The viewer follows the photo (brew + file), not its place in the list, and reopens after a reload (`useKeepForReload("photo")`, owner's
+  choice 2026-12-21); short landscape puts the photo beside its caption.
   `tests/e2e/photo-library.mjs`.
 - **Milk drinks** (`src/shared/drinks.ts`, `DrinkFields` in Drink.tsx; owner-approved scope 2026-12-21: drink + milk amount + milk type, no
   steaming timer, foam scales or latte-art scores): recipes and brews have `drink`, `milkG`, `milkType` (text). The words are data
   (`catalog/brew-vocab.json` `drinks` (label, aliases, `milk`, a typical `milkG` shown only as a hint, never filled in), `milkTypes`,
   `drinkMethods` = espresso, moka); saving matches aliases to the list's spelling ("oat milk" → Oat), keeps other text as typed, and drops all
-  three for a method that isn't a drink method (`drinkValues` in routes-brew.ts; a brew without a method, as Log a brew sends, goes by its
-  brewer's `defaultMethod`, and Log a brew sends no drink while its fields are hidden). The fields show only for drink methods; milk shows for a milk
+  three for a method that isn't a drink method (`drinkValues` in routes-brew.ts: the item's method, else a brew's recipe's, else its
+  brewer's `defaultMethod`; Log a brew sends its recipe's method and no drink while its fields are hidden, and the form resolves the
+  method the same way). No method known at all (no brewer or recipe left) keeps what was recorded, and a recorded drink counts wherever
+  one is (owner's choice 2026-12-21); 0 g milk is saved as no amount (owner's choice 2026-12-21). A drink left from before a method or
+  brewer change says saving clears it (`DrinkFields`). The fields show only for drink methods; milk shows for a milk
   drink, a drink of your own, or milk already recorded (`hasMilk`). Recipe editor, Brew setup (persisted with the active brew) → Save to Brew Log,
-  Log a brew / Edit brew (prefilled from the picked recipe), Re-brew (`planFromBrew`). A recipe PUT without them keeps the recipe's; copies keep
-  them; they're in the duplicate check and items files. Shown by `drinkWords` on the log card, brew facts, recipe card and the photo viewer;
+  Log a brew / Edit brew (prefilled from the picked recipe; another recipe replaces values still as the last recipe left them, never
+  ones typed), Re-brew (`planFromBrew`), *Save as a new recipe…* from a trial. A recipe PUT without them keeps the recipe's; copies keep
+  them; they're in the duplicate check and items files. Shown by `drinkWords` on the log card, brew facts, the brew page's Brewed with, recipe card and the photo viewer;
   `drink`/`milk` facets (Log, Insights' Taste filters, metrics). The advice prompt says what it was made into and to judge the shot; the
-  assistant's briefs and brew/recipe drafts carry them. CoffeeJSON: a `milk` addition (amount in grams, note "Latte, Oat milk"); reading takes
+  assistant's briefs, brew/recipe drafts and `brew_setup` carry them. CoffeeJSON: a `milk` addition (amount in grams, note "Latte, Oat milk"); reading takes
   the first milk addition of an espresso/moka recipe into milkG and, when a note part is one of the lists', milkType and drink (`milkTypes`,
-  `drinks` in ReadContext; a milk addition said in full by the fields isn't repeated in the notes; a drink without milk goes out as a `Drink: X.` notes
-  paragraph (owner's choice 2026-12-21: the format has no drink) and comes back from it); a carried element's milk is replaced only when the milk changed (`RecipeBase.milk`), other additions stay.
+  `drinks` in ReadContext; words of your own come back from Brewlab's "<drink>, <milk> milk" note; a fresh share writes "Brewer default" as
+  the brewer's method; a milk addition said in full by the fields isn't repeated in the notes; a drink without milk goes out as a `Drink: X.` notes
+  paragraph (owner's choice 2026-12-21: the format has no drink) and comes back from it); a carried element's milk changes only when the milk changed (`RecipeBase.milk`), in place on the first milk addition (only the amount
+  or the note that changed; its temperature and every other addition stay), and a notes edit doesn't send the paragraphs reading made
+  from structured members (`GENERATED_BLOCK`, like the prep steps); a person's own `Drink: …` note is never stripped.
   Also: recipe search and the Recipes Drink / Milk filters; the assistant's search_brews (`drink`, `milk`) and search_recipes; Apply is
-  withheld (`needsReview`) for a drink on a method that isn't a drink method; Recommend a brew may suggest a drink (`BrewRecipeOut`, the
+  withheld (`needsReview`) for a drink on a method that isn't a drink method, and for a method/brewer change that would clear a saved
+  drink (the chat says so); Recommend a brew may suggest a drink (`BrewRecipeOut`, the
   prompt lists the drinks with their typical milk; `drinkValues` applied); Insights → Setup's Drinks and Milks cards (among drink-method
-  brews / milk drinks, shown once one is recorded); the Grafana "Milk drinks" row (`none` left out); the timer's summary (`timer-drink`);
+  brews / milk drinks, shown once one is recorded; a brew with a recorded drink counts even when its brewer isn't visible to the viewer); the Grafana "Milk drinks" row (`none` left out); the timer's summary (`timer-drink`);
   seed files (`seedDrink`). The demo history (`demo/history.mjs`) adds a Bambino, a flat white recipe and espresso drinks; six milk drinks
   get the drawn cup photos in `demo/photos` (`PHOTOS`): the online demo links them in the template and serves exactly those files
-  read-only before `blocked()`, `screenshot-data.mjs` uploads them through `/api/brew-photos`.
+  read-only before `blocked()` (only the files `PHOTOS` lists), `screenshot-data.mjs` uploads them through `/api/brew-photos`.
   `tests/drinks.test.mjs`, `tests/e2e/milk-drinks.mjs`.
 - **Brew Log is a journal** (`byMonth`, `BrewEntry` in BrewLog.tsx): month groups, a date block, the coffee as title (the recipe on a
   coffee's page), notes in full. **Scales** (the UI's "How it brewed" / "Flavour"; stored as `brews.sliders` / `brew_drinkers.sliders`, JSON `{id: 1–5}`, 3 = the middle,

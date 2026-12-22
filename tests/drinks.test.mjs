@@ -154,6 +154,52 @@ test("CoffeeJSON: the milk goes out as a milk addition and comes back into the m
   assert.equal(pour.milkG, undefined);
 });
 
+test("CoffeeJSON: custom words, the brewer's method, milk edits in place, notes kept once (review fixes)", () => {
+  const ctx = { gear: [], libraryGrinder: () => null, registry: registryLookup(), vocab: cjVocab(), langs: ["en"], milkTypes: vocab.vocab.milkTypes.map((m) => m.label), drinks: vocab.vocab.drinks.map((d) => d.label), drinkMethods: vocab.vocab.drinkMethods };
+  const g0 = { grinder: null, brewer: null, grinderName: null, brewerName: null }, w = { registry: registryLookup() };
+  const shot = { name: "Chai", method: "espresso", doseG: 18, waterG: 36, tempC: 93, grindSetting: null, steps: [], notes: null };
+  // Words of your own come back into the fields.
+  let back = readCoffeeJson({ coffeejson: "1.3", recipes: [recipeElement({ ...shot, drink: "Dirty chai", milkG: 120, milkType: "Cashew" }, g0, w)] }, ctx).recipes[0].draft;
+  assert.deepEqual([back.drink, back.milkG, back.milkType, back.notes], ["Dirty chai", 120, "Cashew", null]);
+  back = readCoffeeJson({ coffeejson: "1.3", recipes: [recipeElement({ ...shot, drink: null, milkG: 50, milkType: "Hemp" }, g0, w)] }, ctx).recipes[0].draft;
+  assert.deepEqual([back.drink, back.milkType], [null, "Hemp"]);
+  // "Brewer default" goes out as the brewer's method: a shot with its yield, and its milk read back.
+  const machine = { id: "m", name: "Lever Machine", type: "brewer", defaultMethod: "espresso", coffeejsonId: null };
+  const el = recipeElement({ ...shot, method: null, drink: "Latte", milkG: 180, milkType: "Oat" }, { ...g0, brewer: machine, brewerName: machine.name }, w);
+  assert.equal(el.method, "espresso");
+  assert.ok(el.yield && !el.water, "the yield, not water");
+  back = readCoffeeJson({ coffeejson: "1.3", recipes: [el] }, ctx).recipes[0].draft;
+  assert.deepEqual([back.drink, back.milkG, back.milkType], ["Latte", 180, "Oat"]);
+  // A note of the person's own that looks like the drink's paragraph stays.
+  const pour = recipeElement({ ...shot, method: "pourover", notes: "Drink: Serve over ice.", drink: null, milkG: null, milkType: null }, g0, w);
+  assert.equal(pour.notes, "Drink: Serve over ice.");
+  const twice = recipeElement({ ...shot, drink: "Americano", milkG: null, milkType: null, notes: "Drink: Americano." }, g0, w);
+  assert.equal(twice.notes, "Drink: Americano.", "the drink's own paragraph isn't written twice");
+  // A carried milk amount changes in place: its temperature, a second milk and the ice stay.
+  const theirs = { title: "Iced latte", method: "espresso", basis: "yield", coffee: { value: 18, unit: "gram" }, yield: { value: 36, unit: "gram" },
+    additions: [{ type: "milk", amount: { value: 100, unit: "gram" }, temperature: { value: 60, unit: "celsius" } }, { type: "milk", amount: { value: 30, unit: "gram" }, note: "top layer" }, { type: "ice", amount: { value: 20, unit: "gram" } }] };
+  const read = readCoffeeJson({ coffeejson: "1.3", recipes: [theirs] }, ctx).recipes[0];
+  assert.equal(read.draft.milkG, 100);
+  const more = recipeElement({ ...read.draft, milkG: 150 }, g0, w, read.carried);
+  assert.deepEqual(more.additions, [{ type: "milk", amount: { value: 150, unit: "gram" }, temperature: { value: 60, unit: "celsius" } }, theirs.additions[1], theirs.additions[2]]);
+  // Notes edited: the paragraph reading wrote from the additions isn't sent as well (it would read back twice).
+  const noted = recipeElement({ ...read.draft, notes: `${read.draft.notes}\n\nStir gently.` }, g0, w, read.carried);
+  assert.equal(noted.notes, "Stir gently.");
+  const again = readCoffeeJson({ coffeejson: "1.3", recipes: [noted] }, ctx).recipes[0].draft;
+  assert.equal((again.notes.match(/Add: /g) ?? []).length, 1, again.notes);
+});
+
+test("Log a brew's method: the recipe's before the brewer's; 0 g milk is no amount; unknown method keeps the drink", async () => {
+  const dripper = await call("POST", "/api/gear", { type: "brewer", name: "Review Dripper", defaultMethod: "pourover" });
+  const rec = await call("POST", "/api/recipes", { name: "Shot on a dripper", method: "espresso", brewerId: dripper.body.id, doseG: 18, waterG: 36, steps: [], drink: "Flat white", milkG: 100, milkType: "Oat" });
+  let r = await call("POST", "/api/brews", { recipeId: rec.body.id, brewerId: dripper.body.id, doseG: 18, waterG: 36, drink: "Flat white", milkG: 100, milkType: "Oat" });
+  assert.deepEqual([r.body.drink, r.body.milkG, r.body.milkType], ["Flat white", 100, "Oat"], "the recipe's espresso decides, not the dripper's pour-over");
+  r = await call("POST", "/api/brews", { method: "espresso", doseG: 18, waterG: 36, drink: "Latte", milkG: 0, milkType: "Oat" });
+  assert.deepEqual([r.body.milkG, r.body.milkType], [null, "Oat"]);
+  r = await call("POST", "/api/brews", { doseG: 18, waterG: 36, drink: "Cortado", milkG: 40 });
+  assert.deepEqual([r.body.drink, r.body.milkG], ["Cortado", 40], "no method, brewer or recipe: what was recorded is kept");
+});
+
 test("the assistant finds brews and recipes by drink and milk, and sees them", async () => {
   await call("POST", "/api/brews", { method: "espresso", doseG: 18, waterG: 36, coffee: "Search Flat White Coffee", drink: "Flat white", milkType: "Oat" });
   const runner = new ToolRunner(assistantContext(db, 1, getSettings(db, 1)).tools);

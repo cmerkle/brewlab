@@ -1,6 +1,6 @@
 import { ChoiceField, WaterInput } from "../ui";
 import { useBrewVocab } from "./Advice";
-import { asksDrink, drinkWord, hasMilk } from "../../shared/drinks";
+import { asksDrink, drinkWord, drinkWords, hasMilk } from "../../shared/drinks";
 
 export type DrinkValue = { drink: string; milkG: number | null; milkType: string };
 export const drinkValue = (x?: { drink?: string | null; milkG?: number | null; milkType?: string | null } | null): DrinkValue =>
@@ -13,9 +13,15 @@ export const drinkPayload = (d: DrinkValue) => ({ drink: d.drink.trim() || null,
  * other methods. Milk shows for a milk drink, a drink of your own, or when milk is already recorded. A milk drink's typical
  * amount is only a hint.
  */
-export function DrinkFields({ idPrefix, method, value, onChange }: { idPrefix: string; method: string | null | undefined; value: DrinkValue; onChange: (d: DrinkValue) => void }) {
+export function DrinkFields({ idPrefix, method, shown, value, onChange }: { idPrefix: string; method: string | null | undefined; shown?: boolean; value: DrinkValue; onChange: (d: DrinkValue) => void }) {
   const vocab = useBrewVocab();
-  if (!vocab || !asksDrink(method, vocab)) return null;
+  // `shown` overrides the method (a brew whose method can't be worked out any more keeps its recorded drink showing).
+  if (!vocab) return null;
+  if (!(shown ?? asksDrink(method, vocab))) {
+    // A drink left over from before the method or brewer changed: say it goes, rather than dropping it unseen.
+    const left = drinkWords(drinkPayload(value));
+    return left ? <p className="hint" data-testid={`${idPrefix}-drink-cleared`}>{left} is kept only for espresso and moka, so saving clears it.</p> : null;
+  }
   const word = drinkWord(value.drink, vocab);
   const milk = hasMilk(value, vocab);
   return (
