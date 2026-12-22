@@ -2,6 +2,7 @@
 //   catalog/gear/<id>.json      one entry per model (grinder / brewer / other)
 //   catalog/recipes/<id>.json   recipe templates; grind is a POSITION inside the method's range,
 //                               so a template renders onto any grinder that has ranges.
+import { CARE_LIMITS, OWN_TASK, type CareTask } from "../shared/care.js";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -663,6 +664,40 @@ export function loadBrewVocab(dir = CATALOG_DIR, fresh = false): { vocab: BrewVo
     out = { vocab: EMPTY_BREW_VOCAB, error: e.message };
   }
   if (dir === CATALOG_DIR) brewVocabCache = out;
+  return out;
+}
+
+/* ---------- gear care (catalog/gear-care.json) ---------- */
+
+const careNumber = (l: { min: number; max: number }) => z.number().min(l.min).max(l.max).nullable();
+/** A care interval, as Settings and a piece of gear store it (both null = off). */
+export const CareIntervalSchema = z.object({ amount: careNumber(CARE_LIMITS.amount), days: careNumber(CARE_LIMITS.days) }).strict();
+export const CareTaskId = z.string().regex(/^[a-z0-9-]{1,40}$/);
+/** One piece of gear's own care: intervals by task id, and a label for the reminders the person named. */
+export const GearCareOwnSchema = z.record(CareTaskId, CareIntervalSchema.extend({ label: z.string().trim().min(1).max(60).optional() }).strict())
+  .refine((c) => Object.keys(c).length <= 20, "Up to 20 care reminders for one piece of gear.")
+  .refine((c) => Object.entries(c).every(([id, v]) => !id.startsWith(OWN_TASK) || v.label), "Name each care reminder you add.");
+const GearCareSchema = z.object({
+  about: z.string().optional(),
+  version: z.number().int().positive(),
+  tasks: z.array(z.object({
+    id: CareTaskId.refine((id) => !id.startsWith(OWN_TASK), "Ids starting with own- are for reminders people name themselves"), label: z.string().min(1).max(60), global: z.literal(true).optional(), type: z.enum(["grinder", "brewer"]),
+    categories: z.array(z.enum(CATEGORIES)).min(1).optional(), unit: z.enum(["g", "brews"]),
+    amount: careNumber(CARE_LIMITS.amount), days: careNumber(CARE_LIMITS.days),
+    info: z.string().max(400).optional(), source: z.string().regex(/^https:\/\/\S+$/).optional(),
+  }).strict().refine((t) => (t.unit === "g") === (t.type === "grinder"), "Grinders count grams, brewers count brews")),
+}).refine((c) => new Set(c.tasks.map((t) => t.id)).size === c.tasks.length, "Two care tasks have the same id");
+let gearCareCache: { tasks: CareTask[]; error: string | null } | null = null;
+export function loadGearCare(dir = CATALOG_DIR, fresh = false): { tasks: CareTask[]; error: string | null } {
+  if (gearCareCache && !fresh && dir === CATALOG_DIR) return gearCareCache;
+  let out: { tasks: CareTask[]; error: string | null };
+  try {
+    const p = GearCareSchema.safeParse(JSON.parse(fs.readFileSync(path.join(dir, "gear-care.json"), "utf8")));
+    out = p.success ? { tasks: p.data.tasks, error: null } : { tasks: [], error: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+  } catch (e: any) {
+    out = { tasks: [], error: e.message };
+  }
+  if (dir === CATALOG_DIR) gearCareCache = out;
   return out;
 }
 

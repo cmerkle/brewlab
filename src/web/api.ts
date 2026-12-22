@@ -1,5 +1,6 @@
 import type { RoasterNoteScore } from "../shared/roaster-notes";
 import type { Component } from "../shared/composition";
+import type { GearCare } from "../shared/care";
 import type { Decaffeination } from "../shared/decaffeination";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
@@ -127,6 +128,8 @@ export interface Gear {
   defaultMethod: Method | null;
   /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
   coffeejsonId?: string | null;
+  /** This gear's own care: override and added reminders (src/shared/care.ts); null = follows Settings. */
+  care?: GearCare | null;
   builtin: boolean;
   category: string | null;
   catalogId: string | null;

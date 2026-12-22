@@ -1,0 +1,107 @@
+// A brew saved without a connection is kept and sent once; a lost reply never makes two; a finished brew waits past three
+// hours; a broken address still opens. On an install with demo data: BASE=http://127.0.0.1:3160 node offline-brew.mjs
+import assert from "node:assert/strict";
+import { chromium, devices } from "playwright";
+
+const BASE = process.env.BASE || "http://127.0.0.1:3160";
+const browser = await chromium.launch();
+const api = async (m, p, b) => { const r = await fetch(BASE + p, { method: m, headers: { "content-type": "application/json" }, body: b && JSON.stringify(b) }); return r.json(); };
+const count = async () => (await api("GET", "/api/brews")).length;
+const open = async (hash) => {
+  const ctx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("dialog", (d) => d.accept());
+  await page.goto(`${BASE}/${hash}`);
+  return { ctx, page };
+};
+const logBrew = async (page, notes) => {
+  await page.getByRole("button", { name: "Log a brew manually" }).click();
+  await page.locator("#bl-recipe").selectOption({ index: 1 });
+  await page.locator("#bl-notes").fill(notes);
+  await page.getByRole("button", { name: "Save brew" }).click();
+};
+
+{ // Offline: kept, still there after a reload, then sent once.
+  const { ctx, page } = await open("#/brew/log");
+  await page.getByTestId("brew-stats").waitFor();
+  const n = await count();
+  await page.route("**/api/brews", (r) => (r.request().method() === "POST" ? r.abort() : r.continue()));
+  await logBrew(page, "Kept while offline");
+  await page.getByTestId("waiting-brews").waitFor();
+  assert.match(await page.getByTestId("queue-bar").innerText(), /1 brew waiting/);
+  await page.reload();
+  await page.getByTestId("waiting-brews").waitFor();
+  assert.equal(await count(), n);
+  await page.unroute("**/api/brews");
+  await page.getByTestId("waiting-brews").getByRole("button", { name: "Try now" }).click();
+  await page.getByTestId("waiting-brews").waitFor({ state: "detached" });
+  await page.getByText("Kept while offline").waitFor();
+  assert.equal(await count(), n + 1);
+  await ctx.close();
+}
+{ // The brew is saved but the reply is lost: the app sends it again by itself, and there's still one.
+  const { ctx, page } = await open("#/brew/log");
+  await page.getByTestId("brew-stats").waitFor();
+  const n = await count();
+  let lost = 0;
+  await page.route("**/api/brews", async (r) => { if (r.request().method() !== "POST" || lost) return r.continue(); lost++; await r.fetch(); await r.abort(); });
+  await logBrew(page, "Reply lost");
+  await page.getByText("Reply lost").waitFor();
+  await page.getByTestId("queue-bar").waitFor({ state: "detached" });
+  assert.deepEqual([lost, await count()], [1, n + 1]);
+  await ctx.close();
+}
+{ // A brew the server refuses (its bag was deleted meanwhile) says why and can be saved without its links.
+  const bag = await api("POST", "/api/inventory", { name: "Gone Soon", amountG: 100 });
+  const { ctx, page } = await open("#/brew/log");
+  await page.getByTestId("brew-stats").waitFor();
+  await page.evaluate((id) => localStorage.setItem("brewlab.brewQueue.1", JSON.stringify([{ opId: "e2e-refused-1", savedAt: new Date().toISOString(), body: { coffee: "Gone Soon", inventoryId: id, doseG: 15, waterG: 250 } }])), bag.id);
+  await api("DELETE", `/api/inventory/${bag.id}`);
+  await page.reload();
+  const list = page.getByTestId("waiting-brews");
+  await list.getByText(/^Not saved:/).waitFor();
+  await list.getByRole("button", { name: /Save without/ }).click();
+  await list.waitFor({ state: "detached" });
+  assert.equal((await api("GET", "/api/brews")).filter((b) => b.coffee === "Gone Soon" && b.inventoryId == null).length, 1);
+  await ctx.close();
+}
+{ // Brew setup → log: a finished brew comes back the next day, on the day it was made; a running timer that old doesn't.
+  const { ctx, page } = await open("#/brew/recipes");
+  await page.getByTestId("recipe-brew").first().click();
+  await page.getByRole("button", { name: "Ready to brew" }).click();
+  await page.getByRole("button", { name: "Start timer" }).click();
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: /Save/ }).last().waitFor();
+  const age = (phase) => page.evaluate((phase) => { const k = "brewlab.activeBrew", a = JSON.parse(localStorage.getItem(k)); a.phase = phase; a.startAt -= 26 * 3600_000; a.endAt = phase === "log" ? a.startAt + 180_000 : null; localStorage.setItem(k, JSON.stringify(a)); return a.endAt; }, phase);
+  // The page writes its own copy while it's open, so change it from a page that isn't brewing.
+  const kept = await page.evaluate(() => localStorage.getItem("brewlab.activeBrew"));
+  await page.goto("about:blank");
+  await page.goto(`${BASE}/api/health`);
+  await page.evaluate((v) => localStorage.setItem("brewlab.activeBrew", v), kept);
+  const endAt = await age("log");
+  const n = await count();
+  await page.goto(`${BASE}/#/brew/recipes`);
+  await page.getByRole("button", { name: /^Save/ }).last().click();
+  await page.waitForFunction(() => localStorage.getItem("brewlab.activeBrew") === "null");
+  const brews = await api("GET", "/api/brews");
+  assert.equal(brews.length, n + 1);
+  assert.ok(brews.some((b) => b.brewedAt === new Date(endAt).toISOString()), "dated when it was finished");
+  await page.goto(`${BASE}/api/health`);
+  await page.evaluate((v) => localStorage.setItem("brewlab.activeBrew", v), kept);
+  await age("timer");
+  await page.goto(`${BASE}/#/brew/recipes`);
+  await page.getByTestId("recipe-brew").first().waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await ctx.close();
+}
+{ // A broken address opens the app rather than a blank page.
+  for (const h of ["#/brew/stash/100%", "#/more/settings/%E0%A4%A", "#/discover/board/%"]) {
+    const { ctx, page } = await open(h);
+    await page.getByRole("navigation", { name: "Main" }).waitFor();
+    assert.equal(await page.getByTestId("page-error").count(), 0, h);
+    await ctx.close();
+  }
+}
+await browser.close();
+console.log("offline-brew: ok");

@@ -23,6 +23,7 @@
     "@google/genai": "^2.32.0",
     "better-sqlite3": "^12.11.1",
     "cheerio": "^1.2.0",
+    "compression": "^1.8.2",
     "express": "^4.22.3",
     "ipaddr.js": "2.2.0",
     "jose": "6.2.18",
@@ -36,6 +37,7 @@
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
+    "@types/compression": "^1.8.1",
     "@types/express": "^4.17.25",
     "@types/multer": "^2.3.0",
     "@types/node": "^20.19.43",
@@ -50,5 +52,9 @@
     "react-dom": "^18.3.1",
     "typescript": "^7.0.2",
     "vite": "^6.4.6"
+  },
+  "overrides": {
+    "parse5": "^8.1.1",
+    "css-what": "^8.1.0"
   }
 }

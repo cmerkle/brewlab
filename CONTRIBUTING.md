@@ -80,6 +80,8 @@ A base water can have a `note` that stays visible in the editor, and optional ba
 
 ## Discover's built-in tags
 
+`catalog/gear-care.json` holds the gear care reminders. `global` ones are the maintenance intervals in Settings (one for grinders, one for brewing machines, by `categories`); the others are suggestions people can add to one piece of gear. `amount` counts `g` ground or `brews`; null = not counted. Give a source for the numbers.
+
 `catalog/taste-defaults.json` holds the tags Discover → Taste starts with (all off), per section and list. `words` are extra words that count as a match.
 
 ## What CI checks

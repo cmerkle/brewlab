@@ -23,7 +23,8 @@ const IDLE_NOTE = "brewlab.signedOutIdle";
 /** A brew on this device that isn't saved yet (the timer is running, or it's on the log screen). */
 /** Saved before the timer started (Brew setup, the timer at 0:00, a log without the timer): not a brew in progress (ScaleDialog's `notStarted`). */
 const notStarted = (a: { phase?: string; notStarted?: boolean }) => a.phase === "setup" || a.notStarted === true;
-const brewInProgress = () => { try { const a = JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null"); return Boolean(a) && !notStarted(a); } catch { return false; } };
+// Three hours at most: a finished brew left unsaved is kept much longer, but mustn't hold the session open for days.
+const brewInProgress = () => { try { const a = JSON.parse(localStorage.getItem("brewlab.activeBrew") ?? "null"); return Boolean(a) && !notStarted(a) && Date.now() - (a.endAt ?? a.startAt) < 3 * 3600_000; } catch { return false; } };
 
 /**
  * Signs this device out after the household's inactivity limit (the server enforces it as well, for

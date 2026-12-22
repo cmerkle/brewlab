@@ -12,7 +12,9 @@ import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target.js";
 import { DEFAULT_FRESHNESS } from "../shared/coffee.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
-import { loadTasteDefaults } from "./catalog.js";
+import { CareIntervalSchema, CareTaskId, loadTasteDefaults } from "./catalog.js";
+import { DEFAULT_GEAR_CARE } from "../shared/care.js";
+import { DEFAULT_BREW_NEXT } from "../shared/brewnext.js";
 
 const restWindow = z
   .object({ rest: z.number().int().min(0).max(365), peakEnd: z.number().int().min(1).max(730) })
@@ -94,6 +96,18 @@ export const SettingsSchema = z.object({
     belowRating: z.number().min(0.5).max(5),
     useAi: z.boolean(),
   }),
+  /** Stash: the "What should I brew?" card, and when a bag (cups left) or the whole stash (days at your pace) counts as low. */
+  brewNext: z.object({
+    enabled: z.boolean(),
+    lowCups: z.number().int().min(0).max(100),
+    lowDays: z.number().int().min(0).max(365),
+  }),
+  /** Gear care reminders (off by default); `intervals` = the global tasks of catalog/gear-care.json (grinders, brewing machines) you changed. */
+  gearCare: z.object({
+    enabled: z.boolean(),
+    since: z.string().datetime().nullable().default(null),
+    intervals: z.record(CareTaskId, CareIntervalSchema).default({}),
+  }),
   /** Check GitHub once a day for a newer release (off by default: it's a request to github.com). */
   updateCheck: z.boolean(),
   /** Prometheus metrics at GET /metrics (off by default). */
@@ -155,6 +169,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pourStepG: DEFAULT_POUR_STEP_G,
   targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
   brewAdvice: { ...DEFAULT_BREW_ADVICE },
+  brewNext: { ...DEFAULT_BREW_NEXT },
+  gearCare: { ...DEFAULT_GEAR_CARE, intervals: {} },
   sessions: { ...DEFAULT_SESSIONS },
 };
 
@@ -198,6 +214,8 @@ export function setSettings(db: DB, userId: number, patch: unknown): Settings {
   const before = getSettings(db, userId);
   const merged = { ...before, ...(patch as object) };
   const s = SettingsSchema.parse(merged);
+  // Reminders count from when they were switched on, by the server's clock (gear never marked done).
+  s.gearCare.since = !s.gearCare.enabled ? before.gearCare.since : before.gearCare.enabled && before.gearCare.since ? before.gearCare.since : new Date().toISOString();
   const house = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
   const mine = db.prepare("INSERT INTO user_settings (userId, key, value) VALUES (?, ?, ?) ON CONFLICT(userId, key) DO UPDATE SET value=excluded.value");
   const keys = new Set(Object.keys((patch as object) ?? {}));

@@ -256,6 +256,19 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`concentrateId` line → stock ppm × stock litres / total litres). One level only (a concentrate
   can't contain one), not brewed with directly, can't be deleted or un-flagged while a water uses it.
   Library concentrates (Barista Hustle's) are additives of kind `concentrate`, calculated from their salts.
+- **Saving a brew** (`src/web/brew/brewQueue.ts`, `BrewQueue.tsx`): new brews go through `sendBrew(body, opId)`, never a bare POST. The `opId` lives with the form
+  (active brew, `useKeepForReload`); the server's `brew_ops` (90 days) answers a repeat with the brew already made (`repeated`, and `changed` when the form was
+  edited since: the client then PUTs), 410 when that brew was deleted. No answer (`unreachable`: network, timeout, 502–504) → kept in localStorage
+  `brewlab.brewQueue.<uid>`, sent on open / focus / online / every 30 s; a refusal is kept with its reason. It isn't cleared on sign-out and only its person sees it.
+  `getActiveBrew` drops an active brew after 3 h unless it's finished and waiting on the log form; the snapshot's `uid` keeps it from anyone else. A brew's `brewedAt`
+  is the timer's finish (else the first Save). `tests/brew-ops.test.mjs`, `tests/e2e/offline-brew.mjs`.
+- **What should I brew?** (`src/shared/brewnext.ts` rules, `BrewNext.tsx`; `settings.brewNext`: on, `lowCups` 2 (also the Stash card's low note), `lowDays` 7,
+  0 = never): no AI, computed in the browser; a resting bag only when nothing else is ready; a bag of unknown size stops the stash-low note rather than being guessed.
+- **Gear care** (`src/shared/care.ts`, `src/server/routes-care.ts`, `GearCare.tsx`; tasks and starting intervals in `catalog/gear-care.json`): off by default.
+  `settings.gearCare` is per person (`since` = when switched on, set by the server); owner's choice 2026-12-22: two `global` tasks set in Settings (grinders; brewing machines
+  = espresso machines and drip coffee makers, never drippers), and `gear_items.care` per piece of gear = an override of its global task (left out follows Settings, both
+  numbers null = off) plus added reminders (catalog suggestions such as backflush and descale, or `own-…` ids with a `label`), which come on top of the global one. Usage = every brew on that gear since it was last done (`gear_care` rows), else since the later of
+  `since` and the gear being added. A gear PUT without `care` keeps it. `useData().care` reloads with gear and brews. `tests/care.test.mjs`, `tests/e2e/gear-care.mjs`.
 - **Insights** (`src/shared/insights.ts` pure functions, `src/web/insights/`): computed in the browser
   from the loaded brews and bags, plus Use coffee taps (`/api/coffee-uses`). Owner's choice 2026-12-17:
   `brewsMade` uses the brewer's `userId` and the person selected in Whose brews, including for `?who=`. Activity, ratios,
@@ -327,6 +340,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`useBrewDialogs().open`; someone else's log keeps the Details dialog). Rating, tags, sliders and notes stay in Details & rating
   (`brew-rate`), the brew in Edit (`edit-brew`, in the page's ⋯ menu), so the page has nothing to leave unsaved. App keeps each hash's scroll
   position for the session, so Back returns to the same place in a list.
+- The Brew Log draws in batches (`BATCH`, `LoadMore`; the count per address is kept for the session so Back lands in the same place; printing draws all). Month counts stay whole.
 - **Photos** (Brew Log's List / Photos switch (pressed buttons), per-device pref `log.view`; `PhotoLibrary.tsx`): one tile per brew photo of the brews the log
   shows (its search and filters apply), newest first by instant, by month (`byMonth`), the date and rating on each; a tap opens it large (`FullScreen`) with
   Newer / Older (←/→, a sideways swipe away from the Back edge) and *Open brew* (`afterDrill` closes it first, then `useBrewDialogs().open`).

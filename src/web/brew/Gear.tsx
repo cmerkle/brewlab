@@ -1,5 +1,6 @@
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { exportItem } from "../ItemsTransfer";
+import { CareFields, GearCareLines, careForm, careFromForm } from "./GearCare";
 import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
@@ -64,6 +65,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
                       {!!g.variants?.length && <div><dt>Variants</dt><dd>{g.variants.join(", ")}</dd></div>}
                       {used > 0 && <div><dt>Used by</dt><dd>{used} recipe{used > 1 ? "s" : ""}</dd></div>}
                     </dl>}
+                    <GearCareLines gear={g} />
                     <div className="row card-actions"><button onClick={() => setEditing(g)}>Edit</button>
                       <Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} /></div>
                   </article>
@@ -90,7 +92,7 @@ export type AssistantGearDraft = { name: string | null; type: GearT["type"] | nu
 export function GearEditor({ item, template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
   const rangeHelp = useInfo("grind ranges", item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer
     ? <p data-testid="library-same">Same as the gear library's entry.</p> : null);
-  const { reload, toast, recipes, act } = useData();
+  const { reload, toast, recipes, act, care } = useData();
   const [unitFactor, setUnitFactor] = useState<number | null>(null);
   // Editing pre-fills the saved ranges (copied from the library when the gear was added).
   const src = item ?? template ?? null;
@@ -119,6 +121,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     secondaryLabel: base?.secondaryLabel ?? "",
     secondaryEnabled: Boolean(base?.secondaryLabel),
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
+    care: careForm(src?.care),
     ...((resume?.f ?? {}) as {}),
   });
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
@@ -227,7 +230,11 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
             adjustmentSpans: Object.keys(spans).length ? spans : undefined, direction: f.direction === "finer-up" ? f.direction : undefined }
         : null;
     }
+    // Its own care intervals: sent only when changed (always left alone while reminders are off, when the fields aren't shown).
+    const ownCare = JSON.stringify(f.care) === JSON.stringify(careForm(src?.care)) ? null : careFromForm(f.care, f, care.tasks);
+    if (ownCare && "error" in ownCare) return setError(ownCare.error);
     const body = {
+      ...(ownCare ? { care: ownCare.care } : {}),
       name: f.name, type: f.type, brand: f.brand || null, details: f.details || null,
       units: f.type === "grinder" ? f.units || null : null, burrs: f.type === "grinder" ? f.burrs || null : null,
       variants: f.type === "brewer" ? f.variants.split(",").map((s) => s.trim()).filter(Boolean) : null,
@@ -461,6 +468,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
             </Field>
           </div>
         )}
+        <CareFields type={f.type} category={f.category} value={f.care} onChange={(v) => set("care", v)} />
         <ErrorBox error={error} />
         {item && (
           <div className="suggest-row">

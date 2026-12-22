@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Brews saved without a connection are kept on your device and sent when Brewlab answers again. The Brew Log lists what's waiting, with *Try now* and *Discard*; a brew the server won't take (its bag was deleted meanwhile, say) says why and can be saved without those links. The app has to be open already: starting it still needs a connection, and so do photos.
+- *What should I brew?* on the Stash suggests a bag and one of your recipes for it, from freshness, what's left and your ratings, and says when your coffee is running low at your pace. Turn it off, or change when a bag or the stash counts as low, in Settings → Brewing.
+- *Gear care*, off by default: maintenance reminders by grams ground, brews made or days, whichever comes first. Settings → Brewing turns it on and has one interval for all your grinders and one for all your brewing machines (espresso machines and drip coffee makers, not drippers). In the gear editor, one piece can have its own interval or none, and more reminders on top: a backflush, a descale, a deep clean or anything you name, each with its own interval and log. The Gear tab shows where each stands and gets a dot when something is due, and *Mark as done* starts the count again. The starting numbers are catalog data (`catalog/gear-care.json`) and rules of thumb: your gear's manual comes first.
+- Saving a brew again after the reply got lost no longer adds it twice.
+- A finished brew you haven't saved yet is kept until you save or discard it (it was dropped three hours after it started), and is dated when you finished it.
+- A broken link into the app opens a page instead of a blank screen, and a page that fails says so with a way out.
+- Faster: pages and data are sent compressed, app files are cached for good, a long Brew Log draws as you scroll, and looking up what's left of each bag no longer reads the whole log.
+- Updated the HTML parser used by the link importer (security advisories in its dependencies), and a malformed photo address is "not found" instead of a server error.
+
 ## 0.22.0
 
 - Brew Log → *Photos*: every photo on your brews as a grid by month, newest first, each dated (and rated). The log's search and filters apply. Tap one to see it large and step through newer and older photos (arrows or a swipe); *Open brew* goes to the brew. Good for following latte art over time. The large view stays open when an iPhone Duo folds or the phone rotates, and in landscape the photo sits beside its caption.

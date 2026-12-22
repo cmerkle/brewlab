@@ -292,6 +292,26 @@ CREATE TABLE IF NOT EXISTS use_ops (
   createdAt TEXT NOT NULL
 );
 
+-- Brews saved with a client's operation id: a retry (the reply was lost, or a brew kept on the phone while
+-- offline) finds the brew it already made instead of adding it twice. Pruned after 90 days.
+CREATE TABLE IF NOT EXISTS brew_ops (
+  opId TEXT PRIMARY KEY,
+  userId INTEGER NOT NULL,
+  brewId INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  createdAt TEXT NOT NULL
+);
+
+-- Gear care that was done (src/shared/care.ts): one row each time a task was marked done.
+CREATE TABLE IF NOT EXISTS gear_care (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  gearId TEXT NOT NULL REFERENCES gear_items(id) ON DELETE CASCADE,
+  task TEXT NOT NULL,
+  doneAt TEXT NOT NULL,
+  userId INTEGER
+);
+CREATE INDEX IF NOT EXISTS gear_care_gear ON gear_care(gearId, task, doneAt);
+
 -- Each person's Discover refresh status (refresh_state was the single-person one).
 CREATE TABLE IF NOT EXISTS discover_state (
   userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -344,6 +364,8 @@ function migrate(db: DB) {
   if (!has("gear_items", "grindUnitMigrationVersion")) db.exec("ALTER TABLE gear_items ADD COLUMN grindUnitMigrationVersion INTEGER");
   // The same model's id in CoffeeJSON's gear registry, for opening and sharing CoffeeJSON recipes.
   if (!has("gear_items", "coffeejsonId")) db.exec("ALTER TABLE gear_items ADD COLUMN coffeejsonId TEXT");
+  // This gear's own care intervals ({ task: { amount, days } }); a task left out follows Settings.
+  if (!has("gear_items", "care")) db.exec("ALTER TABLE gear_items ADD COLUMN care TEXT");
   // The CoffeeJSON element a recipe or bag was opened from ({ raw, base }), sent on again when it's shared.
   if (!has("recipes", "coffeejson")) db.exec("ALTER TABLE recipes ADD COLUMN coffeejson TEXT");
   if (!has("inventory_items", "coffeejson")) db.exec("ALTER TABLE inventory_items ADD COLUMN coffeejson TEXT");
@@ -373,6 +395,10 @@ function migrate(db: DB) {
   for (const t of ["recipes", "brews"]) if (!has(t, "targetSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN targetSec INTEGER`);
   // Households: personal rows carry their owner; older rows are user 1's (the admin).
   for (const t of PERSONAL_TABLES) if (!has(t, "userId")) db.exec(`ALTER TABLE ${t} ADD COLUMN userId INTEGER NOT NULL DEFAULT 1`);
+  // Lookups that otherwise read the whole log: a bag's brews (what's left of it), a person's log, brews made for someone.
+  db.exec(`CREATE INDEX IF NOT EXISTS brews_bag ON brews(inventoryId);
+    CREATE INDEX IF NOT EXISTS brews_user ON brews(userId, brewedAt);
+    CREATE INDEX IF NOT EXISTS brew_drinkers_user ON brew_drinkers(userId);`);
   // Shared areas (gear, stash, water) remember who added each item, for when sharing is off.
   for (const t of SHARED_TABLES) if (!has(t, "ownerId")) db.exec(`ALTER TABLE ${t} ADD COLUMN ownerId INTEGER NOT NULL DEFAULT 1`);
   // A recipe its owner shares with the household (when the admin allows sharing recipe by recipe).

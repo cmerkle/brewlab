@@ -1,0 +1,68 @@
+{
+  "about": "Gear care reminders (Settings → Brewing → Gear care, off by default). `global` tasks are the maintenance reminders set once in Settings: one for grinders, one for brewing machines (`categories`; drippers and presses have none). The rest are suggestions a person can add to one piece of gear in its editor, next to reminders they name themselves. A task counts from the last time it was done and is due at `amount` (grams ground or brews made) or `days`, whichever comes first; null leaves that count out. The numbers are rules of thumb to start from, not a maker's schedule: the gear's manual comes first.",
+  "version": 1,
+  "tasks": [
+    {
+      "id": "grinder",
+      "label": "Clean the grinder",
+      "global": true,
+      "type": "grinder",
+      "unit": "g",
+      "amount": 2500,
+      "days": 90,
+      "info": "Old grounds and oils build up around the burrs. Dark, oily roasts need it sooner. Retailers suggest every 1 to 3 months.",
+      "source": "https://wholelattelove.com/blogs/how-to/baratza-encore-cleaning-how-how-often"
+    },
+    {
+      "id": "machine",
+      "label": "Clean and descale",
+      "global": true,
+      "type": "brewer",
+      "categories": [
+        "espresso-machine",
+        "batch-brewer"
+      ],
+      "unit": "brews",
+      "amount": 200,
+      "days": 90,
+      "info": "For espresso machines and drip coffee makers. How often depends mostly on how hard your water is, and some machines shouldn't be descaled at home: check the manual.",
+      "source": "https://www.seattlecoffeegear.com/blogs/learning-center/espresso-machine-maintenance-schedule"
+    },
+    {
+      "id": "descale",
+      "label": "Descale",
+      "type": "brewer",
+      "categories": [
+        "espresso-machine",
+        "batch-brewer"
+      ],
+      "unit": "brews",
+      "amount": 200,
+      "days": 90,
+      "info": "How often depends mostly on how hard your water is, and some machines shouldn't be descaled at home: check the manual.",
+      "source": "https://www.seattlecoffeegear.com/blogs/learning-center/espresso-machine-maintenance-schedule"
+    },
+    {
+      "id": "backflush",
+      "label": "Backflush with detergent",
+      "type": "brewer",
+      "categories": [
+        "espresso-machine"
+      ],
+      "unit": "brews",
+      "amount": null,
+      "days": 14,
+      "info": "Only for espresso machines with a three-way valve. Every one to three weeks is a common suggestion.",
+      "source": "https://www.seattlecoffeegear.com/blogs/learning-center/espresso-machine-maintenance-schedule"
+    },
+    {
+      "id": "deep-clean",
+      "label": "Deep clean",
+      "type": "brewer",
+      "unit": "brews",
+      "amount": null,
+      "days": null,
+      "info": "Soaking a dripper, press, basket or carafe to lift coffee oils."
+    }
+  ]
+}

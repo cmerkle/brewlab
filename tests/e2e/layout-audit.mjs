@@ -93,6 +93,31 @@ const PAGES = [
     await p.getByTestId("brew-sliders").getByText("Aroma intensity", { exact: true }).waitFor();
   } },
   { name: "Gear", hash: "brew/gear" },
+  // Gear care on, with a task long overdue on the first grinder; later pages (Settings, the gear editor) show it too.
+  ...["Gear care due", "dialog: Gear care"].map((name) => ({ name, hash: "brew/gear", dialog: name.startsWith("dialog"), act: async (p) => {
+    await p.evaluate(async () => {
+      const send = (m, u, b) => fetch(u, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+      await send("PUT", "/api/settings", { gearCare: { enabled: true, since: null, intervals: {} } });
+      await send("POST", "/api/gear/ode-gen2/care", { task: "grinder", doneAt: "2026-01-05T12:00:00.000Z" });
+    });
+    await p.reload();
+    await p.getByTestId("care-ode-gen2-grinder").getByText("Due").waitFor();
+    if (name.startsWith("dialog")) { await p.getByTestId("care-ode-gen2").getByRole("button").click(); await p.getByTestId("care-dialog").waitFor(); }
+  } })),
+  { name: "dialog: Gear editor care", hash: "brew/gear", dialog: true, act: async (p) => {
+    await p.getByTestId("gear-ode-gen2").getByRole("button", { name: "Edit" }).click();
+    await p.locator("#ge-care-grinder").selectOption("own");
+    await p.locator("#ge-care-add").selectOption("own-");
+    await p.locator("#ge-care-add").scrollIntoViewIfNeeded();
+  } },
+  { name: "What should I brew (all picks)", hash: "brew/stash", act: async (p) => p.getByTestId("brew-next").getByRole("button", { name: /^Show \d/ }).click() },
+  { name: "Brew Log with a brew waiting", hash: "brew/log", act: async (p) => {
+    const set = (v) => p.evaluate((v) => (v ? localStorage.setItem("brewlab.brewQueue.1", v) : localStorage.removeItem("brewlab.brewQueue.1")), v);
+    await set(JSON.stringify([{ opId: "audit-waiting-1", savedAt: "2026-12-01T08:00:00.000Z", refused: "Bag not found", body: { coffee: "A coffee with quite a long name for one line", doseG: 15, waterG: 250 } }]));
+    await p.reload();
+    await p.getByTestId("waiting-brews").waitFor();
+    await set(null); // stored state only: the page keeps showing it for the audit
+  } },
   { name: "Water", hash: "brew/water" },
   { name: "Stash archive", hash: "brew/stash/archive" },
   { name: "Insights", hash: "brew/insights" },

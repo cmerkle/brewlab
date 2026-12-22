@@ -1,0 +1,116 @@
+// Gear care reminders and "What should I brew?", through the screens. On an install with demo data:
+// BASE=http://127.0.0.1:3160 node gear-care.mjs
+import assert from "node:assert/strict";
+import { chromium, devices } from "playwright";
+
+const BASE = process.env.BASE || "http://127.0.0.1:3160";
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
+const page = await ctx.newPage();
+page.setDefaultTimeout(8000);
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+const api = async (m, p, b) => { const r = await fetch(BASE + p, { method: m, headers: { "content-type": "application/json" }, body: b && JSON.stringify(b) }); return r.json(); };
+const gear = await api("GET", "/api/gear");
+const grinder = gear.find((g) => g.type === "grinder");
+const line = page.getByTestId(`care-${grinder.id}-grinder`);
+
+// Off by default: nothing on the Gear tab.
+await page.goto(`${BASE}/#/brew/gear`);
+await page.getByTestId(`gear-${grinder.id}`).waitFor();
+assert.equal(await page.locator(".care-line").count(), 0);
+
+// Settings: on, and a global interval.
+await page.goto(`${BASE}/#/more/settings/brewing`);
+const card = page.getByTestId("gear-care-settings");
+await card.getByRole("button", { name: "On" }).click();
+const grams = card.getByRole("textbox", { name: "Grinders: every grams ground" });
+await grams.fill("20");
+await card.getByRole("button", { name: "Save", exact: true }).click();
+await card.getByRole("button", { name: "Back to the starting values" }).waitFor();
+assert.equal((await api("GET", "/api/setup")).settings.gearCare.intervals.grinder.amount, 20);
+
+// A brew on it makes the task due: the card, and the dot on the tab.
+await api("POST", "/api/brews", { doseG: 25, waterG: 400, grinderId: grinder.id });
+await page.reload();
+await page.getByTestId("care-dot").first().waitFor();
+await page.goto(`${BASE}/#/brew/gear`);
+await line.getByText("Due").waitFor();
+assert.match(await line.innerText(), /25 of 20 g/);
+
+// Its own interval, in the gear editor.
+await page.getByTestId(`gear-${grinder.id}`).getByRole("button", { name: "Edit" }).click();
+await page.locator("#ge-care-grinder").selectOption("own");
+assert.equal(await page.locator("#ge-care-grinder-amount").inputValue(), "20", "starts from Settings' value");
+await page.locator("#ge-care-grinder-amount").fill("");
+await page.locator("#ge-care-grinder-days").fill("");
+await page.getByRole("button", { name: "Save", exact: true }).click();
+await page.getByText("Clean the grinder: enter how often, or choose Off.").waitFor();
+await page.locator("#ge-care-grinder-amount").fill("1000");
+await page.getByRole("button", { name: "Save", exact: true }).click();
+await line.getByText(/25 of 1,000 g/).waitFor();
+assert.equal(await line.getByText("Due").count(), 0);
+
+// Done, then taken back.
+await page.getByTestId(`care-${grinder.id}`).getByRole("button").click();
+const task = page.getByTestId("care-task-grinder");
+await task.getByRole("button", { name: "Mark done" }).click();
+await task.getByText(/^0 of 1,000 g/).waitFor();
+await task.getByRole("button", { name: /^Remove/ }).click();
+await task.getByText(/^25 of 1,000 g/).waitFor();
+await page.getByRole("button", { name: "Back" }).first().click();
+
+// An espresso machine: the global reminder off, a backflush, a descale and one of its own, each on the card.
+assert.deepEqual(await page.locator('[data-testid^="care-setting-"]').count(), 0);
+const machine = await api("POST", "/api/gear", { name: "Test Machine", type: "brewer", category: "espresso-machine", defaultMethod: "espresso" });
+await page.reload();
+const edit = () => page.getByTestId(`gear-${machine.id}`).getByRole("button", { name: "Edit" }).click();
+await page.getByTestId(`care-${machine.id}-machine`).waitFor();
+await edit();
+await page.locator("#ge-care-machine").selectOption("off");
+await page.locator("#ge-care-add").selectOption("backflush");
+assert.equal(await page.locator("#ge-care-backflush-days").inputValue(), "14");
+await page.locator("#ge-care-add").selectOption("descale");
+await page.locator("#ge-care-add").selectOption("own-");
+await page.getByRole("button", { name: "Save", exact: true }).click();
+await page.getByText("Name each care reminder you add, or remove it.").waitFor();
+await page.getByLabel("Reminder", { exact: true }).fill("Replace the gasket");
+await page.locator('[id^="ge-care-own-"][id$="-days"]').fill("365");
+await page.getByRole("button", { name: "Save", exact: true }).click();
+await page.getByTestId(`care-${machine.id}`).getByText("Replace the gasket").waitFor();
+assert.deepEqual(await page.getByTestId(`care-${machine.id}`).locator(".care-words span").allInnerTexts(), ["Backflush with detergent", "Descale", "Replace the gasket"]);
+await edit();
+await page.getByRole("button", { name: "Remove reminder: Descale" }).click();
+await page.getByRole("button", { name: "Save", exact: true }).click();
+await page.getByTestId(`care-${machine.id}-descale`).waitFor({ state: "detached" });
+assert.equal(await page.getByTestId(`care-${machine.id}`).locator(".care-line").count(), 2);
+
+// Off in Settings: gone from the Gear tab, and the gear keeps its own interval for next time.
+await page.goto(`${BASE}/#/more/settings/brewing`);
+await card.getByRole("button", { name: "Off" }).click();
+await grams.waitFor({ state: "detached" });
+await page.goto(`${BASE}/#/brew/gear`);
+await page.getByTestId(`gear-${grinder.id}`).waitFor();
+assert.equal(await page.locator(".care-line").count(), 0);
+assert.equal((await api("GET", "/api/gear")).find((g) => g.id === grinder.id).care.grinder.amount, 1000);
+
+// What should I brew?: a pick, more on request, Brew opens Brew setup with that bag; off in Settings.
+await page.goto(`${BASE}/#/brew/stash`);
+const next = page.getByTestId("brew-next");
+await next.waitFor();
+assert.equal(await next.locator("li").count(), 1);
+await next.getByRole("button", { name: /^Show \d+ more/ }).click();
+assert.ok((await next.locator("li").count()) > 1);
+const picked = await next.locator("li").first().getAttribute("data-testid");
+await next.getByRole("button", { name: /^Brew / }).first().click();
+await page.getByRole("button", { name: "Ready to brew" }).waitFor();
+assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("brewlab.activeBrew")).inventoryId), Number(picked.slice(5)));
+await page.getByRole("button", { name: "Back" }).last().click();
+await api("PUT", "/api/settings", { brewNext: { enabled: false, lowCups: 2, lowDays: 7 } });
+await page.reload();
+await page.getByRole("searchbox").or(page.getByLabel("Search your stash")).first().waitFor();
+assert.equal(await next.count(), 0);
+
+assert.deepEqual(errors, []);
+await browser.close();
+console.log("gear-care: ok");

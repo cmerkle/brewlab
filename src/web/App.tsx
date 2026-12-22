@@ -21,6 +21,9 @@ import { ResumeScaleDialog, getActiveBrew, resumesUnderPicker, type ActiveBrew }
 import { Assistant } from "./brew/Assistant";
 import { ASK_EVENT, setAssistantAvailable, type AskFocus } from "./brew/askAssistant";
 import { api } from "./api";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { BrewQueueBar } from "./brew/BrewQueue";
+import { useCareDue } from "./brew/GearCare";
 
 const DISCOVER_TABS = [
   { id: "board", label: "Board" },
@@ -31,13 +34,15 @@ const DISCOVER_TABS = [
 ];
 const BREW_TABS = ["recipes", "stash", "log", "gear", "water", "guide", "insights", "ratio"];
 
+/** A part of the address as text; a broken one ("100%") is used as written instead of failing. */
+const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 function parseHash() {
   const [, section = "brew", tab = "", arg = ""] = (location.hash || "#/brew/recipes").split("/");
-  if (section === "more") return { section: "more", tab: tab === "settings" ? "settings" : "", arg: tab === "settings" ? decodeURIComponent(arg) : "" };
+  if (section === "more") return { section: "more", tab: tab === "settings" ? "settings" : "", arg: tab === "settings" ? decode(arg) : "" };
   // The avoid list moved onto Taste: an old #/discover/avoid opens Taste at that section.
   if (section === "discover" && tab === "avoid") return { section, tab: "taste", arg: "avoid" };
-  if (section === "discover") return { section, tab: DISCOVER_TABS.some((t) => t.id === tab) ? tab : "board", arg: decodeURIComponent(arg) };
-  return { section: "brew", tab: BREW_TABS.includes(tab) ? tab : "recipes", arg: decodeURIComponent(arg) };
+  if (section === "discover") return { section, tab: DISCOVER_TABS.some((t) => t.id === tab) ? tab : "board", arg: decode(arg) };
+  return { section: "brew", tab: BREW_TABS.includes(tab) ? tab : "recipes", arg: decode(arg) };
 }
 
 /**
@@ -345,7 +350,7 @@ export function App() {
           <div className="desk-pagebar">{pagebar}</div>
         </>
       )}
-      {!online && <div className="offline" role="status">You're offline — Brewlab needs a connection to load or save your data.</div>}
+      <BrewQueueBar online={online} onLog={route.section === "brew" && route.tab === "log" && !route.arg} />
       {newVersion && (
         <div className="update-bar" role="status" data-testid="update-bar">
           <span>Brewlab {newVersion} is available.</span>
@@ -363,6 +368,7 @@ export function App() {
         </nav>
       )}
       <main ref={scroller}>
+        <ErrorBoundary resetKey={`${route.section}/${route.tab}/${route.arg}`}>
         {route.section === "brew" && route.tab === "recipes" && <Recipes onEditGrinder={editGrinder} bagId={bagFilter} />}
         {route.section === "brew" && route.tab === "guide" && <Guide onEditGrinder={editGrinder} />}
         {route.section === "brew" && route.tab === "stash" && <Stash view={route.arg} />}
@@ -374,6 +380,7 @@ export function App() {
         {route.section === "discover" && <Discover tab={route.tab} at={route.arg} />}
         {route.section === "more" && route.tab === "" && <More inMore={inMore} />}
         {route.section === "more" && route.tab === "settings" && <Settings tab={route.arg} />}
+        </ErrorBoundary>
       </main>
       {tabbar && nav}
       </div>
@@ -427,6 +434,7 @@ type NavItem = { id: string; href: string; label: string; short?: string; icon: 
  */
 function MainNav({ items, more, hidden, tabbar, onFit }: { items: NavItem[]; more: NavItem; hidden: string[]; tabbar: boolean; onFit: (ids: string[]) => void }) {
   const { settings } = useData();
+  const due = useCareDue();
   const all = items.filter((n) => settings.discoverEnabled || n.id !== "discover");
   const box = useRef<HTMLElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
@@ -465,10 +473,12 @@ function MainNav({ items, more, hidden, tabbar, onFit }: { items: NavItem[]; mor
     document.fonts?.ready.then(fit).catch(() => {});
     return () => ro.disconnect();
   }, [tabbar, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Gear care due: a dot on Gear, or on More while Gear is in there.
+  const dot = (n: NavItem) => due > 0 && (n.id === "gear" || (n.id === "more" && hidden.includes("gear")));
   const link = (n: NavItem, live: boolean) => (
     <a key={n.id} href={n.href} data-id={n.id} className={n.on && live ? "on" : ""} aria-current={n.on && live ? "page" : undefined} tabIndex={live ? undefined : -1}>
-      <span className="ico"><Icon d={n.icon} /></span>
-      <span className="lbl">{n.short ?? n.label}</span>
+      <span className="ico"><Icon d={n.icon} />{live && dot(n) && <span className="nav-dot" data-testid="care-dot" />}</span>
+      <span className="lbl">{n.short ?? n.label}{live && dot(n) && <span className="sr-only"> (gear care due)</span>}</span>
     </a>
   );
   const shown = all.filter((n) => !hidden.includes(n.id));

@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import Database from "better-sqlite3";
 import { openDb, type DB } from "./db.js";
-import { apiApp, prepareDb, staticApp, securityHeaders } from "./app.js";
+import { apiApp, compress, prepareDb, staticApp, securityHeaders } from "./app.js";
 import { DEMO_DIR } from "./routes-setup.js";
 import { VERSION } from "./about.js";
 
@@ -122,6 +122,7 @@ export async function demoApp() {
   app.disable("x-powered-by");
   app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 1)); // Fly/Render put one proxy in front
   app.use(securityHeaders);
+  app.use(compress);
 
   // Monitors (no cookie) get a summary without making a copy; a visitor's own request goes to their copy.
   app.get("/api/health", (req, res, next) => {

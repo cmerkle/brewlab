@@ -84,6 +84,7 @@ export function gearRow(r: any) {
 
     grindRanges: parseJ(r.grindRanges),
     rangeInfo: parseJ(r.rangeInfo) ?? null,
+    care: parseJ(r.care) ?? null,
     builtin: Boolean(r.builtin),
     library: libraryInfo(r),
   };
@@ -472,6 +473,7 @@ export function brewRouter(db: DB) {
 
       category: g.category ?? null, updatedAt: t,
       rangeInfo: g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
+      care: g.care && Object.keys(g.care).length ? j(g.care) : null,
     };
     if (id) {
       const previous = visibleRow(db, uidOf(req), "gear", id);
@@ -488,8 +490,8 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
          variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, category=COALESCE(@category, category), updatedAt=@updatedAt,
-         rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
-      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, id });
+         care=CASE WHEN @keepCare THEN care ELSE @care END, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
+      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepCare: g.care === undefined ? 1 : 0, id });
       // Keep recorded names in sync while the link exists.
       db.prepare("UPDATE recipes SET brewerName=? WHERE brewerId=?").run(g.name, id);
       db.prepare("UPDATE recipes SET grinderName=? WHERE grinderId=?").run(g.name, id);
@@ -499,8 +501,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=?").get(newId)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, coffeejsonId, category, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @coffeejsonId, @category, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, coffeejsonId, category, care, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @coffeejsonId, @category, @care, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
@@ -1029,7 +1031,20 @@ export function brewRouter(db: DB) {
     if (!p.success) return bad(res, firstError(p.error));
     if (!mayAttachBrewPhotos(uidOf(req), p.data.photos)) return bad(res, "Attach photos uploaded from your account.", 403);
     if (p.data.brewerDrank === false && !drinkers.length) return bad(res, NOBODY_DRANK);
+    // A retry of a save already made (the reply was lost, or a brew kept on the phone while offline): the same brew, not a second
+    // one. `changed` tells the app the form was edited since, so it sends the edits to that brew.
+    const uid = uidOf(req), opId = req.body?.opId;
+    if (opId != null && (typeof opId !== "string" || !/^[\w-]{8,64}$/.test(opId))) return bad(res, "Invalid operation id.");
+    const { opId: _op, brewedAt: _at, ...content } = req.body ?? {};
+    const hash = crypto.createHash("sha256").update(JSON.stringify(content)).digest("hex");
+    const op = opId ? db.prepare("SELECT userId, brewId, hash FROM brew_ops WHERE opId=?").get(opId) as { userId: number; brewId: number; hash: string } | undefined : undefined;
+    if (op) {
+      if (op.userId !== uid) return bad(res, "That operation id was already used.", 409);
+      if (!db.prepare("SELECT 1 FROM brews WHERE id=? AND userId=?").get(op.brewId, uid)) return bad(res, "This brew was already saved, then deleted.", 410);
+      return res.json({ ...one(op.brewId, uid), followUp: followSuggestion(p.data.suggestionFrom, op.brewId, uid, p.data.techniqueTried === true), repeated: true, changed: op.hash !== hash });
+    }
     try {
+      const saved = db.transaction(() => {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
@@ -1042,7 +1057,13 @@ export function brewRouter(db: DB) {
       const followUp = followSuggestion(p.data.suggestionFrom, Number(info.lastInsertRowid), uidOf(req), p.data.techniqueTried === true);
       if (followUp) db.prepare("UPDATE brew_suggestions SET status='applied', appliedBrewId=?, techniqueTried=? WHERE brewId=? AND userId=?")
         .run(info.lastInsertRowid, p.data.techniqueTried === true ? 1 : 0, followUp.fromBrewId, uidOf(req));
-      res.json({ ...one(info.lastInsertRowid, uidOf(req)), followUp });
+      if (opId) {
+        db.prepare("DELETE FROM brew_ops WHERE createdAt < ?").run(new Date(Date.now() - 90 * 86_400_000).toISOString());
+        db.prepare("INSERT INTO brew_ops (opId, userId, brewId, hash, createdAt) VALUES (?,?,?,?,?)").run(opId, uid, info.lastInsertRowid, hash, nowIso());
+      }
+      return { id: info.lastInsertRowid, followUp };
+      })();
+      res.json({ ...one(saved.id, uid), followUp: saved.followUp });
     } catch (e: any) {
       bad(res, e.message);
     }
