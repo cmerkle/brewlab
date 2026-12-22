@@ -10,6 +10,7 @@ import { loadCatalog, loadWaterCatalog } from "./catalog.js";
 import { brewRouter, sweepUploads, mayUsePhoto, mayViewBrewPhoto } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
 import { careRouter } from "./routes-care.js";
+import { notifyDue, notifyRouter } from "./notify.js";
 import { waterRouter } from "./routes-water.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { discoverRouter, runRefresh } from "./routes-discover.js";
@@ -116,6 +117,7 @@ export function apiApp(db: ReturnType<typeof openDb>) {
   app.use("/api", backupRouter(db));
   app.use("/api", waterRouter(db));
   app.use("/api", careRouter(db));
+  app.use("/api", notifyRouter(db));
   app.use("/api", setupRouter(db));
   app.use("/api", aboutRouter(db));
   app.use("/api", coffeeJsonRouter(db));
@@ -190,6 +192,8 @@ export function startServer() {
 
   // Weekly refresh: Mondays 08:00 local time (TZ).
   if (process.env.DISABLE_CRON !== "1") {
+    // Reminders by push and email, each person at their hour; every hour, so one that failed or was missed is tried again.
+    cron.schedule("0 * * * *", () => { notifyDue(db).catch((e) => console.warn(`[notify] ${e?.message ?? e}`)); });
     // Nightly backup 03:00 local (+ unused-upload sweep).
     cron.schedule(
       "0 3 * * *",

@@ -111,6 +111,8 @@ export interface Settings {
   brewNext: BrewNextSettings;
   /** Gear care reminders (src/shared/care.ts). */
   gearCare: GearCareSettings;
+  /** Reminders sent to you: by email, and the hour for email and push (push itself is per device). */
+  notifications: { email: boolean; hour: number };
   /** Sign-in sessions (the admin's): signed out after this many minutes without use. */
   sessions: { minutes: number };
 }
@@ -162,6 +164,7 @@ export const DEFAULT_SETTINGS: Settings = {
   brewAdvice: DEFAULT_BREW_ADVICE,
   brewNext: DEFAULT_BREW_NEXT,
   gearCare: DEFAULT_GEAR_CARE,
+  notifications: { email: false, hour: 9 },
   sessions: { minutes: 180 * 1440 },
 };
 

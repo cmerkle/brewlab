@@ -38,6 +38,7 @@ const BLOCKED: [method: string, re: RegExp][] = [
   ["*", /^\/api\/auth\/(sso|oidc)(\/|$)/],
   ["*", /^\/api\/auth\/me\/avatar$/], // pictures go on the disk
   ["*", /^\/api\/auth\/(smtp|forgot)(\/|$)/], // no email from the demo
+  ["*", /^\/api\/notifications(\/|$)/], // push services and email
   ["*", /^\/uploads\//],
 ];
 /** The demo history's photo files (demo/history.mjs `PHOTOS`), served read-only. */

@@ -304,7 +304,7 @@ export async function publicResearchUrl(value: unknown): Promise<string | undefi
 }
 
 /** The DNS lookup a guarded connection uses: refuses the connection if any answer isn't public. */
-function guardedLookup(hostname: string, options: dns.LookupOptions, cb: (...args: any[]) => void) {
+export function guardedLookup(hostname: string, options: dns.LookupOptions, cb: (...args: any[]) => void) {
   resolveAll(hostname, (options?.family as number) || 0).then((addrs) => {
     if (!addrs.length) return cb(Object.assign(new Error(`No address for ${hostname}`), { code: "ENOTFOUND" }));
     if (addrs.some((a) => isPrivateAddress(a.address))) return cb(privateError());

@@ -312,6 +312,32 @@ CREATE TABLE IF NOT EXISTS gear_care (
 );
 CREATE INDEX IF NOT EXISTS gear_care_gear ON gear_care(gearId, task, doneAt);
 
+-- Devices with push notifications on (src/server/notify.ts). Tied to the session that added it: a signed-out device gets
+-- nothing. "removed" was taken off the list from elsewhere (the device itself then turns push off). Not in exports.
+CREATE TABLE IF NOT EXISTS push_devices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  serverKey TEXT NOT NULL,
+  sessionHash TEXT,
+  label TEXT NOT NULL,
+  removed INTEGER NOT NULL DEFAULT 0,
+  createdAt TEXT NOT NULL
+);
+
+-- Care reminders already sent: one per person, task, count ("since": it starts again when marked done) and channel.
+CREATE TABLE IF NOT EXISTS care_notices (
+  userId INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  gearId TEXT NOT NULL REFERENCES gear_items(id) ON DELETE CASCADE,
+  task TEXT NOT NULL,
+  since TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  sentAt TEXT NOT NULL,
+  PRIMARY KEY (userId, gearId, task, since, channel)
+);
+
 -- Each person's Discover refresh status (refresh_state was the single-person one).
 CREATE TABLE IF NOT EXISTS discover_state (
   userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

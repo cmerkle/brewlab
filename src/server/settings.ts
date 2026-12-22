@@ -103,6 +103,8 @@ export const SettingsSchema = z.object({
     lowDays: z.number().int().min(0).max(365),
   }),
   /** Gear care reminders (off by default); `intervals` = the global tasks of catalog/gear-care.json (grinders, brewing machines) you changed. */
+  /** Reminders sent to you (src/server/notify.ts): by email, and the hour of the day (server time) for email and push. Push is per device. */
+  notifications: z.object({ email: z.boolean(), hour: z.number().int().min(0).max(23) }),
   gearCare: z.object({
     enabled: z.boolean(),
     since: z.string().datetime().nullable().default(null),
@@ -170,6 +172,7 @@ export const DEFAULT_SETTINGS: Settings = {
   targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
   brewAdvice: { ...DEFAULT_BREW_ADVICE },
   brewNext: { ...DEFAULT_BREW_NEXT },
+  notifications: { email: false, hour: 9 },
   gearCare: { ...DEFAULT_GEAR_CARE, intervals: {} },
   sessions: { ...DEFAULT_SESSIONS },
 };

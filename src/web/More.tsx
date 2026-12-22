@@ -1,4 +1,5 @@
 import { BrewNextSettingsCard } from "./brew/BrewNext";
+import { NotificationSettings } from "./Notifications";
 import { GearCareSettingsCard, useCareDue } from "./brew/GearCare";
 import { ItemsTransferCard } from "./ItemsTransfer";
 import { CaffeineInfo } from "./CaffeineInfo";
@@ -80,6 +81,7 @@ export function settingsTabs(me: Me, demo: boolean) {
   return [
     { id: "brewing", label: "Brewing" },
     { id: "discover", label: "AI & Discover" },
+    ...(demo ? [] : [{ id: "notifications", label: "Notifications" }]),
     ...(me.signin && !demo ? [{ id: "you", label: "Account" }] : []),
     { id: "household", label: "Household" },
     { id: "data", label: "Data" },
@@ -168,6 +170,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       </section>
       </>}
 
+      {t === "notifications" && <NotificationSettings />}
       {t === "you" && <AccountSettings />}
       {t === "household" && <HouseholdSettings />}
 

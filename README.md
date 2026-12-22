@@ -94,6 +94,11 @@ In **Brew setup**, the grind can adjust for dose and roast. A larger dose moves 
 
 **Gear care** (Settings → Brewing, off by default) reminds you of maintenance by grams ground, brews made or days, whichever comes first. Settings has one interval for all your grinders and one for all your brewing machines (not drippers). Any piece of gear can have its own interval in its editor, and more reminders: a backflush and a descale for an espresso machine, say, or anything you name. The starting numbers (`catalog/gear-care.json`) are rules of thumb; follow the gear's manual.
 
+**Notifications** (Settings → Notifications, off by default) send those reminders to you, once each time something comes due, from the hour you choose:
+
+- **Push**, turned on per device, works while Brewlab is closed. It needs Brewlab's HTTPS address, and on an iPhone or iPad the app on the Home Screen. Your server sends it through the browser maker's push service (Apple, Google, Mozilla or Microsoft), so it needs internet access. The message is encrypted for your device; the service sees only that your server sent something.
+- **Email** goes to the address on your account through your own mail server (Settings → Household → Email, or right there while sign-in is off).
+
 Missing gear, or have a source for a grind range? Add it to your own Brewlab, then use **Suggest to the library** in its gear editor: Brewlab checks it and opens a ready-to-submit pull request on GitHub. Details in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## CoffeeJSON coffees and recipes
@@ -289,7 +294,7 @@ All optional, set as environment variables. Compose reads a `.env` file next to 
 | `TZ` | `UTC` | Time zone for the Monday 08:00 refresh, nightly backup and "today". |
 | `TRUST_PROXY_HOPS` | *(unset)* | How many reverse proxies are in front (usually `1`). Then sign-in cookies are secure over HTTPS and wrong-password limits count each visitor's address, not the proxy's. |
 | `OIDC_*`, `LDAP_*` | *(unset)* | Single sign-on set by the server instead of in Settings → Household; see [docs/HOUSEHOLD.md](docs/HOUSEHOLD.md). |
-| `SMTP_*`, `PUBLIC_URL` | *(unset)* | Email for password resets and invites, set by the server instead of in Settings → Household → Email. |
+| `SMTP_*`, `PUBLIC_URL` | *(unset)* | Email for password resets, invites and reminders, set by the server instead of in Settings → Household → Email. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | *(unset)* | AI provider via environment instead of the in-app form. `LLM_MODEL` is required except for Anthropic. |
 | `BACKUP_KEEP` | `14` | Snapshots to keep, unless set in Settings → Data → Backups. |
 | `DISABLE_CRON` | *(unset)* | `1` turns off the weekly refresh and nightly backup. |

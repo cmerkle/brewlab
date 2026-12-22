@@ -23,6 +23,7 @@ import { ASK_EVENT, setAssistantAvailable, type AskFocus } from "./brew/askAssis
 import { api } from "./api";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { BrewQueueBar } from "./brew/BrewQueue";
+import { usePushUpkeep } from "./Notifications";
 import { useCareDue } from "./brew/GearCare";
 
 const DISCOVER_TABS = [
@@ -512,6 +513,7 @@ function DemoBar() {
 function Gate({ children }: { children: ReactNode }) {
   const { setup } = useData();
   const { me } = useMe();
+  usePushUpkeep();
   if (!setup) return <div className="shell"><main><p className="muted" style={{ padding: 24 }}>Loading…</p></main></div>;
   if (!setup.onboarded) return <Setup />;
   // Someone new to the household: their own short welcome, once.

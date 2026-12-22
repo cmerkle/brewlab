@@ -155,6 +155,7 @@ const PAGES = [
   { name: "More", hash: "more" },
   { name: "Settings", hash: "more/settings" },
   { name: "Settings · Discover & AI", hash: "more/settings/discover" },
+  { name: "Settings · Notifications", hash: "more/settings/notifications", act: async (p) => p.getByTestId("notify-email").waitFor() },
   { name: "Settings · Household", hash: "more/settings/household" },
   { name: "Settings · Your data", hash: "more/settings/data" },
   { name: "Settings · App", hash: "more/settings/app" },

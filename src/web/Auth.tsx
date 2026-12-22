@@ -90,7 +90,7 @@ export const useMe = () => useContext(Ctx)!;
 export const useIsAdmin = () => useMe().me.user?.role === "admin";
 
 /** Per-device things that belong to whoever was signed in (a brew left running). */
-const PERSONAL_PREFS = ["brewlab.activeBrew"];
+const PERSONAL_PREFS = ["brewlab.activeBrew", "brewlab.push"];
 
 /**
  * Sign out on the server, then start fresh. Only once the server has confirmed it: if it can't be

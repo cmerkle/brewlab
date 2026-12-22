@@ -269,6 +269,13 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   = espresso machines and drip coffee makers, never drippers), and `gear_items.care` per piece of gear = an override of its global task (left out follows Settings, both
   numbers null = off) plus added reminders (catalog suggestions such as backflush and descale, or `own-…` ids with a `label`), which come on top of the global one. Usage = every brew on that gear since it was last done (`gear_care` rows), else since the later of
   `since` and the gear being added. A gear PUT without `care` keeps it. `useData().care` reloads with gear and brews. `tests/care.test.mjs`, `tests/e2e/gear-care.mjs`.
+- **Notifications** (`src/server/notify.ts`, `src/web/Notifications.tsx`, sw.js `push`/`notificationclick`; owner's choice 2026-12-22): gear care by push (per device,
+  `push_devices`) and email (`settings.notifications.email`, only with SMTP set up and an address on the account). `notifyDue` runs hourly: each person once a day from
+  `settings.notifications.hour` (server time), one notice per task, count (`since`) and channel (`care_notices`); a failure is retried the next hour. VAPID keys are made on first
+  use in secrets.json (`vapid`), so not in backups or exports; a device registered for other keys, or answered 404/410, is dropped. A push endpoint is an address the server
+  calls: `pushEndpoint` (https, public, default port) and the `guardedLookup` agent; never log it, never return someone else's. With sign-in on a device only counts while its
+  session lives; the app re-registers on opening (`usePushUpkeep`, `refresh`), except a device removed from the list. The payload is encrypted, and the VAPID contact is the
+  repo's page, never the household's. A new kind of reminder goes through `notifyDue`. `tests/notify.test.mjs`, `tests/e2e/notifications.mjs`.
 - **Insights** (`src/shared/insights.ts` pure functions, `src/web/insights/`): computed in the browser
   from the loaded brews and bags, plus Use coffee taps (`/api/coffee-uses`). Owner's choice 2026-12-17:
   `brewsMade` uses the brewer's `userId` and the person selected in Whose brews, including for `?who=`. Activity, ratios,

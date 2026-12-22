@@ -51,3 +51,25 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(caches.match(req).then((hit) => hit || net.then((r) => r.page)));
   event.waitUntil(net.then((r) => store(req, r.keep), () => {}));
 });
+
+// Push (Settings → Notifications). Every message shows a notification: browsers require it, and iOS ends the
+// registration of a page that doesn't. Tapping it opens that page in Brewlab, in the window already open if there is one.
+self.addEventListener("push", (event) => {
+  let m = {};
+  try { m = event.data ? event.data.json() : {}; } catch { /* shown as a plain message */ }
+  event.waitUntil(self.registration.showNotification(m.title || "Brewlab", {
+    body: m.body || "", tag: m.tag || "brewlab", icon: "/icon-192.png", data: { hash: m.hash },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const h = event.notification.data && event.notification.data.hash;
+  const hash = typeof h === "string" && h.startsWith("#/") ? h : "#/";
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (list) => {
+    const open = list[0];
+    if (!open) return self.clients.openWindow("/" + hash);
+    open.postMessage({ type: "brewlab-open", hash });
+    return open.focus();
+  }));
+});

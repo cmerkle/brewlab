@@ -23,7 +23,7 @@ export const MIN_PASSWORD = 8;
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/i;
 
 export interface User { id: number; name: string; username: string | null; role: "admin" | "member"; avatar: string | null }
-type Authed = Request & { user: User; via: "open" | "session" | "token" };
+export type Authed = Request & { user: User; via: "open" | "session" | "token"; sessionHash?: string };
 
 /** The signed-in person (or the admin while sign-in is off). Only valid behind `authenticate`. */
 export const userOf = (req: Request): User => (req as Authed).user;
@@ -190,6 +190,7 @@ export function authenticate(db: DB) {
         return res.status(403).json({ error: "That request came from another site." });
       r.user = who.user;
       r.via = who.via;
+      r.sessionHash = who.sessionHash;
       if (isAdminOnly(req.method, req.path) && who.user.role !== "admin") return res.status(403).json({ error: "Only the household's admin can do that." });
       return next();
     }
