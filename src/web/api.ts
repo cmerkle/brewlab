@@ -96,7 +96,7 @@ async function stream<T>(url: string, body: unknown, onEvent: (e: any) => void, 
 
 export const api = {
   stream,
-  get: <T>(u: string) => req<T>("GET", u),
+  get: <T>(u: string, signal?: AbortSignal) => req<T>("GET", u, undefined, signal),
   post: <T>(u: string, b?: unknown, signal?: AbortSignal) => req<T>("POST", u, b ?? {}, signal),
   put: <T>(u: string, b: unknown) => req<T>("PUT", u, b),
   patch: <T>(u: string, b: unknown) => req<T>("PATCH", u, b),

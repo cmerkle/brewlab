@@ -61,9 +61,39 @@ const logBrew = async (page, notes) => {
   await page.reload();
   const list = page.getByTestId("waiting-brews");
   await list.getByText(/^Not saved:/).waitFor();
-  await list.getByRole("button", { name: /Save without/ }).click();
+  // Discard asks the server first; not in the log, so it says so (and is turned down here).
+  page.removeAllListeners("dialog");
+  let said = "";
+  page.once("dialog", (d) => { said = d.message(); return d.dismiss(); });
+  await list.getByRole("button", { name: "Discard" }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-testid="waiting-brews"] .danger').disabled);
+  assert.match(said, /isn't in your log yet/);
+  await list.getByRole("button", { name: "Save without what's gone" }).click();
   await list.waitFor({ state: "detached" });
   assert.equal((await api("GET", "/api/brews")).filter((b) => b.coffee === "Gone Soon" && b.inventoryId == null).length, 1);
+  await ctx.close();
+}
+{ // Another person signed in since, or a server put back to an older version: the brew waits, and says why.
+  const { ctx, page } = await open("#/brew/log");
+  await page.getByTestId("brew-stats").waitFor();
+  const n = await count();
+  await page.evaluate(() => localStorage.setItem("brewlab.brewQueue.1", JSON.stringify([{ opId: "e2e-waits-01", savedAt: new Date().toISOString(), body: { coffee: "Waits", doseG: 15, waterG: 250 } }])));
+  let old = true;
+  await page.route("**/api/brews/ops/*", (r) => (old ? r.fulfill({ status: 404, json: { error: "Not found" } }) : r.continue()));
+  await page.route("**/api/brews", (r) => (r.request().method() === "POST" ? r.continue({ postData: JSON.stringify({ ...r.request().postDataJSON(), forUser: 2 }) }) : r.continue()));
+  await page.reload();
+  const list = page.getByTestId("waiting-brews"), tryNow = list.getByRole("button", { name: "Try now" });
+  await tryNow.click();
+  await page.getByText(/older version/).waitFor();
+  old = false;
+  await page.locator(".toast").first().waitFor({ state: "detached" });
+  await tryNow.click();
+  await page.getByText(/Someone else is signed in here now/).waitFor();
+  assert.equal(await count(), n);
+  await page.unroute("**/api/brews");
+  await tryNow.click();
+  await list.waitFor({ state: "detached" });
+  assert.equal(await count(), n + 1);
   await ctx.close();
 }
 { // Brew setup → log: a finished brew comes back the next day, on the day it was made; a running timer that old doesn't.

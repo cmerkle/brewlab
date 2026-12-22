@@ -12,6 +12,7 @@ import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
 import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead } from "../ui";
+import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
@@ -235,13 +236,11 @@ export function useBagWindow(b: Bag) {
   }, [b, brews, vocab, settings.restWindows, settings.freshness]);
 }
 
-/** Low-stock estimate from the bag's own average dose (20 g if it has no brews yet). */
+/** Low-stock estimate at the bag's usual dose, the same as What should I brew's. */
 export function stock(b: Bag, brews: Brew[], lowCups: number): { text: string; tone: "warn" } | null {
   if (b.remainingG == null || b.status === "finished") return null;
   if (b.remainingG <= 0) return { text: "Empty — mark it finished?", tone: "warn" };
-  const doses = brews.filter((x) => x.inventoryId === b.id).map((x) => x.doseG);
-  const avg = doses.length ? doses.reduce((a, c) => a + c, 0) / doses.length : 20;
-  const left = Math.floor(b.remainingG / avg);
+  const left = Math.floor(b.remainingG / usualDose(b.id, brews));
   if (left <= lowCups || left <= 0) return { text: left <= 0 ? "Less than one brew left" : `About ${left} brew${left === 1 ? "" : "s"} left`, tone: "warn" };
   return null;
 }

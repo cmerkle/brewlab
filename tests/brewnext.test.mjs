@@ -1,7 +1,7 @@
 // "What should I brew?": the order of bags, the recipe for each, and running low.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { brewNext, stashLow } from "../dist/shared/brewnext.js";
+import { brewNext, stashLow, usualDose } from "../dist/shared/brewnext.js";
 
 const bag = (id, o = {}) => ({ id, name: `Bag ${id}`, status: "open", remainingG: 200, roastLevel: "Light", rest: "peak", frozen: false, daysToPeakEnd: 20, daysToRest: -5, ...o });
 const brew = (inventoryId, recipeId, rating, o = {}) => ({ inventoryId, recipeId, rating, doseG: 20, brewedAt: "2026-12-10T08:00:00.000Z", ...o });
@@ -35,6 +35,15 @@ test("the recipe: best with this coffee, linked, best with that roast, most used
   assert.deepEqual([alike.recipeId, alike.recipeWhy], [1, "4.5★ with light roasts"]);
   assert.equal(pick([brew(null, 2, null), brew(null, 2, null), brew(null, 1, null)], unlinked).recipeId, 2);
   assert.equal(pick([], unlinked).recipeId, null);
+});
+
+test("a recipe is only suggested when there's enough coffee for it", () => {
+  const rs = [recipe(1, { doseG: 30, inventoryId: 1 }), recipe(2, { doseG: 15 })];
+  const only = (r, brews = []) => brewNext([bag(1, { remainingG: 19 })], brews, r)[0];
+  assert.deepEqual([only(rs.slice(0, 1)).recipeId, only(rs.slice(0, 1)).cupsLeft], [null, 1], "choose one yourself");
+  assert.equal(only(rs, [brew(1, 1, 5, { doseG: 15 }), brew(null, 2, 3, { doseG: 15 })]).recipeId, 2);
+  assert.equal(brewNext([bag(1, { remainingG: null })], [], rs)[0].recipeId, 1, "an unknown size: not held against it");
+  assert.equal(usualDose(1, []), 18);
 });
 
 test("running low: grams left against the last four weeks", () => {

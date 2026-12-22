@@ -86,8 +86,12 @@ function CareDialog({ gear, onClose }: { gear: Gear; onClose: () => void }) {
               <p className="small">{careIntervalWords(i.interval, i.unit).replace(/^e/, "E")}{t?.global && i.own ? " (this gear's own)" : ""}.</p>
               <p className="muted small">{careProgressWords(i.interval, i.used, i.days, i.unit)} since {fmtDate(i.since)}{i.history.length ? "" : ", when counting started"}.</p>
               {i.history.length > 0 && <ul className="plain care-history">
-                {i.history.map((h) => <li key={h.id} className="row"><span className="grow">Done {fmtDate(h.doneAt)}</span>
-                  <button type="button" className="link small" disabled={busy} aria-label={`Remove: ${i.label}, ${fmtDate(h.doneAt)}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")}>Remove</button></li>)}
+                {i.history.map((h) => {
+                  // Two on one day are told apart by their time.
+                  const when = i.history.some((x) => x.id !== h.id && fmtDate(x.doneAt) === fmtDate(h.doneAt)) ? `${fmtDate(h.doneAt)}, ${new Date(h.doneAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : fmtDate(h.doneAt);
+                  return <li key={h.id} className="row"><span className="grow">Done {when}</span>
+                  <button type="button" className="link small" disabled={busy} aria-label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")}>Remove</button></li>;
+                })}
               </ul>}
             </section>
           );

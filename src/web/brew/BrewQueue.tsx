@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useMe } from "../Auth";
 import { fmtDate, useData } from "../ui";
-import { discardQueued, sendQueued, unlinkQueued, useQueuedBrews, type QueuedBrew } from "./brewQueue";
+import { askSaved, discardQueued, repairQueued, sendQueued, useQueuedBrews, useSending, type QueuedBrew } from "./brewQueue";
 
 const RETRY_MS = 30_000;
 const brews = (n: number) => `${n} brew${n === 1 ? "" : "s"}`;
@@ -12,9 +12,9 @@ function useSend() {
   const { reload, toast } = useData();
   const uid = me.user?.id ?? 1;
   return useCallback(async () => {
-    const n = await sendQueued(uid);
-    if (n) { toast(`${brews(n)} sent to your log`); await reload(["brews", "bags", "water"]).catch(() => {}); }
-    return n;
+    const r = await sendQueued(uid);
+    if (r?.sent) { toast(`${brews(r.sent)} sent to your log`); await reload(["brews", "bags", "water"]).catch(() => {}); }
+    return r;
   }, [uid, reload, toast]);
 }
 
@@ -54,18 +54,23 @@ export function WaitingBrews() {
   const list = useQueuedBrews(uid);
   const send = useSend();
   const { toast } = useData();
-  const [trying, setTrying] = useState(false);
+  const trying = useSending();
+  const [asking, setAsking] = useState(false);
   if (!list.length) return null;
-  const tryNow = async () => {
-    setTrying(true);
-    const n = await send().finally(() => setTrying(false));
-    if (!n) toast("Brewlab still can't be reached.", "err");
+  const tryNow = async () => { const r = await send(); if (r?.stopped) toast(r.stopped, "err"); };
+  // An earlier try may have got through without its reply: ask before saying the brew isn't in the log.
+  const discard = async (q: QueuedBrew) => {
+    setAsking(true);
+    const at = await askSaved(q.opId);
+    setAsking(false);
+    if (confirm(at?.saved ? "This brew is already in your log. Remove it from this list? The one in your log stays as it is."
+      : at ? "Discard this brew? It isn't in your log yet."
+      : "Remove this brew from this device? Brewlab can't say right now whether an earlier try reached your log, so check there later.")) discardQueued(uid, q.opId);
   };
-  const discard = (q: QueuedBrew) => { if (confirm("Discard this brew? It isn't in your log yet.")) discardQueued(uid, q.opId); };
   return (
     <section className="card stack" data-testid="waiting-brews">
       <div className="card-head"><span className="card-title"><h2>Waiting to be sent</h2></span>
-        {list.some((q) => !q.refused) && <button type="button" className="small-btn" disabled={trying} onClick={tryNow}>{trying ? "Trying…" : "Try now"}</button>}
+        {list.some((q) => !q.refused) && <button type="button" className="small-btn" disabled={trying} onClick={tryNow}>{trying ? "Sending…" : "Try now"}</button>}
       </div>
       <p className="muted small">Kept on this device only until they reach your Brewlab.</p>
       <ul className="plain waiting-list">
@@ -74,8 +79,8 @@ export function WaitingBrews() {
             <div><strong>{q.body.coffee || q.body.recipeName || "Brew"}</strong> <span className="muted small">{fmtDate(q.body.brewedAt ?? q.savedAt)} · {q.body.doseG} g / {q.body.waterG} g</span></div>
             {q.refused && <p className="note small" role="status">Not saved: {q.refused}</p>}
             <div className="row wrap">
-              {q.refused && <button type="button" className="small-btn" onClick={() => unlinkQueued(uid, q.opId)}>Save without its bag, water and photo links</button>}
-              <button type="button" className="link danger small" onClick={() => discard(q)}>Discard</button>
+              {q.refused && <button type="button" className="small-btn" disabled={trying} onClick={() => repairQueued(uid, q.opId)}>{q.body.repair ? "Try again" : "Save without what's gone"}</button>}
+              <button type="button" className="link danger small" disabled={trying || asking} onClick={() => discard(q)}>Discard</button>
             </div>
           </li>
         ))}

@@ -103,6 +103,17 @@ await undo.click();
 await both.getByRole("button", { name: "Done: Backflush with detergent" }).waitFor();
 assert.deepEqual(await at(), [["machine", true, 0], ["backflush", true, 0]]);
 
+// A brew logged elsewhere: coming back to the Gear tab shows what it made due.
+await api("PUT", `/api/gear/${machine.id}`, { name: "Test Machine", type: "brewer", category: "espresso-machine", defaultMethod: "espresso", care: { machine: { amount: 3, days: null } } });
+await page.reload();
+await both.getByText(/of 3 brews/).waitFor();
+assert.equal(await both.getByText("Due", { exact: true }).count(), 0);
+for (let i = 0; i < 3; i++) await api("POST", "/api/brews", { doseG: 18, waterG: 36, brewerId: machine.id });
+await page.evaluate(() => { location.hash = "#/brew/stash"; });
+await both.waitFor({ state: "detached" });
+await page.evaluate(() => { location.hash = "#/brew/gear"; });
+await both.getByText("Due", { exact: true }).waitFor();
+
 // Off in Settings: gone from the Gear tab, and the gear keeps its own interval for next time.
 await page.goto(`${BASE}/#/more/settings/brewing`);
 await card.getByRole("button", { name: "Off" }).click();

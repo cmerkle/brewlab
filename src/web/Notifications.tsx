@@ -52,6 +52,7 @@ const unregister = async () => { setFlag(null); await (await (await navigator.se
 /** Once per visit, for a device with push on: browsers renew registrations now and then, and a new sign-in is a new session. */
 export function usePushUpkeep() {
   const { me } = useMe();
+  const { refreshCare } = useData();
   const demo = Boolean(useDemo());
   const uid = me.user ? String(me.user.id) : me.signin ? null : "1";
   useEffect(() => {
@@ -63,10 +64,10 @@ export function usePushUpkeep() {
   }, [uid, demo]);
   // A tapped notification opens its page in the window that's already open.
   useEffect(() => {
-    const on = (e: MessageEvent) => { if (e.data?.type === "brewlab-open" && typeof e.data.hash === "string" && e.data.hash.startsWith("#/")) location.hash = e.data.hash; };
+    const on = (e: MessageEvent) => { if (e.data?.type === "brewlab-open" && typeof e.data.hash === "string" && e.data.hash.startsWith("#/")) { location.hash = e.data.hash; refreshCare().catch(() => {}); } };
     navigator.serviceWorker?.addEventListener("message", on);
     return () => navigator.serviceWorker?.removeEventListener("message", on);
-  }, []);
+  }, [refreshCare]);
 }
 
 const hourName = (h: number) => new Date(2026, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
@@ -76,6 +77,7 @@ export function NotificationSettings() {
   const { me, reload } = useMe();
   const admin = useIsAdmin();
   const [s, setS] = useState<NotifyState | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [mine, setMine] = useState<string | null>(null); // this browser's push address
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
@@ -93,12 +95,17 @@ export function NotificationSettings() {
   const load = useCallback(async () => {
     const [state, reg] = await Promise.all([api.get<NotifyState>("/api/notifications"), supported() ? navigator.serviceWorker.getRegistration() : undefined]);
     setMine((await reg?.pushManager.getSubscription())?.endpoint ?? null);
-    setS(state);
+    setS(state); setFailed(null);
     setEmail(state.email ?? "");
   }, []);
-  useEffect(() => { load().catch(() => {}); }, [load, me.sso?.email]);
+  const first = useCallback(() => { setFailed(null); load().catch((e) => setFailed(e?.message || "No answer")); }, [load]);
+  useEffect(first, [first, me.sso?.email]);
   const run = async (fn: () => Promise<void>, ok?: string) => { setBusy(true); await act(fn, ok); setBusy(false); };
-  if (!s) return null;
+  if (!s) return (
+    <section className="card stack" data-testid="notify-loading">
+      {failed ? <><p className="note small" role="alert">Couldn't load your notification settings: {failed}</p><div><button type="button" onClick={first}>Try again</button></div></> : <p className="muted" role="status">Loading…</p>}
+    </section>
+  );
 
   const here = s.devices.find((d) => d.endpoint === mine);
   const problem = pushProblem();
@@ -152,7 +159,7 @@ export function NotificationSettings() {
               <button className="link small" disabled={busy} aria-label={`Remove ${d.label}`} onClick={() => run(async () => setS(await api.del<NotifyState>(`/api/notifications/devices/${d.id}`)), "Removed")}>Remove</button></li>)}
           </ul>
         </>}
-        {s.devices.length > 0 && <div><button disabled={busy} onClick={() => test("push")}>Send a test</button></div>}
+        {s.devices.length > 0 && <div><button disabled={busy} onClick={() => test("push")}>{s.devices.length > 1 ? `Send a test to all ${s.devices.length} devices` : here ? "Send a test" : `Send a test to ${s.devices[0].label}`}</button></div>}
       </section>
 
       <section className="card stack" data-testid="notify-email">

@@ -499,7 +499,8 @@ export function brewRouter(db: DB) {
     } else {
       const base = g.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "gear";
       let newId = base, n = 2;
-      while (db.prepare("SELECT 1 FROM gear_items WHERE id=?").get(newId)) newId = `${base}-${n++}`;
+      // An id that was deleted isn't used again: a brew still waiting on someone's phone would land on the new gear.
+      while (db.prepare("SELECT 1 FROM gear_items WHERE id=? UNION ALL SELECT 1 FROM meta WHERE key=?").get(newId, `gear-gone:${newId}`)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
         `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, coffeejsonId, category, care, builtin, ownerId, createdAt, updatedAt)
@@ -599,6 +600,7 @@ export function brewRouter(db: DB) {
         db.prepare(`UPDATE ${t} SET grinderName=COALESCE(grinderName, ?), grinderId=NULL WHERE grinderId=?`).run(g.name, id);
       }
       db.prepare("DELETE FROM gear_items WHERE id=?").run(id);
+      db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES (?, ?)").run(`gear-gone:${id}`, nowIso());
     })();
     res.json({ ok: true });
   });
@@ -1025,25 +1027,97 @@ export function brewRouter(db: DB) {
     });
   });
 
+  /** Save changes to a brew of this person's (what `body` leaves out stays); `also` runs with them, or not at all. Null = saved. */
+  const editBrew = (ex: any, body: any, uid: number, also: () => unknown): { error: string; status: number } | null => {
+    const id = ex.id as number;
+    const drinkers = body.drinkers === undefined ? null : drinkerIds(body.drinkers, uid);
+    if (typeof drinkers === "string") return { error: drinkers, status: 400 };
+    const p = BrewSchema.safeParse({ ...brewRow(ex), ...body, ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}) });
+    if (!p.success) return { error: firstError(p.error), status: 400 };
+    if (!mayAttachBrewPhotos(uid, p.data.photos, brewPhotos(ex.photos))) return { error: "Attach photos uploaded from your account.", status: 403 };
+    const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
+    if (p.data.brewerDrank === false && !stillDrinking.length) return { error: NOBODY_DRANK, status: 400 };
+    try {
+      const bagChanged = (p.data.inventoryId ?? null) !== ex.inventoryId;
+      const keptNotes = bagChanged || ex.roasterNotes == null ? undefined : parseTags(ex.roasterNotes);
+      const v = brewValues(bagChanged && body.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null);
+      const oldBag = bagChanged && v.inventoryId == null && (body.coffee === undefined || v.coffee === ex.coffee)
+        ? db.prepare("SELECT * FROM inventory_items WHERE id=?").get(ex.inventoryId) as Parameters<typeof caffeineCoffee>[0] | undefined
+        : undefined;
+      const caffeineSnapshot = oldBag ? j(caffeineCoffee(oldBag)) : bagChanged || v.coffee !== ex.coffee ? null : ex.caffeineCoffee;
+      db.transaction(() => {
+        db.prepare(
+            `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
+           doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, photos=@photos,
+           inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, caffeineCoffee=@caffeineSnapshot,
+           tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, brewerDrank=@brewerDrank, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
+        ).run({ ...v, id, caffeineSnapshot });
+        if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
+        if (drinkers) setDrinkers(id, drinkers);
+        openOnBrew(db, v.inventoryId, v.brewedAt);
+        also();
+      })();
+      return null;
+    } catch (e: any) {
+      return { error: e.message, status: 400 };
+    }
+  };
+  /** Links in a brew kept on a device to things that have gone since (bag, water, photos, people): dropped, names kept. */
+  const withoutGone = (body: any, uid: number) => {
+    const b = { ...body };
+    if (b.inventoryId != null && !visibleRow(db, uid, "stash", b.inventoryId)) Object.assign(b, { inventoryId: null, roasterNoteScores: [] });
+    if (b.waterId != null && !visibleRow(db, uid, "water", b.waterId)) b.waterId = null;
+    if (Array.isArray(b.photos)) b.photos = b.photos.filter((x: unknown) => typeof x === "string" && mayAttachBrewPhotos(uid, [x]));
+    if (Array.isArray(b.drinkers)) {
+      b.drinkers = b.drinkers.filter((id: unknown) => Number.isInteger(id) && db.prepare("SELECT 1 FROM users WHERE id=?").get(id));
+      if (!b.drinkers.length && b.brewerDrank === false) b.brewerDrank = true; // like a brew whose last drinker left the household
+    }
+    return b;
+  };
+  /** Someone else is signed in than when the brew was made (two people, one browser): it waits for its own person. */
+  const wrongPerson = (req: express.Request, res: express.Response) => {
+    const forUser = req.body?.forUser;
+    if (forUser == null || forUser === uidOf(req)) return false;
+    res.status(409).json({ error: "This brew was made while someone else was signed in here. Sign in as them to save it.", otherPerson: true });
+    return true;
+  };
+  /** Whether a save with this operation id got through (asked before discarding a waiting brew, and to tell that this server keeps the ids). */
+  r.get("/brews/ops/:opId", (req, res) => {
+    const op = db.prepare("SELECT brewId FROM brew_ops WHERE opId=? AND userId=?").get(req.params.opId, uidOf(req)) as { brewId: number } | undefined;
+    res.json({ known: Boolean(op), saved: Boolean(op && db.prepare("SELECT 1 FROM brews WHERE id=? AND userId=?").get(op.brewId, uidOf(req))) });
+  });
   r.post("/brews", (req, res) => {
-    const drinkers = drinkerIds(req.body?.drinkers, uidOf(req));
-    if (typeof drinkers === "string") return bad(res, drinkers);
-    const p = BrewSchema.safeParse(req.body);
-    if (!p.success) return bad(res, firstError(p.error));
-    if (!mayAttachBrewPhotos(uidOf(req), p.data.photos)) return bad(res, "Attach photos uploaded from your account.", 403);
-    if (p.data.brewerDrank === false && !drinkers.length) return bad(res, NOBODY_DRANK);
-    // A retry of a save already made (the reply was lost, or a brew kept on the phone while offline): the same brew, not a second
-    // one. `changed` tells the app the form was edited since, so it sends the edits to that brew.
+    if (wrongPerson(req, res)) return;
     const uid = uidOf(req), opId = req.body?.opId;
     if (opId != null && (typeof opId !== "string" || !/^[\w-]{8,64}$/.test(opId))) return bad(res, "Invalid operation id.");
-    const { opId: _op, brewedAt: _at, ...content } = req.body ?? {};
+    // A retry of a save already made (the reply was lost, or a brew kept on the phone while offline): the same brew, not a second
+    // one. Edits made to the form since then go onto that brew, unless it was edited in the log after it was saved.
+    const { opId: _op, forUser: _for, repair, ...content } = req.body ?? {};
     const hash = crypto.createHash("sha256").update(JSON.stringify(content)).digest("hex");
-    const op = opId ? db.prepare("SELECT userId, brewId, hash FROM brew_ops WHERE opId=?").get(opId) as { userId: number; brewId: number; hash: string } | undefined : undefined;
+    const op = opId ? db.prepare("SELECT userId, brewId, hash, edited FROM brew_ops WHERE opId=?").get(opId) as { userId: number; brewId: number; hash: string; edited: number } | undefined : undefined;
+    if (op && op.userId !== uid) return bad(res, "That operation id was already used.", 409);
+    const body = repair === true ? withoutGone(content, uid) : content;
     if (op) {
-      if (op.userId !== uid) return bad(res, "That operation id was already used.", 409);
-      if (!db.prepare("SELECT 1 FROM brews WHERE id=? AND userId=?").get(op.brewId, uid)) return bad(res, "This brew was already saved, then deleted.", 410);
-      return res.json({ ...one(op.brewId, uid), followUp: followSuggestion(p.data.suggestionFrom, op.brewId, uid, p.data.techniqueTried === true), repeated: true, changed: op.hash !== hash });
+      const ex = db.prepare("SELECT * FROM brews WHERE id=? AND userId=?").get(op.brewId, uid) as any;
+      if (!ex) return bad(res, "This brew was already saved, then deleted.", 410);
+      const changed = op.hash !== hash;
+      if (changed) {
+        if (op.edited) return bad(res, "This brew is already in your log and was edited there since. Make any other changes there.", 409);
+        const e = editBrew(ex, body, uid, () => db.prepare("UPDATE brew_ops SET hash=? WHERE opId=?").run(hash, opId));
+        if (e) return bad(res, e.error, e.status);
+      }
+      const from = Number.isInteger(body.suggestionFrom) ? body.suggestionFrom : null;
+      const made = one(op.brewId, uid);
+      res.json({ ...made, followUp: followSuggestion(from, op.brewId, uid, body.techniqueTried === true), repeated: true, changed });
+      if (changed) void notifyAfterBrew(db, [made.brewerId, made.grinderId]);
+      return;
     }
+    const drinkers = drinkerIds(body.drinkers, uid);
+    if (typeof drinkers === "string") return bad(res, drinkers);
+    const p = BrewSchema.safeParse(body);
+    if (!p.success) return bad(res, firstError(p.error));
+    if (!mayAttachBrewPhotos(uid, p.data.photos)) return bad(res, "Attach photos uploaded from your account.", 403);
+    if (p.data.brewerDrank === false && !drinkers.length) return bad(res, NOBODY_DRANK);
     try {
       const saved = db.transaction(() => {
       const v = brewValues(p.data, uidOf(req));
@@ -1105,38 +1179,11 @@ export function brewRouter(db: DB) {
         return bad(res, e.message);
       }
     }
-    const drinkers = req.body?.drinkers === undefined ? null : drinkerIds(req.body.drinkers, uid);
-    if (typeof drinkers === "string") return bad(res, drinkers);
-    const p = BrewSchema.safeParse({ ...brewRow(ex), ...req.body, ...(req.body?.grindSecondary === undefined && req.body?.grinderId !== undefined && req.body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}) });
-    if (!p.success) return bad(res, firstError(p.error));
-    if (!mayAttachBrewPhotos(uid, p.data.photos, brewPhotos(ex.photos))) return bad(res, "Attach photos uploaded from your account.", 403);
-    const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
-    if (p.data.brewerDrank === false && !stillDrinking.length) return bad(res, NOBODY_DRANK);
-    try {
-      const bagChanged = (p.data.inventoryId ?? null) !== ex.inventoryId;
-      const keptNotes = bagChanged || ex.roasterNotes == null ? undefined : parseTags(ex.roasterNotes);
-      const v = brewValues(bagChanged && req.body?.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null);
-      const oldBag = bagChanged && v.inventoryId == null && (req.body?.coffee === undefined || v.coffee === ex.coffee)
-        ? db.prepare("SELECT * FROM inventory_items WHERE id=?").get(ex.inventoryId) as Parameters<typeof caffeineCoffee>[0] | undefined
-        : undefined;
-      const caffeineSnapshot = oldBag ? j(caffeineCoffee(oldBag)) : bagChanged || v.coffee !== ex.coffee ? null : ex.caffeineCoffee;
-      db.transaction(() => {
-        db.prepare(
-            `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
-           doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, photos=@photos,
-           inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, caffeineCoffee=@caffeineSnapshot,
-           tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, brewerDrank=@brewerDrank, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
-        ).run({ ...v, id, caffeineSnapshot });
-        if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
-        if (drinkers) setDrinkers(id, drinkers);
-        openOnBrew(db, v.inventoryId, v.brewedAt);
-      })();
-      const kept = one(id, uid);
-      res.json(kept);
-      void notifyAfterBrew(db, [kept.brewerId, kept.grinderId]);
-    } catch (e: any) {
-      bad(res, e.message);
-    }
+    const e = editBrew(ex, req.body ?? {}, uid, () => db.prepare("UPDATE brew_ops SET edited=1 WHERE brewId=?").run(id));
+    if (e) return bad(res, e.error, e.status);
+    const kept = one(id, uid);
+    res.json(kept);
+    void notifyAfterBrew(db, [kept.brewerId, kept.grinderId]);
   });
   /** Yours: deleted for everyone who drank it. Someone else's: taken out of your log. */
   r.delete("/brews/:id", (req, res) => {

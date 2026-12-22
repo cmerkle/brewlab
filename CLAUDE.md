@@ -256,23 +256,28 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`concentrateId` line → stock ppm × stock litres / total litres). One level only (a concentrate
   can't contain one), not brewed with directly, can't be deleted or un-flagged while a water uses it.
   Library concentrates (Barista Hustle's) are additives of kind `concentrate`, calculated from their salts.
-- **Saving a brew** (`src/web/brew/brewQueue.ts`, `BrewQueue.tsx`): new brews go through `sendBrew(body, opId)`, never a bare POST. The `opId` lives with the form
-  (active brew, `useKeepForReload`); the server's `brew_ops` (90 days) answers a repeat with the brew already made (`repeated`, and `changed` when the form was
-  edited since: the client then PUTs), 410 when that brew was deleted. No answer (`unreachable`: network, timeout, 502–504) → kept in localStorage
+- **Saving a brew** (`src/web/brew/brewQueue.ts`, `BrewQueue.tsx`): new brews go through `sendBrew(body, opId, uid)`, never a bare POST. The `opId` lives with the form
+  (active brew, `useKeepForReload`); the server's `brew_ops` (90 days) answers a repeat, before any other check, with the brew already made (`repeated`; `changed` =
+  the form was edited since, its date too, and the server put that onto the brew in the same transaction via `editBrew`), 409 when the brew was edited in the log
+  since (`edited`: a late retry never overwrites that), 410 when it was deleted. `forUser` must be the person signed in (409 `otherPerson`: it stays queued for its own person).
+  `repair: true` (*Save without what's gone*) drops only links that no longer exist. `GET /api/brews/ops/:opId` says whether a save got through (Discard asks it) and that the
+  server keeps the ids: the queue waits when it's missing (rolled back to 0.22). `brew_ops` is in the JSON export; restore points ids of deleted brews at 0. A deleted gear id isn't
+  given to custom gear again (`meta` `gear-gone:<id>`), so a waiting brew can't land on a namesake. `brewedAt` is saved in UTC. No answer (`unreachable`: network, timeout, 502–504) → kept in localStorage
   `brewlab.brewQueue.<uid>`, sent on open / focus / online / every 30 s; a refusal is kept with its reason. It isn't cleared on sign-out and only its person sees it.
   `getActiveBrew` drops an active brew after 3 h unless it's finished and waiting on the log form; the snapshot's `uid` keeps it from anyone else. A brew's `brewedAt`
   is the timer's finish (else the first Save). `tests/brew-ops.test.mjs`, `tests/e2e/offline-brew.mjs`.
 - **What should I brew?** (`src/shared/brewnext.ts` rules, `BrewNext.tsx`; `settings.brewNext`: on, `lowCups` 2 (also the Stash card's low note), `lowDays` 7,
-  0 = never): no AI, computed in the browser; a resting bag only when nothing else is ready; a bag of unknown size stops the stash-low note rather than being guessed.
+  0 = never): no AI, computed in the browser; a resting bag only when nothing else is ready; a bag of unknown size stops the stash-low note rather than being guessed. Only recipes there's enough coffee for; `usualDose` is shared with the Stash card's low note.
 - **Gear care** (`src/shared/care.ts`, `src/server/routes-care.ts`, `GearCare.tsx`; tasks and starting intervals in `catalog/gear-care.json`): off by default.
   `settings.gearCare` is per person (`since` = when switched on, set by the server); owner's choice 2026-12-22: two `global` tasks set in Settings (grinders; brewing machines
   = espresso machines and drip coffee makers, never drippers), and `gear_items.care` per piece of gear = an override of its global task (left out follows Settings, both
   numbers null = off) plus added reminders (catalog suggestions such as backflush and descale, or `own-…` ids with a `label`), which come on top of the global one. Usage = every brew on that gear since it was last done (`gear_care` rows), else since the later of
-  `since` and the gear being added. A gear PUT without `care` keeps it. `useData().care` reloads with gear and brews. `tests/care.test.mjs`, `tests/e2e/gear-care.mjs`.
+  `since` and the gear being added. A gear PUT without `care` keeps it. Future-dated brews don't count yet; intervals are whole numbers. `useData().care` reloads with gear and brews, when Gear opens, when the app comes back to the front and from a tapped notification (`refreshCare`, latest answer wins). `tests/care.test.mjs`, `tests/e2e/gear-care.mjs`.
 - **Notifications** (`src/server/notify.ts`, `src/web/Notifications.tsx`, sw.js `push`/`notificationclick`; owner's choice 2026-12-22): gear care by push (per device,
   `push_devices`) and email (`settings.notifications.email`, only with SMTP set up and an address on the account). `notifyDue` runs hourly: each person once a day from
   `settings.notifications.hour` (server time), one notice per task, count (`since`) and channel (`care_notices`). `notifyAfterBrew` (POST/PUT /brews, after the reply; never in the demo) sends what the
-  brew got to its brews or grams unless `settings.notifications.when` is "daily" (owner's choice 2026-12-22: default "due"); days wait for the daily check. A failure is retried the next hour. VAPID keys are made on first
+  brew got to its brews or grams unless `settings.notifications.when` is "daily" (owner's choice 2026-12-22: default "due"); days wait for the daily check. A failure is retried the next hour, whatever the daily hour (`meta` `notify-retry:<uid>`); a device that missed what another got is retried alone for a day (`push-missed:<device>` in `care_notices`).
+  Push eligibility uses the session rule itself (`sessionLive`), and turning sign-in off takes signed-out devices off the list. `webPush` rechecks the address, reads only the status and ends after 15 s; logs carry a status or code only. VAPID keys are made on first
   use in secrets.json (`vapid`), so not in backups or exports; a device registered for other keys, or answered 404/410, is dropped. A push endpoint is an address the server
   calls: `pushEndpoint` (https, public, default port) and the `guardedLookup` agent; never log it, never return someone else's. With sign-in on a device only counts while its
   session lives; the app re-registers on opening (`usePushUpkeep`, `refresh`), except a device removed from the list. The payload is encrypted, and the VAPID contact is the

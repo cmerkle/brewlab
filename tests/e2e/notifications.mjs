@@ -122,6 +122,18 @@ const push = page.getByTestId("notify-push"), email = page.getByTestId("notify-e
   sink.close?.();
 }
 assert.deepEqual(errors, []);
+{ // Couldn't be loaded: says so, and Try again works.
+  const ctx = await browser.newContext({ serviceWorkers: "block" });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(8000);
+  await page.route("**/api/notifications", (r) => r.fulfill({ status: 500, json: { error: "Not now" } }));
+  await page.goto(`${BASE}/#/more/settings/notifications`);
+  await page.getByText(/Couldn't load your notification settings: Not now/).waitFor();
+  await page.unroute("**/api/notifications");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.locator("#notify-hour").waitFor();
+  await ctx.close();
+}
 await browser.close();
 console.log("notifications: ok");
 process.exit(0);

@@ -74,7 +74,7 @@ test("push: at your hour, once each time a task comes due, again after it's done
   await notifyDue(db, at(1, 9));
   pushAnswer = null;
   await notifyDue(db, at(1, 10));
-  assert.deepEqual(pushes, [{ to: phone.sub.endpoint, title: "Gear care is due", body: "Test Machine: Backflush with detergent", hash: "#/brew/gear", tag: "gear-care" }], "tried again an hour later");
+  assert.deepEqual(pushes, [{ to: phone.sub.endpoint, title: "Gear care is due", body: "Test Machine: Backflush with detergent", hash: "#/brew/gear", tag: `gear-care ${g.id}/backflush` }], "tried again an hour later");
   await notifyDue(db, at(1, 11));
   await notifyDue(db, at(2, 9));
   assert.equal(pushes.length, 1, "told once");
@@ -171,6 +171,53 @@ test("a brew that gets a task to its brews or grams sends it right away, once; d
   await brew(e.id);
   delete process.env.DEMO;
   assert.equal(pushes.length, n, "never from the demo");
+  await call("DELETE", `/api/gear/${e.id}`);
+});
+
+test("what failed right after a brew goes out with the next hourly check, before the daily hour too", async () => {
+  await settings({ notifications: { email: false, hour: 23, when: "due" } });
+  const g = (await call("POST", "/api/gear", { name: "Retry Machine", type: "brewer", category: "espresso-machine", defaultMethod: "espresso", care: { machine: { amount: 1, days: null } } })).body;
+  const n = pushes.length;
+  pushAnswer = 503;
+  await call("POST", "/api/brews", { doseG: 18, waterG: 36, brewerId: g.id });
+  await notifyAfterBrew(db, ["nothing"]);
+  const noon = new Date(); noon.setHours(12, 0, 0, 0);
+  const soon = new Date(Date.now() + 60_000); if (soon.getHours() >= 23) soon.setTime(noon.getTime());
+  await notifyDue(db, soon);
+  assert.equal(pushes.length, n);
+  pushAnswer = null;
+  await notifyDue(db, soon);
+  assert.deepEqual(pushes.slice(n).map((p) => p.body), ["Retry Machine: Clean and descale"]);
+  await notifyDue(db, soon);
+  assert.equal(pushes.length, n + 1);
+});
+
+test("one device took it, the other missed it: only that one is tried again, for a day", async () => {
+  const tablet = browser("tablet");
+  await add(tablet);
+  const mk = async (name) => (await call("POST", "/api/gear", { name, type: "brewer", category: "espresso-machine", defaultMethod: "espresso", care: { machine: { amount: 1, days: null } } })).body;
+  const got = [];
+  let down = true;
+  setPushSender(async (sub, payload) => { if (down && sub.endpoint === tablet.sub.endpoint) throw Object.assign(new Error("push"), { statusCode: 503 }); got.push([sub.endpoint.split("/").at(-1), JSON.parse(payload).body]); });
+  const brewOn = async (g) => { await call("POST", "/api/brews", { doseG: 18, waterG: 36, brewerId: g.id }); await notifyAfterBrew(db, ["nothing"]); };
+  const one = await mk("Pair Machine");
+  await brewOn(one);
+  assert.deepEqual(got, [["phone", "Pair Machine: Clean and descale"]]);
+  await notifyDue(db);
+  down = false;
+  await notifyDue(db); await notifyDue(db);
+  assert.deepEqual(got.slice(1), [["tablet", "Pair Machine: Clean and descale"]]);
+  down = true;
+  await brewOn(await mk("Late Machine"));
+  down = false;
+  const n = got.length;
+  await settings({ notifications: { email: false, hour: 9, when: "due" } });
+  await notifyDue(db, new Date(Date.now() + 26 * 3_600_000));
+  assert.ok(!got.slice(n).some(([to, body]) => to === "tablet" && body.includes("Late Machine")), "a day later it's old news");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM care_notices WHERE channel LIKE 'push-missed:%'").get().n, 0);
+  setPushSender(async (sub, payload) => { if (pushAnswer) throw Object.assign(new Error("push"), { statusCode: pushAnswer }); pushes.push({ to: sub.endpoint, ...JSON.parse(payload) }); });
+  const id = (await call("GET", "/api/notifications")).body.devices.find((d) => d.label === "tablet").id;
+  await call("DELETE", `/api/notifications/devices/${id}`);
 });
 
 test("with sign-in on, a device belongs to its session and its person", async () => {
@@ -194,6 +241,22 @@ test("with sign-in on, a device belongs to its session and its person", async ()
   await notifyDue(db, at(6, 12));
   assert.equal(pushes.length, before, "signed out: nothing");
   assert.ok(!JSON.stringify((await call("GET", "/api/export")).body).includes("push.example.com"), "not in the export");
+  // Push ends when the session does by the household's rule, before the device asks for anything again.
+  await add(phone);
+  const own = browser("own"); await add(own);
+  const seen = db.prepare("SELECT sessionHash FROM push_devices WHERE endpoint=?").get(own.sub.endpoint).sessionHash;
+  assert.equal((await call("GET", "/api/notifications")).body.devices.length, 2);
+  const other = (await call("POST", "/api/auth/login", { username: "alex", password: "alexpassword" }, "")).cookie;
+  db.prepare("UPDATE sessions SET lastSeenAt=? WHERE tokenHash=?").run(new Date(Date.now() - 2 * 3_600_000).toISOString(), seen);
+  assert.equal((await call("GET", "/api/notifications", undefined, other)).body.devices.length, 2);
+  assert.equal((await call("PUT", "/api/settings", { sessions: { minutes: 60 } }, other)).status, 200);
+  assert.equal((await call("GET", "/api/notifications", undefined, other)).body.devices.length, 0);
+  // Signed out, then sign-in switched off for everyone: that device doesn't come back by itself.
+  const here = browser("here"); await add(here, {}, other);
+  const sam2 = (await call("GET", "/api/users", undefined, other)).body.find((u) => u.username === "sam").id;
+  await call("DELETE", `/api/users/${sam2}`, undefined, other);
+  assert.equal((await call("POST", "/api/auth/disable", { password: "alexpassword" }, other)).status, 200);
+  assert.deepEqual((await call("GET", "/api/notifications", undefined, "")).body.devices.map((d) => d.label), ["here"]);
 });
 
 test("the demo has none of it", () => {
@@ -202,7 +265,8 @@ test("the demo has none of it", () => {
 
 test("a real push: signed for the project, encrypted for the device, refused for a private address", async (t) => {
   const b = browser("real");
-  await assert.rejects(webPush({ endpoint: "https://127.0.0.1/x", keys: b.sub.keys }, "{}", pushKeys()));
+  for (const endpoint of ["https://127.0.0.1/x", "https://2130706433/x", "https://[::ffff:10.0.0.1]/x", "http://push.example.com/x"])
+    await assert.rejects(webPush({ endpoint, keys: b.sub.keys }, "{}", pushKeys()), { code: "EADDRESS" }, endpoint);
   try { execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", `${tmp}/k.pem`, "-out", `${tmp}/c.pem`, "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" }); }
   catch { return t.skip("no openssl here"); }
   let got;
@@ -215,6 +279,14 @@ test("a real push: signed for the project, encrypted for the device, refused for
   https.globalAgent.options.ca = fs.readFileSync(`${tmp}/c.pem`);
   try { await webPush({ endpoint: `https://127.0.0.1:${service.address().port}/x`, keys: b.sub.keys }, JSON.stringify({ title: "Hello" }), pushKeys()); }
   finally { delete process.env.IMPORT_ALLOW_HOSTS; https.globalAgent.options.ca = ca; service.close(); }
+  // A service that never answers, or never stops answering, doesn't hold anything up.
+  const slow = https.createServer({ key: fs.readFileSync(`${tmp}/k.pem`), cert: fs.readFileSync(`${tmp}/c.pem`) }, (req, res) => { if (req.url === "/endless") { res.writeHead(201); const t = setInterval(() => res.write("x".repeat(1000)), 5); res.on("close", () => clearInterval(t)); } });
+  await new Promise((r) => slow.listen(0, "127.0.0.1", r));
+  process.env.IMPORT_ALLOW_HOSTS = "127.0.0.1";
+  https.globalAgent.options.ca = fs.readFileSync(`${tmp}/c.pem`);
+  const to = (p) => webPush({ endpoint: `https://127.0.0.1:${slow.address().port}/${p}`, keys: b.sub.keys }, "{}", pushKeys(), 1500);
+  try { await to("endless"); await assert.rejects(to("silent"), { code: "ETIMEDOUT" }); }
+  finally { delete process.env.IMPORT_ALLOW_HOSTS; https.globalAgent.options.ca = ca; slow.closeAllConnections(); slow.close(); }
   assert.ok(!got.body.includes("Hello"));
   const ece = createRequire(import.meta.url)("http_ece");
   assert.equal(ece.decrypt(got.body, { version: "aes128gcm", privateKey: b.ecdh, authSecret: b.auth }).toString(), '{"title":"Hello"}');

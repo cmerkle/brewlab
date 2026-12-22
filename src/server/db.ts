@@ -299,6 +299,7 @@ CREATE TABLE IF NOT EXISTS brew_ops (
   userId INTEGER NOT NULL,
   brewId INTEGER NOT NULL,
   hash TEXT NOT NULL,
+  edited INTEGER NOT NULL DEFAULT 0, -- changed in the log since: a late retry doesn't overwrite that
   createdAt TEXT NOT NULL
 );
 
@@ -467,6 +468,7 @@ function migrate(db: DB) {
   // The coffee's advertised notes are saved with the brew. NULL marks a brew logged before this feature.
   // Whether the brew that applied a suggestion confirmed its technique ("I tried this technique").
   if (!has("brew_suggestions", "techniqueTried")) db.exec("ALTER TABLE brew_suggestions ADD COLUMN techniqueTried INTEGER NOT NULL DEFAULT 0");
+  if (!has("brew_ops", "edited")) db.exec("ALTER TABLE brew_ops ADD COLUMN edited INTEGER NOT NULL DEFAULT 0");
   if (!has("brews", "roasterNotes")) db.exec("ALTER TABLE brews ADD COLUMN roasterNotes TEXT");
   for (const t of ["brews", "brew_drinkers"]) {
     if (!has(t, "roasterNoteScores")) db.exec(`ALTER TABLE ${t} ADD COLUMN roasterNoteScores TEXT NOT NULL DEFAULT '[]'`);

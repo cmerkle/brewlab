@@ -139,7 +139,11 @@ export const BrewSchema = z.object({
   totalTimeSec: optNum("totalTimeSec", "Total time"),
   /** The target time the brew was brewed to (from its recipe, scaled with the dose timing). */
   targetSec: optNum("totalTimeSec", "Target time"),
-  brewedAt: z.string().optional(),
+  /** Kept in UTC, whatever offset it came with; a day alone is noon on that day. Text that isn't a date stays as it is. */
+  brewedAt: z.string().transform((s) => {
+    const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00` : s);
+    return Number.isFinite(t) ? new Date(t).toISOString() : s;
+  }).optional(),
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */

@@ -28,7 +28,7 @@ import { dayKey } from "../../shared/insights";
 import { localDay } from "../../shared/filters";
 import { CoffeeField } from "./CoffeeField";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
-import { newOpId, queueBrew, sendBrew, unreachable } from "./brewQueue";
+import { keepForLater, newOpId, sendBrew } from "./brewQueue";
 import { WaitingBrews } from "./BrewQueue";
 import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { baseWater, differsFromPlan, plannedTimeline, timelineSummary, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
@@ -588,10 +588,12 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
       else {
         // The time this form was first saved, kept for a second try.
         const full = { brewedAt: (op.current.at ??= new Date().toISOString()), ...body };
-        try { saved = await sendBrew(full, op.current.id); }
+        const uid = me.user?.id ?? 1;
+        try { saved = await sendBrew(full, op.current.id, uid); }
         catch (e) {
-          if (!unreachable(e) || !queueBrew(me.user?.id ?? 1, op.current.id, full)) throw e;
-          toast("No connection. This brew is kept on this device and sent when Brewlab answers.");
+          const kept = keepForLater(e, uid, op.current.id, full);
+          if (!kept) throw e;
+          toast(kept);
           onSaved?.(); onClose();
           return;
         }

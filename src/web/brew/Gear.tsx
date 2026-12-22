@@ -17,7 +17,9 @@ const TYPES = [
 ] as const;
 
 export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone: () => void }) {
-  const { gear, recipes } = useData();
+  const { gear, recipes, settings, refreshCare } = useData();
+  // Someone else's brew, or a day gone by, may have made something due since the app opened.
+  useEffect(() => { if (settings.gearCare.enabled) refreshCare().catch(() => {}); }, [settings.gearCare.enabled, refreshCare]);
   const [editing, setEditing] = useState<GearT | "new" | null>(null);
   const [picking, setPicking] = useState(false);
   useAction("add-gear", () => setPicking(true));

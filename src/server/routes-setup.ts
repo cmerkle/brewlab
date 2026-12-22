@@ -228,7 +228,7 @@ export function setupRouter(db: DB) {
         // Older exports: the one Discover status is the admin's.
         if (Array.isArray(ex.refresh_state) && ex.refresh_state[0] && !Array.isArray(ex.discover_state))
           ex.discover_state = [{ userId: 1, lastRunAt: ex.refresh_state[0].lastRunAt ?? null, lastStatus: ex.refresh_state[0].lastStatus ?? null, lastNote: ex.refresh_state[0].lastNote ?? null }];
-        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "gear_care"] as const) {
+        for (const table of [...DATA_TABLES, "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "gear_care", "brew_ops"] as const) {
           const rows: any[] = Array.isArray(ex[table]) ? ex[table] : [];
           if (!rows.length) continue;
           const cols = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
@@ -239,6 +239,8 @@ export function setupRouter(db: DB) {
           }
           counts[table] = rows.length;
         }
+        // A deleted brew's id can be given out again here: its waiting copies must not find the new one.
+        db.prepare("UPDATE brew_ops SET brewId=0 WHERE brewId NOT IN (SELECT id FROM brews)").run();
         linkGearToCatalog(db); // exports from before the gear library
         fillGearCoffeeJson(db); // … and from before gear had CoffeeJSON ids
         normalizeGrindSettings(db); // exports from before numeric grind settings

@@ -121,3 +121,21 @@ test("the export carries it, and removing the gear takes its care log along", as
   await call("DELETE", `/api/gear/${machine.id}`);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM gear_care").get().n, 0);
 });
+
+test("usage goes by the real time of a brew, not its text, and not before it's made; intervals are whole numbers", async () => {
+  await save({ enabled: true, since: null, intervals: {} });
+  const m = (await call("POST", "/api/gear", { name: "Clock Machine", type: "brewer", category: "espresso-machine", defaultMethod: "espresso", care: { machine: { amount: 5, days: null } } })).body;
+  const doneAt = new Date(Date.now() - 3 * 3_600_000);
+  await call("POST", `/api/gear/${m.id}/care`, { task: "machine", doneAt: doneAt.toISOString() });
+  const used = async () => item(await care(), m.id, "machine").used;
+  const add = (at) => db.prepare("INSERT INTO brews (doseG, waterG, brewerId, brewedAt, userId) VALUES (18, 36, ?, ?, 1)").run(m.id, at);
+  const east = (t) => new Date(t + 5 * 3_600_000).toISOString().replace("Z", "+05:00"); // the same moment, written with an offset
+  add(east(doneAt.getTime() - 3_600_000));
+  assert.equal(await used(), 0, "an hour before it was done");
+  add(east(doneAt.getTime() + 3_600_000));
+  assert.equal(await used(), 1);
+  add(new Date(Date.now() + 2 * 86_400_000).toISOString());
+  assert.equal(await used(), 1, "not made yet");
+  for (const bad of [{ amount: null, days: 1.2 }, { amount: 2.5, days: null }])
+    assert.equal((await call("PUT", `/api/gear/${m.id}`, { name: "Clock Machine", type: "brewer", care: { machine: bad } })).status, 400);
+});

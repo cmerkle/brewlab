@@ -669,7 +669,7 @@ export function loadBrewVocab(dir = CATALOG_DIR, fresh = false): { vocab: BrewVo
 
 /* ---------- gear care (catalog/gear-care.json) ---------- */
 
-const careNumber = (l: { min: number; max: number }) => z.number().min(l.min).max(l.max).nullable();
+const careNumber = (l: { min: number; max: number }) => z.number().int("Use whole numbers for care intervals.").min(l.min).max(l.max).nullable();
 /** A care interval, as Settings and a piece of gear store it (both null = off). */
 export const CareIntervalSchema = z.object({ amount: careNumber(CARE_LIMITS.amount), days: careNumber(CARE_LIMITS.days) }).strict();
 export const CareTaskId = z.string().regex(/^[a-z0-9-]{1,40}$/);

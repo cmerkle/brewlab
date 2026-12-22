@@ -30,8 +30,8 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = 
 const stars = (n: number) => `${Math.round(n * 10) / 10}★`;
 const days = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 
-/** A bag's usual dose: the median of its brews, else of the person's brews, else 18 g. */
-function usualDose(bagId: number, brews: NextBrew[]): number {
+/** A bag's usual dose: the median of its brews, else of the person's brews, else 18 g. The Stash card's low note uses it too. */
+export function usualDose(bagId: number, brews: { inventoryId: number | null; doseG: number }[]): number {
   const all = brews.filter((b) => b.doseG > 0);
   const its = all.filter((b) => b.inventoryId === bagId);
   return its.length ? median(its.map((b) => b.doseG)) : all.length ? median(all.slice(0, 20).map((b) => b.doseG)) : 18;
@@ -59,7 +59,8 @@ function whyBag(b: NextBag): string {
 
 /** The recipe to use with a bag: your best with it, else the one linked to it, else your best at its roast level, else your most used. */
 function pickRecipe(bag: NextBag, brews: NextBrew[], recipes: NextRecipe[], levelOf: Map<number, string | null>): { id: number; why: string } | null {
-  const own = new Map(recipes.filter((r) => r.mine !== false).map((r) => [r.id, r]));
+  // Only what there's enough coffee for.
+  const own = new Map(recipes.filter((r) => r.mine !== false && (bag.remainingG == null || r.doseG <= bag.remainingG)).map((r) => [r.id, r]));
   const mine = brews.filter((b) => b.mine !== false && b.recipeId != null && own.has(b.recipeId));
   const best = (xs: NextBrew[], atLeast: number) => {
     const by = new Map<number, number[]>();
@@ -69,7 +70,7 @@ function pickRecipe(bag: NextBag, brews: NextBrew[], recipes: NextRecipe[], leve
   };
   const here = best(mine.filter((b) => b.inventoryId === bag.id), 1);
   if (here && here.avg >= 3) return { id: here.id, why: `${stars(here.avg)} with this coffee` };
-  const linked = recipes.find((r) => r.mine !== false && r.inventoryId === bag.id);
+  const linked = [...own.values()].find((r) => r.inventoryId === bag.id);
   if (linked) return { id: linked.id, why: "linked to this coffee" };
   const level = bag.roastLevel;
   const alike = level ? best(mine.filter((b) => b.inventoryId != null && b.inventoryId !== bag.id && levelOf.get(b.inventoryId) === level), 2) : null;

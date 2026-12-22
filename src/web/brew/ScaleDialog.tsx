@@ -6,7 +6,7 @@ import type { RoasterNoteScore } from "../../shared/roaster-notes";
 import { BrewPhotoFields } from "./BrewPhotos";
 import { StepList } from "../cards";
 import { useMe, WhoDrank } from "../Auth";
-import { newOpId, queueBrew, sendBrew, unreachable, type SavedBrew } from "./brewQueue";
+import { keepForLater, newOpId, sendBrew, type SavedBrew } from "./brewQueue";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
@@ -123,6 +123,7 @@ export interface ActiveBrew {
   /** The save's operation id, and whose brew this is (a shared device: nobody else is shown it). */
   opId?: string;
   uid?: number;
+  firstSave?: number | null;
 }
 const ACTIVE_KEY = "activeBrew";
 const STALE_MS = 3 * 3600 * 1000;
@@ -455,17 +456,18 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const savedToLog = useRef(false);
   // One id for this brew's save, kept with it: saving again after a lost reply finds the brew already made.
   const [opId] = useState(() => resume?.opId ?? newOpId());
-  const firstSave = useRef<number | null>(null);
+  // When a brew without the timer was first saved, kept for a second try: the same time, so it's the same save.
+  const [firstSave, setFirstSave] = useState<number | null>(() => resume?.firstSave ?? null);
   const uid = useMe().me.user?.id ?? 1;
   useEffect(() => {
     if (savedToLog.current || phase === "done") { persisted.current = false; return; }
     const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
-    const snap = { opId, uid, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
+    const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
   }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, grindMigrationMarker, planGrindMigrationMarker, timePct,
-    rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own]);
+    rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. */
   const ready = () => {
@@ -529,6 +531,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     if (saving || uploadingPhoto) return;
     setError(null);
     setSaving(true);
+    const savedAt = firstSave ?? Date.now();
+    setFirstSave(savedAt);
     try {
       // The record as edited on this screen; an older saved brew (no record kept) takes the timer's. A record typed in by hand is
       // only kept when it differs from the plan.
@@ -536,7 +540,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       const timeline = rec && (!rec.entered || differsFromPlan(rec)) ? rec : null;
       const body = {
         // When it was made: the timer's finish, or the first Save. A brew saved the next morning stays on its day.
-        brewedAt: new Date(endAt ?? (firstSave.current ??= Date.now())).toISOString(),
+        brewedAt: new Date(endAt ?? savedAt).toISOString(),
         recipeId: plan.recipeId, recipeName: plan.name, brewerId: plan.brewerId, brewerName: plan.brewerName,
         method, coffee: bag?.name ?? plan.coffee, doseG: logDose, waterG: logWater, tempC: logTemp,
         grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind, grindSecondary: grindSecondary.trim() || null,
@@ -547,12 +551,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         tasteTags, processTags, sliders, roasterNoteScores, timeline, suggestionFrom, techniqueTried, ...drinkPayload(drink),
       };
       let b: SavedBrew;
-      try { b = await sendBrew(body, opId); }
+      try { b = await sendBrew(body, opId, uid); }
       catch (e) {
-        if (!unreachable(e) || !queueBrew(uid, opId, body)) throw e;
+        const kept = keepForLater(e, uid, opId, body);
+        if (!kept) throw e;
         savedToLog.current = true;
         clearActiveBrew();
-        toast("No connection. This brew is kept on this device and sent when Brewlab answers.");
+        toast(kept);
         return onClose();
       }
       savedToLog.current = true;

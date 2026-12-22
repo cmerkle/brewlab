@@ -19,8 +19,11 @@ export function careItems(db: DB, uid: number, now = new Date()): CareItem[] {
   const { gearCare } = getSettings(db, uid);
   if (!gearCare.enabled) return [];
   const { tasks } = loadGearCare();
-  const grams = db.prepare("SELECT COALESCE(SUM(doseG),0) n FROM brews WHERE grinderId=? AND brewedAt>?");
-  const count = db.prepare("SELECT COUNT(*) n FROM brews WHERE brewerId=? AND brewedAt>?");
+  // Older apps could save times with an offset or a day alone: compared in UTC. Nothing after now counts yet (a few minutes' grace for a fast clock).
+  const when = "COALESCE(strftime('%Y-%m-%dT%H:%M:%fZ', brewedAt), brewedAt)";
+  const until = new Date(now.getTime() + 5 * 60_000).toISOString();
+  const grams = db.prepare(`SELECT COALESCE(SUM(doseG),0) n FROM brews WHERE grinderId=? AND ${when}>? AND ${when}<=?`);
+  const count = db.prepare(`SELECT COUNT(*) n FROM brews WHERE brewerId=? AND ${when}>? AND ${when}<=?`);
   const history = db.prepare("SELECT id, doneAt FROM gear_care WHERE gearId=? AND task=? ORDER BY doneAt DESC, id DESC LIMIT ?");
   const out: CareItem[] = [];
   for (const g of visibleRows<any>(db, uid, "gear", { order: "name COLLATE NOCASE" })) {
@@ -32,7 +35,7 @@ export function careItems(db: DB, uid: number, now = new Date()): CareItem[] {
       // Never done: from when reminders were switched on, or when the gear was added if that's later.
       const started = [gearCare.since ?? g.createdAt, g.createdAt].sort().at(-1) as string;
       const since = done[0]?.doneAt ?? started;
-      const { n } = (t.unit === "g" ? grams : count).get(g.id, since) as { n: number };
+      const { n } = (t.unit === "g" ? grams : count).get(g.id, since, until) as { n: number };
       const days = Math.max(0, Math.floor((now.getTime() - Date.parse(since)) / DAY));
       out.push({ gearId: g.id, task: t.id, label: t.label, unit: t.unit, interval, own: Boolean(own?.[t.id]), since, used: Math.round(n * 10) / 10, days, due: careProgress(interval, n, days) >= 1, history: done });
     }

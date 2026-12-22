@@ -26,7 +26,7 @@ export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: 
   const shown = more ? picks : picks.slice(0, 1);
   return (
     <section className="card stack brew-next" data-testid="brew-next">
-      <CardHead title="What should I brew?" info={<>Picked from your own stash: open bags before unopened ones, at their peak before past it, and the one closest to the end of its peak first. The recipe is your best rated with that coffee, else one linked to it, else your best with that roast, else the one you use most. Turn this off, or change when coffee counts as low, in Settings → Brewing.</>} />
+      <CardHead title="What should I brew?" info={<>Picked from the bags you can see: open bags before unopened ones, at their peak before past it, and the one closest to the end of its peak first. The recipe is your best rated with that coffee, else one linked to it, else your best with that roast, else the one you use most, as long as there's enough coffee for it. Turn this off, or change when coffee counts as low, in Settings → Brewing.</>} />
       {low && <p className="note small" data-testid="stash-low">Running low: {low.grams} g left in your stash, {low.days < 1 ? "less than a day" : `about ${low.days} ${low.days === 1 ? "day" : "days"}`} at your pace.</p>}
       {shown.length > 0 && <ul className="plain">
         {shown.map((p) => {

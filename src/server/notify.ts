@@ -1,16 +1,16 @@
 // Reminders sent to you (Settings → Notifications): push to the devices that turned it on, and email when the household has a
 // mail server. Today that's gear care. Each person is checked once a day from their hour (server time), and after a brew that gets a
 // task to its brews or grams (unless they chose to wait for the daily check). They hear about a task once per channel each time it
-// comes due; what couldn't be sent is tried again by the hourly check.
+// comes due; what couldn't be sent, or missed one of their devices, is tried again by the hourly check.
 //
 // Push goes through the browser maker's service (Apple, Google, Mozilla, Microsoft). The message is encrypted for the device, so
 // that service sees only that this server sent something. The signing keys are made on first use and kept in secrets.json.
 import express from "express";
 import https from "node:https";
 import net from "node:net";
-import { generateVAPIDKeys, sendNotification } from "web-push";
+import { generateRequestDetails, generateVAPIDKeys } from "web-push";
 import { nowIso, type DB } from "./db.js";
-import { signinOn, uidOf, type Authed } from "./auth.js";
+import { sessionLive, signinOn, uidOf, type Authed } from "./auth.js";
 import { getSettings } from "./settings.js";
 import { careItems } from "./routes-care.js";
 import type { CareItem } from "../shared/care.js";
@@ -50,12 +50,28 @@ export function pushEndpoint(v: unknown): string | null {
 // The address checked is the one connected to: the lookup of the connection itself refuses private answers.
 const guarded = new https.Agent({ lookup: guardedLookup as any });
 type Sender = (d: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string, keys: Keys) => Promise<unknown>;
-export const webPush: Sender = (sub, payload, keys) =>
-  sendNotification(sub, payload, {
+const DEADLINE_MS = 15_000;
+/** One request to the push service: its address is checked again here, only the status is read, and it ends by the deadline. */
+export const webPush = (sub: Parameters<Sender>[0], payload: string, keys: Keys, deadline = DEADLINE_MS): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const endpoint = pushEndpoint(sub.endpoint);
+    if (!endpoint) return reject(Object.assign(new Error("Not a push service's address"), { code: "EADDRESS" }));
     // Push services want a contact for the sender: the project's page, never anything about this household.
-    vapidDetails: { subject: `https://github.com/${LIBRARY_REPO}`, ...keys },
-    TTL: 86_400, timeout: 15_000, ...(allowed(new URL(sub.endpoint).hostname) ? {} : { agent: guarded }),
+    const d = generateRequestDetails({ endpoint, keys: sub.keys }, payload, { vapidDetails: { subject: `https://github.com/${LIBRARY_REPO}`, ...keys }, TTL: 86_400 });
+    const url = new URL(d.endpoint);
+    const req = https.request(url, { method: d.method, headers: d.headers as Record<string, string>, ...(allowed(url.hostname) ? {} : { agent: guarded }) }, (res) => {
+      clearTimeout(timer);
+      res.on("error", () => {});
+      const status = res.statusCode ?? 0;
+      res.destroy(); // the answer's text isn't needed
+      if (status >= 200 && status < 300) resolve(); else reject(Object.assign(new Error("push"), { statusCode: status }));
+    });
+    const timer = setTimeout(() => req.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })), deadline);
+    req.on("error", (e) => { clearTimeout(timer); reject(e); });
+    req.end(d.body);
   });
+/** What went wrong, for the log and the person: a status or a system code, never a message that could hold an address. */
+const reason = (e: any): string => String(e?.statusCode ?? e?.responseCode ?? (/^[A-Z][A-Z0-9_]{1,40}$/.test(e?.code ?? "") ? e.code : "no answer"));
 let send: Sender = webPush;
 /** Tests use a stand-in push service. */
 export const setPushSender = (f: Sender) => { send = f; };
@@ -64,15 +80,19 @@ export const setPushSender = (f: Sender) => { send = f; };
 export function pushDevices(db: DB, uid: number): Device[] {
   const rows = db.prepare("SELECT * FROM push_devices WHERE userId=? AND removed=0 ORDER BY id").all(uid) as Device[];
   if (!signinOn(db)) return rows;
-  const live = db.prepare("SELECT 1 FROM sessions WHERE tokenHash=? AND userId=? AND expiresAt>?");
-  return rows.filter((d) => d.sessionHash && live.get(d.sessionHash, uid, nowIso()));
+  const session = db.prepare("SELECT lastSeenAt, expiresAt FROM sessions WHERE tokenHash=? AND userId=?");
+  return rows.filter((d) => {
+    const s = d.sessionHash ? session.get(d.sessionHash, uid) as { lastSeenAt: string; expiresAt: string } | undefined : undefined;
+    return s && sessionLive(db, s);
+  });
 }
 
-/** Sends to every device of this person; `sent` counts those that took it. A device its push service no longer knows is dropped. */
-async function pushTo(db: DB, uid: number, m: PushMessage): Promise<{ sent: number; error: string | null }> {
+/** Sends to these devices of this person; `sent` counts those that took it, `missed` are those to try again. A device its push service no longer knows is dropped. */
+async function pushTo(db: DB, uid: number, m: PushMessage, devices = pushDevices(db, uid)): Promise<{ sent: number; missed: number[]; error: string | null }> {
   const keys = pushKeys();
   let error: string | null = null;
-  const took = await Promise.all(pushDevices(db, uid).map(async (d) => {
+  const missed: number[] = [];
+  const took = await Promise.all(devices.map(async (d) => {
     const drop = () => { db.prepare("DELETE FROM push_devices WHERE id=?").run(d.id); error ??= "This device's push registration ended. Turn push off and on again."; return 0; };
     if (d.serverKey !== keys.publicKey) return drop(); // made for keys this server no longer has
     try {
@@ -80,15 +100,37 @@ async function pushTo(db: DB, uid: number, m: PushMessage): Promise<{ sent: numb
       return 1;
     } catch (e: any) {
       if (e?.statusCode === 404 || e?.statusCode === 410) return drop();
-      error = `The push service ${e?.statusCode ? `answered ${e.statusCode}` : `couldn't be reached (${e?.code ?? "no answer"})`}.`;
-      console.warn(`[notify] push failed: ${e?.statusCode ?? e?.code ?? e?.message ?? e}`); // never the endpoint: it's a secret of that device
+      error = `The push service ${e?.statusCode ? `answered ${e.statusCode}` : `couldn't be reached (${reason(e)})`}.`;
+      console.warn(`[notify] push failed: ${reason(e)}`); // never the endpoint: it's a secret of that device
+      missed.push(d.id);
       return 0;
     }
   }));
-  return { sent: took.reduce<number>((a, b) => a + b, 0), error };
+  return { sent: took.reduce<number>((a, b) => a + b, 0), missed, error };
 }
 
 const emailOf = (db: DB, uid: number) => db.prepare("SELECT name, email FROM users WHERE id=?").get(uid) as { name: string; email: string | null } | undefined;
+
+/** One notification for these; its tag is its own, so a later reminder doesn't replace it on the device. */
+const message = (due: { gearId: string; task: string; line: string }[]): PushMessage =>
+  ({ title: "Gear care is due", body: due.map((i) => i.line).join("\n"), hash: GEAR, tag: `gear-care ${due.map((i) => `${i.gearId}/${i.task}`).join(" ")}` });
+const line = (db: DB, i: CareItem) => `${(db.prepare("SELECT name FROM gear_items WHERE id=?").get(i.gearId) as { name: string } | undefined)?.name ?? "Your gear"}: ${i.label}`;
+const MISSED = "push-missed:";
+
+/** Devices that missed a reminder another one got: sent to them alone, for up to a day. */
+async function sendMissed(db: DB, uid: number, now: Date) {
+  const rows = db.prepare("SELECT gearId, task, since, channel, sentAt FROM care_notices WHERE userId=? AND channel LIKE ?").all(uid, `${MISSED}%`) as { gearId: string; task: string; since: string; channel: string; sentAt: string }[];
+  if (!rows.length) return;
+  const due = careItems(db, uid, now).filter((i) => i.due), devices = pushDevices(db, uid);
+  const clear = db.prepare("DELETE FROM care_notices WHERE userId=? AND channel=?");
+  for (const channel of new Set(rows.map((x) => x.channel))) {
+    const device = devices.find((d) => MISSED + d.id === channel);
+    const mine = rows.filter((x) => x.channel === channel && now.getTime() - Date.parse(x.sentAt) < 86_400_000);
+    const still = due.filter((i) => mine.some((x) => x.gearId === i.gearId && x.task === i.task && x.since === i.since));
+    if (device && still.length && (await pushTo(db, uid, message(still.map((i) => ({ ...i, line: line(db, i) }))), [device])).missed.length) continue;
+    clear.run(uid, channel);
+  }
+}
 
 /** What's due (`only` some of it) and not yet told, per channel. Returns false when something couldn't be sent. */
 async function notifyPerson(db: DB, uid: number, now: Date, only: (i: CareItem) => boolean = () => true): Promise<boolean> {
@@ -104,17 +146,22 @@ async function notifyPerson(db: DB, uid: number, now: Date, only: (i: CareItem) 
   for (const channel of channels) {
     const fresh = due.filter((i) => !told.get(uid, i.gearId, i.task, i.since, channel));
     if (!fresh.length) continue;
-    const items = fresh.map((i) => `${(name.get(i.gearId) as { name: string }).name}: ${i.label}`);
-    let sent = false;
-    if (channel === "push") sent = (await pushTo(db, uid, { title: "Gear care is due", body: items.join("\n"), hash: GEAR, tag: "gear-care" })).sent > 0;
-    else {
+    const items = fresh.map((i) => line(db, i));
+    let sent = false, missed: number[] = [];
+    if (channel === "push") {
+      const went = await pushTo(db, uid, message(fresh.map((i) => ({ ...i, line: line(db, i) }))));
+      sent = went.sent > 0; missed = went.missed;
+    } else {
       try { await sendMail(who!.email!, emailTemplate("care", { name: who!.name, link: appLink(`/${GEAR}`), items })); sent = true; }
-      catch (e: any) { console.warn(`[notify] email failed: ${e?.message ?? e}`); }
+      catch (e: any) { console.warn(`[notify] email failed: ${reason(e)}`); }
     }
     if (!sent) { ok = false; continue; }
     const mark = db.prepare("INSERT OR IGNORE INTO care_notices (userId, gearId, task, since, channel, sentAt) VALUES (?,?,?,?,?,?)");
     // Gear removed while the message was going out takes its notices along.
-    for (const i of fresh) if (name.get(i.gearId)) mark.run(uid, i.gearId, i.task, i.since, channel, nowIso());
+    for (const i of fresh) if (name.get(i.gearId)) {
+      mark.run(uid, i.gearId, i.task, i.since, channel, nowIso());
+      for (const id of missed) mark.run(uid, i.gearId, i.task, i.since, MISSED + id, now.toISOString()); // one device took it, this one didn't
+    }
   }
   return ok;
 }
@@ -126,6 +173,8 @@ const inTurn = (f: () => Promise<void>): Promise<void> => {
   last = run.catch(() => {});
   return run;
 };
+const byUse = (i: CareItem) => i.interval.amount != null && i.used >= i.interval.amount;
+const setMeta = (db: DB, key: string, value: string) => db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, value);
 const everyone = (db: DB) => (signinOn(db) ? (db.prepare("SELECT id FROM users ORDER BY id").all() as { id: number }[]) : [{ id: 1 }]).map((u) => u.id);
 
 /** After a brew was saved: what its brewer or grinder is now due for by brews or grams. The person who hears isn't always the one who brewed. */
@@ -137,23 +186,27 @@ export function notifyAfterBrew(db: DB, gearIds: (string | null | undefined)[]) 
       if (getSettings(db, id).notifications.when !== "due") continue;
       try {
         // Days alone wait for the daily check: a brew has nothing to do with them.
-        const ok = await notifyPerson(db, id, new Date(), (i) => on.has(i.gearId) && i.interval.amount != null && i.used >= i.interval.amount);
-        if (!ok) db.prepare("DELETE FROM meta WHERE key=?").run(`notified:${id}`); // not sent: the hourly check looks again today
+        if (!(await notifyPerson(db, id, new Date(), (i) => on.has(i.gearId) && byUse(i)))) setMeta(db, `notify-retry:${id}`, nowIso()); // the next hourly check tries again
       } catch (e: any) { console.warn(`[notify] ${e?.message ?? e}`); }
     }
   });
 }
 
-/** The hourly check: everyone whose hour has come and who wasn't checked today. */
+/** The hourly check: what couldn't be sent right after a brew or to one of the devices, then everyone whose hour has come and who wasn't checked today. */
 export function notifyDue(db: DB, now = new Date()) {
   return inTurn(async () => {
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     for (const id of everyone(db)) {
-      const key = `notified:${id}`;
+      const key = `notified:${id}`, retry = `notify-retry:${id}`;
+      try {
+        await sendMissed(db, id, now);
+        if (db.prepare("SELECT 1 FROM meta WHERE key=?").get(retry)
+          && (getSettings(db, id).notifications.when !== "due" || await notifyPerson(db, id, now, byUse))) db.prepare("DELETE FROM meta WHERE key=?").run(retry);
+      } catch (e: any) { console.warn(`[notify] ${e?.message ?? e}`); }
       if (now.getHours() < getSettings(db, id).notifications.hour) continue;
       if ((db.prepare("SELECT value FROM meta WHERE key=?").get(key) as { value: string } | undefined)?.value === today) continue;
       try {
-        if (await notifyPerson(db, id, now)) db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, today);
+        if (await notifyPerson(db, id, now)) setMeta(db, key, today);
       } catch (e: any) { console.warn(`[notify] ${e?.message ?? e}`); } // one person's trouble doesn't keep the others waiting
     }
   });
