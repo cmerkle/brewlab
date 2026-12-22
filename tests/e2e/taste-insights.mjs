@@ -51,12 +51,12 @@ try {
   await step("five tabs: Overview by default, each tab its own cards, the period kept, no history entries", async () => {
     await page.goto(`${base}/#/brew/insights`);
     await page.getByTestId("insight-kpis").waitFor();
-    assert.deepEqual(await page.getByTestId("insights-tabs").getByRole("link").allTextContents(), ["Overview", "Coffee", "Gear", "Taste", "Brewing"]);
+    assert.deepEqual(await page.getByTestId("insights-tabs").getByRole("link").allTextContents(), ["Overview", "Coffee", "Setup", "Taste", "Brewing"]);
     assert.equal(await page.getByTestId("taste-section").count(), 0, "no taste cards on Overview");
     const overviewCoffees = await num("kpi-coffees");
     const len = await page.evaluate(() => history.length);
     await tab("Coffee"); await page.getByTestId("chart-best").waitFor();
-    await tab("Gear"); await page.locator('[data-testid^="chart-brewers"], [data-testid^="chart-grinders"]').first().waitFor();
+    await tab("Setup"); await page.locator('[data-testid^="chart-brewers"], [data-testid^="chart-grinders"]').first().waitFor();
     await tab("Taste"); await page.getByTestId("taste-profile").waitFor();
     for (const id of TASTE) assert.equal(await page.getByTestId(id).count(), 1, id);
     for (const id of BREWING) assert.equal(await page.getByTestId(id).count(), 0, `${id} is on Brewing`);
@@ -321,11 +321,11 @@ try {
     await card.locator(".barlist").waitFor();
   });
 
-  await step("Gear: its own Bars / Donut switch", async () => {
-    await tab("Gear");
-    await page.getByRole("group", { name: "Gear and recipes as" }).getByRole("button", { name: "Donut" }).click();
+  await step("Setup: its own Bars / Donut switch", async () => {
+    await tab("Setup");
+    await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Donut" }).click();
     await page.getByTestId("chart-brewers").locator(".donut").waitFor();
-    await page.getByRole("group", { name: "Gear and recipes as" }).getByRole("button", { name: "Bars" }).click();
+    await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Bars" }).click();
   });
 
   await step("Coffee: Bags in your stash lists the open and unopened bags, columns can be picked (remembered), headings sort", async () => {

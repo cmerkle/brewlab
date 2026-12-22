@@ -76,6 +76,10 @@ export const RecipeSchema = z.object({
   grinderName: str(200),
   grindSetting: grind,
   grindSecondary: str(100),
+  /** What the shot was made into (espresso / moka: a drink from the list or typed), and the milk in it (grams, kind). */
+  drink: str(60),
+  milkG: z.number().min(0, "Milk can't be negative").max(2000, "Milk must be at most 2000 g").nullable().optional(),
+  milkType: str(60),
   steps: z.array(StepSchema).max(50).default([]),
   notes: str(5000),
   favorite: z.boolean().optional(),
@@ -124,6 +128,10 @@ export const BrewSchema = z.object({
   grinderName: str(200),
   grindSetting: grind,
   grindSecondary: str(100),
+  /** What the shot was made into (espresso / moka: a drink from the list or typed), and the milk in it (grams, kind). */
+  drink: str(60),
+  milkG: z.number().min(0, "Milk can't be negative").max(2000, "Milk must be at most 2000 g").nullable().optional(),
+  milkType: str(60),
   steps: z.array(StepSchema).max(50).nullable().optional(),
   inventoryId: z.number().int().nullable().optional(),
   rating: ratingSchema.nullable().optional(),

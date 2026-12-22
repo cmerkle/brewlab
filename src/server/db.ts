@@ -325,6 +325,12 @@ function migrate(db: DB) {
     (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col);
   if (!has("recipes", "grindSecondary")) db.exec("ALTER TABLE recipes ADD COLUMN grindSecondary TEXT");
   if (!has("brews", "grindSecondary")) db.exec("ALTER TABLE brews ADD COLUMN grindSecondary TEXT");
+  // Milk drinks: what an espresso or moka brew was made into (src/shared/drinks.ts).
+  for (const t of ["recipes", "brews"]) {
+    if (!has(t, "drink")) db.exec(`ALTER TABLE ${t} ADD COLUMN drink TEXT`);
+    if (!has(t, "milkG")) db.exec(`ALTER TABLE ${t} ADD COLUMN milkG REAL`);
+    if (!has(t, "milkType")) db.exec(`ALTER TABLE ${t} ADD COLUMN milkType TEXT`);
+  }
   if (!has("inventory_items", "photo")) db.exec("ALTER TABLE inventory_items ADD COLUMN photo TEXT");
   if (!has("inventory_items", "decaffeination")) db.exec("ALTER TABLE inventory_items ADD COLUMN decaffeination TEXT");
   if (!has("avoids", "origin")) db.exec("ALTER TABLE avoids ADD COLUMN origin TEXT");

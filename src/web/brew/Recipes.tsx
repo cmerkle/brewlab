@@ -1,3 +1,5 @@
+import { drinkWords } from "../../shared/drinks";
+import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
 import { CoffeeField } from "./CoffeeField";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
@@ -26,6 +28,8 @@ const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
   { id: "method", label: "Grind category", get: (r) => (r.method ? METHOD_LABELS[r.method] : null) },
   { id: "grinder", label: "Grinder", get: (r) => r.grinderName },
   { id: "coffee", label: "Coffee", get: (r) => r.coffee },
+  { id: "drink", label: "Drink", get: (r) => r.drink },
+  { id: "milk", label: "Milk", get: (r) => r.milkType },
   { id: "owner", label: "From", get: (r) => (r.mine === false ? r.owner ?? "Someone" : "You") },
 ];
 
@@ -46,7 +50,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
 
   const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
-    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName].some((x) => x?.toLowerCase().includes(needle));
+    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName, r.drink, r.milkType].some((x) => x?.toLowerCase().includes(needle));
   };
   const visible = recipes.filter((r) => (bagId == null || r.inventoryId === bagId) && matchesFilters(r, RECIPE_FACETS, [], filters) && matchesQuery(r));
   const theirs = (r: Recipe) => r.mine === false;
@@ -228,6 +232,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
             <MetricIcon name={icon} /><span className="sr-only">{label} </span><span className="recipe-chip-value">{value}</span>
           </li>)}
         </ul>
+        {drinkWords(r) && <p className="small" data-testid="recipe-drink">{drinkWords(r)}</p>}
         {summary && <p className="small muted">{summary}</p>}
       </div>
       {open && (
@@ -308,6 +313,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     waterName: source?.waterName ?? null as string | null,
     roastLevel: source?.roastLevel ?? null as string | null,
     targetSec: source?.targetSec ?? null as number | null,
+    ...drinkValue(source),
     ...((resume?.f ?? {}) as {}),
   }));
   const [error, setError] = useState<string | null>(null);
@@ -424,6 +430,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             </select>
           </Field>
         </div>
+        <DrinkFields idPrefix="re" method={effMethod} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
           // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).

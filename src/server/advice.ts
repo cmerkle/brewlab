@@ -3,6 +3,7 @@
 // catalog/brew-vocab.json or, when the person uses AI, the AI provider. Saved in brew_suggestions.
 import { fmtRatio, ratioOf } from "../shared/brew.js";
 import { targetWords } from "../shared/target.js";
+import { drinkWords } from "../shared/drinks.js";
 import type { DB } from "./db.js";
 import { nowIso } from "./db.js";
 import { getSettings } from "./settings.js";
@@ -87,6 +88,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     `- Coffee: ${input.doseG ?? "?"} g; water: ${input.waterG ?? "?"} g${input.doseG && input.waterG ? ` (1:${(input.waterG / input.doseG).toFixed(1)})` : ""}; water temperature: ${input.tempC != null ? `${input.tempC} °C` : "not recorded"}`,
     `- Grinder: ${g?.name ?? b.grinderName ?? "unknown"}; setting: ${grind(input.grindSetting)}${range ? `; the grinder's range for this category: ${grind(range.low)} to ${grind(range.high)}` : ""}${er?.min != null && er?.max != null ? `; the dial goes from ${grind(er.min)} to ${grind(er.max)}` : ""}${er ? `; ${er.direction === "finer-up" ? "higher numbers are finer" : "higher numbers are coarser"}` : ""}${er?.notation === "thirds" ? "; it moves in thirds of a number" : er?.step ? `; it moves in steps of ${grind(er.step)}` : ""}${er?.safeMin != null || er?.safeMax != null ? `; stay ${[er?.safeMin != null ? `at or above ${grind(er.safeMin)}` : "", er?.safeMax != null ? `at or below ${grind(er.safeMax)}` : ""].filter(Boolean).join(" and ")}` : ""}${g ? `; trials are sized from burr contact, ${contactDial(g) != null ? `at ${grind(contactDial(g)!)}` : "assumed at 0 (not calibrated)"}` : ""}`,
     `- Water recipe: ${b.waterName ?? "not recorded"}; total time: ${b.totalTimeSec != null ? fmtSec(b.totalTimeSec) : "not recorded"}${b.targetSec != null ? `; target time ${fmtSec(b.targetSec)}${b.totalTimeSec != null ? ` (${targetWords(b.totalTimeSec, b.targetSec, input.targetMarginPct)})` : ""}` : ""}`,
+    ...(drinkWords(b) ? [`- Made into: ${drinkWords(b)}. The rating and tasting notes may be of the drink: milk softens bitterness and acidity and hides thinness, so judge the shot (grind, dose, yield, time, temperature) and don't suggest milk changes.`] : []),
     bag ? `- Bag: ${bag.name}${bag.roaster ? ` from ${bag.roaster}` : ""}${bag.origin ? `, ${bag.origin}` : ""}${bag.processMethod ? `, ${bag.processMethod}` : ""}${bag.roastLevel ? `, ${bag.roastLevel} roast` : ""}${days != null ? `, ${days} days off roast` : ""}` : `- Coffee: ${b.coffee ?? "not recorded"}`,
   ];
   if (steps.length) {

@@ -437,7 +437,7 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
   );
 }
 
-/** Bars or a donut of the same ranked rows (Insights' Coffee and Gear sections switch between them). */
+/** Bars or a donut of the same ranked rows (Insights' Coffee and Setup sections switch between them). */
 export function RankChart({ kind, rows, total, note, empty, ariaLabel, sliceBasis }: {
   kind: "bars" | "donut"; rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string; sliceBasis?: string;
 }) {

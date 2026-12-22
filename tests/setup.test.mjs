@@ -386,6 +386,17 @@ test("a detached brew keeps its last bag inputs through export and restore", asy
   assert.equal((await b.call("PUT", `/api/brews/${restored.id}`, { doseG: 40 })).body.caffeineMg, 21.6);
 });
 
+test("a bag's variety reaches the caffeine estimate, live and after the bag is deleted", async (t) => {
+  const a = await start("caffeine-variety.db");
+  t.after(() => a.server.close());
+  const bag = (await a.call("POST", "/api/inventory", { name: "Fictional Pointu", species: "Arabica", variety: "Laurina" })).body;
+  const brew = (await a.call("POST", "/api/brews", { inventoryId: bag.id, doseG: 20, waterG: 320, method: "pourover" })).body;
+  const listed = async () => (await a.call("GET", "/api/brews")).body.find((x) => x.id === brew.id).caffeineMg;
+  assert.equal(await listed(), 126, "Laurina 7 mg/g × 20 g × 0.9");
+  assert.equal((await a.call("DELETE", `/api/inventory/${bag.id}`)).status, 200);
+  assert.equal(await listed(), 126, "the snapshot keeps the variety");
+});
+
 test("photo exports restore the bytes and reject photos with no matching row", async (t) => {
   const a = await start("photos-before.db");
   const b = await start("photos-after.db");

@@ -1,3 +1,7 @@
+import { drinkWords } from "../../shared/drinks";
+import { methodOf } from "../grindui";
+import { DrinkFields, drinkPayload, drinkValue, type DrinkValue } from "./Drink";
+import { asksDrink } from "../../shared/drinks";
 import { RoasterNoteFields, RoasterNoteResults } from "./RoasterNotes";
 import type { RoasterNoteScore } from "../../shared/roaster-notes";
 import { Photo, BrewPhotoFields, BrewPhotos } from "./BrewPhotos";
@@ -7,7 +11,8 @@ import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
 import { api, type Bag, type Brew } from "../api";
-import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput } from "../ui";
+import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput, usePref } from "../ui";
+import { PhotoLibrary } from "./PhotoLibrary";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
 import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filters";
@@ -25,7 +30,7 @@ import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./Ai
 import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { baseWater, differsFromPlan, plannedTimeline, timelineSummary, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
 import { StepRecordFields } from "./StepRecord";
-import { AdviceCard, BrewTagFields, SliderFields, SliderDots } from "./Advice";
+import { AdviceCard, BrewTagFields, SliderFields, SliderDots, useBrewVocab } from "./Advice";
 
 export function BrewLog({ bagId = null }: { bagId?: number | null }) {
   const { brews: myBrews, loaded, settings } = useData();
@@ -62,6 +67,9 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
     return { n: shown.length, avg, grams };
   }, [shown]);
   const months = useMemo(() => byMonth(shown), [shown]);
+  // List or Photos (every photo on the brews shown, by date: e.g. latte art over time); a per-device pref.
+  const [view, setView] = usePref<"list" | "photos">("log.view", "list");
+  const photoCount = useMemo(() => shown.reduce((n, b) => n + (b.photos?.length ?? 0), 0), [shown]);
 
   return (
     <div className="stack">
@@ -88,7 +96,14 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
           <span><strong>{Math.round(stats.grams)}</strong> g coffee</span>
         </div>
       )}
-      {months.map((m) => (
+      {brews.length > 0 && (
+        <div className="seg log-view" role="group" aria-label="Show brews as">
+          <button aria-pressed={view === "list"} className={view === "list" ? "on" : ""} onClick={() => setView("list")} data-testid="log-view-list">List</button>
+          <button aria-pressed={view === "photos"} className={view === "photos" ? "on" : ""} onClick={() => setView("photos")} data-testid="log-view-photos">Photos{photoCount ? ` (${photoCount})` : ""}</button>
+        </div>
+      )}
+      {view === "photos" && shown.length > 0 && <PhotoLibrary brews={shown} narrowed={nOn || Boolean(q.trim()) || bagId != null} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null} onOpenBrew={dialogs.open} />}
+      {view === "list" && months.map((m) => (
         <section key={m.key} className="log-month" aria-labelledby={`month-${m.key}`}>
           <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span><span className="muted small">{m.brews.length} {m.brews.length === 1 ? "cup" : "cups"}</span></h2>
           <ul className="log">
@@ -201,6 +216,7 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
   const numbers = [grind !== "—" ? grind : null, `${b.doseG} g / ${b.waterG} g`, fmtRatio(ratioOf(b.doseG, b.waterG)), b.tempC != null ? temp.fmt(b.tempC) : null, b.totalTimeSec != null ? fmtTime(b.totalTimeSec) : null].filter(Boolean) as string[];
   const recipeChip = coffee && b.coffee && b.recipeName ? b.recipeName : null;
   const stepSummary = timelineSummary(b.timeline);
+  const drink = drinkWords(b);
   const thumbnail = b.photos?.[0] ?? (coffee ? bag?.photo : null);
   return (
     <li className="card entry" data-testid={`brew-${b.id}`}>
@@ -222,9 +238,10 @@ export function BrewEntry({ b, bag, meId, actions, readOnly = false, coffee = tr
           { label: "Edit", onClick: () => actions.edit(b), testId: "edit-brew" },
         ]} />}
         </div>
-        {(b.rating != null || recipeChip || b.waterName) && (
+        {(b.rating != null || recipeChip || b.waterName || drink) && (
           <div className="brew-rated">
             {b.rating != null && <Stars value={b.rating} />}
+            {drink && <span className="chip" data-testid="brew-drink">{drink}</span>}
             {recipeChip && <span className="chip">{recipeChip}</span>}
             {b.waterName && <span className="chip water-chip"><span className="sr-only">Water: </span><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d={NAV_ICONS.drop} fill="currentColor" /></svg>{b.waterName}</span>}
           </div>
@@ -276,6 +293,7 @@ export function BrewFacts({ brew: b, stepsOpen = false }: { brew: Brew; stepsOpe
   const facts: [string, string | null, ReactNode?][] = [
     ["Brewer", b.brewerName],
     ["Grind category", b.method ? METHOD_LABELS[b.method] : null],
+    ["Drink", drinkWords(b) || null],
     ["Coffee", bag ? `${bag.name}${bag.roaster ? ` · ${bag.roaster}` : ""}` : b.coffee],
     ["Dose", `${b.doseG} g`],
     ["Estimated caffeine", caffeine ? `${caffeine.value} mg${caffeine.sub ? ` · ${caffeine.sub}` : ""}` : null, caffeine?.action],
@@ -409,7 +427,11 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
   );
 }
 
-export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[] };
+/** The drink fields still as a recipe left them (or empty), so picking another recipe may replace them; edited ones stay. */
+const sameDrink = (a: DrinkValue, b: DrinkValue) => a.drink.trim() === b.drink.trim() && a.milkG === b.milkG && a.milkType.trim() === b.milkType.trim()
+  || (!a.drink.trim() && a.milkG == null && !a.milkType.trim());
+
+export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null };
 export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings } = useData();
@@ -449,9 +471,18 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     processTags: brew?.processTags ?? draft?.processTags ?? [] as string[],
     roasterNoteScores: brew?.roasterNoteScores ?? [] as RoasterNoteScore[],
     sliders: brew?.sliders ?? Object.fromEntries((draft?.scales ?? []).map((x) => [x.id, x.stop])) as Record<string, number>,
+    ...drinkValue(brew ?? (draft?.drink || draft?.milkG != null || draft?.milkType ? draft : draftRecipe)),
     ...((resume?.f ?? {}) as {}),
   });
   const held = useHeldRatio(f.doseG, f.waterG, settings.defaultRatio);
+  // The brew's own method; a new log goes by its recipe, else its brewer (the drink fields are for espresso and moka).
+  const vocab = useBrewVocab();
+  // The same order as the server (`drinkValues`): the brew's method, its recipe's, its brewer's usual one. Unknown (no brewer
+  // and no recipe left) keeps a recorded drink showing rather than dropping it.
+  const pickedRecipe = recipes.find((r) => r.id === f.recipeId) ?? null;
+  const knownBrewer = gear.find((g) => g.id === f.brewerId);
+  const logMethod = brew?.method ?? pickedRecipe?.method ?? (knownBrewer ? methodOf({ method: null, brewerId: f.brewerId }, gear) : null);
+  const drinkShown = logMethod ? Boolean(vocab && asksDrink(logMethod, vocab)) : Boolean(f.drink || f.milkG != null || f.milkType);
   const waterLabel = gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "yield" : "water";
   // "Steps as brewed": an edit keeps the brew's record (or offers its steps to correct); a new log takes its recipe's steps, scaled
   // to the water, until one is changed. The last pour follows the water (`withWater`).
@@ -498,6 +529,10 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     const { photos, ...fields } = form;
     const body = { ...fields, ...(!brew || JSON.stringify(photos) !== JSON.stringify(savedBrew?.photos ?? []) ? { photos } : {}),
       recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null,
+      // The drink only where it's asked (a recipe's latte doesn't follow it onto a V60 brew).
+      ...(vocab && !drinkShown ? { drink: null, milkG: null, milkType: null } : drinkPayload(drinkValue(f))),
+      // A new log from a recipe records the recipe's method, so the server judges the drink as the form did.
+      ...(!brew && pickedRecipe?.method ? { method: pickedRecipe.method } : {}),
       // A new brew keeps its recipe's target time; an edit keeps the brew's own (the server merges it).
       ...(!brew && recipeOf?.targetSec != null ? { targetSec: recipeOf.targetSec } : {}),
       ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };
@@ -531,7 +566,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
               const r = recipes.find((x) => x.id === Number(e.target.value));
               if (r) held.setBoth(held.dose ?? r.doseG, held.water ?? r.waterG);
-              setF((x) => r ? { ...x, recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, grindSecondary: x.grindSecondary || ((!x.grinderId || x.grinderId === r.grinderId) ? r.grindSecondary ?? "" : ""), waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
+              setF((x) => r ? { ...x, recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, ...(sameDrink(drinkValue(x), drinkValue(recipes.find((y) => y.id === x.recipeId))) ? drinkValue(r) : {}), grindSecondary: x.grindSecondary || ((!x.grinderId || x.grinderId === r.grinderId) ? r.grindSecondary ?? "" : ""), waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
             }}>
               <option value="">{f.recipeName && !f.recipeId ? f.recipeName : "— none —"}</option>
               {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -572,6 +607,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             onStart={(i, sec) => setRec({ ...record, tl: setStepStart(record.tl, i, sec), edited: true })}
             onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, held.water); setRec({ ...record, tl: r.timeline, edited: true }); if (r.water !== held.water && r.water != null) held.setWaterTyped(r.water); }} />
         )}
+        <DrinkFields idPrefix="bl" method={logMethod} shown={drinkShown} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} self={f.brewerDrank} onSelf={(v) => set("brewerDrank", v)} />
         </>
         <div className="group">

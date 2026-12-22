@@ -27,9 +27,11 @@ try {
     notes: "Swirl at the end", steps: [{ label: "Bloom", atSec: 0, targetWaterG: 50, detail: null }, { label: "Pour", atSec: 45, targetWaterG: 250, detail: null }] });
   const loose = await call("POST", "recipes", { name: "Apply loose recipe", brewerId: brewer.id, method: "pourover", doseG: 15, waterG: 250, tempC: 93,
     steps: [{ label: "Bloom", atSec: 0, targetWaterG: 50, detail: "Pour 50 g and wait" }] });
-  made.recipes.push(recipe.id, loose.id);
+  const latteRecipe = await call("POST", "recipes", { name: "Apply latte recipe", brewerId: brewer.id, method: "espresso", doseG: 18, waterG: 36, steps: [], drink: "Latte", milkG: 110, milkType: "Oat" });
+  made.recipes.push(recipe.id, loose.id, latteRecipe.id);
   const brew = await call("POST", "brews", { coffee: "Apply test coffee", brewerId: brewer.id, grinderId: grinder.id, grindSetting: range.low, doseG: 15, waterG: 250, tempC: 93, rating: 3.5, notes: "Bright", tasteTags: ["sour"], sliders: { strength: 3 } });
-  made.brews.push(brew.id);
+  const shot = await call("POST", "brews", { coffee: "Apply test shot", brewerId: brewer.id, method: "espresso", doseG: 18, waterG: 36, rating: 4, notes: "Silky" });
+  made.brews.push(brew.id, shot.id);
   const water = await call("POST", "water", { name: "Apply test water", baseId: "distilled", volume: 1, volumeUnit: "L", additives: [{ additiveId: "epsom-salt", name: "Epsom salt", amount: 0.1, unit: "g" }], notes: "For light roasts" });
   const tapWater = await call("POST", "water", { name: "Apply tap water", baseId: null, baseName: "Tap", baseGh: 120, baseKh: 80, volume: 1, volumeUnit: "L", additives: [] });
   made.water.push(water.id, tapWater.id);
@@ -50,8 +52,11 @@ try {
     "Fill it": { ...empty, actions: [{ type: "set_remaining", bagId: bag.id, grams: 250 }] }, "Bring it back": action("unfinish_bag"),
     "Change the price": { ...empty, bags: [{ ...noBag, editId: bag.id, price: 21.5 }] },
     "More water": { ...empty, recipes: [{ ...noRecipe, editId: recipe.id, waterG: 300 }] },
+    "Make the latte a pour-over": { ...empty, recipes: [{ ...noRecipe, editId: latteRecipe.id, method: "pourover" }] },
     "More water, loose": { ...empty, recipes: [{ ...noRecipe, editId: loose.id, waterG: 300 }] },
     "Rate the brew": { ...empty, brews: [{ ...noBrew, editId: brew.id, rating: 4.5 }] },
+    "It was an oat latte": { ...empty, brews: [{ ...noBrew, editId: shot.id, drink: "Latte", milkG: 200, milkType: "Oat" }] },
+    "Make the pour-over a latte": { ...empty, brews: [{ ...noBrew, editId: brew.id, drink: "Latte", milkG: 200, milkType: null }] },
     "It was a bit sour": { ...empty, brews: [{ ...noBrew, editId: brew.id, scales: [{ id: "extraction", stop: 2 }, { id: "strength", stop: 4 }] }] },
     "More epsom": { ...empty, waters: [{ editId: water.id, name: null, baseId: null, volume: null, volumeUnit: null, notes: null, additives: [{ concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 0.2, unit: "g" }] }] },
     "Use distilled": { ...empty, waters: [{ editId: tapWater.id, name: null, baseId: "distilled", volume: null, volumeUnit: null, notes: null, additives: [] }] },
@@ -133,6 +138,16 @@ try {
     assert.deepEqual(a.steps.map((s) => s.targetWaterG), [60, 300], "the steps follow the water, as in the editor");
   }, ["Water: 250 g → 300 g", "Steps: water targets scaled to the new water"]);
   await applyEach("Rate the brew", "Brew changed", "brews", brew.id, ["rating", "drinkers"], (a) => assert.equal(a.rating, 4.5));
+  // A drink on an espresso brew applies in one tap; on a pour-over it would be dropped, so it opens the editor instead.
+  await applyEach("It was an oat latte", "Brew changed", "brews", shot.id, ["drink", "milkG", "milkType", "drinkers"], (a) => assert.deepEqual([a.drink, a.milkG, a.milkType], ["Latte", 200, "Oat"]),
+    ["Drink: — → Latte", "Milk: — → 200 g", "Milk type: — → Oat"]);
+  await ask("Make the pour-over a latte");
+  assert.equal(await page.getByTestId("assistant-apply").count(), 0, "a drink for a pour-over: review only");
+  // A method change that would clear the recipe's saved drink: no one-tap Apply, and the chat says why.
+  await ask("Make the latte a pour-over");
+  await page.getByTestId("assistant-review-why").last().waitFor();
+  assert.equal(await page.getByTestId("assistant-apply").count(), 0, "a method change that clears the drink: review only");
+  assert.match(await page.getByTestId("assistant-review-why").last().innerText(), /Latte · 110 g oat milk would be cleared/);
   // Scales: the brew's other answers stay; each moved scale is a line in its words.
   await applyEach("It was a bit sour", "Brew changed", "brews", brew.id, ["sliders", "drinkers"], (a) => assert.deepEqual(a.sliders, { strength: 4, extraction: 2 }),
     ["Sour or bitter: — → a bit sour", "Strength: just right → a bit strong"]);

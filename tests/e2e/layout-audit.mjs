@@ -55,6 +55,21 @@ const PAGES = [
   { name: "Stash ⋯ menu", hash: "brew/stash", act: async (p) => p.locator('[data-testid="bag-1"] .menu .icon-btn').click() },
   { name: "Stash use coffee", hash: "brew/stash", act: async (p) => { await p.locator('[data-testid="bag-1"] .menu .icon-btn').click(); await p.getByRole("menuitem", { name: "Use coffee…" }).click(); await p.locator('[data-testid="bag-use"]').waitFor(); } },
   { name: "Brew Log", hash: "brew/log" },
+  // The Photos view (with a brew photo made here), then its large view. The view is a per-device pref: set back to List after.
+  ...[false, true].map((large) => ({ name: large ? "Brew Log photo viewer" : "Brew Log photos", hash: "brew/log", dialog: large, act: async (p) => {
+    await p.evaluate(async () => {
+      if ((await (await fetch("/api/brews")).json()).some((b) => b.photos?.length)) return;
+      const c = document.createElement("canvas"); c.width = 480; c.height = 640; c.getContext("2d").fillRect(0, 0, 480, 640);
+      const f = new FormData(); f.append("photo", await new Promise((r) => c.toBlob(r, "image/jpeg")), "cup.jpg");
+      const { photo } = await (await fetch("/api/brew-photos", { method: "POST", body: f })).json();
+      await fetch("/api/brews", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ doseG: 18, waterG: 36, method: "espresso", coffee: "Audit Latte", photos: [photo] }) });
+    });
+    await p.reload();
+    await p.getByTestId("log-view-photos").click();
+    await p.getByTestId("photo-tile").first().waitFor();
+    await p.evaluate(() => localStorage.setItem("brewlab.log.view", JSON.stringify("list")));
+    if (large) { await p.getByTestId("photo-tile").first().click(); await p.getByTestId("photo-viewer").waitFor(); }
+  } })),
   { name: "Coffee page", hash: "brew/stash/bag-1", act: async (p) => p.getByTestId("coffee-1").waitFor() },
   ...["best", "settings", "compare", "compass"].map((t) => ({ name: `Coffee page dialing in ${t}`, hash: "brew/stash/bag-1", act: async (p) => {
     await p.getByTestId(`dial-tab-${t}`).click();
@@ -88,7 +103,7 @@ const PAGES = [
     await p.getByTestId("chart-coffee-origin").getByRole("button", { name: /Open details/ }).first().click();
     await p.getByTestId("insights-drill").waitFor();
   } },
-  { name: "Insights gear", hash: "brew/insights/gear" },
+  { name: "Insights setup", hash: "brew/insights/setup" },
   { name: "Insights taste", hash: "brew/insights/taste" },
   { name: "Insights brewing", hash: "brew/insights/brewing" },
   { name: "Insights cups list", hash: "brew/insights/taste", act: async (p) => { const c = p.getByTestId("taste-compass"); if (!(await c.count())) return; await c.scrollIntoViewIfNeeded(); const h = c.locator("rect.hit[role=button]").first(); if (await h.count()) { await h.click(); await p.getByTestId("taste-drill").waitFor(); } } },
@@ -119,6 +134,16 @@ const PAGES = [
   { name: "Settings · Your data", hash: "more/settings/data" },
   { name: "Settings · App", hash: "more/settings/app" },
   { name: "dialog: Brew setup", hash: "brew/recipes", dialog: true, act: async (p) => p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click() },
+  { name: "dialog: Brew setup, a latte", hash: "brew/recipes", dialog: true, act: async (p) => {
+    const id = await p.evaluate(async () => {
+      const have = (await (await fetch("/api/recipes")).json()).find((r) => r.name === "Audit Latte");
+      return have?.id ?? (await (await fetch("/api/recipes", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Audit Latte", brewerId: "aeropress", method: "espresso", doseG: 18, waterG: 36, steps: [], drink: "Latte", milkType: "Oat" }) })).json()).id;
+    });
+    await p.reload();
+    await p.locator(`[data-testid="recipe-${id}"] [data-testid="recipe-brew"]`).click();
+    await p.locator("#sd-milk-type").scrollIntoViewIfNeeded();
+  } },
   { name: "dialog: Timer", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.waitForTimeout(300); } },
   { name: "dialog: Timer running", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.waitForTimeout(300); } },
   { name: "dialog: Save to Brew Log", hash: "brew/recipes", dialog: true, act: async (p) => { await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click(); await p.getByRole("button", { name: "Ready to brew" }).click(); await p.getByRole("button", { name: "Start timer" }).click(); await p.getByRole("button", { name: "Finish" }).click(); } },

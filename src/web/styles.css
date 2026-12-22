@@ -1937,3 +1937,21 @@ div.group > :is(label.check, .check-info) input[type="checkbox"]:checked::after 
 .photo-large { display: block; max-width: 100%; max-height: calc(100dvh - 140px); margin: 0 auto; border-radius: 12px; object-fit: contain; }
 
 .photo-unavailable { display: block; padding: 6px; overflow-wrap: anywhere; }
+/* The Brew Log's Photos view: square tiles, the date (and rating) on a scrim so they read on any photo. */
+ul.plain.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+@media (min-width: 600px) { ul.plain.photo-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; } }
+.photo-tile { position: relative; display: block; width: 100%; aspect-ratio: 1; padding: 0; margin: 0; border: 0; min-height: 0; border-radius: 10px; overflow: hidden; background: var(--surface-2); cursor: zoom-in; }
+.photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-tile .photo-unavailable { height: 100%; display: grid; place-items: center; text-align: center; }
+.photo-tile-date, .photo-tile-rating { position: absolute; bottom: 4px; padding: 1px 6px; border-radius: 6px; font-size: var(--fs-label); font-weight: 600; line-height: 1.4; color: #fff; background: rgb(0 0 0 / .58); pointer-events: none; }
+.photo-tile-date { left: 4px; }
+.photo-tile-rating { right: 4px; }
+.log-view { align-self: flex-start; }
+/* The large view leaves room for the caption above the footer. */
+.photo-viewer-img { max-height: calc(100dvh - 300px); }
+/* Short landscape (a phone on its side, the Duo's outer screen): the photo beside its caption, as tall as the dialog allows. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .photo-viewer { flex-direction: row; align-items: flex-start; }
+  .photo-viewer .photo-viewer-img { max-height: calc(100dvh - 150px); max-width: 62%; margin: 0; flex: none; }
+  .photo-viewer > .stack { flex: 1; min-width: 0; }
+}

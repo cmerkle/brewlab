@@ -5,16 +5,10 @@ import { CaffeineInfo } from "../CaffeineInfo";
 import { ChartCard, ColumnChart } from "./charts";
 
 const mg = (value: number) => Math.round(value).toLocaleString();
-const fullDate = (date: Date) => date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-
-export function CaffeineChart({ intake, unit, personId, ownLimit, onBucket }: {
-  intake: ReturnType<typeof dailyCaffeine<Brew>>; unit: Unit;
-  personId?: number; ownLimit: number; onBucket: (label: string, cups: Brew[]) => void;
-}) {
+/** The daily limit of the person in view: your own setting, or another person's (null while it loads or if it can't be read). */
+export function useCaffeineLimit(personId: number | undefined, ownLimit: number): number | null {
   // Kept with whose it is, so switching people never shows the last person's limit while the new one loads.
   const [otherLimit, setOtherLimit] = useState<{ personId: number; limitMg: number } | null>(null);
-  const limit = personId == null ? ownLimit : otherLimit?.personId === personId ? otherLimit.limitMg : null;
-  const { today, buckets } = intake;
   useEffect(() => {
     if (personId == null) return;
     let live = true;
@@ -22,12 +16,26 @@ export function CaffeineChart({ intake, unit, personId, ownLimit, onBucket }: {
       .then(({ limitMg }) => { if (live) setOtherLimit({ personId, limitMg }); }, () => { if (live) setOtherLimit(null); });
     return () => { live = false; };
   }, [personId]);
+  return personId == null ? ownLimit : otherLimit?.personId === personId ? otherLimit.limitMg : null;
+}
+
+/** "Today · 180 / 400 mg" (no limit: "Today · 180 mg"). */
+export const caffeineTodayWords = (today: number, limit: number | null) => `Today · ${mg(today)}${limit != null ? ` / ${mg(limit)}` : ""}\u00a0mg`;
+
+const fullDate = (date: Date) => date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+
+/** `limit`: the page's `useCaffeineLimit` (one lookup, so the Overview card and the chart agree). */
+export function CaffeineChart({ intake, unit, limit, onBucket }: {
+  intake: ReturnType<typeof dailyCaffeine<Brew>>; unit: Unit;
+  limit: number | null; onBucket: (label: string, cups: Brew[]) => void;
+}) {
+  const { today, buckets } = intake;
   const title = unit === "day" ? "Daily caffeine intake" : `Average daily caffeine by ${unit}`;
   const amountUnit = unit === "day" ? "mg" : "mg/day";
   const bucketTitle = (bucket: (typeof buckets)[number]) => unit === "week" ? `Week of ${fullDate(bucket.start)}`
     : unit === "day" ? fullDate(bucket.start) : bucket.label;
   return <ChartCard wide title={title} testId="chart-caffeine"
-    sub={<span data-testid="caffeine-today">Today · {mg(today)}{limit != null ? ` / ${mg(limit)}` : ""} mg estimated</span>}
+    sub={<span data-testid="caffeine-today">{caffeineTodayWords(today, limit)} estimated</span>}
     action={<CaffeineInfo />}
     table={{ head: [unit, `Estimated caffeine (${amountUnit})`, "Cups"], rows: buckets.map((bucket) => [bucketTitle(bucket), mg(bucket.value), bucket.items.length]) }}>
     <ColumnChart unit={[amountUnit, amountUnit]} format={mg} ariaLabel={title}

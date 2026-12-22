@@ -100,3 +100,14 @@ test("blend components with a 0% share don't count, and the bag name guides only
   const mixed = estimateCaffeineMg(brew, { name: "Fictional Half Caff", components: [{ species: "Arabica", pct: 50, decaffeination: "none" }, { species: "Arabica", pct: 50 }] }, model);
   assert.equal(Math.round(mixed * 10) / 10, Math.round((216 + 113.4) / 2 * 10) / 10);
 });
+
+test("a measured variety or species replaces the Arabica value, in a bag and in a blend component", () => {
+  const brew = { method: "pourover", doseG: 20, waterG: 320 };
+  const mg = (bag) => Math.round(estimateCaffeineMg(brew, bag, model) * 10) / 10;
+  assert.equal(mg({ name: "Fictional Lot", species: "Arabica", variety: "Laurina" }), 126, "Laurina 7 mg/g");
+  assert.equal(mg({ name: "Fictional Lot", species: "Arabica", variety: "Bourbon Pointu" }), 126, "an alias finds it");
+  assert.equal(mg({ name: "Fictional Lot", species: "Arabica", variety: "Laurina, Bourbon" }), 171, "Laurina with an unmeasured variety averages them");
+  assert.equal(mg({ name: "Fictional Lot", species: "Eugenioides" }), 91.8, "Eugenioides 5.1 mg/g");
+  assert.equal(mg({ name: "Fictional Blend", components: [{ species: "Arabica", variety: "Laurina", pct: 50 }, { species: "Arabica", variety: "Typica", pct: 50 }] }), 171);
+  assert.equal(mg({ name: "Fictional Decaf", species: "Arabica", variety: "Laurina", decaffeination: "swiss-water" }), 10.8, "decaf still wins");
+});

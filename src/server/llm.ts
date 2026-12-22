@@ -295,11 +295,14 @@ export const BrewRecipeOut = z.object({
   grindSecondary: z.string().nullable(), notes: z.string(), preparation: z.string(),
   steps: z.array(z.object({ label: z.string(), detail: z.string(), atSec: z.number(), targetWaterG: z.number().nullable() })),
   targetSec: z.number().nullable().describe("when the whole brew should finish, in seconds, e.g. 30 for an espresso shot or 195 for a pour-over; null when there's no usual target"),
+  drink: z.string().nullable().default(null).describe("espresso or moka only: the drink it's for (one of the listed drinks) when the drinker asks for a milk drink or their history is milk drinks; null otherwise"),
+  milkG: z.number().nullable().default(null).describe("milk in grams for a milk drink (a typical amount for it); null for no milk"),
+  milkType: z.string().nullable().default(null).describe("the milk, only when the drinker says or their history shows it; null otherwise"),
 });
 export type BrewRecipeOutT = z.infer<typeof BrewRecipeOut>;
 /** A recommendation; the target time, added later, may be left out (= none). */
 const recipeOutOf = (x: unknown): BrewRecipeOutT =>
-  validated(BrewRecipeOut, x && typeof x === "object" && !Array.isArray(x) ? { targetSec: null, ...(x as object) } : x, "Recipe");
+  validated(BrewRecipeOut, x && typeof x === "object" && !Array.isArray(x) ? { targetSec: null, drink: null, milkG: null, milkType: null, ...(x as object) } : x, "Recipe");
 
 /**
  * The assistant's reply: an answer plus reviewable drafts (new items, or changes to an existing one by
@@ -317,12 +320,17 @@ const BrewDraftOut = z.object({
   rating: z.number().min(0.5).max(5).multipleOf(0.5).nullable(),
   tasteTags: z.array(z.string().max(60)).max(30), processTags: z.array(z.string().max(60)).max(30), notes: z.string().max(5000).nullable(),
   totalTimeSec: z.number().min(0).max(36000).nullable(),
+  drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
+  milkG: z.number().min(0).max(2000).nullable().default(null).describe("milk in grams, only when stated"), milkType: z.string().max(60).nullable().default(null).describe("the milk, in Brewlab's words when one fits (listed in the instructions); only when stated"),
   /** The scales (How it brewed / Flavour): a scale id and its stop, 1–5 (3 = the middle). */
   scales: z.array(z.object({ id: z.string().max(40), stop: z.number().int().min(1).max(5) })).max(10).default([])
     .describe("How it brewed / Flavour scale answers the person gave: scale id and stop 1-5 (3 = the middle); empty when they gave none"),
 });
 const RecipeDraftOut = z.object({ editId: editId("recipe"), name: z.string().max(200).nullable(), brewerId: z.string().max(100).nullable(), grinderId: z.string().max(100).nullable(), inventoryId: z.number().int().nullable(),
-  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), targetSec: z.number().int().min(1).max(36000).nullable().describe("when the whole brew should finish, in seconds (e.g. 30 for an espresso shot); null when unknown"), notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) });
+  coffee: z.string().max(200).nullable().describe("the coffee's name when it isn't a bag in the Stash (inventoryId null); null when inventoryId is set"), method: z.enum(METHODS).nullable(), roastLevel: z.string().max(200).nullable(), doseG: z.number().min(0.1).max(500).nullable(), waterG: z.number().min(1).max(5000).nullable(), tempC: z.number().min(0).max(100).nullable(), grindSetting: z.number().min(0).max(10000).nullable(), targetSec: z.number().int().min(1).max(36000).nullable().describe("when the whole brew should finish, in seconds (e.g. 30 for an espresso shot); null when unknown"),
+  drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
+  milkG: z.number().min(0).max(2000).nullable().default(null).describe("milk in grams, only when stated"), milkType: z.string().max(60).nullable().default(null).describe("the milk, in Brewlab's words when one fits (listed in the instructions); only when stated"),
+  notes: z.string().max(5000).nullable(), steps: z.array(z.object({ label: z.string().max(200), detail: z.string().max(500).nullable(), atSec: z.number().min(0).max(36000).nullable(), targetWaterG: z.number().min(0).max(5000).nullable() })).max(50) });
 const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe("id of the person's gear to change (only the fields to change are filled), or null for new gear"), name: z.string().max(200).nullable(), type: z.enum(["grinder", "brewer", "other"]).nullable(), brand: z.string().max(200).nullable(), details: z.string().max(2000).nullable(), units: z.string().max(50).nullable(), burrs: z.string().max(200).nullable(), defaultMethod: z.enum(METHODS).nullable() });
 const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable().default(null), producer: z.string().max(200).nullable().default(null), elevationLow: z.number().min(0).max(5000).nullable().default(null).describe("elevation in metres (convert feet: × 0.3048); the lower end of a stated range, or the one number"), elevationHigh: z.number().min(0).max(5000).nullable().default(null).describe("the top of a stated elevation range in metres; null for one number"),
   decaffeination: DecaffeinationOut,

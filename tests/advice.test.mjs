@@ -418,6 +418,7 @@ test("stash recommendations use selected gear and brew history, and reject unsaf
   assert.equal((await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).status, 503);
   Object.assign(process.env, { LLM_PROVIDER: "openai-compatible", LLM_MODEL: "recipe-test", LLM_BASE_URL: `http://127.0.0.1:${ai.address().port}/v1` });
   AI_REPLY = { name: "Morning pour-over", brewerId: brewer.id, grinderId: grinder.id, method: "pourover", doseG: 18, waterG: 300, tempC: 94, grindSetting: 5, grindSecondary: null, notes: "Adjust to taste", preparation: "Rinse the filter", steps: [{ label: "Bloom", detail: "Pour gently", atSec: 0, targetWaterG: 50 }, { label: "Pour", detail: "Finish pouring", atSec: 45, targetWaterG: 300 }] };
+  const AI_REPLY0 = AI_REPLY;
   const result = await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request);
   assert.equal(result.status, 200, JSON.stringify(result.body));
   assert.equal(result.body.inventoryId, bag.id);
@@ -428,6 +429,15 @@ test("stash recommendations use selected gear and brew history, and reject unsaf
   AI_REPLY = { ...AI_REPLY, targetSec: -5 };
   assert.equal((await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).body.targetSec, null, "an impossible target is dropped, the plan kept");
   AI_REPLY = { ...AI_REPLY, targetSec: null };
+  // A drink only for espresso or moka, in the list's spelling.
+  AI_REPLY = { ...AI_REPLY, drink: "latte", milkG: 200, milkType: "oat milk" };
+  let r = (await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).body;
+  assert.deepEqual([r.drink, r.milkG, r.milkType], [null, null, null], "a pour-over recommendation has no drink");
+  assert.match(prompts.at(-1), /Flat white \(about 110 g milk\)/, "the prompt lists the drinks");
+  AI_REPLY = { ...AI_REPLY, method: "moka", doseG: 18, waterG: 36, steps: [{ label: "Pull", detail: "", atSec: 0, targetWaterG: 36 }], grindSetting: null };
+  r = (await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).body;
+  assert.deepEqual([r.drink, r.milkG, r.milkType], ["Latte", 200, "Oat"], JSON.stringify(r));
+  AI_REPLY = { ...AI_REPLY, method: "pourover", doseG: 18, waterG: 300, steps: AI_REPLY0.steps, grindSetting: 5, drink: null, milkG: null, milkType: null };
   AI_REPLY = { ...AI_REPLY, grindSecondary: "invented secondary dial" };
   assert.equal((await call("POST", `/api/inventory/${bag.id}/recommend-brew`, request)).body.grindSecondary, null, "a grinder without a separate adjustment cannot receive a secondary setting");
   const dual = (await call("POST", "/api/gear", { name: "Dual dial test grinder", type: "grinder", units: "rotations", grindRanges: { ...spec.zp6.grindRanges, secondaryLabel: "Fine dial" } })).body;

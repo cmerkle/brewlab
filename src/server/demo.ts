@@ -2,6 +2,7 @@
 // thrown away after a while idle. Nothing a visitor does reaches another visitor, the disk or the
 // internet: the endpoints that would (photo and link import, AI keys, backups, restore, the update
 // check, metrics) answer 403. See docs/DEMO.md.
+import fs from "node:fs";
 import express, { type Request, type Response, type NextFunction } from "express";
 import { routePath } from "./route-path.js";
 import crypto from "node:crypto";
@@ -39,6 +40,9 @@ const BLOCKED: [method: string, re: RegExp][] = [
   ["*", /^\/api\/auth\/(smtp|forgot)(\/|$)/], // no email from the demo
   ["*", /^\/uploads\//],
 ];
+/** The demo history's photo files (demo/history.mjs `PHOTOS`), served read-only. */
+let demoPhotos = new Set<string>();
+
 export const blocked = (method: string, p: string) => { const at = routePath(p); return BLOCKED.some(([m, re]) => (m === "*" || m === method) && re.test(at)); };
 
 interface Sandbox { db: DB; app: express.Express; last: number }
@@ -59,8 +63,11 @@ async function buildTemplate(): Promise<Buffer> {
   try {
     await api("POST", "/api/setup/demo");
     await api("POST", "/api/setup/complete");
-    const { addHistory } = await import(pathToFileURL(path.join(DEMO_DIR, "history.mjs")).href);
+    const { addHistory, PHOTOS } = await import(pathToFileURL(path.join(DEMO_DIR, "history.mjs")).href);
+    demoPhotos = new Set<string>(Array.isArray(PHOTOS) ? PHOTOS : []);
     const added = await addHistory(api);
+    // The history's cup photos are files shipped in demo/photos (never written to /data): linked directly, served read-only below.
+    for (const { brewId, file } of added.photos ?? []) db.prepare("UPDATE brews SET photos=? WHERE id=?").run(JSON.stringify([`/uploads/${file}`]), brewId);
     console.log(`[demo] template: demo data + ${added.bags} bags and ${added.brews} brews of history`);
   } finally {
     server.close();
@@ -120,6 +127,15 @@ export async function demoApp() {
   app.get("/api/health", (req, res, next) => {
     if (cookieId(req)) return next();
     res.json({ ok: true, demo: true, sandboxes: boxes.size, version: VERSION });
+  });
+
+  // The demo history's drawn cup photos (demo/photos): the same for every visitor, read-only; other uploads stay blocked.
+  app.get(/^\/uploads\/(brew-u1-[a-f0-9]{32}\.jpg)$/, (req, res, next) => {
+    // Only the files the history lists, not whatever else matches the pattern in that folder.
+    const name = path.basename(req.path);
+    const file = path.join(DEMO_DIR, "photos", name);
+    if (!demoPhotos.has(name) || !fs.existsSync(file)) return next();
+    res.set("Cache-Control", "public, max-age=86400").sendFile(file);
   });
 
   app.use((req, res, next) => {

@@ -87,6 +87,12 @@ that stores what it opens to refuse such a document.
   - espresso pressure, pre-infusion and basket;
   - the filter;
   - additions, each with its amount, temperature and note ("Iced." when ice is one);
+- **Milk:** on an espresso or moka recipe, the first `milk` addition also fills the recipe's milk (its amount in grams;
+  ounces converted) and, when a part of its note names one of Brewlab's milks or drinks ("Latte, Oat milk"), the milk
+  type and the drink. Sharing a recipe with milk sends one `milk` addition: the grams, and the drink and milk in its
+  note (the format has no drink field). A drink without milk (an Americano, a plain espresso) goes in the notes as its
+  own paragraph, `Drink: Americano.`, and reading an espresso or moka recipe takes that paragraph back into the drink. A
+  milk addition the milk fields say in full isn't repeated in the recipe's notes.
   - author and source link.
 - **Translations:** a document's own translations (`localizations`) are picked by BCP-47 lookup from your
   browser's languages. The document's own language counts if it comes first. Step wording is used only when
@@ -124,7 +130,7 @@ A recipe or bag saved from CoffeeJSON keeps the element it came from with what i
 column on `recipes` and `inventory_items`: `{ raw, base }`, ≤ 64 KB, never sent with the recipe or bag, only
 `fromCoffeeJson`). Sharing it again sends that element. Only the fields you changed since opening are
 replaced: present values win and absent ones are removed. Everything else rides along: windows, millilitres,
-author, links, images, additions, translations, and members Brewlab doesn't know. The format asks this of a
+author, links, images, additions (a changed milk replaces only the `milk` addition), translations, and members Brewlab doesn't know. The format asks this of a
 round trip. Changed wording (name, notes, steps) drops the translations, which would no longer match. A
 changed grind replaces the grinder and setting and keeps the sender's size and microns. `bean_ref` and a
 coffee's `id` aren't sent: a share links its recipes by putting them in the same file. A new dose replaces the sender's

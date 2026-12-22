@@ -112,5 +112,30 @@
     { "id": "sweetness", "label": "Sweetness", "low": "Not sweet", "high": "Sweet", "kind": "flavour" },
     { "id": "aroma", "label": "Aroma intensity", "low": "Faint", "high": "Pronounced", "middle": "Moderate", "kind": "flavour", "named": true },
     { "id": "bitterness", "label": "Bitterness", "low": "None", "high": "Very bitter", "kind": "flavour", "retired": true }
+  ],
+  "drinksAbout": "What an espresso or moka brew was made into (asked for the drinkMethods only). A milk drink's milkG is a typical amount in grams, shown as a hint and never filled in for you. Aliases are matched when a drink is saved; anything else is kept as typed.",
+  "drinkMethods": ["espresso", "moka"],
+  "drinks": [
+    { "label": "Espresso", "aliases": ["shot", "doppio"] },
+    { "label": "Ristretto" },
+    { "label": "Lungo" },
+    { "label": "Americano", "aliases": ["long black"] },
+    { "label": "Macchiato", "milk": true, "milkG": 20, "aliases": ["espresso macchiato"] },
+    { "label": "Cortado", "milk": true, "milkG": 60, "aliases": ["gibraltar"] },
+    { "label": "Flat white", "milk": true, "milkG": 110 },
+    { "label": "Cappuccino", "milk": true, "milkG": 120 },
+    { "label": "Latte", "milk": true, "milkG": 200, "aliases": ["caffe latte", "caffè latte", "café latte", "cafe latte"] },
+    { "label": "Mocha", "milk": true, "milkG": 180, "aliases": ["caffe mocha", "mochaccino"] },
+    { "label": "Iced latte", "milk": true, "milkG": 180 }
+  ],
+  "milkTypes": [
+    { "label": "Whole", "aliases": ["whole milk", "full fat", "full-fat"] },
+    { "label": "Semi-skimmed", "aliases": ["2%", "reduced fat", "semi skimmed"] },
+    { "label": "Skimmed", "aliases": ["skim", "nonfat", "fat free"] },
+    { "label": "Lactose-free" },
+    { "label": "Oat" },
+    { "label": "Almond" },
+    { "label": "Soy", "aliases": ["soya"] },
+    { "label": "Coconut" }
   ]
 }

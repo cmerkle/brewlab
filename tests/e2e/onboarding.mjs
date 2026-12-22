@@ -973,20 +973,20 @@ try {
   await tl.getByRole("button", { name: "Chart" }).click();
   await tl.locator("rect.hit").last().focus();
   check(/brew/.test(await tl.locator(".tip").innerText()), "keyboard focus on a column shows its tooltip");
-  // Gear and recipes live on Insights' Gear tab.
+  // What you brew with lives on Insights' Setup tab.
   const tab = (name) => p.getByTestId("insights-tabs").getByRole("link", { name, exact: true }).click();
-  await tab("Gear");
+  await tab("Setup");
   const brewers = p.getByTestId("chart-brewers");
   check(/Hario V60 02/.test(await brewers.innerText()), "brews per brewer lists the V60");
   // Gear by coffee used: grams per grinder add up to the brews that recorded a grinder
-  await p.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Coffee brewed" }).click();
+  await p.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Coffee brewed" }).click();
   const gr = p.getByTestId("chart-grinders");
   await gr.getByRole("button", { name: "Table" }).click();
   const gSum = (await gr.locator("tbody tr td:nth-child(2)").allInnerTexts()).reduce((a, t) => a + Number(t.replace(/[^\d.]/g, "")), 0);
   const want = Math.round(allBrews.filter((b) => b.grinderName).reduce((a, b) => a + (b.doseG ?? 0), 0));
   check(Math.abs(gSum - want) <= 1 && /Coffee \(g\)/.test(await gr.locator("thead").innerText()), `coffee used per grinder adds up (${gSum} g of ${want} g)`);
   await gr.getByRole("button", { name: "Chart" }).click();
-  await p.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Brews" }).click();
+  await p.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Brews" }).click();
   await tab("Overview");
   await p.locator(".heatmap > .hm-cell").first().waitFor();
   const hm = await p.evaluate(() => {

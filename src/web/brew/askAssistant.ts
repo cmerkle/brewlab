@@ -6,7 +6,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 export interface AskFocus {
   kind: "bag" | "recipe" | "brew" | "setup";
   id?: number | string | null;
-  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null } | null;
+  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null } | null;
   /** Shown in the assistant ("About: …"). */
   label: string;
 }
