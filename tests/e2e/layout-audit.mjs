@@ -103,7 +103,7 @@ const PAGES = [
     await p.getByTestId("chart-coffee-origin").getByRole("button", { name: /Open details/ }).first().click();
     await p.getByTestId("insights-drill").waitFor();
   } },
-  { name: "Insights gear", hash: "brew/insights/gear" },
+  { name: "Insights setup", hash: "brew/insights/setup" },
   { name: "Insights taste", hash: "brew/insights/taste" },
   { name: "Insights brewing", hash: "brew/insights/brewing" },
   { name: "Insights cups list", hash: "brew/insights/taste", act: async (p) => { const c = p.getByTestId("taste-compass"); if (!(await c.count())) return; await c.scrollIntoViewIfNeeded(); const h = c.locator("rect.hit[role=button]").first(); if (await h.count()) { await h.click(); await p.getByTestId("taste-drill").waitFor(); } } },

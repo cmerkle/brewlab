@@ -1,5 +1,5 @@
 // Insights → Taste and Brewing tabs: how your cups land on the scales and what goes with a good one, across coffees.
-// The two tabs share their filters (the Brew Log's facets; Overview, Coffee and Gear don't use them) and one weighting
+// The two tabs share their filters (the Brew Log's facets; Overview, Coffee and Setup don't use them) and one weighting
 // toggle: averages count each cup, or each coffee once (scatters, distributions, the compass and correlations always
 // count cups). The page's period applies as everywhere. The arithmetic is src/shared/taste.ts.
 import { useId, useMemo, useState, type ReactNode } from "react";

@@ -98,10 +98,13 @@ try {
   await p.locator(`[data-testid="recipe-${rec.id}"] [data-testid="recipe-brew"]`).click();
   await p.getByRole("button", { name: "Ready to brew" }).click();
   check((await p.getByTestId("timer-drink").innerText()) === "Latte · 180 g oat milk", "the timer says the drink");
+  await p.goto(`${BASE}/#/brew/insights/setup`);
+  await p.getByTestId("chart-drinks").waitFor();
+  check((await p.getByTestId("chart-drinks").innerText()).includes("Flat white"), "Insights → Setup has a Drinks card");
+  check(await p.getByTestId("chart-milks").count() === 1, "…and a Milks card");
   await p.goto(`${BASE}/#/brew/insights/gear`);
   await p.getByTestId("chart-drinks").waitFor();
-  check((await p.getByTestId("chart-drinks").innerText()).includes("Flat white"), "Insights → Gear has a Drinks card");
-  check(await p.getByTestId("chart-milks").count() === 1, "…and a Milks card");
+  check(p.url().endsWith("#/brew/insights/setup") && (await p.locator('[data-testid="insights-tabs"] a.on').innerText()) === "Setup", "the old Gear address opens Setup");
 } catch (e) {
   if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT });
   check(false, `unexpected: ${e.message}`);

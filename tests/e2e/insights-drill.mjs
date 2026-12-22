@@ -216,9 +216,9 @@ try {
   await details(a).getByRole("button", { name: /North Slope/ }).click();
   await a.getByTestId("brew-details").waitFor();
   await back(a);
-  await tab(a, "Gear");
+  await tab(a, "Setup");
   const brewers = a.getByTestId("chart-brewers");
-  await a.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Coffee brewed" }).click();
+  await a.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Coffee brewed" }).click();
   const gearMark = brewers.locator(".barlist-mark[role=button]");
   assert.match(await gearMark.getAttribute("aria-label"), /21 g/);
   await gearMark.press("Enter");

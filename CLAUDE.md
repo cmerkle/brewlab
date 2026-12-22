@@ -259,7 +259,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Insights** (`src/shared/insights.ts` pure functions, `src/web/insights/`): computed in the browser
   from the loaded brews and bags, plus Use coffee taps (`/api/coffee-uses`). Owner's choice 2026-12-17:
   `brewsMade` uses the brewer's `userId` and the person selected in Whose brews, including for `?who=`. Activity, ratios,
-  streak and Gear and recipes use those brews and their full doses. `cupsDrank` includes shared cups and excludes brews
+  streak and What you brew with (Setup tab) use those brews and their full doses. `cupsDrank` includes shared cups and excludes brews
   made for other people only. Coffee used, cost, ratings, coffee charts based on brews, Taste and Brewing use those cups.
   Grams use the person's share plus Use coffee taps where applicable. Household counts each brew once at full dose. The
   assistant's `brew_stats` uses the same split. Owner's choice 2026-12-17: chart marks open a shared `DrillSheet`
@@ -267,7 +267,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   The drill gives the period and count, includes Use coffee taps where applicable, and opens the brew or coffee page.
   Coffee used and spending can show per-period columns or running totals. A line's drill shows the selected day's contributions.
   Chart groups and text facets trim and fold case and show the most common spelling. Structured blends group by component
-  values, with each brew or bag counted once per group. Free-text origins stay as entered. Charts are hand-built SVG/HTML, one hue `--chart-1` (exception, owner's choice 2026-12-16: the Coffee and Gear tabs' ranked charts switch Bars / Donut per section (prefs `insights.coffeeChart`, `insights.gearChart`; `RankChart`/`Donut` in charts.tsx); donut slices take `--cat-1…8` in fixed order (the dataviz reference palette, validated for colour-blind separation on every theme's cards; light mode leans on the legend and Table view), `rankBy`'s folded Other is `--cat-other`; where a blend counts in several groups the slices are shares of the memberships (they add to 100%: `sliceValue`/`sliceBasis`, Other by its folded value) and the drill, hover/focus or the Table gives the share of brews/bags/coffee (`coverage`; owner's choice 2026-12-17), a legend names every slice in text colours and a focused/hovered slice shows in the middle)
+  values, with each brew or bag counted once per group. Free-text origins stay as entered. Charts are hand-built SVG/HTML, one hue `--chart-1` (exception, owner's choice 2026-12-16: the Coffee and Setup tabs' ranked charts switch Bars / Donut per section (prefs `insights.coffeeChart`, `insights.gearChart` (Setup's, kept under the tab's old name); `RankChart`/`Donut` in charts.tsx); donut slices take `--cat-1…8` in fixed order (the dataviz reference palette, validated for colour-blind separation on every theme's cards; light mode leans on the legend and Table view), `rankBy`'s folded Other is `--cat-other`; where a blend counts in several groups the slices are shares of the memberships (they add to 100%: `sliceValue`/`sliceBasis`, Other by its folded value) and the drill, hover/focus or the Table gives the share of brews/bags/coffee (`coverage`; owner's choice 2026-12-17), a legend names every slice in text colours and a focused/hovered slice shows in the middle)
   (from the person's accent via `palette()`: 3:1 on cards and chroma ≥ 0.1 (`chartBase`) — a muted accent is too low-chroma for marks;
   Copper's (the default) hand-tuned light #a85a22 / dark #cf7f3e), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
   `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (Overview: eight half-width cards in pairs — Brews per day + When you brew, Coffee used + Spent on beans, Cost per day + Average rating per day, Brew ratings + Brew ratios; Day/Week/Month sits with the period); an odd gear card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
@@ -276,13 +276,14 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   and counted, never guessed. Running totals
   (`cumulative`: grams from cups and Use coffee taps, spend from bag prices on their purchase date) are 2px lines with a
   10% wash, a snapping crosshair (←/→ when focused) and the total labelled at the end. The top filter row (period) scopes everything;
-  the Your coffee scope (brews or grams in the period / bags in the stash / every bag) and the Gear and recipes
+  the Your coffee scope (brews or grams in the period / bags in the stash / every bag) and the What you brew with
   measure (brews / grams: `rankBy(…, weight)`) sit on their sections. Days are local; "all time" starts at the first brew or Use coffee tap.
   *Bags in your stash* (Coffee tab, `StashTable.tsx`): open and unopened bags as a table (*Archived* adds finished ones, pref `insights.stashArchived`; Freshness is the Stash card's `MiniFreshness` bar, none for finished or frozen bags, and sorts along it: resting, peak, past, by day within each (a column's `sort`)), columns picked per device (`insights.stashColumns`, `STASH_COLUMNS`; Coffee always shown; default Coffee, Roaster, Roast, Status, Left), any heading sorts (numbers highest first, missing values last) and its funnel filters (`ColFilter`/`passes`: picked values for text, min/max for numbers, from/to days for dates; `insights.stashFilters`; only shown columns' filters apply; the panel sits above the table so the sideways-scrolling table can't clip it); numbers from `bagStats`/`effectiveWindow`/`restState` like the coffee page and Stash. *What you rate highest* = `bestRated(…, 1)` per group (bag fields, coffee, variety split by `varietiesOf`, recipe, brewer, grinder,
   water) drawn as `DriverList` against the same brews' average (fewer than 3 cups paler); its recipe filter hides while rating recipes.
   **Tabs** (`#/brew/insights/<tab>`, `INSIGHT_TABS`/`InsightsTabs` in Insights.tsx, rendered by App under the title bar like Settings'; owner-approved
-  2026-12-15): Overview (headline numbers, activity, running totals, rating/ratio charts), Coffee (Your coffee + What you rate highest), Gear (Gear and
-  recipes), Taste, Brewing. Switching tabs replaces the history entry (Back leaves Insights); the period and whose brews carry across tabs.
+  2026-12-15): Overview (headline numbers, activity, running totals, rating/ratio charts), Coffee (Your coffee + What you rate highest), Setup (What you brew with:
+  brewers, grinders, recipes, grind categories, waters, drinks, milks; owner's choice 2026-12-21, renamed from Gear: `#/brew/insights/gear` still
+  opens it and is replaced by `…/setup`), Taste, Brewing. Switching tabs replaces the history entry (Back leaves Insights); the period and whose brews carry across tabs.
   Person views use their decorated log and their Use coffee taps. Gear and brew activity use full doses from brews they made.
   `decorateBrews(..., whole: true)` keeps one full dose per household brew and combines ratings and scale answers from its drinkers
   at the usual half-star and whole-stop precision. Household and other-person details are read-only. Bag spend, finished bags and
@@ -346,7 +347,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   paragraph (owner's choice 2026-12-21: the format has no drink) and comes back from it); a carried element's milk is replaced only when the milk changed (`RecipeBase.milk`), other additions stay.
   Also: recipe search and the Recipes Drink / Milk filters; the assistant's search_brews (`drink`, `milk`) and search_recipes; Apply is
   withheld (`needsReview`) for a drink on a method that isn't a drink method; Recommend a brew may suggest a drink (`BrewRecipeOut`, the
-  prompt lists the drinks with their typical milk; `drinkValues` applied); Insights → Gear's Drinks and Milks cards (among drink-method
+  prompt lists the drinks with their typical milk; `drinkValues` applied); Insights → Setup's Drinks and Milks cards (among drink-method
   brews / milk drinks, shown once one is recorded); the Grafana "Milk drinks" row (`none` left out); the timer's summary (`timer-drink`);
   seed files (`seedDrink`). The demo history (`demo/history.mjs`) adds a Bambino, a flat white recipe and espresso drinks; six milk drinks
   get the drawn cup photos in `demo/photos` (`PHOTOS`): the online demo links them in the template and serves exactly those files
