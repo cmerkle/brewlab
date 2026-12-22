@@ -1,4 +1,5 @@
 import express from "express";
+import compression from "compression";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,8 @@ import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, migrat
 import { loadCatalog, loadWaterCatalog } from "./catalog.js";
 import { brewRouter, sweepUploads, mayUsePhoto, mayViewBrewPhoto } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
+import { careRouter } from "./routes-care.js";
+import { notifyDue, notifyRouter } from "./notify.js";
 import { waterRouter } from "./routes-water.js";
 import { tidyBags, moveBagNotes } from "./bags.js";
 import { discoverRouter, runRefresh } from "./routes-discover.js";
@@ -73,6 +76,11 @@ export function securityHeaders(_req: express.Request, res: express.Response, ne
   next();
 }
 
+/** Gzip for pages, scripts and JSON. The assistant's streamed lines go out as they're written, uncompressed. */
+export const compress = compression({
+  filter: (req, res) => !String(res.getHeader("Content-Type") ?? "").includes("ndjson") && compression.filter(req, res),
+}) as express.RequestHandler;
+
 /** The JSON API for one database: everything under /api (plus /metrics), ending in the 404 and error handlers. */
 export function apiApp(db: ReturnType<typeof openDb>) {
   const app = express();
@@ -108,6 +116,8 @@ export function apiApp(db: ReturnType<typeof openDb>) {
   app.use("/api", brewRouter(db));
   app.use("/api", backupRouter(db));
   app.use("/api", waterRouter(db));
+  app.use("/api", careRouter(db));
+  app.use("/api", notifyRouter(db));
   app.use("/api", setupRouter(db));
   app.use("/api", aboutRouter(db));
   app.use("/api", coffeeJsonRouter(db));
@@ -125,6 +135,8 @@ export function staticApp() {
   const pub = path.join(here, "..", "public"); // dist/server/app.js → dist/public
   if (!fs.existsSync(pub)) return null;
   const app = express.Router();
+  // Built files carry a content hash in their name, so a phone never has to ask again for one it has.
+  app.use("/assets", express.static(path.join(pub, "assets"), { index: false, immutable: true, maxAge: "1y" }));
   app.use(express.static(pub, { index: false }));
   app.get("*", (_req, res) => res.sendFile(path.join(pub, "index.html")));
   return app;
@@ -137,7 +149,8 @@ export function staticApp() {
  */
 function uploadGuard(db: DB) {
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const rel = decodeURIComponent(req.path).replace(/^\/+/, "");
+    let rel: string;
+    try { rel = decodeURIComponent(req.path).replace(/^\/+/, ""); } catch { return res.status(404).end(); } // "/uploads/%"
     if (/^avatars\/[^/]+$/.test(rel)) return next();
     if (!/^[^/]+$/.test(rel)) return res.status(404).end();
     if (rel.startsWith("brew-")) {
@@ -154,6 +167,7 @@ export function createApp(db = openDb()) {
   const app = express();
   app.disable("x-powered-by");
   app.use(securityHeaders);
+  app.use(compress);
   app.use(apiApp(db));
   app.use("/uploads", authenticate(db), uploadGuard(db), express.static(UPLOAD_DIR, { fallthrough: false }));
   const pub = staticApp();
@@ -178,6 +192,8 @@ export function startServer() {
 
   // Weekly refresh: Mondays 08:00 local time (TZ).
   if (process.env.DISABLE_CRON !== "1") {
+    // Reminders by push and email, each person at their hour; every hour, so one that failed or was missed is tried again.
+    cron.schedule("0 * * * *", () => { notifyDue(db).catch((e) => console.warn(`[notify] ${e?.message ?? e}`)); });
     // Nightly backup 03:00 local (+ unused-upload sweep).
     cron.schedule(
       "0 3 * * *",

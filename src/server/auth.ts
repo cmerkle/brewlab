@@ -16,6 +16,9 @@ import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, for
 export const SESSION_COOKIE = "brewlab_session";
 /** The household's session rules (Settings → Household → Sign-in sessions). */
 const sessionRules = (db: DB) => householdSettings(db).sessions;
+/** Not past its stored expiry, nor unused for longer than the household's rule. */
+export const sessionLive = (db: DB, s: { lastSeenAt: string; expiresAt: string }) =>
+  Date.parse(s.expiresAt) >= Date.now() && Date.now() - Date.parse(s.lastSeenAt) <= sessionRules(db).minutes * 60_000;
 const TOKEN_PREFIX = "blt_";
 /** How long a new API token works, in days (null = never expires; the default, like tokens before this choice). */
 export const TOKEN_EXPIRY_DAYS = [30, 90, 180, 365, null] as const;
@@ -23,7 +26,7 @@ export const MIN_PASSWORD = 8;
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/i;
 
 export interface User { id: number; name: string; username: string | null; role: "admin" | "member"; avatar: string | null }
-type Authed = Request & { user: User; via: "open" | "session" | "token" };
+export type Authed = Request & { user: User; via: "open" | "session" | "token"; sessionHash?: string };
 
 /** The signed-in person (or the admin while sign-in is off). Only valid behind `authenticate`. */
 export const userOf = (req: Request): User => (req as Authed).user;
@@ -117,7 +120,7 @@ function identify(db: DB, req: Request): { user: User; via: "session" | "token";
   // applies to sessions that already exist).
   const limit = sessionRules(db).minutes * 60_000;
   const idle = Date.now() - Date.parse(s.lastSeenAt);
-  if (Date.parse(s.expiresAt) < Date.now() || idle > limit) {
+  if (!sessionLive(db, s)) {
     db.prepare("DELETE FROM sessions WHERE tokenHash=?").run(h);
     return null;
   }
@@ -190,6 +193,7 @@ export function authenticate(db: DB) {
         return res.status(403).json({ error: "That request came from another site." });
       r.user = who.user;
       r.via = who.via;
+      r.sessionHash = who.sessionHash;
       if (isAdminOnly(req.method, req.path) && who.user.role !== "admin") return res.status(403).json({ error: "Only the household's admin can do that." });
       return next();
     }
@@ -381,6 +385,10 @@ export function authRouter(db: DB) {
     if (!signinOn(db)) return res.json({ signin: false });
     if (!current || current.role !== "admin" || current.passwordHash !== u.passwordHash || current.ldapOnly || current.localDisabled) return bad(res, "Your account changed. Sign in again and try again.", 409);
     if ((db.prepare("SELECT COUNT(*) n FROM users").get() as { n: number }).n > 1) return bad(res, "Remove the other people in the household first: without sign-in, everyone would see your data.", 409);
+    // Without sign-in every device left on the list gets push, so one that had signed out comes off it first.
+    const live = new Set((db.prepare("SELECT tokenHash, lastSeenAt, expiresAt FROM sessions").all() as { tokenHash: string; lastSeenAt: string; expiresAt: string }[]).filter((s) => sessionLive(db, s)).map((s) => s.tokenHash));
+    for (const d of db.prepare("SELECT id, sessionHash FROM push_devices WHERE sessionHash IS NOT NULL").all() as { id: number; sessionHash: string }[])
+      if (!live.has(d.sessionHash)) db.prepare("UPDATE push_devices SET removed=1 WHERE id=?").run(d.id);
     db.prepare("DELETE FROM sessions").run();
     setSignin(db, false);
     setSessionCookie(req, res, "", 0);

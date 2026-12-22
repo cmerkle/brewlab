@@ -1,3 +1,4 @@
+import { BrewNextCard } from "./BrewNext";
 import { Photo } from "./BrewPhotos";
 import { ImagePicker } from "./ImagePicker";
 import { BLEND_ORIGIN, MAX_COMPONENTS, blendWords, varietySuggestions, summaryOf, isBlend, componentsProblem, pctTotal, tidyComponents, unstatedWords, type Component } from "../../shared/composition";
@@ -11,6 +12,7 @@ import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
 import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead } from "../ui";
+import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
@@ -45,7 +47,7 @@ export function Stash({ view }: { view?: string }) {
 }
 
 function StashList({ view }: { view?: string }) {
-  const { loaded, settings, brews } = useData();
+  const { loaded, settings, brews, gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit for the Elevation filter
   const vocab = useVocab();
   const demo = useDemo();
@@ -53,6 +55,7 @@ function StashList({ view }: { view?: string }) {
   const aiReady = useAiReady();
   const [editing, setEditing] = useState<Bag | "new" | null>(null);
   const [picking, setPicking] = useState<Bag | null>(null);
+  const [nextPlan, setNextPlan] = useState<BrewPlan | null>(null); // Brew on the "What should I brew?" card
   // After a reload with Brew setup open from the recipe picker: reopen the picker (with its search), setup resumes on top.
   const [pickerResume, setPickerResume] = useState<ActiveBrew | null>(() => { const a = getActiveBrew(); return resumesUnderPicker(a) ? a : null; });
   useEffect(() => {
@@ -131,6 +134,7 @@ function StashList({ view }: { view?: string }) {
       )}
       {pool.length > 0 && <ActiveFilters facets={BAG_FACETS} dates={BAG_DATES} filters={filters} onChange={setFilters} />}
       {pool.length > 0 && filtering && <p className="muted small" data-testid="stash-count">{shown.length} of {pool.length} bag{pool.length === 1 ? "" : "s"}</p>}
+      {loaded && !archive && !filtering && <BrewNextCard onChoose={setPicking} onBrew={(bag, recipe) => setNextPlan(planForBag(recipe, bag, gear))} />}
       {!loaded && <p className="muted">Loading…</p>}
       {loaded && pool.length === 0 && (
         <p className="muted" data-testid="stash-empty">
@@ -149,10 +153,17 @@ function StashList({ view }: { view?: string }) {
       {editing && <BagForm bag={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} />}
       {copying && <BagForm bag={null} copyOf={copying} onClose={() => setCopying(null)} />}
+      {nextPlan && <ScaleDialog plan={nextPlan} onClose={() => setNextPlan(null)} />}
       {picking && <BagRecipePicker bag={picking} resume={pickerResume ?? undefined} onClose={() => { setPicking(null); setPickerResume(null); }} />}
       {pickerResume && !picking && loaded && !bags.some((b) => b.id === pickerResume.origin!.bagId) && <ResumeScaleDialog resume={pickerResume} onClose={() => setPickerResume(null)} />}
     </div>
   );
+}
+
+/** Brew setup for a recipe with this bag, on the grinder last used for the recipe. */
+function planForBag(r: Recipe, bag: Bag, gear: { id: string }[]): BrewPlan {
+  const saved = getPref<string | null>(`grinder.recipe.${r.id}`, null);
+  return { ...planFromRecipe(r), inventoryId: bag.id, selectedGrinderId: gear.some((g) => g.id === saved) ? saved : r.grinderId };
 }
 
 function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => void; resume?: ActiveBrew }) {
@@ -171,11 +182,7 @@ function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => vo
     (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || a.name.localeCompare(b.name));
   const needle = query.trim().toLowerCase();
   const shown = ownRecipes.filter((r) => [r.name, r.brewerName, r.coffee].some((v) => v?.toLowerCase().includes(needle)));
-  const pick = (r: Recipe) => {
-    const saved = getPref<string | null>(`grinder.recipe.${r.id}`, null);
-    const selectedGrinderId = gear.some((g) => g.id === saved) ? saved : r.grinderId;
-    setBrewing({ ...planFromRecipe(r), inventoryId: bag.id, selectedGrinderId });
-  };
+  const pick = (r: Recipe) => setBrewing(planForBag(r, bag, gear));
 
   return (
     <>
@@ -229,14 +236,12 @@ export function useBagWindow(b: Bag) {
   }, [b, brews, vocab, settings.restWindows, settings.freshness]);
 }
 
-/** Low-stock estimate from the bag's own average dose (20 g if it has no brews yet). */
-export function stock(b: Bag, brews: Brew[]): { text: string; tone: "warn" } | null {
+/** Low-stock estimate at the bag's usual dose, the same as What should I brew's. */
+export function stock(b: Bag, brews: Brew[], lowCups: number): { text: string; tone: "warn" } | null {
   if (b.remainingG == null || b.status === "finished") return null;
   if (b.remainingG <= 0) return { text: "Empty — mark it finished?", tone: "warn" };
-  const doses = brews.filter((x) => x.inventoryId === b.id).map((x) => x.doseG);
-  const avg = doses.length ? doses.reduce((a, c) => a + c, 0) / doses.length : 20;
-  const left = Math.floor(b.remainingG / avg);
-  if (left <= 2) return { text: left <= 0 ? "Less than one brew left" : `About ${left} brew${left === 1 ? "" : "s"} left`, tone: "warn" };
+  const left = Math.floor(b.remainingG / usualDose(b.id, brews));
+  if (left <= lowCups || left <= 0) return { text: left <= 0 ? "Less than one brew left" : `About ${left} brew${left === 1 ? "" : "s"} left`, tone: "warn" };
   return null;
 }
 
@@ -409,7 +414,7 @@ function BagCard({ b, canRecommend, onBrew, onEdit, onDuplicate }: { b: Bag; can
   const window = useBagWindow(b);
   const fresh = freshness({ ...b, restWindow: window }, vocab.roastLevels, settings.restWindows);
   const age = freshnessAge(b.roastDate, b.frozenPeriods);
-  const low = stock(b, brews);
+  const low = stock(b, brews, settings.brewNext.lowCups);
   const empty = b.remainingG != null && b.remainingG <= 0 && b.status !== "finished";
   const coffee = (isBlend(b) ? [blendWords(b), b.roastLevel] : [b.origin, b.processMethod, b.roastLevel]).filter(Boolean).join(" · ");
   const actions = useBagActions(b, { canRecommend, onEdit, onDuplicate });

@@ -1799,7 +1799,7 @@ ol.timeline.steps .step-btns { display: flex; gap: 2px; }
   .shell, html.tabbar .shell { display: block !important; height: auto !important; background: none !important; }
   .shell > main, html.tabbar .shell > main { overflow: visible !important; height: auto !important; min-height: 0 !important; padding-bottom: 0 !important; }
   .top, html.tabbar .top, .desk-pagebar { position: static !important; background: none !important; border: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  .nav, .tabs, .update-bar, .offline, .head-actions, .back-btn, .brand, .insight-actions, .chart .tip, .filter-btn, [data-dialog-exempt] { display: none !important; }
+  .nav, .tabs, .update-bar, .offline, .head-actions, .back-btn, .brand, .insight-actions, .chart .tip, .filter-btn, .log-more, .brew-next, [data-dialog-exempt] { display: none !important; }
   .card, .insight-card, .taste-panel, .taste-dist, figure, tr { break-inside: avoid; page-break-inside: avoid; }
   .insights-grid { display: block !important; }
   .insights-grid > * { margin-bottom: 12px; }
@@ -1811,6 +1811,35 @@ ol.timeline.steps .step-btns { display: flex; gap: 2px; }
   ol.timeline.steps .detail > button { display: none !important; }
   .coffee-page :is(button, .menu-wrap) { display: none !important; }
 }
+
+/* ---------- What should I brew?, gear care, brews waiting to be sent ---------- */
+.nav .ico { position: relative; }
+.nav-dot { position: absolute; top: 0; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--accent-text); border: 1.5px solid var(--bg); }
+html:not(.tabbar) .nav-dot { top: -4px; left: auto; right: -3px; width: 8px; height: 8px; }
+.brew-next-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brew-next-row + .brew-next-row { border-top: .5px solid var(--line); padding-top: 8px; }
+.brew-next-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.brew-next-words a { color: inherit; text-decoration: none; }
+.brew-next-go { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
+.brew-next-go .link { min-height: 32px; }
+.brew-next-more { align-self: flex-start; min-height: 32px; }
+.care-lines { display: flex; flex-direction: column; gap: 8px; }
+.care-lines > button { align-self: flex-start; }
+.care-lines > button.link { min-height: 32px; }
+.care-words { display: flex; justify-content: space-between; gap: 8px; font-size: .9rem; margin-bottom: 4px; }
+.care-due { color: var(--warn); }
+.care-line.due .range-fill { background: var(--warn); }
+.care-line > .muted { display: block; margin-top: 4px; }
+.care-added { min-height: 44px; }
+.care-remove { align-self: flex-start; min-height: 40px; }
+.care-line .care-done { margin-top: 8px; }
+.care-line .row.care-done { align-items: center; gap: 12px; }
+.care-history li { align-items: center; min-height: 36px; }
+.care-setting { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.care-inputs { gap: 6px 10px; }
+.update-bar a.button.small-btn { text-decoration: none; }
+.waiting-list > li + li { border-top: .5px solid var(--line); padding-top: 8px; }
+.log-more { display: flex; justify-content: center; padding: 8px 0; }
 
 /* With a mouse a sideways row can't be swiped and its scrollbar is hidden: chips and tabs wrap instead, and segmented
    pickers that still overflow show a thin scrollbar. Touch screens keep the swipe. */

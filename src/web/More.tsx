@@ -1,3 +1,6 @@
+import { BrewNextSettingsCard } from "./brew/BrewNext";
+import { NotificationSettings } from "./Notifications";
+import { GearCareSettingsCard, useCareDue } from "./brew/GearCare";
 import { ItemsTransferCard } from "./ItemsTransfer";
 import { CaffeineInfo } from "./CaffeineInfo";
 import { httpUrl } from "../shared/url";
@@ -44,6 +47,7 @@ const PAGES = [
  * plus who's signed in.
  */
 export function More({ inMore }: { inMore: string[] }) {
+  const careDue = useCareDue();
   const { me } = useMe();
   const pages = PAGES.filter((x) => inMore.includes(x.id));
   return (
@@ -62,7 +66,7 @@ export function More({ inMore }: { inMore: string[] }) {
         <section className="card" data-testid="more-pages">
           <ul className="link-list">
             {pages.map((x) => (
-              <li key={x.id}><a href={x.href}><span className="link-text"><span className="link-ico"><Icon d={x.icon} /></span>{x.label}</span> <span className="muted">›</span></a></li>
+              <li key={x.id}><a href={x.href}><span className="link-text"><span className="link-ico"><Icon d={x.icon} /></span>{x.label}</span> <span className="muted">{x.id === "gear" && careDue > 0 ? "Care due " : ""}›</span></a></li>
             ))}
           </ul>
         </section>
@@ -77,6 +81,7 @@ export function settingsTabs(me: Me, demo: boolean) {
   return [
     { id: "brewing", label: "Brewing" },
     { id: "discover", label: "AI & Discover" },
+    ...(demo ? [] : [{ id: "notifications", label: "Notifications" }]),
     ...(me.signin && !demo ? [{ id: "you", label: "Account" }] : []),
     { id: "household", label: "Household" },
     { id: "data", label: "Data" },
@@ -141,6 +146,8 @@ export function Settings({ tab = "" }: { tab?: string }) {
       <RoastNudgeSettings />
       <RestSettings />
       <FreshnessSettingsCard />
+      <BrewNextSettingsCard />
+      <GearCareSettingsCard />
       </>}
 
       {t === "discover" && <>
@@ -163,6 +170,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       </section>
       </>}
 
+      {t === "notifications" && <NotificationSettings />}
       {t === "you" && <AccountSettings />}
       {t === "household" && <HouseholdSettings />}
 

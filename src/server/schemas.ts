@@ -1,5 +1,5 @@
 import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
-import { CATEGORIES } from "./catalog.js";
+import { CATEGORIES, GearCareOwnSchema } from "./catalog.js";
 import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
@@ -139,7 +139,11 @@ export const BrewSchema = z.object({
   totalTimeSec: optNum("totalTimeSec", "Total time"),
   /** The target time the brew was brewed to (from its recipe, scaled with the dose timing). */
   targetSec: optNum("totalTimeSec", "Target time"),
-  brewedAt: z.string().optional(),
+  /** Kept in UTC, whatever offset it came with; a day alone is noon on that day. Text that isn't a date stays as it is. */
+  brewedAt: z.string().transform((s) => {
+    const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00` : s);
+    return Number.isFinite(t) ? new Date(t).toISOString() : s;
+  }).optional(),
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */
@@ -337,6 +341,8 @@ export const GearSchema = z.object({
     .optional(),
   /** Library category (cone dripper, hand grinder …) — lets recipe templates match custom gear. */
   category: z.enum(CATEGORIES).nullable().optional(),
+  /** This gear's own care: its interval for the maintenance set in Settings (left out = follow it, both null = off) and added reminders. Omit to keep. */
+  care: GearCareOwnSchema.nullable().optional(),
 });
 
 export const TastingSchema = z.object({

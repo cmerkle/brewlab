@@ -1,5 +1,6 @@
 import type { RoasterNoteScore } from "../shared/roaster-notes";
 import type { Component } from "../shared/composition";
+import type { GearCare } from "../shared/care";
 import type { Decaffeination } from "../shared/decaffeination";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
@@ -95,7 +96,7 @@ async function stream<T>(url: string, body: unknown, onEvent: (e: any) => void, 
 
 export const api = {
   stream,
-  get: <T>(u: string) => req<T>("GET", u),
+  get: <T>(u: string, signal?: AbortSignal) => req<T>("GET", u, undefined, signal),
   post: <T>(u: string, b?: unknown, signal?: AbortSignal) => req<T>("POST", u, b ?? {}, signal),
   put: <T>(u: string, b: unknown) => req<T>("PUT", u, b),
   patch: <T>(u: string, b: unknown) => req<T>("PATCH", u, b),
@@ -127,6 +128,8 @@ export interface Gear {
   defaultMethod: Method | null;
   /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
   coffeejsonId?: string | null;
+  /** This gear's own care: override and added reminders (src/shared/care.ts); null = follows Settings. */
+  care?: GearCare | null;
   builtin: boolean;
   category: string | null;
   catalogId: string | null;

@@ -76,6 +76,8 @@ Browsers only offer "Install" (and the offline shell) over HTTPS. Put Brewlab be
 - **iPhone (Safari):** Share → *Add to Home Screen*.
 - **Desktop (Chrome/Edge):** the install icon in the address bar.
 
+Brews you save while the app is open but can't reach the server are kept on that device and sent when it answers. The Brew Log shows what's waiting. Starting the app and adding photos still need a connection.
+
 And again: if that hostname is reachable from the internet, turn on sign-in and add authentication in the proxy. Behind a proxy, set `TRUST_PROXY_HOPS=1` so sign-in cookies are marked secure and the sign-in limits see each visitor's address.
 
 ## Your gear, not ours
@@ -89,6 +91,13 @@ Nothing about specific gear is in the code. The **gear library** (`catalog/gear/
 **How conversion works:** a setting keeps its position inside the source grinder's range for that brew method and lands at the same position in the target grinder's range. Halfway through one grinder's pour-over range maps to halfway through the other's. Microns-per-click is never used.
 
 In **Brew setup**, the grind can adjust for dose and roast. A larger dose moves coarser, and a lighter roast than the recipe was written for moves finer. In Settings → Brewing, set a percentage of the starting grind setting per doubling of dose or per roast level, for each grinder and method. A 5% increase at 85 clicks lands at about 89 clicks. Leave the percentage on automatic to use the default for that method. The method ranges are starting points. The grinder's dial and operating limits still apply. In Brew setup, tap **Use [recipe grind]** to go back to the recipe's setting. The step times can follow the dose too (*Timing for a different dose*, off by default): a percent per doubling of the dose, set in Settings → Brewing or typed in Brew setup for one brew, with *Use recipe timing* to go back.
+
+**Gear care** (Settings → Brewing, off by default) reminds you of maintenance by grams ground, brews made or days, whichever comes first. Settings has one interval for all your grinders and one for all your brewing machines (not drippers). Any piece of gear can have its own interval in its editor, and more reminders: a backflush and a descale for an espresso machine, say, or anything you name. The starting numbers (`catalog/gear-care.json`) are rules of thumb; follow the gear's manual.
+
+**Notifications** (Settings → Notifications, off by default) send those reminders to you, once each time something comes due. What counts brews or grams is sent right after the brew that gets there, or at the daily check if you prefer; what counts days is sent at the daily check, from the hour you choose:
+
+- **Push**, turned on per device, works while Brewlab is closed. It needs Brewlab's HTTPS address, and on an iPhone or iPad the app on the Home Screen. Your server sends it through the browser maker's push service (Apple, Google, Mozilla or Microsoft), so it needs internet access. The message is encrypted for your device; the service sees only that your server sent something.
+- **Email** goes to the address on your account through your own mail server (Settings → Household → Email, or right there while sign-in is off).
 
 Missing gear, or have a source for a grind range? Add it to your own Brewlab, then use **Suggest to the library** in its gear editor: Brewlab checks it and opens a ready-to-submit pull request on GitHub. Details in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -112,6 +121,8 @@ Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Detail
 - **Linked to brewing:** a recipe can have a default water, Brew setup lets you pick the water you're using, and each brew records it. The Brew Log filters by water (and anything else), and Insights → Coffee → What you rate highest compares how each water rated (for one recipe too), so you can try one coffee with different waters.
 
 ## A page for each coffee
+
+**What should I brew?** at the top of the Stash picks a bag and a recipe for it: open bags before unopened ones, at their peak before past it, with the recipe you rated best with that coffee (else one linked to it, your best with that roast, or the one you use most). It also says when your coffee is running low at your pace. Turn it off or change the limits in Settings → Brewing.
 
 In the **Stash**, each card shows the coffee, its freshness and how much is left. **Brew** opens a recipe picker, with recipes linked to the bag first and the ones you use most with it next. Back from Brew setup returns to the picker and keeps your search, even after a reload. The card’s ⋯ menu has **Mark finished** and **Use coffee…** when applicable.
 
@@ -137,7 +148,7 @@ The rest and peak windows are rules of thumb you can change (*Settings → Brewi
 - **Brewers, grinders, recipes, brew methods and waters,** by number of brews or by grams of coffee used.
 - **Your coffee by roaster, origin, roast level and process:** counted by brews or grams of coffee used in the period, by bags in your Stash now, or by every bag you've had (a switch on that section).
 - **What you rate highest:** each coffee, roaster, origin, roast level, process, variety, recipe, brewer, grinder or water against your average rating (values with fewer than three rated brews are drawn paler); optionally for one recipe.
-Insights has five tabs: **Overview**, **Coffee**, **Gear**, **Taste** and **Brewing**. The period applies to all of them.
+Insights has five tabs: **Overview**, **Coffee**, **Setup**, **Taste** and **Brewing**. The period applies to all of them.
 
 When the household shares Insights, the person picker scopes the brew charts. **Brews made** and the Setup tab use the brewer and the full dose. **Coffee used** in an individual view uses that drinker's share plus their **Use coffee** entries. **Household** counts each brew once and combines the drinkers' ratings and scale answers. Bag spending and the stash table follow stash sharing.
 
@@ -283,7 +294,7 @@ All optional, set as environment variables. Compose reads a `.env` file next to 
 | `TZ` | `UTC` | Time zone for the Monday 08:00 refresh, nightly backup and "today". |
 | `TRUST_PROXY_HOPS` | *(unset)* | How many reverse proxies are in front (usually `1`). Then sign-in cookies are secure over HTTPS and wrong-password limits count each visitor's address, not the proxy's. |
 | `OIDC_*`, `LDAP_*` | *(unset)* | Single sign-on set by the server instead of in Settings → Household; see [docs/HOUSEHOLD.md](docs/HOUSEHOLD.md). |
-| `SMTP_*`, `PUBLIC_URL` | *(unset)* | Email for password resets and invites, set by the server instead of in Settings → Household → Email. |
+| `SMTP_*`, `PUBLIC_URL` | *(unset)* | Email for password resets, invites and reminders, set by the server instead of in Settings → Household → Email. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | *(unset)* | AI provider via environment instead of the in-app form. `LLM_MODEL` is required except for Anthropic. |
 | `BACKUP_KEEP` | `14` | Snapshots to keep, unless set in Settings → Data → Backups. |
 | `DISABLE_CRON` | *(unset)* | `1` turns off the weekly refresh and nightly backup. |

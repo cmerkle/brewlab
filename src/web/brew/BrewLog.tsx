@@ -7,6 +7,7 @@ import type { RoasterNoteScore } from "../../shared/roaster-notes";
 import { Photo, BrewPhotoFields, BrewPhotos } from "./BrewPhotos";
 import { BrewSteps, StepList, brewCaffeineMetric } from "../cards";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
@@ -27,6 +28,8 @@ import { dayKey } from "../../shared/insights";
 import { localDay } from "../../shared/filters";
 import { CoffeeField } from "./CoffeeField";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
+import { keepForLater, newOpId, sendBrew } from "./brewQueue";
+import { WaitingBrews } from "./BrewQueue";
 import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { baseWater, differsFromPlan, plannedTimeline, timelineSummary, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
 import { StepRecordFields } from "./StepRecord";
@@ -66,13 +69,34 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
     const grams = shown.reduce((a, b) => a + (b.doseG || 0) * (b.share ?? 1), 0); // a shared brew: your share
     return { n: shown.length, avg, grams };
   }, [shown]);
-  const months = useMemo(() => byMonth(shown), [shown]);
+  // A long log is drawn in batches: more as you scroll near the end. Coming back to the page (Back from a brew) draws as
+  // many as before, so the place is still there; a new search or filter starts over.
+  const [limit, setLimit] = useState(() => drawn.get(location.hash) ?? BATCH);
+  const narrow = JSON.stringify([q, filters, who, bagId]);
+  const lastNarrow = useRef(narrow);
+  useEffect(() => { if (lastNarrow.current !== narrow) { lastNarrow.current = narrow; setLimit(BATCH); } }, [narrow]);
+  useEffect(() => { drawn.set(location.hash, limit); }, [limit]);
+  useEffect(() => {
+    const all = () => flushSync(() => setLimit(Infinity)); // print the whole log
+    window.addEventListener("beforeprint", all);
+    return () => window.removeEventListener("beforeprint", all);
+  }, []);
+  const months = useMemo(() => {
+    let left = limit;
+    return byMonth(shown).flatMap((m) => {
+      if (left <= 0) return [];
+      const brews = m.brews.slice(0, left);
+      left -= brews.length;
+      return [{ ...m, brews, total: m.brews.length }];
+    });
+  }, [shown, limit]);
   // List or Photos (every photo on the brews shown, by date: e.g. latte art over time); a per-device pref.
   const [view, setView] = usePref<"list" | "photos">("log.view", "list");
   const photoCount = useMemo(() => shown.reduce((n, b) => n + (b.photos?.length ?? 0), 0), [shown]);
 
   return (
     <div className="stack">
+      {!viewingOther && bagId == null && <WaitingBrews />}
       <div className="toolbar">
         <SearchInput placeholder="Search brews" label="Search brews" value={q} onChange={setQ}
           action={<FilterButton filters={filters} onClick={() => setSheet(true)} />} />
@@ -105,7 +129,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
       {view === "photos" && shown.length > 0 && <PhotoLibrary brews={shown} narrowed={nOn || Boolean(q.trim()) || bagId != null} whose={viewingOther ? others.find((u) => String(u.id) === who)?.name ?? null : null} onOpenBrew={dialogs.open} />}
       {view === "list" && months.map((m) => (
         <section key={m.key} className="log-month" aria-labelledby={`month-${m.key}`}>
-          <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span><span className="muted small">{m.brews.length} {m.brews.length === 1 ? "cup" : "cups"}</span></h2>
+          <h2 className="log-month-head eyebrow" id={`month-${m.key}`}><span>{m.label}</span><span className="muted small">{m.total} {m.total === 1 ? "cup" : "cups"}</span></h2>
           <ul className="log">
             {m.brews.map((b) => (
               <BrewEntry key={b.id} b={b} bag={bags.find((x) => x.id === b.inventoryId) ?? null} meId={me.user?.id} actions={dialogs} readOnly={viewingOther} />
@@ -113,11 +137,30 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
           </ul>
         </section>
       ))}
+      {view === "list" && shown.length > limit && <LoadMore onMore={() => setLimit((n) => n + BATCH)} left={shown.length - limit} />}
       {sheet && <FilterSheet title="Filter brews" items={items} facets={BREW_FACETS} dates={BREW_DATES} filters={filters} onChange={setFilters} onClose={() => setSheet(false)}
         query={(b) => brewMatchesQuery(b, q)} noun={["brew", "brews"]} />}
       {dialogs.dialogs}
     </div>
   );
+}
+
+const BATCH = 60;
+/** How many entries each log page had drawn, for the session. */
+const drawn = new Map<string, number>();
+/** Draws the next batch when it comes near the screen; a button too, for a browser that doesn't watch scrolling. */
+function LoadMore({ onMore, left }: { onMore: () => void; left: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const more = useRef(onMore);
+  more.current = onMore;
+  useEffect(() => {
+    if (!ref.current || !("IntersectionObserver" in window)) return;
+    // Watched again after each batch (`left`): a batch shorter than the margin leaves this in view, which fires no change.
+    const io = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) more.current(); }, { root: document.querySelector("html.tabbar main"), rootMargin: "1200px" });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [left]);
+  return <div ref={ref} className="log-more"><button type="button" onClick={onMore} data-testid="log-more">Show more ({left} older)</button></div>;
 }
 
 /** Brews (newest first) grouped by local month: "December 2026". */
@@ -502,10 +545,13 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     : brew?.timeline ? shownTl
     : differsFromPlan(shownTl) ? { ...shownTl, finishSec: f.totalTimeSec } : null;
   const form = { ...f, doseG: held.dose, waterG: held.water, timeline: sendTl, ...(!brew && record ? { steps: record.steps } : {}) };
-  useReportEdits(onEdit, { f: form, brewedOn, rec });
+  const { me } = useMe();
+  // One id for this form's save, kept with it: saving again after a lost reply finds the brew already made.
+  const op = useRef<{ id: string; at?: string }>(resume?.op ?? { id: newOpId() });
+  useReportEdits(onEdit, { f: form, brewedOn, rec, op: op.current });
   const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
   const [savedForm, setSavedForm] = useState<string>(() => resume?.base ?? JSON.stringify(form));
-  useKeepForReload(keep ? "brew-form" : null, brew?.id ?? null, { f: form, brewedOn, bagId, base: savedForm, rec });
+  useKeepForReload(keep ? "brew-form" : null, brew?.id ?? null, { f: form, brewedOn, bagId, base: savedForm, rec, op: op.current });
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const changed = JSON.stringify(form) !== savedForm || brewedOn !== (savedBrew ? localDay(savedBrew.brewedAt) : today);
@@ -537,7 +583,21 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
       ...(!brew && recipeOf?.targetSec != null ? { targetSec: recipeOf.targetSec } : {}),
       ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };
     try {
-      const saved = brew ? await api.put<Brew>(`/api/brews/${brew.id}`, body) : await api.post<Brew>("/api/brews", body);
+      let saved: Brew;
+      if (brew) saved = await api.put<Brew>(`/api/brews/${brew.id}`, body);
+      else {
+        // The time this form was first saved, kept for a second try.
+        const full = { brewedAt: (op.current.at ??= new Date().toISOString()), ...body };
+        const uid = me.user?.id ?? 1;
+        try { saved = await sendBrew(full, op.current.id, uid); }
+        catch (e) {
+          const kept = keepForLater(e, uid, op.current.id, full);
+          if (!kept) throw e;
+          toast(kept);
+          onSaved?.(); onClose();
+          return;
+        }
+      }
       await reload(["brews", "bags", "water"]);
       toast("Brew saved");
       if (brew && !onSaved) { setSavedBrew(saved); setSavedForm(JSON.stringify(form)); }
