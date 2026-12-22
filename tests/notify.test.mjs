@@ -16,7 +16,7 @@ process.env.DISABLE_CRON = "1";
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
 const { setMailTransport } = await import("../dist/server/mail.js");
-const { notifyDue, pushEndpoint, pushKeys, setPushSender, webPush } = await import("../dist/server/notify.js");
+const { notifyAfterBrew, notifyDue, pushEndpoint, pushKeys, setPushSender, webPush } = await import("../dist/server/notify.js");
 const { SECRETS_FILE } = await import("../dist/server/secrets.js");
 const { blocked } = await import("../dist/server/demo.js");
 
@@ -123,6 +123,54 @@ test("email: needs the mail server, an address and the switch; its own reminder,
   assert.match(mails[0].text, /- Test Machine: Backflush with detergent/);
   assert.match(mails[0].text, /https:\/\/brewlab\.example\.test\/#\/brew\/gear/);
   assert.equal((await call("POST", "/api/notifications/test", { channel: "email" })).body.message, "Sent to alex@example.test.");
+});
+
+test("a brew that gets a task to its brews or grams sends it right away, once; days and 'daily' wait", async () => {
+  await settings({ notifications: { email: false, hour: 9 } }); // an older app: no `when`
+  assert.equal((await call("GET", "/api/setup")).body.settings.notifications.when, "due");
+  const mk = async (name, care) => (await call("POST", "/api/gear", { name, type: "brewer", category: "espresso-machine", defaultMethod: "espresso", care: { machine: { amount: null, days: null }, ...care } })).body;
+  const settled = () => notifyAfterBrew(db, ["nothing"]); // waits for its turn after the sends before it
+  const brew = async (id, o = {}) => { const r = await call("POST", "/api/brews", { doseG: 18, waterG: 36, brewerId: id, ...o }); assert.equal(r.status, 200); await settled(); return r.body; };
+  const since = (n) => pushes.slice(n).map((p) => p.body);
+  const a = await mk("Counted Machine", { backflush: { amount: 2, days: null }, descale: { amount: 100, days: 1 } });
+  let n = pushes.length;
+  await brew(a.id);
+  assert.deepEqual(since(n), [], "one of two");
+  pushAnswer = 500;
+  await brew(a.id);
+  pushAnswer = null;
+  assert.deepEqual(since(n), []);
+  await brew(a.id);
+  assert.deepEqual(since(n), ["Counted Machine: Backflush with detergent"], "sent with the next brew after a failure");
+  await Promise.all([brew(a.id), brew(a.id)]);
+  assert.equal(pushes.length, n + 1, "told once");
+  // Overdue by days only: not this brew's doing.
+  const b = await mk("Days Machine", { descale: { amount: 100, days: 1 } });
+  await call("POST", `/api/gear/${b.id}/care`, { task: "descale", doneAt: new Date(Date.now() - 5 * 86_400_000).toISOString() });
+  n = pushes.length;
+  await brew(b.id);
+  assert.deepEqual(since(n), []);
+  // Moving a brew to the machine by editing it counts too.
+  const c = await mk("Edited Machine", { backflush: { amount: 1, days: null } });
+  const moved = await brew(b.id);
+  await call("PUT", `/api/brews/${moved.id}`, { brewerId: c.id });
+  await settled();
+  assert.deepEqual(since(n), ["Edited Machine: Backflush with detergent"]);
+  await settings({ notifications: { email: false, hour: 0, when: "daily" } });
+  const d = await mk("Patient Machine", { backflush: { amount: 1, days: null } });
+  n = pushes.length;
+  await brew(d.id);
+  assert.deepEqual(since(n), []);
+  db.prepare("DELETE FROM meta WHERE key LIKE 'notified:%'").run();
+  await notifyDue(db);
+  assert.match(since(n).join(), /Patient Machine: Backflush/);
+  process.env.DEMO = "1";
+  await settings({ notifications: { email: false, hour: 0, when: "due" } });
+  const e = await mk("Demo Machine", { backflush: { amount: 1, days: null } });
+  n = pushes.length;
+  await brew(e.id);
+  delete process.env.DEMO;
+  assert.equal(pushes.length, n, "never from the demo");
 });
 
 test("with sign-in on, a device belongs to its session and its person", async () => {

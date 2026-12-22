@@ -94,7 +94,7 @@ In **Brew setup**, the grind can adjust for dose and roast. A larger dose moves 
 
 **Gear care** (Settings → Brewing, off by default) reminds you of maintenance by grams ground, brews made or days, whichever comes first. Settings has one interval for all your grinders and one for all your brewing machines (not drippers). Any piece of gear can have its own interval in its editor, and more reminders: a backflush and a descale for an espresso machine, say, or anything you name. The starting numbers (`catalog/gear-care.json`) are rules of thumb; follow the gear's manual.
 
-**Notifications** (Settings → Notifications, off by default) send those reminders to you, once each time something comes due, from the hour you choose:
+**Notifications** (Settings → Notifications, off by default) send those reminders to you, once each time something comes due. What counts brews or grams is sent right after the brew that gets there, or at the daily check if you prefer; what counts days is sent at the daily check, from the hour you choose:
 
 - **Push**, turned on per device, works while Brewlab is closed. It needs Brewlab's HTTPS address, and on an iPhone or iPad the app on the Home Screen. Your server sends it through the browser maker's push service (Apple, Google, Mozilla or Microsoft), so it needs internet access. The message is encrypted for your device; the service sees only that your server sent something.
 - **Email** goes to the address on your account through your own mail server (Settings → Household → Email, or right there while sign-in is off).

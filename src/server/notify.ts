@@ -1,6 +1,7 @@
 // Reminders sent to you (Settings → Notifications): push to the devices that turned it on, and email when the household has a
-// mail server. Today that's gear care. Each person is checked once a day from their hour (server time), and hears about a task
-// once per channel each time it comes due; what couldn't be sent is tried again an hour later.
+// mail server. Today that's gear care. Each person is checked once a day from their hour (server time), and after a brew that gets a
+// task to its brews or grams (unless they chose to wait for the daily check). They hear about a task once per channel each time it
+// comes due; what couldn't be sent is tried again by the hourly check.
 //
 // Push goes through the browser maker's service (Apple, Google, Mozilla, Microsoft). The message is encrypted for the device, so
 // that service sees only that this server sent something. The signing keys are made on first use and kept in secrets.json.
@@ -12,6 +13,7 @@ import { nowIso, type DB } from "./db.js";
 import { signinOn, uidOf, type Authed } from "./auth.js";
 import { getSettings } from "./settings.js";
 import { careItems } from "./routes-care.js";
+import type { CareItem } from "../shared/care.js";
 import { appLink, emailTemplate, sendMail, smtpOn } from "./mail.js";
 import { readSection, writeSection } from "./secrets.js";
 import { LIBRARY_REPO } from "./catalog.js";
@@ -88,14 +90,14 @@ async function pushTo(db: DB, uid: number, m: PushMessage): Promise<{ sent: numb
 
 const emailOf = (db: DB, uid: number) => db.prepare("SELECT name, email FROM users WHERE id=?").get(uid) as { name: string; email: string | null } | undefined;
 
-/** What's due and not yet told, per channel. Returns false when something couldn't be sent. */
-async function notifyPerson(db: DB, uid: number, now: Date): Promise<boolean> {
+/** What's due (`only` some of it) and not yet told, per channel. Returns false when something couldn't be sent. */
+async function notifyPerson(db: DB, uid: number, now: Date, only: (i: CareItem) => boolean = () => true): Promise<boolean> {
   const channels: ("push" | "email")[] = [];
   if (pushDevices(db, uid).length) channels.push("push");
   const who = emailOf(db, uid);
   if (getSettings(db, uid).notifications.email && smtpOn() && who?.email) channels.push("email");
   if (!channels.length) return false; // nowhere to send yet: look again next hour
-  const due = careItems(db, uid, now).filter((i) => i.due);
+  const due = careItems(db, uid, now).filter((i) => i.due && only(i));
   const told = db.prepare("SELECT 1 FROM care_notices WHERE userId=? AND gearId=? AND task=? AND since=? AND channel=?");
   const name = db.prepare("SELECT name FROM gear_items WHERE id=?");
   let ok = true;
@@ -117,15 +119,36 @@ async function notifyPerson(db: DB, uid: number, now: Date): Promise<boolean> {
   return ok;
 }
 
-let running = false;
+/** One check at a time, so two brews saved together can't both send the same reminder. */
+let last: Promise<unknown> = Promise.resolve();
+const inTurn = (f: () => Promise<void>): Promise<void> => {
+  const run = last.then(f);
+  last = run.catch(() => {});
+  return run;
+};
+const everyone = (db: DB) => (signinOn(db) ? (db.prepare("SELECT id FROM users ORDER BY id").all() as { id: number }[]) : [{ id: 1 }]).map((u) => u.id);
+
+/** After a brew was saved: what its brewer or grinder is now due for by brews or grams. The person who hears isn't always the one who brewed. */
+export function notifyAfterBrew(db: DB, gearIds: (string | null | undefined)[]) {
+  const on = new Set(gearIds.filter(Boolean));
+  if (!on.size || process.env.DEMO === "1") return Promise.resolve(); // the online demo never sends
+  return inTurn(async () => {
+    for (const id of everyone(db)) {
+      if (getSettings(db, id).notifications.when !== "due") continue;
+      try {
+        // Days alone wait for the daily check: a brew has nothing to do with them.
+        const ok = await notifyPerson(db, id, new Date(), (i) => on.has(i.gearId) && i.interval.amount != null && i.used >= i.interval.amount);
+        if (!ok) db.prepare("DELETE FROM meta WHERE key=?").run(`notified:${id}`); // not sent: the hourly check looks again today
+      } catch (e: any) { console.warn(`[notify] ${e?.message ?? e}`); }
+    }
+  });
+}
+
 /** The hourly check: everyone whose hour has come and who wasn't checked today. */
-export async function notifyDue(db: DB, now = new Date()) {
-  if (running) return;
-  running = true;
-  try {
+export function notifyDue(db: DB, now = new Date()) {
+  return inTurn(async () => {
     const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-    const people = signinOn(db) ? (db.prepare("SELECT id FROM users ORDER BY id").all() as { id: number }[]) : [{ id: 1 }];
-    for (const { id } of people) {
+    for (const id of everyone(db)) {
       const key = `notified:${id}`;
       if (now.getHours() < getSettings(db, id).notifications.hour) continue;
       if ((db.prepare("SELECT value FROM meta WHERE key=?").get(key) as { value: string } | undefined)?.value === today) continue;
@@ -133,7 +156,7 @@ export async function notifyDue(db: DB, now = new Date()) {
         if (await notifyPerson(db, id, now)) db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(key, today);
       } catch (e: any) { console.warn(`[notify] ${e?.message ?? e}`); } // one person's trouble doesn't keep the others waiting
     }
-  } finally { running = false; }
+  });
 }
 
 const tests = new Map<number, number[]>();

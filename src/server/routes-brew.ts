@@ -34,6 +34,7 @@ import { imageKind, uidOf } from "./auth.js";
 import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
+import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
@@ -1063,7 +1064,9 @@ export function brewRouter(db: DB) {
       }
       return { id: info.lastInsertRowid, followUp };
       })();
-      res.json({ ...one(saved.id, uid), followUp: saved.followUp });
+      const made = one(saved.id, uid);
+      res.json({ ...made, followUp: saved.followUp });
+      void notifyAfterBrew(db, [made.brewerId, made.grinderId]);
     } catch (e: any) {
       bad(res, e.message);
     }
@@ -1128,7 +1131,9 @@ export function brewRouter(db: DB) {
         if (drinkers) setDrinkers(id, drinkers);
         openOnBrew(db, v.inventoryId, v.brewedAt);
       })();
-      res.json(one(id, uid));
+      const kept = one(id, uid);
+      res.json(kept);
+      void notifyAfterBrew(db, [kept.brewerId, kept.grinderId]);
     } catch (e: any) {
       bad(res, e.message);
     }

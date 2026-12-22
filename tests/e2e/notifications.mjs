@@ -52,9 +52,13 @@ const push = page.getByTestId("notify-push"), email = page.getByTestId("notify-e
   await push.getByRole("button", { name: "Send a test" }).waitFor();
   assert.equal((await api("GET", "/api/notifications")).devices[0].label, "iPhone");
   await page.locator("#notify-hour").selectOption("18");
+  assert.equal(await page.locator("#notify-when").inputValue(), "due");
+  await page.locator("#notify-when").selectOption("daily"); // straight after the hour: neither change is lost
+  for (let i = 0; i < 50; i++) { const s = (await api("GET", "/api/setup")).settings.notifications; if (s.hour === 18 && s.when === "daily") break; await page.waitForTimeout(100); }
   await page.reload();
   await push.locator('button[aria-pressed="true"]').getByText("On").waitFor();
   assert.equal(await page.locator("#notify-hour").inputValue(), "18");
+  assert.equal(await page.locator("#notify-when").inputValue(), "daily");
   // A second device, removed from here: it turns itself off the next time it opens.
   const two = await open(HASH, { device: "Pixel 5" });
   await on(two.page.getByTestId("notify-push")).click();

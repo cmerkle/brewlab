@@ -1,6 +1,6 @@
 // Settings → Notifications: gear care reminders by push (per device) and email (per person), and when they're sent.
 // The server side is src/server/notify.ts.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { CardHead, Field, fmtDate, useData, useDemo } from "./ui";
 import { useIsAdmin, useMe } from "./Auth";
@@ -80,6 +80,16 @@ export function NotificationSettings() {
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const n = settings.notifications;
+  // Changes build on the latest one, saved or on its way, and go out in order: two quick ones don't undo each other.
+  const latest = useRef(n), saving = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0);
+  if (!waiting.current) latest.current = n;
+  const saveNotify = (patch: Partial<typeof n>) => {
+    const next = (latest.current = { ...latest.current, ...patch });
+    waiting.current++;
+    const run = saving.current.then(() => saveSettings({ notifications: next })).finally(() => { waiting.current--; });
+    saving.current = run.catch(() => {});
+    return run;
+  };
   const load = useCallback(async () => {
     const [state, reg] = await Promise.all([api.get<NotifyState>("/api/notifications"), supported() ? navigator.serviceWorker.getRegistration() : undefined]);
     setMine((await reg?.pushManager.getSubscription())?.endpoint ?? null);
@@ -104,7 +114,7 @@ export function NotificationSettings() {
   const test = (channel: "push" | "email") => run(async () => { toast((await api.post<{ message: string }>("/api/notifications/test", { channel })).message); });
   const saveEmail = () => run(async () => {
     await api.put("/api/auth/me", { email: email.trim() || null });
-    if (!email.trim() && n.email) await saveSettings({ notifications: { ...n, email: false } });
+    if (!email.trim() && n.email) await saveNotify({ email: false });
     await reload(); await load();
   }, "Saved");
   const others = s.devices.filter((d) => d !== here);
@@ -112,10 +122,16 @@ export function NotificationSettings() {
   return (
     <>
       <section className="card stack" data-testid="notify-what">
-        <CardHead title="Reminders" info={<>Gear care reminders, sent once each time something comes due. Brewlab looks once a day, from the hour you choose; if sending fails it tries again an hour later. The dot on the Gear tab shows either way.</>} />
+        <CardHead title="Reminders" info={<>Gear care reminders, sent once each time something comes due. What counts brews or grams is told right after the brew that gets there, whoever made it, or waits for the daily check if you prefer. What counts days is always told at the daily check. If sending fails, it goes out with a later check. The dot on the Gear tab shows either way.</>} />
         <p className="small">{settings.gearCare.enabled ? <>Gear care is on. <a href="#/more/settings/brewing">Change the intervals</a></> : <>Gear care is off, so there's nothing to send yet. <a href="#/more/settings/brewing">Turn it on in Brewing</a></>}</p>
-        <Field label="Send from" htmlFor="notify-hour" hint={s.tz ? `Server time (${s.tz}).` : "Server time."}>
-          <select id="notify-hour" value={n.hour} onChange={(e) => act(() => saveSettings({ notifications: { ...n, hour: Number(e.target.value) } }), "Saved")}>
+        <Field label="Due by brews or grams" htmlFor="notify-when">
+          <select id="notify-when" value={n.when} onChange={(e) => act(() => saveNotify({ when: e.target.value as "due" | "daily" }), "Saved")}>
+            <option value="due">As soon as it's due</option>
+            <option value="daily">At the daily check</option>
+          </select>
+        </Field>
+        <Field label="Daily check" htmlFor="notify-hour" hint={s.tz ? `Server time (${s.tz}).` : "Server time."}>
+          <select id="notify-hour" value={n.hour} onChange={(e) => act(() => saveNotify({ hour: Number(e.target.value) }), "Saved")}>
             {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourName(h)}</option>)}
           </select>
         </Field>
@@ -143,7 +159,7 @@ export function NotificationSettings() {
         <CardHead title="Email" info={<>Sent through your household's mail server to the address on your account.</>}>
           {s.emailReady && <div className="seg big" role="group" aria-label="Email reminders">
             {[true, false].map((v) => <button key={String(v)} disabled={busy || (v && !s.email)} className={n.email === v ? "on" : ""} aria-pressed={n.email === v}
-              onClick={() => act(() => saveSettings({ notifications: { ...n, email: v } }), v ? "Email reminders on" : "Email reminders off")}>{v ? "On" : "Off"}</button>)}
+              onClick={() => act(() => saveNotify({ email: v }), v ? "Email reminders on" : "Email reminders off")}>{v ? "On" : "Off"}</button>)}
           </div>}
         </CardHead>
         {s.emailReady ? <>

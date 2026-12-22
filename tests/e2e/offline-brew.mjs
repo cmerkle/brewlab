@@ -84,6 +84,9 @@ const logBrew = async (page, notes) => {
   await page.goto(`${BASE}/#/brew/recipes`);
   await page.getByRole("button", { name: /^Save/ }).last().click();
   await page.waitForFunction(() => localStorage.getItem("brewlab.activeBrew") === "null");
+  // The closed dialog steps back in history: let it, before going elsewhere.
+  await page.getByRole("dialog").first().waitFor({ state: "detached" });
+  await page.waitForTimeout(500);
   const brews = await api("GET", "/api/brews");
   assert.equal(brews.length, n + 1);
   assert.ok(brews.some((b) => b.brewedAt === new Date(endAt).toISOString()), "dated when it was finished");
