@@ -33,6 +33,12 @@ try {
   check(await p.locator("#re-milk").inputValue() === "", "…and isn't filled in");
   await p.locator("#re-milk").fill("180");
   await p.locator("#re-milk-type").selectOption("Oat");
+  // An espresso takes no milk: picking it clears and hides the milk; back to a latte, the milk typed comes back.
+  await p.locator("#re-drink").selectOption("Espresso");
+  check(await p.locator("#re-milk").count() === 0, "picking Espresso after typing milk hides it");
+  await p.locator("#re-drink").selectOption("Latte");
+  await p.locator("#re-milk").waitFor();
+  check(await p.locator("#re-milk").inputValue() === "180" && await p.locator("#re-milk-type").inputValue() === "Oat", "…and a latte again brings the milk back");
   await p.getByRole("button", { name: "Save recipe" }).click();
   await p.waitForFunction(async (id) => (await (await fetch(`/api/recipes`)).json()).find((r) => r.id === id)?.drink === "Latte", rec.id);
   const saved = (await api("GET", "/api/recipes")).find((r) => r.id === rec.id);
@@ -112,6 +118,29 @@ try {
   const shotLog = (await (await p.request.get(`${BASE}/api/brews`)).json()).find((b) => !beforeShot.some((x) => x.id === b.id));
   check(shotLog?.drink === "Latte" && shotLog.milkG === 180 && shotLog.milkType === "Oat" && shotLog.method === "espresso",
     `a log from the espresso recipe on a non-espresso brewer keeps its drink (${shotLog?.drink}, ${shotLog?.method})`);
+  await p.waitForTimeout(300);
+
+  // The cappuccino recipe switched to Espresso in its editor: saved without milk, so neither export carries any.
+  await p.goto(`${BASE}/#/brew/recipes`);
+  const cappRow = p.locator(`[data-testid="recipe-${capp.id}"]`);
+  await cappRow.getByTestId("recipe-toggle").click();
+  await cappRow.getByRole("button", { name: "Edit", exact: true }).click();
+  await p.locator("#re-milk").waitFor();
+  await p.locator("#re-drink").selectOption("Espresso");
+  await p.getByRole("button", { name: "Save recipe" }).click();
+  await p.waitForFunction(async (id) => (await (await fetch(`/api/recipes`)).json()).find((r) => r.id === id)?.drink === "Espresso", capp.id);
+  const espresso = (await api("GET", "/api/recipes")).find((r) => r.id === capp.id);
+  check(espresso.milkG == null && espresso.milkType == null, `switched to Espresso, the recipe saves no milk (${espresso.milkG}, ${espresso.milkType})`);
+  const cj = (await api("GET", `/api/recipes/${capp.id}/coffeejson`)).document.recipes[0];
+  check(!(cj.additions ?? []).some((a) => a.type === "milk") && /Drink: Espresso\./.test(cj.notes ?? ""), "its CoffeeJSON has no milk addition, only the drink's note");
+  await p.getByRole("dialog").waitFor({ state: "detached" }).catch(() => {});
+  await cappRow.getByRole("button", { name: /^More actions for / }).click();
+  await p.getByTestId("export-json").click();
+  const [dl] = await Promise.all([p.waitForEvent("download"), p.getByTestId("items-download").click()]);
+  const items = JSON.parse(await (await import("node:fs")).promises.readFile(await dl.path(), "utf8"));
+  const exported = items.recipes.find((r) => r.name === "Test Cappuccino");
+  check(exported?.drink === "Espresso" && exported.milkG == null && exported.milkType == null, "its Brewlab JSON has no milk either");
+  await p.keyboard.press("Escape");
   await p.waitForTimeout(300);
 
   // Recipes: search and the Drink filter find it; the timer says it; Insights counts it.

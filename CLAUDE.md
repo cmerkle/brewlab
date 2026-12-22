@@ -342,7 +342,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   method the same way). No method known at all (no brewer or recipe left) keeps what was recorded, and a recorded drink counts wherever
   one is (owner's choice 2026-12-21); 0 g milk is saved as no amount (owner's choice 2026-12-21). A drink left from before a method or
   brewer change says saving clears it (`DrinkFields`). The fields show only for drink methods; milk shows for a milk
-  drink, a drink of your own, or milk already recorded (`hasMilk`). Recipe editor, Brew setup (persisted with the active brew) → Save to Brew Log,
+  drink, a drink of your own, or milk already recorded (`hasMilk`); picking a listed drink without milk (Espresso) clears and hides the milk,
+  and a milk drink (or your own) picked again in the same form brings it back (owner's choice 2026-12-21). Recipe editor, Brew setup (persisted with the active brew) → Save to Brew Log,
   Log a brew / Edit brew (prefilled from the picked recipe; another recipe replaces values still as the last recipe left them, never
   ones typed), Re-brew (`planFromBrew`), *Save as a new recipe…* from a trial. A recipe PUT without them keeps the recipe's; copies keep
   them; they're in the duplicate check and items files. Shown by `drinkWords` on the log card, brew facts, the brew page's Brewed with, recipe card and the photo viewer;
