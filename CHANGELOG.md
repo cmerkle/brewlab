@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.23.0
 
 - Brews saved without a connection are kept on your device and sent when Brewlab answers again. The Brew Log lists what's waiting, with *Try now* and *Discard*; a brew the server won't take (its bag was deleted meanwhile, say) says why and can be saved without what's gone. On a shared browser, a waiting brew is only ever saved for the person who made it. The app has to be open already: starting it still needs a connection, and so do photos.
 - *What should I brew?* on the Stash suggests a bag and one of your recipes for it, from freshness, what's left and your ratings, and says when your coffee is running low at your pace. Turn it off, or change when a bag or the stash counts as low, in Settings → Brewing.
