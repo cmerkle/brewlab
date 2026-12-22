@@ -1,9 +1,12 @@
 // Backups: consistent SQLite snapshots (online backup API, safe while the app runs)
 // into /data/backups with rotation, plus a full JSON export of every table.
 import express from "express";
+import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
-import { type DB, DATA_DIR, nowIso } from "./db.js";
+import { type DB, DATA_DIR, UPLOAD_DIR, nowIso } from "./db.js";
+import { isAdmin } from "./auth.js";
+import { exportPhotos, RESTORE_LIMIT } from "./backup-photos.js";
 import { householdSettings, setSettings } from "./settings.js";
 
 export const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, "backups");
@@ -48,7 +51,67 @@ export async function createBackup(db: DB, kind: "nightly" | "manual") {
   await db.backup(tmp);
   fs.renameSync(tmp, file);
   pruneBackups(keepFor(db));
-  return { name, bytes: fs.statSync(file).size };
+  const photos = householdSettings(db).backupPhotos ? mirrorUploads(db) : null;
+  return { name, bytes: fs.statSync(file).size, ...(photos ? { photos } : {}) };
+}
+
+/** Where `settings.backupPhotos` keeps its copy of the uploads (photos, avatars). */
+export const PHOTO_MIRROR = path.join(BACKUP_DIR, "uploads");
+
+/** The uploads a database refers to, relative to the uploads folder ("bag-….jpg", "brew-….jpg", "avatars/….jpg"). */
+function uploadsUsedBy(db: Database.Database): string[] {
+  const out: string[] = [];
+  const rel = (v: unknown) => { if (typeof v === "string" && v.startsWith("/uploads/")) out.push(v.slice("/uploads/".length)); };
+  const each = (sql: string, f: (row: any) => void) => { try { for (const row of db.prepare(sql).all()) f(row); } catch { /* an older snapshot without that column */ } };
+  each("SELECT photo FROM inventory_items WHERE photo IS NOT NULL", (r) => rel(r.photo));
+  each("SELECT avatar FROM users WHERE avatar IS NOT NULL", (r) => rel(r.avatar));
+  each("SELECT photos FROM brews WHERE photos IS NOT NULL AND photos <> '[]'", (r) => {
+    try { const list = JSON.parse(r.photos); if (Array.isArray(list)) list.forEach(rel); } catch { /* not JSON */ }
+  });
+  return out;
+}
+
+/** Files under a folder, relative to it, including one level of subfolders (avatars/). */
+function filesUnder(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => d.isFile() ? [d.name]
+    : d.isDirectory() ? fs.readdirSync(path.join(dir, d.name), { withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${d.name}/${f.name}`) : []);
+}
+
+/**
+ * Bring the photo copy up to date: new or changed uploads (bag and brew photos, profile pictures) are copied, not the whole
+ * folder each time. A file gone from the uploads stays while the live database or any kept snapshot still refers to it, so
+ * restoring any snapshot you keep finds its photos.
+ */
+export function mirrorUploads(db: DB): { copied: number; removed: number; files: number } {
+  fs.mkdirSync(PHOTO_MIRROR, { recursive: true });
+  const live = filesUnder(UPLOAD_DIR);
+  let copied = 0, removed = 0;
+  for (const name of live) {
+    const from = path.join(UPLOAD_DIR, name), to = path.join(PHOTO_MIRROR, name);
+    const a = fs.statSync(from), b = fs.existsSync(to) ? fs.statSync(to) : null;
+    if (b && b.size === a.size && b.mtimeMs >= a.mtimeMs) continue;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, `${to}.partial`);
+    fs.renameSync(`${to}.partial`, to);
+    copied++;
+  }
+  const keep = new Set([...live, ...uploadsUsedBy(db)]);
+  for (const b of listBackups()) {
+    let snap: Database.Database | null = null;
+    try {
+      snap = new Database(path.join(BACKUP_DIR, b.name), { readonly: true, fileMustExist: true });
+      for (const name of uploadsUsedBy(snap)) keep.add(name);
+    } catch {
+      return { copied, removed, files: live.length }; // a snapshot we can't read: remove nothing this time
+    } finally { snap?.close(); }
+  }
+  for (const name of filesUnder(PHOTO_MIRROR)) {
+    if (keep.has(name) && !name.endsWith(".partial")) continue;
+    fs.rmSync(path.join(PHOTO_MIRROR, name), { force: true });
+    removed++;
+  }
+  return { copied, removed, files: live.length };
 }
 
 const TABLES = ["gear_items", "water_recipes", "recipes", "brews", "inventory_items", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses"];
@@ -64,7 +127,8 @@ export function exportAll(db: DB) {
 
 export function backupRouter(db: DB) {
   const r = express.Router();
-  const state = () => ({ dir: BACKUP_DIR, keep: keepFor(db), keepDefault: BACKUP_KEEP, custom: householdSettings(db).backupKeep != null, backups: listBackups() });
+  const state = () => ({ dir: BACKUP_DIR, keep: keepFor(db), keepDefault: BACKUP_KEEP, custom: householdSettings(db).backupKeep != null, backups: listBackups(),
+    photos: householdSettings(db).backupPhotos, photoDir: PHOTO_MIRROR });
   r.get("/backups", (_req, res) => res.json(state()));
   // Retention: { keep: number } or { keep: null } for the BACKUP_KEEP default. Applies right away.
   r.put("/backups/retention", (req, res) => {
@@ -73,6 +137,16 @@ export function backupRouter(db: DB) {
     setSettings(db, 1, { backupKeep: keep }); // a household setting (user id doesn't matter)
     const removed = pruneBackups(keepFor(db));
     res.json({ ...state(), removed });
+  });
+  // Keep a copy of the uploads alongside the snapshots ({ photos: boolean }); turning it on copies them right away.
+  r.put("/backups/photos", (req, res) => {
+    if (typeof req.body?.photos !== "boolean") return res.status(400).json({ error: "photos must be true or false" });
+    setSettings(db, 1, { backupPhotos: req.body.photos });
+    try {
+      res.json({ ...state(), ...(req.body.photos ? { mirrored: mirrorUploads(db) } : {}) });
+    } catch (e: any) {
+      res.status(500).json({ error: `Couldn't copy the photos: ${e.message}` });
+    }
   });
   r.post("/backups", async (_req, res) => {
     try {
@@ -92,9 +166,20 @@ export function backupRouter(db: DB) {
     fs.rmSync(path.join(BACKUP_DIR, name));
     res.json(state());
   });
-  r.get("/export", (_req, res) => {
-    res.setHeader("Content-Disposition", `attachment; filename="brewlab-export-${stamp(false)}.json"`);
-    res.json(exportAll(db));
+  r.get("/export", (req, res) => {
+    if (!isAdmin(req)) return res.status(403).json({ error: "Only the household’s admin can export all data." });
+    try {
+      const out = exportAll(db);
+      const withPhotos = req.query.photos === "1" && process.env.DEMO !== "1";
+      if (withPhotos) out.photos = exportPhotos(out);
+      const json = JSON.stringify(out);
+      if (withPhotos && Buffer.byteLength(json) > RESTORE_LIMIT)
+        return res.status(413).json({ error: "The export is too large to restore as JSON. Copy the whole data volume to keep your photos." });
+      res.setHeader("Content-Disposition", `attachment; filename="brewlab-export-${stamp(false)}${withPhotos ? "-with-photos" : ""}.json"`);
+      res.type("json").send(json);
+    } catch (e) {
+      res.status(422).json({ error: e instanceof Error ? e.message : "Couldn't export the photos." });
+    }
   });
   return r;
 }

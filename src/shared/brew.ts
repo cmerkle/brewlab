@@ -43,7 +43,7 @@ export function validateBrewPlan(name: string, dose: number | null, water: numbe
 export function hasUnscaledQuantities(steps: Step[]): boolean {
   // A label's own target ("Pour to 320g") is rewritten by scaleSteps (relabel), so it doesn't count.
   return steps.some((s) => {
-    const label = s.targetWaterG != null ? s.label.replace(targetRe(s.targetWaterG), "") : s.label;
+    const label = stepLabelWithoutTarget(s);
     return /\b\d+(?:[.,]\d+)?\s*(?:g(?:rams?)?|ml|oz|ounces?)\b/i.test(`${label} ${s.detail ?? ""}`);
   });
 }
@@ -137,6 +137,10 @@ export function scaleSteps(steps: Step[], baseWaterG: number, newWaterG: number)
 /** "<target> g" inside a step label, as scaleSteps rewrites it. */
 function targetRe(t: number): RegExp {
   return new RegExp(`\\b${String(t).replace(".", "\\.")}\\s?g\\b`);
+}
+
+export function stepLabelWithoutTarget(step: Step): string {
+  return step.targetWaterG != null ? step.label.replace(targetRe(step.targetWaterG), "") : step.label;
 }
 
 /** "Pour to 160g" → "Pour to 230g" when the target changes. */

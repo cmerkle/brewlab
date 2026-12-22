@@ -170,7 +170,7 @@ test("scales: words for each stop, dial-in answers point to causes like the word
   assert.deepEqual(leansOf({ tasteTags: [], processTags: [], sliders: [{ extraction: 2 }, { extraction: 5 }] }, vocab).map((l) => l.lean), ["uneven"], "sour for one drinker and bitter for another");
   const a = adviseFromRules({ ratings: [3], tasteTags: [], processTags: [], sliders: [{ extraction: 2 }], doseG: 15, waterG: 250, tempC: 93, grindSetting: 20, method: null, grinder: null }, vocab);
   assert.equal(a.diagnosis, "under");
-  assert.ok(a.changes.some((c) => c.kind === "temp" && c.to > 93), "under-extracted: hotter");
+  assert.deepEqual(a.changes.map((c) => c.kind), ["grind"], "extraction guides one trial even when the brew method is unknown");
   assert.ok(!vocab.sliders.find((d) => d.id === "bitterness").kind || vocab.sliders.find((d) => d.id === "bitterness").retired, "bitterness is retired");
 });
 
@@ -239,8 +239,8 @@ test("dialing in: settings that can't exist on the dial are left out, never rewr
 
 test("dialing in: outcomes, scatter points, group averages and filters", async () => {
   const { outcomesOf, outcomeOf, scatterOf, bestGroup, applyFilter, comparableTo, filterOptions, ANY } = await import("../dist/shared/dialin.js");
-  const outs = outcomesOf([{ id: "extraction", low: "Sour", high: "Bitter", middle: "Balanced" }, { id: "bitterness", low: "Not bitter", high: "Bitter", retired: true }]);
-  assert.deepEqual(outs.map((o) => o.label), ["Overall rating", "Sour / Bitter"], "retired scales aren't offered");
+  const outs = outcomesOf([{ id: "extraction", low: "Sour", high: "Bitter", middle: "Balanced" }, { id: "aroma", label: "Aroma intensity", low: "Faint", high: "Pronounced", middle: "Moderate", named: true }, { id: "bitterness", low: "Not bitter", high: "Bitter", retired: true }]);
+  assert.deepEqual(outs.map((o) => o.label), ["Overall rating", "Sour / Bitter", "Aroma intensity"], "retired scales aren't offered and aroma uses its scale name");
   const cup = (id, o) => ({ id, brewedAt: `2026-01-0${id}T08:00:00Z`, rating: 4, doseG: 15, waterG: 250, tempC: 94, grinderId: "g1", grinderName: "G1", grindSetting: 20, brewerId: "v60", brewerName: "V60", recipeName: "R", recipeId: 1, waterId: null, waterName: null, sliders: {}, ...o });
   const brews = [cup(1, { grindSetting: 18, rating: 3, sliders: { extraction: 2 } }), cup(2, { grindSetting: 20, rating: 4.5, sliders: { extraction: 3 } }), cup(3, { grindSetting: 20, rating: 3.5 }),
     cup(4, { grindSetting: null, rating: 5 }), cup(5, { grindSetting: 22, rating: null, brewerId: "kalita", brewerName: "Kalita" })];
@@ -310,4 +310,11 @@ test("trend line: a point per value when few, else up to six groups that never s
   const tied = Array.from({ length: 30 }, (_, i) => ({ x: i < 20 ? 0 : i, y: 4 }));
   assert.ok(trendOf(tied).filter((g) => g.lo <= 0 && g.hi >= 0).length === 1, "the shared value stays in one group");
   assert.deepEqual(trendOf(Array.from({ length: 9 }, (_, i) => ({ x: i, y: 4 }))), [], "too few cups to group");
+});
+
+test("Notes you found: the latest score breaks ties by brew id", async () => {
+  const { roasterNoteSummary } = await import("../dist/shared/roaster-notes.js");
+  const at = "2026-11-01T08:00:00.000Z";
+  const [row] = roasterNoteSummary([{ id: 9, brewedAt: at, roasterNoteScores: [{ note: "plum", score: 5 }] }, { id: 3, brewedAt: at, roasterNoteScores: [{ note: "plum", score: 1 }] }]);
+  assert.deepEqual([row.latest, row.mean, row.n], [5, 3, 2]);
 });

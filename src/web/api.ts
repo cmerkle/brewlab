@@ -1,5 +1,7 @@
 import type { RecipeAiden } from "../shared/aiden";
+import type { RoasterNoteScore } from "../shared/roaster-notes";
 import type { Component } from "../shared/composition";
+import type { Decaffeination } from "../shared/decaffeination";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
@@ -161,6 +163,10 @@ export interface Recipe {
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
   grindSecondary?: string | null;
+  /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */
+  drink?: string | null;
+  milkG?: number | null;
+  milkType?: string | null;
   steps: Step[];
   notes: string | null;
   favorite: boolean;
@@ -184,7 +190,11 @@ export interface Recipe {
 }
 
 export interface Brew {
+  /** Estimated caffeine in the full brew. A personal view applies the drinker's share. */
+  caffeineMg?: number | null;
+  trialFrom?: number;
   id: number;
+  photos?: string[];
   /** The person who made the brew, even when viewing another person's log. */
   userId: number;
   recipeId: number | null;
@@ -201,6 +211,10 @@ export interface Brew {
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
   grindSecondary?: string | null;
+  /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */
+  drink?: string | null;
+  milkG?: number | null;
+  milkType?: string | null;
   steps: Step[] | null;
   inventoryId: number | null;
   rating: number | null;
@@ -224,6 +238,11 @@ export interface Brew {
   share?: number;
   /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */
   sliders?: Record<string, number>;
+  /** Advertised tasting notes captured with the brew and the viewer's own answers. */
+  roasterNotes?: string[] | null;
+  roasterNoteScores?: RoasterNoteScore[];
+  /** Average of answered notes, with drinkers weighted equally in the household view. */
+  roasterNoteScore?: number | null;
   /** How it tasted (yours) and how it went (the brewer's). */
   tasteTags: string[];
   processTags: string[];
@@ -244,6 +263,7 @@ export interface Bag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  decaffeination?: Decaffeination | null;
   /** Free text: variety or cultivar, and the farm or person who grew it. */
   variety: string | null;
   producer: string | null;
@@ -298,6 +318,7 @@ export interface Pick {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  decaffeination?: Decaffeination | null;
   tastingNotes: string | null;
   roastLevel: string | null;
   priceAmount: number | null;

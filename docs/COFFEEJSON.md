@@ -87,6 +87,12 @@ that stores what it opens to refuse such a document.
   - espresso pressure, pre-infusion and basket;
   - the filter;
   - additions, each with its amount, temperature and note ("Iced." when ice is one);
+- **Milk:** on an espresso or moka recipe, the first `milk` addition also fills the recipe's milk (its amount in grams;
+  ounces converted) and, when a part of its note names one of Brewlab's milks or drinks ("Latte, Oat milk"), the milk
+  type and the drink. Sharing a recipe with milk sends one `milk` addition: the grams, and the drink and milk in its
+  note (the format has no drink field). A drink without milk (an Americano, a plain espresso) goes in the notes as its
+  own paragraph, `Drink: Americano.`, and reading an espresso or moka recipe takes that paragraph back into the drink. A
+  milk addition the milk fields say in full isn't repeated in the recipe's notes.
   - author and source link.
 - **Translations:** a document's own translations (`localizations`) are picked by BCP-47 lookup from your
   browser's languages. The document's own language counts if it comes first. Step wording is used only when
@@ -114,7 +120,8 @@ region), validated with the vocab.
 | `rest_days` | both ends → the bag's own rest window; one end only → notes (the other end is never assumed) |
 | `roaster_notes` | tasting notes, with "Tasting notes are <roaster>'s" in the notes |
 | `description` | quoted in the notes as the roaster's words, never read for facts |
-| `drying_method`, `roast_agtron`, `production_roaster`, `decaf`, `form`, `preferred_extraction` | notes, as stated |
+| `decaf` | the bag’s separate Decaffeination setting, independent of Process. CoffeeJSON carries the flag for the whole bag |
+| `drying_method`, `roast_agtron`, `production_roaster`, `form`, `preferred_extraction` | notes, as stated |
 | `certifications` | notes, as "the roaster states (not checked)" |
 
 ### What came in is kept
@@ -123,7 +130,7 @@ A recipe or bag saved from CoffeeJSON keeps the element it came from with what i
 column on `recipes` and `inventory_items`: `{ raw, base }`, ≤ 64 KB, never sent with the recipe or bag, only
 `fromCoffeeJson`). Sharing it again sends that element. Only the fields you changed since opening are
 replaced: present values win and absent ones are removed. Everything else rides along: windows, millilitres,
-author, links, images, additions, translations, and members Brewlab doesn't know. The format asks this of a
+author, links, images, additions (a changed milk replaces only the `milk` addition), translations, and members Brewlab doesn't know. The format asks this of a
 round trip. Changed wording (name, notes, steps) drops the translations, which would no longer match. A
 changed grind replaces the grinder and setting and keeps the sender's size and microns. `bean_ref` and a
 coffee's `id` aren't sent: a share links its recipes by putting them in the same file. A new dose replaces the sender's
@@ -146,6 +153,8 @@ written in Brewlab are written fresh, and the share sheet says which it is.
   elevation as `altitude` on the origin's item (in metres: `value`, or `min`/`max` for a range). A saved rest window goes out as `rest_days`. A blend goes out as `origin.type: "blend"` with an item per
   component (country/region from the Stash's origin, else the origin as its region; its own process, varietals,
   producer, altitude, and `percentage` when the share is given), and no bean-level `process`.
+  CoffeeJSON shares decaf status as a single flag for the whole coffee. Named decaffeination methods and
+  component decaffeination details appear under “Not included”. Brewlab’s own data export preserves them.
 
 Both give a **link** on `coffeejson.org` with the document compressed inside it (left out past 8 KB) and a
 **file** (`<name>.json`). Whoever opens the link in a browser sends what's in it to that site; Brewlab itself

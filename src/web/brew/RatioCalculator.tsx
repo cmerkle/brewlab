@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MetricCards } from "../cards";
 import { FullScreen, NumInput, WaterInput, Field, useData } from "../ui";
 import { ratioOf, ratioEdit, RATIO_TOGGLES, fmtRatio, type LastEdited, type RatioLock, type RatioState } from "../../shared/brew";
 
@@ -18,7 +19,7 @@ export function useHeldRatio(initDose: number | null, initWater: number | null, 
     setS((cur) => ratioEdit(cur, field, n, lock, last));
   };
   /** Both at once (e.g. a suggestion's new dose with the same water); the ratio follows. */
-  const setBoth = (d: number | null, w: number | null) => setS((cur) => ({ dose: d, water: w, ratio: d && w ? ratioOf(d, w) : cur.ratio }));
+  const setBoth = (d: number | null, w: number | null, ratio?: number | null) => setS((cur) => ({ dose: d, water: w, ratio: ratio === undefined ? (d && w ? ratioOf(d, w) : cur.ratio) : ratio }));
   return {
     dose: s.dose, water: s.water, ratio: s.ratio, last, lock, setLock,
     setDoseTyped: (n: number | null) => edit("dose", n),
@@ -92,17 +93,32 @@ export function RatioFields({ held, idPrefix, waterLabel = "Water", note, childr
 }
 
 export function RatioCalculator({ onClose, initial }: { onClose: () => void; initial?: { doseG: number | null; waterG: number | null } }) {
+  return (
+    <FullScreen title="Ratio calculator" onClose={onClose}>
+      <RatioCalculatorBody initial={initial} />
+    </FullScreen>
+  );
+}
+
+/** The Ratio Calculator tab (#/brew/ratio): the same calculator as a page. */
+export function RatioCalculatorPage() {
+  return <RatioCalculatorBody />;
+}
+
+function RatioCalculatorBody({ initial }: { initial?: { doseG: number | null; waterG: number | null } }) {
   const { settings } = useData();
   const held = useHeldRatio(initial ? initial.doseG : 20, initial ? initial.waterG : 320, settings.defaultRatio);
   const { dose, water } = held;
   return (
-    <FullScreen title="Ratio calculator" onClose={onClose}>
-      <div className="stack grouped">
+      <div className="stack grouped ratio-calculator">
         <div className="group">
-        <RatioFields held={held} idPrefix="rc" />
+          <RatioFields held={held} idPrefix="rc" />
         </div>
-        <p className="big calc-result">{dose ?? "—"} g coffee : {water != null ? Math.round(water * 10) / 10 : "—"} g water · {fmtRatio(dose && water ? water / dose : null)}</p>
+        <MetricCards label="Calculated amounts" tiles={[
+          { key: "dose", label: "Coffee", value: String(dose ?? "—"), unit: dose != null ? "g" : undefined },
+          { key: "water", label: "Water", value: water != null ? String(Math.round(water * 10) / 10) : "—", unit: water != null ? "g" : undefined },
+          { key: "ratio", label: "Ratio", value: fmtRatio(dose && water ? water / dose : null) },
+        ]} />
       </div>
-    </FullScreen>
   );
 }

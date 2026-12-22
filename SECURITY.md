@@ -13,7 +13,7 @@ branches may change without notice.
 ## Deployment and sign-in
 
 **Sign-in is off by default.** While it is off, anyone who can reach Brewlab can read and change
-all of its data. Enable sign-in under **More → Settings → Household** if more than one person can
+all of its data. Enable sign-in under **Settings → Household** if more than one person can
 reach the instance. Each signed-in person has an account; household admins control sharing and
 household-wide settings.
 

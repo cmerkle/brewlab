@@ -3,6 +3,7 @@
 // Once it's on, every API request needs a session cookie or an API token, and personal data is
 // the signed-in person's. See docs/HOUSEHOLD.md.
 import express, { type Request, type Response, type NextFunction } from "express";
+import { routePath } from "./route-path.js";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -156,7 +157,7 @@ const ADMIN_ONLY: [method: string, re: RegExp][] = [
   ["POST", /^\/api\/about\/check$/],
   ["*", /^\/metrics$/],
 ];
-const matches = (list: [string, RegExp][], method: string, p: string) => list.some(([m, re]) => (m === "*" || m === method) && re.test(p));
+const matches = (list: [string, RegExp][], method: string, p: string) => { const at = routePath(p); return list.some(([m, re]) => (m === "*" || m === method) && re.test(at)); };
 export const isAdminOnly = (method: string, p: string) => matches(ADMIN_ONLY, method, p);
 
 /**
@@ -194,7 +195,9 @@ export function authenticate(db: DB) {
       return next();
     }
     if (matches(PUBLIC, req.method, req.path)) return next();
-    if (req.path === "/metrics" || req.path.startsWith("/api/") || req.path.startsWith("/uploads/"))
+    // As the router matches it (any case, trailing slash): "/API/backups" must not slip past as a page.
+    const at = routePath(req.path);
+    if (at === "/metrics" || at === "/api" || at.startsWith("/api/") || at === "/uploads" || at.startsWith("/uploads/"))
       return res.status(401).json({ error: "Sign in to Brewlab first.", signin: true });
     next(); // the web app's pages and assets: it shows the sign-in screen
   };
@@ -218,7 +221,7 @@ export const resetSigninLimits = () => FAILS.clear();
 /* ------------------------------ users ------------------------------ */
 
 /** What an uploaded picture really is, from its first bytes (not what the browser said). */
-function imageKind(b: Buffer): "jpg" | "png" | "webp" | null {
+export function imageKind(b: Buffer): "jpg" | "png" | "webp" | null {
   if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpg";
   if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
   if (b.length > 12 && b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP") return "webp";
@@ -251,8 +254,8 @@ export function deleteUser(db: DB, id: number, heir = 1) {
   db.transaction(() => {
     // Their brews that others drank too go to the first of those (with that person's rating and notes).
     for (const b of db.prepare("SELECT DISTINCT b.id FROM brews b JOIN brew_drinkers d ON d.brewId=b.id WHERE b.userId=?").all(id) as { id: number }[]) {
-      const d = db.prepare("SELECT userId, rating, notes, tasteTags, sliders FROM brew_drinkers WHERE brewId=? ORDER BY rowid LIMIT 1").get(b.id) as any;
-      db.prepare("UPDATE brews SET userId=?, rating=?, notes=?, tasteTags=?, sliders=?, brewerDrank=1 WHERE id=?").run(d.userId, d.rating, d.notes, d.tasteTags ?? "[]", d.sliders ?? "{}", b.id);
+      const d = db.prepare("SELECT userId, rating, notes, tasteTags, sliders, roasterNoteScores FROM brew_drinkers WHERE brewId=? ORDER BY rowid LIMIT 1").get(b.id) as any;
+      db.prepare("UPDATE brews SET userId=?, rating=?, notes=?, tasteTags=?, sliders=?, roasterNoteScores=?, brewerDrank=1 WHERE id=?").run(d.userId, d.rating, d.notes, d.tasteTags ?? "[]", d.sliders ?? "{}", d.roasterNoteScores ?? "[]", b.id);
       db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(b.id, d.userId);
     }
     // Brews someone made only for them: with nobody else left who drank it, it counts as its brewer's again.

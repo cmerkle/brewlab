@@ -14,6 +14,14 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 /** What was poured by the end of the step: the record, else the plan. */
 export const actualG = (s: TimelineStep): number | null => s.pouredG ?? s.plannedG ?? null;
 
+/** Replay the recorded starts and pours, falling back to the recipe where there is no record. */
+export function brewedSteps(steps: readonly Step[], timeline: Timeline | null | undefined): Step[] {
+  return steps.map((step, i) => {
+    const actual = timeline?.steps[i];
+    return actual ? { ...step, atSec: actual.startSec, targetWaterG: step.targetWaterG == null ? null : actualG(actual) ?? step.targetWaterG } : step;
+  });
+}
+
 /** The plan as a record (nothing measured): for a brew logged without the timer. */
 export function plannedTimeline(steps: Step[], finishSec: number | null = null): Timeline | null {
   if (!steps.length) return null;
@@ -98,23 +106,47 @@ const sgn = (n: number) => (n > 0 ? "+" : "−");
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 const labelOf = (steps: Step[] | null | undefined, i: number) => steps?.[i]?.label?.trim() || `Step ${i + 1}`;
 
-/**
- * What went differently from the plan, short (the Brew Log card, Compare): a step poured over or under, and a step started late or
- * early by `STEP_LATE_SEC` or more — only where the gap changed, so one late step doesn't list every step after it.
- */
-export function timelineDiffs(tl: Timeline | null | undefined, steps: Step[] | null | undefined): string[] {
-  if (!tl) return [];
-  const out: string[] = [];
+/** Flag timing only where the gap changes, so one late step doesn't count every step after it. */
+function stepChanges(tl: Timeline | null | undefined) {
   let prevOff = 0;
-  tl.steps.forEach((s, i) => {
-    const bits: string[] = [];
-    if (s.pouredG != null && s.plannedG != null && Math.abs(s.pouredG - s.plannedG) >= 0.05) bits.push(`${sgn(s.pouredG - s.plannedG)}${fmtG(Math.abs(s.pouredG - s.plannedG))} g`);
+  return (tl?.steps ?? []).map((s) => {
+    const grams = s.pouredG != null && s.plannedG != null ? s.pouredG - s.plannedG : 0;
     const off = Math.round(s.startSec - s.plannedSec);
-    if (Math.abs(off - prevOff) >= STEP_LATE_SEC) bits.push(off === 0 ? "back on time" : `${Math.abs(off)} s ${off > 0 ? "late" : "early"}`);
+    const timing = Math.abs(off - prevOff) >= STEP_LATE_SEC ? off : null;
     prevOff = off;
-    if (bits.length) out.push(`${labelOf(steps, i)} ${bits.join(", ")}`);
+    return { grams: Math.abs(grams) >= 0.05 ? grams : 0, timing, target: s.plannedG };
   });
-  return out;
+}
+
+const gramDifference = (grams: number) => `${sgn(grams)}${fmtG(Math.abs(grams))} g`;
+
+/** Named step differences for Compare and brew context. */
+export function timelineDiffs(tl: Timeline | null | undefined, steps: Step[] | null | undefined): string[] {
+  return stepChanges(tl).flatMap(({ grams, timing }, i) => {
+    const bits = [];
+    if (grams) bits.push(gramDifference(grams));
+    if (timing != null) bits.push(timing === 0 ? "back on time" : `${Math.abs(timing)} s ${timing > 0 ? "late" : "early"}`);
+    return bits.length ? [`${labelOf(steps, i)} ${bits.join(", ")}`] : [];
+  });
+}
+
+/** Counts for the Brew Log. A repeated cumulative target, such as drawdown, counts as one pour. */
+export function timelineSummary(tl: Timeline | null | undefined): string[] {
+  const changes = stepChanges(tl);
+  let lastPour: (typeof changes)[number] | undefined;
+  const pours = changes.filter((step) => {
+    if (step.target == null) return false;
+    const repeated = lastPour?.target === step.target && lastPour.grams === step.grams;
+    lastPour = step;
+    return step.grams && !repeated;
+  });
+  const count = (n: number, suffix: string) => n ? `${n} step${n === 1 ? "" : "s"} ${suffix}` : null;
+  return [
+    count(changes.filter((s) => s.timing != null && s.timing < 0).length, "early"),
+    count(changes.filter((s) => s.timing != null && s.timing > 0).length, "late"),
+    count(changes.filter((s) => s.timing === 0).length, "back on time"),
+    pours.length === 1 ? `1 pour ${gramDifference(pours[0].grams)}` : pours.length ? `${pours.length} pours off plan` : null,
+  ].filter((part) => part != null);
 }
 
 /** Each step in words (prompts and the assistant): planned and actual start and grams. */

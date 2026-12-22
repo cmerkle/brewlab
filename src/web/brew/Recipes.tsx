@@ -1,3 +1,6 @@
+import { drinkWords } from "../../shared/drinks";
+import { DrinkFields, drinkValue } from "./Drink";
+import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
 import { CoffeeField } from "./CoffeeField";
 import { aidenProfileText, recipeFingerprint, type AidenProfile } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
@@ -8,11 +11,11 @@ import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./Ai
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, ApiError, type Recipe } from "../api";
-import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
-import { GrinderSwitcher, grindFor, grindLabel, methodOf } from "../grindui";
-import { ScaleDialog, planFromRecipe, StepList, type BrewPlan } from "./ScaleDialog";
-import { fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
+import { api, ApiError, type Brew, type Recipe } from "../api";
+import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
+import { GrinderSwitcher, grindFor, grindLabel, methodOf, useGrinders } from "../grindui";
+import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
+import { fmtG, fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 import { WaterSelect } from "./Water";
@@ -28,11 +31,13 @@ const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
   { id: "method", label: "Grind category", get: (r) => (r.method ? METHOD_LABELS[r.method] : null) },
   { id: "grinder", label: "Grinder", get: (r) => r.grinderName },
   { id: "coffee", label: "Coffee", get: (r) => r.coffee },
+  { id: "drink", label: "Drink", get: (r) => r.drink },
+  { id: "milk", label: "Milk", get: (r) => r.milkType },
   { id: "owner", label: "From", get: (r) => (r.mine === false ? r.owner ?? "Someone" : "You") },
 ];
 
 export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: string) => void; bagId?: number | null }) {
-  const { recipes, loaded, bags } = useData();
+  const { recipes, loaded, bags, brews } = useData();
   const bag = bagId != null ? bags.find((b) => b.id === bagId) : undefined;
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sheet, setSheet] = useState(false);
@@ -50,7 +55,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
 
   const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
-    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName].some((x) => x?.toLowerCase().includes(needle));
+    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName, r.drink, r.milkType].some((x) => x?.toLowerCase().includes(needle));
   };
   const visible = recipes.filter((r) => (bagId == null || r.inventoryId === bagId) && matchesFilters(r, RECIPE_FACETS, [], filters) && matchesQuery(r));
   const theirs = (r: Recipe) => r.mine === false;
@@ -75,7 +80,16 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   }, [visible]);
 
   const aidenBrewers = useAidenBrewers();
-  const card = (r: Recipe, underBrewer = false) => <RecipeCard key={r.id} r={r} underBrewer={underBrewer} onBrew={(p) => setBrewing(p)} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
+  const brewsByRecipe = useMemo(() => {
+    const groups = new Map<number, Brew[]>();
+    for (const brew of brews) {
+      if (brew.recipeId == null || brew.mine === false) continue;
+      if (!groups.has(brew.recipeId)) groups.set(brew.recipeId, []);
+      groups.get(brew.recipeId)!.push(brew);
+    }
+    return groups;
+  }, [brews]);
+  const card = (r: Recipe) => <RecipeCard key={r.id} r={r} brews={brewsByRecipe.get(r.id)} onBrew={setBrewing} onEdit={theirs(r) ? undefined : () => setEditing(r)} onEditGrinder={onEditGrinder} />;
   return (
     <div className="stack">
       <div className="toolbar">
@@ -100,7 +114,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
             <h2 className="group">{rs[0].brewerName ?? "Other"}{!rs[0].brewerId && rs[0].brewerName ? " (removed from gear)" : ""}</h2>
             {takesAidenProfile(rs[0], aidenBrewers) && <button type="button" className="link small" data-testid="aiden-import-open" onClick={() => setBrewLink(true)}>Import a brew.link</button>}
           </div>
-          <div className="rows recipe-rows">{rs.map((r) => card(r, true))}</div>
+          <div className="rows recipe-rows">{rs.map((r) => card(r))}</div>
         </section>
       ))}
       {shared.map(([owner, rs]) => (
@@ -145,11 +159,12 @@ function NoRecipes({ onNew, onImport }: { onNew: () => void; onImport: () => voi
 }
 
 /** Compact row that expands on tap; Brew is always one tap away. */
-export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false, underBrewer = false }: { r: Recipe; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void; startOpen?: boolean; underBrewer?: boolean }) {
+export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, startOpen = false }: { r: Recipe; brews?: Brew[]; onBrew: (p: BrewPlan) => void; onEdit?: () => void; onEditGrinder?: (id: string) => void; startOpen?: boolean }) {
   const canAsk = useAssistantAvailable();
   const { reload, toast, bags, gear, act, settings } = useData();
   const { me } = useMe();
   const temp = useTemp();
+  const grinders = useGrinders();
   const theirs = r.mine === false;
   // "Share with household": your own recipes, when sign-in is on and the admin allows it per recipe
   // (even before anyone else is in the household, so recipes can be shared ahead of time).
@@ -176,6 +191,23 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
   const [sharingCj, setSharingCj] = useState(false);
   const bag = bags.find((b) => b.id === r.inventoryId);
   const espresso = methodOf(r, gear) === "espresso";
+  const usual = gear.find((g) => g.id === r.brewerId)?.defaultMethod;
+  const method = r.method !== usual ? r.method : null;
+  const grinder = gear.find((g) => g.id === r.grinderId)?.name ?? r.grinderName;
+  const choice = grindFor(r, grinderId, grinders, gear);
+  const grind = grindLabel({ grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: choice.setting }, gear, false);
+  const chips: { icon: Metric["key"]; label: string; value: string }[] = [
+    { icon: "dose", label: espresso ? "Dose → yield" : "Dose → water", value: `${fmtG(r.doseG)} → ${fmtG(r.waterG)} g` },
+    { icon: "ratio", label: "Ratio", value: fmtRatio(ratioOf(r.doseG, r.waterG)) },
+  ];
+  if (grind !== "—") chips.push({ icon: "grind", label: "Grind", value: grind });
+  if (r.tempC != null) chips.push({ icon: "temp", label: "Temperature", value: temp.fmt(r.tempC) });
+  if (r.targetSec != null) chips.push({ icon: "time", label: "Target time", value: fmtTarget(r.targetSec) });
+  const rated = brews.filter((b) => b.rating != null);
+  const average = rated.length ? fmtRating(rated.reduce((sum, b) => sum + b.rating!, 0) / rated.length) : null;
+  const summary = brews[0]
+    ? `Last brewed ${relativeDayLabel(brews[0].brewedAt).toLowerCase()}${average ? ` · ${average}★ over ${rated.length} ${rated.length === 1 ? "cup" : "cups"}` : ""}`
+    : bag?.name ?? "Not brewed yet"; // always a line, so the cards in a row are the same height
 
   const copy = async () => {
     try {
@@ -203,32 +235,42 @@ export function RecipeCard({ r, onBrew, onEdit, onEditGrinder, startOpen = false
       <div className="row-head">
         <button className="row-main" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="recipe-toggle">
           <span className="row-title">{r.name}</span>
-          <span className="row-sub">
-            {/* Under its brewer's heading the brewer isn't repeated, so the numbers fit; elsewhere the brewer, dose and ratio. */}
-            {underBrewer ? null : <>{r.brewerName ?? "—"}{!r.brewerId && r.brewerName ? " (removed)" : ""} · </>}{underBrewer ? `${r.doseG} g / ${r.waterG} g` : `${r.doseG} g`} · {fmtRatio(ratioOf(r.doseG, r.waterG))}{underBrewer && r.coffee ? ` · ${r.coffee}` : ""}
-            {theirs && r.owner ? ` · ${r.owner}'s` : ""}{!theirs && r.shared && settings.sharing.recipes === "per-recipe" ? " · shared" : ""}
-          </span>
+          {canShare && r.shared && <span className="muted small">shared</span>}
         </button>
         {!theirs && <button className={`star ${r.favorite ? "on" : ""}`} aria-pressed={r.favorite} aria-label={r.favorite ? "Remove from favorites" : "Add to favorites"} onClick={fav}><Glyph name="star" filled={r.favorite} size={22} /></button>}
         <button className="primary small-btn" data-testid="recipe-brew" onClick={() => onBrew({ ...planFromRecipe(r), selectedGrinderId: grinderId })}>Brew</button>
       </div>
+      <div className="recipe-preview">
+        <ul className="plain recipe-chips" aria-label="Recipe measurements">
+          {chips.map(({ icon, label, value }) => <li key={icon} title={`${label}: ${value}`}>
+            <MetricIcon name={icon} /><span className="sr-only">{label} </span><span className="recipe-chip-value">{value}</span>
+          </li>)}
+        </ul>
+        {drinkWords(r) && <p className="small" data-testid="recipe-drink">{drinkWords(r)}</p>}
+        {summary && <p className="small muted">{summary}</p>}
+      </div>
       {open && (
         <div className="row-body">
-          <dl className="facts">
-            <div><dt>Brewer</dt><dd>{r.brewerName ?? "—"}{!r.brewerId && r.brewerName ? " (removed from gear)" : ""}</dd></div>
-            {r.method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[r.method]}</dd></div>}
-            <div><dt>Dose</dt><dd>{r.doseG} g</dd></div>
-            <div><dt>{espresso ? "Yield" : "Water"}</dt><dd>{r.waterG} g</dd></div>
-            <div><dt>Ratio</dt><dd>{fmtRatio(ratioOf(r.doseG, r.waterG))}</dd></div>
-            <div><dt>Temp</dt><dd>{r.tempC != null ? temp.fmt(r.tempC) : "—"}</dd></div>
-            {r.targetSec != null && <div><dt>Target time</dt><dd data-testid="recipe-target">{fmtTarget(r.targetSec)}</dd></div>}
-            <div><dt>Grind</dt><dd>{grindLabel(r, gear)}</dd></div>
+          <MetricCards label="Recipe measurements" tiles={[
+            { key: "dose", label: "Dose", value: String(r.doseG), unit: "g" },
+            { key: "water", label: espresso ? "Yield" : "Water", value: String(r.waterG), unit: "g" },
+            { key: "ratio", label: "Ratio", value: fmtRatio(ratioOf(r.doseG, r.waterG)) },
+            { key: "temp", label: "Temp", value: r.tempC != null ? temp.fmt(r.tempC).slice(0, -2) : "—", unit: r.tempC != null ? `°${temp.unit}` : undefined },
+            { key: "grind", label: "Grind", ...grindMetric(grindLabel(r, gear, false), grinder) },
+            ...(r.targetSec != null ? [{ key: "time" as const, label: "Target time", value: fmtTarget(r.targetSec), valueTestId: "recipe-target" }] : []),
+          ]} />
+          {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName) && <dl className="rows">
+            {r.brewerName && <div><dt>Brewer</dt><dd>{r.brewerName}{!r.brewerId ? " (removed from gear)" : ""}</dd></div>}
+            {method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[method]}</dd></div>}
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
-          </dl>
-          {(r.coffee || bag) && <div className="muted">Coffee: {bag ? `${bag.name} (from Stash)` : r.coffee}</div>}
-          {r.waterName && <div className="muted" data-testid="recipe-water">Water: {r.waterName}{r.waterId == null ? " (removed)" : ""}</div>}
+            {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
+            {r.waterName && <div data-testid="recipe-water"><dt>Water</dt><dd>{r.waterName}{r.waterId == null ? " (removed)" : ""}</dd></div>}
+          </dl>}
           <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />
-          <StepList steps={r.steps} />
+          {r.steps.length > 0 && <section className="stack tight">
+            <h3 className="eyebrow">Steps</h3>
+            <StepList steps={r.steps} />
+          </section>}
           {r.notes && <p className="muted small">{r.notes}</p>}
           {aidenLink && (
             <div className="muted small" data-testid="recipe-aiden-link">Aiden profile: <a href={aidenLink} target="_blank" rel="noreferrer">{aidenLink.replace(/^https:\/\//, "")}</a>{r.aidenProfile?.stale ? " (changed since; update it)" : ""}</div>
@@ -296,6 +338,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     waterName: source?.waterName ?? null as string | null,
     roastLevel: source?.roastLevel ?? null as string | null,
     targetSec: source?.targetSec ?? null as number | null,
+    ...drinkValue(source),
     ...((resume?.f ?? {}) as {}),
   }));
   const [error, setError] = useState<string | null>(null);
@@ -460,6 +503,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             </select>
           </Field>
         </div>
+        <DrinkFields idPrefix="re" method={effMethod} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         {aidenOpen && recipe && (
           <AidenProfileSheet onClose={() => setAidenOpen(false)}
             recipe={{ ...(allRecipes.find((x) => x.id === recipe.id) ?? recipe), name: f.name, brewerId: f.brewerId, doseG: held.dose ?? recipe.doseG, waterG: held.water ?? recipe.waterG, tempC: f.tempC, steps: f.steps }} />

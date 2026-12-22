@@ -13,6 +13,14 @@ const [tmpl] = await get("/api/brews");
 const bags = (await get("/api/inventory")).filter((b) => b.status !== "finished").slice(0, 3);
 for (const name of ["Test Lot North", "Test Lot South", "Test Lot East"].slice(0, Math.max(0, 3 - bags.length))) bags.push(await post("/api/inventory", { name, roaster: "Example Roasters", amountG: 1000 }));
 assert.ok(tmpl && bags.length === 3, "a brew to copy and three bags");
+const notePairs = [["cranberry", "marzipan"], ["quince", "molasses"]];
+for (const [index, tastingNotes] of notePairs.entries()) {
+  const response = await fetch(`${base}/api/inventory/${bags[index].id}`, {
+    method: "PUT", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: bags[index].name, tastingNotes }),
+  });
+  assert.ok(response.ok, await response.text());
+}
 const at = (v) => Math.max(1, Math.min(5, v));
 for (let i = 0; i < 32; i++) {
   // Good cups (4–4.5★) are sweeter and brighter; the 4.5★ ones span all three bags, so What stands out can say so.
@@ -21,6 +29,9 @@ for (let i = 0; i < 32; i++) {
     recipeId: tmpl.recipeId, inventoryId: bags[Math.floor(i / 4) % 3].id, brewerId: tmpl.brewerId, grinderId: tmpl.grinderId, method: tmpl.method,
     doseG: 14 + (i % 4), waterG: 220 + (i % 5) * 10, tempC: 88 + (i % 6), grindSetting: tmpl.grindSetting != null ? tmpl.grindSetting + (i % 3) - 1 : 20 + (i % 3), totalTimeSec: 120 + (i % 7) * 10,
     brewedAt: new Date(Date.now() - (i * 3 + 1) * 86400000).toISOString(), rating: good ? 4 + (i % 2) / 2 : 3,
+    ...(i === 0 || i === 4 ? {
+      roasterNoteScores: notePairs[i === 0 ? 0 : 1].map((note, j) => ({ note, score: (i === 0 ? 2 : 4) + j })),
+    } : {}),
     sliders: { extraction: at(3 + wob(1)), strength: at(3 + wob(2)), clarity: at(3 + (good ? 1 : 0) + wob(3) * (i % 2)), acidity: at(3 + (good ? 1 : -1)), body: at(3 + wob(4)), sweetness: at(good ? 4 : 2) },
   });
 }
@@ -34,18 +45,18 @@ let passed = 0;
 const step = async (name, fn) => { await fn(); passed++; console.log("  ✓", name); };
 const TASTE = ["taste-findings", "taste-profile", "taste-stops", "taste-dist", "taste-matrix", "taste-scorr", "taste-breakdown", "taste-compare", "taste-compass", "taste-time"];
 const BREWING = ["brewing-findings", "taste-settings"];
-const num = async (t) => Number((await page.getByTestId(t).locator(".stat-value").first().textContent()).trim());
+const num = async (t) => Number((await page.getByTestId(t).locator(".num, .stat-value").first().textContent()).trim());
 const tab = async (name) => { await page.getByTestId("insights-tabs").getByRole("link", { name }).click(); await page.waitForFunction((n) => location.hash.endsWith(`/${n.toLowerCase()}`), name); };
 try {
   await step("five tabs: Overview by default, each tab its own cards, the period kept, no history entries", async () => {
     await page.goto(`${base}/#/brew/insights`);
     await page.getByTestId("insight-kpis").waitFor();
-    assert.deepEqual(await page.getByTestId("insights-tabs").getByRole("link").allTextContents(), ["Overview", "Coffee", "Gear", "Taste", "Brewing"]);
+    assert.deepEqual(await page.getByTestId("insights-tabs").getByRole("link").allTextContents(), ["Overview", "Coffee", "Setup", "Taste", "Brewing"]);
     assert.equal(await page.getByTestId("taste-section").count(), 0, "no taste cards on Overview");
     const overviewCoffees = await num("kpi-coffees");
     const len = await page.evaluate(() => history.length);
     await tab("Coffee"); await page.getByTestId("chart-best").waitFor();
-    await tab("Gear"); await page.locator('[data-testid^="chart-brewers"], [data-testid^="chart-grinders"]').first().waitFor();
+    await tab("Setup"); await page.locator('[data-testid^="chart-brewers"], [data-testid^="chart-grinders"]').first().waitFor();
     await tab("Taste"); await page.getByTestId("taste-profile").waitFor();
     for (const id of TASTE) assert.equal(await page.getByTestId(id).count(), 1, id);
     for (const id of BREWING) assert.equal(await page.getByTestId(id).count(), 0, `${id} is on Brewing`);
@@ -78,14 +89,18 @@ try {
     assert.equal(await page.getByTestId("hero-brews").textContent(), String(before), "Overview ignores them");
     await tab("Taste");
     await page.getByTestId("taste-section").getByRole("button", { name: "Clear all" }).click();
-    await page.waitForFunction((b) => Number(document.querySelector('[data-testid="taste-stats"] .stat-value')?.textContent) === b, before);
+    await page.waitForFunction((b) => Number(document.querySelector('[data-testid="taste-stats"] .num')?.textContent) === b, before);
   });
 
   await step("What stands out names a difference with its numbers; the profile shows each scale's difference", async () => {
     const f = page.getByTestId("taste-findings");
     await f.getByTestId("finding").first().waitFor();
-    assert.match(await f.getByTestId("finding").first().textContent(), /lean toward \w+: \d\.\d on .* against \d\.\d .*cups/);
-    assert.match(await f.textContent(), /tendencies, not causes/);
+    // The findings stay short. The disclosure and screen-reader text carry the scale and counts.
+    assert.match(await f.getByTestId("finding").first().textContent(), /lean \w+: \d\.\d vs \d\.\d on .* cups/);
+    await f.getByRole("button", { name: "More info" }).first().click();
+    await page.getByText(/tendencies, not causes/).first().waitFor();
+    await f.getByTestId("finding-details").getByRole("listitem").filter({ hasText: /cups.*coffees/ }).first().waitFor();
+    await f.getByRole("button", { name: "More info" }).first().click();
     const diffs = await page.getByTestId("taste-profile").getByTestId("tp-diff").allTextContents();
     assert.ok(diffs.length >= 5 && diffs.some((d) => /^[+−]\d\.\d\d toward /.test(d)), diffs.join(" | "));
     await page.getByTestId("taste-cohort").selectOption("quarters");
@@ -101,6 +116,7 @@ try {
 
   await step("heatmap: difference from all cups, and a heading opens that scale across groups", async () => {
     const card = page.getByTestId("taste-matrix"); await card.scrollIntoViewIfNeeded();
+    assert.equal(await card.locator("button.heat-col").first().textContent(), "Sour / bitter");
     await card.getByRole("button", { name: "Against all cups", exact: true }).click();
     assert.match(await card.locator("button.heat-tile b").first().textContent(), /^[+−]?\d\.\d$/);
     await card.getByRole("button", { name: "Average", exact: true }).click();
@@ -119,7 +135,7 @@ try {
     const rows = await drill.locator("button.taste-cup").count();
     assert.ok(rows > 0 && (await drill.getByTestId("drill-scale").count()) === rows, "every cup shows its answer");
     const dots = drill.getByTestId("drill-scale").first().locator("ul.slider-dots li");
-    assert.match(await dots.getAttribute("aria-label"), /^.+: .+/, "the scale drawn as dots, labelled");
+    assert.match(await dots.locator(".sr-only").textContent(), /^.+: .+/, "the scale drawn as dots, labelled");
     assert.equal(await dots.locator(".dots i.on").count(), 1, "one dot marks the answer");
     const avg = await drill.getByTestId("drill-scale-avg").textContent();
     assert.ok(avg.includes(`${shown.toFixed(1)} across these cups`), `the list's average matches the tile (${shown}): ${avg}`);
@@ -167,6 +183,28 @@ try {
     await page.getByTestId("taste-drill").waitFor({ state: "detached" });
   });
 
+  await step("combined roaster notes appear throughout Taste, with fractional scores in drill-downs", async () => {
+    assert.match(await page.getByTestId("taste-roaster-notes").innerText(), /3\.5\s*\/5/);
+    const dist = page.getByTestId("taste-dist-chart").filter({ hasText: "Roaster notes tasted" });
+    await dist.getByRole("button", { name: /5, Dominant: 1 cup/ }).click();
+    const drill = page.getByTestId("taste-drill");
+    assert.match(await drill.getByTestId("drill-scale").innerText(), /Roaster notes tasted: 4.5\/5/);
+    assert.doesNotMatch(await drill.innerText(), /quince|molasses/i);
+    await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
+    await drill.waitFor({ state: "detached" });
+    assert.match(await page.getByTestId("taste-profile").innerText(), /Roaster notes tasted/);
+    assert.match(await page.getByTestId("taste-stops").getByTestId("taste-stop-chart").last().innerText(), /1 rated cup|2 rated cups/);
+    const stopChart = page.getByTestId("taste-stops").getByTestId("taste-stop-chart").last();
+    assert.deepEqual(await stopChart.locator(".taste-plot-ends span").allTextContents(), ["None", "Dominant"]);
+    assert.equal(await stopChart.locator("svg text").filter({ hasText: /None|Dominant/ }).count(), 0);
+    await page.getByTestId("taste-matrix").getByRole("button", { name: /^Roaster notes tasted: show it/ }).click();
+    assert.equal(await page.getByTestId("taste-break-scale").inputValue(), "roaster-notes");
+    await page.getByTestId("taste-time-scales").selectOption("roaster-notes");
+    assert.match(await page.getByTestId("taste-time-chart").innerText(), /Roaster notes tasted/);
+    await page.getByTestId("taste-compass-x").selectOption("roaster-notes");
+    assert.equal(await page.getByTestId("taste-compass").locator("rect.hit[role=button]").count(), 2);
+  });
+
   await step("every Taste card has a Table view", async () => {
     for (const id of TASTE.filter((x) => x !== "taste-findings")) {
       const card = page.getByTestId(id); await card.scrollIntoViewIfNeeded();
@@ -176,18 +214,31 @@ try {
     }
   });
 
-  await step("Brewing: the five settings first, then one grind chart with its picker; centred names its baseline", async () => {
+  await step("Coffee tab: days off roast and elevation against the rating (not on Brewing)", async () => {
+    await tab("Coffee");
+    await page.getByTestId("coffee-settings").locator(".taste-panels-even figcaption strong").first().waitFor();
+    const titles = await page.getByTestId("coffee-settings").locator(".taste-panels-even figcaption strong").allTextContents();
+    assert.ok(titles.includes("Days off roast"), titles.join(" | "));
+    await page.getByTestId("taste-outcome").selectOption({ label: "Roaster notes tasted" });
+    assert.match(await page.getByTestId("taste-settings-n").innerText(), /2 cups answered Roaster notes tasted/);
+    await page.getByTestId("taste-outcome").selectOption("rating");
+  });
+
+  await step("Brewing: one grind chart with its picker first, then the four settings you set; centred names its baseline", async () => {
     await tab("Brewing");
     const card = page.getByTestId("taste-settings"); await card.waitFor();
     await page.getByTestId("brewing-findings").waitFor();
-    const titles = await card.locator(".taste-panels").first().locator("figcaption strong").allTextContents();
-    assert.deepEqual(titles.slice(0, 2), ["Water temperature", "Ratio"]);
-    assert.ok(!titles.some((t) => t.startsWith("Grind")), "no grind among the first panels");
+    const titles = await card.locator(".taste-panels-even").locator("figcaption strong").allTextContents();
+    assert.deepEqual(titles, ["Water temperature", "Ratio", "Dose", "Brew time"].filter((t) => titles.includes(t)));
+    assert.ok(titles.length >= 2 && !titles.some((t) => /Grind|Days off roast|Elevation/.test(t)), titles.join(" | "));
+    assert.ok(await card.evaluate((el) => { const g = el.querySelector('[data-testid="taste-grind"]'), p = el.querySelector(".taste-panels-even"); return !!g && !!p && !!(g.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING); }), "grind comes first");
     const grind = card.getByTestId("taste-grind"); await grind.waitFor();
     assert.equal(await grind.getByTestId("taste-scatter").count(), 1, "one grinder shown");
     await page.getByTestId("taste-centred").check();
     await card.getByText("the filters and the period set those averages", { exact: false }).waitFor();
     await page.getByTestId("taste-centred").uncheck();
+    await page.getByTestId("taste-outcome").selectOption({ label: "Roaster notes tasted" });
+    assert.match(await card.getByTestId("taste-settings-n").innerText(), /2 cups answered Roaster notes tasted/);
     await page.getByTestId("taste-outcome").selectOption({ index: 1 });
     await card.getByText(/answered/).first().waitFor();
     await page.getByTestId("taste-outcome").selectOption("rating");
@@ -221,7 +272,7 @@ try {
     const want = cups.reduce((t, b) => t + b.doseG * (b.share ?? 1) * ppg.get(b.inventoryId), 0) / cups.length;
     await page.goto(`${base}/#/brew/insights/overview`);
     await page.reload();
-    const tile = page.getByTestId("kpi-cup-cost").locator(".stat-value");
+    const tile = page.getByTestId("kpi-cup-cost").locator(".num");
     await tile.waitFor();
     assert.equal((await tile.textContent()).trim(), `$${want.toFixed(2)}`);
     const card = page.getByTestId("chart-cost");
@@ -243,6 +294,14 @@ try {
     }
     await d.close();
   });
+  await step("Overview leaves unrated days out of the sparkline", async () => {
+    await tab("Overview");
+    await page.getByTestId("insights-unit").getByRole("button", { name: "Day", exact: true }).click();
+    const rating = page.getByTestId("insight-kpis").locator(".tile-rating");
+    const spark = rating.getByTestId("sparkline");
+    await spark.waitFor();
+    assert.ok(await spark.locator("polyline, circle").count() > 1, "the line separates runs of rated days");
+  });
   await step("Coffee: Bars / Donut switches every Your coffee chart; the donut's legend adds up; the choice is remembered", async () => {
     await page.goto(`${base}/#/brew/insights/coffee`);
     const card = page.getByTestId("chart-coffee-roaster");
@@ -262,11 +321,11 @@ try {
     await card.locator(".barlist").waitFor();
   });
 
-  await step("Gear: its own Bars / Donut switch", async () => {
-    await tab("Gear");
-    await page.getByRole("group", { name: "Gear and recipes as" }).getByRole("button", { name: "Donut" }).click();
+  await step("Setup: its own Bars / Donut switch", async () => {
+    await tab("Setup");
+    await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Donut" }).click();
     await page.getByTestId("chart-brewers").locator(".donut").waitFor();
-    await page.getByRole("group", { name: "Gear and recipes as" }).getByRole("button", { name: "Bars" }).click();
+    await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Bars" }).click();
   });
 
   await step("Coffee: Bags in your stash lists the open and unopened bags, columns can be picked (remembered), headings sort", async () => {
@@ -334,11 +393,12 @@ try {
     const bars = await t.getByTestId("bag-fresh").count();
     const expected = open.filter((b) => b.roastDate && !(b.frozenPeriods ?? []).some((p) => !p.to)).length;
     assert.ok(bars > 0 && bars <= expected, `freshness bars for the bags in the stash with a roast date (${bars} of at most ${expected})`);
-    assert.match(await t.getByTestId("bag-fresh").first().innerText(), /^Day \d+ · /);
+    const states = t.getByTestId("bag-fresh").getByText(/^Day \d+ · /);
+    await states.first().waitFor();
     // Sorting Freshness follows the bar: resting, peak window, past peak, by day within each (not alphabetical).
     await t.getByRole("button", { name: "Freshness", exact: true }).click();
     const stage = { resting: 0, "peak window": 1, "past peak": 2 };
-    const keys = (await t.getByTestId("bag-fresh").allInnerTexts()).map((x) => { const m = /^Day (\d+) · (resting|peak window|past peak)/.exec(x); return stage[m[2]] * 100000 + Number(m[1]); });
+    const keys = (await states.allInnerTexts()).map((x) => { const m = /^Day (\d+) · (resting|peak window|past peak)/.exec(x); return stage[m[2]] * 100000 + Number(m[1]); });
     assert.deepEqual(keys, [...keys].sort((a, b) => a - b), `freshness in bar order: ${keys}`);
     await t.getByTestId("stash-archived").uncheck();
     assert.equal(await t.locator("tbody tr").count(), open.length);

@@ -1,4 +1,6 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
+import { loadBrewVocab } from "./catalog.js";
 import { readElevation, strictElevation, tidyElevation } from "../shared/elevation.js";
 import { coffeeWithComponents, componentsProblem, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
@@ -8,6 +10,15 @@ import { type DB, nowIso, deriveStatus } from "./db.js";
 import { toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
 import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, type OwnedGear, type GearRangeInfo } from "./catalog.js";
+
+/** A seed recipe's or brew's drink and milk (only when the file has them), like the API: the list's spelling, none for a method that isn't a drink method. */
+function seedDrink(x: { drink?: unknown; milkG?: unknown; milkType?: unknown }, method: string | null) {
+  if (x.drink == null && x.milkG == null && x.milkType == null) return {};
+  const v = loadBrewVocab().vocab;
+  if (method != null && !asksDrink(method, v)) return { drink: null, milkG: null, milkType: null };
+  const milkG = typeof x.milkG === "number" && x.milkG >= 0 && x.milkG <= 2000 ? x.milkG : null;
+  return { drink: normalizeDrink(typeof x.drink === "string" ? x.drink : null, v), milkG, milkType: normalizeMilk(typeof x.milkType === "string" ? x.milkType : null, v) };
+}
 import type { GrindRanges, Method } from "../shared/grind.js";
 
 export const SEED_DIR = process.env.SEED_DIR || path.resolve("seed-data");
@@ -143,7 +154,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       const i = coffeeWithComponents({ ...i0, ...baseElevation, components: parts.length > 1 && componentsProblem(parts) ? null : parts });
       const elev = tidyElevation(i.elevationLow, i.elevationHigh);
       upsert(db, "inventory_items", {
-        id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null,
+        id: i.id, name: i.name, roaster: i.roaster ?? null, origin: i.origin ?? null, processMethod: i.processMethod ?? null, decaffeination: i.decaffeination ?? null,
         variety: i.variety ?? null, producer: i.producer ?? null, ...elev, elevation: null, species: i.species ?? null, components: j(i.components),
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
@@ -164,6 +175,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         steps: JSON.stringify(r.steps ?? []), notes: r.notes ?? null, favorite: r.favorite ? 1 : 0, starter: 0,
         inventoryId: r.inventoryId ?? null, waterId: r.waterId ?? null, waterName: waterName(r.waterId) ?? r.waterName ?? null,
         createdAt: r.createdAt ?? t, updatedAt: r.updatedAt ?? t,
+        ...seedDrink(r, r.method ?? brewerMethod.get(r.brewerId) ?? null),
       });
       report.recipes++;
     }
@@ -179,6 +191,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         inventoryId: x.inventoryId ?? null, rating: x.rating ?? null, notes: x.notes ?? null,
         totalTimeSec: x.totalTimeSec ?? null, brewedAt: x.brewedAt ?? t,
         waterId: x.waterId ?? null, waterName: waterName(x.waterId) ?? x.waterName ?? null,
+        ...seedDrink(x, x.method ?? brewerMethod.get(x.brewerId) ?? null),
       });
       report.brews++;
     }
@@ -193,7 +206,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
           const p = coffeeWithComponents({ ...p0, components: seedComponents(p0.components) }, true);
           upsert(db, "picks", {
             id: p.id, editionId: e.id, rank: p.rank ?? null, kind: p.kind ?? "pick", name: p.name, roaster: p.roaster ?? null,
-            origin: p.origin ?? null, processMethod: p.processMethod ?? null, tastingNotes: p.tastingNotes ?? null,
+            origin: p.origin ?? null, processMethod: p.processMethod ?? null, decaffeination: p.decaffeination ?? null, tastingNotes: p.tastingNotes ?? null,
             roastLevel: p.roastLevel ?? null, species: p.species ?? null, variety: p.variety ?? null, producer: p.producer ?? null,
             ...tidyElevation(p.elevationLow, p.elevationHigh), components: j(p.components), priceAmount: p.priceAmount ?? null, priceText: p.priceText ?? null,
             url: p.url ?? null, whyFit: p.whyFit ?? null, brewTip: p.brewTip ?? null, funkRisk: p.funkRisk ?? null,
@@ -339,7 +352,7 @@ export function migrateGrindUnits(db: DB, manual?: { id: string; from: string; f
       const ranges = JSON.parse(row.grindRanges) as GrindRanges;
       if (ranges.notation === "thirds") return false;
       const defaultStep = !manual && "defaultStepFrom" in m && ranges.step === m.defaultStepFrom;
-      for (const key of ["min", "max", "safeMin", "safeMax", "step"] as const) if (typeof ranges[key] === "number") ranges[key] = scale(ranges[key]!, m.factor);
+      for (const key of ["min", "max", "safeMin", "safeMax", "step", "contactDial"] as const) if (typeof ranges[key] === "number") ranges[key] = scale(ranges[key]!, m.factor);
       if (defaultStep && "defaultStepTo" in m && typeof m.defaultStepTo === "number") ranges.step = m.defaultStepTo;
       if (ranges.safeMin == null && lib.grindRanges?.safeMin != null) ranges.safeMin = lib.grindRanges.safeMin;
       if (ranges.safeMax == null && lib.grindRanges?.safeMax != null) ranges.safeMax = lib.grindRanges.safeMax;
@@ -414,9 +427,9 @@ export function fillGearCoffeeJson(db: DB): string[] {
   return out;
 }
 
-export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string[] } {
+export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string[]; contact: string[] } {
   const rows = db.prepare("SELECT id, units, grindRanges, rangeInfo, catalogId, catalogVersion FROM gear_items WHERE type='grinder' AND catalogId IS NOT NULL").all() as any[];
-  const out = { updated: [] as string[], merged: [] as string[] };
+  const out = { updated: [] as string[], merged: [] as string[], contact: [] as string[] };
   const upd = db.prepare("UPDATE gear_items SET grindRanges=?, rangeInfo=?, catalogVersion=?, updatedAt=? WHERE id=?");
   const t = nowIso();
   db.transaction(() => {
@@ -438,7 +451,7 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
       const newer = (r.catalogVersion ?? 0) < c.version;
       if (newer && untouched) {
         // Personal adjustment calibration is independent of the library's brewing ranges.
-        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}) };
+        const calibrated = { ...lib, ...(mine?.adjustmentSpans ? { adjustmentSpans: mine.adjustmentSpans } : {}), ...(mine?.direction ? { direction: mine.direction } : {}), ...(mine?.safeMin != null ? { safeMin: mine.safeMin } : {}), ...(mine?.safeMax != null ? { safeMax: mine.safeMax } : {}), ...(mine?.secondaryLabel !== undefined ? { secondaryLabel: mine.secondaryLabel } : {}), ...(mine?.contactDial !== undefined ? { contactDial: mine.contactDial } : {}) };
         upd.run(JSON.stringify(calibrated), JSON.stringify(rangeInfoFromCatalog(c)), c.version, t, r.id);
         out.updated.push(r.id);
       } else if (newer) {
@@ -450,8 +463,13 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
         const libEst = c.rangeInfo?.estimated ?? [];
         const next: GearRangeInfo = { ...(info ?? {}), estimated: [...new Set([...(info?.estimated ?? []), ...add.filter((m) => libEst.includes(m))])] };
         if (add.length) next.note = [info?.note, `Added from the gear library (v${c.version}): ${add.join(", ")}.`].filter(Boolean).join(" ");
-        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
+        upd.run(JSON.stringify({ ...mine, safeMin: mine!.safeMin ?? lib.safeMin, safeMax: mine!.safeMax ?? lib.safeMax, secondaryLabel: mine!.secondaryLabel ?? lib.secondaryLabel, ...(mine!.contactDial === undefined && lib.contactDial != null ? { contactDial: lib.contactDial } : {}), methods, ...(unsupported.length ? { unsupported } : {}) }), JSON.stringify(next), c.version, t, r.id);
         if (add.length) out.merged.push(`${r.id} (+${add.join(", ")})`);
+      } else if (mine && mine.contactDial === undefined && lib.contactDial != null) {
+        // The burr contact point arrived in the library after this grinder was installed. It's filled in on edited copies too:
+        // it changes no range. A contact point you've cleared (null) or set yourself is never replaced.
+        upd.run(JSON.stringify({ ...mine, contactDial: lib.contactDial }), r.rangeInfo, r.catalogVersion, t, r.id);
+        out.contact.push(r.id);
       } else if (!info && untouched && mine) {
         const li = rangeInfoFromCatalog(c);
         if (li) li.estimated = (li.estimated ?? []).filter((m) => mine.methods?.[m]);

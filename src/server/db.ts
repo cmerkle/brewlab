@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS inventory_items (
   roaster TEXT,
   origin TEXT,
   processMethod TEXT,
+  decaffeination TEXT,
   roastLevel TEXT,
   roastDate TEXT,
   purchaseDate TEXT,
@@ -247,6 +248,7 @@ CREATE TABLE IF NOT EXISTS brew_suggestions (
   advice TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'new',
   appliedBrewId INTEGER REFERENCES brews(id) ON DELETE SET NULL,
+  techniqueTried INTEGER NOT NULL DEFAULT 0,
   createdAt TEXT NOT NULL,
   PRIMARY KEY (brewId, userId)
 );
@@ -323,7 +325,14 @@ function migrate(db: DB) {
     (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((c) => c.name === col);
   if (!has("recipes", "grindSecondary")) db.exec("ALTER TABLE recipes ADD COLUMN grindSecondary TEXT");
   if (!has("brews", "grindSecondary")) db.exec("ALTER TABLE brews ADD COLUMN grindSecondary TEXT");
+  // Milk drinks: what an espresso or moka brew was made into (src/shared/drinks.ts).
+  for (const t of ["recipes", "brews"]) {
+    if (!has(t, "drink")) db.exec(`ALTER TABLE ${t} ADD COLUMN drink TEXT`);
+    if (!has(t, "milkG")) db.exec(`ALTER TABLE ${t} ADD COLUMN milkG REAL`);
+    if (!has(t, "milkType")) db.exec(`ALTER TABLE ${t} ADD COLUMN milkType TEXT`);
+  }
   if (!has("inventory_items", "photo")) db.exec("ALTER TABLE inventory_items ADD COLUMN photo TEXT");
+  if (!has("inventory_items", "decaffeination")) db.exec("ALTER TABLE inventory_items ADD COLUMN decaffeination TEXT");
   if (!has("avoids", "origin")) db.exec("ALTER TABLE avoids ADD COLUMN origin TEXT");
   if (!has("avoids", "processMethod")) db.exec("ALTER TABLE avoids ADD COLUMN processMethod TEXT");
   if (!has("gear_items", "catalogId")) db.exec("ALTER TABLE gear_items ADD COLUMN catalogId TEXT");
@@ -356,6 +365,7 @@ function migrate(db: DB) {
   for (const c of ["elevationLow", "elevationHigh"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} REAL`);
   // …and a blend's components (JSON, like inventory_items.components).
   if (!has("picks", "components")) db.exec("ALTER TABLE picks ADD COLUMN components TEXT");
+  if (!has("picks", "decaffeination")) db.exec("ALTER TABLE picks ADD COLUMN decaffeination TEXT");
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
@@ -396,6 +406,8 @@ function migrate(db: DB) {
   // and the timer's record of when each step actually started (JSON; see BrewTimeline).
   if (!has("brews", "tasteTags")) db.exec("ALTER TABLE brews ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "processTags")) db.exec("ALTER TABLE brews ADD COLUMN processTags TEXT NOT NULL DEFAULT '[]'");
+  if (!has("brews", "caffeineCoffee")) db.exec("ALTER TABLE brews ADD COLUMN caffeineCoffee TEXT");
+  if (!has("brews", "photos")) db.exec("ALTER TABLE brews ADD COLUMN photos TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "timeline")) db.exec("ALTER TABLE brews ADD COLUMN timeline TEXT");
   if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   // Taste sliders (catalog/brew-vocab.json "sliders"): { acidity: 3, … }, 1–5, each drinker's own like tasteTags.
@@ -403,6 +415,13 @@ function migrate(db: DB) {
   // 0 = the brewer made it for others and didn't drink it (no rating of theirs; their share of the coffee is 0).
   if (!has("brews", "brewerDrank")) db.exec("ALTER TABLE brews ADD COLUMN brewerDrank INTEGER NOT NULL DEFAULT 1");
   if (!has("brew_drinkers", "sliders")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
+  // The coffee's advertised notes are saved with the brew. NULL marks a brew logged before this feature.
+  // Whether the brew that applied a suggestion confirmed its technique ("I tried this technique").
+  if (!has("brew_suggestions", "techniqueTried")) db.exec("ALTER TABLE brew_suggestions ADD COLUMN techniqueTried INTEGER NOT NULL DEFAULT 0");
+  if (!has("brews", "roasterNotes")) db.exec("ALTER TABLE brews ADD COLUMN roasterNotes TEXT");
+  for (const t of ["brews", "brew_drinkers"]) {
+    if (!has(t, "roasterNoteScores")) db.exec(`ALTER TABLE ${t} ADD COLUMN roasterNoteScores TEXT NOT NULL DEFAULT '[]'`);
+  }
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);
     if (!has(t, "waterName")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterName TEXT`);
@@ -431,7 +450,7 @@ function migrateHousehold(db: DB) {
 }
 
 /** Settings that are the household's (one value for the install), not each person's. */
-export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "sharing", "sessions"];
+export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "backupPhotos", "sharing", "sessions"];
 
 export const nowIso = () => new Date().toISOString();
 

@@ -2,22 +2,26 @@ import type { ReactNode } from "react";
 import type { Brew } from "../api";
 import { fmtDate, fmtRating, FullScreen } from "../ui";
 import { SliderDots } from "../brew/Advice";
-import { stepWord, type SliderDef } from "../../shared/suggest";
-import type { InsightBag, InsightUse } from "../../shared/insights";
+import type { SliderDef } from "../../shared/suggest";
+import { ROASTER_NOTE_SCALE } from "../../shared/roaster-notes";
+import { caffeineShareMg } from "../../shared/caffeine";
+import { CaffeineInfo } from "../CaffeineInfo";
+import { gramsOf, type InsightBag, type InsightUse } from "../../shared/insights";
 import * as T from "../../shared/taste";
 import { blendWords } from "../../shared/composition";
 
 type Cup = Brew & { bag?: Pick<InsightBag, "name"> | null };
 export type Drill = {
   title: string; sub?: string; period?: string; noun?: "brew" | "cup"; testId?: string;
-  cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string;
+  cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string; coffeeGrams?: boolean;
+  caffeine?: boolean;
   chart?: ReactNode; scales?: SliderDef[];
 };
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 /** Let FullScreen remove the drill's history entry before opening the selected item. */
-function afterDrill(close: () => void, open: () => void) {
+export function afterDrill(close: () => void, open: () => void) {
   const go = () => {
     window.clearTimeout(fallback);
     window.removeEventListener("popstate", go);
@@ -35,14 +39,14 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     <FullScreen title={d.title} onClose={onClose}>
       <div className="stack" data-testid={d.testId ?? "taste-drill"}>
         {d.sub && <p className="muted small">{d.sub}</p>}
-        <p className="muted small">{[d.period, d.bags ? plural(d.bags.length, "bag") : plural(list.length, d.noun ?? "cup"),
-          !d.period ? plural(T.coffeesIn(list), "coffee") : null].filter(Boolean).join(" · ")}</p>
+        <p className={d.caffeine ? "row muted small" : "muted small"}>{[d.period, d.bags ? plural(d.bags.length, "bag") : plural(list.length, d.noun ?? "cup"),
+          !d.period ? plural(T.coffeesIn(list), "coffee") : null].filter(Boolean).join(" · ")}{d.caffeine && <CaffeineInfo />}</p>
         {d.scales?.length ? (
           <p className="small" data-testid="drill-scale-avg">
             {d.scales.map((def, i) => {
               const v = list.map((b) => T.answerOf(b, def.id)).filter((x): x is number => x != null);
               const m = v.length ? v.reduce((a, x) => a + x, 0) / v.length : null;
-              return <span key={def.id}>{i ? " · " : ""}{def.label}: <strong>{m != null ? m.toFixed(1) : "—"}</strong>{m != null ? ` across these cups (${stepWord(def, Math.round(m))})` : ""}</span>;
+              return <span key={def.id}>{i ? " · " : ""}{def.label}: <strong>{m != null ? m.toFixed(1) : "—"}</strong>{m != null ? ` across these cups (${T.scaleWord(def, Math.round(m))})` : ""}</span>;
             })}
           </p>
         ) : null}
@@ -68,10 +72,12 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
           {list.map((b) => (
             <li key={b.id}>
               <button type="button" className="taste-cup" onClick={() => afterDrill(onClose, () => onOpen(b))}>
-                <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}</span>
+                <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
                   {d.scales?.length ? (
                     <span className="taste-cup-scale" data-testid="drill-scale">
-                      <SliderDots values={b.sliders ?? undefined} defs={d.scales} />
+                      <SliderDots values={b.sliders ?? undefined} defs={d.scales.filter((def) => def.id !== ROASTER_NOTE_SCALE.id)} />
+                      {d.scales.some((def) => def.id === ROASTER_NOTE_SCALE.id) && b.roasterNoteScore != null &&
+                        <span className="muted small">{ROASTER_NOTE_SCALE.label}: {Number(b.roasterNoteScore.toFixed(2))}/5</span>}
                       {d.scales.filter((def) => T.answerOf(b, def.id) == null).map((def) => <span key={def.id} className="muted small">{def.label}: not answered</span>)}
                     </span>
                   ) : null}

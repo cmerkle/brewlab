@@ -13,22 +13,28 @@ import { visibleRow, visibleRows, recipeScope } from "./sharing.js";
 import { brewCount, brewLog, gearRow, inventoryRow, recipeRow } from "./routes-brew.js";
 import { waterRow, concentrateMap } from "./routes-water.js";
 import { loadCatalog, loadVocab, loadBrewVocab, loadWaterCatalog } from "./catalog.js";
-import { adviceInput, suggestionFor } from "./advice.js";
+import { adviceInput, visibleSuggestionFor } from "./advice.js";
 import { adviseFromRules, findWord, stepWord } from "../shared/suggest.js";
 import { agesAt, bagStats, effectiveWindow, openDaysLeft } from "../shared/coffee.js";
 import { applyFilter, bestCup, changesBetween, comparableTo, comparePair, compassPoints, dialSteps, outcomeOf, ratioOf, nextCup, onDial } from "../shared/dialin.js";
 import { ratingDrivers } from "../shared/insights.js";
 import { dialToValue, valueToDial } from "../shared/grind.js";
 import { roastLevelOf } from "../shared/stash.js";
-import { dosePercent, roastPercent, shiftGrind, rangeFor } from "../shared/grind.js";
+import { doseGrindMove, roastGrindMove, moveGrind, rangeFor, effectiveRanges } from "../shared/grind.js";
 import { heldAmounts, scaleSteps, scaleStepTimes, timeFactor, type Step } from "../shared/brew.js";
 import { unitsFor } from "../shared/water.js";
 import { tasteSummary, describe } from "./taste.js";
 import { freshnessAge } from "../shared/stash.js";
 import { fold } from "../shared/filters.js";
-import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
-import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDate, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
+import { METHODS, METHOD_LABELS, contactDial, convertSetting, fmtGrind, type Method } from "../shared/grind.js";
+import { ROASTER_NOTE_INTENSITY } from "../shared/roaster-notes.js";
+import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDate, dayKey, gramsOf, brewsMade, cupsDrank, byValue, usesInRange, type InsightUse, type Period } from "../shared/insights.js";
+import { caffeineShareMg } from "../shared/caffeine.js";
+import { decafWords } from "../shared/decaffeination.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
+import { normalizeDrink, normalizeMilk } from "../shared/drinks.js";
+/** The drink words (catalog/brew-vocab.json), and a drink or milk compared in the list's spelling, case folded. */
+const sameWord = (a: string | null | undefined, b: string | null) => b != null && a != null && fold(a) === fold(b);
 import { httpUrl } from "../shared/url.js";
 import { AIDEN_PROFILES } from "../shared/aiden.js";
 import { blendWords } from "../shared/composition.js";
@@ -70,7 +76,7 @@ const once = <T,>(load: () => T) => { let v: T | undefined; return () => (v ??= 
 export interface Focus {
   kind: "bag" | "recipe" | "brew" | "setup";
   id?: number | string | null;
-  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null } | null;
+  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null } | null;
 }
 
 /** Local midnight after a YYYY-MM-DD day: the next calendar day, not +24 h (a daylight-saving day is 23 or 25 hours). */
@@ -102,25 +108,33 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   };
   /** Rated brews of these bags, for their freshness windows (one query). */
   const ratedOf = (ids: number[]) => ids.length ? brewLog(db, uid, ` AND b.rating IS NOT NULL AND b.inventoryId IN (${ids.map(() => "?").join(",")})`, ids) : [];
-  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, variety: b.variety, producer: b.producer, elevation: fmtElevation(b, settings.elevationUnit ?? "m"), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes,
+  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, decaffeination: b.decaffeination ?? undefined, variety: b.variety, producer: b.producer, elevation: fmtElevation(b, settings.elevationUnit ?? "m"), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes,
     status: b.status, roastDate: b.roastDate, openedDate: b.openedDate, amountG: b.amountG, remainingG: b.remainingG, rating: b.rating, ...freshness(b, rated) });
   const bags = once(() => visibleRows(db, uid, "stash", { order: STASH_ORDER }).map((r: any) => inventoryRow(db, r, uid)));
   const allBrews = once(() => brewLog(db, uid));
   const allRecipes = once(() => visibleRecipes(db, uid));
   const gearRows = visibleRows(db, uid, "gear", { order: "type, name" }).map(gearRow);
   const grinder = (id: string) => gearRows.find((g: any) => g.id === id && g.type === "grinder");
+  const caffeineBrief = (b: { caffeineMg?: number | null; share?: number }) => b.caffeineMg == null ? {} : {
+    estimatedCaffeineMg: Math.round(caffeineShareMg(b)),
+    estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
+  };
   const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod,
     ...(g.type === "brewer" && g.profiles === AIDEN_PROFILES ? { takesAidenProfiles: true } : {}),
-    ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null }, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
+    ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },
+      // Grind moves (dose, roast, trials) are a percentage of the distance from here; null = not calibrated, 0 assumed.
+      burrContact: g.grindRanges?.contactDial ?? null, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
   // brewedOn is the local day, the one the log shows and from/to filter on.
   const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
     grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, rating: b.rating, tasteTags: b.tasteTags,
     ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec,
     ...(b.targetSec != null ? { targetSec: b.targetSec, ...(b.totalTimeSec != null ? { againstTarget: targetWords(b.totalTimeSec, b.targetSec, settings.targetMarginPct) } : {}) } : {}), waterName: b.waterName ?? null, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
+    ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}),
     // Steps that went differently from the plan (over/under-poured, started late/early); get_brew has every step.
     ...(timelineDiffs(b.timeline, b.steps).length ? { offPlan: timelineDiffs(b.timeline, b.steps) } : {}) });
   const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
     doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, waterName: r.waterName ?? null, favorite: r.favorite,
+    ...(r.drink || r.milkG != null || r.milkType ? { drink: r.drink ?? null, milkG: r.milkG ?? null, milkType: r.milkType ?? null } : {}),
     ...(r.targetSec != null ? { targetSec: r.targetSec } : {}), ...(r.owner ? { owner: r.owner, editable: false } : {}) });
 
   /** Always in the prompt: enough to know what exists and to link drafts by id. */
@@ -154,7 +168,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       preloadWhen: /\b(bags?|coffees?|beans?|roast(s|ed|er|ers)?|stash|archive|finished|bought|origins?|process(es|ed)?|tasting notes?)\b/i,
       run: (a) => {
         let list = bags().filter((b: any) => (a.status === "all" ? true : a.status === "stash" ? b.status !== "finished" : b.status === a.status))
-          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, b.variety, b.producer, b.species, b.roastLevel, b.tastingNotes, ...(b.components ?? []).map((c: any) => [c.name, c.origin, c.processMethod, c.variety, c.species].filter(Boolean).join(" "))));
+          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, decafWords(b.decaffeination), b.variety, b.producer, b.species, b.roastLevel, b.tastingNotes, ...(b.components ?? []).map((c: any) => [c.name, c.origin, c.processMethod, c.variety, c.species, decafWords(c.decaffeination)].filter(Boolean).join(" "))));
         const by = (k: string) => (x: any, y: any) => String(y[k] ?? "").localeCompare(String(x[k] ?? ""));
         if (a.sort === "added") list = [...list].sort(by("createdAt"));
         if (a.sort === "roastDate") list = [...list].sort(by("roastDate"));
@@ -191,47 +205,53 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "search_brews",
-      description: "Search the person's brew log (newest first by default). Filter by bag, recipe, gear, water recipe, method, dates (YYYY-MM-DD, inclusive), rating, or words in the coffee, recipe, gear, notes, taste tags and scale answers (e.g. a bit sour). Returns short records with totals; use get_brew for steps and timing.",
+      description: "Search the person's brew log (newest first by default). Filter by bag, recipe, gear, water recipe, method, drink (e.g. Latte), milk (e.g. Oat), dates (YYYY-MM-DD, inclusive), rating, or words in the coffee, recipe, gear, drink, notes, taste tags and scale answers (e.g. a bit sour). Returns short records with totals; use get_brew for steps and timing.",
       input: z.object({ query: z.string().max(200).optional(), bagId: z.number().int().optional(), recipeId: z.number().int().optional(), brewerId: z.string().max(100).optional(),
-        grinderId: z.string().max(100).optional(), waterId: z.number().int().optional(), method: z.enum(METHODS).optional(), from: day.optional(), to: day.optional(), minRating: z.number().min(0).max(5).optional(),
+        grinderId: z.string().max(100).optional(), waterId: z.number().int().optional(), method: z.enum(METHODS).optional(), drink: z.string().max(60).optional(), milk: z.string().max(60).optional(), from: day.optional(), to: day.optional(), minRating: z.number().min(0).max(5).optional(),
         maxRating: z.number().min(0).max(5).optional(), sort: z.enum(["newest", "oldest", "rating"]).default("newest"), limit: limit(20), offset }),
       preload: { limit: 15 },
       preloadWhen: /\b(brew(s|ed|ing)?|log(s|ged)?|cups?|rat(ing|ed|e)|tast(e|ed|es|y)|sour|bitter|weak|strong|thin|harsh|sweet|last|yesterday|today|week|month|best|worst|usual(ly)?|often|lately)\b/i,
       run: (a) => {
+        const bv = loadBrewVocab().vocab;
         let list = allBrews().filter((b: any) => (a.bagId == null || b.inventoryId === a.bagId) && (a.recipeId == null || b.recipeId === a.recipeId)
           && (a.brewerId == null || b.brewerId === a.brewerId) && (a.grinderId == null || b.grinderId === a.grinderId) && (a.waterId == null || b.waterId === a.waterId) && (a.method == null || b.method === a.method)
+          && (a.drink == null || sameWord(b.drink, normalizeDrink(a.drink, bv))) && (a.milk == null || sameWord(b.milkType, normalizeMilk(a.milk, bv)))
           && (a.from == null || localDayOf(b.brewedAt) >= a.from) && (a.to == null || localDayOf(b.brewedAt) <= a.to)
           && (a.minRating == null || (b.rating != null && b.rating >= a.minRating)) && (a.maxRating == null || (b.rating != null && b.rating <= a.maxRating))
-          && matches(a.query, b.coffee, b.recipeName, b.brewerName, b.grinderName, b.waterName, b.method, b.notes, b.tasteTags, b.processTags, Object.values(scaleWords(b.sliders) ?? {})));
+          && matches(a.query, b.coffee, b.recipeName, b.brewerName, b.grinderName, b.waterName, b.method, b.drink, b.milkType, b.notes, b.tasteTags, b.processTags, Object.values(scaleWords(b.sliders) ?? {})));
         if (a.sort === "oldest") list = [...list].reverse();
         if (a.sort === "rating") list = [...list].sort((x: any, y: any) => (y.rating ?? -1) - (x.rating ?? -1));
         const rated = list.filter((b: any) => b.rating != null);
         const p = page(list, a.offset, a.limit);
-        return { label: "your brews", result: { ...p, items: p.items.map(brewBrief), avgRating: rated.length ? Math.round((rated.reduce((s: number, b: any) => s + b.rating, 0) / rated.length) * 10) / 10 : null } };
+        return { label: "your brews", result: { ...p, items: p.items.map((b) => ({ ...brewBrief(b), ...caffeineBrief(b) })), avgRating: rated.length ? Math.round((rated.reduce((s: number, b: any) => s + b.rating, 0) / rated.length) * 10) / 10 : null } };
       },
     },
     {
       name: "get_brew",
-      description: "One brew's full record: steps, each step as brewed (planned vs actual start and grams poured), water, everyone's ratings and notes.",
+      description: "One brew's full record: steps, water, estimated caffeine for this drinker and the full brew, and everyone's ratings and notes.",
       input: z.object({ id: z.number().int() }),
       run: (a) => {
         const b = brewLog(db, uid, " AND b.id=?", [a.id])[0];
         if (!b) return { label: "a brew", result: { error: "No brew with that id in this person's log." } };
-        return { label: `brew of ${localDayOf(b.brewedAt)}`, result: { ...brewBrief(b), notes: clip(b.notes, 2000), brewerId: b.brewerId, grinderId: b.grinderId,
+        return { label: `brew of ${localDayOf(b.brewedAt)}`, result: { ...brewBrief(b), ...caffeineBrief(b), notes: clip(b.notes, 2000), brewerId: b.brewerId, grinderId: b.grinderId,
           grindSecondary: b.grindSecondary, waterName: b.waterName ?? null, steps: b.steps,
           // Each step as brewed in words: planned vs actual start and grams poured (the timer's − / +, or corrected after brewing).
-          ...(b.timeline ? { stepsAsBrewed: timelineLines(b.timeline, b.steps) } : {}), drinkers: b.drinkers, editable: Boolean(b.mine) } };
+          ...(b.timeline ? { stepsAsBrewed: timelineLines(b.timeline, b.steps) } : {}),
+          // How clearly the roaster's notes came through (this person's answers, 1 = not detected … 5 = dominant) and their mean.
+          ...(b.roasterNoteScores?.length ? { roasterNotesTasted: b.roasterNoteScores.map((x: { note: string; score: number }) => ({ note: x.note, score: x.score, word: ROASTER_NOTE_INTENSITY[x.score - 1].toLowerCase() })),
+            roasterNotesMean: b.roasterNoteScore == null ? null : Math.round(b.roasterNoteScore * 10) / 10 } : {}),
+          drinkers: b.drinkers, editable: Boolean(b.mine) } };
       },
     },
     {
       name: "search_recipes",
-      description: "Search the recipes this person can see (their own and any the household shares). Every word of query must match the name, coffee, brewer, grinder, method or notes.",
+      description: "Search the recipes this person can see (their own and any the household shares). Every word of query must match the name, coffee, brewer, grinder, method, drink, milk or notes.",
       input: z.object({ query: z.string().max(200).optional(), method: z.enum(METHODS).optional(), brewerId: z.string().max(100).optional(), bagId: z.number().int().optional(), limit: limit(20), offset }),
       preload: { limit: 20 },
       preloadWhen: /\b(recipes?|ratio|grind|dose|method|pours?|steps?|bloom|temp(erature)?)\b/i,
       run: (a) => {
         const list = allRecipes().filter((r: any) => (a.method == null || r.method === a.method) && (a.brewerId == null || r.brewerId === a.brewerId)
-          && (a.bagId == null || r.inventoryId === a.bagId) && matches(a.query, r.name, r.coffee, r.brewerName, r.grinderName, r.method, r.notes));
+          && (a.bagId == null || r.inventoryId === a.bagId) && matches(a.query, r.name, r.coffee, r.brewerName, r.grinderName, r.method, r.drink, r.milkType, r.notes));
         const p = page(list, a.offset, a.limit);
         return { label: "recipes", result: { ...p, items: p.items.map(recipeBrief) } };
       },
@@ -312,13 +332,51 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       },
     },
     {
+      name: "caffeine_intake",
+      description: "The signed-in person's estimated caffeine from logged brews, with today's total, daily limit, period total, calendar-day average, and up to 30 recent days with intake. Shared brews count only their share. Defaults to today. Supply dates for a specific day or range.",
+      input: z.object({ period: z.enum(["today", "7d", "30d", "90d", "12m", "all"]).default("today"),
+        from: day.optional(), to: day.optional().describe("Inclusive last day") }),
+      preload: { period: "30d" },
+      preloadWhen: /\b(caffeine|caffeinated|decaf|half[ -]?caff?)\b/i,
+      run: (a) => {
+        const cups = cupsDrank(allBrews(), uid);
+        const end = a.to ? brewDate(a.to) : now;
+        if (!Number.isFinite(+end)) return { label: "your caffeine intake", result: { error: "Choose a valid end date." } };
+        const first = cups.reduce<Date>((d, b) => brewDate(b.brewedAt) < d ? brewDate(b.brewedAt) : d, end);
+        const from = a.from ? new Date(`${a.from}T00:00:00`)
+          : a.period === "today" ? new Date(end.getFullYear(), end.getMonth(), end.getDate()) : periodRange(a.period, end, first).from;
+        const to = nextLocalMidnight(dayKey(end));
+        if (!Number.isFinite(+from) || from >= to) return { label: "your caffeine intake", result: { error: "Choose a valid date range." } };
+
+        const days = new Map<string, number>();
+        const today = dayKey(now);
+        let todayMg = 0;
+        for (const cup of cups) {
+          const date = brewDate(cup.brewedAt), mg = caffeineShareMg(cup);
+          if (mg <= 0) continue;
+          const day = dayKey(date);
+          if (day === today) todayMg += mg;
+          if (date >= from && date < to) days.set(day, (days.get(day) ?? 0) + mg);
+        }
+        const calendarDays = Math.max(1, Math.round((+to - +from) / 86_400_000));
+        const total = [...days.values()].reduce((sum, mg) => sum + mg, 0);
+        const perDay = [...days].sort(([a], [b]) => b.localeCompare(a)).slice(0, 30)
+          .map(([date, mg]) => ({ date, estimatedCaffeineMg: Math.round(mg) }));
+        return { label: "your caffeine intake", result: {
+          from: dayKey(from), through: dayKey(end), calendarDays, estimatedTotalMg: Math.round(total),
+          estimatedDailyAverageMg: Math.round(total / calendarDays), today, estimatedTodayMg: Math.round(todayMg),
+          dailyLimitMg: settings.dailyCaffeineLimitMg, daysWithLoggedCaffeine: days.size, perDay,
+        } };
+      },
+    },
+    {
       name: "discover",
       description: "Discover: this week's board of suggested coffees (with why each fits and its status), the person's taste summary from their ratings, and coffees they've marked tried.",
       input: z.object({}),
       run: () => {
         const e = db.prepare("SELECT * FROM board_editions WHERE userId=? ORDER BY createdAt DESC, id DESC LIMIT 1").get(uid) as any;
         const picks = e ? (db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id) as any[]).map((p) => ({ kind: p.kind, name: p.name, roaster: p.roaster, origin: p.origin,
-          processMethod: p.processMethod, roastLevel: p.roastLevel, tastingNotes: p.tastingNotes, price: p.priceAmount ?? p.priceText, url: httpUrl(p.url), whyFit: clip(p.whyFit, 600), brewTip: clip(p.brewTip, 300), status: p.status,
+          processMethod: p.processMethod, decaffeination: p.decaffeination ?? undefined, roastLevel: p.roastLevel, tastingNotes: p.tastingNotes, price: p.priceAmount ?? p.priceText, url: httpUrl(p.url), whyFit: clip(p.whyFit, 600), brewTip: clip(p.brewTip, 300), status: p.status,
           ...(blendWords({ components: parseJson(p.components) }) ? { blend: blendWords({ components: parseJson(p.components) }) } : {}) })) : [];
         const t = tasteSummary(db, uid);
         const tried = db.prepare("SELECT name, roaster, origin, processMethod, verdict, notes FROM tastings WHERE userId=? ORDER BY createdAt DESC LIMIT 30").all(uid);
@@ -437,7 +495,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const input = { ...base, tasteTags: [...base.tasteTags, ...a.tasteTags], processTags: [...base.processTags, ...a.processTags],
           sliders: [...((base as any).sliders ?? []), ...(Object.keys(told).length ? [told] : [])] };
         const word = (list: typeof vocab.taste, t: string) => { const w = findWord(list, t); return w ? { tag: t, word: w.label, leans: w.leans ?? [], ...(w.tip ? { tip: w.tip } : {}) } : { tag: t, word: null }; };
-        const stored = mine ? suggestionFor(db, mine.id, uid) : null;
+        const stored = mine ? visibleSuggestionFor(db, mine.id, uid) : null;
         return { label: "brew troubleshooting", result: {
           rulesOfThumb: adviseFromRules(input as any, vocab, settings.brewAdvice.belowRating), matched: [...input.tasteTags.map((t) => word(vocab.taste, t)), ...input.processTags.map((t) => word(vocab.process, t))],
           storedSuggestion: stored ? { advice: stored.advice, status: stored.status } : null,
@@ -479,10 +537,11 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const bagRow = a.bagId != null ? visibleRow(db, uid, "stash", a.bagId) : r.inventoryId != null ? visibleRow(db, uid, "stash", r.inventoryId) : null;
         if (a.bagId != null && !bagRow) return { label: "Brew setup", result: { error: "No bag with that id is visible to this person." } };
         if (target && method && setting != null) {
-          const roast = roastPercent(method, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge);
-          const dosePct = dosePercent(method, r.doseG, dose, settings.doseNudge);
-          const moved = shiftGrind(target, method, setting, dosePct + (roast?.percent ?? 0));
-          if (moved) { why.push(`Grind moved ${moved.delta > 0 ? "coarser" : "finer"} for ${[dosePct ? "the dose" : null, roast?.percent ? "the roast" : null].filter(Boolean).join(" and ")} (your Brew setup settings).`); setting = moved.dial; }
+          const roast = roastGrindMove(target, method, setting, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge);
+          const doseMove = doseGrindMove(target, method, setting, r.doseG, dose, settings.doseNudge);
+          const moved = moveGrind(target, setting, doseMove + (roast?.move ?? 0));
+          const finerUp = effectiveRanges(target)?.direction === "finer-up";
+          if (moved) { why.push(`Grind moved ${(moved.delta > 0) !== finerUp ? "coarser" : "finer"} for ${[doseMove ? "the dose" : null, roast?.move ? "the roast" : null].filter(Boolean).join(" and ")} (your Brew setup settings)${contactDial(target) == null ? `, sized assuming ${target.name}'s burrs touch at 0 (not calibrated)` : ""}.`); setting = moved.dial; }
         }
         const factor = timeFactor(r.doseG, dose, settings.timeNudge.enabled ? settings.timeNudge.percent : null);
         if (factor !== 1) why.push(`Step times × ${factor.toFixed(2)} for the dose (your timing setting).`);
@@ -491,7 +550,9 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: r.tempC,
           grinder: target ? { id: target.id, name: target.name } : null, grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
           hasRange: Boolean(target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, why, steps,
-          ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}) } };
+          ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}),
+          // The drink it makes, as the recipe has it: Brew setup scales the shot, not the milk.
+          ...(r.drink || r.milkG != null || r.milkType ? { drink: r.drink ?? null, milkG: r.milkG ?? null, milkType: r.milkType ?? null, milkNote: "The recipe's drink and milk as saved; scaling the shot doesn't scale the milk." } : {}) } };
       },
     },
     {
@@ -519,7 +580,8 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       const s = f.setup;
       const setup = s.recipeId != null ? runTool("brew_setup", { recipeId: s.recipeId, ...(s.doseG != null ? { doseG: s.doseG } : {}), ...(s.waterG != null ? { waterG: s.waterG } : {}), ...(s.bagId != null ? { bagId: s.bagId } : {}), ...(s.grinderId != null ? { grinderId: s.grinderId } : {}) }) : null;
       const bag = s.bagId != null ? runTool("get_bag", { id: s.bagId }) : null;
-      return { brewSetup: { onScreen: { doseG: s.doseG ?? null, waterG: s.waterG ?? null, tempC: s.tempC ?? null, grindSetting: s.grindSetting ?? null, grinderId: s.grinderId != null && grinder(s.grinderId) ? s.grinderId : null },
+      return { brewSetup: { onScreen: { doseG: s.doseG ?? null, waterG: s.waterG ?? null, tempC: s.tempC ?? null, grindSetting: s.grindSetting ?? null, grinderId: s.grinderId != null && grinder(s.grinderId) ? s.grinderId : null,
+        ...(s.drink || s.milkG != null || s.milkType ? { drink: s.drink ?? null, milkG: s.milkG ?? null, milkType: s.milkType ?? null } : {}) },
         recipeAsSetUp: setup?.error ? null : setup, bag: bag?.error ? null : bag } };
     }
     return null;

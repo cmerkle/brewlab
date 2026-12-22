@@ -7,10 +7,10 @@ const page = await (await browser.newContext({ ...devices["iPhone SE"] })).newPa
 async function checkDiscard(field) {
   await page.locator(field).fill("Unsaved edit");
   page.once("dialog", d => d.dismiss());
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
   assert.equal(await page.locator(field).inputValue(), "Unsaved edit");
   page.once("dialog", d => d.accept());
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.locator(field).waitFor({ state: "detached" });
 }
 try {
@@ -22,7 +22,9 @@ try {
   await page.getByRole("button", { name: "Add a bag" }).click().then(() => page.getByTestId("add-new").click());
   await checkDiscard("#bf-name");
   await page.goto(`${base}/#/brew/log`);
-  await page.locator('[data-testid="brew-1"]').getByRole("button", { name: "Edit" }).click();
+  const entry = page.locator('[data-testid="brew-1"]');
+  await entry.getByRole("button", { name: "More actions for this entry" }).click();
+  await entry.getByTestId("edit-brew").click();
   await checkDiscard("#bl-notes");
   await page.goto(`${base}/#/discover/avoid`);
   await page.getByRole("button", { name: "Add to avoid list" }).click();

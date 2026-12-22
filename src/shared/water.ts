@@ -11,7 +11,16 @@ export const VOLUME_LABELS: Record<VolumeUnit, string> = { ml: "ml", L: "L", gal
 const LITRES: Record<VolumeUnit, number> = { ml: 0.001, L: 1, gal: 3.785411784 };
 export const toLitres = (v: number, unit: VolumeUnit) => v * LITRES[unit];
 
-export interface WaterBase { id: string; name: string; gh: number | null; kh: number | null; note?: string }
+export interface WaterBase {
+  id: string;
+  name: string;
+  gh: number | null;
+  kh: number | null;
+  /** Guidance to keep visible when the base is selected. */
+  note?: string;
+  /** Background information shown on request. */
+  info?: string;
+}
 export interface AdditiveRef { amount: number; unit: AmountUnit; volume: number; volumeUnit: VolumeUnit; gh: number | null; kh: number | null; tds?: number | null }
 export interface WaterAdditive {
   id: string;

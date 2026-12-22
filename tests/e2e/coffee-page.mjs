@@ -75,7 +75,9 @@ try {
     await page.getByTestId(`brew-${id}`).getByTestId("brew-details-open").click();
     await page.getByTestId(`brew-page-${id}`).waitFor();
     assert.match(await page.getByTestId("brew-page-title").textContent(), new RegExp(bag.name));
-    await page.getByTestId("brew-page-coffee").getByText(/Day \d+ off roast/).waitFor();
+    const freshness = page.getByTestId("brew-page-coffee");
+    await freshness.getByRole("img", { name: /Brewed on day \d+ off roast/ }).waitFor();
+    await freshness.getByText(/^Day \d+( · open \d+ days?)?$/).waitFor();
     await page.getByTestId("brew-rate").click();
     await page.getByTestId("bd-sliders").getByTestId("scale-sweetness").getByRole("button", { name: "sweet", exact: true }).click();
     await page.getByTestId("save-rating").click();
@@ -148,6 +150,13 @@ try {
     await card.getByTestId("dial-tab-compass").click();
     const compass = card.getByTestId("dial-compass");
     await compass.waitFor();
+    const across = card.getByTestId("dial-compass-x"), up = card.getByTestId("dial-compass-y");
+    await across.selectOption("aroma");
+    assert.equal(await across.inputValue(), "aroma", "the horizontal axis can use another scale");
+    await across.selectOption("extraction");
+    await up.selectOption("clarity");
+    assert.equal(await up.inputValue(), "clarity", "the vertical axis can use another scale");
+    await up.selectOption("strength");
     if (top[1].some((x) => x.sliders?.extraction != null && x.sliders?.strength != null)) {
       assert.ok((await compass.locator(".compass-dot").count()) >= 1);
       await card.getByTestId("dial-next").waitFor();

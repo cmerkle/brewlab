@@ -6,12 +6,12 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { llmConfig, readLabelWithVision, researchCandidates, parseJsonLoose, lookupBagOnline, recommendRecipe } from "../dist/server/llm.js";
 
-const LABEL = { name: "Southern Weather", roaster: "Onyx Coffee Lab", origin: "Colombia", processMethod: "Washed", roastLevel: "Medium", roastDate: "2026-11-10", amountG: 340 };
-const cand = (o) => ({ kind: "pick", name: "Hambela", roaster: "Onyx", origin: "Ethiopia", processMethod: "Washed", tastingNotes: "jasmine, peach", roastLevel: "Light", priceAmount: 24, url: "https://onyx.example/hambela", whyFit: "w", species: "Arabica", variety: "Heirloom", producer: "", elevationLow: 1950, elevationHigh: 2200, components: null, ...o });
-const RESEARCH = { weekLabel: "Week of Nov 23, 2026", seasonNote: "Holiday releases.", candidates: [cand({}), cand({ kind: "wildcard", name: "Gesha" })] };
+const LABEL = { name: "Southern Weather", roaster: "Onyx Coffee Lab", origin: "Colombia", processMethod: "Washed", decaffeination: null, roastLevel: "Medium", roastDate: "2026-11-10", amountG: 340 };
+const cand = (o) => ({ kind: "pick", name: "Hambela", roaster: "Onyx", origin: "Ethiopia", processMethod: "Washed", decaffeination: null, tastingNotes: "jasmine, peach", roastLevel: "Light", priceAmount: 24, url: "https://onyx.example/hambela", whyFit: "w", species: "Arabica", variety: "Heirloom", producer: "", elevationLow: 1950, elevationHigh: 2200, components: null, ...o });
+const RESEARCH = { weekLabel: "Week of Nov 23, 2026", seasonNote: "Holiday releases.", candidates: [cand({}), cand({ kind: "wildcard", name: "Gesha", processMethod: "Natural", decaffeination: "ea" })] };
 const RECIPE = { name: "Example brew", brewerId: "brewer", grinderId: "grinder", method: "pourover", doseG: 18, waterG: 300, tempC: 94, grindSetting: 5, grindSecondary: null, notes: "Adjust to taste", preparation: "Rinse the filter", steps: [{ label: "Bloom", detail: "Pour", atSec: 0, targetWaterG: 50 }], targetSec: 195 };
 const IMG = Buffer.from("fake-png-bytes");
-const LOOKUP = { found: true, url: "https://roaster.example/products/hillside", name: "Hillside", roaster: "Sample Roasters", origin: "Ethiopia", processMethod: "Natural", roastLevel: "Light", tastingNotes: "blueberry, jasmine", details: "Guji; 74110", amountG: 340, price: 22 };
+const LOOKUP = { found: true, url: "https://roaster.example/products/hillside", name: "Hillside", roaster: "Sample Roasters", origin: "Ethiopia", processMethod: "Natural", decaffeination: "ea", roastLevel: "Light", tastingNotes: "blueberry, jasmine", details: "Guji; 74110", amountG: 340, price: 22 };
 const LOOK_IN = { name: "Hillside", roaster: "Sample Roasters" };
 const INPUT = { weekLabel: "Week of Nov 23, 2026", palate: "clean naturals", tried: ["A (B)"], avoid: [], stash: [], previous: [] };
 
@@ -184,6 +184,6 @@ test("complete brew recipes use structured output with each supported provider",
     { LLM_PROVIDER: "openai-compatible", LLM_MODEL: "test", LLM_BASE_URL: `${base}/v1` },
   ]) {
     setEnv(env);
-    assert.deepEqual(await recommendRecipe("Recommend one detailed coffee brewing recipe"), RECIPE);
+    assert.deepEqual(await recommendRecipe("Recommend one detailed coffee brewing recipe"), { drink: null, milkG: null, milkType: null, ...RECIPE }, "a reply without a drink has none");
   }
 });

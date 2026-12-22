@@ -84,7 +84,7 @@ export function rateColor(r: number): string {
   return f < 0.01 ? `var(--rate-${i})` : `color-mix(in oklab, var(--rate-${i}) ${Math.round((1 - f) * 100)}%, var(--rate-${i + 1}))`;
 }
 
-export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt, tickFormat }: {
+export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56, top: fixedTop, format = fmt, tickFormat, reference }: {
   /** `color`: this column's fill (rating charts); `none`: shown instead of the value for an empty column ("No rated brews"). */
   data: { label: string; value: number; detail?: string; color?: string; none?: string; open?: OpenMark }[]; unit: [string, string]; height?: number; ariaLabel: string;
   /** Minimum room per x label (px): dates need ~56, "5★" far less. */
@@ -94,13 +94,14 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
   format?: (n: number) => string;
   /** The scale's numbers (default: whole numbers plain, others like `format`); money passes its own. */
   tickFormat?: (n: number) => string;
+  reference?: { value: number; label: string };
 }) {
   const fmt = format;
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const n = data.length;
   const max = Math.max(0, ...data.map((d) => d.value));
-  const ticks = fixedTop != null ? Array.from({ length: fixedTop + 1 }, (_, i) => i) : niceTicks(max, 4);
+  const ticks = fixedTop != null ? Array.from({ length: fixedTop + 1 }, (_, i) => i) : niceTicks(Math.max(max, reference?.value ?? 0), 4);
   const top = ticks[ticks.length - 1];
   const tickText = (t: number) => (tickFormat ? tickFormat(t) : Number.isInteger(t) ? t.toLocaleString() : fmt(t));
   // Room on the left for the widest scale label ("$0.50" needs more than "4"): about 6.5 px a character at the tick size.
@@ -131,7 +132,11 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
             </g>
           ))}
           {data.map((_, i) => <g key={i}>{col(i)}</g>)}
-          {peak >= 0 && hover == null && (
+          {reference && <g role="img" aria-label={reference.label} data-testid="column-reference">
+            <line x1={padL} x2={W - padR} y1={yOf(reference.value)} y2={yOf(reference.value)} className="column-reference" />
+            <text x={W - padR} y={yOf(reference.value) - 5} className="tick" textAnchor="end">{reference.label}</text>
+          </g>}
+          {peak >= 0 && hover == null && (!reference || Math.abs(yOf(max) - yOf(reference.value)) > 15) && (
             <text x={xOf(peak) + barW / 2} y={yOf(max) - 5} className="peak" textAnchor="middle">{fmt(max)}</text>
           )}
           {data.map((d, i) => (i % labelEvery === 0 ? <text key={i} x={xOf(i) + barW / 2} y={height - 6} className="tick" textAnchor="middle">{d.label}</text> : null))}
@@ -432,7 +437,7 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
   );
 }
 
-/** Bars or a donut of the same ranked rows (Insights' Coffee and Gear sections switch between them). */
+/** Bars or a donut of the same ranked rows (Insights' Coffee and Setup sections switch between them). */
 export function RankChart({ kind, rows, total, note, empty, ariaLabel, sliceBasis }: {
   kind: "bars" | "donut"; rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string; sliceBasis?: string;
 }) {

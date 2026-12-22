@@ -126,7 +126,7 @@ try {
   await page.locator("#re-name").waitFor();
   ok((await page.inputValue("#re-name")) === "Holiday Batch" && (await page.inputValue("#re-brewer")) === aiden.id, "it opens as a new recipe on the Aiden");
   await page.fill("#re-name", "Holiday Batch (imported)");
-  await page.getByRole("button", { name: "Save recipe" }).or(page.getByRole("button", { name: "Save", exact: true })).first().click();
+  await page.getByRole("dialog").last().getByRole("button", { name: /^Save( recipe)?$/ }).first().click();
   await page.getByText("Recipe saved with its Aiden profile").waitFor();
   const imported = (await request("GET", "recipes")).find((r) => r.name === "Holiday Batch (imported)");
   ok(imported?.aidenProfile?.link === "https://brew.link/p/s2x" && imported.aidenProfile.profile.bloomDuration === 40 && imported.waterG === 320, "the imported recipe keeps the profile and its link");

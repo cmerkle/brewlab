@@ -198,6 +198,12 @@ base("table", "Answers per stop", 12, 9, [target(m("brew_scale_answers_total", '
   transformations: [{ id: "groupingToMatrix", options: { columnField: "stop", rowField: "scale_label", valueField: "Value", emptyValue: "zero" } }],
   overrides: [{ matcher: { id: "byName", options: "scale_label\\stop" }, properties: [{ id: "displayName", value: "Scale" }, { id: "custom.cellOptions", value: { type: "auto" } }, { id: "custom.width", value: 130 }] }],
 });
+// Roaster's tasting notes as tasted: one combined score (no note names, so labels stay bounded) and answers per stop.
+stat("Roaster notes tasted (1–5)", m("brew_roaster_note_score_average"), { w: 4, h: 8, decimals: 2,
+  description: "Average of each drinker's mean score per cup: 1 = not detected … 5 = dominant." });
+stat("Brews with roaster notes scored", m("brews_with_roaster_note_scores_total"), { w: 4, h: 8 });
+bars("Roaster note answers per stop", [{ expr: m("brew_roaster_note_answers_total") }], "word", { w: 16, h: 8, sortBy: "stop", rename: { Value: "Answers" },
+  description: "How clearly each roaster's note came through, every note and drinker." });
 base("table", "Average rating at each stop", 24, 9, [target(m("brew_rating_average_by_scale_stop", 'retired!="1"'), { instant: true, format: "table" })], {
   description: "The average rating of the cups at each stop: where your best cups land. Red → green like the coffee page's dots.",
   color: { mode: "continuous-RdYlGr" }, unit: "none", decimals: 2, min: 1, max: 5,
@@ -235,6 +241,13 @@ ranked("Coffee used by recipe", m("coffee_used_by_recipe_grams_total"), "recipe"
 ranked("Average rating by recipe", m("brew_rating_average_by_recipe"), "recipe", { w: 12, h: 11, top: 20, decimals: 2, max: 5 });
 ranked("Brews by water", m("brews_by_water_total"), "water", { w: 6, h: 11 });
 ranked("Average rating by water", m("brew_rating_average_by_water"), "water", { w: 6, h: 11, decimals: 2, max: 5 });
+
+row("Milk drinks");
+// What espresso and moka brews were made into, and the milk ("none" = not a drink or not recorded, left out).
+ranked("Brews by drink", m("brews_by_drink_total", 'drink!="none"'), "drink", { w: 6, h: 9 });
+ranked("Average rating by drink", m("brew_rating_average_by_drink", 'drink!="none"'), "drink", { w: 6, h: 9, decimals: 2, max: 5 });
+ranked("Brews by milk", m("brews_by_milk_total", 'milk!="none"'), "milk", { w: 6, h: 9 });
+ranked("Average rating by milk", m("brew_rating_average_by_milk", 'milk!="none"'), "milk", { w: 6, h: 9, decimals: 2, max: 5 });
 
 row("Your coffee: what you brew and how you rate it");
 // Five dimensions: three to a row, then two wider ones, so every row is full.
@@ -307,6 +320,21 @@ pie("Board picks by status", m("discover_picks"), "status", { w: 8, h: 8 });
 pie("Tastings by verdict", m("tastings"), "verdict", { w: 8, h: 8 });
 stat("Brewlab version", m("info"), { w: 4, h: 8, format: "table", fields: "/^version$/", textMode: "value", colorMode: "none" });
 stat("AI provider", m("ai_configured"), { w: 4, h: 8, colorMode: "none", mappings: [{ type: "value", options: { 0: { text: "Off" }, 1: { text: "On" } } }] });
+
+row("Caffeine");
+const caffeineToday = "caffeine_estimated_window_milligrams", caffeineAvg = "caffeine_daily_average_window_milligrams";
+const caffeineForPerson = (name, window) => `max by (job, instance, person_id) (${m(name, `person_id!="household",window="${window}"`)})`;
+stat("Household caffeine today", m(caffeineToday, 'person_id="household",window="today"'), { w: 6, h: 7, unit: "suffix: mg", decimals: 0,
+  description: "Estimated caffeine in logged coffee since local midnight. A shared brew counts once." });
+stat("Household daily average (7 days)", m(caffeineAvg, 'person_id="household",window="7d"'), { w: 6, h: 7, unit: "suffix: mg/day", decimals: 0 });
+table("Personal caffeine intake", [
+  { expr: caffeineForPerson(caffeineToday, "today") },
+  { expr: caffeineForPerson(caffeineAvg, "7d") },
+  { expr: m("caffeine_daily_limit_milligrams") },
+], { w: 12, h: 7, decimals: 0, description: "Account IDs match Brewlab household members. Shared brews split evenly.",
+  rename: { person_id: "Account ID", "Value #A": "Today (mg)", "Value #B": "7-day avg (mg/day)", "Value #C": "Daily limit (mg)" } });
+bars("Estimated household caffeine by day", [{ expr: `sum by (day) (${m("caffeine_estimated_by_day_milligrams", 'person_id="household"')})` }], "day",
+  { w: 24, unit: "suffix: mg", decimals: 0, toTime: "YYYY-MM-DD", showValue: "never", spacing: 120, sortBy: "day", rename: { Value: "Estimated caffeine" } });
 
 /* ---------- the dashboard ---------- */
 const dashboard = {

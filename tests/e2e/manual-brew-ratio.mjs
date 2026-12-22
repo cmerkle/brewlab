@@ -24,7 +24,9 @@ try {
   const brews = await (await fetch(`${base}/api/brews`)).json();
   made = brews.find((b) => b.doseG === 20 && b.waterG === 300 && !b.recipeId && !b.coffee);
   assert.ok(made);
-  await page.getByTestId(`brew-${made.id}`).getByRole("button", { name: "Edit", exact: true }).click();
+  const entry = page.getByTestId(`brew-${made.id}`);
+  await entry.getByRole("button", { name: "More actions for this entry" }).click();
+  await entry.getByTestId("edit-brew").click();
   assert.equal(await form.locator("#bl-ratio").inputValue(), "15");
   await form.locator("#bl-dose").fill("30");
   assert.equal(await form.locator("#bl-water").inputValue(), "450");

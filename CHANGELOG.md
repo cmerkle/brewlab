@@ -15,6 +15,79 @@
 - Aiden profiles are read strictly: a brew.link of a kind Brewlab doesn't know (a cold brew profile) or with settings of the wrong type is refused with a reason instead of being guessed. Pulses can be 1–60 s apart, as Fellow documents. With a basket's pulses off, its brew temperature is shown and editable; temperatures in °F show a decimal so neighbouring half degrees differ.
 - Importing a brew.link asks which basket the recipe is for and is also in Recipes' + menu. A recipe and its Aiden profile are saved together (import, the assistant, Edit recipe), and a profile only goes with a recipe whose brewer takes them; a recipe moved to another brewer can still remove its profile. Brewlab JSON files carry a brewer's *Brew profiles* and a recipe's Aiden settings (never the brew.link or the Aiden it's on).
 - Aiden profiles, safer sends: a profile whose Aiden is gone from your account asks where to send it, even when only one other is left; a profile removed and made again while the old one was still being sent doesn't get the old one's link; *Make brew.link* after a failed link shares the profile that's already on your Aiden without writing it again; and one send keeps to one Fellow account. The profile sheet also says when the first pour waits (the Aiden pulses straight away) and when pours a few seconds uneven become even pulses, and the assistant's profile is refused if a pulse temperature it gives is out of range. Importing a Brewlab JSON file saves a recipe without its Aiden profile only when the profile is the problem, and says so in the results; a restore keeps a brewer's *Brew profiles: None*.
+- Brew Log → *Photos*: every photo on your brews as a grid by month, newest first, each dated (and rated). The log's search and filters apply. Tap one to see it large and step through newer and older photos (arrows or a swipe); *Open brew* goes to the brew. Good for following latte art over time. The large view stays open when an iPhone Duo folds or the phone rotates, and in landscape the photo sits beside its caption.
+- Milk drinks: espresso and moka brews and recipes can say what they were made into (espresso, ristretto, lungo, americano, macchiato, cortado, flat white, cappuccino, latte, mocha, iced latte or your own) and the milk (grams and type). Brew setup and the log start from the recipe's drink, Re-brew keeps it, the log card and brew page show it, and the Log and Insights can filter by drink and milk. For next time keeps judging the shot, and the assistant sees and drafts drinks. CoffeeJSON shares the milk as a `milk` addition (a drink without milk as a `Drink: …` paragraph of the notes) and reads both back, your own drink and milk words included; changing the milk of a recipe that came from CoffeeJSON keeps the sender's other additions and milk details. A drink left over after switching to a method that isn't espresso or moka says saving clears it, and the assistant's one-tap Apply leaves such a change to the editor. 0 g of milk counts as no amount. Picking a drink that takes no milk (an espresso) clears the milk; picking a milk drink again brings it back. Recipes can be searched and filtered by drink, Insights → Setup counts drinks and milks, the timer shows the drink, Recommend a brew can suggest one, the assistant can search by drink, and the Grafana dashboard has a Milk drinks row. The drink and milk lists are catalog data (`catalog/brew-vocab.json`); seed files can carry them.
+- Insights' *Gear* tab is now *Setup*, its section *What you brew with*: besides brewers and grinders it ranks recipes, grind categories, waters, drinks and milks. Old links to the Gear tab open Setup.
+- The online demo and README screenshots have espresso drinks and a few cup photos (drawn, fictional).
+- Insights → Overview's *Avg daily caffeine* card also shows today's estimate against your daily limit (or the selected person's).
+- Caffeine estimates use measured values for low-caffeine coffees: *Eugenioides* (5.1 mg/g) and the Laurina / Bourbon Pointu variety (7 mg/g, about half of Arabica), from a bag's or blend component's species and variety. The caffeine ⓘ lists them.
+
+## 0.21.0
+
+- Grind moves for dose, roast and trials are a percentage of the distance from where the burrs touch. Library grinders whose dial counts from closed burrs have it filled in (installed copies too, keeping your ranges); set *Burrs touch at* in the gear editor for others. Until then 0 is assumed and Brew setup and Settings say so. Settings and Brew setup show moves in the grinder's units, and percentages can be negative.
+- *Save to recipe* after a better trial changes only what was tested (grind by the trial's step, temperature, the tested ratio at the recipe's amounts, a technique into the notes) and lists each change. *Save as a new recipe* keeps the whole setup as brewed.
+- A trial that rated the same or lower offers *Go back next time*: Brew setup then offers the earlier settings.
+- After saving a brew, see about how much caffeine you've had that day against your limit.
+- The coffee page shows *Notes you found*: the roaster's notes averaged over the cups where you scored them.
+- Optionally keep a copy of photos with the backups (Settings → Data → Backups), updated with only what changed.
+- When Brew setup's trial is for another coffee, it says which and offers to switch to it.
+- Decaffeination methods are no longer listed as processes; caffeine estimate numbers are catalog data with sources.
+- *Save to recipe* is applied by the server in one step and only once: a retry or a second device can't apply it twice, and if the recipe changed since the card was shown it asks you to check again. A better trial without a recipe of yours offers *Save as a new recipe…*, opening the recipe editor with the brewed setup.
+- A trial counts only if the setting really moved from the earlier brew in the suggested direction; pending trials are rechecked against the brew and the grinder's current dial (step and notation). AI grind suggestions are capped from burr contact and the prompt gives the dial's direction, step, safe limits and contact point.
+- The assistant sees a brew's roaster-note scores and a grinder's burr contact point (and says when 0 is assumed). Prometheus has the combined roaster-note score and answers per stop (no note names in labels); the Grafana dashboard shows them.
+- Security: paths written in capitals (for example `/API/…`, `/UPLOADS/…`) were served without sign-in while sign-in was on, and could bypass the online demo's blocked list. They are now treated like their lower-case form. Update if sign-in is on and the instance is reachable by others.
+- Photo copy with the backups keeps photos that the database or any kept snapshot still uses, includes profile pictures, and removes nothing if a snapshot can't be read. The setting belongs to the install (not in JSON exports).
+- Fixes: a custom grinder with only its dial (limits, step, burr contact) and no method ranges keeps it; an older client's edit keeps the grinder's burr contact; a JSON restore brings gear up to the library like a restart; brews from a bag without tasting notes don't offer notes added to the bag later; a blend component with a 0% share doesn't count for caffeine, and a bag name like "Half Caff" applies only to components without their own decaf status; *Notes you found* shows each average and breaks ties by brew; Brew setup's calibrate note shows even when a dose or roast move rounds to nothing; trial previews show oz when that's your unit; the caffeine limit no longer shows the previous person's while switching.
+- Fixes: For next time uses your own rating threshold everywhere; the assistant sees only suggestions you can see; a confirmed technique trial is remembered; roaster-note scales use the same end words everywhere.
+
+- Keep past caffeine estimates after deleting a bag. Bag photo, product page and online imports read decaffeination separately, and the Stash and Brew setup identify decaf coffees.
+- Preview and undo a trial in Brew setup. Pending grind trials respect the grinder’s current settings. Revisit rated trials under Dialing in → Compare on the coffee page.
+- Include bag and brew photos when exporting to a new installation. Show a fallback for photos that are unavailable.
+- Fill the last Insights chart row at every width and preserve list semantics for saved tasting scales.
+
+- Set decaffeination separately from the original coffee process on bags, Discover suggestions and blend components. Imports and assistant drafts carry both fields into the Stash. Caffeine estimates use the explicit setting when available.
+- Show estimated caffeine on each brew’s details. The Overview chart and average sparkline follow Day, Week and Month. Shared brews split evenly. Caffeine estimates are also available to the assistant and in Prometheus and Grafana.
+- Caffeine info buttons in the Brew Log, Insights and Brewing settings explain the dose, bean, blend and extraction assumptions and how shares and daily limits work.
+- Saved brew scales and roaster-note scores show a title above centered, connected dots with an endpoint label on each side. Insights names aroma **Aroma intensity** in its chart controls and headings.
+- In mobile Safari, the bottom tabs follow the visible browser height and use the layout height when unfolding leaves stale dimensions or changes the page scale.
+- Rate aroma intensity from faint to pronounced in the Brew Log and explore it in Insights.
+- Brew details show an eight-axis flavour radar including aroma. The radar sits to the left of the scales on wide screens.
+- Insights uses scale names in table headings and menus, and puts the endpoint labels beneath the numbered stops.
+- Rate how clearly you tasted each of the roaster’s notes on a brew. Insights uses one combined scale across coffees for Taste charts and as an outcome on Coffee and Brewing.
+- Add and remove photos on Brew Log entries, including after a timed brew. Brew photos follow household access to the brew.
+- For next time sizes trials from the brew and its history. Poorly rated filter brews get a measurable first adjustment, with smaller moves for fine-tuning. It can test ratio for a weak, bitter cup or give a pour-count or agitation trial when the brew points to technique.
+- Dose and roast adjustments use a percentage of the starting grind setting. Set it per grinder and brew method, or use the automatic percentages.
+- For next time suggests one change at a time. AI chooses the grind movement for each brew, within grinder and trial limits, and Brewlab can split the difference when comparable brews land on opposite sides of the target.
+- Re-brew keeps the logged grind and pours. Follow-up checks for changes in coffee, gear, brew settings and pours before crediting a better rating. Rate a trial later in Brew Details or confirm a technique when logging it.
+- Hide the empty grinder conversion warning on recipes without a grinder.
+- Keep automatic 1Zpresso K-Ultra suggestions above the grinder’s closed-burr calibration point.
+
+## 0.20.1
+
+- Household Insights counts each brew once and averages ratings and scale answers from the people who drank it. Household brew details are read-only and still show each drinker's rating.
+- Insights separates the coffee a person drank, the full doses they brewed, and spending on bags in the visible stash. Coffee-used drill-downs show the grams attributed to each brew.
+- Overview cards keep the headline values, trends, and period comparisons. Rating trends leave gaps in periods with no rated cups.
+
+## 0.20.0
+
+A new look across the app: every screen uses the same cards, with less text.
+
+- **Cards everywhere.** A brew's and a coffee's page open with a header card and the key numbers as metric cards (icon, label, number). Lists (Stash, recipes, Brew Log, gear, water) use plain cards; the card at the top of a page and number cards have a soft gradient. Section headings are quieter, and your accent colour now marks what's selected: tabs, segmented choices, switches, checkboxes and the favourite star (star ratings stay gold).
+- **Tabs fit the screen.** The tabs, in order, are Recipes, Stash, Brew Log, Gear, Water, Insights, Discover, Guide, Ratio Calculator and Settings. Ratio Calculator and Settings are tabs of their own now. Any tab that doesn't fit moves into More. A tab in More, including Discover and its subtabs, highlights More and has a Back button. Opening the keyboard leaves the tab order in place.
+- **Stash cards are calmer.** Each card shows the coffee, one line of origin, process and roast, a freshness bar with one label, a bar of what's left and one row of tasting notes. **Brew** asks which recipe (the ones linked to that coffee first, then the ones you use with it most) and opens Brew setup with it. Mark finished and Use coffee are in the card's ⋯ menu; a finished or frozen bag leads with Back to stash or Thaw…. Purchase details, notes and the rest are on the coffee page.
+- **Freshness bars in colour:** resting goes from amber to green, the peak window is green, and past the peak fades to red.
+- **The coffee page** starts with freshness and what's left, then Dialing in, the numbers, brews and recipes, with the details last. Tap the bag photo for a large view.
+- **Recipes** show their numbers as small chips (dose → water, ratio, grind, temperature, target time) and when you last brewed each one, with its average rating.
+- **Brew Log** entries keep Re-brew (and Rate) as buttons; Edit is in each entry's ⋯ menu.
+- **Dialing in:** Next cup is the featured card; Best so far shows the rating large and its grind, temperature, ratio, dose, brew time and days off roast as cards.
+- **Insights.** Brews made, Coffee used and Average rating lead the Overview, each with a small trend line. Rows of number cards line up. Taste's findings are short lines ("Top cups lean clean: 4.5 vs 3.6"), with the sample counts and rules under ⓘ. Brewing shows grind first, then temperature, ratio, dose and brew time. Days off roast and elevation move to the Coffee tab, where they can be plotted against scale answers even for cups without a star rating. Donut comes first in the Donut / Bars switch.
+- **Discover → Taste:** what you rate highly or low is a row of chips (Citrus 4.5★, Ethiopia 4.4★).
+- The brew timer has a larger clock and a progress bar for the current step. After brewing, the brew page shows the recorded start and pour for each step and highlights changes from the plan.
+- Gear and water cards keep their buttons along the bottom. Water cards list the amount of each additive separately, and the water editor puts background information about distilled water under ⓘ.
+- Brew setup opened from a Stash card's recipe picker comes back to the picker (with its search) after a reload, such as folding an iPhone Duo.
+- Printing a brew's page prints its step instructions in full, without buttons.
+- An older brew with its finish time only in the timer's record shows that time again.
+- Insights: the change in average rating no longer shows a long tail of decimals (−0.3★, not −0.30000000000000004★).
 
 ## 0.19.0
 

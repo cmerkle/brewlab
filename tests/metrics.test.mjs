@@ -12,7 +12,7 @@ process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"))
 
 const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
-const { render } = await import("../dist/server/metrics.js");
+const { collect, render } = await import("../dist/server/metrics.js");
 
 /** name{labels} → value, for the lines that aren't comments. */
 function parse(text) {
@@ -30,6 +30,26 @@ test("label values are escaped; missing ones read none", () => {
   assert.equal(t, '# HELP x h\n# TYPE x gauge\nx{a="say \\"hi\\"\\\\\\n",b="none"} 1.235\n');
 });
 
+test("caffeine metrics count the full brew once and split estimates by drinker", () => {
+  const db = openDb(path.join(tmp, "caffeine.sqlite"));
+  const now = new Date(2026, 11, 20, 12);
+  const timestamp = now.toISOString();
+  db.prepare("INSERT INTO users (id, name, createdAt, updatedAt) VALUES (2, 'Test Drinker', ?, ?)").run(timestamp, timestamp);
+  db.prepare("INSERT INTO user_settings (userId, key, value) VALUES (2, 'dailyCaffeineLimitMg', '275')").run();
+  const insert = db.prepare("INSERT INTO brews (userId, brewedAt, method, doseG, waterG, brewerDrank) VALUES (1, '2026-12-20', ?, ?, ?, ?)");
+  const add = db.prepare("INSERT INTO brew_drinkers (brewId, userId) VALUES (?, 2)");
+  add.run(insert.run("pourover", 20, 320, 1).lastInsertRowid);
+  add.run(insert.run("espresso", 18, 36, 0).lastInsertRowid);
+  const text = render(collect(db, now)), m = parse(text);
+  assert.equal(m.get('brewlab_caffeine_estimated_by_day_milligrams{person_id="household",day="2026-12-20"}'), 388.8);
+  assert.equal(m.get('brewlab_caffeine_estimated_window_milligrams{person_id="1",window="today"}'), 108);
+  assert.equal(m.get('brewlab_caffeine_estimated_window_milligrams{person_id="2",window="today"}'), 280.8);
+  assert.equal(m.get('brewlab_caffeine_daily_average_window_milligrams{person_id="2",window="7d"}'), 40.114);
+  assert.equal(m.get('brewlab_caffeine_daily_limit_milligrams{person_id="2"}'), 275);
+  assert.doesNotMatch(text, /Test Drinker/);
+  db.close();
+});
+
 test("/metrics: off by default, then brews, grams, dimensions and the stash", async () => {
   const db = openDb(path.join(tmp, "brewlab.db"));
   const { app } = createApp(db);
@@ -45,10 +65,11 @@ test("/metrics: off by default, then brews, grams, dimensions and the stash", as
     const today = day(new Date());
     const five = new Date(); five.setDate(five.getDate() - 5);
     const roast = day(five);
-    const bag = await json("POST", "/api/inventory", { name: "Test Kenya", roaster: "Example Roasters", origin: "Kenya", roastLevel: "Light", processMethod: "Washed", variety: "SL28, SL34", amountG: 250, price: 20, roastDate: roast, purchaseDate: today, openedDate: today });
+    const bag = await json("POST", "/api/inventory", { name: "Test Kenya", roaster: "Example Roasters", origin: "Kenya", roastLevel: "Light", processMethod: "Washed", variety: "SL28, SL34", tastingNotes: ["Blackcurrant", "Tomato"], amountG: 250, price: 20, roastDate: roast, purchaseDate: today, openedDate: today });
     assert.ok(bag.id, JSON.stringify(bag));
-    for (const [dose, rating, sliders] of [[15, 5, { extraction: 3 }], [18, 3, { extraction: 1, sweetness: 2 }]]) {
-      const b = await json("POST", "/api/brews", { recipeName: "V60", brewerName: "Hario V60", grinderName: "Test Grinder", method: "pourover", coffee: "Test Kenya", inventoryId: bag.id, doseG: dose, waterG: 250, rating, sliders, brewedAt: new Date().toISOString() });
+    const noteScores = [[{ note: "blackcurrant", score: 5 }, { note: "tomato", score: 2 }], []];
+    for (const [i, [dose, rating, sliders]] of [[15, 5, { extraction: 3 }], [18, 3, { extraction: 1, sweetness: 2 }]].entries()) {
+      const b = await json("POST", "/api/brews", { recipeName: "V60", brewerName: "Hario V60", grinderName: "Test Grinder", method: "pourover", coffee: "Test Kenya", inventoryId: bag.id, doseG: dose, waterG: 250, rating, sliders, roasterNoteScores: noteScores[i], brewedAt: new Date().toISOString() });
       assert.ok(b.id, JSON.stringify(b));
     }
     await json("POST", "/api/brews", { recipeName: "Espresso", method: "espresso", coffee: "Something else", doseG: 18, waterG: 36, brewedAt: new Date().toISOString() });
@@ -80,6 +101,11 @@ test("/metrics: off by default, then brews, grams, dimensions and the stash", as
     assert.equal(m.get('brewlab_brew_scale_answers_total{scale="extraction",scale_label="Sour or bitter",stop="1",word="very sour"}'), 1);
     assert.equal(m.get('brewlab_brew_scale_average{scale="extraction",scale_label="Sour or bitter"}'), 2);
     assert.equal(m.get('brewlab_brew_rating_average_by_scale_stop{scale="extraction",scale_label="Sour or bitter",stop="3",word="balanced"}'), 5);
+    // Roaster notes as tasted: no note text in labels.
+    assert.equal(m.get("brewlab_brews_with_roaster_note_scores_total"), 1);
+    assert.equal(m.get("brewlab_brew_roaster_note_score_average"), 3.5);
+    assert.equal(m.get('brewlab_brew_roaster_note_answers_total{stop="5",word="Dominant"}'), 1);
+    assert.equal(m.get('brewlab_brew_roaster_note_answers_total{stop="3",word="Moderate"}'), 0);
     // A blend counts under each variety, for brews and bags.
     assert.equal(m.get('brewlab_brews_by_variety_total{variety="SL28"}'), 2); assert.equal(m.get('brewlab_brews_by_variety_total{variety="SL34"}'), 2);
     assert.equal(m.get('brewlab_bags_by_variety_total{variety="SL34"}'), 1);

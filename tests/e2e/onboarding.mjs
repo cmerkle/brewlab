@@ -182,7 +182,8 @@ try {
     body: JSON.stringify({ name: "Roast Test Light", roaster: "Example Roasters", roastLevel: "light", amountG: 250 }) })).json();
   // Off by default with every shift 0; switch it on with a light −5% / dark +15% for this part.
   const putSettings = (b) => fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
-  const rn0 = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
+  const { doseNudge: dn0, roastNudge: rn0 } = (await (await fetch(`${BASE}/api/setup`)).json()).settings;
+  await putSettings({ doseNudge: { ...dn0, percentages: { [r.grinderId]: { pourover: 8 } } } });
   check(!rn0.enabled && !Object.keys(rn0.shifts).length, "the roast adjustment is off by default");
   await putSettings({ roastNudge: { ...rn0, enabled: true, shifts: { light: -5, dark: 15 } } });
   await p.goto(`${BASE}/#/brew/recipes`);
@@ -250,11 +251,12 @@ try {
   const logged = (await (await fetch(`${BASE}/api/brews`)).json())[0];
   check(logged.grindSetting === 25.5 && Math.round(logged.tempC * 10) / 10 === 95, `brew logged with grind ${logged.grindSetting} and ${logged.tempC} °C (203 °F)`);
 
-  // The calculator is in More (and Brew setup), not the Recipes title bar.
+  // The calculator is a tab (in More on a phone) and in Brew setup, not the Recipes title bar.
   await p.goto(`${BASE}/#/brew/recipes`);
   check(!(await p.locator('.head-actions button[aria-label="Ratio calculator"]').count()), "no calculator in the Recipes title bar");
   await p.goto(`${BASE}/#/more`);
   await p.getByTestId("more-pages").getByText("Ratio calculator").click();
+  check(p.url().endsWith("#/brew/ratio"), "More → Ratio calculator opens its page");
   await calcHolds("from More");
 
   // Settings: run setup again keeps data — and Discover's taste tags (resetting them is a separate button)
@@ -263,31 +265,43 @@ try {
   await fetch(`${BASE}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ prefs: before }) });
   await p.goto(`${BASE}/#/more`);
   await p.getByTestId("more-pages").waitFor();
-  const morePages = await p.getByTestId("more-pages").locator("li").allInnerTexts();
-  const moreNames = morePages.map((t) => t.replace(/\s*›\s*$/, "").trim());
-  check(JSON.stringify(moreNames) === JSON.stringify(["Gear", "Water", "Grind guide & converter", "Ratio calculator", "Insights", "Settings"]),
-    `on a phone, More lists the pages not in the tab bar: ${moreNames.join(", ")}`);
+  // The tabs keep one order; the last ones that don't fit the bar are in More, each tab in exactly one place (every device).
+  const ORDER = ["Recipes", "Stash", "Log", "Gear", "Water", "Insights", "Discover", "Guide", "Ratio", "Settings"];
+  const MORE_NAMES = { "Brew Log": "Log", "Grind guide & converter": "Guide", "Ratio calculator": "Ratio" };
+  const navState = async (pg) => {
+    const bar = (await pg.locator("nav.nav > a").allInnerTexts()).map((t) => t.trim());
+    const list = (await pg.getByTestId("more-pages").count()) ? (await pg.getByTestId("more-pages").locator("li").allInnerTexts()).map((t) => t.replace(/\s*›\s*$/, "").trim()).map((t) => MORE_NAMES[t] ?? t) : [];
+    return { bar, list };
+  };
+  const inOrder = ({ bar, list }) => {
+    const tabs = bar.filter((t) => t !== "More");
+    const all = [...tabs, ...list];
+    const expected = ORDER.filter((t) => all.includes(t));
+    return JSON.stringify(all) === JSON.stringify(expected) && expected.length >= ORDER.length - 1 && (list.length ? bar.at(-1) === "More" : !bar.includes("More"));
+  };
+  {
+    const st = await navState(p);
+    check(inOrder(st) && st.bar.length >= 5 && st.bar.length <= 7 && st.list.length > 0,
+      `on a phone, the bar shows what fits and More lists the rest, in order: bar ${st.bar.join(", ")} · More ${st.list.join(", ")}`);
+  }
   {
     const dctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const d = await dctx.newPage();
     await d.goto(`${BASE}/#/more`);
-    await d.getByTestId("more-pages").waitFor();
-    const names = (await d.getByTestId("more-pages").locator("li").allInnerTexts()).map((t) => t.replace(/\s*›\s*$/, "").trim());
-    check(JSON.stringify(names) === JSON.stringify(["Ratio calculator", "Settings"]), `on desktop (Guide, Gear, Water, Insights in the top nav), More lists: ${names.join(", ")}`);
-    // A narrower desktop window: tabs that don't fit the top bar move into More, Insights first.
+    await d.locator("nav.nav > a").first().waitFor();
+    await d.waitForTimeout(200);
+    const wide = await navState(d);
+    check(inOrder(wide) && !wide.list.length && !wide.bar.includes("More"), `on a wide desktop every tab is in the top bar, no More: ${wide.bar.join(", ")}`);
+    // A narrower desktop window: the last tabs move into More.
     for (const w of [1000, 920]) {
       await d.setViewportSize({ width: w, height: 800 });
       await d.waitForTimeout(200);
-      const inBar = await d.locator("nav.nav > a").allInnerTexts();
-      const inMore = (await d.getByTestId("more-pages").locator("li").allInnerTexts()).map((t) => t.replace(/\s*›\s*$/, "").trim());
+      const st = await navState(d);
       const fits = await d.locator("nav.nav").evaluate((n) => n.scrollWidth <= n.clientWidth);
-      const tabs = [["Guide", "Grind guide & converter"], ["Gear", "Gear"], ["Water", "Water"], ["Insights", "Insights"]];
-      const once = tabs.every(([bar, more]) => inBar.includes(bar) !== inMore.includes(more));
-      check(fits && once && !inBar.includes("Insights") && inMore.includes("Insights"),
-        `${w}px desktop: bar ${inBar.join(", ")} · More ${inMore.join(", ")} (each tab in one place, bar fits)`);
+      check(fits && inOrder(st) && st.list.includes("Settings"), `${w}px desktop: bar ${st.bar.join(", ")} · More ${st.list.join(", ")} (each tab in one place, in order, bar fits)`);
     }
-    await d.goto(`${BASE}/#/brew/insights`);
-    await d.getByRole("button", { name: "Back to More" }).waitFor({ timeout: 3000 }).then(() => check(true, "a tab moved into More gets ‹ More on desktop"), () => check(false, "a tab moved into More gets ‹ More on desktop"));
+    await d.goto(`${BASE}/#/brew/ratio`);
+    await d.getByRole("button", { name: "Back", exact: true }).waitFor({ timeout: 3000 }).then(() => check(true, "a tab moved into More gets ‹ Back on desktop"), () => check(false, "a tab moved into More gets ‹ Back on desktop"));
     await dctx.close();
   }
   await p.getByRole("link", { name: /^Settings/ }).click();
@@ -315,9 +329,9 @@ try {
       && t2[0] === "light" && t2[2] === "#f5f0ea" && t3[0] === "dark",
       `theme: dark by default (${t0.join(" ")}), Light → ${t1.join(" ")}, kept after reload (${t2[0]}), Dark again (${t3[0]})`);
   }
-  await p.getByRole("button", { name: "Back to More" }).click();
+  await p.getByRole("button", { name: "Back", exact: true }).click();
   await p.getByTestId("more-pages").waitFor();
-  check(p.url().endsWith("#/more"), "Settings → Back to More");
+  check(p.url().endsWith("#/more"), "Settings → Back returns to More");
   await p.goto(`${BASE}/#/more/settings/data`);
   await p.getByRole("button", { name: "Run setup again" }).click();
   await p.locator('[data-testid="setup"]').waitFor();
@@ -486,6 +500,12 @@ try {
       if (r.step != null) await p.fill("#ge-step", numText(r.step));
       if (r.min != null) await p.fill("#ge-min", numText(r.min));
       if (r.max != null) await p.fill("#ge-max", numText(r.max));
+      if (r.contactDial != null) await p.fill("#ge-contact", numText(r.contactDial));
+      if (r.safeMin != null || r.safeMax != null) {
+        await p.getByText("Advanced grind adjustments", { exact: true }).click();
+        if (r.safeMin != null) await p.fill("#ge-safe-min", numText(r.safeMin));
+        if (r.safeMax != null) await p.fill("#ge-safe-max", numText(r.safeMax));
+      }
       await p.fill("#ge-scale", r.scale ?? "");
       await p.selectOption("#ge-notation", r.notation ?? "decimal");
       if (r.dialDivisor != null) await p.fill("#ge-divisor", numText(r.dialDivisor));
@@ -505,32 +525,39 @@ try {
   await p.goto(`${BASE}/#/more/settings/brewing`);
   const dnCard = p.locator('[data-testid="dose-nudge-settings"]');
   await dnCard.waitFor();
-  const dnTable = await dnCard.locator('[data-testid="dose-nudge-table"]').innerText();
-  check(/1½×\s+\+23\.4%/.test(dnTable) && /½×\s+−40%/.test(dnTable) && /clicks/.test(dnTable),
-    `the setting explains the scaling with a table on your gear: ${dnTable.replace(/\s+/g, " ").slice(0, 160)}`);
-  await p.route("**/api/settings", async (route) => { await new Promise((resolve) => setTimeout(resolve, 800)); await route.continue(); }, { times: 1 });
-  await p.fill("#dn-percent", "35");
+  await dnCard.getByLabel("Per doubling of the dose: grinder", { exact: true }).selectOption(r.grinderId);
+  const dosePercent = dnCard.getByLabel("Per doubling of the dose", { exact: true });
+  check(await dosePercent.inputValue() === "8", "dose setting shows the saved percentage");
+  await dosePercent.fill("5");
+  await dnCard.getByRole("button", { name: "Save", exact: true }).click();
+  const dnTable = dnCard.getByTestId("dose-nudge-table");
+  await dnTable.getByText("5% coarser", { exact: true }).waitFor();
+  check((await dnTable.getByText("5% finer", { exact: true }).count()) === 1, "doubling and halving move the same percentage in opposite directions");
   await dnCard.getByLabel("French press / immersion").check();
-  for (let i = 0; i < 100; i++) {
-    const d = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
-    if (d.coefficients?.pourover === 35 && d.methods.includes("immersion")) break;
-    await p.waitForTimeout(100);
-  }
-  let dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
-  check(dn.coefficients?.pourover === 35 && dn.methods.includes("immersion"), `per-method coefficient and methods saved: ${JSON.stringify(dn)}`);
+  await p.waitForFunction(async (id) => {
+    const { settings: { doseNudge: d } } = await (await fetch("/api/setup")).json();
+    return d.percentages?.[id]?.pourover === 5 && d.methods.includes("immersion");
+  }, r.grinderId);
+  let dn;
   await dnCard.getByRole("button", { name: /Back to the defaults/ }).click();
   await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "Off" }).click();
   await p.waitForTimeout(400);
   dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
-  check(!dn.enabled && dn.percent === 20 && !dn.methods.includes("immersion") && !(await p.locator("#dn-percent").count()), `defaults restored, then switched off: ${JSON.stringify(dn)}`);
+  check(!dn.enabled && dn.percent === 20 && !dn.methods.includes("immersion") && !(await dosePercent.count()), `defaults restored, then switched off: ${JSON.stringify(dn)}`);
   await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "On" }).click();
   await p.waitForTimeout(300);
 
   // More → Settings → Grind for the roast: a shift per roast level, the baseline, on/off.
   const rnCard = p.locator('[data-testid="roast-nudge-settings"]');
   const rnHead = await rnCard.locator('[data-testid="roast-nudge-table"] thead').innerText();
+  await rnCard.getByLabel("Per roast level: grinder", { exact: true }).selectOption(r.grinderId);
+  await rnCard.getByLabel("Per roast level", { exact: true }).fill("4");
+  await rnCard.getByRole("button", { name: "Save", exact: true }).click();
+  await p.waitForFunction(async (id) => (await (await fetch("/api/setup")).json()).settings.roastNudge.percentages?.[id]?.pourover === 4, r.grinderId);
+  await rnCard.getByRole("button", { name: "Use automatic" }).click();
+  await rnCard.getByText("Automatic roast offsets", { exact: true }).click();
   const lightSel = rnCard.getByLabel("Light: grind", { exact: true });
-  check((await lightSel.inputValue()) === "-5" && (await rnCard.getByLabel("Dark: grind", { exact: true }).inputValue()) === "15" && /Example: .*pour-over.*recipe for medium-light/i.test(await rnCard.locator("caption").innerText()),
+  check((await lightSel.inputValue()) === "-5" && (await rnCard.getByLabel("Dark: grind", { exact: true }).inputValue()) === "15" && /Recipe for medium-light/i.test(await rnCard.locator("caption").innerText()),
     `the roast card lists each level's shift with a worked example (${rnHead.replace(/\s+/g, " ")})`);
   await p.route("**/api/settings", async (route) => { await new Promise((resolve) => setTimeout(resolve, 800)); await route.continue(); }, { times: 1 });
   await lightSel.selectOption("-8");
@@ -732,7 +759,8 @@ try {
   await p.goto(`${BASE}/#/brew/stash`);
   await reload(); // the bag was added through the API
   const arcCard = p.locator(`[data-testid="bag-${arcBag.id}"]`);
-  await arcCard.getByRole("button", { name: "Mark finished" }).click();
+  await arcCard.getByRole("button", { name: "More actions for E2E Archive Bag" }).click();
+  await arcCard.getByRole("menuitem", { name: "Mark finished" }).click();
   await p.getByRole("button", { name: "Finish without logging" }).click();
   await arcCard.waitFor({ state: "detached" });
   check(/Archive \(1\)/.test(await p.getByRole("tab", { name: /Archive/ }).innerText()), "a finished bag leaves the Stash (Archive (1))");
@@ -756,9 +784,12 @@ try {
   await p.fill("#bf-amount", "250");
   await p.fill("#bf-left", "180");
   await p.getByRole("button", { name: "Save bag" }).click();
-  await arcCard.locator('[data-testid="bag-unlogged"]').waitFor();
-  check((await arcCard.locator('[data-testid="bag-remaining"]').innerText()).startsWith("180 g of 250") && /Includes 70 g used without a logged brew/.test(await arcCard.locator('[data-testid="bag-unlogged"]').innerText()),
-    "coffee left is edited in the bag editor; the card says how much was used without a brew");
+  await arcCard.getByTestId("bag-open").click();
+  const profile = p.getByTestId(`coffee-${arcBag.id}`);
+  await profile.getByTestId("bag-unlogged").waitFor();
+  check(/180 g/.test(await profile.getByTestId("bag-remaining").innerText()) && /Includes 70 g used without a logged brew/.test(await profile.getByTestId("bag-unlogged").innerText()),
+    "coffee left is edited in the bag editor; the coffee page says how much was used without a brew");
+  await p.getByRole("button", { name: "Back to Stash" }).click();
   // Sort and search the Stash
   for (const [name, roaster, roastDate] of [["E2E Zebra Natural", "Aardvark Roasters", "2026-10-01"], ["E2E Apple Washed", "Zulu Coffee", "2026-11-05"]])
     await fetch(`${BASE}/api/inventory`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, roaster, roastDate }) });
@@ -815,7 +846,7 @@ try {
   await p.getByLabel("Search your stash").fill("strawberry");
   const tcard = p.locator(`[data-testid="bag-${tb.id}"]`);
   await tcard.waitFor();
-  check(/resting; usually best from about day 14 for a light roast/.test(await tcard.innerText()) && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
+  check(await tcard.getByRole("img", { name: /resting; usually best from about day 14 for a light roast/ }).isVisible() && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
     "the card shows the tags and a light roast's rest (day 14); search finds a tag");
   // Your own rest window for light roasts
   await p.goto(`${BASE}/#/more/settings/brewing`);
@@ -825,7 +856,7 @@ try {
   await rest.getByRole("button", { name: "Back to the starting values" }).waitFor();
   await p.goto(`${BASE}/#/brew/stash`);
   await p.getByLabel("Search your stash").fill("strawberry");
-  check(/in its peak window for a light roast/.test(await tcard.innerText()), "with light roasts resting 4 days, the 5-day-old bag is in its peak window");
+  check(await tcard.getByRole("img", { name: /in its peak window for a light roast/ }).isVisible(), "with light roasts resting 4 days, the 5-day-old bag is in its peak window");
   await p.goto(`${BASE}/#/more/settings/brewing`);
   await rest.getByRole("button", { name: "Back to the starting values" }).click();
   await rest.getByRole("button", { name: "Back to the starting values" }).waitFor({ state: "detached" });
@@ -943,20 +974,20 @@ try {
   await tl.getByRole("button", { name: "Chart" }).click();
   await tl.locator("rect.hit").last().focus();
   check(/brew/.test(await tl.locator(".tip").innerText()), "keyboard focus on a column shows its tooltip");
-  // Gear and recipes live on Insights' Gear tab.
+  // What you brew with lives on Insights' Setup tab.
   const tab = (name) => p.getByTestId("insights-tabs").getByRole("link", { name, exact: true }).click();
-  await tab("Gear");
+  await tab("Setup");
   const brewers = p.getByTestId("chart-brewers");
   check(/Hario V60 02/.test(await brewers.innerText()), "brews per brewer lists the V60");
   // Gear by coffee used: grams per grinder add up to the brews that recorded a grinder
-  await p.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Coffee used" }).click();
+  await p.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Coffee brewed" }).click();
   const gr = p.getByTestId("chart-grinders");
   await gr.getByRole("button", { name: "Table" }).click();
   const gSum = (await gr.locator("tbody tr td:nth-child(2)").allInnerTexts()).reduce((a, t) => a + Number(t.replace(/[^\d.]/g, "")), 0);
   const want = Math.round(allBrews.filter((b) => b.grinderName).reduce((a, b) => a + (b.doseG ?? 0), 0));
   check(Math.abs(gSum - want) <= 1 && /Coffee \(g\)/.test(await gr.locator("thead").innerText()), `coffee used per grinder adds up (${gSum} g of ${want} g)`);
   await gr.getByRole("button", { name: "Chart" }).click();
-  await p.getByRole("group", { name: "Gear and recipes by" }).getByRole("button", { name: "Brews" }).click();
+  await p.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Brews" }).click();
   await tab("Overview");
   await p.locator(".heatmap > .hm-cell").first().waitFor();
   const hm = await p.evaluate(() => {
@@ -978,7 +1009,7 @@ try {
   await cg.locator("svg").focus();
   await p.keyboard.press("ArrowLeft");
   check(/so far/.test(await cg.locator(".tip").innerText()), "the running total's crosshair moves with the arrow keys");
-  const spentTile = await p.getByText("Spent on bags").locator("..").innerText();
+  const spentTile = await p.locator(".num-tile").filter({ hasText: "Spent on bags" }).locator(".num").innerText();
   const spentSub = await p.getByTestId("chart-cum-spend").locator(".insight-title .muted").innerText();
   check(spentTile.includes(spentSub.split("· ")[1] ?? "?") || (/—/.test(spentTile) && /\$0/.test(spentSub)), `spent on beans agrees with the headline (${spentSub.split("· ")[1]})`);
   // Your coffee by grams (the Coffee tab): each roaster's coffee adds up to the brews made from Stash bags with a roaster.
@@ -1000,7 +1031,9 @@ try {
   {
     const first = (await (await fetch(`${BASE}/api/brews`)).json())[0];
     await p.goto(`${BASE}/#/brew/log`);
-    await p.locator(`[data-testid="brew-${first.id}"]`).getByRole("button", { name: "Edit" }).click();
+    const entry = p.getByTestId(`brew-${first.id}`);
+    await entry.getByRole("button", { name: "More actions for this entry" }).click();
+    await entry.getByTestId("edit-brew").click();
     await p.getByRole("radio", { name: "3.5 stars" }).click();
     check((await p.locator(".stars.input .stars-val").innerText()) === "3.5", "the form shows 3.5 beside the stars");
     await p.getByRole("button", { name: "Save brew" }).click();

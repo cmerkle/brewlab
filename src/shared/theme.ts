@@ -217,12 +217,22 @@ function corrPair(chart: string, s: Surfaces, mode: Mode): { corrPos: string; co
   return { corrPos: readable(pos), corrNeg: readable(oppositeHue(pos)) };
 }
 
+/** Limit the card wash when an accent approaches the contrast bounds of a preset. */
+function cardWash(s: Surfaces, mode: Mode, accent: string, chart: string) {
+  const wash = mix(s.surface, accent, mode === "light" ? 0.12 : 0.2);
+  for (let t = 0; t < 1; t += 0.05) {
+    const bg = mix(wash, s.surface, t);
+    if (contrast(s.muted, bg) >= 4.5 && contrast(accent, bg) >= 3 && contrast(chart, bg) >= 3) return bg;
+  }
+  return s.surface;
+}
+
 export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
   const s = presetOf(a?.preset)[mode];
   const pick = a?.accent && HEX.test(a.accent) ? a.accent.toLowerCase() : null;
   if (!pick) {
     const c = COPPER[mode];
-    const soft = mix(s.surface, c.accent, mode === "light" ? 0.12 : 0.2);
+    const soft = cardWash(s, mode, c.accent, c.chart);
     return { ...s, accent: c.accent, accentInk: c.ink, accentSoft: soft, accentText: textOn(c.accent, soft, s, mode), chart: c.chart, ...corrPair(c.chart, s, mode), distInk: distInk(c.chart, s), adjusted: false };
   }
   const accent = mode === "light"
@@ -233,7 +243,7 @@ export function palette(a: Appearance | null | undefined, mode: Mode): Palette {
   const chart = mode === "light"
     ? adjust(base, "#000000", (c) => contrast(c, s.surface) >= 3)
     : adjust(base, "#ffffff", (c) => contrast(c, s.surface) >= 3);
-  const soft = mix(s.surface, accent, mode === "light" ? 0.12 : 0.2);
+  const soft = cardWash(s, mode, accent, chart);
   return { ...s, accent, accentInk, accentSoft: soft, accentText: textOn(accent, soft, s, mode), chart, ...corrPair(chart, s, mode), distInk: distInk(chart, s), adjusted: accent !== pick };
 }
 

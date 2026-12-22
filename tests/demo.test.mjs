@@ -52,6 +52,15 @@ test("each visitor gets their own copy of the demo, with history, already set up
   const brewsB = (await b("GET", "/api/brews")).json;
   assert.ok(brewsA.length > 100, `five months of history (${brewsA.length} brews)`);
   assert.equal(brewsA.length, brewsB.length);
+  // Milk drinks and drawn cup photos (demo/photos), served read-only; any other upload path stays blocked.
+  assert.ok(brewsA.some((x) => x.drink === "Flat white" && x.milkG === 110), "the history has milk drinks");
+  const shots = brewsA.filter((x) => x.photos.length);
+  assert.equal(shots.length, 6, "six brews with a cup photo");
+  assert.ok(shots.every((x) => x.drink && x.milkG), "on milk drinks");
+  const img = await fetch(BASE + shots[0].photos[0]);
+  assert.equal(img.status, 200);
+  assert.match(img.headers.get("content-type"), /image\/jpeg/);
+  assert.equal((await fetch(BASE + "/uploads/brew-u1-00000000000000000000000000000000.jpg")).status, 403, "a photo that isn't the demo's is blocked");
   assert.equal((await a("DELETE", `/api/brews/${brewsA[0].id}`)).status, 200);
   await a("PUT", "/api/settings", { defaultRatio: 13 });
   assert.equal((await a("GET", "/api/brews")).json.length, brewsA.length - 1);
@@ -69,7 +78,13 @@ test("what would write outside the copy or call out is turned away", async () =>
     assert.match(r.json.error, /online demo/);
   }
   assert.ok(blocked("GET", "/api/backups/brewlab-x.db"));
+  // Express matches routes in any case and with a trailing slash; the block list must too.
+  assert.ok(blocked("POST", "/api/brew-photos/"));
+  assert.ok(blocked("POST", "/API/Brew-Photos"));
+  assert.ok(blocked("GET", "/API/BACKUPS"));
+  assert.ok(blocked("GET", "/Metrics/"));
   assert.ok(blocked("POST", "/api/inventory/1/recommend-brew"));
+  assert.ok(blocked("POST", "/api/brew-photos"));
   assert.ok(!blocked("GET", "/api/export") && !blocked("POST", "/api/discover/refresh") && !blocked("GET", "/api/about"));
   assert.equal((await a("GET", "/api/export")).status, 200, "exporting your own copy still works");
 });

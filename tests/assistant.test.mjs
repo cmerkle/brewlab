@@ -101,9 +101,10 @@ test("assistant respects household visibility and only proposes reviewed drafts"
   const gearBefore = (await member("GET", "/api/gear")).body.length;
   assert.equal((await member("POST", "/api/assistant", message)).body.gear[0].name, "Test mill");
   assert.equal((await member("GET", "/api/gear")).body.length, gearBefore, "gear drafts never save themselves");
-  reply = { answer: "Review the coffee.", sources: [], draft: null, recipeDraft: null, gearDraft: null, bagDraft: { name: "Test coffee", roaster: null, origin: null, processMethod: null, roastLevel: null, roastDate: null, purchaseDate: null, tastingNotes: [], amountG: null, price: null, url: null, notes: null } };
+  reply = { answer: "Review the coffee.", sources: [], draft: null, recipeDraft: null, gearDraft: null, bagDraft: { name: "Test coffee", roaster: null, origin: null, processMethod: "Natural, then EA Decaf", roastLevel: null, roastDate: null, purchaseDate: null, tastingNotes: [], amountG: null, price: null, url: null, notes: null } };
   const bagsBefore = (await member("GET", "/api/inventory")).body.length;
-  assert.equal((await member("POST", "/api/assistant", message)).body.bags[0].name, "Test coffee");
+  const bagDraft = (await member("POST", "/api/assistant", message)).body.bags[0];
+  assert.deepEqual([bagDraft.name, bagDraft.processMethod, bagDraft.decaffeination], ["Test coffee", "Natural", "ea"]);
   assert.equal((await member("GET", "/api/inventory")).body.length, bagsBefore, "coffee drafts never save themselves");
   reply.bagDraft = { ...reply.bagDraft, roastDate: "2999-01-01", purchaseDate: "2020-05-06" };
   const dated = await member("POST", "/api/assistant", message);

@@ -32,6 +32,21 @@ const LIST_HINTS: Record<PrefList, string> = {
   exclude: "Left out of the board entirely.",
 };
 
+/** "Citrus 4.5★" chips; the full line ("citrus notes: 3 coffees, avg 4.5★") is the tooltip and what a screen reader hears. */
+function AffChips({ items, testId }: { items: Aff[]; testId: string }) {
+  const name = (a: Aff) => a.name.charAt(0).toUpperCase() + a.name.slice(1);
+  return (
+    <ul className="aff-chips" data-testid={testId}>
+      {items.map((a) => (
+        <li key={a.kind + a.name} className="chip" title={a.text}>
+          <span aria-hidden="true">{name(a)} <span className="aff-avg">{Math.round(a.avg * 10) / 10}★</span></span>
+          <span className="sr-only">{a.text}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 let defaultsCache: Prefs | null = null;
 
 /** Every section back to the built-in tags, all off — after asking. */
@@ -158,7 +173,8 @@ function TagList({ id, label, hint, tags, suggestions, onAdd, onToggle, onRemove
   return (
     <div className="pref-list" data-testid={id}>
       <label htmlFor={id}>{label}</label>
-      <div className="hint" id={`${id}-hint`}>{hint}</div>
+      {/* Said once in the ⓘ above the sections; kept for screen readers. */}
+      <div className="sr-only" id={`${id}-hint`}>{hint}</div>
       {/* The tags, then a small "+ Add" box at the end of the row: it's a full box once you tap it. */}
       <div className="ptag-row">
       {tags.length > 0 && (
@@ -202,17 +218,17 @@ export function Taste({ avoids }: { avoids?: ReactNode } = {}) {
       <section className="card" data-testid="taste-stage" data-stage={t.stage}>
         <h2>{stage.title}</h2>
         <p className="small">{stage.text}</p>
-        <p className="muted small">{t.rated === 0 ? "No rated coffees yet." : `Based on ${t.rated} rated coffee${t.rated === 1 ? "" : "s"}.`} Tailoring starts at 5.</p>
+        <p className="muted small">{t.rated === 0 ? "No rated coffees yet." : `Based on ${t.rated} rated coffee${t.rated === 1 ? "" : "s"}.`}{t.stage !== "tailored" && " Tailoring starts at 5."}</p>
         {t.likes.length > 0 && (
           <>
             <h3>You rate highly</h3>
-            <ul className="plain small">{t.likes.map((a) => <li key={a.kind + a.name}>{a.text}</li>)}</ul>
+            <AffChips items={t.likes} testId="taste-likes" />
           </>
         )}
         {t.dislikes.length > 0 && (
           <>
             <h3>You rate low</h3>
-            <ul className="plain small">{t.dislikes.map((a) => <li key={a.kind + a.name}>{a.text}</li>)}</ul>
+            <AffChips items={t.dislikes} testId="taste-dislikes" />
           </>
         )}
         <button className="link" onClick={() => setShowPrompt((x) => !x)}>{showPrompt ? "Hide" : "Show"} what the weekly research is told</button>

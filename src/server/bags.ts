@@ -3,7 +3,8 @@ import type { DB } from "./db.js";
 import { loadVocab } from "./catalog.js";
 import { roastLevelOf, splitTags } from "../shared/stash.js";
 import { readElevation, tidyElevation } from "../shared/elevation.js";
-import { summaryOf, tidyComponents } from "../shared/composition.js";
+import { summaryOf, tidyComponents, type Component } from "../shared/composition.js";
+import { separateDecaffeination } from "../shared/decaffeination.js";
 
 /** "light-medium" → "Medium-light"; text that isn't a known level is kept as written. */
 export function normalizeRoastLevel(text: string | null | undefined): string | null {
@@ -60,7 +61,28 @@ export function tidyBags(db: DB): { roast: number; tags: number; elevation: numb
       if (rl !== b.roastLevel || notes !== b.notes || JSON.stringify(t) !== JSON.stringify(parseTags(b.tastingNotes))) up.run(rl, notes, JSON.stringify(t), b.id);
     }
   })();
+  const updateProcessing = db.prepare("UPDATE inventory_items SET processMethod=?, decaffeination=?, components=? WHERE id=?");
+  db.transaction(() => {
+    for (const bag of db.prepare("SELECT id, processMethod, decaffeination, components FROM inventory_items").all() as any[]) {
+      const processing = separateDecaffeination(bag.processMethod, bag.decaffeination);
+      const original = parseBagComponents(bag.components);
+      const hasLegacyParts = original.some((part) => separateDecaffeination(part.processMethod).decaffeination != null);
+      const parts = hasLegacyParts ? tidyComponents(original) : original;
+      const process = parts.length >= 2 && (hasLegacyParts || processing.processMethod !== bag.processMethod)
+        ? summaryOf(parts).processMethod : processing.processMethod;
+      const method = parts.length >= 2 ? bag.decaffeination : processing.decaffeination;
+      if (hasLegacyParts || process !== bag.processMethod || method !== bag.decaffeination)
+        updateProcessing.run(process, method, hasLegacyParts ? JSON.stringify(parts) : bag.components, bag.id);
+    }
+  })();
   return { roast, tags, elevation: migrateElevations(db) };
+}
+
+function parseBagComponents(value: string | null): Component[] {
+  try {
+    const parts = JSON.parse(value ?? "null");
+    return Array.isArray(parts) ? parts.filter((part) => part && typeof part === "object" && !Array.isArray(part)) : [];
+  } catch { return []; }
 }
 
 /**

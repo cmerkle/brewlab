@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: ${TZ:-UTC}
-      # Optional — the AI provider can also be set in the app (More → Settings → AI provider).
+      # Optional — the AI provider can also be set in the app (Settings → AI & Discover → AI provider).
       # Variables set here take precedence when LLM_API_KEY or LLM_BASE_URL is set. See .env.example.
       LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -15,7 +15,7 @@ services:
     volumes:
       - brewlab-data:/data
     ports:
-      # ⚠️ Sign-in is OFF until you turn it on (More → Settings → Household). This publishes port
+      # ⚠️ Sign-in is OFF until you turn it on (Settings → Household). This publishes port
       # 7642 on every interface so your LAN and a reverse proxy on another machine can reach it.
       # Never forward 7642 on your router. If a public hostname points at it, turn on sign-in AND
       # put authentication in front of it in the proxy.

@@ -38,15 +38,19 @@ try {
     assert.equal(await page.locator("#bf-roaster").inputValue(), "Example Roasters");
     await page.locator("#bf-origin").selectOption("Brazil");
     await page.locator("#bf-species").selectOption("Arabica");
+    await page.locator("#bf-decaffeination").selectOption("swiss-water");
     await page.getByTestId("bf-make-blend").click();
     assert.equal(await page.locator("#bf-c0-origin").inputValue(), "Brazil", "the single origin's fields start the first component");
     assert.equal(await page.locator("#bf-c0-species").inputValue(), "Arabica");
+    assert.equal(await page.locator("#bf-c0-decaffeination").inputValue(), "swiss-water");
+    assert.equal(await page.locator("#bf-decaffeination").inputValue(), "");
     assert.equal(await page.locator("#bf-origin").count(), 0, "the bag's own origin field gives way to the components");
     await page.getByTestId("bf-blend-total").getByText(/No shares given/).waitFor();
     await page.locator("#bf-c0-pct").fill("80");
     await page.getByTestId("bf-blend-total").getByText("80% stated · 20% not stated").waitFor();
     await page.locator("#bf-c1-origin").selectOption("Vietnam");
     await page.locator("#bf-c1-species").selectOption("Robusta (Canephora)");
+    await page.locator("#bf-c1-decaffeination").selectOption("ea");
     await page.locator("#bf-c1-pct").fill("10");
     // The bag as a whole, from its components, as they're edited.
     await page.getByTestId("bf-blend-summary").getByText("Origin: Brazil, Vietnam · Species: Arabica, Robusta (Canephora)").waitFor();
@@ -114,11 +118,15 @@ try {
     await page.getByTestId("bf-part-remove-0").click();
     assert.equal(await page.locator("#bf-origin").inputValue(), "Vietnam", "the one left");
     assert.equal(await page.locator("#bf-species").inputValue(), "Robusta (Canephora)");
+    assert.equal(await page.locator("#bf-decaffeination").inputValue(), "ea");
+    await page.locator("#bf-processMethod").selectOption("Natural");
     await page.getByRole("button", { name: "Save bag" }).click();
     await page.getByText("Bag updated").waitFor();
     const b = (await get("/api/inventory")).find((x) => x.id === made.id);
     assert.equal(b.components, null);
     assert.equal(b.origin, "Vietnam");
+    assert.equal(b.processMethod, "Natural");
+    assert.equal(b.decaffeination, "ea");
   });
 
   await step("Insights: Species and Blends charts; the stash table's Species and Blend columns", async () => {
@@ -133,7 +141,7 @@ try {
     const origin = page.getByTestId("chart-coffee-origin");
     await origin.locator(".donut").waitFor();
     assert.equal(await origin.getByTestId("donut-basis").innerText(), "Slices show shares of category counts.");
-    await origin.getByRole("img", { name: /^Brazil: .* of category counts, .* of bags$/ }).focus();
+    await origin.locator(".donut").getByRole("button", { name: /^Brazil: .* of category counts, .* of bags\. Open details$/ }).focus();
     assert.match(await origin.getByTestId("donut-coverage").innerText(), /^Brazil · .* of bags$/);
     const percentages = await origin.locator(".donut-pct").allTextContents();
     assert.equal(percentages.reduce((sum, value) => sum + parseInt(value, 10), 0), 100);

@@ -17,7 +17,7 @@
   - the AI provider key (`/api/ai`)
   - backups (`/api/backups`) and restore (`/api/setup/restore`)
   - the update check (`/api/about/check`)
-  - `/metrics` and `/uploads`
+  - `/metrics` and `/uploads`, except the history's drawn cup photos (`demo/photos`), served read-only to everyone
 - **In the app,** a dismissable banner says it's a demo. The settings and import options above
   are left out, and *Export all data* still downloads the visitor's own copy.
 - **Limits:**
@@ -25,7 +25,8 @@
     full, the least recently used copy goes.
   - At most `DEMO_NEW_PER_IP` new copies per address per hour (default 30).
   - The proxy in front is trusted for the client address (`TRUST_PROXY_HOPS`, default 1).
-- The starting data is rebuilt once a day, so the history always ends today.
+- The starting data is rebuilt once a day, so the history always ends today. It includes an espresso machine with
+  milk drinks, and six of those carry a (drawn) cup photo, so the Brew Log's Photos view has something to show.
 
 Because there's no real data in it, the demo is the one Brewlab that's fine to put on the public
 internet without authentication. The no-login warning in the README still applies to every real install.
@@ -49,9 +50,15 @@ doesn't stop: the copies are in that machine's memory, so a second machine or an
    ```
 4. Check it: `curl https://<name>.fly.dev/api/health` → `{"ok":true,"demo":true,…}`.
 
-To update after a release, run `fly deploy -c deploy/fly/fly.toml --ha=false` again. It pulls the
-new `latest` image; visitors' copies start fresh after a deploy. `fly logs` shows the template being
-built at startup.
+To update after a release, wait for its container image to publish, then deploy that version.
+Replace `<version>` with the release number, without the leading `v`.
+
+```bash
+fly deploy -c deploy/fly/fly.toml --ha=false --image ghcr.io/cmerkle/brewlab:<version>
+```
+
+Check that `/api/health` reports the expected version and `"demo":true`. Visitors' copies start
+fresh after a deploy. `fly logs` shows the template being built at startup.
 
 ## Run it anywhere else
 

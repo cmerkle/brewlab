@@ -21,7 +21,7 @@ async function start(file) {
     const res = await fetch(base + url, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, body: await res.json() };
   };
-  return { server, call };
+  return { server, call, base };
 }
 
 test("avoid-list origin and process survive export and restore", async () => {
@@ -365,4 +365,67 @@ test("can-do per method: unticked methods drop their range; the old espresso fla
   assert.equal(gr("d").unsupported, undefined);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM gear_items WHERE espressoCapable IS NOT NULL").get().n, 0);
   assert.deepEqual(migrateEspressoCapable(db), []); // runs once
+});
+
+test("a detached brew keeps its last bag inputs through export and restore", async (t) => {
+  const a = await start("caffeine-before.db");
+  const b = await start("caffeine-after.db");
+  t.after(() => { a.server.close(); b.server.close(); });
+  const bag = (await a.call("POST", "/api/inventory", { name: "Test Coffee", decaffeination: "swiss-water" })).body;
+  const doseG = 20, waterG = 300;
+  const brew = (await a.call("POST", "/api/brews", { inventoryId: bag.id, doseG, waterG })).body;
+  assert.equal(brew.caffeineMg, 10.8);
+  assert.equal((await a.call("PUT", `/api/brews/${brew.id}`, { inventoryId: null })).body.caffeineMg, 10.8);
+  await a.call("PUT", `/api/brews/${brew.id}`, { inventoryId: bag.id });
+  assert.equal((await a.call("DELETE", `/api/inventory/${bag.id}`)).status, 200);
+  const exported = (await a.call("GET", "/api/export")).body;
+  assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
+  const [restored] = (await b.call("GET", "/api/brews")).body;
+  assert.equal(restored.inventoryId, null);
+  assert.equal(restored.caffeineMg, 10.8);
+  assert.equal((await b.call("PUT", `/api/brews/${restored.id}`, { doseG: 40 })).body.caffeineMg, 21.6);
+});
+
+test("a bag's variety reaches the caffeine estimate, live and after the bag is deleted", async (t) => {
+  const a = await start("caffeine-variety.db");
+  t.after(() => a.server.close());
+  const bag = (await a.call("POST", "/api/inventory", { name: "Fictional Pointu", species: "Arabica", variety: "Laurina" })).body;
+  const brew = (await a.call("POST", "/api/brews", { inventoryId: bag.id, doseG: 20, waterG: 320, method: "pourover" })).body;
+  const listed = async () => (await a.call("GET", "/api/brews")).body.find((x) => x.id === brew.id).caffeineMg;
+  assert.equal(await listed(), 126, "Laurina 7 mg/g × 20 g × 0.9");
+  assert.equal((await a.call("DELETE", `/api/inventory/${bag.id}`)).status, 200);
+  assert.equal(await listed(), 126, "the snapshot keeps the variety");
+});
+
+test("photo exports restore the bytes and reject photos with no matching row", async (t) => {
+  const a = await start("photos-before.db");
+  const b = await start("photos-after.db");
+  t.after(() => { a.server.close(); b.server.close(); });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+  const largePng = Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024)]);
+  const upload = async (route, image) => {
+    const form = new FormData();
+    form.append("photo", new Blob([image], { type: "image/png" }), "fixture.png");
+    const response = await fetch(a.base + route, { method: "POST", body: form });
+    assert.ok(response.ok);
+    return (await response.json()).photo;
+  };
+  const brewPhoto = await upload("/api/brew-photos", largePng);
+  const bagPhoto = await upload("/api/import/photo?read=0", png);
+  assert.equal((await a.call("POST", "/api/brews", { doseG: 20, waterG: 300, photos: [brewPhoto] })).status, 200);
+  assert.equal((await a.call("POST", "/api/inventory", { name: "Test Coffee", photo: bagPhoto })).status, 200);
+  assert.equal((await a.call("GET", "/api/export")).body.photos, undefined);
+  const exported = (await a.call("GET", "/api/export?photos=1")).body;
+  assert.deepEqual(new Set(exported.photos.map(({ photo }) => photo)), new Set([brewPhoto, bagPhoto]));
+  const { UPLOAD_DIR } = await import("../dist/server/db.js");
+  for (const photo of [brewPhoto, bagPhoto]) fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(photo)));
+  const unlinked = { ...exported, brews: [] };
+  assert.notEqual((await b.call("POST", "/api/setup/restore", unlinked)).status, 200);
+  assert.ok(!fs.existsSync(path.join(UPLOAD_DIR, path.basename(bagPhoto))));
+  assert.equal((await b.call("POST", "/api/setup/restore", exported)).status, 200);
+  for (const photo of [brewPhoto, bagPhoto]) {
+    const response = await fetch(b.base + photo);
+    assert.equal(response.status, 200);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), photo === brewPhoto ? largePng : png);
+  }
 });

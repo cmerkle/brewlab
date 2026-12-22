@@ -7,13 +7,13 @@ the household shares what you choose (gear, the stash and water by default).
 
 ## Turning sign-in on
 
-**More → Settings → Household → Turn on sign-in.** Pick your name, a username and a password (at
+**Settings → Household → Turn on sign-in.** Pick your name, a username and a password (at
 least 8 characters). You become the household's **admin**, everything already in Brewlab is yours,
 and you stay signed in on that device.
 
 Once sign-in is on, your picture (or your initial) sits at the top right. Tap it for **Your profile
-and picture**, **Household**, **Settings** and **Sign out**. Sign out is also at the top of
-More.
+and picture**, **Household**, **Settings** and **Sign out**. If your screen has a **More** tab,
+you can sign out there too.
 
 Settings is in tabs: **Brewing**, **AI & Discover**, **Account**, **Household**, **Data** and
 **App**. For someone who isn't an admin, Household shows who's in it and what's shared, read-only,
@@ -92,8 +92,19 @@ the others it was for. The brew goes in each of their logs too, marked *Alex mad
 where they add their own rating and notes (only the brewer edits the dose, grind and so on).
 
 - The coffee comes out of the bag once.
-- In each person's Insights it counts as their share: 20 g for two people is 10 g each. The
-  Household view counts each brew once, at its full dose.
+- In Insights, one brew counts toward **Brews made** for the brewer. **Coffee used** counts each
+  drinker's share: 20 g for two people is 10 g each. A drinker's own rating counts toward their
+  **Average rating**. The Household view counts each brew once, at its full dose. It averages the
+  ratings and scale answers from the people who drank that brew, rounding to the nearest half
+  star and scale stop. An unanswered rating or scale is left out of its average.
+- Each drinker can score the roaster’s tasting notes from 1 to 5. Insights averages their answered
+  notes into a single score per cup. The Household view averages those drinker scores to get
+  one score per brew, with the same weight for each drinker who answered.
+- **Daily caffeine intake** shows each person’s share of the estimated caffeine from their logged brews.
+  Each person sets their own daily limit in Brewing settings. People who can view that person’s
+  shared Insights can see the limit on their chart.
+- The Coffee tab's bag table uses the stash you can see and your own brew history, even when
+  you select someone else. Bag spending and finished counts also follow stash sharing.
 - Each drinker's rating feeds their own Discover taste.
 - **Made it for someone else?** Untick yourself. The brew stays in your log as one you made (marked
   *Made for Sam*), without a rating, scales or tasting notes of yours, and the coffee counts toward
@@ -268,9 +279,10 @@ password), and unticked otherwise. Tokens you keep go on working; tokens you del
 - Signing out happens on the server first. If Brewlab can't be reached, a bar says you're still
   signed in, with **Try again**; nothing pretends otherwise. A brew in progress on the device is only
   discarded after asking.
-- Uploaded photos follow sharing: a bag's photo opens only for people who can see that bag, and a
-  photo not yet on a bag only for whoever uploaded it; a bag can only be given a photo its editor may
-  open. Profile pictures are for everyone signed in.
+- Uploaded photos follow sharing. A bag photo follows stash access. A brew photo is visible to its
+  brewer and recorded drinkers, and to the whole household when brew logs are shared. Only the
+  brewer can add or remove photos from that brew.
+  Profile pictures are visible to everyone signed in.
 - Links stored with bags, Discover picks and avoids (typed, imported or from an AI answer) must be
   http(s); nothing else is saved or shown as a link.
 - Sign-in protects your data from other people on your network. It isn't a reason to put Brewlab

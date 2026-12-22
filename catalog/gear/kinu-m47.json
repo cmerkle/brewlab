@@ -11,6 +11,7 @@
   "burrs": "47 mm conical burrs",
   "grindRanges": {
     "scale": "rotations from zero (burrs closed)",
+    "contactDial": 0,
     "min": 0,
     "step": 0.1,
     "methods": {
