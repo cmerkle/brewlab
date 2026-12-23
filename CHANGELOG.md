@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- CoffeeJSON: a grinder's version counts. A recipe for a Fellow Ode Gen 2 no longer fills in its setting on a Gen 1, whose dial is different; when only the recipe or only your grinder names a version, the setting is used with a note to check it. Grinders have a *Version* field in the gear editor, filled in for library grinders that need it.
+- CoffeeJSON: water in millilitres counts as 1 g per mL (225 mL is 225 g; it was weighed at the recipe's temperature before), an amount of 0 reads as missing, and a grind setting written as a bare number is read instead of dropped.
+
 ## 0.23.0
 
 - Brews saved without a connection are kept on your device and sent when Brewlab answers again. The Brew Log lists what's waiting, with *Try now* and *Discard*; a brew the server won't take (its bag was deleted meanwhile, say) says why and can be saved without what's gone. On a shared browser, a waiting brew is only ever saved for the person who made it. The app has to be open already: starting it still needs a connection, and so do photos.

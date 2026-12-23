@@ -133,11 +133,6 @@ function stated(m: unknown): string | null {
   return null;
 }
 
-/** Water's density (g/mL) at a temperature in °C (Kell's formula, good from 0 to 150 °C), to weigh water stated in millilitres. */
-export function waterDensity(t: number): number {
-  return (999.83952 + 16.945176 * t - 7.9870401e-3 * t ** 2 - 46.170461e-6 * t ** 3 + 105.56302e-9 * t ** 4 - 280.54253e-12 * t ** 5) / (1 + 16.879850e-3 * t) / 1000;
-}
-
 /**
  * Which of a document's translations to show, by BCP-47 lookup (RFC 4647 §3.4): for each language the person reads, in
  * order, the tag and then its shorter forms ("en-US" → "en"). The document's own language matching first means its own
@@ -406,7 +401,6 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   if (locNote) warnings.push(locNote);
   const name = text(loc?.title, 200) ?? text(r.title, 200) ?? "CoffeeJSON recipe";
 
-  // Temperature first: weighing water stated in millilitres uses it.
   let tempC: number | null = null;
   const t = point(r.water_temp);
   if (t) {
@@ -421,11 +415,11 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   const mlWeighed: string[] = [];
   const grams = (m: unknown, what: string, water = false): number | null => {
     const p = point(m);
-    if (!p) return null;
+    if (!p || p.n <= 0) return null; // an amount of 0 states nothing: it reads as missing
     let g: number | null = null;
     if (p.unit === "gram") g = p.n;
     else if (p.unit === "ounce") g = p.n * G_PER_OZ;
-    else if (p.unit === "milliliter" && water) { g = p.n * waterDensity(tempC ?? 20); mlWeighed.push(`${round(p.n)} mL → ${round(g)} g`); }
+    else if (p.unit === "milliliter" && water) { g = p.n; mlWeighed.push(`${round(p.n)} mL → ${round(g)} g`); }
     else { warnings.push(`${what} was left out (a unit Brewlab doesn't know).`); return null; }
     g = round(g);
     if (p.derived) warnings.push(`${what}: ${g} g is ${p.derived} ${own(UNIT_WORDS, p.unit) ?? ""}, the range the recipe gives. Brewlab worked it out; it isn't the recipe's own number.`);
@@ -466,13 +460,13 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   // Grind: the sender's words are kept as written; a number is read for the same grinder or converted by Brewlab.
   const g = isObj(r.grind) ? r.grind : {};
   const grinderRef = gearRef(g.grinder, ctx);
-  const setting = text(g.setting, 100);
+  const setting = text(isNum(g.setting) ? String(g.setting) : g.setting, 100); // a bare number reads as its text
   const size = own(SIZE_WORDS, g.size) ?? null;
   const microns = isNum(g.microns_approx) && g.microns_approx > 0 ? Math.round(g.microns_approx) : null;
   const statedGrind = [grinderRef?.label, setting].filter(Boolean).join(", ") || null;
   if (statedGrind) notes.push(`Grind in the recipe: ${statedGrind}.`);
   if (size || microns) notes.push(`Grind size in the recipe: ${[size, microns ? `about ${microns} µm` : null].filter(Boolean).join(", ")}.`);
-  const grind = grindOptions(ctx, grinderRef?.id ?? null, setting, method, warnings);
+  const grind = grindOptions(ctx, grinderRef, setting, method, warnings);
   const pick = grind.find((o) => o.how === "same") ?? grind.find((o) => o.setting != null) ?? null;
   if (!pick && (setting || size || microns)) warnings.push(`Grind: no setting was filled in${setting ? " (Brewlab couldn't work one out for your grinders)" : ""}. Choose one in the editor${size ? ` (the recipe says ${size})` : ""}.`);
 
@@ -522,7 +516,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   }
   if (steps.length > 50) { warnings.push(`Only the first 50 of the recipe's ${steps.length} steps were kept.`); steps.length = 50; }
   if (untimed) warnings.push(`${untimed === 1 ? "One step has" : `${untimed} steps have`} no start time in the recipe; add ${untimed === 1 ? "it" : "them"} before saving.`);
-  if (mlWeighed.length) warnings.push(`Water in millilitres was weighed at ${round(tempC ?? 20)} °C${tempC == null ? " (the recipe gives no temperature)" : ""}, since hot water weighs a little less: ${mlWeighed.slice(0, 4).join(", ")}${mlWeighed.length > 4 ? ", …" : ""}. These grams are Brewlab's estimate.`);
+  if (mlWeighed.length) warnings.push(`Water in millilitres was counted as 1 g per mL: ${mlWeighed.slice(0, 4).join(", ")}${mlWeighed.length > 4 ? ` and ${mlWeighed.length - 4} more` : ""}. The grams are Brewlab's; the recipe gives millilitres.`);
   if (before.length) notes.unshift(`Before you start:\n${before.map((b) => `- ${b}`).join("\n")}`);
 
   // The rest of the recipe, as text.
@@ -606,18 +600,37 @@ function gearRef(x: unknown, ctx: ReadContext): { id: string | null; label: stri
   return label ? { id: known?.id ?? raw, label, variant: text(x.variant, 40) } : null;
 }
 
+/** A gear variant as compared: free text in the format, so case, spacing and punctuation don't count ("MK 4" = "Mk4"). */
+const variantKey = (v: string) => v.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+/** How the sender's variant and a grinder's compare: "different" only when both are stated; either one missing is "unknown". */
+function variantMatch(stated: string | null, g: GearRef): "same" | "different" | "unknown" {
+  const mine = (g.variants ?? []).filter((v) => variantKey(v));
+  if (!stated || !variantKey(stated) || !mine.length) return "unknown";
+  return mine.some((v) => variantKey(v) === variantKey(stated)) ? "same" : "different";
+}
+
 /** A setting for each of the person's grinders, from the sender's grinder and setting. */
-function grindOptions(ctx: ReadContext, cjId: string | null, setting: string | null, method: Method | null, warnings: string[]): GrindOption[] {
+function grindOptions(ctx: ReadContext, ref: { id: string | null; label: string; variant: string | null } | null, setting: string | null, method: Method | null, warnings: string[]): GrindOption[] {
   const mine = ctx.gear.filter((g) => g.type === "grinder");
-  const own = cjId ? mine.find((g) => g.coffeejsonId && canon(g.coffeejsonId, ctx) === cjId) ?? null : null;
-  const source: Grinder | null = own ?? (cjId ? ctx.libraryGrinder(cjId) : null);
+  const cjId = ref?.id ?? null, variant = ref?.variant ?? null;
+  // The same grinder: its id, unless both sides name a variant and they differ (an Ode Gen 2 setting means nothing on a Gen 1).
+  const byId = cjId ? mine.filter((g) => g.coffeejsonId && canon(g.coffeejsonId, ctx) === cjId) : [];
+  const own = byId.find((g) => variantMatch(variant, g) === "same") ?? byId.find((g) => variantMatch(variant, g) === "unknown") ?? null;
+  const library = !own && cjId ? ctx.libraryGrinder(cjId) : null;
+  const source: Grinder | null = own ?? (library && variantMatch(variant, library) !== "different" ? library : null);
+  const otherVersion = !source && variant ? byId[0] ?? library : null;
+  if (setting && otherVersion) warnings.push(`Grind: the recipe's grinder is the ${variant} version, not the same as ${otherVersion.name}${otherVersion.variants?.length ? ` (${otherVersion.variants.join(", ")})` : ""}, so its setting wasn't used.`);
+  else if (setting && source && variantMatch(variant, source) === "unknown") {
+    if (variant) warnings.push(`Grind: the recipe's grinder is the ${variant} version and ${source.name} doesn't say which version it is. Check that they're the same.`);
+    else if (source.variants?.length === 1) warnings.push(`Grind: the recipe doesn't say which version of the grinder it means; Brewlab took it as ${source.name} (${source.variants[0]}).`);
+  }
   // The sender's number, read on their grinder's scale (a window → its middle, said so).
   const dial = setting && source ? toGrindNumber(setting, source) : setting && /^\s*\d+(\.\d+)?\s*$/.test(setting) ? Number(setting) : null;
   if (dial != null && setting && /\d\s*[-–]\s*\d/.test(setting)) warnings.push(`Grind: ${setting} is a range; Brewlab used its middle.`);
   return mine.map((g): GrindOption => {
     if (!setting || dial == null) return { grinderId: g.id, name: g.name, setting: null, how: null, note: setting ? `Brewlab couldn't read a number from "${setting}".` : null };
     if (own && g.id === own.id) return { grinderId: g.id, name: g.name, setting: dial, how: "same", note: null };
-    if (!source) return { grinderId: g.id, name: g.name, setting: null, how: null, note: "The recipe's grinder isn't one Brewlab knows, so there's nothing to convert from." };
+    if (!source) return { grinderId: g.id, name: g.name, setting: null, how: null, note: otherVersion ? `Brewlab has no ranges for the ${variant} version of the recipe's grinder to convert from.` : "The recipe's grinder isn't one Brewlab knows, so there's nothing to convert from." };
     if (!method) return { grinderId: g.id, name: g.name, setting: null, how: null, note: "Choose a method first: conversion works within a method's range." };
     if (!rangeFor(source, method)) return { grinderId: g.id, name: g.name, setting: null, how: null, note: `Brewlab has no ${METHOD_LABELS[method]} range for ${source.name} to convert from.` };
     const c = convertSetting(dial, source, g, method);
@@ -899,6 +912,7 @@ function conformRecipe(out: Obj) {
   if ("method" in out && !inV(V13.method, out.method)) out.method = "other";
   conformUnits(out, ["coffee", "yield"], V13.mass); conformUnits(out, ["water"], V13.water); conformUnits(out, ["water_temp"], V13.temp); conformUnits(out, ["pressure"], V13.pressure);
   if ("basis" in out && !inV(["water", "yield"], out.basis)) { if (out.water != null || out.ratio != null) delete out.basis; else if (out.yield != null) out.basis = "yield"; else delete out.basis; }
+  if (isObj(out.grind) && isNum(out.grind.setting)) out.grind = { ...out.grind, setting: String(out.grind.setting) };
   if (isObj(out.grind) && "size" in out.grind && !inV(V13.size, out.grind.size)) delete out.grind.size;
   if (isObj(out.filter) && "material" in out.filter && !inV(V13.material, out.filter.material)) out.filter.material = "other";
   if (Array.isArray(out.steps)) for (const st of out.steps) if (isObj(st)) { if ("kind" in st && !inV(V13.kind, st.kind)) st.kind = "other"; conformUnits(st, ["to_water"], V13.water); }

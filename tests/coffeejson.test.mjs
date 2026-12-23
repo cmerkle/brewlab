@@ -15,7 +15,7 @@ const { createApp } = await import("../dist/server/app.js");
 const { openDb } = await import("../dist/server/db.js");
 const { loadCatalog } = await import("../dist/server/catalog.js");
 const { decodeCoffeeJsonInput, coffeeJsonLink } = await import("../dist/server/routes-coffeejson.js");
-const { waterDensity, COFFEEJSON_ID, readCoffeeJson, pickLocale, toCoffeeJson, beanElement, bagToCoffeeJson, recipeBase, recipeElement, CoffeeJsonError } = await import("../dist/shared/coffeejson.js");
+const { COFFEEJSON_ID, readCoffeeJson, pickLocale, toCoffeeJson, beanElement, bagToCoffeeJson, recipeBase, recipeElement, CoffeeJsonError } = await import("../dist/shared/coffeejson.js");
 const { registryLookup, cjVocab } = await import("../dist/server/routes-coffeejson.js");
 const { convertSetting } = await import("../dist/shared/grind.js");
 const spec = JSON.parse(fs.readFileSync(new URL("./fixtures/spec-grinders.json", import.meta.url)));
@@ -78,10 +78,55 @@ test("share links: any http(s) host, plain or zlib, size-capped, and nothing els
   assert.equal(coffeeJsonLink({ notes: "x".repeat(9000) }), null);
 });
 
-test("water weighs less hot: about 216.9 g in 225 mL at 92 °C (the format's example says ≈ 216.8)", () => {
-  // Reference densities (g/mL): 0.99820 at 20 °C, 0.96531 at 90 °C, 0.96189 at 95 °C.
-  for (const [t, d] of [[20, 0.9982], [90, 0.96531], [95, 0.96189]]) assert.ok(Math.abs(waterDensity(t) - d) < 0.00005, `${t} °C`);
-  assert.ok(Math.abs(225 * waterDensity(92) - 216.8) < 0.15);
+test("amounts and settings: 1 mL of water is 1 g (said), 0 reads as missing, a bare number is a grind setting", () => {
+  const zp6 = { ...spec.zp6, id: "z", type: "grinder", coffeejsonId: "1zpresso-zp6" };
+  const read = (r) => readCoffeeJson(doc({ title: "T", method: "pour_over", coffee: { value: 15, unit: "gram" }, ...r }), { gear: [zp6], libraryGrinder: () => null }).recipes[0];
+  let x = read({ water: { value: 225, unit: "milliliter" }, water_temp: { value: 92, unit: "celsius" } });
+  assert.equal(x.draft.waterG, 225);
+  assert.ok(x.warnings.some((w) => /counted as 1 g per mL: 225 mL → 225 g/.test(w)), x.warnings.join(" | "));
+  // 0 g of water is no water: the ratio gives it. 0 °C is a temperature.
+  x = read({ water: { value: 0, unit: "gram" }, ratio: 16, water_temp: { value: 0, unit: "celsius" }, steps: [{ at_s: 0, to_water: { value: 0, unit: "gram" } }] });
+  assert.deepEqual([x.draft.waterG, x.draft.tempC, x.draft.steps[0].targetWaterG], [240, 0, null]);
+  assert.equal(read({ coffee: { value: 0, unit: "gram" } }).draft.doseG, null);
+  x = read({ grind: { grinder: { id: "1zpresso-zp6" }, setting: 5 } });
+  assert.equal(x.draft.grindSetting, 5);
+  assert.match(x.statedGrind, /, 5$/);
+});
+
+test("a grinder's version: another one never matches, a missing one matches with a note", () => {
+  const base = { ...spec.zp6, type: "grinder", coffeejsonId: "example-mill" };
+  const gen1 = { ...base, id: "one", name: "Mill One", variants: ["Gen 1"] }, gen2 = { ...base, id: "two", name: "Mill Two", variants: ["Gen 2"] };
+  const plain = { ...base, id: "plain", name: "Mill", variants: null };
+  const read = (gear, variant, lib = null) => readCoffeeJson(doc({ title: "T", method: "pour_over", coffee: { value: 15, unit: "gram" },
+    grind: { grinder: { id: "example-mill", label: "Example Mill", ...(variant ? { variant } : {}) }, setting: "5" } }), { gear, libraryGrinder: () => lib }).recipes[0];
+  const note = (x) => x.warnings.filter((w) => /version/.test(w)).join(" | ");
+  let x = read([gen1], "Gen 2");
+  assert.equal(x.draft.grindSetting, null);
+  assert.match(note(x), /Gen 2 version, not the same as Mill One \(Gen 1\)/);
+  assert.equal(read([], "Gen 2", gen1).draft.grindSetting, null);
+  const other = { ...spec.zp6, id: "o", name: "Other", type: "grinder" };
+  assert.equal(read([other], "Gen 2", gen1).grind[0].setting, null, "nor is it converted from the other version's ranges");
+  // Written differently, it's still the same version; of two, the one that matches.
+  x = read([gen1, gen2], "GEN-2");
+  assert.deepEqual([x.draft.grinderId, x.draft.grindSetting, note(x)], ["two", 5, ""]);
+  x = read([plain], "Gen 2");
+  assert.equal(x.draft.grindSetting, 5);
+  assert.match(note(x), /Mill doesn't say which version/);
+  x = read([gen1], null);
+  assert.equal(x.draft.grindSetting, 5);
+  assert.match(note(x), /took it as Mill One \(Gen 1\)/);
+  assert.equal(note(read([{ ...gen1, variants: ["Gen 1", "Gen 2"] }], null)), "", "one entry for both versions needs no note");
+  assert.equal(note(read([plain], null)), "");
+});
+
+test("installed library grinders get the library's version once; a cleared one stays cleared", async () => {
+  const { fillGearCoffeeJson } = await import("../dist/server/seed.js");
+  const db = openDb(path.join(tmp, "versions.db"));
+  const add = db.prepare("INSERT INTO gear_items (id, name, type, catalogId, coffeejsonId, variants, createdAt, updatedAt) VALUES (?, ?, 'grinder', 'fellow-ode', 'fellow-ode', ?, '', '')");
+  add.run("a", "A", null); add.run("b", "B", "[]"); add.run("c", "C", '["Mine"]');
+  fillGearCoffeeJson(db);
+  assert.deepEqual(db.prepare("SELECT variants FROM gear_items WHERE id IN ('a','b','c') ORDER BY id").all().map((r) => r.variants), ['["Gen 1"]', "[]", '["Mine"]']);
+  db.close();
 });
 
 test("API: a recipe opens as a draft with your gear; your grinder's setting is read, another one's converted; then shared back", async () => {
@@ -135,15 +180,15 @@ test("API: a recipe opens as a draft with your gear; your grinder's setting is r
     assert.deepEqual(x.grind.find((o) => o.grinderId === k6.id), { grinderId: k6.id, name: "Test K6", setting: want.value, how: "converted", note: want.warning ?? (want.clamped ? "Limited to Test K6's dial." : null) });
     db.prepare("UPDATE gear_items SET coffeejsonId='1zpresso-zp6' WHERE id=?").run(zp6.id);
 
-    // Units: ounces, Fahrenheit windows, millilitres (weighed at the recipe's temperature) — each derived value is said.
+    // Units: ounces, Fahrenheit windows, millilitres (1 g each) — each derived value is said.
     x = (await read(link(doc({ title: "US Style", coffee: { value: 1, unit: "ounce" }, water: { value: 450, unit: "milliliter" },
       water_temp: { min: 195, max: 205, unit: "fahrenheit" }, steps: [{ at_s: 0, to_water: { value: 450, unit: "milliliter" } }] })))).body.recipes[0];
     assert.equal(x.draft.doseG, 28.3);
     assert.equal(x.draft.tempC, 93.3);
-    assert.equal(x.draft.waterG, Math.round(450 * waterDensity(93.3) * 10) / 10);
+    assert.equal(x.draft.waterG, 450);
     assert.equal(x.draft.steps[0].label, "Pour to " + x.draft.waterG + "g");
     assert.ok(x.warnings.some((w) => /Temperature: 93\.3 °C is the middle of 195–205 °F/.test(w)), x.warnings.join(" | "));
-    assert.ok(x.warnings.some((w) => /Water in millilitres was weighed at 93\.3 °C.*450 mL → .* g\. These grams are Brewlab's estimate\./.test(w)), x.warnings.join(" | "));
+    assert.ok(x.warnings.some((w) => /Water in millilitres was counted as 1 g per mL: 450 mL → 450 g/.test(w)), x.warnings.join(" | "));
     // Ratio instead of water; an unknown unit is absent, never guessed; an unknown method is "other".
     x = (await read(doc({ title: "Ratio", coffee: { value: 20, unit: "gram" }, ratio: 16, method: "levitation", water_temp: { value: 90, unit: "kelvin" } }))).body.recipes[0];
     assert.deepEqual([x.draft.waterG, x.draft.tempC, x.draft.method], [320, null, null]);

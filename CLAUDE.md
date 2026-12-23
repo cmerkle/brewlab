@@ -239,10 +239,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Source indexes keep extras on identified steps and blend items as they move. New or ambiguous entries are authored fresh.
   Older imports without indexes match unique unchanged entries. Notes-only prep and the legacy Finish cue are handled separately.
   A step's explicit kind stays unless its role changes. All read-only, allowed in the demo. Output must pass the format's schemas (`tests/fixtures/coffeejson`, ajv in
-  tests; carried round trips the runtime schema). mL water → g by density at the recipe's temperature, said; unknown units = missing.
+  tests; carried round trips the runtime schema). mL water = 1 g per mL, said (owner's choice 2026-12-23, ahead of 1.4); an amount of 0 = missing; a numeric grind setting = its text; unknown units = missing.
   Coffees: variety/species/producer/elevation ride on the origin item and `varietals` (species as varietals, owner's choice 2026-12-16: the format
   has none; `speciesWord` reads them back), a blend's components are the origin's items (`percentage` = share; shares failing `componentsProblem`
-  are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
+  are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial (`variants` = the versions the entry covers, gear editor *Version*: both stated and different = not the same grinder, one missing = used with a note, `variantMatch`; library ones filled while NULL, `[]` = cleared), brewers by family (size →
   `variant`); NULL = follow the library (`fillGearCoffeeJson`, startup/restore), `""` = none, kept.
 - **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, Water): base + volume
   + additives (amount + unit). GH/KH (ppm as CaCO₃) come from additive strengths that are **data**

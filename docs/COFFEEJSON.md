@@ -57,9 +57,9 @@ that stores what it opens to refuse such a document.
 
 ### Recipes → the recipe editor
 
-- **Units:** °F becomes °C and ounces become grams. Water in millilitres is weighed with water's density at the
-  recipe's temperature (else 20 °C), and one note lists each conversion as Brewlab's estimate. A unit the
-  spec doesn't define makes that value missing.
+- **Units:** °F becomes °C and ounces become grams. Water in millilitres counts as 1 g per mL (as the coming 1.4
+  defines it), and one note lists each conversion, because 1.3 has apps show such a number as converted. A unit the
+  spec doesn't define makes that value missing, and so does an amount of 0.
 - **Windows:** a window (`min`/`max`) uses its middle, and the note says Brewlab worked it out.
 - **Water and ratio:** water comes from the ratio only when the recipe gives no water. When the amounts and the
   ratio disagree, the amounts win, with a note.
@@ -69,8 +69,12 @@ that stores what it opens to refuse such a document.
   keeps the brewer's name: the registry's name for a known id, else the sender's label.
 - **Grind** (never guessed):
   - your grinder with the same CoffeeJSON id gets the recipe's setting as written;
+    When the recipe and your grinder both name a version (`variant`, like "Gen 2") and they differ, it isn't the same
+    grinder: the setting isn't used or converted. When only one names it, the setting is used, with a note. Case,
+    spacing and punctuation don't count;
   - otherwise, when the recipe names a grinder Brewlab has ranges for (yours, or the library's), Brewlab
     converts the setting to your grinder;
+  - a setting written as a bare number (`22`) is read as "22";
   - a size or microns only leaves the setting empty;
   - the sender's grinder, setting and size always go into the notes, and the editor's note says which
     happened. Switching grinders converts again.
@@ -162,8 +166,8 @@ sends nothing anywhere.
 
 Written fresh:
 
-- Gear with a registry id goes as `{ id, label }` with the registry's name (and the size as `variant` for a
-  brewer with one size), never your own name for it. Anything else goes as `custom` with its name.
+- Gear with a registry id goes as `{ id, label }` with the registry's name (and the size or version as `variant`
+  for gear with exactly one), never your own name for it. Anything else goes as `custom` with its name.
 - The grind is your grinder's setting as text ("90 clicks").
 - Brewlab's default step names are left out, and every string is NFC.
 - Output passes the format's runtime and authoring JSON Schemas. A round trip that carries members the authoring
@@ -178,6 +182,8 @@ Gear has a `coffeejsonId` (the gear editor's *CoffeeJSON id*; catalog field `cof
 - **Grinders:** only when the registry entry is the same grinder with the same dial, because a matching
   grinder's setting is used as it is. Ambiguous registry entries (several dials or burr options under one id)
   are left unmapped.
+  An entry whose id covers versions with different dials names its own in `variants` (`["Gen 1"]`; several when they
+  share a dial), the gear editor's *Version*. Installed library grinders get it at startup while they have none.
 - **Brewers:** the family id (`hario-v60`), with the size as CoffeeJSON's `variant`.
 - Library gear gets the library's id at startup while yours is empty (`fillGearCoffeeJson`). Setting it
   yourself (or clearing it, saved as `""`) wins and stays.
