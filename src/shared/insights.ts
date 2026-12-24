@@ -194,6 +194,25 @@ export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, 
   return { rows: [...head, { ...toRow(other), other: tail.length, ...(Math.abs(foldedValue - other.value) > 1e-6 ? { foldedValue } : {}) }], all: every, missing, total };
 }
 
+/** A share as a whole percent; one too small to round to 1% is "<1%", never 0%. Float dust (0.2 + 0.7 vs 0.9) can't tip it. */
+export function pct(share: number): string {
+  const p = Math.round(share * 1e8) / 1e6;
+  return share > 0 && p < 0.5 ? "<1%" : `${Math.round(p)}%`;
+}
+
+/**
+ * Shares of a ring as drawn (they add up to 1): slivers widen toward `least` so they can be seen, but all of them together
+ * take at most `most` of the ring from the others, so a long tail of tiny groups doesn't misstate a big one.
+ */
+export function ringShares(weights: number[], least: number, most = 0.04): number[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (!sum) return weights.map(() => 0);
+  const own = weights.map((w) => w / sum);
+  const extra = own.map((x) => (x > 0 ? Math.max(0, least - x) : 0)), wanted = extra.reduce((a, b) => a + b, 0);
+  const k = wanted > most ? most / wanted : 1;
+  return own.map((x, i) => (x + extra[i] * k) / (1 + wanted * k));
+}
+
 /** Average rating per group, best first — only groups with at least `minRated` rated items. */
 export function bestRated<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null, minRated = 2, limit = 8): Ranked<T>[] {
   return rankBy(items, key, rating, Infinity).rows

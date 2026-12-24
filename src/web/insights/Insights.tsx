@@ -15,10 +15,10 @@ import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
   ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
-  usesInRange, dailyCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
+  pct, usesInRange, dailyCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
-import { ChartCard, pct, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
+import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
 import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
 import { CaffeineChart, caffeineTodayWords, useCaffeineLimit } from "./Caffeine";
@@ -384,8 +384,8 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         </ChartCard>
 
         <EventChart testId="chart-cum-grams" title="Coffee used" events={used} range={d.range} unit={unit}
-          format={(g) => grams(Math.round(g))} sub={who === "household" ? "Full household brew doses" : person ? `${person.name}’s share of brew doses` : me.signin ? "Your share of brew doses" : undefined} onDay={openCoffee}>
-          {d.taps.length > 0 && <p className="muted small insight-foot" data-testid="cum-grams-uses">Includes {grams(Math.round(d.taps.reduce((sum, u) => sum + u.grams, 0)))} taken with Use coffee.</p>}
+          format={(g) => grams(wholeGrams(g))} sub={who === "household" ? "Full household brew doses" : person ? `${person.name}’s share of brew doses` : me.signin ? "Your share of brew doses" : undefined} onDay={openCoffee}>
+          {d.taps.length > 0 && <p className="muted small insight-foot" data-testid="cum-grams-uses">Includes {grams(wholeGrams(d.taps.reduce((sum, u) => sum + u.grams, 0)))} taken with Use coffee.</p>}
         </EventChart>
 
         <EventChart testId="chart-cum-spend" title={sharedStash ? "Household spend on beans" : "Spent on beans"} events={spend.events}
@@ -454,9 +454,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const shown = show?.open ? full : r;
           return (
             <ChartCard key={g.title} wide={setupShown.length % 2 === 1 && i === setupShown.length - 1} testId={`chart-${g.title.toLowerCase().replace(/\s+/g, "-")}`} title={g.title}
-              sub={byGrams ? `${grams(Math.round(r.total))} of coffee` : `${r.total} brew${r.total === 1 ? "" : "s"}`}
+              sub={byGrams ? `${grams(wholeGrams(r.total))} of coffee` : `${r.total} brew${r.total === 1 ? "" : "s"}`}
               showAll={show} table={byGrams ? gramTable(shown, what) : rankTable(shown, what, "Brews")}>
-              <RankChart kind={setupChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} total={byGrams ? grams(Math.round(r.total)) : String(r.total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee brewed" : "brews"}`}
+              <RankChart kind={setupChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} total={byGrams ? grams(wholeGrams(r.total)) : String(r.total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee brewed" : "brews"}`}
                 empty="No brews in this period." note={r.missing ? `${r.missing} brew${r.missing === 1 ? "" : "s"} without one recorded.` : undefined} />
             </ChartCard>
           );
@@ -516,16 +516,16 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           return (
             // An odd card out takes the full width, like the Setup tab's, so the grid has no gap.
             <ChartCard key={f.field} wide={COFFEE_FIELDS.length % 2 === 1 && i === COFFEE_FIELDS.length - 1} testId={`chart-coffee-${f.field}`} title={f.label}
-              sub={(byGrams ? `${grams(Math.round(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · each coffee can count in several groups" : "")}
+              sub={(byGrams ? `${grams(wholeGrams(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · each coffee can count in several groups" : "")}
               showAll={show} table={byGrams ? gramTable(shown, what, shareHeading, countLabel) : rankTable(shown, what, countLabel, shareHeading)}>
-              <RankChart kind={coffeeChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} sliceBasis={sliceBasis} total={byGrams ? grams(Math.round(onceTotal)) : String(onceTotal)} ariaLabel={`${f.label}: share of ${coffeeChart === "donut" ? sliceBasis ?? shareUnit : shareUnit}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
+              <RankChart kind={coffeeChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} sliceBasis={sliceBasis} total={byGrams ? grams(wholeGrams(onceTotal)) : String(onceTotal)} ariaLabel={`${f.label}: share of ${coffeeChart === "donut" ? sliceBasis ?? shareUnit : shareUnit}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
                 note={noBag ? `${noBag} brew${noBag === 1 ? " wasn't" : "s weren't"} from a Stash bag.` : r.missing ? `${r.missing} without one recorded.` : undefined} />
             </ChartCard>
           );
         })}
 
         <ChartCard wide testId="chart-best" showAll={bestShow} title={bestTitle} sub={`Each group's rating against the overall average${recipePick && bestBy !== "recipe" ? ` for ${recipePick}` : ""}${bestOverall != null ? `, ${bestOverall.toFixed(1)}★ across ${bestPool.length} rated brews` : ""}. Paler: fewer than 3 cups.`}
-          action={
+          controls={
             <div className="row wrap chart-picks">
               <select className="pill-select small-select" aria-label="Rate by" value={bestBy} onChange={(e) => setBestBy(e.target.value as BestBy)}>
                 {BEST_BY.map((f) => <option key={f.field} value={f.field}>{f.label}</option>)}

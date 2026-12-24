@@ -3,7 +3,7 @@
 // square baseline, hairline solid gridlines on round ticks, a hover/focus tooltip on every mark,
 // and a table view for every chart (the card's "Table" toggle) so no value is hover-only.
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
-import { niceTicks } from "../../shared/insights";
+import { niceTicks, pct, ringShares } from "../../shared/insights";
 
 /** Width of an element, kept current (the charts draw in real pixels so text never scales). */
 /**
@@ -39,9 +39,6 @@ function markProps(label: string, open?: OpenMark) {
     } : undefined,
   };
 }
-
-/** A share as a whole percent; one too small to round to 1% is "<1%", never 0%. */
-export const pct = (x: number) => (x > 0 && x < 0.005 ? "<1%" : `${Math.round(x * 100)}%`);
 
 const fmt = (n: number) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
 
@@ -390,6 +387,7 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const marks = useRef<(HTMLDivElement | null)[]>([]);
+  const ring = useRef<SVGSVGElement>(null);
   const sliceWeight = (r: RankRow) => Math.max(0, r.sliceValue ?? r.value);
   const sum = rows.reduce((a, r) => a + sliceWeight(r), 0);
   if (!rows.length || !sum) return <p className="muted small">{empty}</p>;
@@ -403,16 +401,22 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
     const big = (inset: number) => (a1 - a0 - 2 * inset > Math.PI ? 1 : 0);
     return `M ${pt(R, a0 + o)} A ${R} ${R} 0 ${big(o)} 1 ${pt(R, a1 - o)} L ${pt(r0, a1 - n)} A ${r0} ${r0} 0 ${big(n)} 0 ${pt(r0, a0 + n)} Z`;
   };
-  // A sliver still shows: every slice is drawn at least 2 units wide at the rim (less when there are very many); its label has the real share.
-  const turn = Math.PI * 2, least = Math.min(2 / (R * turn), 0.3 / rows.length);
-  const drawn = rows.map((r) => Math.max(sliceWeight(r) / sum, sliceWeight(r) ? least : 0)), whole = drawn.reduce((a, b) => a + b, 0);
+  // A sliver still shows: it's drawn up to 2 units wide at the rim; its label has the real share.
+  const turn = Math.PI * 2, drawn = ringShares(rows.map(sliceWeight), 2 / (R * turn));
   let at = 0;
   const slices = rows.map((row, i) => {
-    const a0 = (at / whole) * turn;
+    const a0 = at * turn;
     at += drawn[i];
-    return { row, i, a0, a1: (at / whole) * turn, percent: pct(sliceWeight(row) / sum) };
+    return { row, i, a0, a1: at * turn, percent: pct(sliceWeight(row) / sum) };
   });
   const h = hover != null ? slices[hover] ?? null : null;
+  /** A tapped slice opens through its legend row, where focus comes back to; a row out of view would make the next Tab jump there, so then it's the ring. */
+  const tap = (i: number) => {
+    const mark = marks.current[i], box = mark?.getBoundingClientRect(), view = mark?.closest("main")?.getBoundingClientRect();
+    const seen = box && box.bottom > Math.max(0, view?.top ?? 0) && box.top < Math.min(window.innerHeight, view?.bottom ?? Infinity);
+    (seen ? mark : ring.current)?.focus({ preventScroll: true });
+    rows[i].open?.();
+  };
   const legendMark = ({ row, i, percent }: { row: RankRow; i: number; percent: string }) => (
     <div className="donut-legend-mark" ref={(el) => { marks.current[i] = el; }} {...markProps(`${row.label}: ${row.figure}, ${percent}${sliceBasis ? ` of ${sliceBasis}` : ""}${row.coverage ? `, ${row.coverage}` : ""}`, row.open)}
       onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}>
@@ -424,13 +428,13 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
   );
   return (
     <>
-      <div className="donut-wrap">
-        {/* The legend has each group's one keyboard stop and name; a tap on a slice opens it through its legend row, where focus comes back to. */}
-        <svg viewBox="0 0 160 160" className="donut" role="img" aria-label={ariaLabel}>
+      <div className={`donut-wrap${rows.length > 8 ? " long" : ""}`}>
+        {/* The legend has each group's one keyboard stop and name. */}
+        <svg ref={ring} tabIndex={-1} viewBox="0 0 160 160" className="donut" role="img" aria-label={ariaLabel}>
           {slices.map(({ row, i, a0, a1 }) => {
             const common = { fill: colour(i), className: `donut-slice${row.open ? " opens" : ""}${hover === i ? " on" : ""}`,
               onMouseEnter: () => setHover(i), onMouseLeave: () => setHover(null),
-              onClick: () => { marks.current[i]?.focus({ preventScroll: true }); row.open?.(); } } as const;
+              onClick: () => tap(i) } as const;
             // One slice is the whole ring: an arc can't start and end at the same point.
             return a1 - a0 >= Math.PI * 2 - 1e-6
               ? <path key={i} {...common} fillRule="evenodd" d={`M ${C - R} ${C} a ${R} ${R} 0 1 0 ${R * 2} 0 a ${R} ${R} 0 1 0 ${-R * 2} 0 M ${C - r0} ${C} a ${r0} ${r0} 0 1 0 ${r0 * 2} 0 a ${r0} ${r0} 0 1 0 ${-r0 * 2} 0 Z`} />

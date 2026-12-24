@@ -143,6 +143,24 @@ const PAGES = [
     if (await all.count()) await all.click(); // stays on within a session
     await card.getByRole("button", { name: /^Show fewer/ }).scrollIntoViewIfNeeded();
   } })),
+  { name: "Insights what you rate highest, show all", hash: "brew/insights/coffee", act: async (p) => {
+    // Thirteen rated origins and two recipes, so the card has both pickers and Show all.
+    await p.evaluate(async () => {
+      const send = async (u, b) => (await fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) })).json();
+      if ((await (await fetch("/api/inventory")).json()).some((b) => b.name === "Audit Origin 1")) return;
+      const recipe = await send("/api/recipes", { name: "Audit recipe with quite a long name for a picker", brewerId: "aeropress", method: "aeropress", doseG: 15, waterG: 250, steps: [] });
+      for (let i = 1; i <= 14; i++) {
+        const bag = await send("/api/inventory", { name: `Audit Origin ${i}`, origin: `Example Origin ${i}`, amountG: 250, finishedDate: "2026-12-01" });
+        await send("/api/brews", { recipeId: i % 2 ? recipe.id : 1001, inventoryId: bag.id, doseG: 15, waterG: 250, rating: 4 });
+      }
+    });
+    await p.reload();
+    const card = p.getByTestId("chart-best");
+    const all = card.getByRole("button", { name: /^Show all/ });
+    await card.getByTestId("best-recipe").waitFor();
+    if (await all.count()) await all.click();
+    await card.scrollIntoViewIfNeeded();
+  } },
   { name: "Insights setup", hash: "brew/insights/setup" },
   { name: "Insights taste", hash: "brew/insights/taste" },
   { name: "Insights brewing", hash: "brew/insights/brewing" },

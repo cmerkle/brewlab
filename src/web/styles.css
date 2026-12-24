@@ -827,8 +827,6 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .small-select { min-height: 32px; padding-top: 4px; padding-bottom: 4px; font-size: .88rem; max-width: 170px; }
 .chart-picks { gap: 6px; flex-wrap: wrap; }
 .chart-picks > .small-select { width: auto; flex: 0 1 auto; min-width: 0; }
-.insight-actions:has(.chart-picks) { align-items: flex-start; }
-.insight-actions:has(.chart-picks) > button.link { min-height: 32px; }
 .insight-section { margin: 8px 0 0; }
 .chart { position: relative; width: 100%; min-width: 0; }
 .chart svg { display: block; overflow: visible; }
@@ -850,6 +848,8 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .tip strong { font-size: .95rem; }
 .tip.wrap { white-space: normal; width: max-content; max-width: min(300px, calc(100% - 8px)); }
 .donut-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.donut-wrap.long { align-items: flex-start; } /* every row shown: the ring stays at the top, not halfway down the list */
+.donut:focus { outline: none; }
 .donut { width: 150px; height: 150px; flex: 0 0 auto; margin: 0 auto; overflow: visible; }
 .donut-slice { cursor: default; transition: opacity .12s; outline: none; }
 .donut:has(.donut-slice.on) .donut-slice:not(.on) { opacity: .45; }

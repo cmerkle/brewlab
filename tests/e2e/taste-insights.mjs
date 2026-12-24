@@ -395,6 +395,66 @@ try {
     await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("brewed");
   });
 
+  await step("a long donut: the ring stays by its header, colours start over past 24, and Back from a slice doesn't jump down the list", async () => {
+    for (let i = 0; i < 20; i++) await post("/api/inventory", { name: `Long list ${i}`, roaster: `Long list roaster ${i}`, amountG: 250, finishedDate: "2026-12-01" });
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 890, height: 626 }); // wide enough for the ring beside its list
+    await page.reload();
+    await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("all");
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
+    const card = page.getByTestId("chart-coffee-roaster");
+    await card.getByRole("button", { name: /^Show all/ }).click();
+    const n = await card.locator(".donut-slice").count();
+    assert.ok(n > 24, `${n} roasters`);
+    const fills = await card.locator(".donut-slice").evaluateAll((s) => s.map((x) => getComputedStyle(x).fill));
+    assert.equal(new Set(fills).size, 24);
+    assert.equal(fills[24], fills[7], "the added colours start over");
+    fills.forEach((f, i) => assert.notEqual(f, fills.at(i - 1), "never beside itself"));
+    const gap = (await card.locator(".donut").boundingBox()).y - (await card.locator("header").boundingBox()).y;
+    assert.ok(gap < 120, `the ring starts ${gap}px below the header`);
+    await page.setViewportSize({ width: 313, height: 890 });
+    await card.locator("header").evaluate((e) => e.scrollIntoView({ block: "start" }));
+    const at = await card.locator(".donut-slice").last().evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      for (let x = b.left; x <= b.right; x++) for (let y = b.top; y <= b.bottom; y++) if (document.elementFromPoint(x, y) === e) return { x, y };
+    });
+    await page.touchscreen.tap(at.x, at.y);
+    await page.getByTestId("insights-drill").waitFor();
+    await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    const seen = await page.evaluate(() => { const b = document.activeElement.getBoundingClientRect(); return { on: document.activeElement.getAttribute("class"), ok: b.bottom > 0 && b.top < innerHeight }; });
+    assert.ok(seen.ok && seen.on, `focus is on something in view: ${JSON.stringify(seen)}`);
+    await page.setViewportSize(size);
+    await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("brewed");
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
+  });
+
+  await step("What you rate highest past 12: its pickers, Show all and Table all fit the narrowest screen", async () => {
+    const recipe = await post("/api/recipes", { name: "A second recipe with quite a long name for a picker", brewerId: tmpl.brewerId, method: tmpl.method, doseG: 15, waterG: 250, steps: [] });
+    for (let i = 0; i < 14; i++) {
+      const bag = await post("/api/inventory", { name: `Origin lot ${i}`, roaster: "Example Roasters", origin: `Example Origin ${i}`, amountG: 250, finishedDate: "2026-12-01" });
+      await post("/api/brews", { recipeId: i % 2 ? recipe.id : tmpl.recipeId, inventoryId: bag.id, doseG: 15, waterG: 250, rating: 3 + (i % 4) / 2, brewedAt: new Date().toISOString() });
+    }
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 313, height: 890 });
+    await page.reload();
+    const card = page.getByTestId("chart-best");
+    await card.getByTestId("best-recipe").waitFor();
+    assert.equal(await card.locator(".drivers > li").count(), 12);
+    const fits = async () => {
+      const edge = await page.evaluate(() => document.documentElement.clientWidth);
+      for (const el of await card.locator("header button, select").all()) { const b = await el.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= edge, `${await el.innerText()}: ${b.x}–${b.x + b.width} of ${edge}`); }
+    };
+    await fits();
+    await card.getByRole("button", { name: /^Show all/ }).click();
+    assert.ok(await card.locator(".drivers > li").count() >= 14);
+    await fits();
+    await card.getByRole("button", { name: "Table" }).click();
+    assert.equal(await card.locator("tbody tr").count() >= 14, true);
+    await fits();
+    await page.setViewportSize(size);
+  });
+
   await step("Setup by grams, Show all: a tiny group's slice is still painted, and shows as <1%", async () => {
     for (let i = 0; i < 10; i++) await post("/api/brews", { recipeName: `Skewed ${i}`, brewerId: tmpl.brewerId, method: tmpl.method, doseG: i ? (i === 9 ? 0.1 : 15) : 500, waterG: 250, brewedAt: new Date().toISOString() });
     await tab("Setup");
