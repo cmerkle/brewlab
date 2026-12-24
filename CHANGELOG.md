@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.24.0
 
 - **Show all in Insights.** A chart that folds its smaller groups into "Other" has a *Show all* button that lists every one,
   such as every roaster you've had. Bars, donuts and tables all follow it; a donut has 24 colours

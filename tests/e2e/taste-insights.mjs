@@ -435,7 +435,9 @@ try {
     await card.locator("header").evaluate((e) => e.scrollIntoView({ block: "start" }));
     const at = await card.locator(".donut-slice").last().evaluate((e) => {
       const b = e.getBoundingClientRect();
-      for (let x = b.left; x <= b.right; x++) for (let y = b.top; y <= b.bottom; y++) if (document.elementFromPoint(x, y) === e) return { x, y };
+      const hits = []; // the middle one: at a corner, rounding can land in the gap beside it
+      for (let x = b.left; x <= b.right; x++) for (let y = b.top; y <= b.bottom; y++) if (document.elementFromPoint(x, y) === e) hits.push({ x, y });
+      return hits[hits.length >> 1];
     });
     await page.touchscreen.tap(at.x, at.y);
     await page.getByTestId("insights-drill").waitFor();
