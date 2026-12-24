@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Show all in Insights.** A chart that folds its smaller groups into "Other" has a *Show all* button that lists every one,
-  such as every roaster you've had. It works for bars, donuts and tables, and on *What you rate highest*.
+  such as every roaster you've had. Bars, donuts and tables all follow it, with a colour of its own for each donut slice. It's also on *What you rate highest*.
 
 ## 0.23.0
 

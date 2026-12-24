@@ -115,3 +115,13 @@ test("answer-spread shades: neighbouring stops stay apart on every preset and ac
     steps.forEach((bg, i) => assert.ok(contrast(pal.distInk[i], bg) >= 4.5, `${at}: the number on stop ${i + 1} under 4.5:1`));
   }
 });
+
+test("a donut showing every row: 24 slice colours, each apart from all the others and more so from its neighbours", () => {
+  for (const mode of ["light", "dark"]) {
+    const block = mode === "light" ? css.slice(css.indexOf(":root {")) : css.slice(css.indexOf(':root[data-theme="dark"] {'));
+    const slices = [1, 2, 3, 4, 5, 6, 7, ...Array.from({ length: 17 }, (_, i) => i + 9)].map((n) => toOklab(block.match(new RegExp(`--cat-${n}: (#[0-9a-f]{6});`))[1]));
+    const apart = (a, b) => 100 * Math.hypot(...a.map((x, i) => x - b[i]));
+    slices.forEach((a, i) => slices.slice(i + 1).forEach((b, j) =>
+      assert.ok(apart(a, b) >= (j ? 9.5 : 18), `${mode} slices ${i + 1} and ${i + j + 2}: ${apart(a, b).toFixed(1)}`)));
+  }
+});

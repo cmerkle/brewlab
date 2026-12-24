@@ -4,6 +4,9 @@
   --surface: #ffffff;
   /* Donut slices, in this order (validated for colour-blind separation; light: the legend and table carry the paler ones). */
   --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #ec4647; --cat-other: #a3a3a3;
+  /* A donut showing every row (more than eight): --cat-1…7, then these, each computed as far as possible from all before it and,
+     for colour-blind vision, from its neighbours (tests/theme.test.mjs). */
+  --cat-9: #70170e; --cat-10: #073a7d; --cat-11: #89636a; --cat-12: #124a16; --cat-13: #97b7f8; --cat-14: #8c0888; --cat-15: #be1506; --cat-16: #85d02e; --cat-17: #a08813; --cat-18: #c444ac; --cat-19: #afbe9b; --cat-20: #186b68; --cat-21: #9988ba; --cat-22: #613e64; --cat-23: #e74368; --cat-24: #5113a2; --cat-25: #695f01;
   /* Ratings 1★ → 5★ (red → green), 3:1 or more on every preset's cards and --surface-2 (tests/theme.test.mjs); Dialing in's dots. */
   --rate-0: #b71824; --rate-1: #b45000; --rate-2: #a27000; --rate-3: #628202; --rate-4: #00863b;
   --surface-2: #fbf8f4;
@@ -45,6 +48,7 @@
   --bg: #12100e;
   --surface: #1d1916;
   --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #eb6263; --cat-other: #6b6b6b;
+  --cat-9: #b9e8f0; --cat-10: #deeb12; --cat-11: #786246; --cat-12: #fc9fcf; --cat-13: #9c3bb8; --cat-14: #15e39d; --cat-15: #156f96; --cat-16: #f3c080; --cat-17: #59c4fb; --cat-18: #ad8691; --cat-19: #1c7b24; --cat-20: #a1bd10; --cat-21: #c9212e; --cat-22: #9bb79a; --cat-23: #5559df; --cat-24: #888510; --cat-25: #96567f;
   --rate-0: #ea4f4f; --rate-1: #e57600; --rate-2: #d8ab00; --rate-3: #99c336; --rate-4: #4cd676;
   --surface-2: #252019;
   --text: #f3ece5;
@@ -853,8 +857,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .donut-mid-sub { font-size: 10px; fill: var(--muted); }
 .donut-legend { list-style: none; margin: 0; padding: 0; flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: .88rem; }
 .donut-legend-mark { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 3.2em; align-items: center; gap: 8px; border-radius: 4px; }
-.donut-legend li.on > .donut-legend-mark { background: var(--surface-2); }
-.donut-rest { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.donut-legend li.on .donut-legend-mark { background: var(--surface-2); }
 .insight-card > .show-all { align-self: flex-start; min-height: 36px; text-align: left; }
 .donut-swatch { width: 10px; height: 10px; border-radius: 3px; }
 .donut-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

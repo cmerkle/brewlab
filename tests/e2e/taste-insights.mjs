@@ -338,22 +338,42 @@ try {
     assert.equal(await card.locator("tbody tr").count(), total, "the table follows");
     await card.getByRole("button", { name: "Chart", exact: true }).click();
     await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
-    assert.equal(await card.locator(".donut-slice").count(), 8, "the ring keeps its slices");
-    assert.equal(await card.locator(".donut-rest > li").count(), total - 7, "Other's roasters under it");
-    const pct = async (sel) => (await card.locator(sel).allInnerTexts()).map((t) => parseInt(t, 10));
-    const [other] = await pct(".donut-legend > li:last-child > .donut-legend-mark .donut-pct");
-    assert.equal((await pct(".donut-rest .donut-pct")).reduce((a, b) => a + b, 0), other, "their shares add up to Other's");
-    const row = card.locator(".donut-rest [role=button]").first();
+    assert.equal(await card.locator(".donut-slice").count(), total, "a slice per roaster");
+    // Each slice starts where the one before it ends, all the way round.
+    const ends = await card.locator(".donut-slice").evaluateAll((els) => els.map((e) => e.getAttribute("d").match(/^M (\S+ \S+) A \S+ \S+ \S+ \S+ \S+ (\S+ \S+) L/).slice(1)));
+    ends.forEach(([start], i) => assert.equal(start, ends.at(i - 1)[1], `slice ${i + 1} starts where the last one ends`));
+    assert.equal(new Set(await card.locator(".donut-slice").evaluateAll((s) => s.map((x) => getComputedStyle(x).fill))).size, total, "each its own colour");
+    assert.equal(await card.locator(".donut-legend li").count(), total);
+    assert.equal(await card.getByText(/^Other \(/).count(), 0);
+    const pcts = (await card.locator(".donut-pct").allInnerTexts()).map((t) => parseInt(t, 10));
+    assert.equal(pcts.reduce((a, b) => a + b, 0), 100, "the shares add up to 100%");
+    const row = card.locator(".donut-legend [role=button]").last();
     const name = await row.locator(".donut-name").innerText();
     await row.click();
     await page.getByRole("dialog").getByRole("heading", { name: new RegExp(`^Roasters: ${name}`) }).waitFor();
     await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
     await page.getByRole("dialog").waitFor({ state: "detached" });
-    if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-donut.png` });
+    if (process.env.SHOT) {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: size.width, height: 1400 });
+      await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement?.blur());
+      for (const theme of ["dark", "light"]) {
+        await page.evaluate((t) => localStorage.setItem("brewlab.theme", t === "light" ? "light" : "dark"), theme);
+        await page.reload();
+        await all.click();
+        await page.evaluate(() => document.activeElement?.blur());
+        await card.screenshot({ path: `${process.env.SHOT}-donut-${theme}.png` });
+      }
+      await page.evaluate(() => localStorage.removeItem("brewlab.theme"));
+      await page.setViewportSize(size);
+      await page.reload();
+      await card.locator(".donut").waitFor();
+      await all.click();
+    }
     await page.evaluate(() => { location.hash = "#/brew/stash"; });
     await page.getByTestId("insights-tabs").waitFor({ state: "detached" });
     await page.goBack();
-    await card.locator(".donut-rest").waitFor();
+    await card.getByRole("button", { name: "Show fewer: Roasters" }).waitFor();
     await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
     if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-bars.png` });
     const fewer = card.getByRole("button", { name: "Show fewer: Roasters" });
