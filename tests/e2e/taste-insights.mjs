@@ -358,7 +358,7 @@ try {
       await page.setViewportSize({ width: size.width, height: 1400 });
       await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement?.blur());
       for (const theme of ["dark", "light"]) {
-        await page.evaluate((t) => localStorage.setItem("brewlab.theme", t === "light" ? "light" : "dark"), theme);
+        await page.evaluate((t) => localStorage.setItem("brewlab.theme", JSON.stringify(t)), theme);
         await page.reload();
         await all.click();
         await page.evaluate(() => document.activeElement?.blur());
