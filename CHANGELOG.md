@@ -5,6 +5,15 @@
 - CoffeeJSON: a grinder's version counts. A recipe for a Fellow Ode Gen 2 no longer fills in its setting on a Gen 1, whose dial is different; when only the recipe or only your grinder names a version, the setting is used with a note to check it. Grinders have a *Version* field in the gear editor, filled in for library grinders that need it.
 - CoffeeJSON 1.4: Brewlab reads and writes the format's new version. A file with a damaged entry opens without it (and says so) instead of being refused. A coffee marked as single origin that lists several places opens as one coffee instead of a blend. A brew time given as a window (2:30–3:00) is kept in the notes, and the target time is its end. Water in millilitres counts as 1 g per mL (225 mL is 225 g; it was weighed at the recipe's temperature before), an amount of 0 reads as missing, and a grind setting written as a bare number is read instead of dropped.
 
+## 0.24.0
+
+- **Show all in Insights.** A chart that folds its smaller groups into "Other" has a *Show all* button that lists every one,
+  such as every roaster you've had. Bars, donuts and tables all follow it; a donut has 24 colours
+  before they repeat. It's also on *What you rate highest*.
+- Insights: the same amount always shows the same share in a donut, a very small group shows as "<1%" with its slice widened a little, and
+  coffee shared by a household can no longer add up to 101% of its grams.
+- With a keyboard or a screen reader, each group in a donut is one stop (its row in the list) instead of two.
+
 ## 0.23.0
 
 - Brews saved without a connection are kept on your device and sent when Brewlab answers again. The Brew Log lists what's waiting, with *Try now* and *Discard*; a brew the server won't take (its bag was deleted meanwhile, say) says why and can be saved without what's gone. On a shared browser, a waiting brew is only ever saved for the person who made it. The app has to be open already: starting it still needs a connection, and so do photos.

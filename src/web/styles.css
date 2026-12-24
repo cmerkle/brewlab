@@ -4,6 +4,9 @@
   --surface: #ffffff;
   /* Donut slices, in this order (validated for colour-blind separation; light: the legend and table carry the paler ones). */
   --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; --cat-6: #008a17; --cat-7: #6a4ce2; --cat-8: #ec4647; --cat-other: #a3a3a3;
+  /* A donut showing every row (more than eight): --cat-1…7, then these, each computed as far as possible from all before it and,
+     for colour-blind vision, from its neighbours (tests/theme.test.mjs). */
+  --cat-9: #8d1828; --cat-10: #c709b0; --cat-11: #6b5a10; --cat-12: #284e7d; --cat-13: #a46070; --cat-14: #0a28d2; --cat-15: #e71650; --cat-16: #6f049f; --cat-17: #13748d; --cat-18: #b48251; --cat-19: #9d1172; --cat-20: #9e7eb7; --cat-21: #6a3860; --cat-22: #fb34aa; --cat-23: #106c3e; --cat-24: #9050ab; --cat-25: #cf511e;
   /* Ratings 1★ → 5★ (red → green), 3:1 or more on every preset's cards and --surface-2 (tests/theme.test.mjs); Dialing in's dots. */
   --rate-0: #b71824; --rate-1: #b45000; --rate-2: #a27000; --rate-3: #628202; --rate-4: #00863b;
   --surface-2: #fbf8f4;
@@ -45,6 +48,7 @@
   --bg: #12100e;
   --surface: #1d1916;
   --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #0aac23; --cat-7: #9887ef; --cat-8: #eb6263; --cat-other: #6b6b6b;
+  --cat-9: #c4ff12; --cat-10: #fcc3d8; --cat-11: #946d6d; --cat-12: #51eefe; --cat-13: #abcc6b; --cat-14: #fb87d8; --cat-15: #fde68f; --cat-16: #6eb9dc; --cat-17: #ffb707; --cat-18: #458396; --cat-19: #cca29e; --cat-20: #4ee11b; --cat-21: #c3b0fd; --cat-22: #8b63b6; --cat-23: #9df7b0; --cat-24: #8b8c49; --cat-25: #d121b9;
   --rate-0: #ea4f4f; --rate-1: #e57600; --rate-2: #d8ab00; --rate-3: #99c336; --rate-4: #4cd676;
   --surface-2: #252019;
   --text: #f3ece5;
@@ -810,7 +814,11 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .insights-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 330px), calc(50% - 7px)), 1fr)); align-items: stretch; }
 .insight-card.wide { grid-column: 1 / -1; }
 .insight-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.insight-card > .insight-foot { margin-top: auto; }
+.insight-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.insight-body > .insight-foot { margin-top: auto; }
+/* Show all sits right under the rows, also in a card stretched to match a taller one beside it. */
+.insight-body:has(+ .show-all) { flex: 0 0 auto; }
+.show-all { align-self: flex-start; min-height: 40px; text-align: left; }
 .card > header.insight-head, .insight-head { display: flex; gap: 8px 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
 /* The title block shrinks (its subtitle wraps) so the actions stay on the title's line. */
 .insight-title { flex: 1 1 160px; min-width: 0; }
@@ -822,8 +830,6 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .small-select { min-height: 32px; padding-top: 4px; padding-bottom: 4px; font-size: .88rem; max-width: 170px; }
 .chart-picks { gap: 6px; flex-wrap: wrap; }
 .chart-picks > .small-select { width: auto; flex: 0 1 auto; min-width: 0; }
-.insight-actions:has(.chart-picks) { align-items: flex-start; }
-.insight-actions:has(.chart-picks) > button.link { min-height: 32px; }
 .insight-section { margin: 8px 0 0; }
 .chart { position: relative; width: 100%; min-width: 0; }
 .chart svg { display: block; overflow: visible; }
@@ -845,10 +851,12 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .tip strong { font-size: .95rem; }
 .tip.wrap { white-space: normal; width: max-content; max-width: min(300px, calc(100% - 8px)); }
 .donut-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.donut-wrap.long { align-items: flex-start; } /* every row shown: the ring stays at the top, not halfway down the list */
+.donut:focus { outline: none; }
 .donut { width: 150px; height: 150px; flex: 0 0 auto; margin: 0 auto; overflow: visible; }
 .donut-slice { cursor: default; transition: opacity .12s; outline: none; }
 .donut:has(.donut-slice.on) .donut-slice:not(.on) { opacity: .45; }
-.donut-slice:focus-visible { stroke: var(--text); stroke-width: 2.5; }
+.donut-slice.opens { cursor: pointer; }
 .donut-mid { font-size: 17px; font-weight: 700; fill: var(--text); }
 .donut-mid-sub { font-size: 10px; fill: var(--muted); }
 .donut-legend { list-style: none; margin: 0; padding: 0; flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: .88rem; }
@@ -1799,7 +1807,7 @@ ol.timeline.steps .step-btns { display: flex; gap: 2px; }
   .shell, html.tabbar .shell { display: block !important; height: auto !important; background: none !important; }
   .shell > main, html.tabbar .shell > main { overflow: visible !important; height: auto !important; min-height: 0 !important; padding-bottom: 0 !important; }
   .top, html.tabbar .top, .desk-pagebar { position: static !important; background: none !important; border: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  .nav, .tabs, .update-bar, .offline, .head-actions, .back-btn, .brand, .insight-actions, .chart .tip, .filter-btn, .log-more, .brew-next, [data-dialog-exempt] { display: none !important; }
+  .show-all, .nav, .tabs, .update-bar, .offline, .head-actions, .back-btn, .brand, .insight-actions, .chart .tip, .filter-btn, .log-more, .brew-next, [data-dialog-exempt] { display: none !important; }
   .card, .insight-card, .taste-panel, .taste-dist, figure, tr { break-inside: avoid; page-break-inside: avoid; }
   .insights-grid { display: block !important; }
   .insights-grid > * { margin-bottom: 12px; }

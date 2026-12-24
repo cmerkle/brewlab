@@ -248,3 +248,36 @@ test("Overview marks retain the exact members used in their summaries", () => {
   assert.deepEqual(stars.items, [rated]);
   assert.deepEqual(I.cumulative(I.gramsEvents(brews, uses), r).at(-1).items, [{ brew: rated }, { brew: unpriced }, { use: uses[0] }]);
 });
+
+test("rankBy: exact values (a nine-origin blend is 100% of its grams, not 101%), and every group in `all`", () => {
+  const items = Array.from({ length: 9 }, (_, i) => ({ k: `O${i}`, g: 17.9 / 5 }));
+  const r = I.rankBy(items, (x) => x.k, () => null, 8, (x) => x.g);
+  assert.equal(r.rows.length, 8);
+  assert.equal(r.all.length, 9);
+  assert.ok(r.all.every((x) => x.value === 17.9 / 5 && !x.other));
+  assert.equal(I.rankBy(items.slice(0, 8), (x) => x.k).rows.length, 8, "eight groups fold nothing");
+  // As one shared cup of a nine-origin blend plus a Use coffee tap: every origin, and Other, covers all of its grams once.
+  const src = [{ id: 1 }, { id: 2 }], both = [...items.map((x) => ({ ...x, src: src[0] })), ...items.map((x) => ({ k: x.k, g: 6, src: src[1] }))];
+  const b = I.rankBy(both, (x) => x.k, () => null, 8, (x) => x.g, () => 1, (x) => x.src), once = 17.9 / 5 + 6;
+  assert.deepEqual([...b.all, b.rows.at(-1)].map((x) => I.pct(x.value / once)), Array(10).fill("100%"));
+  assert.equal(b.rows.at(-1).other, 2);
+  assert.ok(Math.abs(b.rows.at(-1).foldedValue - 2 * once) < 1e-9);
+});
+
+test("pct: equal amounts read the same whatever way they were added up; a small share is <1%, none is 0%", () => {
+  const total = 0.2 + 0.7 + 0.9 + 178.2;
+  assert.equal(I.pct((0.2 + 0.7) / total), I.pct(0.9 / total));
+  assert.deepEqual([0, 1e-12, 0.0049, 0.005, 1 / 3, 0.995, 1].map(I.pct), ["0%", "<1%", "<1%", "1%", "33%", "100%", "100%"]);
+});
+
+test("ringShares: slivers widen, but a long tail of them hardly shrinks the big slice", () => {
+  const sum = (xs) => xs.reduce((a, b) => a + b, 0), least = 2 / (76 * 2 * Math.PI);
+  const few = I.ringShares([500, ...Array(8).fill(15), 0.1], least);
+  assert.ok(Math.abs(sum(few) - 1) < 1e-9);
+  assert.ok(few.at(-1) > least * 0.98, "a lone sliver gets its full width");
+  const many = I.ringShares([500, ...Array(111).fill(0.1)], least), real = 500 / 511.1;
+  assert.ok(real - many[0] < 0.04, `the 98% slice is drawn at ${many[0]}`);
+  assert.ok(many[1] > 0.1 / 511.1);
+  assert.deepEqual(I.ringShares([1, 1, 0, 2], least), [0.25, 0.25, 0, 0.5], "nothing small: exact, and nothing stays nothing");
+  assert.deepEqual(I.ringShares([0, 0], least), [0, 0]);
+});

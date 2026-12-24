@@ -313,12 +313,188 @@ try {
     assert.equal(await card.locator(".donut-legend li").count(), n, "a legend row per slice");
     const pcts = (await card.locator(".donut-pct").allInnerTexts()).map((t) => Number(t.replace("%", "")));
     assert.ok(Math.abs(pcts.reduce((a, b) => a + b, 0) - 100) <= n, `shares add up to about 100%: ${pcts}`);
-    await card.locator(".donut-slice").first().focus();
-    assert.match(await card.locator(".donut-mid").textContent(), /%$/, "focusing a slice shows its share in the middle");
+    await card.locator(".donut-legend [role=button]").first().focus();
+    assert.match(await card.locator(".donut-mid").textContent(), /%$/, "focusing a group shows its share in the middle");
+    assert.equal(await card.locator(".donut-slice.on").count(), 1, "and lights its slice");
     await page.reload();
     await card.locator(".donut").waitFor();
     await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
     await card.locator(".barlist").waitFor();
+  });
+
+  await step("Show all: every roaster in the bars, the table and the donut's legend; kept after opening another page; Show fewer folds it", async () => {
+    const roasters = Array.from({ length: 11 }, (_, i) => `Roastery ${String.fromCharCode(65 + i)}`);
+    for (const roaster of roasters) await post("/api/inventory", { name: `${roaster} Lot`, roaster, amountG: 250 });
+    await page.reload();
+    await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("all");
+    const total = new Set((await get("/api/inventory")).map((b) => b.roaster?.trim().toLowerCase()).filter(Boolean)).size;
+    const card = page.getByTestId("chart-coffee-roaster");
+    const all = card.getByRole("button", { name: `Show all ${total}: Roasters` });
+    await all.waitFor();
+    assert.equal(await card.locator(".barlist > li").count(), 8);
+    // The button is right under the rows; by keyboard the focus goes on to the first row it opened, where "Other" was, and nothing scrolls.
+    const under = async (button, row) => { const a = await row.boundingBox(), b = await button.boundingBox(); return b.y - a.y - a.height; };
+    const near = async (button, row) => { const d = await under(button, row); assert.ok(d >= 0 && d < 40, `the button is ${d}px under the last row`); };
+    await all.scrollIntoViewIfNeeded();
+    await near(all, card.locator(".barlist > li").last());
+    const heading = card.locator("header"), y0 = (await heading.boundingBox()).y;
+    await all.press("Enter");
+    const fewer0 = card.getByRole("button", { name: "Show fewer: Roasters" });
+    await near(fewer0, card.locator(".barlist > li").last());
+    assert.ok(Math.abs((await heading.boundingBox()).y - y0) < 2, "the rows open without scrolling");
+    assert.ok(await card.locator(".barlist > li").nth(7).evaluate((e) => e.contains(document.activeElement)), "focus is on the first new row");
+    assert.equal(await card.locator(".barlist > li").count(), total, "a bar per roaster");
+    assert.equal(await card.getByText(/^Other \(/).count(), 0);
+    await card.getByRole("button", { name: "Table" }).click();
+    assert.equal(await card.locator("tbody tr").count(), total, "the table follows");
+    await card.getByRole("button", { name: "Chart", exact: true }).click();
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
+    assert.equal(await card.locator(".donut-slice").count(), total, "a slice per roaster");
+    // Each slice starts a small gap after the one before it ends, all the way round.
+    const ends = await card.locator(".donut-slice").evaluateAll((els) => els.map((e) => e.getAttribute("d").match(/^M (\S+ \S+) A \S+ \S+ \S+ \S+ \S+ (\S+ \S+) L/).slice(1)));
+    const xy = (p) => p.split(" ").map(Number);
+    ends.forEach(([start], i) => { const [a, b] = [xy(start), xy(ends.at(i - 1)[1])]; const gap = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      assert.ok(gap > 0 && gap < 2.1, `slice ${i + 1} starts right after the last one: ${gap}`); });
+    assert.equal(new Set(await card.locator(".donut-slice").evaluateAll((s) => s.map((x) => getComputedStyle(x).fill))).size, total, "each its own colour");
+    assert.equal(await card.locator(".donut-legend li").count(), total);
+    assert.equal(await card.getByText(/^Other \(/).count(), 0);
+    const shares = await card.locator(".donut-legend li").evaluateAll((ls) => ls.map((l) => [l.querySelector(".donut-fig").textContent, l.querySelector(".donut-pct").textContent]));
+    assert.equal(new Set(shares.map((x) => x.join())).size, new Set(shares.map((x) => x[0])).size, "the same number of bags has the same share");
+    assert.equal(await card.locator("svg [tabindex]").count(), 0, "one keyboard stop per roaster: its legend row");
+    const row = card.locator(".donut-legend [role=button]").last();
+    const name = await row.locator(".donut-name").innerText();
+    await row.click();
+    await page.getByRole("dialog").getByRole("heading", { name: new RegExp(`^Roasters: ${name}`) }).waitFor();
+    await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    if (process.env.SHOT) {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: size.width, height: 1400 });
+      await page.mouse.move(0, 0); await page.evaluate(() => document.activeElement?.blur());
+      for (const theme of ["dark", "light"]) {
+        await page.evaluate((t) => localStorage.setItem("brewlab.theme", JSON.stringify(t)), theme);
+        await page.reload();
+        await all.click();
+        await page.evaluate(() => document.activeElement?.blur());
+        await card.screenshot({ path: `${process.env.SHOT}-donut-${theme}.png` });
+      }
+      await page.evaluate(() => localStorage.removeItem("brewlab.theme"));
+      await page.setViewportSize(size);
+      await page.reload();
+      await card.locator(".donut").waitFor();
+      await all.click();
+    }
+    await page.evaluate(() => { location.hash = "#/brew/stash"; });
+    await page.getByTestId("insights-tabs").waitFor({ state: "detached" });
+    await page.goBack();
+    await card.getByRole("button", { name: "Show fewer: Roasters" }).waitFor();
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
+    if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-bars.png` });
+    const fewer = card.getByRole("button", { name: "Show fewer: Roasters" });
+    await fewer.click();
+    await all.waitFor();
+    assert.equal(await card.locator(".barlist > li").count(), 8);
+    const box = await all.boundingBox(), view = await page.locator("main").boundingBox();
+    assert.ok(box.y >= view.y && box.y + box.height <= view.y + view.height, "the button is still on screen");
+    await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("brewed");
+  });
+
+  await step("a long donut: the ring stays by its header, colours start over past 24, and Back from a slice doesn't jump down the list", async () => {
+    for (let i = 0; i < 20; i++) await post("/api/inventory", { name: `Long list ${i}`, roaster: `Long list roaster ${i}`, origin: `Example Place ${i % 10}`, amountG: 250, finishedDate: "2026-12-01" });
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 890, height: 626 }); // wide enough for the ring beside its list
+    await page.reload();
+    await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("all");
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
+    const card = page.getByTestId("chart-coffee-roaster");
+    await card.getByRole("button", { name: /^Show all/ }).click();
+    const n = await card.locator(".donut-slice").count();
+    assert.ok(n > 24, `${n} roasters`);
+    const fills = await card.locator(".donut-slice").evaluateAll((s) => s.map((x) => getComputedStyle(x).fill));
+    assert.equal(new Set(fills).size, 24);
+    assert.equal(fills[24], fills[7], "the added colours start over");
+    fills.forEach((f, i) => assert.notEqual(f, fills.at(i - 1), "never beside itself"));
+    const gap = (await card.locator(".donut").boundingBox()).y - (await card.locator("header").boundingBox()).y;
+    assert.ok(gap < 120, `the ring starts ${gap}px below the header`);
+    // The card beside it stretches to the same height; its own Show all stays under its rows. Folding the long one brings its button back into view.
+    const beside = page.getByTestId("chart-coffee-origin");
+    const fold = beside.locator(".show-all");
+    const [mine, its] = [await card.boundingBox(), await beside.boundingBox()];
+    assert.ok(Math.abs(mine.y - its.y) < 2 && Math.abs(mine.height - its.height) < 2, "side by side, the same height");
+    // Under the last thing in the chart (a donut of blends ends with a note), not at the bottom of the stretched card.
+    const end = await beside.locator(".insight-body").evaluate((e) => Math.max(...[...e.querySelectorAll("*")].map((x) => x.getBoundingClientRect().bottom)));
+    const its2 = await fold.boundingBox();
+    assert.ok(its2.y - end >= 0 && its2.y - end < 24, `its Show all isn't pushed down: ${its2.y - end}px`);
+    assert.ok(its.y + its.height - its2.y - its2.height > 200, "the room is under it");
+    if (process.env.SHOT) await page.locator("main").screenshot({ path: `${process.env.SHOT}-pair.png` });
+    await card.getByRole("button", { name: /^Show fewer/ }).click();
+    const back = await card.locator(".show-all").boundingBox(), main = await page.locator("main").boundingBox();
+    assert.ok(back.y >= main.y && back.y + back.height <= main.y + main.height, "folded: the button is on screen");
+    await card.getByRole("button", { name: /^Show all/ }).click();
+    await page.setViewportSize({ width: 313, height: 890 });
+    await card.locator("header").evaluate((e) => e.scrollIntoView({ block: "start" }));
+    const at = await card.locator(".donut-slice").last().evaluate((e) => {
+      const b = e.getBoundingClientRect();
+      const hits = []; // the middle one: at a corner, rounding can land in the gap beside it
+      for (let x = b.left; x <= b.right; x++) for (let y = b.top; y <= b.bottom; y++) if (document.elementFromPoint(x, y) === e) hits.push({ x, y });
+      return hits[hits.length >> 1];
+    });
+    await page.touchscreen.tap(at.x, at.y);
+    await page.getByTestId("insights-drill").waitFor();
+    await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    const seen = await page.evaluate(() => { const b = document.activeElement.getBoundingClientRect(); return { on: document.activeElement.getAttribute("class"), ok: b.bottom > 0 && b.top < innerHeight }; });
+    assert.ok(seen.ok && seen.on, `focus is on something in view: ${JSON.stringify(seen)}`);
+    await page.setViewportSize(size);
+    await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("brewed");
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
+  });
+
+  await step("What you rate highest past 12: its pickers, Show all and Table all fit the narrowest screen", async () => {
+    const recipe = await post("/api/recipes", { name: "A second recipe with quite a long name for a picker", brewerId: tmpl.brewerId, method: tmpl.method, doseG: 15, waterG: 250, steps: [] });
+    for (let i = 0; i < 14; i++) {
+      const bag = await post("/api/inventory", { name: `Origin lot ${i}`, roaster: "Example Roasters", origin: `Example Origin ${i}`, amountG: 250, finishedDate: "2026-12-01" });
+      await post("/api/brews", { recipeId: i % 2 ? recipe.id : tmpl.recipeId, inventoryId: bag.id, doseG: 15, waterG: 250, rating: 3 + (i % 4) / 2, brewedAt: new Date().toISOString() });
+    }
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 313, height: 890 });
+    await page.reload();
+    const card = page.getByTestId("chart-best");
+    await card.getByTestId("best-recipe").waitFor();
+    assert.equal(await card.locator(".drivers > li").count(), 12);
+    const fits = async () => {
+      const edge = await page.evaluate(() => document.documentElement.clientWidth);
+      for (const el of await card.locator("header button, select, .show-all").all()) { const b = await el.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= edge, `${await el.innerText()}: ${b.x}–${b.x + b.width} of ${edge}`); }
+    };
+    await fits();
+    await card.getByRole("button", { name: /^Show all/ }).click();
+    assert.ok(await card.locator(".drivers > li").count() >= 14);
+    await fits();
+    await card.getByRole("button", { name: "Table" }).click();
+    assert.equal(await card.locator("tbody tr").count() >= 14, true);
+    await fits();
+    await page.setViewportSize(size);
+  });
+
+  await step("Setup by grams, Show all: a tiny group's slice is still painted, and shows as <1%", async () => {
+    for (let i = 0; i < 10; i++) await post("/api/brews", { recipeName: `Skewed ${i}`, brewerId: tmpl.brewerId, method: tmpl.method, doseG: i ? (i === 9 ? 0.1 : 15) : 500, waterG: 250, brewedAt: new Date().toISOString() });
+    await tab("Setup");
+    await page.reload();
+    await page.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Coffee brewed" }).click();
+    await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Donut" }).click();
+    const card = page.getByTestId("chart-recipes");
+    await card.getByRole("button", { name: /^Show all/ }).click();
+    const last = card.locator(".donut-legend li").last();
+    assert.match(await last.innerText(), /Skewed 9\s+0\.1\s*g\s+<1%/);
+    const hit = await card.locator(".donut-slice").last().evaluate((e) => {
+      e.scrollIntoView({ block: "center" });
+      const b = e.getBoundingClientRect();
+      for (let x = b.left; x <= b.right; x += 0.25) for (let y = b.top; y <= b.bottom; y += 1) if (document.elementFromPoint(x, y) === e) return true;
+      return false;
+    });
+    assert.ok(hit, "the smallest slice can be seen and tapped");
+    await page.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Brews" }).click();
+    await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Bars" }).click();
   });
 
   await step("Setup: its own Bars / Donut switch", async () => {

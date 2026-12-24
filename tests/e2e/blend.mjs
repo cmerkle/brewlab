@@ -141,10 +141,12 @@ try {
     const origin = page.getByTestId("chart-coffee-origin");
     await origin.locator(".donut").waitFor();
     assert.equal(await origin.getByTestId("donut-basis").innerText(), "Slices show shares of category counts.");
-    await origin.locator(".donut").getByRole("button", { name: /^Brazil: .* of category counts, .* of bags\. Open details$/ }).focus();
+    await origin.locator(".donut-legend").getByRole("button", { name: /^Brazil: .* of category counts, .* of bags\. Open details$/ }).focus();
     assert.match(await origin.getByTestId("donut-coverage").innerText(), /^Brazil · .* of bags$/);
-    const percentages = await origin.locator(".donut-pct").allTextContents();
-    assert.equal(percentages.reduce((sum, value) => sum + parseInt(value, 10), 0), 100);
+    // Each label is its own share of the memberships, so they needn't add up to exactly 100.
+    const slices = await origin.locator(".donut-legend li").evaluateAll((ls) => ls.map((l) => [parseInt(l.querySelector(".donut-fig").textContent, 10), l.querySelector(".donut-pct").textContent]));
+    const memberships = slices.reduce((sum, [n]) => sum + n, 0);
+    for (const [n, label] of slices) assert.equal(label, `${Math.round((n / memberships) * 100)}%`);
     await origin.getByRole("button", { name: "Table", exact: true }).click();
     await origin.getByRole("button", { name: "Chart", exact: true }).waitFor();
     assert.ok((await origin.locator("thead th").allTextContents()).includes("Share of bags"));

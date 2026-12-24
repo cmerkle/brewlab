@@ -323,7 +323,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const day = (d: Date) => localDayOf(d.toISOString());
         return { label: "brew stats", result: { from: day(r.from), toExclusive: day(r.to), totals: kpis(made, all as any, r, uses, drank),
           groupedBy: by, groups: rankBy(items, (x) => x.value, (x) => x.rating, 15, (x) => x.grams, (x) => x.count, (x) => x.src)
-            .rows.map(({ label, count, value, avgRating, rated, other }) => ({ label, count, grams: value, avgRating, rated, other })),
+            .rows.map(({ label, count, value, avgRating, rated, other }) => ({ label, count, grams: Math.round(value * 10) / 10, avgRating, rated, other })),
           bestRated: bestRated(ratedItems, (x) => x.value, (x) => x.rating, 2, 5).map((x) => ({ label: x.label, avgRating: x.avgRating, rated: x.rated })) } };
       },
     },
