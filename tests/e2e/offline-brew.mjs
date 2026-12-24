@@ -34,8 +34,10 @@ const logBrew = async (page, notes) => {
   await page.getByTestId("waiting-brews").waitFor();
   assert.equal(await count(), n);
   await page.unroute("**/api/brews");
-  await page.getByTestId("waiting-brews").getByRole("button", { name: "Try now" }).click();
-  await page.getByTestId("waiting-brews").waitFor({ state: "detached" });
+  // The app also tries again by itself (on load, on focus), so it may send the brew before the button is tapped: once, either way.
+  const waiting = page.getByTestId("waiting-brews"), gone = waiting.waitFor({ state: "detached" });
+  await Promise.any([waiting.getByRole("button", { name: "Try now" }).click(), gone]);
+  await gone;
   await page.getByText("Kept while offline").waitFor();
   assert.equal(await count(), n + 1);
   await ctx.close();

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.24.0
+
+- **Show all in Insights.** A chart that folds its smaller groups into "Other" has a *Show all* button that lists every one,
+  such as every roaster you've had. Bars, donuts and tables all follow it; a donut has 24 colours
+  before they repeat. It's also on *What you rate highest*.
+- Insights: the same amount always shows the same share in a donut, a very small group shows as "<1%" with its slice widened a little, and
+  coffee shared by a household can no longer add up to 101% of its grams.
+- With a keyboard or a screen reader, each group in a donut is one stop (its row in the list) instead of two.
+
 ## 0.23.0
 
 - Brews saved without a connection are kept on your device and sent when Brewlab answers again. The Brew Log lists what's waiting, with *Try now* and *Discard*; a brew the server won't take (its bag was deleted meanwhile, say) says why and can be saved without what's gone. On a shared browser, a waiting brew is only ever saved for the person who made it. The app has to be open already: starting it still needs a connection, and so do photos.
