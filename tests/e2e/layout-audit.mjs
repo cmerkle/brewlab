@@ -128,6 +128,21 @@ const PAGES = [
     await p.getByTestId("chart-coffee-origin").getByRole("button", { name: /Open details/ }).first().click();
     await p.getByTestId("insights-drill").waitFor();
   } },
+  // More roasters than a chart draws (finished bags, so the Stash stays as it was), every one shown.
+  ...["Bars", "Donut"].map((kind) => ({ name: `Insights coffee, show all (${kind})`, hash: "brew/insights/coffee", act: async (p) => {
+    await p.evaluate(async () => {
+      if ((await (await fetch("/api/inventory")).json()).some((b) => b.name === "Audit Lot 1")) return;
+      for (let i = 1; i <= 10; i++) await fetch("/api/inventory", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: `Audit Lot ${i}`, roaster: `Example Roastery ${i}${i > 8 ? " with a name too long for one line on a phone" : ""}`, amountG: 250, finishedDate: "2026-12-01" }) });
+    });
+    await p.reload();
+    await p.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("all");
+    await p.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: kind }).click();
+    const card = p.getByTestId("chart-coffee-roaster");
+    const all = card.getByRole("button", { name: /^Show all/ });
+    if (await all.count()) await all.click(); // stays on within a session
+    await card.getByRole("button", { name: /^Show fewer/ }).scrollIntoViewIfNeeded();
+  } })),
   { name: "Insights setup", hash: "brew/insights/setup" },
   { name: "Insights taste", hash: "brew/insights/taste" },
   { name: "Insights brewing", hash: "brew/insights/brewing" },

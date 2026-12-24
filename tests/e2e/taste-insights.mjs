@@ -321,6 +321,50 @@ try {
     await card.locator(".barlist").waitFor();
   });
 
+  await step("Show all: every roaster in the bars, the table and the donut's legend; kept after opening another page; Show fewer folds it", async () => {
+    const roasters = Array.from({ length: 11 }, (_, i) => `Roastery ${String.fromCharCode(65 + i)}`);
+    for (const roaster of roasters) await post("/api/inventory", { name: `${roaster} Lot`, roaster, amountG: 250 });
+    await page.reload();
+    await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("all");
+    const total = new Set((await get("/api/inventory")).map((b) => b.roaster?.trim().toLowerCase()).filter(Boolean)).size;
+    const card = page.getByTestId("chart-coffee-roaster");
+    const all = card.getByRole("button", { name: `Show all ${total}: Roasters` });
+    await all.waitFor();
+    assert.equal(await card.locator(".barlist > li").count(), 8);
+    await all.click();
+    assert.equal(await card.locator(".barlist > li").count(), total, "a bar per roaster");
+    assert.equal(await card.getByText(/^Other \(/).count(), 0);
+    await card.getByRole("button", { name: "Table" }).click();
+    assert.equal(await card.locator("tbody tr").count(), total, "the table follows");
+    await card.getByRole("button", { name: "Chart", exact: true }).click();
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
+    assert.equal(await card.locator(".donut-slice").count(), 8, "the ring keeps its slices");
+    assert.equal(await card.locator(".donut-rest > li").count(), total - 7, "Other's roasters under it");
+    const pct = async (sel) => (await card.locator(sel).allInnerTexts()).map((t) => parseInt(t, 10));
+    const [other] = await pct(".donut-legend > li:last-child > .donut-legend-mark .donut-pct");
+    assert.equal((await pct(".donut-rest .donut-pct")).reduce((a, b) => a + b, 0), other, "their shares add up to Other's");
+    const row = card.locator(".donut-rest [role=button]").first();
+    const name = await row.locator(".donut-name").innerText();
+    await row.click();
+    await page.getByRole("dialog").getByRole("heading", { name: new RegExp(`^Roasters: ${name}`) }).waitFor();
+    await page.getByRole("dialog").getByRole("button", { name: "Back" }).click();
+    await page.getByRole("dialog").waitFor({ state: "detached" });
+    if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-donut.png` });
+    await page.evaluate(() => { location.hash = "#/brew/stash"; });
+    await page.getByTestId("insights-tabs").waitFor({ state: "detached" });
+    await page.goBack();
+    await card.locator(".donut-rest").waitFor();
+    await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
+    if (process.env.SHOT) await card.screenshot({ path: `${process.env.SHOT}-bars.png` });
+    const fewer = card.getByRole("button", { name: "Show fewer: Roasters" });
+    await fewer.click();
+    await all.waitFor();
+    assert.equal(await card.locator(".barlist > li").count(), 8);
+    const box = await all.boundingBox(), view = page.viewportSize();
+    assert.ok(box.y >= 0 && box.y + box.height <= view.height, "the button is still on screen");
+    await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("brewed");
+  });
+
   await step("Setup: its own Bars / Donut switch", async () => {
     await tab("Setup");
     await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Donut" }).click();
