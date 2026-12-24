@@ -78,12 +78,12 @@ test("share links: any http(s) host, plain or zlib, size-capped, and nothing els
   assert.equal(coffeeJsonLink({ notes: "x".repeat(9000) }), null);
 });
 
-test("amounts and settings: 1 mL of water is 1 g (said), 0 reads as missing, a bare number is a grind setting", () => {
+test("amounts and settings: 1 mL of water is 1 g, 0 reads as missing, a bare number is a grind setting", () => {
   const zp6 = { ...spec.zp6, id: "z", type: "grinder", coffeejsonId: "1zpresso-zp6" };
   const read = (r) => readCoffeeJson(doc({ title: "T", method: "pour_over", coffee: { value: 15, unit: "gram" }, ...r }), { gear: [zp6], libraryGrinder: () => null }).recipes[0];
   let x = read({ water: { value: 225, unit: "milliliter" }, water_temp: { value: 92, unit: "celsius" } });
   assert.equal(x.draft.waterG, 225);
-  assert.ok(x.warnings.some((w) => /counted as 1 g per mL: 225 mL → 225 g/.test(w)), x.warnings.join(" | "));
+  assert.ok(!x.warnings.some((w) => /mL|millilit/.test(w)), x.warnings.join(" | "));
   // 0 g of water is no water: the ratio gives it. 0 °C is a temperature.
   x = read({ water: { value: 0, unit: "gram" }, ratio: 16, water_temp: { value: 0, unit: "celsius" }, steps: [{ at_s: 0, to_water: { value: 0, unit: "gram" } }] });
   assert.deepEqual([x.draft.waterG, x.draft.tempC, x.draft.steps[0].targetWaterG], [240, 0, null]);
@@ -188,7 +188,6 @@ test("API: a recipe opens as a draft with your gear; your grinder's setting is r
     assert.equal(x.draft.waterG, 450);
     assert.equal(x.draft.steps[0].label, "Pour to " + x.draft.waterG + "g");
     assert.ok(x.warnings.some((w) => /Temperature: 93\.3 °C is the middle of 195–205 °F/.test(w)), x.warnings.join(" | "));
-    assert.ok(x.warnings.some((w) => /Water in millilitres was counted as 1 g per mL: 450 mL → 450 g/.test(w)), x.warnings.join(" | "));
     // Ratio instead of water; an unknown unit is absent, never guessed; an unknown method is "other".
     x = (await read(doc({ title: "Ratio", coffee: { value: 20, unit: "gram" }, ratio: 16, method: "levitation", water_temp: { value: 90, unit: "kelvin" } }))).body.recipes[0];
     assert.deepEqual([x.draft.waterG, x.draft.tempC, x.draft.method], [320, null, null]);
@@ -204,7 +203,7 @@ test("API: a recipe opens as a draft with your gear; your grinder's setting is r
     assert.match(r.body.error, /newer version/);
     assert.equal((await read({ hello: 1 })).body.kind, "not_a_document");
     assert.equal((await read({ coffeejson: "1.3", tastings: [{ rating: 4 }] })).body.kind, "empty_document");
-    assert.equal((await read({ coffeejson: "1.3", recipes: [null] })).body.kind, "malformed_collection");
+    assert.equal((await read({ coffeejson: "1.3", recipes: [null] })).body.kind, "empty_document");
     assert.equal((await read("{oops")).body.kind, "not_json");
 
     // Share: your recipe as CoffeeJSON (gear by id, default step names left out), and it opens again the same.
@@ -212,7 +211,7 @@ test("API: a recipe opens as a draft with your gear; your grinder's setting is r
     r = await call("GET", `/api/recipes/${saved.id}/coffeejson`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const out = r.body.document;
-    assert.equal(out.coffeejson, "1.3");
+    assert.equal(out.coffeejson, "1.4");
     assert.equal(out.generator.name, "Brewlab");
     const rec = out.recipes[0];
     // A registry id goes with the registry's name (never the person's own name for it), and no brand/model.
@@ -959,4 +958,60 @@ test("CoffeeJSON blend replacements and removals keep harvests with their origin
     assert.deepEqual(origin.items.slice(0, 2), [bean.origin.items[2], bean.origin.items[0]]);
     if (added.length) assert.deepEqual([origin.items[2].name, origin.items[2].harvest_time, origin.items[2].marker], ["Fourth Lot", undefined, undefined]);
   }
+});
+
+test("the format's repair vectors: a broken value reads as the format says, and one damaged entry never costs the rest", () => {
+  const read = (d) => {
+    const { recipes, beans } = readCoffeeJson(d, libCtx());
+    return JSON.parse(JSON.stringify({ recipes, beans }, (k, v) => (k === "carried" || k === "coffeejsonIndex" ? undefined : v)));
+  };
+  let ran = 0;
+  for (const v of cjFile("repair-vectors.json").vectors) {
+    if (v.refuse) assert.throws(() => read(v.document), (e) => e instanceof CoffeeJsonError && e.kind === v.refuse, v.name);
+    else if (v.reads_as) assert.deepEqual(read(v.document), read(v.reads_as), v.name);
+    else { assert.ok(v.extraction_yields, v.name); continue; } // Brewlab doesn't open tastings
+    ran++;
+  }
+  assert.ok(ran >= 30);
+  const out = readCoffeeJson({ coffeejson: "1.4", beans: [null, { name: "A" }, 3], recipes: "x" }, libCtx());
+  assert.deepEqual(out.beans.map((b) => b.draft.name), ["A"]);
+  assert.ok(out.warnings.some((w) => /left out 2 damaged entries in its beans and its recipes \(not a list\)/.test(w)), out.warnings.join(" | "));
+});
+
+test("the format's round-trip vectors: what came in millilitres goes out in millilitres", () => {
+  const at = (d, ptr) => ptr.split("/").slice(1).reduce((x, k) => x?.[k], d);
+  for (const v of cjFile("round-trip-vectors.json").vectors) {
+    const recipes = readCoffeeJson(v.document, libCtx()).recipes.map((x) => recipeElement(x.draft, { brewer: null, brewerName: null, grinder: null, grinderName: null }, {}, x.carried));
+    for (const p of v.preserve) assert.deepEqual(at({ recipes }, p.pointer), p.value, `${v.name} ${p.pointer}`);
+  }
+});
+
+test("a brew time given as a window: shown as given, aimed at its end, and shared as it came until the target changes", () => {
+  const gear = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+  const read = (r) => readCoffeeJson(doc({ ...V60, finish_s: undefined, ...r }), libCtx()).recipes[0];
+  const said = (x) => x.warnings.filter((w) => /^Target time/.test(w)).join();
+  let x = read({ finish_window_s: { min: 150, max: 180 } });
+  assert.equal(x.draft.targetSec, 180);
+  assert.match(x.draft.notes, /Brew time in the recipe: 2:30–3:00\./);
+  assert.match(said(x), /says 2:30–3:00; Brewlab aims for 3:00, the end/);
+  const el = (d) => { const e = recipeElement(d, gear, {}, x.carried); valid({ coffeejson: "1.4", recipes: [e] }, "a window", true); return e; };
+  assert.deepEqual([el(x.draft).finish_window_s, el(x.draft).finish_s], [{ min: 150, max: 180 }, undefined], "never sent on as one time");
+  const changed = el({ ...x.draft, targetSec: 200 });
+  assert.deepEqual([changed.finish_window_s, changed.finish_s], [undefined, 200]);
+  const noted = el({ ...x.draft, notes: x.draft.notes + "\n\nMine." });
+  assert.ok(!/Brew time in the recipe/.test(noted.notes) && noted.finish_window_s, "the window isn't said twice");
+  // Both given: the one time is the target. One bound; and a cold brew longer than a target can be.
+  x = read({ finish_s: 165, finish_window_s: { min: 150, max: 180 } });
+  assert.deepEqual([x.draft.targetSec, said(x)], [165, ""]);
+  assert.match(said(read({ finish_window_s: { min: 120 } })), /at least 2:00; Brewlab aims for 2:00, the start/);
+  x = read({ finish_window_s: { min: 43200, max: 86400 } });
+  assert.equal(x.draft.targetSec, null);
+  assert.match(x.draft.notes, /Brew time in the recipe: 12:00:00–24:00:00\./);
+});
+
+test("custom gear with a blank name goes out by its brand and model, or not at all", () => {
+  const x = readCoffeeJson(doc({ ...V60, brewer: { id: "custom", label: " " }, grind: { grinder: { id: "custom", label: "", brand: "Example", model: "Mill" }, setting: 1e-7 } }), libCtx()).recipes[0];
+  const e = recipeElement(x.draft, { brewer: null, brewerName: x.draft.brewerName, grinder: null, grinderName: x.draft.grinderName }, {}, x.carried);
+  assert.equal(e.brewer, undefined);
+  assert.deepEqual([e.grind.grinder.label, e.grind.setting], ["Example Mill", "0.0000001"]);
 });

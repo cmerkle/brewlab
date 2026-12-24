@@ -95,7 +95,7 @@ try {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "cj-e2e-")), "out.json");
   await download.saveAs(file);
   const out = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.equal(out.coffeejson, "1.3");
+  assert.equal(out.coffeejson, "1.4");
   // It goes on as it came (the sender's brewer and prep step), with what was changed replaced (the grind).
   assert.deepEqual(out.recipes[0].brewer, { id: "test-cone", label: "Test Cone" });
   assert.deepEqual(out.recipes[0].steps, recipe("x").steps);

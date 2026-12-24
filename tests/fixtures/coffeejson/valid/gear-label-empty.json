@@ -1,0 +1,13 @@
+{
+  "coffeejson": "1.3",
+  "recipes": [
+    {
+      "title": "Registry brewer beside a named custom grinder",
+      "method": "pour_over",
+      "brewer": { "id": "hario-v60", "label": "" },
+      "coffee": { "value": 15, "unit": "gram" },
+      "water": { "value": 250, "unit": "gram" },
+      "grind": { "grinder": { "id": "custom", "label": "Vintage hand mill" }, "size": "medium" }
+    }
+  ]
+}

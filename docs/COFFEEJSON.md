@@ -3,11 +3,11 @@
 [CoffeeJSON](https://coffeejson.org) is an open (CC0) format for coffees and brew recipes: a JSON envelope
 `{ "coffeejson": "1.x", "beans": [ … ], "recipes": [ … ] }`, a gear registry of kebab-case ids, and share
 links that carry the document in the URL (`https://<host>/r?d=<base64url of the JSON, or of zlib(JSON)>`).
-Brewlab reads any 1.x document and writes version `1.3`. The code is `src/shared/coffeejson.ts` (reading and
+Brewlab reads any 1.x document and writes version `1.4`. The code is `src/shared/coffeejson.ts` (reading and
 writing, pure), `src/server/routes-coffeejson.ts` (decoding links, endpoints) and `src/web/brew/CoffeeJson.tsx`
 (the sheets).
 
-Brewlab follows the specification (CoffeeJSON 1.3, `docs/spec` in the format's repository) and its
+Brewlab follows the specification (CoffeeJSON 1.4, `docs/spec` in the format's repository) and its
 integration guide, with one deliberate difference: **grind conversion**. The format defines no conversion
 between grinders. Brewlab converts a setting to your grinder with its usual positional interpolation (see
 below), because that is one of its defining features. What the format requires around it still holds: the
@@ -43,9 +43,12 @@ editor, and closing an unsaved recipe asks first.
 
 **Failures** carry the format's own kinds (`kind` in the 400 answer), each with its own message:
 `no_payload`, `malformed_base64`, `unrecognized_encoding`, `damaged_compression`, `too_large`, `not_utf8`,
-`not_json`, `not_a_document`, `unsupported_version`, `empty_document`, `not_a_url`, `not_http`. Brewlab adds
-`malformed_collection`: an entry of `beans`/`recipes`/`tastings` that isn't an object. The format asks an app
-that stores what it opens to refuse such a document.
+`not_json`, `not_a_document`, `unsupported_version`, `empty_document`, `not_a_url`, `not_http`.
+
+**Damaged parts** never cost the rest (the format's *Repairs*): an entry of `beans`/`recipes`/`tastings` that isn't an
+object, or a collection that isn't a list, is left out and the sheet says so. It doesn't count, so a recipe beside the
+one coffee left is for that coffee. Only a document with nothing left is refused (`empty_document`). A member of the
+wrong type and blank text read as absent.
 
 **The envelope:**
 
@@ -57,10 +60,13 @@ that stores what it opens to refuse such a document.
 
 ### Recipes → the recipe editor
 
-- **Units:** °F becomes °C and ounces become grams. Water in millilitres counts as 1 g per mL (as the coming 1.4
-  defines it), and one note lists each conversion, because 1.3 has apps show such a number as converted. A unit the
-  spec doesn't define makes that value missing, and so does an amount of 0.
+- **Units:** °F becomes °C and ounces become grams. Brew water in millilitres counts as 1 g per mL, the format's own
+  rule, so nothing is said about it. A unit the spec doesn't define makes that value missing, and so does a mass, brew
+  water or pressure at 0 or below (or a window with such a bound).
 - **Windows:** a window (`min`/`max`) uses its middle, and the note says Brewlab worked it out.
+- **Brew time as a window:** `finish_window_s` goes in the notes as given ("Brew time in the recipe: 2:30–3:00"). The
+  target time is `finish_s` when the recipe has one, else the window's end (its start when that's all there is), with a
+  note. Shared again, the window goes as it came; changing the target time replaces it with your `finish_s`.
 - **Water and ratio:** water comes from the ratio only when the recipe gives no water. When the amounts and the
   ratio disagree, the amounts win, with a note.
 - **Basis:** `basis: "yield"` keeps the yield as the water field, as Brewlab's espresso recipes do. An unknown
@@ -139,7 +145,7 @@ round trip. Changed wording (name, notes, steps) drops the translations, which w
 changed grind replaces the grinder and setting and keeps the sender's size and microns. `bean_ref` and a
 coffee's `id` aren't sent: a share links its recipes by putting them in the same file. A new dose replaces the sender's
 `ratio` too, which would no longer match; their water stays unless it was stated only by that ratio. The share says
-`1.3`, so values 1.3's vocabularies don't define (a newer minor's, or a mistake) go out the way the spec reads them:
+`1.4`, so values 1.4's vocabularies don't define (a newer minor's, or a mistake) go out the way the spec reads them:
 categorical ones as `other`, ordered scales and claims dropped, `basis` and `origin.type` worked out again, a measurement in
 an unknown unit dropped. Members Brewlab doesn't know still ride along. An element over 64 KB isn't kept, so the recipe or
 bag saves and is written fresh when shared. Copies and recipes
@@ -198,6 +204,8 @@ current registry id.
 - `tests/coffeejson.test.mjs` covers:
   - the format's 44 scan vectors and its BOM file;
   - every valid fixture opening;
+  - the format's repair vectors (broken values) and round-trip vectors (the extraction-yield one is skipped: Brewlab
+    doesn't open tastings);
   - output against both schemas (ajv, dev only);
   - coffees, association, steps and additions, translations;
   - the carried round trip;

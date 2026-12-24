@@ -9,7 +9,7 @@
 // - A grind `setting` is the sender's own dial, as text, shown as written. For the same grinder Brewlab reads its
 //   number; for another grinder it converts with its own ranges (positional interpolation, as everywhere: the format
 //   defines no conversion, and Brewlab labels the result as its own). `microns_approx` is never applied to a dial.
-// - Values Brewlab works out (a window's middle, grams from millilitres, water from a ratio) are said to be worked out.
+// - Values Brewlab works out (a window's middle, water from a ratio) are said to be worked out.
 // - Step order is kept; a step pours when it has a time and a water target, whatever its kind (the data guard).
 // - Unknown units, roast levels and enums count as absent; unknown members ride along: an opened recipe or coffee
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
@@ -22,11 +22,12 @@ import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumb
 import type { Step } from "./brew.js";
 import { roastLevelOf, type RoastLevelDef } from "./stash.js";
 import { httpUrl } from "./url.js";
+import { fmtClock } from "./clock.js";
 
 /** A CoffeeJSON gear registry id: lowercase words joined by dashes (a brand and model). */
 export const COFFEEJSON_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** The version Brewlab writes (readers gate on the major; minors only add). */
-export const COFFEEJSON_VERSION = "1.3";
+export const COFFEEJSON_VERSION = "1.4";
 /** Where share links point: CoffeeJSON's own page shows what's inside and hands it to apps. */
 export const COFFEEJSON_SHARE = "https://coffeejson.org/r";
 /** A share link's document may be at most this many bytes (the format's rule). */
@@ -40,12 +41,10 @@ export const CARRIED_MAX_BYTES = 64 * 1024;
 export const CJ_ROAST_LEVELS = ["light", "light_medium", "medium", "medium_dark", "dark", "extra_dark"] as const;
 export const CJ_PROCESSES = ["washed", "natural", "pulped_natural", "honey", "anaerobic", "carbonic_maceration", "wet_hulled", "other"] as const;
 
-/** The format's decode failures (docs/integration-guide.md), plus Brewlab's own for a document it can't store. */
+/** The format's decode failures (docs/integration-guide.md). */
 export type CoffeeJsonFailure =
   | "no_payload" | "malformed_base64" | "unrecognized_encoding" | "damaged_compression" | "too_large" | "not_utf8" | "not_json"
-  | "not_a_document" | "unsupported_version" | "empty_document" | "not_a_url" | "not_http"
-  /** Brewlab's: an entry of a collection isn't an object (the format asks an app that stores it to refuse the document). */
-  | "malformed_collection";
+  | "not_a_document" | "unsupported_version" | "empty_document" | "not_a_url" | "not_http";
 
 const FAILURES: Record<CoffeeJsonFailure, string> = {
   no_payload: "That link has nothing in it (CoffeeJSON links carry the coffee or recipe after ?d=).",
@@ -60,7 +59,6 @@ const FAILURES: Record<CoffeeJsonFailure, string> = {
   empty_document: "That CoffeeJSON has no coffees or recipes in it.",
   not_a_url: "That isn't a link or a CoffeeJSON file. Links look like https://coffeejson.org/r?d=…",
   not_http: "Only http(s) links can be opened.",
-  malformed_collection: "That CoffeeJSON is damaged: one of its entries isn't an object.",
 };
 
 export class CoffeeJsonError extends Error {
@@ -110,9 +108,14 @@ const texts = (x: unknown, max = 200) => (Array.isArray(x) ? x.map((s) => text(s
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 const webUrl = (x: unknown): string | null => (typeof x === "string" && /^https?:\/\/\S+$/i.test(x.trim()) ? x.trim().slice(0, 500) : null);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A mass, brew water or pressure at 0 or below (a window with such a bound too) states nothing: it reads as absent. */
+const nothing = (m: Obj) => ["gram", "ounce", "milliliter", "bar"].includes(m.unit as string)
+  && (isNum(m.value) ? m.value <= 0 : [m.min, m.max].some((x) => isNum(x) && x <= 0));
+/** A number as plain decimal text (22 → "22", never "1e+21"). */
+const plain = (n: number) => (/e/.test(String(n)) ? n.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 }) : String(n));
 /** The number a measurement states: its value, else the middle of its window (worked out), else its one bound (worked out). */
 function point(m: unknown): { n: number; unit: string; derived: string | null } | null {
-  if (!isObj(m)) return null;
+  if (!isObj(m) || nothing(m)) return null;
   const { value, min, max, unit } = m;
   if (typeof unit !== "string") return null;
   if (isNum(value)) return { n: value, unit, derived: null };
@@ -124,7 +127,7 @@ function point(m: unknown): { n: number; unit: string; derived: string | null } 
 const UNIT_WORDS: Record<string, string> = { gram: "g", ounce: "oz", milliliter: "mL", celsius: "°C", fahrenheit: "°F", bar: "bar", meter: "m", foot: "ft" };
 /** A measurement as the sender wrote it ("92 °C", "300–320 g"). */
 function stated(m: unknown): string | null {
-  if (!isObj(m) || typeof m.unit !== "string") return null;
+  if (!isObj(m) || typeof m.unit !== "string" || nothing(m)) return null;
   const u = own(UNIT_WORDS, m.unit) ?? m.unit;
   if (isNum(m.value)) return `${m.value} ${u}`;
   if (isNum(m.min) && isNum(m.max)) return `${m.min}–${m.max} ${u}`;
@@ -168,23 +171,26 @@ export function nfc<T>(x: T): T {
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 /** The parsed JSON as a CoffeeJSON document: its collections, or a CoffeeJsonError with the format's failure kind. */
-export function checkDocument(doc: unknown): { beans: Obj[]; recipes: Obj[]; tastings: Obj[] } {
+export function checkDocument(doc: unknown): { beans: Obj[]; recipes: Obj[]; tastings: Obj[]; skipped: string[] } {
   if (!isObj(doc) || typeof doc.coffeejson !== "string") throw new CoffeeJsonError("not_a_document");
   const v = doc.coffeejson;
   const m = VERSION.exec(v);
   if (!m || Number(m[1]) !== 1) throw new CoffeeJsonError("unsupported_version", m && Number(m[1]) > 1
     ? `That uses CoffeeJSON ${v}, a newer version than Brewlab reads (1.x). Update Brewlab, or ask for a 1.x file.`
     : `That says it's CoffeeJSON "${v.slice(0, 20)}", which isn't a version Brewlab reads (1.x).`);
+  // A collection that isn't a list, or an entry that isn't an object, is skipped and doesn't count; the rest is read.
+  const skipped: string[] = [];
   const list = (k: "beans" | "recipes" | "tastings"): Obj[] => {
     const a = doc[k];
-    if (a === undefined) return [];
-    if (!Array.isArray(a)) throw new CoffeeJsonError("malformed_collection", `That CoffeeJSON is damaged: its ${k} isn't a list.`);
-    if (a.some((x) => !isObj(x))) throw new CoffeeJsonError("malformed_collection", `That CoffeeJSON is damaged: an entry in its ${k} isn't an object.`);
-    return a as Obj[];
+    if (a == null) return [];
+    if (!Array.isArray(a)) { skipped.push(`its ${k} (not a list)`); return []; }
+    const read = a.filter(isObj), n = a.length - read.length;
+    if (n) skipped.push(`${n} damaged ${n === 1 ? "entry" : "entries"} in its ${k}`);
+    return read;
   };
   const beans = list("beans"), recipes = list("recipes"), tastings = list("tastings");
   if (!beans.length && !recipes.length) throw new CoffeeJsonError("empty_document");
-  return { beans, recipes, tastings };
+  return { beans, recipes, tastings, skipped };
 }
 
 /* ------------------------------ reading ------------------------------ */
@@ -242,7 +248,7 @@ export interface ImportedRecipe {
     name: string; method: Method | null; brewerId: string | null; brewerName: string | null; doseG: number | null; waterG: number | null;
     tempC: number | null; grinderId: string | null; grinderName: string | null; grindSetting: number | null; steps: Step[]; notes: string | null;
     coffee: string | null; inventoryId: number | null;
-    /** The recipe's finish_s: when the brew should finish (the recipe's target time). */
+    /** The recipe's finish_s (or the end of its finish_window_s): when the brew should finish (the recipe's target time). */
     targetSec: number | null;
     /** A `milk` addition: its mass and, when its note names a milk Brewlab knows, the milk. */
     milkG?: number | null; milkType?: string | null; drink?: string | null;
@@ -354,9 +360,10 @@ export interface ImportedDocument {
  * Throws a CoffeeJsonError when the document isn't one Brewlab can read.
  */
 export function readCoffeeJson(doc: unknown, ctx: ReadContext): ImportedDocument {
-  const { beans: rawBeans, recipes: rawRecipes, tastings } = checkDocument(doc);
+  const { beans: rawBeans, recipes: rawRecipes, tastings, skipped } = checkDocument(doc);
   const d = doc as Obj;
   const warnings: string[] = [];
+  if (skipped.length) warnings.push(`Part of it is damaged, so Brewlab left out ${skipped.join(" and ")}.`);
   if (rawBeans.length > 50) warnings.push(`Only the first 50 of its ${rawBeans.length} coffees are shown.`);
   if (rawRecipes.length > MAX_DOCUMENT_RECIPES) warnings.push(`Only the first ${MAX_DOCUMENT_RECIPES} of its ${rawRecipes.length} recipes are shown.`);
   const beans = rawBeans.slice(0, 50).map((b) => readBean(b, ctx));
@@ -412,14 +419,13 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
       if (t.derived) warnings.push(`Temperature: ${tempC} °C is ${t.derived} ${own(UNIT_WORDS, t.unit) ?? ""}, the range the recipe gives. Brewlab worked it out; it isn't the recipe's own number.`);
     }
   }
-  const mlWeighed: string[] = [];
   const grams = (m: unknown, what: string, water = false): number | null => {
     const p = point(m);
-    if (!p || p.n <= 0) return null; // an amount of 0 states nothing: it reads as missing
+    if (!p) return null;
     let g: number | null = null;
     if (p.unit === "gram") g = p.n;
     else if (p.unit === "ounce") g = p.n * G_PER_OZ;
-    else if (p.unit === "milliliter" && water) { g = p.n; mlWeighed.push(`${round(p.n)} mL → ${round(g)} g`); }
+    else if (p.unit === "milliliter" && water) g = p.n; // the format counts 1 mL of brew water as 1 g
     else { warnings.push(`${what} was left out (a unit Brewlab doesn't know).`); return null; }
     g = round(g);
     if (p.derived) warnings.push(`${what}: ${g} g is ${p.derived} ${own(UNIT_WORDS, p.unit) ?? ""}, the range the recipe gives. Brewlab worked it out; it isn't the recipe's own number.`);
@@ -428,7 +434,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
 
   const doseG = grams(r.coffee, "Coffee");
   // basis: water (the default) or yield; anything else is read from what's there.
-  const basis = r.basis === "water" || r.basis === "yield" ? r.basis : r.water || isNum(r.ratio) ? "water" : r.yield ? "yield" : "water";
+  const basis = r.basis === "water" || r.basis === "yield" ? r.basis : isObj(r.water) || isNum(r.ratio) ? "water" : isObj(r.yield) ? "yield" : "water";
   let waterG: number | null = null;
   if (basis === "yield") waterG = grams(r.yield, "Yield"); // Brewlab keeps a shot's yield as its water
   else {
@@ -460,7 +466,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   // Grind: the sender's words are kept as written; a number is read for the same grinder or converted by Brewlab.
   const g = isObj(r.grind) ? r.grind : {};
   const grinderRef = gearRef(g.grinder, ctx);
-  const setting = text(isNum(g.setting) ? String(g.setting) : g.setting, 100); // a bare number reads as its text
+  const setting = text(isNum(g.setting) ? plain(g.setting) : g.setting, 100); // a bare number reads as its text
   const size = own(SIZE_WORDS, g.size) ?? null;
   const microns = isNum(g.microns_approx) && g.microns_approx > 0 ? Math.round(g.microns_approx) : null;
   const statedGrind = [grinderRef?.label, setting].filter(Boolean).join(", ") || null;
@@ -506,7 +512,14 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   }
   // finish_s ("seconds from brew start to the drawdown / brewer-removal cue — for espresso, the target shot time") is the
   // recipe's target time (owner's choice 2026-12-16; before, Brewlab added a Finish step at it).
-  const finish = isNum(r.finish_s) && r.finish_s > 0 && r.finish_s <= 36000 ? Math.round(r.finish_s) : null;
+  // A window (finish_window_s) is shown as the recipe gives it; without a finish_s the target is its end, which is said (the
+  // format's rule: max, else min, never a midpoint).
+  const secs = (x: unknown) => (isNum(x) && x > 0 && x <= 36000 ? Math.round(x) : null);
+  const win = isObj(r.finish_window_s) ? r.finish_window_s : {};
+  const wMin = isNum(win.min) && win.min >= 0 ? win.min : null, wMax = isNum(win.max) && win.max >= 0 ? win.max : null;
+  const windowSaid = wMin != null && wMax != null ? `${fmtClock(wMin)}–${fmtClock(wMax)}` : wMax != null ? `up to ${fmtClock(wMax)}` : wMin != null ? `at least ${fmtClock(wMin)}` : null;
+  const finish = secs(r.finish_s) ?? secs(wMax ?? wMin);
+  if (windowSaid && secs(r.finish_s) == null && finish != null) warnings.push(`Target time: the recipe says ${windowSaid}; Brewlab aims for ${fmtClock(finish)}, the ${wMax != null ? "end" : "start"} of that.`);
   // Steps are optional in CoffeeJSON, but a Brewlab recipe needs one to save or time: start from one, said to be Brewlab's.
   // (A share of the unchanged recipe still sends none: the kept element's steps ride as they came.)
   if (!steps.length && !untimed) {
@@ -516,7 +529,6 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   }
   if (steps.length > 50) { warnings.push(`Only the first 50 of the recipe's ${steps.length} steps were kept.`); steps.length = 50; }
   if (untimed) warnings.push(`${untimed === 1 ? "One step has" : `${untimed} steps have`} no start time in the recipe; add ${untimed === 1 ? "it" : "them"} before saving.`);
-  if (mlWeighed.length) warnings.push(`Water in millilitres was counted as 1 g per mL: ${mlWeighed.slice(0, 4).join(", ")}${mlWeighed.length > 4 ? ` and ${mlWeighed.length - 4} more` : ""}. The grams are Brewlab's; the recipe gives millilitres.`);
   if (before.length) notes.unshift(`Before you start:\n${before.map((b) => `- ${b}`).join("\n")}`);
 
   // The rest of the recipe, as text.
@@ -536,6 +548,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   const shot = [stated(r.pressure) ? `pressure ${stated(r.pressure)}` : null, isNum(r.preinfusion_s) && r.preinfusion_s > 0 ? `pre-infusion ${r.preinfusion_s} s` : null,
     basket ? `basket: ${basket.label}` : null].filter(Boolean);
   if (shot.length) notes.push(`Shot: ${shot.join(", ")}.`);
+  if (windowSaid) notes.push(`Brew time in the recipe: ${windowSaid}.`);
   if (isObj(r.filter)) {
     const f = r.filter;
     const what = [text(f.label, 100), typeof f.material === "string" ? `${f.material} filter` : null].filter(Boolean).join(", ");
@@ -833,7 +846,7 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
     const label = s.label.trim();
     // A step "to 0 g" (a timed prep before the first pour) has no water to reach: it goes out as a cue (to_water must be above 0).
     const water = s.targetWaterG != null && s.targetWaterG > 0 ? s.targetWaterG : null;
-    const kind = stepKind(label, water);
+    const kind = stepKind(label, espresso ? null : water); // a shot's steps carry no water, so they always say their kind
     return {
       ...(kind !== "pour" ? { kind } : {}),
       ...(s.atSec != null ? { at_s: s.atSec } : {}),
@@ -866,7 +879,7 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   };
 }
 /** Paragraphs reading writes from an element's structured members (see readRecipe). */
-const GENERATED_BLOCK = /^(?:(?:Iced\. )?Add: .+\.|Shot: .+\.|Filter: .+\.|Recipe by .+\.|Based on \S+)$/s;
+const GENERATED_BLOCK = /^(?:(?:Iced\. )?Add: .+\.|Shot: .+\.|Brew time in the recipe: .+\.|Filter: .+\.|Recipe by .+\.|Based on \S+)$/s;
 /** A drink without milk, which no addition carries: its own paragraph of the notes (the format has no drink). */
 const drinkNote = (r: { drink?: string | null; milkG?: number | null; milkType?: string | null }) =>
   r.drink && !milkAddition(r) ? `Drink: ${r.drink}.` : null;
@@ -883,12 +896,12 @@ function milkAddition(r: { drink?: string | null; milkG?: number | null; milkTyp
 
 /** Replace `keys` of `out` with `fresh`'s (present wins, absent strips). */
 /**
- * A kept element goes out as 1.3, so values outside 1.3's vocabularies (a newer minor's, or a sender's mistake) are passed on
+ * A kept element goes out as 1.4, so values outside 1.4's vocabularies (a newer minor's, or a sender's mistake) are passed on
  * the way the spec says to read them (06-vocabularies "Unknown-value handling"): categorical sets → "other", ordered scales
  * and claims dropped, derivable switches (basis, origin type) worked out from the data, a measurement in a unit the format
  * doesn't define dropped (it reads as absent). Members Brewlab doesn't know are kept (Overview "Preservation on re-share").
  */
-const V13 = {
+const VOCAB = {
   method: ["pour_over", "immersion", "aeropress", "french_press", "moka", "cold_brew", "siphon", "cezve", "drip", "capsule", "espresso", "other"],
   kind: ["pour", "bloom", "prep", "wait", "stir", "flip", "valve_open", "valve_close", "press", "drawdown", "distribute", "tamp", "pull", "other"],
   size: ["extra_fine", "fine", "medium_fine", "medium", "medium_coarse", "coarse", "extra_coarse"],
@@ -901,34 +914,43 @@ const V13 = {
   mass: ["gram", "ounce"], water: ["gram", "ounce", "milliliter"], temp: ["celsius", "fahrenheit"], pressure: ["bar"], altitude: ["meter", "foot"],
 };
 const inV = (list: string[], x: unknown) => typeof x === "string" && list.includes(x);
-function conformParty(o: unknown) { if (isObj(o) && "type" in o && !inV(V13.party, o.type)) delete o.type; }
-// Mass, water and pressure measurements must be above zero in 1.3 (exclusiveMinimum 0): a 0 or negative one reads as absent.
+function conformParty(o: unknown) { if (isObj(o) && "type" in o && !inV(VOCAB.party, o.type)) delete o.type; }
+// Mass, water and pressure measurements must be above zero (exclusiveMinimum 0): a 0 or negative one reads as absent.
 const notPositive = (m: Obj) => ["value", "min", "max"].some((k) => k in m && !(typeof m[k] === "number" && (m[k] as number) > 0));
-function conformUnits(o: Obj, keys: string[], units: string[], positive = units === V13.mass || units === V13.water || units === V13.pressure) {
+function conformUnits(o: Obj, keys: string[], units: string[], positive = units === VOCAB.mass || units === VOCAB.water || units === VOCAB.pressure) {
   for (const k of keys) if (isObj(o[k]) && (!inV(units, (o[k] as Obj).unit) || (positive && notPositive(o[k] as Obj)))) delete o[k];
 }
-function conformProcess(o: Obj) { if (Array.isArray(o.process)) o.process = o.process.map((p) => (inV(V13.process, p) ? p : "other")); }
+function conformProcess(o: Obj) { if (Array.isArray(o.process)) o.process = o.process.map((p) => (inV(VOCAB.process, p) ? p : "other")); }
 function conformRecipe(out: Obj) {
-  if ("method" in out && !inV(V13.method, out.method)) out.method = "other";
-  conformUnits(out, ["coffee", "yield"], V13.mass); conformUnits(out, ["water"], V13.water); conformUnits(out, ["water_temp"], V13.temp); conformUnits(out, ["pressure"], V13.pressure);
+  if ("method" in out && !inV(VOCAB.method, out.method)) out.method = "other";
+  conformUnits(out, ["coffee", "yield"], VOCAB.mass); conformUnits(out, ["water"], VOCAB.water); conformUnits(out, ["water_temp"], VOCAB.temp); conformUnits(out, ["pressure"], VOCAB.pressure);
   if ("basis" in out && !inV(["water", "yield"], out.basis)) { if (out.water != null || out.ratio != null) delete out.basis; else if (out.yield != null) out.basis = "yield"; else delete out.basis; }
-  if (isObj(out.grind) && isNum(out.grind.setting)) out.grind = { ...out.grind, setting: String(out.grind.setting) };
-  if (isObj(out.grind) && "size" in out.grind && !inV(V13.size, out.grind.size)) delete out.grind.size;
-  if (isObj(out.filter) && "material" in out.filter && !inV(V13.material, out.filter.material)) out.filter.material = "other";
-  if (Array.isArray(out.steps)) for (const st of out.steps) if (isObj(st)) { if ("kind" in st && !inV(V13.kind, st.kind)) st.kind = "other"; conformUnits(st, ["to_water"], V13.water); }
-  if (Array.isArray(out.additions)) for (const a of out.additions) if (isObj(a)) { conformUnits(a, ["amount"], V13.mass); conformUnits(a, ["temperature"], V13.temp); }
+  if (isObj(out.grind) && isNum(out.grind.setting)) out.grind = { ...out.grind, setting: plain(out.grind.setting) };
+  if (isObj(out.grind) && "size" in out.grind && !inV(VOCAB.size, out.grind.size)) delete out.grind.size;
+  if (isObj(out.filter) && "material" in out.filter && !inV(VOCAB.material, out.filter.material)) out.filter.material = "other";
+  if (Array.isArray(out.steps)) for (const st of out.steps) if (isObj(st)) { if ("kind" in st && !inV(VOCAB.kind, st.kind)) st.kind = "other"; conformUnits(st, ["to_water"], VOCAB.water); }
+  if (Array.isArray(out.additions)) for (const a of out.additions) if (isObj(a)) { conformUnits(a, ["amount"], VOCAB.mass); conformUnits(a, ["temperature"], VOCAB.temp); }
   conformParty(out.author);
+  // Custom gear needs a name: its brand and model stand in for a blank label; without either it's left out.
+  const named = (o: Obj, k: string) => {
+    const g = o[k];
+    if (!isObj(g) || g.id !== "custom" || text(g.label)) return;
+    const label = [text(g.brand, 80), text(g.model, 120)].filter(Boolean).join(" ");
+    if (label) o[k] = { ...g, label }; else delete o[k];
+  };
+  named(out, "brewer"); named(out, "basket");
+  if (isObj(out.grind)) { out.grind = { ...out.grind }; named(out.grind as Obj, "grinder"); }
 }
 function conformBean(out: Obj) {
   conformParty(out.roaster);
-  if ("roast_level" in out && !inV(V13.roast, out.roast_level)) delete out.roast_level;
-  if ("form" in out && !inV(V13.form, out.form)) out.form = "other";
-  if ("preferred_extraction" in out && !inV(V13.extraction, out.preferred_extraction)) delete out.preferred_extraction;
+  if ("roast_level" in out && !inV(VOCAB.roast, out.roast_level)) delete out.roast_level;
+  if ("form" in out && !inV(VOCAB.form, out.form)) out.form = "other";
+  if ("preferred_extraction" in out && !inV(VOCAB.extraction, out.preferred_extraction)) delete out.preferred_extraction;
   conformProcess(out);
   if (isObj(out.origin)) {
     const items = Array.isArray(out.origin.items) ? out.origin.items : null;
     if ("type" in out.origin && !inV(["single", "blend"], out.origin.type)) { if (items) out.origin.type = items.length > 1 ? "blend" : "single"; else delete out.origin.type; }
-    for (const it of items ?? []) if (isObj(it)) { conformProcess(it); conformUnits(it, ["altitude"], V13.altitude); if (Array.isArray(it.producers)) it.producers.forEach(conformParty); }
+    for (const it of items ?? []) if (isObj(it)) { conformProcess(it); conformUnits(it, ["altitude"], VOCAB.altitude); if (Array.isArray(it.producers)) it.producers.forEach(conformParty); }
   }
 }
 
@@ -1015,6 +1037,7 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
     const merged = mergeSteps(theirs, ours, wasSteps, nowSteps.slice(0, ours.length), was.prepSteps);
     if (merged.length) out.steps = merged; else delete out.steps;
   }
+  if (targetChanged) delete out.finish_window_s; // the sender's window was for their time
   if (targetChanged || (stepsChanged && now.targetSec == null)) overlay(out, fresh, ["finish_s"]);
   if ((now.milk ?? "") !== (was.milk ?? "")) {
     // The milk is Brewlab's to change, on the addition it was read from (the first milk one), in place: only what changed is
