@@ -332,13 +332,17 @@ try {
     const all = card.getByRole("button", { name: `Show all ${total}: Roasters` });
     await all.waitFor();
     assert.equal(await card.locator(".barlist > li").count(), 8);
-    const top = async (l) => (await l.boundingBox()).y;
+    // The button is right under the rows; by keyboard the focus goes on to the first row it opened, where "Other" was, and nothing scrolls.
+    const under = async (button, row) => { const a = await row.boundingBox(), b = await button.boundingBox(); return b.y - a.y - a.height; };
+    const near = async (button, row) => { const d = await under(button, row); assert.ok(d >= 0 && d < 40, `the button is ${d}px under the last row`); };
     await all.scrollIntoViewIfNeeded();
-    const y0 = await top(all);
+    await near(all, card.locator(".barlist > li").last());
+    const heading = card.locator("header"), y0 = (await heading.boundingBox()).y;
     await all.press("Enter");
     const fewer0 = card.getByRole("button", { name: "Show fewer: Roasters" });
-    assert.ok(Math.abs(await top(fewer0) - y0) < 2, "the button stays where it was");
-    assert.ok(await fewer0.evaluate((e) => e === document.activeElement), "and keeps the focus");
+    await near(fewer0, card.locator(".barlist > li").last());
+    assert.ok(Math.abs((await heading.boundingBox()).y - y0) < 2, "the rows open without scrolling");
+    assert.ok(await card.locator(".barlist > li").nth(7).evaluate((e) => e.contains(document.activeElement)), "focus is on the first new row");
     assert.equal(await card.locator(".barlist > li").count(), total, "a bar per roaster");
     assert.equal(await card.getByText(/^Other \(/).count(), 0);
     await card.getByRole("button", { name: "Table" }).click();
@@ -390,13 +394,13 @@ try {
     await fewer.click();
     await all.waitFor();
     assert.equal(await card.locator(".barlist > li").count(), 8);
-    const box = await all.boundingBox(), view = page.viewportSize();
-    assert.ok(box.y >= 0 && box.y + box.height <= view.height, "the button is still on screen");
+    const box = await all.boundingBox(), view = await page.locator("main").boundingBox();
+    assert.ok(box.y >= view.y && box.y + box.height <= view.y + view.height, "the button is still on screen");
     await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("brewed");
   });
 
   await step("a long donut: the ring stays by its header, colours start over past 24, and Back from a slice doesn't jump down the list", async () => {
-    for (let i = 0; i < 20; i++) await post("/api/inventory", { name: `Long list ${i}`, roaster: `Long list roaster ${i}`, amountG: 250, finishedDate: "2026-12-01" });
+    for (let i = 0; i < 20; i++) await post("/api/inventory", { name: `Long list ${i}`, roaster: `Long list roaster ${i}`, origin: `Example Place ${i % 10}`, amountG: 250, finishedDate: "2026-12-01" });
     const size = page.viewportSize();
     await page.setViewportSize({ width: 890, height: 626 }); // wide enough for the ring beside its list
     await page.reload();
@@ -412,6 +416,21 @@ try {
     fills.forEach((f, i) => assert.notEqual(f, fills.at(i - 1), "never beside itself"));
     const gap = (await card.locator(".donut").boundingBox()).y - (await card.locator("header").boundingBox()).y;
     assert.ok(gap < 120, `the ring starts ${gap}px below the header`);
+    // The card beside it stretches to the same height; its own Show all stays under its rows. Folding the long one brings its button back into view.
+    const beside = page.getByTestId("chart-coffee-origin");
+    const fold = beside.locator(".show-all");
+    const [mine, its] = [await card.boundingBox(), await beside.boundingBox()];
+    assert.ok(Math.abs(mine.y - its.y) < 2 && Math.abs(mine.height - its.height) < 2, "side by side, the same height");
+    // Under the last thing in the chart (a donut of blends ends with a note), not at the bottom of the stretched card.
+    const end = await beside.locator(".insight-body").evaluate((e) => Math.max(...[...e.querySelectorAll("*")].map((x) => x.getBoundingClientRect().bottom)));
+    const its2 = await fold.boundingBox();
+    assert.ok(its2.y - end >= 0 && its2.y - end < 24, `its Show all isn't pushed down: ${its2.y - end}px`);
+    assert.ok(its.y + its.height - its2.y - its2.height > 200, "the room is under it");
+    if (process.env.SHOT) await page.locator("main").screenshot({ path: `${process.env.SHOT}-pair.png` });
+    await card.getByRole("button", { name: /^Show fewer/ }).click();
+    const back = await card.locator(".show-all").boundingBox(), main = await page.locator("main").boundingBox();
+    assert.ok(back.y >= main.y && back.y + back.height <= main.y + main.height, "folded: the button is on screen");
+    await card.getByRole("button", { name: /^Show all/ }).click();
     await page.setViewportSize({ width: 313, height: 890 });
     await card.locator("header").evaluate((e) => e.scrollIntoView({ block: "start" }));
     const at = await card.locator(".donut-slice").last().evaluate((e) => {
@@ -443,7 +462,7 @@ try {
     assert.equal(await card.locator(".drivers > li").count(), 12);
     const fits = async () => {
       const edge = await page.evaluate(() => document.documentElement.clientWidth);
-      for (const el of await card.locator("header button, select").all()) { const b = await el.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= edge, `${await el.innerText()}: ${b.x}–${b.x + b.width} of ${edge}`); }
+      for (const el of await card.locator("header button, select, .show-all").all()) { const b = await el.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= edge, `${await el.innerText()}: ${b.x}–${b.x + b.width} of ${edge}`); }
     };
     await fits();
     await card.getByRole("button", { name: /^Show all/ }).click();

@@ -156,7 +156,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const [drill, setDrill] = useState<Drill | null>(null);
   const [inFull, setInFull] = useState(shownInFull);
   /** A chart's "Show all" (undefined when nothing is left out). */
-  const showAllOf = (id: string, total: number, hidden: boolean) => hidden ? {
+  const showAllOf = (id: string, total: number, from: number, hidden: boolean) => hidden ? { from,
     open: inFull.includes(id), total,
     onToggle: () => setInFull((x) => (shownInFull = x.includes(id) ? x.filter((y) => y !== id) : [...x, id])),
   } : undefined;
@@ -312,7 +312,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     (x) => (bestBy === "coffee" ? x.bag?.name ?? x.coffee : bestBy === "water" ? x.water
       : bestBy === "recipe" ? x.recipe : bestBy === "brewer" ? x.brewer : bestBy === "grinder" ? x.grinder : x.value),
     (x) => x.rating, 1, Infinity);
-  const bestShow = showAllOf("best", bestAll.length, bestAll.length > BEST_ROWS);
+  const bestShow = showAllOf("best", bestAll.length, BEST_ROWS, bestAll.length > BEST_ROWS);
   const best = bestShow?.open ? bestAll : bestAll.slice(0, BEST_ROWS);
   const bestLabel = BEST_BY.find((f) => f.field === bestBy)!.label;
   const bestTitle = who === "me" ? "What you rate highest" : person ? `What ${person.name} rates highest` : "What the household rates highest";
@@ -450,7 +450,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const what = g.title.replace(/s$/, "");
           const rowsOf = (x: typeof r) => (byGrams ? gramRows(x) : rankRows(x, ["brew", "brews"])).map((row, j) =>
             ({ ...row, open: brewMark(g.title, row.label, x.rows[j].items) }));
-          const show = showAllOf(g.title, full.rows.length, full.rows.length > r.rows.length);
+          const show = showAllOf(g.title, full.rows.length, r.rows.length - 1, full.rows.length > r.rows.length);
           const shown = show?.open ? full : r;
           return (
             <ChartCard key={g.title} wide={setupShown.length % 2 === 1 && i === setupShown.length - 1} testId={`chart-${g.title.toLowerCase().replace(/\s+/g, "-")}`} title={g.title}
@@ -492,7 +492,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           // 2 brews had Ethiopia in it = 50%, and the shares add up to more than 100% (the card's subtitle says why).
           const shares = (r0: typeof ranked) => split && onceTotal > 0 ? { ...r0, rows: r0.rows.map((x) => ({ ...x, share: (byGrams ? x.value : x.count) / onceTotal })) } : r0;
           const r = shares(ranked), full = shares({ ...ranked, rows: ranked.all });
-          const show = showAllOf(`coffee-${f.field}`, full.rows.length, full.rows.length > r.rows.length);
+          const show = showAllOf(`coffee-${f.field}`, full.rows.length, r.rows.length - 1, full.rows.length > r.rows.length);
           const shown = show?.open ? full : r;
           const shareUnit = byGrams ? "coffee used" : coffeeWord[1];
           const rowsOf = (x: typeof r) => (byGrams ? gramRows(x, cupWord) : rankRows(x, coffeeWord)).map((row, i) => {

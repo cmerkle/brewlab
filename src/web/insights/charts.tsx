@@ -2,7 +2,7 @@
 // one hue (--chart-1, validated on both surfaces), bars ≤ 24px with a 4px rounded data end and a
 // square baseline, hairline solid gridlines on round ticks, a hover/focus tooltip on every mark,
 // and a table view for every chart (the card's "Table" toggle) so no value is hover-only.
-import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { niceTicks, pct, ringShares } from "../../shared/insights";
 
 /** Width of an element, kept current (the charts draw in real pixels so text never scales). */
@@ -42,19 +42,45 @@ function markProps(label: string, open?: OpenMark) {
 
 const fmt = (n: number) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
 
-export type ShowAll = { open: boolean; total: number; onToggle: () => void };
+/** `from`: the first row that only shows once open (where "Other" was). */
+export type ShowAll = { open: boolean; total: number; from: number; onToggle: () => void };
+
+/** "Show all 11" / "Show fewer", right under a chart's rows (owner's choice): you reach "Other", then open it. */
+function ShowAllButton({ title, body, open, total, from, onToggle }: ShowAll & { title: string; body: string }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const was = useRef(open), byKey = useRef(false);
+  useLayoutEffect(() => {
+    if (was.current === open) return;
+    was.current = open;
+    const button = ref.current;
+    if (!button) return;
+    if (open) {
+      // The new rows push the button down: with a keyboard, go on from the first of them (or the table).
+      const rows = document.getElementById(body);
+      if (byKey.current) (rows?.querySelectorAll("li")[from]?.querySelector<HTMLElement>("[tabindex]") ?? rows?.querySelector<HTMLElement>(".table-wrap"))?.focus({ preventScroll: true });
+      return;
+    }
+    // Folding a long list moves the button up, maybe off the screen: bring it back with the rows above it.
+    const b = button.getBoundingClientRect(), view = button.closest("main")?.getBoundingClientRect();
+    if (b.top < Math.max(0, view?.top ?? 0) || b.bottom > Math.min(window.innerHeight, view?.bottom ?? Infinity)) button.scrollIntoView({ block: "center" });
+  }, [open, body, from]);
+  const words = open ? "Show fewer" : `Show all ${total}`;
+  return (
+    <button ref={ref} type="button" className="link small show-all" aria-expanded={open} aria-controls={body} aria-label={`${words}: ${title}`}
+      onClick={(e) => { byKey.current = e.detail === 0; onToggle(); }}>{words}</button>
+  );
+}
 
 /** A card: title, a one-line subtitle, the chart — or its table. */
 export function ChartCard({ title, sub, table, children, wide, action, controls, showAll, testId }: {
   title: string; sub?: ReactNode; table: { head: string[]; rows: (string | number)[][] }; children: ReactNode; wide?: boolean; action?: ReactNode;
   /** Labelled pickers under the title, shown with the chart and its table alike (the table follows them). */
   controls?: ReactNode;
-  /** A chart that leaves rows out: "Show all 11" / "Show fewer" beside Table, above the rows, so it stays put when they unfold. */
+  /** A chart that leaves rows out: "Show all 11" / "Show fewer" under them. */
   showAll?: ShowAll; testId?: string;
 }) {
   const [asTable, setAsTable] = useState(false);
   const body = useId();
-  const showWords = showAll && (showAll.open ? "Show fewer" : `Show all ${showAll.total}`);
   return (
     <section className={`card insight-card${wide ? " wide" : ""}`} data-testid={testId}>
       <header className="insight-head">
@@ -64,7 +90,6 @@ export function ChartCard({ title, sub, table, children, wide, action, controls,
         </div>
         <div className="insight-actions">
           {action}
-          {showAll && <button type="button" className="link small" aria-expanded={showAll.open} aria-controls={body} aria-label={`${showWords}: ${title}`} onClick={showAll.onToggle}>{showWords}</button>}
           <button type="button" className="link small" aria-pressed={asTable} onClick={() => setAsTable((x) => !x)}>{asTable ? "Chart" : "Table"}</button>
         </div>
       </header>
@@ -77,6 +102,7 @@ export function ChartCard({ title, sub, table, children, wide, action, controls,
           </table>
         </div>
       ) : children}</div>
+      {showAll && <ShowAllButton title={title} body={body} {...showAll} />}
     </section>
   );
 }

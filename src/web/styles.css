@@ -816,6 +816,9 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: .85rem
 .insight-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .insight-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1 1 auto; }
 .insight-body > .insight-foot { margin-top: auto; }
+/* Show all sits right under the rows, also in a card stretched to match a taller one beside it. */
+.insight-body:has(+ .show-all) { flex: 0 0 auto; }
+.show-all { align-self: flex-start; min-height: 40px; text-align: left; }
 .card > header.insight-head, .insight-head { display: flex; gap: 8px 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
 /* The title block shrinks (its subtitle wraps) so the actions stay on the title's line. */
 .insight-title { flex: 1 1 160px; min-width: 0; }
@@ -1804,7 +1807,7 @@ ol.timeline.steps .step-btns { display: flex; gap: 2px; }
   .shell, html.tabbar .shell { display: block !important; height: auto !important; background: none !important; }
   .shell > main, html.tabbar .shell > main { overflow: visible !important; height: auto !important; min-height: 0 !important; padding-bottom: 0 !important; }
   .top, html.tabbar .top, .desk-pagebar { position: static !important; background: none !important; border: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-  .nav, .tabs, .update-bar, .offline, .head-actions, .back-btn, .brand, .insight-actions, .chart .tip, .filter-btn, .log-more, .brew-next, [data-dialog-exempt] { display: none !important; }
+  .show-all, .nav, .tabs, .update-bar, .offline, .head-actions, .back-btn, .brand, .insight-actions, .chart .tip, .filter-btn, .log-more, .brew-next, [data-dialog-exempt] { display: none !important; }
   .card, .insight-card, .taste-panel, .taste-dist, figure, tr { break-inside: avoid; page-break-inside: avoid; }
   .insights-grid { display: block !important; }
   .insights-grid > * { margin-bottom: 12px; }
