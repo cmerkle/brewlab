@@ -147,6 +147,7 @@ The rest and peak windows are rules of thumb you can change (*Settings → Brewi
 - **Rating and ratio** distributions.
 - **Brewers, grinders, recipes, brew methods and waters,** by number of brews or by grams of coffee used.
 - **Your coffee by roaster, origin, roast level and process:** counted by brews or grams of coffee used in the period, by bags in your Stash now, or by every bag you've had (a switch on that section).
+- **Show all:** a chart that folds its smaller groups into "Other" can show every one, as bars, a donut or a table.
 - **What you rate highest:** each coffee, roaster, origin, roast level, process, variety, recipe, brewer, grinder or water against your average rating (values with fewer than three rated brews are drawn paler); optionally for one recipe.
 Insights has five tabs: **Overview**, **Coffee**, **Setup**, **Taste** and **Brewing**. The period applies to all of them.
 

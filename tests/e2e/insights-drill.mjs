@@ -154,7 +154,7 @@ try {
   const origins = p.getByTestId("chart-coffee-origin");
   const choose = (name) => p.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name }).click();
   await choose("Donut");
-  const slice = origins.locator(".donut-slice").and(p.getByRole("button", { name: originMark }));
+  const slice = origins.locator(".donut-slice").nth(await origins.locator(".donut-legend [role=button]").evaluateAll((els) => els.findIndex((e) => e.getAttribute("aria-label").startsWith("Ethiopia:"))));
   await slice.scrollIntoViewIfNeeded();
   // The middle of a ring slice's bounding box can be in the hole. Tap inside the painted path.
   const point = await slice.evaluate((path) => {

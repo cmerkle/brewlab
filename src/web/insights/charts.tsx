@@ -40,31 +40,24 @@ function markProps(label: string, open?: OpenMark) {
   };
 }
 
+/** A share as a whole percent; one too small to round to 1% is "<1%", never 0%. */
+export const pct = (x: number) => (x > 0 && x < 0.005 ? "<1%" : `${Math.round(x * 100)}%`);
+
 const fmt = (n: number) => (Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
 
 export type ShowAll = { open: boolean; total: number; onToggle: () => void };
-
-function ShowAllButton({ title, open, total, onToggle }: ShowAll & { title: string }) {
-  const ref = useRef<HTMLButtonElement>(null);
-  const was = useRef(open);
-  // Folding a long list moves the button up, maybe off the screen: keep it in view.
-  useEffect(() => {
-    if (was.current && !open) ref.current?.scrollIntoView({ block: "nearest" });
-    was.current = open;
-  }, [open]);
-  const words = open ? "Show fewer" : `Show all ${total}`;
-  return <button ref={ref} type="button" className="link small insight-foot show-all" aria-expanded={open} aria-label={`${words}: ${title}`} onClick={onToggle}>{words}</button>;
-}
 
 /** A card: title, a one-line subtitle, the chart — or its table. */
 export function ChartCard({ title, sub, table, children, wide, action, controls, showAll, testId }: {
   title: string; sub?: ReactNode; table: { head: string[]; rows: (string | number)[][] }; children: ReactNode; wide?: boolean; action?: ReactNode;
   /** Labelled pickers under the title, shown with the chart and its table alike (the table follows them). */
   controls?: ReactNode;
-  /** A chart that leaves rows out: "Show all 11" / "Show fewer" under the chart and its table alike. */
+  /** A chart that leaves rows out: "Show all 11" / "Show fewer" beside Table, above the rows, so it stays put when they unfold. */
   showAll?: ShowAll; testId?: string;
 }) {
   const [asTable, setAsTable] = useState(false);
+  const body = useId();
+  const showWords = showAll && (showAll.open ? "Show fewer" : `Show all ${showAll.total}`);
   return (
     <section className={`card insight-card${wide ? " wide" : ""}`} data-testid={testId}>
       <header className="insight-head">
@@ -74,19 +67,19 @@ export function ChartCard({ title, sub, table, children, wide, action, controls,
         </div>
         <div className="insight-actions">
           {action}
+          {showAll && <button type="button" className="link small" aria-expanded={showAll.open} aria-controls={body} aria-label={`${showWords}: ${title}`} onClick={showAll.onToggle}>{showWords}</button>}
           <button type="button" className="link small" aria-pressed={asTable} onClick={() => setAsTable((x) => !x)}>{asTable ? "Chart" : "Table"}</button>
         </div>
       </header>
       {controls && <div className="chart-controls">{controls}</div>}
-      {asTable ? (
+      <div id={body} className="insight-body">{asTable ? (
         <div className="table-wrap" tabIndex={0} role="region" aria-label={`${title}: table`}>
           <table className="data-table">
             <thead><tr>{table.head.map((h, i) => <th key={i} scope="col" className={i ? "num" : ""}>{h}</th>)}</tr></thead>
             <tbody>{table.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className={j ? "num" : ""}>{typeof c === "number" ? fmt(c) : c}</td>)}</tr>)}</tbody>
           </table>
         </div>
-      ) : children}
-      {showAll && <ShowAllButton title={title} {...showAll} />}
+      ) : children}</div>
     </section>
   );
 }
@@ -387,37 +380,41 @@ export type RankRow = { label: string; value: number; figure: string; sub?: stri
 
 /**
  * Part of the whole as a ring: one categorical colour per slice in fixed order (`--cat-1…8`, validated for colour-blind
- * separation and contrast on every theme), the folded rest in `--cat-other`, a 2px card-coloured gap between slices.
+ * separation and contrast on every theme), the folded rest in `--cat-other`, a gap of up to 2px between slices.
  * The legend names every slice in the text colours (the swatch carries identity), and hovering or focusing a slice
- * (or its legend row) shows it in the middle; otherwise the middle shows the total. With every row shown
+ * (or focusing its legend row) shows it in the middle; otherwise the middle shows the total. With every row shown
  * ("Show all") each slice still has its own colour, `--cat-9…25` after the first seven (owner's choice 2026-12-24).
  */
 export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabel, sliceBasis }: {
   rows: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string; sliceBasis?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  const marks = useRef<(HTMLDivElement | null)[]>([]);
   const sliceWeight = (r: RankRow) => Math.max(0, r.sliceValue ?? r.value);
   const sum = rows.reduce((a, r) => a + sliceWeight(r), 0);
   if (!rows.length || !sum) return <p className="muted small">{empty}</p>;
   const R = 76, r0 = 50, C = 80;
   // Past eight rows: the first seven keep their colours (as when folded), then the extended set; past 24 that set starts over.
   const colour = (i: number) => rows[i].other ? "var(--cat-other)" : `var(--cat-${rows.length > 8 && i >= 7 ? 9 + ((i - 7) % 17) : i + 1})`;
-  const pt = (rad: number, a: number) => [C + rad * Math.sin(a), C - rad * Math.cos(a)].map((n) => n.toFixed(2)).join(" ");
+  const pt = (rad: number, a: number) => [C + rad * Math.sin(a), C - rad * Math.cos(a)].map((n) => n.toFixed(3)).join(" ");
+  /** A slice, with a gap of up to 2 units to its neighbours that narrows with it (an outline in the card's colour would cover a sliver). */
   const arc = (a0: number, a1: number) => {
-    const big = a1 - a0 > Math.PI ? 1 : 0;
-    return `M ${pt(R, a0)} A ${R} ${R} 0 ${big} 1 ${pt(R, a1)} L ${pt(r0, a1)} A ${r0} ${r0} 0 ${big} 0 ${pt(r0, a0)} Z`;
+    const gap = Math.min(1, (a1 - a0) * R * 0.2), o = gap / R, n = gap / r0;
+    const big = (inset: number) => (a1 - a0 - 2 * inset > Math.PI ? 1 : 0);
+    return `M ${pt(R, a0 + o)} A ${R} ${R} 0 ${big(o)} 1 ${pt(R, a1 - o)} L ${pt(r0, a1 - n)} A ${r0} ${r0} 0 ${big(n)} 0 ${pt(r0, a0 + n)} Z`;
   };
+  // A sliver still shows: every slice is drawn at least 2 units wide at the rim (less when there are very many); its label has the real share.
+  const turn = Math.PI * 2, least = Math.min(2 / (R * turn), 0.3 / rows.length);
+  const drawn = rows.map((r) => Math.max(sliceWeight(r) / sum, sliceWeight(r) ? least : 0)), whole = drawn.reduce((a, b) => a + b, 0);
   let at = 0;
   const slices = rows.map((row, i) => {
-    const from = at / sum;
-    at += sliceWeight(row);
-    const to = at / sum;
-    // Round the boundaries so the displayed shares still add to 100%.
-    return { row, i, a0: from * Math.PI * 2, a1: to * Math.PI * 2, percent: `${Math.round(to * 100) - Math.round(from * 100)}%` };
+    const a0 = (at / whole) * turn;
+    at += drawn[i];
+    return { row, i, a0, a1: (at / whole) * turn, percent: pct(sliceWeight(row) / sum) };
   });
   const h = hover != null ? slices[hover] ?? null : null;
   const legendMark = ({ row, i, percent }: { row: RankRow; i: number; percent: string }) => (
-    <div className="donut-legend-mark" {...markProps(`${row.label}: ${row.figure}, ${percent}${row.coverage ? `, ${row.coverage}` : ""}`, row.open)}
+    <div className="donut-legend-mark" ref={(el) => { marks.current[i] = el; }} {...markProps(`${row.label}: ${row.figure}, ${percent}${sliceBasis ? ` of ${sliceBasis}` : ""}${row.coverage ? `, ${row.coverage}` : ""}`, row.open)}
       onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}>
       <span className="donut-swatch" style={{ background: colour(i) }} aria-hidden="true" />
       <span className="donut-name">{row.label}</span>
@@ -428,12 +425,12 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
   return (
     <>
       <div className="donut-wrap">
-        <svg viewBox="0 0 160 160" className="donut" role="group" aria-label={ariaLabel}>
-          {slices.map(({ row, i, a0, a1, percent }) => {
-            const label = `${row.label}: ${row.figure}, ${percent}${sliceBasis ? ` of ${sliceBasis}` : ""}${row.coverage ? `, ${row.coverage}` : ""}`;
-            const common = { fill: colour(i), stroke: "var(--surface)", strokeWidth: rows.length > 24 ? 1 : 2, ...markProps(label, row.open),
-              className: `donut-slice${hover === i ? " on" : ""}`, onMouseEnter: () => setHover(i), onMouseLeave: () => setHover(null),
-              onFocus: () => setHover(i), onBlur: () => setHover(null) } as const;
+        {/* The legend has each group's one keyboard stop and name; a tap on a slice opens it through its legend row, where focus comes back to. */}
+        <svg viewBox="0 0 160 160" className="donut" role="img" aria-label={ariaLabel}>
+          {slices.map(({ row, i, a0, a1 }) => {
+            const common = { fill: colour(i), className: `donut-slice${row.open ? " opens" : ""}${hover === i ? " on" : ""}`,
+              onMouseEnter: () => setHover(i), onMouseLeave: () => setHover(null),
+              onClick: () => { marks.current[i]?.focus({ preventScroll: true }); row.open?.(); } } as const;
             // One slice is the whole ring: an arc can't start and end at the same point.
             return a1 - a0 >= Math.PI * 2 - 1e-6
               ? <path key={i} {...common} fillRule="evenodd" d={`M ${C - R} ${C} a ${R} ${R} 0 1 0 ${R * 2} 0 a ${R} ${R} 0 1 0 ${-R * 2} 0 M ${C - r0} ${C} a ${r0} ${r0} 0 1 0 ${r0 * 2} 0 a ${r0} ${r0} 0 1 0 ${-r0 * 2} 0 Z`} />

@@ -158,8 +158,9 @@ export interface Ranked<T = unknown> {
  * Missing keys are left out (and counted in `missing`). Past `limit` rows the tail folds into one
  * "Other" row (with how many groups it holds). `unique` names what an item stands for when one thing is in several groups
  * (a blend's brew under each origin): Other then counts each of those once, so it never holds "3 brews" of one brew.
+ * `all` is every group, nothing folded. Values are exact: round them where they're shown.
  */
-export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1, unique?: (x: T) => unknown): { rows: Ranked<T>[]; missing: number; total: number } {
+export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, rating: (x: T) => number | null = () => null, limit = 8, weight?: (x: T) => number, counts: (x: T) => number = () => 1, unique?: (x: T) => unknown): { rows: Ranked<T>[]; all: Ranked<T>[]; missing: number; total: number } {
   const measure = (label: string, items: T[]) => {
     const rated = items.map(rating).filter((r): r is number => r != null);
     return {
@@ -173,11 +174,10 @@ export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, 
     .sort((a, b) => b.value - a.value || b.count - a.count || a.label.localeCompare(b.label));
   const total = all.reduce((sum, e) => sum + e.value, 0);
   const missing = items.length - all.reduce((sum, e) => sum + e.items.length, 0);
-  const toRow = (e: (typeof all)[number]): Ranked<T> => ({
-    ...e, value: Math.round(e.value * 10) / 10, share: total ? e.value / total : 0,
-  });
-  if (all.length <= limit) return { rows: all.map(toRow), missing, total };
-  const head = all.slice(0, limit - 1).map(toRow);
+  const toRow = (e: (typeof all)[number]): Ranked<T> => ({ ...e, share: total ? e.value / total : 0 });
+  const every = all.map(toRow);
+  if (all.length <= limit) return { rows: every, all: every, missing, total };
+  const head = every.slice(0, limit - 1);
   const tail = all.slice(limit - 1);
   const foldedValue = tail.reduce((sum, e) => sum + e.value, 0);
   let folded = tail.flatMap((e) => e.items);
@@ -191,7 +191,7 @@ export function rankBy<T>(items: T[], key: (x: T) => string | null | undefined, 
     });
   }
   const other = measure("Other", folded);
-  return { rows: [...head, { ...toRow(other), other: tail.length, ...(foldedValue !== other.value ? { foldedValue } : {}) }], missing, total };
+  return { rows: [...head, { ...toRow(other), other: tail.length, ...(Math.abs(foldedValue - other.value) > 1e-6 ? { foldedValue } : {}) }], all: every, missing, total };
 }
 
 /** Average rating per group, best first — only groups with at least `minRated` rated items. */

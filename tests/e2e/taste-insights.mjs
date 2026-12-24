@@ -313,8 +313,9 @@ try {
     assert.equal(await card.locator(".donut-legend li").count(), n, "a legend row per slice");
     const pcts = (await card.locator(".donut-pct").allInnerTexts()).map((t) => Number(t.replace("%", "")));
     assert.ok(Math.abs(pcts.reduce((a, b) => a + b, 0) - 100) <= n, `shares add up to about 100%: ${pcts}`);
-    await card.locator(".donut-slice").first().focus();
-    assert.match(await card.locator(".donut-mid").textContent(), /%$/, "focusing a slice shows its share in the middle");
+    await card.locator(".donut-legend [role=button]").first().focus();
+    assert.match(await card.locator(".donut-mid").textContent(), /%$/, "focusing a group shows its share in the middle");
+    assert.equal(await card.locator(".donut-slice.on").count(), 1, "and lights its slice");
     await page.reload();
     await card.locator(".donut").waitFor();
     await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Bars" }).click();
@@ -331,7 +332,13 @@ try {
     const all = card.getByRole("button", { name: `Show all ${total}: Roasters` });
     await all.waitFor();
     assert.equal(await card.locator(".barlist > li").count(), 8);
-    await all.click();
+    const top = async (l) => (await l.boundingBox()).y;
+    await all.scrollIntoViewIfNeeded();
+    const y0 = await top(all);
+    await all.press("Enter");
+    const fewer0 = card.getByRole("button", { name: "Show fewer: Roasters" });
+    assert.ok(Math.abs(await top(fewer0) - y0) < 2, "the button stays where it was");
+    assert.ok(await fewer0.evaluate((e) => e === document.activeElement), "and keeps the focus");
     assert.equal(await card.locator(".barlist > li").count(), total, "a bar per roaster");
     assert.equal(await card.getByText(/^Other \(/).count(), 0);
     await card.getByRole("button", { name: "Table" }).click();
@@ -339,14 +346,17 @@ try {
     await card.getByRole("button", { name: "Chart", exact: true }).click();
     await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
     assert.equal(await card.locator(".donut-slice").count(), total, "a slice per roaster");
-    // Each slice starts where the one before it ends, all the way round.
+    // Each slice starts a small gap after the one before it ends, all the way round.
     const ends = await card.locator(".donut-slice").evaluateAll((els) => els.map((e) => e.getAttribute("d").match(/^M (\S+ \S+) A \S+ \S+ \S+ \S+ \S+ (\S+ \S+) L/).slice(1)));
-    ends.forEach(([start], i) => assert.equal(start, ends.at(i - 1)[1], `slice ${i + 1} starts where the last one ends`));
+    const xy = (p) => p.split(" ").map(Number);
+    ends.forEach(([start], i) => { const [a, b] = [xy(start), xy(ends.at(i - 1)[1])]; const gap = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      assert.ok(gap > 0 && gap < 2.1, `slice ${i + 1} starts right after the last one: ${gap}`); });
     assert.equal(new Set(await card.locator(".donut-slice").evaluateAll((s) => s.map((x) => getComputedStyle(x).fill))).size, total, "each its own colour");
     assert.equal(await card.locator(".donut-legend li").count(), total);
     assert.equal(await card.getByText(/^Other \(/).count(), 0);
-    const pcts = (await card.locator(".donut-pct").allInnerTexts()).map((t) => parseInt(t, 10));
-    assert.equal(pcts.reduce((a, b) => a + b, 0), 100, "the shares add up to 100%");
+    const shares = await card.locator(".donut-legend li").evaluateAll((ls) => ls.map((l) => [l.querySelector(".donut-fig").textContent, l.querySelector(".donut-pct").textContent]));
+    assert.equal(new Set(shares.map((x) => x.join())).size, new Set(shares.map((x) => x[0])).size, "the same number of bags has the same share");
+    assert.equal(await card.locator("svg [tabindex]").count(), 0, "one keyboard stop per roaster: its legend row");
     const row = card.locator(".donut-legend [role=button]").last();
     const name = await row.locator(".donut-name").innerText();
     await row.click();
@@ -383,6 +393,27 @@ try {
     const box = await all.boundingBox(), view = page.viewportSize();
     assert.ok(box.y >= 0 && box.y + box.height <= view.height, "the button is still on screen");
     await page.getByRole("combobox", { name: "Your coffee charts count" }).selectOption("brewed");
+  });
+
+  await step("Setup by grams, Show all: a tiny group's slice is still painted, and shows as <1%", async () => {
+    for (let i = 0; i < 10; i++) await post("/api/brews", { recipeName: `Skewed ${i}`, brewerId: tmpl.brewerId, method: tmpl.method, doseG: i ? (i === 9 ? 0.1 : 15) : 500, waterG: 250, brewedAt: new Date().toISOString() });
+    await tab("Setup");
+    await page.reload();
+    await page.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Coffee brewed" }).click();
+    await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Donut" }).click();
+    const card = page.getByTestId("chart-recipes");
+    await card.getByRole("button", { name: /^Show all/ }).click();
+    const last = card.locator(".donut-legend li").last();
+    assert.match(await last.innerText(), /Skewed 9\s+0\.1\s*g\s+<1%/);
+    const hit = await card.locator(".donut-slice").last().evaluate((e) => {
+      e.scrollIntoView({ block: "center" });
+      const b = e.getBoundingClientRect();
+      for (let x = b.left; x <= b.right; x += 0.25) for (let y = b.top; y <= b.bottom; y += 1) if (document.elementFromPoint(x, y) === e) return true;
+      return false;
+    });
+    assert.ok(hit, "the smallest slice can be seen and tapped");
+    await page.getByRole("group", { name: "What you brew with by" }).getByRole("button", { name: "Brews" }).click();
+    await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Bars" }).click();
   });
 
   await step("Setup: its own Bars / Donut switch", async () => {

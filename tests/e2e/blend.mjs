@@ -141,7 +141,7 @@ try {
     const origin = page.getByTestId("chart-coffee-origin");
     await origin.locator(".donut").waitFor();
     assert.equal(await origin.getByTestId("donut-basis").innerText(), "Slices show shares of category counts.");
-    await origin.locator(".donut").getByRole("button", { name: /^Brazil: .* of category counts, .* of bags\. Open details$/ }).focus();
+    await origin.locator(".donut-legend").getByRole("button", { name: /^Brazil: .* of category counts, .* of bags\. Open details$/ }).focus();
     assert.match(await origin.getByTestId("donut-coverage").innerText(), /^Brazil · .* of bags$/);
     const percentages = await origin.locator(".donut-pct").allTextContents();
     assert.equal(percentages.reduce((sum, value) => sum + parseInt(value, 10), 0), 100);

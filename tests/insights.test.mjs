@@ -248,3 +248,12 @@ test("Overview marks retain the exact members used in their summaries", () => {
   assert.deepEqual(stars.items, [rated]);
   assert.deepEqual(I.cumulative(I.gramsEvents(brews, uses), r).at(-1).items, [{ brew: rated }, { brew: unpriced }, { use: uses[0] }]);
 });
+
+test("rankBy: exact values (a nine-origin blend is 100% of its grams, not 101%), and every group in `all`", () => {
+  const items = Array.from({ length: 9 }, (_, i) => ({ k: `O${i}`, g: 17.9 / 5 }));
+  const r = I.rankBy(items, (x) => x.k, () => null, 8, (x) => x.g);
+  assert.equal(r.rows.length, 8);
+  assert.equal(r.all.length, 9);
+  assert.ok(r.all.every((x) => x.value === 17.9 / 5 && !x.other));
+  assert.equal(I.rankBy(items.slice(0, 8), (x) => x.k).rows.length, 8, "eight groups fold nothing");
+});

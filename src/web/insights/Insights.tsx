@@ -18,7 +18,7 @@ import {
   usesInRange, dailyCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
-import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
+import { ChartCard, pct, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
 import { MetricCards } from "../cards";
 import { TasteSection, CoffeeSettings } from "./Taste";
 import { CaffeineChart, caffeineTodayWords, useCaffeineLimit } from "./Caffeine";
@@ -46,7 +46,7 @@ export function InsightsTabs({ active }: { active: string }) {
 }
 
 type Scope = "brewed" | "grams" | "stash" | "all";
-/** What the "Your coffee" charts count. Only those four charts; brews and grams follow the period, bags don't. */
+/** What the "Your coffee" charts count. Only those charts; brews and grams follow the period, bags don't. */
 const SCOPES: Record<Scope, { label: string; hint: string }> = {
   brewed: { label: "Cups in this period", hint: "Cups drunk in the period, grouped by their Stash bags." },
   grams: { label: "Coffee used in this period", hint: "Coffee from cups drunk in the period and Use coffee taps, grouped by Stash bag." },
@@ -54,8 +54,9 @@ const SCOPES: Record<Scope, { label: string; hint: string }> = {
   all: { label: "Every bag you've had", hint: "All bags, finished ones included (the period doesn't apply)." },
 };
 
-const pct = (x: number) => `${Math.round(x * 100)}%`;
 const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+/** Whole grams; less than one keeps a decimal, so a little coffee never reads as none. */
+const wholeGrams = (g: number) => (g > 0 && g < 1 ? Math.max(0.1, Math.round(g * 10) / 10) : Math.round(g));
 /** Always two decimals: a cup's cost ($1.40, not $1.4). */
 const cents = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -265,10 +266,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     ({ head: [what, count, share, "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, x.count, pct(x.share), x.avgRating ?? "—"]) });
   // Setup by grams: the figure is the coffee, the brew count moves to the secondary text.
   const gramRows = (r: { rows: Ranked[] }, words: [string, string] = ["brew", "brews"]) =>
-    r.rows.map((x) => ({ other: !!x.other, label: x.other ? `Other (${x.other})` : x.label, value: x.value, figure: grams(Math.round(x.value)),
+    r.rows.map((x) => ({ other: !!x.other, label: x.other ? `Other (${x.other})` : x.label, value: x.value, figure: grams(wholeGrams(x.value)),
       sub: [pct(x.share), `${x.count} ${words[x.count === 1 ? 0 : 1]}`, x.avgRating != null ? `${x.avgRating}★` : null].filter(Boolean).join(" · ") }));
   const gramTable = (r: { rows: Ranked[] }, what: string, share = "Share", count = "Brews") =>
-    ({ head: [what, "Coffee (g)", share, count, "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, Math.round(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
+    ({ head: [what, "Coffee (g)", share, count, "Avg rating"], rows: r.rows.map((x) => [x.other ? `Other (${x.other})` : x.label, wholeGrams(x.value), pct(x.share), x.count, x.avgRating ?? "—"]) });
 
 
   if (!loaded) return <p className="muted">Loading…</p>;
@@ -291,10 +292,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     { title: "Milks", key: (b) => b.milkType ?? null, only: (b) => drinkBrew(b) && Boolean(brewVocab && hasMilk(b, brewVocab)) },
   ];
   // Waters only when some brew recorded one; an odd card out spans the row.
-  const setupShown = setupCards
+  const setupShown = (tab === "setup" ? setupCards : [])
     .map((g) => {
-      const rank = (limit: number) => rankBy(g.only ? d.madeInP.filter(g.only) : d.madeInP, g.key, (b) => b.rating, limit, measure === "grams" ? (b) => b.doseG ?? 0 : undefined);
-      return { g, r: rank(8), full: rank(Infinity) };
+      const r = rankBy(g.only ? d.madeInP.filter(g.only) : d.madeInP, g.key, (b) => b.rating, 8, measure === "grams" ? (b) => b.doseG ?? 0 : undefined);
+      return { g, r, full: { ...r, rows: r.all } };
     })
     .filter(({ g, r }) => !["Waters", "Drinks", "Milks"].includes(g.title) || r.rows.length > 0);
   // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
@@ -483,14 +484,14 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const byGrams = scope === "grams";
           // A blend counts under each of its components' origins, processes and species, so the subtitle counts each brew or bag once.
           const items = byValue(d.coffeeItems, f.field);
-          const rank = (limit: number) => rankBy(items, (x) => x.value, (x) => x.rating, limit, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1), (x) => x.src);
+          const ranked = rankBy(items, (x) => x.value, (x) => x.rating, 8, byGrams ? (x) => x.doseG : undefined, (x) => (x.use ? 0 : 1), (x) => x.src);
           const once = d.coffeeItems.filter((x) => coffeeValues(x.bag, f.field).length);
           const onceTotal = byGrams ? once.reduce((a, x) => a + (x.doseG || 0), 0) : once.length;
           const split = once.some((x) => coffeeValues(x.bag, f.field).length > 1);
           // With a blend counted under each value, a share is of the brews (or bags, or grams), not of the memberships: 1 of
           // 2 brews had Ethiopia in it = 50%, and the shares add up to more than 100% (the card's subtitle says why).
-          const shares = (r0: ReturnType<typeof rank>) => split && onceTotal > 0 ? { ...r0, rows: r0.rows.map((x) => ({ ...x, share: (byGrams ? x.value : x.count) / onceTotal })) } : r0;
-          const r = shares(rank(8)), full = shares(rank(Infinity));
+          const shares = (r0: typeof ranked) => split && onceTotal > 0 ? { ...r0, rows: r0.rows.map((x) => ({ ...x, share: (byGrams ? x.value : x.count) / onceTotal })) } : r0;
+          const r = shares(ranked), full = shares({ ...ranked, rows: ranked.all });
           const show = showAllOf(`coffee-${f.field}`, full.rows.length, full.rows.length > r.rows.length);
           const shown = show?.open ? full : r;
           const shareUnit = byGrams ? "coffee used" : coffeeWord[1];
