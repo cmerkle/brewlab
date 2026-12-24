@@ -1015,3 +1015,27 @@ test("custom gear with a blank name goes out by its brand and model, or not at a
   assert.equal(e.brewer, undefined);
   assert.deepEqual([e.grind.grinder.label, e.grind.setting], ["Example Mill", "0.0000001"]);
 });
+
+test("a coffee stated as single stays one coffee, however many places it lists", () => {
+  const vocab = cjVocab();
+  const item = (region, x) => ({ country: "ET", region, future_member: region, ...x });
+  const bean = { name: "Two Hills", origin: { type: "single", items: [
+    item("Guji", { varietals: ["Kurume"], producers: [{ name: "Farm One" }], altitude: { value: 1900, unit: "meter" }, process: ["washed"] }),
+    item("Sidama", { varietals: ["Kurume", "Dega"], producers: [{ name: "Farm Two" }], altitude: { min: 2000, max: 2100, unit: "meter" }, process: ["natural"] })] } };
+  const read = (b) => readCoffeeJson({ coffeejson: "1.4", beans: [b] }, libCtx()).beans[0];
+  const x = read(bean), d = x.draft;
+  assert.deepEqual([d.components, d.origin, d.variety, d.producer, d.elevationLow, d.elevationHigh, d.processMethod],
+    [null, "Ethiopia", "Kurume, Dega", "Farm One, Farm Two", 1900, 2100, "Washed, Natural"]);
+  assert.match(d.notes, /From: Guji, Ethiopia, Washed, 1900 m; Sidama, Ethiopia, Natural, 2000–2100 m\./);
+  const el = (c) => { const { bean: b } = beanElement(c, vocab, { roasterNotes: true }, x.carried); valid({ coffeejson: "1.4", beans: [b] }, "several places", true); return b; };
+  assert.deepEqual(el(d).origin, bean.origin, "shared unchanged, it goes as it came");
+  // An edit replaces its own value everywhere, keeps the places, and reads back as edited.
+  const e = el({ ...d, producer: "Farm Three", elevationLow: 1950, elevationHigh: null, variety: "Dega", processMethod: "Washed" });
+  assert.deepEqual(e.origin.items.map((i) => i.future_member), ["Guji", "Sidama"]);
+  const again = read(e).draft;
+  assert.deepEqual([again.producer, again.elevationLow, again.elevationHigh, again.variety, again.processMethod, again.origin], ["Farm Three", 1950, null, "Dega", "Washed", "Ethiopia"]);
+  assert.equal(read(el({ ...d, origin: "Kenya" })).draft.origin, "Kenya");
+  // Not stated, or stated a blend: as before.
+  assert.equal(read({ ...bean, origin: { items: bean.origin.items } }).draft.components.length, 2);
+  assert.equal(read({ ...bean, origin: { type: "blend", items: bean.origin.items.slice(0, 1) } }).draft.origin, "Blend (several origins)");
+});

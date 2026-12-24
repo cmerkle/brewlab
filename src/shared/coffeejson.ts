@@ -673,7 +673,9 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
   // its own share when the shares pass Brewlab's check (else they're only in the notes).
   const rawItems = isObj(b.origin) && Array.isArray(b.origin.items) ? b.origin.items : [];
   const items = rawItems.filter(isObj);
-  const blend = (isObj(b.origin) && b.origin.type === "blend") || items.length > 1;
+  // A stated type stands whatever the item count (the format's rule); else several items are a blend.
+  const statedType = isObj(b.origin) ? b.origin.type : null;
+  const blend = statedType === "blend" || (statedType !== "single" && items.length > 1);
   let origin: string | null = null;
   const placeOf = (it: Obj) => [text(it.region, 100), country(it.country)].filter(Boolean).join(", ") || null;
   /** An item's place in the Stash's words: its country's origin (by region when one matches), else the country's name; the region left over, if any. */
@@ -748,11 +750,22 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     const v = splitVarietals([...texts(b.varietals, 60), ...texts(it.varietals, 60)]);
     own1 = { ...v, producer: producersOf(it).join(", ").slice(0, 200) || null, ...altitudeOf(it.altitude, "") };
     if (text(it.harvest_time, 60)) lines.push(`Harvest: ${text(it.harvest_time, 60)}.`);
+  } else if (items.length) {
+    // One coffee from several places: their values together in the bag's own fields, each place's own details in the notes.
+    const uniq = (xs: (string | null)[]) => [...new Map(xs.filter((x): x is string => !!x).map((x) => [x.toLowerCase(), x])).values()].join(", ").slice(0, 200) || null;
+    origin = uniq(items.map((it) => placeWord(it).origin));
+    const v = splitVarietals([...new Set([...texts(b.varietals, 60), ...items.flatMap((it) => texts(it.varietals, 60))])]);
+    const alts = items.map((it) => altitudeOf(it.altitude, ` (${text(it.name, 100) ?? placeOf(it) ?? "one of its places"})`)).filter((a) => a.elevationLow != null);
+    const low = alts.length ? Math.min(...alts.map((a) => a.elevationLow!)) : null, high = alts.length ? Math.max(...alts.map((a) => a.elevationHigh ?? a.elevationLow!)) : null;
+    own1 = { ...v, producer: uniq(items.flatMap(producersOf)), elevationLow: low, elevationHigh: high === low ? null : high };
+    lines.push(`From: ${items.map((it) => [text(it.name, 100), placeOf(it) ? (text(it.name, 100) ? `(${placeOf(it)})` : placeOf(it)) : null, isNum(it.percentage) ? `${it.percentage}%` : null,
+      procWord(it.process), stated(it.altitude), text(it.harvest_time, 60) ? `harvest ${text(it.harvest_time, 60)}` : null].filter(Boolean).join(", ")).filter(Boolean).join("; ")}.`);
   }
-  if (!blend && items.length !== 1) own1 = { ...own1, ...splitVarietals(b.varietals) };
+  if (!blend && !items.length) own1 = { ...own1, ...splitVarietals(b.varietals) };
 
   // Process: the bean's, else its one origin's.
-  const processMethod = procWord(Array.isArray(b.process) ? b.process : !blend && items[0] ? items[0].process : []);
+  const processMethod = procWord(Array.isArray(b.process) ? b.process : !blend && items.length === 1 ? items[0].process : [])
+    ?? (!blend && items.length > 1 ? [...new Set(items.map((it) => procWord(it.process)).filter(Boolean))].join(", ") || null : null);
   if (b.decaf === true) lines.push("Decaf.");
   if (text(b.drying_method, 60)) lines.push(`Dried: ${text(b.drying_method, 60)!.replace(/_/g, " ")}.`);
   const varietals = texts(b.varietals, 60);
@@ -1190,6 +1203,8 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   const theirItems = theirOrigin && Array.isArray(theirOrigin.items) ? theirOrigin.items : null;
   const ourItems = ourOrigin && Array.isArray(ourOrigin.items) ? ourOrigin.items as Obj[] : null;
   const single = !wasParts.length && parts.length < 2 && theirItems?.length === 1 && isObj(theirItems[0]) && ourItems?.length === 1 ? theirItems[0] as Obj : null;
+  /** One coffee whose origin lists several places (type "single"). */
+  const places = !wasParts.length && parts.length < 2 && theirOrigin?.type === "single" && (theirItems?.length ?? 0) > 1 ? theirItems!.filter(isObj) : null;
   if (wasParts.length >= 2 && parts.length >= 2 && theirItems && theirOrigin && ourItems) {
     if (changed("components")) {
       const indexed = wasParts.some((c) => c.coffeejsonIndex != null);
@@ -1211,12 +1226,15 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
     if (changed("origin")) overlay(single, ours1, ["country", "region"]);
     if (changed("producer")) overlay(single, ours1, ["producers"]);
     if (changed("elevation")) overlay(single, ours1, ["altitude"]);
+  } else if (places && !changed("origin") && (changed("producer") || changed("elevation"))) {
+    // The places stay; the new value goes on the first and the old ones go, so they can't come back on reading.
+    for (const [k, key] of [["producer", "producers"], ["elevation", "altitude"]] as const) if (changed(k)) places.forEach((it, i) => overlay(it, i ? {} : ourItems?.[0] ?? {}, [key]));
   } else if (changed("origin") || changed("components") || changed("producer") || changed("elevation")) overlay(out, fresh, ["origin"]);
   // A single origin's variety and process are read from the bean and its origin item together: an edit is written at the bean
   // and taken out of the item, so the old value can't come back on reading.
-  const item1 = theirItems?.length === 1 && isObj(theirItems[0]) && parts.length < 2 ? theirItems[0] as Obj : null;
-  if (changed("variety") || changed("species") || (wasParts.length >= 2) !== (parts.length >= 2)) { overlay(out, fresh, ["varietals"]); if (item1 && isObj(out.origin) && out.origin.items === theirItems) delete item1.varietals; }
-  if (changed("processMethod")) { overlay(out, fresh, ["process"]); if (item1 && isObj(out.origin) && out.origin.items === theirItems) delete item1.process; }
+  const own1 = places ?? (theirItems?.length === 1 && isObj(theirItems[0]) && parts.length < 2 ? [theirItems[0] as Obj] : []);
+  if (changed("variety") || changed("species") || (wasParts.length >= 2) !== (parts.length >= 2)) { overlay(out, fresh, ["varietals"]); if (isObj(out.origin) && out.origin.items === theirItems) for (const it of own1) delete it.varietals; }
+  if (changed("processMethod")) { overlay(out, fresh, ["process"]); if (isObj(out.origin) && out.origin.items === theirItems) for (const it of own1) delete it.process; }
   if (changed("decaffeination") || changed("components") || (changed("processMethod") && !b.decaffeination)) overlay(out, fresh, ["decaf"]);
   if (changed("roastLevel")) overlay(out, fresh, ["roast_level", "roast_agtron"]);
   if (changed("roastDate")) overlay(out, fresh, ["roast_date"]);
