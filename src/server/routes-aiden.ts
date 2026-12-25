@@ -81,12 +81,12 @@ export function aidenRouter(db: DB) {
     const row = ownRecipe(req);
     if (!row) return bad(res, "Recipe not found", 404);
     const a = aidenOf(row);
-    if (!a?.profile) return bad(res, "Save the Aiden profile first.");
+    if (!a?.profile) return bad(res, "Save the recipe for the Aiden first.");
     if (!takesAiden(db, uid, row.brewerId)) return bad(res, NOT_AN_AIDEN);
     if (row.method === "coldbrew") return bad(res, "Cold brew uses the Aiden's own Cold Brew profile (in Guided Brew). Brewlab only sends hot ones.");
     const problems = aidenProblems(a.profile);
     if (problems.length) return bad(res, problems[0]);
-    if (sending.has(uid)) return bad(res, "Already sending a profile. Wait for it to finish.", 429);
+    if (sending.has(uid)) return bad(res, "Already sending a recipe. Wait for it to finish.", 429);
     if (a.createPending && req.body?.retryCreate !== true) {
       return res.status(409).json({ error: checkCreate(a.createPending), recipe: recipeOut(row.id) });
     }
@@ -125,7 +125,7 @@ export function aidenRouter(db: DB) {
       const stored = update({ link: out.link, deviceId: out.deviceId, deviceName: out.deviceName, deviceProfileId: out.deviceProfileId, sentAt: nowIso(), linkPending: false });
       if (!stored) {
         const gone = !ownRecipe(req);
-        return res.status(409).json({ error: `${gone ? "The recipe was deleted" : "The profile was removed or replaced"} while it was being sent, so Brewlab kept it that way. It's on ${out.deviceName} as "${a.profile.title}" (${out.link}); remove it there in Fellow's app if you don't want it.` });
+        return res.status(409).json({ error: `${gone ? "The recipe was deleted" : "Its Aiden settings were removed or replaced"} while it was being sent, so Brewlab kept it that way. It's on ${out.deviceName} as "${a.profile.title}" (${out.link}); remove it there in Fellow's app if you don't want it.` });
       }
       res.json({ recipe: recipeOut(row.id), deviceName: out.deviceName });
     } catch (e) {

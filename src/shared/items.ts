@@ -150,7 +150,7 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
     let note: string | undefined;
     try {
       const body = bodyFor(p.kind, p.item, ids);
-      if (p.kind === "recipes" && p.item.aiden && body.brewerId == null) note = "saved without its Aiden profile (the brewer wasn't imported or matched)";
+      if (p.kind === "recipes" && p.item.aiden && body.brewerId == null) note = "saved without its Aiden settings (the brewer wasn't imported or matched)";
       let saved: { id: number | string };
       if (p.kind === "gear") {
         const lib = p.item.catalogId ? await call<{ id: string }>("POST", "/api/gear/from-catalog", { catalogId: p.item.catalogId }).catch(() => null) : null;
@@ -164,7 +164,7 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
           if (!(p.kind === "recipes" && body.aiden && (e?.body?.field === "aiden" || e?.field === "aiden"))) throw e;
           const { aiden: _a, ...rest } = body;
           saved = await call("POST", url, rest);
-          note = `saved without its Aiden profile (${String(e?.message ?? e).replace(/\.$/, "")})`;
+          note = `saved without its Aiden settings (${String(e?.message ?? e).replace(/\.$/, "")})`;
         }
       }
       if (p.item.id != null) ids[p.kind].set(String(p.item.id), saved.id);

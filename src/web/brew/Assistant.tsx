@@ -22,7 +22,7 @@ import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { plainText } from "../../shared/assistant";
 import { grindFor, methodOf } from "../grindui";
-import { recipeFingerprint, type AidenProfile } from "../../shared/aiden";
+import { AIDEN_PROFILES, type AidenProfile } from "../../shared/aiden";
 import { useBrewVocab } from "./Advice";
 import { stepWord } from "../../shared/suggest";
 
@@ -311,7 +311,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (d.brewerId != null) f.brewerName = gearName(d.brewerId) ?? null;
       if (d.grinderId != null) f.grinderName = gearName(d.grinderId) ?? null;
       if (d.steps?.length) f.steps = d.steps.map((s: any) => ({ ...s, detail: s.detail ?? "" }));
-      // A suggested Aiden profile rides alongside the form (the recipe editor shows it and saves it with the recipe).
+      // How the Aiden brews it rides alongside the form (the recipe editor's own fields for an Aiden).
       return { f, ...(d.aidenProfile ? { aiden: d.aidenProfile } : {}) };
     }
     if (kind === "gear") return { f: only(d, ["name", "type", "brand", "details", "units", "burrs", "variants", "defaultMethod"]) };
@@ -362,7 +362,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     }
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
     else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");
-    if (kind === "recipes" && start.aiden) lines.push(was.aidenProfile ? `Aiden profile: replaced${was.aidenProfile.link ? " (then Update on Aiden)" : ""}` : "Aiden profile: added");
+    if (kind === "recipes" && start.aiden) lines.push("Fellow Aiden: new bloom, pulses and temperatures");
     if (kind === "waters" && start.lines) lines.push(`Minerals: ${was.lines?.length ?? was.additives?.length ?? 0} replaced with ${start.lines.length}`);
     if (kind === "waters" && f.baseId && f.baseId !== was.baseId) lines.push("Base water changed");
     return lines;
@@ -383,6 +383,8 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     if ((kind === "brews" || kind === "recipes") && (f.drink || f.milkG != null || f.milkType) && brewVocab && !asksDrink(method, brewVocab)) return "a drink for a method that isn't espresso or moka";
     // A new method or brewer that isn't espresso or moka would clear the drink already saved, which the summary doesn't list.
     if ((kind === "brews" || kind === "recipes") && ("method" in f || "brewerId" in f) && (was.drink || was.milkG != null || was.milkType) && brewVocab && !asksDrink(method, brewVocab)) return CLEARS_DRINK;
+    // How it's brewed on an Aiden has to be something the Aiden takes: the editor makes it so, and shows it.
+    if (kind === "recipes" && (d.aidenProfile || ["doseG", "waterG", "tempC", "steps", "method", "brewerId"].some((k) => k in f)) && gear.some((g) => g.id === (f.brewerId ?? was.brewerId) && g.profiles === AIDEN_PROFILES)) return "how it's brewed on the Aiden";
     if (kind === "recipes" && f.steps) return validateBrewPlan(f.name ?? was.name, f.doseG ?? was.doseG, f.waterG ?? was.waterG, f.steps);
     if (kind === "recipes" && stepsFollowWater(f, was) && hasUnscaledQuantities(was.steps ?? [])) return "steps with written quantities";
     return null;
@@ -404,11 +406,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       } else if (kind === "recipes") {
         const steps: Step[] = f.steps ?? (stepsFollowWater(f, was) ? scaleSteps(was.steps, was.waterG, f.waterG) : was.steps ?? []);
         const body = { ...was, ...f, coffee: (f.coffee ?? was.coffee) || null, notes: (f.notes ?? was.notes) || null, steps: steps.map((s) => ({ ...s, detail: s.detail || null })) };
-        // Only a profile: the recipe itself isn't saved again.
-        // The profile goes with the recipe in one save (never the recipe without it).
-        const aiden = start.aiden ? { profile: start.aiden, fromRecipe: recipeFingerprint(body) } : undefined;
-        if (Object.keys(start.f).length) await api.put(`/api/recipes/${was.id}`, { ...body, ...(aiden ? { aiden } : {}) });
-        else if (aiden) await api.put(`/api/recipes/${was.id}/aiden`, aiden);
+        await api.put(`/api/recipes/${was.id}`, body);
       } else if (kind === "gear") await api.put(`/api/gear/${was.id}`, { ...was, ...f });
       else {
         // As in the water editor: a library base brings its own hardness, so a custom base's name and numbers go.
@@ -416,7 +414,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
         if (body.baseId) Object.assign(body, { baseName: null, baseGh: null, baseKh: null });
         await api.put(`/api/water/${was.id}`, body);
       }
-      markDone(index, keyOf(kind, item), { label: APPLIED[kind], value: start.aiden ? { ...f, aidenProfile: start.aiden } : f });
+      markDone(index, keyOf(kind, item), { label: APPLIED[kind], value: f });
       await reload(RELOADS[kind]).catch(() => {});
     }, APPLIED[kind]).finally(() => setRunning((r) => { const { [key]: _, ...rest } = r; return rest; }));
   };
@@ -458,7 +456,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
               return <div key={`${k}${j}`} className="assistant-draft">
                 {match && <button className="assistant-review primary" onClick={() => fromLibrary(i, j, match)}>Review {match.name} from the library →</button>}
                 <button className="assistant-review" onClick={() => setEditing({ kind: k, index: i, item: j })}>{match ? "Review as custom gear" : label} →</button>
-                {k === "recipes" && d.editId == null && d.aidenProfile && <p className="assistant-changes small" data-testid="assistant-aiden">With a Fellow Aiden profile ({d.aidenProfile.title})</p>}
+                {k === "recipes" && d.editId == null && d.aidenProfile && <p className="assistant-changes small" data-testid="assistant-aiden">Set up for the Fellow Aiden</p>}
                 {(() => { const lines = summary(k, d, target(k, d)); return lines.length ? <ul className="assistant-changes small" data-testid="assistant-changes">{lines.map((l, n) => <li key={n}>{l}</li>)}</ul> : null; })()}
                 {(() => { const was = target(k, d); return was && needsReview(k, d, was) === CLEARS_DRINK
                   ? <p className="muted small" data-testid="assistant-review-why">Open it to check: {drinkWords(was as { drink?: string | null; milkG?: number | null; milkType?: string | null }) || "the drink"} would be cleared, since the new method isn't espresso or moka.</p> : null; })()}

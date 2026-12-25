@@ -56,7 +56,7 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
  * The ratio card's three fields and quick toggles, one look everywhere. `idPrefix` names the inputs (`<p>-dose`, `-water`,
  * `-ratio`); `waterLabel` is "Water" or "Yield"; `note` adds to the ratio's info; `children` go after the toggles.
  */
-export function RatioFields({ held, idPrefix, waterLabel = "Water", note, children }: { held: HeldRatio; idPrefix: string; waterLabel?: string; note?: React.ReactNode; children?: React.ReactNode }) {
+export function RatioFields({ held, idPrefix, waterLabel = "Water", note, quick = RATIO_TOGGLES, children }: { held: HeldRatio; idPrefix: string; waterLabel?: string; note?: React.ReactNode; /** The quick ratios, when the brewer only takes some. */ quick?: readonly number[]; children?: React.ReactNode }) {
   const { limits } = useData();
   const w = waterLabel.toLowerCase();
   const info = (
@@ -83,7 +83,7 @@ export function RatioFields({ held, idPrefix, waterLabel = "Water", note, childr
         </Field>
       </div>
       <div className="toggles" role="group" aria-label="Ratio quick toggles">
-        {RATIO_TOGGLES.map((r) => (
+        {quick.map((r) => (
           <button key={r} type="button" className={held.dose && held.water && Math.abs(held.water / held.dose - r) < 0.05 ? "on" : ""} onClick={() => held.setRatio(r)}>1:{r}</button>
         ))}
         {children}

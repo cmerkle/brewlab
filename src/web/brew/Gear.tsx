@@ -476,7 +476,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
                 {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
               </select>
             </Field>
-            <Field label="Brew profiles" htmlFor="ge-profiles" info="A programmable brewer that takes brew profiles. For a Fellow Aiden, recipes using it get Aiden profile… in their ⋯ menu, and Settings → Brewing gets a place to connect your Fellow account.">
+            <Field label="Brew profiles" htmlFor="ge-profiles" info="For a brewer you can program. Its own settings then replace the standard ones in its recipes, and a recipe can be sent straight to it. For a Fellow Aiden, connect your Fellow account in Settings → Brewing. Leave it at None for any other brewer.">
               <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => set("profiles", e.target.value || null)}>
                 <option value="">None</option>
                 {Object.entries(PROFILE_FORMATS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}

@@ -1024,6 +1024,9 @@ div.group > .field > select + input, div.group > .field > input + input { text-a
 div.group > .field > .hint, div.group > .switcher > .grind-out { padding-bottom: 8px; }
 /* An open ⓘ panel takes its own line (rows wrap with no gap): keep it off the field under it. */
 div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 2px 0 10px; }
+/* The explanation opens under its row: the value stays beside its label. Stacked fields keep it under the label. */
+div.group > .field:not(:has(> textarea), .slider-fields) > .info-panel, div.group > .switcher > .info-panel { order: 1; }
+div.group > .field:not(:has(> textarea), .slider-fields) > .hint { order: 2; }
 div.group > .field > .stars { margin-left: auto; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* Long inputs stack: label above, the box below. */
@@ -1082,6 +1085,15 @@ div.group > .cols input { min-height: 40px; }
   div.group > .cols > .field > * { grid-row: 3; min-width: 0; }
   div.group > .cols > .field > :is(label, .label-info, .label-row) { grid-row: 1; align-self: end; padding-bottom: 4px; }
   div.group > .cols > .field > .info-panel { grid-row: 2; margin: 0 0 6px; }
+  /* An open explanation takes the full width under the row, not its own narrow column (that pushed the boxes off the screen). */
+  div.group > .cols:not(:has(> :nth-child(4))):has(> .field > .info-panel:not([hidden])) {
+    & > * { grid-row: 1 / span 4; grid-column: var(--col); }
+    & > :nth-child(1) { --col: 1; } & > :nth-child(2) { --col: 2; } & > :nth-child(3) { --col: 3; }
+    & > .field:has(> .info-panel:not([hidden])) { display: contents; }
+    & > .field:has(> .info-panel:not([hidden])) > * { grid-column: var(--col); }
+    & > .field > .info-panel:not([hidden]) { grid-row: 5; grid-column: 1 / -1; margin: 10px 0 0; }
+    &:has(> .field > .water-grams) > .field > .info-panel:not([hidden]) { margin-top: 32px; }
+  }
   div.group > .cols > .field > :is(.hint, .note):not(.water-grams) { grid-row: 4; align-self: start; margin-top: 4px; }
 }
 /* Checkbox rows inside grouped forms. */
@@ -1270,7 +1282,7 @@ html.repaint .shell > main { will-change: transform; }
 .aiden-link.stale .aiden-url { color: var(--muted); text-decoration: line-through; }
 .pre-line { white-space: pre-line; }
 /* An On/Off switch as a row's value sits at the right, like the other values. */
-div.group > .field > .seg { margin-left: auto; }
+div.group > .field > .seg { margin-left: auto; align-self: center; }
 div.group > .field > button.link { margin-left: auto; min-height: 44px; }
 div.group > .field > .row-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 div.group > .field > .row-actions > .date-x { flex: none; width: 36px; min-height: 44px; margin-right: -8px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 1.5rem; line-height: 1; }
@@ -1818,6 +1830,8 @@ ol.timeline.steps .step-btns { display: flex; gap: 2px; }
 /* Brew on the Aiden: what to do at the machine. */
 .aiden-do { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; }
 .aiden-do li::marker { color: var(--muted); }
+div.group > .field > .aiden-dose { margin-left: auto; padding: 0 12px; }
+div.group[data-testid^="aiden-"] > button.link { min-height: 44px; text-align: left; justify-content: flex-start; }
 
 @media print {
   html, body, html.tabbar, html.tabbar body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }

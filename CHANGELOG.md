@@ -2,34 +2,17 @@
 
 ## Unreleased
 
-- Aiden recipes: Edit recipe says whether the Aiden can brew the recipe as written (water, ratio, temperature, pours, coffee limit, grind category), and *Make it fit* changes it to the closest it can.
-- Aiden baskets: up to 450 g of water is the single-serve basket, more is the batch basket, and each screen says which. The grind category follows (pour-over for the cone, drip for a batch), and more coffee than the batch basket takes (82.5 g) is pointed out.
-- The Aiden screen gives the filter, shower-head position, mug or carafe, and Guided Brew settings. Without the profile on your Aiden it lists the settings to enter by hand.
-- Aiden temperature: changing it in Brew setup (or applying a For next time suggestion) offers to update the profile, and the log records the temperature and pours the Aiden really used. Suggestions for an Aiden no longer mention swirling or pouring by hand.
-- An Aiden brew with more coffee than the basket takes, or more water than the tank holds, can't be sent or started until the amounts are changed. Locked water the Aiden can't be set to asks for an amount.
-- Aiden trials: a changed temperature or number of pulses is sent as a change for that brew, and Brew setup offers to put the recipe's usual profile back next time. Suggested amounts are ones the Aiden can be set to.
-- Changing the water past 450 ml moves the grind to the other basket's range and says so.
-- *Send it again* for a profile removed on the Aiden. The sign-in form and *I checked · try again* come into view when they're needed.
-- A shared recipe no longer offers a brew.link that gives older settings.
-- *Save and brew* on a recommended recipe for an Aiden, so its profile can be sent. Cold brew on an Aiden points to its own Cold Brew profile.
-- Importing a brew.link asks for the water, from the amounts the basket takes, and works out the coffee.
-- Recipe library: the two Aiden recipes use amounts, ratios and pulse times the Aiden has.
-- Brewing on a Fellow Aiden: Brew setup offers *Send to Aiden* (or *Update on Aiden*) when the profile isn't there, and a screen with what to do at the machine (grind, basket, profile, water) takes the timer's place. Saving a recipe the assistant wrote with a profile offers to send it at once.
-- Fellow Aiden water amounts: Brew setup moves water the Aiden can't be set to (640 g) to the nearest it can (650 g), keeping the ratio, and the recipe editor offers the amounts either side. The assistant and Recommend a brew know them. Settings → Brewing → Fellow Aiden: precise ml or cups, and the amounts themselves.
-- Aiden profile: what a button at the bottom brings up (the Fellow sign-in, the choice of Aiden, the new brew.link or an error) is scrolled into view instead of appearing unseen at the other end of the page.
-- A delayed Fellow connection respects Disconnect and newer connections. When Fellow may have created a profile without returning its id, Brewlab remembers the attempt and asks you to check the brewer before retrying.
-- Editing a copied or older Aiden profile during its first send keeps it linked to the same profile on the brewer.
-- Recipe imports explain when an Aiden profile was left out because its brewer was missing.
-- Aiden setup notes explain late blooms and pulses with shared or missing start times.
-- **Fellow Aiden profiles.** With a Fellow Aiden in your gear, a recipe for it gets *Aiden profile…* in its ⋯ menu: a brew profile filled in from the recipe that you can adjust and keep with it, then *Send to Aiden* saves it to your Aiden and gives you a brew.link to share or open in Fellow's app (*Update on Aiden* changes the same profile). *Import a brew.link* turns a link into a recipe. Connect your Fellow account in Settings → Brewing → Fellow Aiden; it's kept in the private secrets file (never in the database, exports or backups). Uses Fellow's unofficial app service; see docs/AIDEN.md.
-- The Brewlab assistant can write Aiden profiles: a new recipe for your Aiden comes with one (shown in the editor, saved with the recipe), and a profile for an existing recipe can be applied with one tap. Only for an Aiden, only within its limits; brew.links stay a button you tap.
-- Edit recipe: an *Aiden profile* row under Brewer (when the brewer is an Aiden) opens the profile and shows its state; its × clears it from the recipe when you save (it stays on your Aiden).
+- **Recipes for a Fellow Aiden.** With an Aiden in your gear, a recipe for it is its brew profile. Edit recipe offers only what the Aiden can do: the water amounts on its dial, ratios from 1:14 to 1:20 in half steps, coffee within the basket's limit, the bloom, equal pulses, and one temperature or one for each pour. *Save and send to Aiden* saves it and puts it on your Aiden, with a brew.link to share. Recipes from elsewhere are fitted when you open them, and every change is listed. See docs/AIDEN.md.
+- Brewing on an Aiden: Brew setup sends the recipe if it isn't on your Aiden, and a screen with what to do at the machine (grind, basket, filter, shower head, water) takes the timer's place. The log records the temperature and pours the Aiden used.
+- A temperature or number of pulses changed for one brew is sent for that brew only; next time, Brew setup offers to put the recipe's own back. For next time suggests changes the Aiden can make.
+- Water: a brew moves to the nearest amount your Aiden can be set to, keeping the ratio. Settings → Brewing → Fellow Aiden has precise ml or cups, and the amounts themselves.
+- *Import a brew.link* turns a link into a recipe, for the basket and water you choose.
+- Connect your Fellow account in Settings → Brewing → Fellow Aiden. It's kept in the private secrets file, never in the database, exports or backups. This uses Fellow's unofficial app service. Without an account, the settings are listed to enter by hand.
+- The Brewlab assistant and Recommend a brew know the Aiden's amounts and limits.
+- The recipe library has two recipes for the Aiden.
+- The ratio's ⓘ explanation opens across the full width under the coffee and water boxes instead of pushing them away. In every form, an ⓘ explanation opens under its row, so the value stays beside its label. On/Off switches line up with their labels.
 - Copy buttons work over plain http on your network (browsers only offer the clipboard there to https pages): the brew.link and settings copies, Status → Copy, API tokens and Suggest to the library.
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
-- Aiden profiles: a profile is filled in from the recipe's pours only (a stir, a wait or a Finish cue isn't a pulse), and the profile sheet says what was left out or moved to fit the Aiden's limits. A brew.link that fails after the profile is on the Aiden is remembered: sending again makes the link for that profile instead of adding a second one. A profile removed while it was being sent stays removed. With more than one Aiden you choose which to send to (and the sheet says which it's on).
-- Aiden profiles are read strictly: a brew.link of a kind Brewlab doesn't know (a cold brew profile) or with settings of the wrong type is refused with a reason instead of being guessed. Pulses can be 1–60 s apart, as Fellow documents. With a basket's pulses off, its brew temperature is shown and editable; temperatures in °F show a decimal so neighbouring half degrees differ.
-- Importing a brew.link asks which basket the recipe is for and is also in Recipes' + menu. A recipe and its Aiden profile are saved together (import, the assistant, Edit recipe), and a profile only goes with a recipe whose brewer takes them; a recipe moved to another brewer can still remove its profile. Brewlab JSON files carry a brewer's *Brew profiles* and a recipe's Aiden settings (never the brew.link or the Aiden it's on).
-- Aiden profiles, safer sends: a profile whose Aiden is gone from your account asks where to send it, even when only one other is left; a profile removed and made again while the old one was still being sent doesn't get the old one's link; *Make brew.link* after a failed link shares the profile that's already on your Aiden without writing it again; and one send keeps to one Fellow account. The profile sheet also says when the first pour waits (the Aiden pulses straight away) and when pours a few seconds uneven become even pulses, and the assistant's profile is refused if a pulse temperature it gives is out of range. Importing a Brewlab JSON file saves a recipe without its Aiden profile only when the profile is the problem, and says so in the results; a restore keeps a brewer's *Brew profiles: None*.
 
 ## 0.25.1
 

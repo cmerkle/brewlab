@@ -10,7 +10,7 @@ import { getSettings } from "./settings.js";
 import { loadBrewVocab } from "./catalog.js";
 import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
-import { adviceTrialScale, adviseFromRules, leansOf, somethingOff, stepWord, pulsesText, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
+import { adviceTrialScale, adviseFromRules, leansOf, somethingOff, stepWord, pulsesText, doseChange, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
 import { bracketAdvice, changedTrialFields, sameTrialPours, sameTrialSetup, type TrialBrew } from "../shared/brew-trial.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, pulsesLogged } from "../shared/aiden.js";
 import { aidenRatioTrial } from "../shared/aidenfit.js";
@@ -222,10 +222,12 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
         const max = from * Math.abs(ratioRule?.percent ?? 6) * scale / 100;
         to = Math.round((from + direction * Math.min(max, Math.abs(to - from))) * 10) / 10;
         if (input.aidenWater && input.doseG && input.waterG) {
-          // An amount its dial has, or the coffee that makes the same ratio.
-          const fits = aidenRatioTrial({ kind: c.kind, to }, input.doseG, input.waterG, input.aidenWater, input.method === "coldbrew");
-          if (!fits || (reference && fits.kind !== c.kind && reference.kind === c.kind)) continue;
-          c.kind = fits.kind; to = fits.to; from = fits.kind === "dose" ? input.doseG : input.waterG;
+          // One of its half-step ratios, by the coffee (its water has only so many amounts).
+          const fits = aidenRatioTrial({ kind: c.kind, to }, input.doseG, input.waterG, input.method === "coldbrew");
+          if (!fits) continue;
+          if (reference?.kind === c.kind && reference.from != null && reference.to != null && (to - from) * (reference.to - reference.from) <= 0) continue;
+          changes.push({ kind: "dose", from: input.doseG, to: fits.to, text: doseChange(input, fits.to, c.why).text, why: c.why });
+          continue;
         }
       } else if (to != null) continue;
     } else if (input.programmed) {
@@ -264,11 +266,11 @@ export function bracketForBrew(db: DB, input: ReturnType<typeof adviceInput>, vo
     ORDER BY brewedAt DESC, id DESC LIMIT 12`).all(current.userId, current.inventoryId, current.brewedAt, current.id);
   const advice = bracketAdvice(asTrial(db, current), past.map((b) => asTrial(db, b)), input.grinder, vocab);
   const c = advice?.changes[0];
-  if (!c || c.kind !== "water" || c.to == null || !input.aidenWater || !input.doseG || !input.waterG) return advice;
-  // Its dial may have no amount between the two brews: then there is nothing to split.
-  const by = Math.abs(c.to - input.waterG), fits = aidenRatioTrial({ kind: "water", to: c.to }, input.doseG, input.waterG, input.aidenWater, input.method === "coldbrew");
-  if (fits?.kind === "water" && Math.abs(fits.to - input.waterG) < 2 * by) return { ...advice!, changes: [{ ...c, to: fits.to }] };
-  return null;
+  if (!c || (c.kind !== "water" && c.kind !== "dose") || c.to == null || !input.aidenWater || !input.doseG || !input.waterG) return advice;
+  // Only a half-step ratio between the two brews: without one there is nothing to split.
+  const fits = aidenRatioTrial({ kind: c.kind, to: c.to }, input.doseG, input.waterG, input.method === "coldbrew"), ratio = fits && input.waterG / fits.to;
+  const now = input.waterG / input.doseG, half = Math.abs((c.kind === "water" ? c.to / input.doseG : input.waterG / c.to) - now);
+  return fits && Math.abs(ratio! - now) < 2 * half - 0.05 ? { ...advice!, changes: [doseChange(input, fits.to, c.why)] } : null;
 }
 
 export function suggestionRow(r: any): Suggestion | null {

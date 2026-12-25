@@ -16,7 +16,7 @@ export const storeAiden = (db: DB, id: number, a: RecipeAiden | null) =>
 export const takesAiden = (db: DB, uid: number, brewerId: string | null | undefined) =>
   !!brewerId && visibleRow<{ type: string; profiles: string | null }>(db, uid, "gear", brewerId)?.profiles === AIDEN_PROFILES;
 
-export const NOT_AN_AIDEN = "This recipe's brewer doesn't take Aiden profiles. Pick your Aiden as the recipe's brewer first (a profile it already has can still be removed).";
+export const NOT_AN_AIDEN = "This recipe's brewer isn't a Fellow Aiden. Pick your Aiden as the recipe's brewer first.";
 
 /**
  * The profile a save asks for (`{ profile, link?, fromRecipe? }`, or null to remove it), checked: a profile only for a
@@ -28,13 +28,13 @@ export function nextAiden(db: DB, uid: number, brewerId: string | null, before: 
   const b = (body ?? {}) as { profile?: unknown; link?: unknown; fromRecipe?: unknown; oneOff?: unknown };
   if (!takesAiden(db, uid, brewerId)) return { value: null, error: NOT_AN_AIDEN };
   const read = readAidenProfile(b.profile);
-  if (read.problem != null) return { value: null, error: `The Aiden profile can't be saved: ${read.problem}` };
+  if (read.problem != null) return { value: null, error: `The Aiden settings can't be saved: ${read.problem}` };
   const profile = read.profile;
   const problems = aidenProblems(profile);
   if (problems.length) return { value: null, error: problems[0] };
   // `oneOff`: the recipe's usual profile, when this one is only for a brew. Any other save makes the profile the usual one.
   const usual = b.oneOff == null ? null : readAidenProfile(b.oneOff);
-  if (usual && (usual.problem != null || aidenProblems(usual.profile).length)) return { value: null, error: "The recipe's usual Aiden profile can't be kept." };
+  if (usual && (usual.problem != null || aidenProblems(usual.profile).length)) return { value: null, error: "The recipe's usual Aiden settings can't be kept." };
   const fromRecipe = typeof b.fromRecipe === "string" ? b.fromRecipe.slice(0, 5000) : null;
   const id = typeof b.link === "string" ? brewLinkId(b.link) : null;
   const imported = id ? brewLinkUrl(id) : null;

@@ -250,11 +250,11 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     const v60 = (await call("POST", "/api/gear", { name: "Cone", type: "brewer", defaultMethod: "pourover" })).body;
     const pour = (await call("POST", "/api/recipes", { ...singleServe, name: "Cone cup", brewerId: v60.id, method: "pourover" })).body;
     r = await call("PUT", `/api/recipes/${pour.id}/aiden`, { profile });
-    assert.equal(r.status, 400); assert.match(r.body.error, /doesn't take Aiden profiles/);
+    assert.equal(r.status, 400); assert.match(r.body.error, /isn't a Fellow Aiden/);
     // A recipe moved off its Aiden keeps its profile (removable), but it can't be sent.
     await call("PUT", `/api/recipes/${copy.id}`, { ...A.recipeFromProfile(profile), name: copy.name, brewerId: v60.id, method: "batch" });
     r = await call("POST", `/api/aiden/recipes/${copy.id}/send`);
-    assert.equal(r.status, 400); assert.match(r.body.error, /doesn't take Aiden profiles/);
+    assert.equal(r.status, 400); assert.match(r.body.error, /isn't a Fellow Aiden/);
     assert.equal((await call("PUT", `/api/recipes/${copy.id}/aiden`, { profile: null })).body.aidenProfile, null);
 
     // A recipe and its profile are saved together, or not at all.
@@ -425,10 +425,10 @@ test("items import: a recipe whose Aiden profile can't be taken here is saved wi
     return { id: 77 };
   };
   const recipeOnly = await runImport([item], new Set(), callWith({}));
-  assert.deepEqual(recipeOnly.map((o) => [o.ok, o.note]), [[true, "saved without its Aiden profile (the brewer wasn't imported or matched)"]]);
+  assert.deepEqual(recipeOnly.map((o) => [o.ok, o.note]), [[true, "saved without its Aiden settings (the brewer wasn't imported or matched)"]]);
   assert.equal(calls.at(-1).aiden, undefined);
   let out = await runImport(plan("g1"), new Set(), callWith({ error: "This recipe's brewer doesn't take Aiden profiles.", field: "aiden" }));
-  assert.deepEqual(out.map((o) => [o.ok, o.note]), [[true, "saved without its Aiden profile (This recipe's brewer doesn't take Aiden profiles)"]]);
+  assert.deepEqual(out.map((o) => [o.ok, o.note]), [[true, "saved without its Aiden settings (This recipe's brewer doesn't take Aiden profiles)"]]);
   assert.equal(calls.at(-1).aiden, undefined);
   out = await runImport(plan("g1"), new Set(), callWith({ error: "Name is required" }));
   assert.deepEqual(out.map((o) => [o.ok, o.error]), [[false, "Name is required"]], "not the profile's problem: the recipe isn't saved without it");

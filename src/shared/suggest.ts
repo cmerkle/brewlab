@@ -280,9 +280,9 @@ function techniqueTrial(input: AdviceInput, word: BrewWord): { text: string; pul
 }
 
 export const pulsesText = (from: number, to: number) =>
-  `Set the profile to ${to === 1 ? "one pulse" : `${to} pulses`} instead of ${from}, keeping the water, coffee, grind and temperature the same.`;
+  `Set the Aiden to ${to === 1 ? "one pulse" : `${to} pulses`} instead of ${from}, keeping the water, coffee, grind and temperature the same.`;
 
-const doseChange = (b: AdviceInput, to: number, why: string): AdviceChange => ({ kind: "dose", from: b.doseG, to,
+export const doseChange = (b: AdviceInput, to: number, why: string): AdviceChange => ({ kind: "dose", from: b.doseG, to,
   text: `Use ${to > b.doseG! ? "more" : "less"} coffee${b.waterG ? ` for 1:${round1(b.waterG / to)}` : ""} (same water)`, why });
 
 function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scale: number): AdviceChange | null {
@@ -310,18 +310,20 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scal
       const word = c.percent > 0 ? "more" : "less";
       if (b.doseG == null) return { kind: "dose", from: null, to: null, text: `Use a little ${word} coffee`, why };
       const to = round1(b.doseG * (1 + c.percent * scale / 100));
-      if (b.aidenWater && b.waterG && !aidenRatioTrial({ kind: "dose", to }, b.doseG, b.waterG, b.aidenWater, b.method === "coldbrew")) return null; // more than the basket takes
+      if (b.aidenWater && b.waterG) {
+        const fits = aidenRatioTrial({ kind: "dose", to }, b.doseG, b.waterG, b.method === "coldbrew"); // one of the Aiden's half-step ratios
+        return fits && doseChange(b, fits.to, why);
+      }
       return to === b.doseG ? null : doseChange(b, to, why);
     }
     case "water": {
       const word = c.percent > 0 ? "more" : "less";
       const amount = b.method === "espresso" ? "yield" : "water";
       if (b.waterG == null) return { kind: "water", from: null, to: null, text: `Use ${word} ${amount} at the same dose`, why };
-      let to = round1(b.waterG * (1 + c.percent * scale / 100));
+      const to = round1(b.waterG * (1 + c.percent * scale / 100));
       if (b.aidenWater && b.doseG) {
-        const fits = aidenRatioTrial({ kind: "water", to }, b.doseG, b.waterG, b.aidenWater, b.method === "coldbrew");
-        if (!fits || fits.kind === "dose") return fits && doseChange(b, fits.to, `${why} The Aiden's water can't move by so little, so the coffee makes the same ratio.`);
-        to = fits.to;
+        const fits = aidenRatioTrial({ kind: "water", to }, b.doseG, b.waterG, b.method === "coldbrew");
+        return fits && doseChange(b, fits.to, `${why} The Aiden has set water amounts, so the coffee changes.`);
       }
       const ratio = b.doseG ? ` for 1:${round1(to / b.doseG)}` : "";
       return to === b.waterG ? null : { kind: "water", from: b.waterG, to, text: `Use ${word} ${amount}${ratio} (same dose)`, why };

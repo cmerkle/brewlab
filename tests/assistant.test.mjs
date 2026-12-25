@@ -143,7 +143,7 @@ test("assistant: Fellow Aiden profiles on recipe drafts (only for an Aiden, only
   const aiden = (await admin("POST", "/api/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
   const v60 = (await admin("POST", "/api/gear", { name: "Plain dripper", type: "brewer", defaultMethod: "pourover" })).body;
   await admin("POST", "/api/assistant", msg);
-  assert.match(prompt, /takesAidenProfiles/); assert.match(prompt, /ratio 1:14–20 in steps of 0\.5/); assert.match(prompt, /You cannot send profiles/);
+  assert.match(prompt, /takesAidenProfiles/); assert.match(prompt, /ratio 1:14–20 in steps of 0\.5/); assert.match(prompt, /You cannot send it/);
   assert.match(prompt, /"takesAidenProfiles":true/, "the snapshot marks the Aiden");
 
   // Kept, tidied: the title made acceptable, the single-serve temperatures fitted to its 3 pulses.
@@ -156,11 +156,11 @@ test("assistant: Fellow Aiden profiles on recipe drafts (only for an Aiden, only
   // Outside the limits: left out with the reason; the recipe draft stays.
   reply.recipeDraft = { ...reply.recipeDraft, aidenProfile: { ...profile, ratio: 25 } };
   r = (await admin("POST", "/api/assistant", msg)).body;
-  assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /Aiden profile was left out: Ratio must be 1:14/);
+  assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /Aiden settings were left out: Ratio must be 1:14/);
   // On another brewer: left out.
   reply.recipeDraft = { ...reply.recipeDraft, brewerId: v60.id, method: "pourover", aidenProfile: profile };
   r = (await admin("POST", "/api/assistant", msg)).body;
-  assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /only goes with a recipe for a Fellow Aiden/);
+  assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /only go with a recipe for a Fellow Aiden/);
 
   // A profile for an existing recipe on the Aiden (editId only): kept; get_recipe shows the current profile without device ids.
   const recipe = (await admin("POST", "/api/recipes", { name: "Aiden existing", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 320, tempC: 94, steps: [] })).body;

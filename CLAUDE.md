@@ -432,19 +432,25 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   recipe's own amounts; a technique into the notes) and lists each field before → after, applied by the server in one transaction with marking the trial kept (`POST /api/brews/:id/follow-up/keep`
   with the edits shown: a stale preview or a repeat is a 409, nothing saved); *Save as a new recipe…* opens `RecipeEditor` with the whole
   brewed setup, coffee and pours (also without a recipe of yours). A trial counts only if the setting moved from the earlier brew as suggested. The follow-up's technique confirmation is stored (`brew_suggestions.techniqueTried`). Tag facets (`tasted`, `went`) are left out of metrics (free text).
+- **A recipe for a Fellow Aiden is its brew profile** (owner's choice 2026-12-25: one thing, never a recipe plus a profile; it must fit all of the Aiden's limits). `aidenProfile`
+  is only how it's stored (Fellow's shape + link/device state), always saved with the recipe. `asAidenRecipe` (src/shared/aidenfit.ts) gives the recipe as the Aiden brews it: water on the dial, a half-step ratio
+  the basket takes (`aidenRatios`), coffee from those, `method` from the basket, steps and `tempC` from the program (`withProgram`; title = the recipe's name), and `notes` = what had to change. `recipeProgram`
+  (aiden.ts) keeps the saved program when only the dose or temperature changed, and makes a new one when the pours did. In the editor, brewer = Aiden swaps the ratio card, temperature, category and steps for `AidenAmountFields` /
+  `AidenProgramFields` (Hot / Cold brew), lists the notes (`AidenFitNotes`) and offers *Save recipe* and *Save and send to Aiden* (`save-send`). `AidenSendSheet` only sends: by itself (`auto`) when there's nothing to decide,
+  and a recipe that had to be fitted is shown first and saved as sent. Nothing is changed until saved or sent. Don't bring back a separate profile form, row or "Make it fit".
+  **This is the pattern for every brewer with profiles** (owner's choice 2026-12-25): a new `PROFILE_FORMATS` entry gets its own settings in the recipe editor in place of the standard recipe fields, limited to what that brewer takes, and *Save and send to <brewer>*. The UI says recipe or settings, not "profile" (except the Aiden's own Cold Brew profile and what's on the machine).
 - **Brewing on a Fellow Aiden** (owner's feedback 2026-12-25; `AidenSetupCard`, `AidenBrewScreen`, `AidenWaterNote` in AidenProfile.tsx): for a plan
   whose brewer takes Aiden profiles, Brew setup shows where the profile is instead of the pours, its main button is *Send to Aiden* / *Update on Aiden* until
   `onAiden`, and the phase `aiden` (what to do at the machine; persisted like setup) takes the timer's place (*Use the pour timer instead* stays); logged with
   no timeline. Water amounts the dial offers = `settings.aidenWater` (per person: ml | cups, own ranges, ml per cup; defaults in `src/shared/aidenwater.ts`,
-  from owners' reports, not Fellow): going on moves the water to the nearest and the coffee with it (ratio kept, said first); a saved recipe is never
-  changed. The assistant and Recommend a brew get `aidenWaterText` + `aidenBrewText`. **Baskets** follow the water (`basketFor`: ≤ 450 g single-serve cone, above = batch): the grind category is pour-over /
+  from owners' reports, not Fellow): going on moves the water to the nearest and the coffee with it (ratio kept, said first). The assistant and Recommend a brew get `aidenWaterText` + `aidenBrewText`. **Baskets** follow the water (`basketFor`: ≤ 450 g single-serve cone, above = batch): the grind category is pour-over /
   batch (`BASKET_METHOD`, Fellow's grind guidance), the batch basket takes 82.5 g of coffee (110 g cold; `maxDose`, Fellow's guide), and `AidenBrewScreen` names the basket, filter, shower-head dots and vessel.
-  The recipe editor's `AidenFitCard` lists what the Aiden can't do (`checkAiden`, src/shared/aidenfit.ts) and *Make it fit* changes only the form. **One program per brew** (`programFor`; owner's choices
+  Its quick ratios are `AIDEN_QUICK_RATIOS`. **One program per brew** (`programFor`; owner's choices
   2026-12-25): the recipe's usual profile with this brew's temperature (the first pulse of the basket in use; the other phases move with it) and a trial's pulses. The same program is previewed, sent, shown at the machine
   (`AidenRun`, persisted with the active brew) and logged (`aidenPours`: bloom from water ÷ profile ratio, no grams in labels), so never read the recipe's or profile's own temperature or steps for an Aiden's log. Sending another one changes the
   profile on the Aiden and keeps the usual one in `aidenProfile.oneOff`: the next brew's main button puts it back, *Save to recipe* or a plain save clears it, copies and items files take the usual one. Amounts
   (`aidenAmountsFor`): over the coffee limit or the 1.5 L tank, or locked water off the dial, nothing goes to the machine (Log brew stays). Another basket than the recipe's: `method` and the grind move to that basket's range
-  (`settingForMethod`). For next time on an Aiden: water moves only to a dial amount in the same basket, else the coffee makes the ratio (`aidenRatioTrial`); a technique is a number of `pulses`, judged by what was poured. A shared
+  (`settingForMethod`). For next time on an Aiden: a dose or water change becomes the coffee for another half-step ratio at the same water (`aidenRatioTrial`); a technique is a number of `pulses`, judged by what was poured. A shared
   recipe's brew.link is left out while it's older than the settings. Without a Fellow account Ready to brew stays the main button and the program is listed to enter by hand. Cold brew is
   the Aiden's own profile: nothing is sent. Advice for it is `programmed`: no hand techniques. Tests: `tests/aidenwater.test.mjs`, `tests/aidenfit.test.mjs`, e2e `aiden-brew.mjs` (same setup as `aiden.mjs`).
 - **Fellow Aiden profiles** (`src/shared/aiden.ts`, `src/server/fellow.ts`, `src/server/routes-aiden.ts`,
@@ -456,7 +462,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `gen` = which profile it is: new when one is added or added again after removal, kept through edits). Anything from outside
   (browser, brew.link, assistant) is read by `readAidenProfile` first: raw types as they are (no "false" → on, no missing
   switch → off), only `AIDEN_PROFILE_TYPES` (0, hot; cold brew refused). `aidenFromRecipe` maps a recipe and says what it
-  changed (`notes`, shown in the sheet): `aidenSteps` = pours are steps whose water target rises (stir/wait/Finish/prep are
+  changed (`notes`): `aidenSteps` = pours are steps whose water target rises (stir/wait/Finish/prep are
   cues, left out and named); bloom = first pour named bloom or ≤ half the water when more pours follow; pulses = the
   rest, average gap; snapped to `AIDEN_LIMITS` (pulses 1–60 s apart, Fellow's documented range), each move said, plus any gap
   1 s+ off the even spacing, co-timed or untimed pulses, and a first pour after 0:00 (including a bloom). Spacing uses
@@ -465,21 +471,18 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (Import asks which basket; also in Recipes' + menu, `import-brewlink`). Pulses off: `basketTemp` (the first pulse
   temperature) is the basket's brew temperature, editable and in Copy settings; °F options show a decimal.
   A profile only goes with a recipe whose brewer takes them (`takesAiden`, src/server/aiden-store.ts; at save and send;
-  removing always works, and Edit recipe keeps a Remove row after the brewer changes). Recipe POST/PUT take `aiden`
+  a recipe moved to another brewer or to cold brew keeps it stored but unused, so moving back updates the same one on the device). Recipe POST/PUT take `aiden`
   (`{profile, link?, fromRecipe?}` | null) saved in the same transaction (`nextAiden`): import, the editor and the
   assistant's Apply never leave a recipe without its profile. Items files carry gear `profiles` and a recipe's `aiden`
   (settings only; the result notes when its brewer isn't linked and the profile is left out; retried without it only when the save says the profile is the problem,
   `field: "aiden"` on the 400, and the result's `note` says so).
-  Never changes a profile or recipe by itself (*Refill from the recipe* is a button). Entry points: the recipe ⋯ menu and
-  Edit recipe's *Aiden profile* row (status + open, filled from the editor's on-screen values; its × (remove) is applied by Save
-  recipe, `PUT … {profile: null}`, and never touches the device). The assistant: recipe drafts carry `aidenProfile`
+  Entry points: the recipe ⋯ menu (`recipe-aiden`) and the editor. The assistant: recipe drafts carry `aidenProfile`
   (`AidenDraftOut`, loose; `checkAssistantDrafts` keeps it only for a brewer with `profiles` = aiden and only if
   `checkAidenProfile` passes: Fellow's fields, title made acceptable, every temperature given in range (extras too), the lists then
   fitted to the pulse count, nothing else moved; else cleared with a warning). The prompt gets `aidenLimitsText()` only when the person has such a brewer; the
   snapshot marks `takesAidenProfiles` gear and recipes with a profile, and `get_recipe` returns the profile with
   `hasBrewLink`/`brewLinkOutOfDate` (never device ids). In the app it rides beside the form (`changes()` → `aiden`, the
-  editor's `aidenDraft` prop / `resume.aiden`), shown in the editor's row and saved with the recipe (`aiden`); a change draft's
-  summary says "Aiden profile: added/replaced" and Apply saves it with the recipe, or PUTs only the profile when nothing else changed. The assistant
+  editor's `aidenDraft` prop / `resume.aiden`) and fills the editor's own fields; a change to how an Aiden recipe is brewed gets no Apply (`needsReview`), so it goes through the editor. The assistant
   never sends or makes brew.links. Sending (`POST
   /api/aiden/recipes/:id/send`, own recipes, one per person at a time; `deviceId` picks the Aiden: asked for, else the one
   it's on, else the only one on a first send (a profile whose Aiden is gone always asks), else 409 with `devices` before anything

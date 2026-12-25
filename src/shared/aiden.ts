@@ -333,6 +333,33 @@ export function profileBehind(r: ProfileSource, a: RecipeAiden | null | undefine
   return !!a?.fromRecipe && a.fromRecipe !== recipeFingerprint(r) && !sameProfile({ ...profileFromRecipe(r), title: a.profile.title }, { ...usualProfile(a), title: a.profile.title });
 }
 
+/**
+ * The program a recipe is on the Aiden: the one saved with it, or, for a recipe never saved for the Aiden (or whose pours changed
+ * since, outside the editor), one made from its steps, with what that changed. A new temperature alone moves the saved one's.
+ */
+export function recipeProgram(r: ProfileSource, a: RecipeAiden | null | undefined, fmtTemp?: (c: number) => string): { profile: AidenProfile; notes: string[] } {
+  if (a) {
+    const usual = usualProfile(a);
+    if (!profileBehind(r, a)) return { profile: usual, notes: [] };
+    try {
+      const [, water, tempC, steps] = JSON.parse(a.fromRecipe!) as [number, number, number | null, [number | null, number | null, boolean][]];
+      const now = JSON.parse(recipeFingerprint(r))[3] as typeof steps;
+      const same = now.length === steps.length && now.every(([at, g, b], i) => at === steps[i][0] && b === steps[i][2] && (g == null) === (steps[i][1] == null)
+        && (g == null || Math.abs(g / r.waterG - steps[i][1]! / water) < 0.01));
+      if (same) return { profile: r.tempC != null && r.tempC !== tempC ? programFor(usual, basketFor(r.waterG), { tempC: snap(r.tempC, AIDEN_LIMITS.temperature) }) : usual, notes: [] };
+    } catch { /* made from the steps below */ }
+  }
+  return aidenFromRecipe(r, fmtTemp);
+}
+/** A new recipe's program: Fellow's own defaults (96 °C, a 2× bloom for 30 s, then 3 pulses 23 s apart, or one pour for a batch). */
+export const AIDEN_START: AidenProfile = {
+  profileType: 0, title: "", ratio: 16, bloomEnabled: true, bloomRatio: 2, bloomDuration: 30, bloomTemperature: 96,
+  ssPulsesEnabled: true, ssPulsesNumber: 3, ssPulsesInterval: 23, ssPulseTemperatures: [96, 96, 96],
+  batchPulsesEnabled: true, batchPulsesNumber: 1, batchPulsesInterval: 23, batchPulseTemperatures: [96],
+};
+/** The Aiden's half-step ratio nearest to one. */
+export const aidenRatio = (ratio: number) => snap(ratio, AIDEN_LIMITS.ratio);
+
 /** The id in a brew.link ("https://brew.link/p/ws98", or the bare id); null if it isn't one. */
 export function brewLinkId(text: string): string | null {
   const s = text.trim();

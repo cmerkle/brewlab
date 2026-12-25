@@ -20,9 +20,9 @@ import { RatioCalculator, RatioFields, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
 import { calendarDateForZone, dayKey } from "../../shared/insights";
 import { caffeineShareMg } from "../../shared/caffeine";
-import { AidenBrewScreen, AidenProfileSheet, AidenSetupCard, AidenWaterNote, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
-import { aidenFromRecipe, aidenPours, basketFor, basketTemp, basketTemps, BASKETS, BASKET_METHOD, programFor, pulseCount, pulsesLogged, sameProfile, shiftProfileTemp, usualProfile } from "../../shared/aiden";
-import { aidenAmountsFor } from "../../shared/aidenfit";
+import { AidenBrewScreen, AidenSendSheet, AidenSetupCard, AidenWaterNote, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
+import { aidenPours, basketFor, basketTemp, BASKETS, BASKET_METHOD, programFor, pulseCount, pulsesLogged, sameProfile, shiftProfileTemp } from "../../shared/aiden";
+import { AIDEN_QUICK_RATIOS, aidenAmountsFor, asAidenRecipe } from "../../shared/aidenfit";
 import { AdviceCard, BrewTagFields, SliderFields, FollowUpCard, NextTimeBanner } from "./Advice";
 import type { FollowUp, Suggestion } from "../api";
 import { brewedSteps, differsFromPlan, lastPourGroup, plannedTimeline, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
@@ -307,7 +307,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const aiden = takesAidenProfile(plan, aidenBrewers);
   const aidenRecipe = aiden ? recipes.find((r) => r.id === plan.recipeId) ?? null : null;
   const aidenTheirs = !!aidenRecipe?.owner;
-  const [aidenSheet, setAidenSheet] = useState<"open" | "send" | "match" | null>(null);
+  const [aidenSheet, setAidenSheet] = useState<"again" | "send" | null>(null);
   const cold = aidenCold(planMethod);
   const { account: fellow } = useFellowAccount();
   // What it brews with: the amounts on its dial, and one program (the recipe's usual profile, with this brew's temperature and pulses
@@ -317,20 +317,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const aidenBasket = basketFor(aidenWater);
   const [pulses, setPulses] = useState<number | null>(resume?.pulses ?? null);
   const aidenSaved = aiden && !cold ? aidenRecipe?.aidenProfile ?? null : null;
-  const aidenUsual = useMemo(() => {
-    if (!aiden || cold) return null;
-    if (!aidenSaved) return aidenFromRecipe(aidenRecipe ?? plan).profile;
-    // The recipe was since given the temperature that was tried: the profile that has it is the usual one.
-    const usual = usualProfile(aidenSaved), t = aidenRecipe!.tempC, at = (p: typeof usual) => t != null && Math.abs(basketTemp(p, aidenBasket) - t) <= 0.25;
-    return !at(usual) && at(aidenSaved.profile) ? aidenSaved.profile : usual;
-  }, [aiden, cold, aidenSaved, aidenRecipe, plan, aidenBasket]);
+  // The recipe as the Aiden brews it: the recipe is the profile, so its temperature here is the one the Aiden is set to.
+  const aidenUsual = useMemo(() => (aiden && !cold ? asAidenRecipe(aidenRecipe ?? plan, aidenSaved, settings.aidenWater).profile : null),
+    [aiden, cold, aidenSaved, aidenRecipe, plan, settings.aidenWater]);
   const askedTemp = tempC != null && (plan.replay || tempC !== plan.tempC) ? Math.round(Math.min(99, Math.max(50, tempC)) * 2) / 2 : null;
   const program = aidenUsual && programFor(aidenUsual, aidenBasket, { tempC: askedTemp, pulses });
   const aidenAsks = !!program && !sameProfile(program, aidenUsual!);
   const onIt = !!program && !!aidenSaved && onAiden(aidenSaved) && sameProfile(program, aidenSaved.profile);
-  // The recipe says one temperature and its (tuned) profile another: the profile's is brewed, and the card says so.
-  const mismatch = program && aidenSaved && askedTemp == null && tempC != null && !basketTemps(program, aidenBasket).some((t) => Math.abs(t - tempC) <= 0.25)
-    ? Math.round(Math.min(99, Math.max(50, tempC)) * 2) / 2 : null;
   /** What the Aiden runs if this brew goes ahead now: the profile that's on it, else the program to enter by hand. */
   const runNow = (): AidenRun | null => !program ? null
     : aidenSaved && onAiden(aidenSaved) && (onIt || fellow?.connected !== false) ? { profile: aidenSaved.profile, ready: true, deviceName: aidenSaved.deviceName ?? null }
@@ -791,13 +784,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <button type="button" className="link" onClick={undoTrial}>Undo trial</button>
           </div>}
           <div className="group">
-            <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
+            <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel} quick={aiden && !cold ? AIDEN_QUICK_RATIOS : undefined}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
             </RatioFields>
             {aiden && <AidenWaterNote held={held} cold={cold} />}
           </div>
-          {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} cold={cold} water={aidenWater} program={program} onIt={onIt} asks={aidenAsks} mismatch={mismatch} blocked={!valid || !!amounts?.blocked} connected={fellow?.connected !== false && !setup?.demo}
-            onOpen={() => setAidenSheet("open")} onSend={() => setAidenSheet("send")} onMatch={() => setAidenSheet("match")} onSkip={() => toAiden()} />}
+          {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} cold={cold} water={aidenWater} program={program} onIt={onIt} asks={aidenAsks} blocked={!valid || !!amounts?.blocked} connected={fellow?.connected !== false && !setup?.demo}
+            onSend={() => setAidenSheet("send")} onSkip={() => toAiden()} />}
           {!aiden && timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
           {target != null && <dl className="card rows"><div data-testid="sd-target"><dt>Target time</dt><dd>{fmtTarget(target)}{timeScale !== 1 ? <span className="small muted"> · Adjusted for dose</span> : null}</dd></div></dl>}
           {!aiden && timedSteps && dose !== plan.doseG && (
@@ -815,7 +808,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </div>
           )}
           <div className="group">
-          <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp" hint={program && (mismatch != null || (askedTemp != null && !onIt)) ? "The Aiden brews at its profile's temperature: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={tempC} onChange={setTempC} /></Field>
+          <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={aidenUsual && askedTemp == null && tempC != null ? basketTemp(aidenUsual, aidenBasket) : tempC} onChange={setTempC} /></Field>
           {bagPicker("sd-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
           </div>
@@ -888,7 +881,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       )}
 
       {phase === "aiden" && (
-        <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("open") : undefined}
+        <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
           dose={dose ?? 0} water={water ?? 0} grind={fmtGrind(grind, grinder)} grinderName={choice.grinderName} onTimer={ready} />
       )}
 
@@ -1036,10 +1029,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         if (!problem) setStepEdit(null);
         return problem;
       }} />}
-    {aidenSheet && aidenRecipe && <AidenProfileSheet recipe={aidenRecipe} onClose={() => setAidenSheet(null)}
-      start={!program || aidenSheet === "open" ? null : aidenSheet === "match" ? (() => { const p = shiftProfileTemp(program, mismatch ?? basketTemp(program, aidenBasket), aidenBasket); return { profile: p, usual: p, basket: aidenBasket }; })()
-        : { profile: program, usual: aidenUsual!, basket: aidenBasket }}
-      onSent={aidenSheet !== "open" || phase === "aiden" ? toAiden : undefined} />}
+    {aidenSheet && aidenRecipe && <AidenSendSheet recipe={aidenRecipe} auto onClose={() => setAidenSheet(null)} onSent={toAiden}
+      run={program && { profile: aidenSheet === "again" && aidenRun ? aidenRun.profile : program, usual: aidenUsual!, basket: aidenBasket }} />}
     {calc && <RatioCalculator onClose={() => setCalc(false)} initial={{ doseG: dose, waterG: water }} />}
     </>
   );
