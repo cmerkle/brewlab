@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.1
 
 - CoffeeJSON: a step that stirs, waits or presses while the water goes to a target is named for what it is ("Stir", with its target)
   instead of as a pour.
