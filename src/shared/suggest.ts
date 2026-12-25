@@ -262,6 +262,16 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   return { basis: "rules", diagnosis: leans[0].lean, headline: top.label, changes, note: null };
 }
 
+/** A change between two brews (`bracketAdvice`), made one the Aiden can brew; other brewers' pass through. */
+export function fitBracketToAiden(advice: Advice | null, input: AdviceInput): Advice | null {
+  const c = advice?.changes[0];
+  if (!c || (c.kind !== "water" && c.kind !== "dose") || c.to == null || !input.aidenWater || !input.doseG || !input.waterG) return advice;
+  // Only a half-step ratio between the two brews: without one there is nothing to split.
+  const fits = aidenRatioTrial({ kind: c.kind, to: c.to }, input.doseG, input.waterG, input.method === "coldbrew"), ratio = fits && input.waterG / fits.to;
+  const now = input.waterG / input.doseG, half = Math.abs((c.kind === "water" ? c.to / input.doseG : input.waterG / c.to) - now);
+  return fits && Math.abs(ratio! - now) < 2 * half - 0.05 ? { ...advice!, changes: [doseChange(input, fits.to, c.why)] } : null;
+}
+
 function techniqueTrial(input: AdviceInput, word: BrewWord): { text: string; pulses?: number } | null {
   if (!word.fewerPours) return word.tip ? { text: word.tip } : null;
   if (input.programmed) {

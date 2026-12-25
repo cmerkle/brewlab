@@ -2,7 +2,7 @@
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
 // plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
 // goes in the prompt so the model knows what exists; the tools give the details and everything older.
-import { coffeeFor, fitAidenWater } from "../shared/aidenwater.js";
+import { basketAt, coffeeFor, fitAidenWater } from "../shared/aidenwater.js";
 import { fmtElevation } from "../shared/elevation.js";
 import { fmtTarget, scaleTarget, targetWords } from "../shared/target.js";
 import { z } from "zod";
@@ -21,7 +21,7 @@ import { applyFilter, bestCup, changesBetween, comparableTo, comparePair, compas
 import { ratingDrivers } from "../shared/insights.js";
 import { dialToValue, valueToDial } from "../shared/grind.js";
 import { roastLevelOf } from "../shared/stash.js";
-import { doseGrindMove, roastGrindMove, moveGrind, rangeFor, effectiveRanges } from "../shared/grind.js";
+import { doseGrindMove, roastGrindMove, moveGrind, rangeFor, effectiveRanges, settingForMethod } from "../shared/grind.js";
 import { heldAmounts, scaleSteps, scaleStepTimes, timeFactor, type Step } from "../shared/brew.js";
 import { unitsFor } from "../shared/water.js";
 import { tasteSummary, describe } from "./taste.js";
@@ -37,7 +37,8 @@ import { normalizeDrink, normalizeMilk } from "../shared/drinks.js";
 /** The drink words (catalog/brew-vocab.json), and a drink or milk compared in the list's spelling, case folded. */
 const sameWord = (a: string | null | undefined, b: string | null) => b != null && a != null && fold(a) === fold(b);
 import { httpUrl } from "../shared/url.js";
-import { AIDEN_PROFILES } from "../shared/aiden.js";
+import { AIDEN_PROFILES, BASKETS, BASKET_METHOD, aidenPours, basketTemp, basketWords, bothBaskets, eitherBasket, maxDose, programFor, sameProfile, type AidenBasket } from "../shared/aiden.js";
+import { aidenRatios, asAidenRecipe } from "../shared/aidenfit.js";
 import { blendWords } from "../shared/composition.js";
 const parseJson = (x: unknown) => { try { return typeof x === "string" ? JSON.parse(x) : null; } catch { return null; } };
 
@@ -77,7 +78,7 @@ const once = <T,>(load: () => T) => { let v: T | undefined; return () => (v ??= 
 export interface Focus {
   kind: "bag" | "recipe" | "brew" | "setup";
   id?: number | string | null;
-  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null } | null;
+  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; aidenBasket?: AidenBasket | null; aidenRatio?: number | null; aidenPulses?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null } | null;
 }
 
 /** Local midnight after a YYYY-MM-DD day: the next calendar day, not +24 h (a daylight-saving day is 23 or 25 hours). */
@@ -116,6 +117,29 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   const allRecipes = once(() => visibleRecipes(db, uid));
   const gearRows = visibleRows(db, uid, "gear", { order: "type, name" }).map(gearRow);
   const grinder = (id: string) => gearRows.find((g: any) => g.id === id && g.type === "grinder");
+  /** A recipe set up on a Fellow Aiden, as Brew setup does it: what the dial takes, this brew's program, and the coffee it will ask for. */
+  function aidenSetup(r: any, was: string | null, a: { doseG?: number; waterG?: number; aidenBasket?: AidenBasket; aidenRatio?: number; aidenTempC?: number; aidenPulses?: number }, why: string[]) {
+    const w = settings.aidenWater, cold = was === "coldbrew", at = asAidenRecipe({ ...r, method: was }, r.aidenProfile, w);
+    why.push(...at.notes);
+    const asked = a.waterG ?? (a.doseG != null ? a.doseG * at.ratio : at.waterG), pick = a.aidenBasket ?? at.basket;
+    const dial = (!cold && a.aidenBasket && fitAidenWater(asked, w, a.aidenBasket)) || fitAidenWater(asked, w), waterG = dial?.nearest.g ?? asked, label = dial?.nearest.label ?? `${waterG} ml`;
+    if (Math.abs(waterG - asked) >= 0.05) why.push(`The nearest water amount the Aiden can be set to is ${label}.`);
+    const basket = basketAt(waterG, pick, w), can = aidenRatios(waterG), max = maxDose(waterG, cold);
+    if (cold) {
+      const doseG = a.doseG ?? coffeeFor(waterG, at.ratio);
+      return { written: "coldbrew", method: "coldbrew", doseG, waterG, tempC: r.tempC, steps: at.steps, aiden: { water: label, maxCoffeeG: max, tooMuchCoffee: max != null && doseG > max, note: "Cold brew uses the Aiden's own Cold Brew profile: nothing is sent." } };
+    }
+    const want = a.aidenRatio ?? at.ratio, ratio = can.reduce((b, x) => (Math.abs(x - want) < Math.abs(b - want) ? x : b), can[0]);
+    if (ratio !== want) why.push(`Set to 1:${ratio}: the closest ratio the Aiden takes with this much water.`);
+    const asks = coffeeFor(waterG, ratio), doseG = a.doseG ?? asks;
+    const tempC = a.aidenTempC != null && a.aidenTempC !== at.tempC ? Math.round(Math.min(99, Math.max(50, a.aidenTempC)) * 2) / 2 : null;
+    const p = programFor(at.profile!, basket, { ratio, tempC, pulses: a.aidenPulses ?? null }), program = eitherBasket(waterG, basket) ? bothBaskets(p, basket) : p;
+    const saved = r.aidenProfile, there = !!saved?.deviceProfileId && !saved.stale && !saved.createPending && sameProfile(saved.profile, program);
+    return { written: at.method, method: BASKET_METHOD[basket], doseG, waterG, tempC: basketTemp(program, basket), steps: aidenPours(program, waterG, basket), aiden: {
+      basket: BASKETS[basket], water: label, setRatio: `1:${ratio}`, coffeeItAsksForG: asks, pours: basketWords(program, basket), maxCoffeeG: max, tooMuchCoffee: max != null && doseG > max,
+      ...(Math.abs(doseG - asks) >= 0.05 ? { note: `The Aiden asks for ${asks} g; with ${doseG} g it brews at 1:${(waterG / doseG).toFixed(1)}. Its bloom is still the one for ${asks} g.` } : {}),
+      ...(r.owner ? {} : { onTheAiden: there ? "as last sent, ready for this brew" : "not set for this brew: Brew setup's main button sends it" }) } };
+  }
   const caffeineBrief = (b: { caffeineMg?: number | null; share?: number }) => b.caffeineMg == null ? {} : {
     estimatedCaffeineMg: Math.round(caffeineShareMg(b)),
     estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
@@ -507,8 +531,10 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     },
     {
       name: "brew_setup",
-      description: "What Brew setup would show for a recipe with another dose, water, bag or grinder, using the person's own settings (ratio held, steps scaled to the water, grind converted between grinders and moved for dose and roast, step times stretched for the dose when that setting is on). Use its numbers for drafts based on a recipe.",
-      input: z.object({ recipeId: z.number().int(), doseG: z.number().min(0.1).max(500).optional(), waterG: z.number().min(1).max(5000).optional(), bagId: z.number().int().optional(), grinderId: z.string().max(100).optional() }),
+      description: "What Brew setup would show for a recipe with another dose, water, bag or grinder, using the person's own settings (ratio held, steps scaled to the water, grind converted between grinders and moved for dose and roast, step times stretched for the dose when that setting is on). For a Fellow Aiden: the basket, a water amount on its dial, the ratio it's set to, the coffee it will ask for, what it pours, and whether it has to be sent. Use its numbers for drafts based on a recipe.",
+      input: z.object({ recipeId: z.number().int(), doseG: z.number().min(0.1).max(500).optional(), waterG: z.number().min(1).max(5000).optional(), bagId: z.number().int().optional(), grinderId: z.string().max(100).optional(),
+        aidenBasket: z.enum(["ss", "batch"]).optional().describe("Fellow Aiden only: ss = single-serve, batch"), aidenRatio: z.number().min(1).max(30).optional().describe("Fellow Aiden only: the ratio to set (water per 1 of coffee)"),
+        aidenTempC: z.number().min(0).max(100).optional().describe("Fellow Aiden only: another temperature for this brew"), aidenPulses: z.number().int().min(1).max(10).optional().describe("Fellow Aiden only: another number of pulses for this brew") }),
       run: (a) => {
         const r = visibleRecipe(db, uid, a.recipeId);
         if (!r) return { label: "Brew setup", result: { error: "No recipe with that id is visible to this person." } };
@@ -516,8 +542,9 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const target = a.grinderId != null ? grinder(a.grinderId) : grinder(r.grinderId);
         if (a.grinderId != null && !target) return { label: "Brew setup", result: { error: "That grinder isn't in this person's gear." } };
         const brewer: any = gearRows.find((g: any) => g.id === r.brewerId);
-        const method = (r.method ?? brewer?.defaultMethod ?? null) as Method | null;
         const why: string[] = [];
+        const onAiden = brewer?.profiles === AIDEN_PROFILES ? aidenSetup(r, r.method ?? brewer.defaultMethod ?? null, a, why) : null;
+        const written = (onAiden?.written ?? r.method ?? brewer?.defaultMethod ?? null) as Method | null, method = (onAiden?.method ?? written) as Method | null;
         let setting: number | null = r.grindSetting;
         const source = grinder(r.grinderId);
         // No grinder of this person's to read it on (a shared recipe's grinder they can't see): a bare dial number
@@ -528,29 +555,29 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           if (!source) { setting = null; why.push(r.grinderId ? "The recipe's grinder isn't one of yours, so its setting can't be converted." : "The recipe has no grinder to convert from."); }
           else if (!method) { setting = null; why.push("The recipe has no method, so its grind can't be converted."); }
           else {
-            const c = convertSetting(setting, source, target, method);
+            const c = convertSetting(setting, source, target, written!);
             setting = c.ok ? c.value : null;
             why.push(c.ok ? `Converted from ${source.name} ${fmtGrind(r.grindSetting, source)}.` : c.message);
           }
         }
-        const { doseG: dose, waterG: water } = heldAmounts(r.doseG, r.waterG, a.doseG, a.waterG);
-        if (a.waterG != null && a.doseG == null && dose !== r.doseG) why.push(`Coffee ${dose} g to hold the recipe's ratio.`);
+        // The Aiden's other basket has its own grind range: the same place in it, which already allows for the size.
+        if (method !== written && target && written && method && setting != null) { setting = settingForMethod(setting, target, written, method); why.push(setting == null ? "No grind for the other basket: this grinder has no range for it." : "Grind moved to the same place in the other basket's range: a starting point."); }
+        const { doseG: dose, waterG: water } = onAiden ?? heldAmounts(r.doseG, r.waterG, a.doseG, a.waterG);
+        if (!onAiden && a.waterG != null && a.doseG == null && dose !== r.doseG) why.push(`Coffee ${dose} g to hold the recipe's ratio.`);
         const bagRow = a.bagId != null ? visibleRow(db, uid, "stash", a.bagId) : r.inventoryId != null ? visibleRow(db, uid, "stash", r.inventoryId) : null;
-        const fit = brewer?.profiles === AIDEN_PROFILES ? fitAidenWater(water, settings.aidenWater) : null;
-        if (fit && !fit.exact) why.push(`The Aiden can't be set to ${water} g of water: Brew setup uses ${fit.nearest.label} with ${coffeeFor(fit.nearest.g, water / dose)} g of coffee.`);
         if (a.bagId != null && !bagRow) return { label: "Brew setup", result: { error: "No bag with that id is visible to this person." } };
         if (target && method && setting != null) {
           const roast = roastGrindMove(target, method, setting, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge);
-          const doseMove = doseGrindMove(target, method, setting, r.doseG, dose, settings.doseNudge);
+          const doseMove = method !== written ? 0 : doseGrindMove(target, method, setting, r.doseG, dose, settings.doseNudge);
           const moved = moveGrind(target, setting, doseMove + (roast?.move ?? 0));
           const finerUp = effectiveRanges(target)?.direction === "finer-up";
           if (moved) { why.push(`Grind moved ${(moved.delta > 0) !== finerUp ? "coarser" : "finer"} for ${[doseMove ? "the dose" : null, roast?.move ? "the roast" : null].filter(Boolean).join(" and ")} (your Brew setup settings)${contactDial(target) == null ? `, sized assuming ${target.name}'s burrs touch at 0 (not calibrated)` : ""}.`); setting = moved.dial; }
         }
-        const factor = timeFactor(r.doseG, dose, settings.timeNudge.enabled ? settings.timeNudge.percent : null);
+        const factor = onAiden ? 1 : timeFactor(r.doseG, dose, settings.timeNudge.enabled ? settings.timeNudge.percent : null);
         if (factor !== 1) why.push(`Step times × ${factor.toFixed(2)} for the dose (your timing setting).`);
-        const steps = scaleStepTimes(water !== r.waterG ? scaleSteps(r.steps as Step[], r.waterG, water) : r.steps, factor);
+        const steps = onAiden?.steps ?? scaleStepTimes(water !== r.waterG ? scaleSteps(r.steps as Step[], r.waterG, water) : r.steps, factor);
         const targetSec = scaleTarget(r.targetSec, factor); // the target moves with the steps, like Brew setup's
-        return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: r.tempC,
+        return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: onAiden ? onAiden.tempC : r.tempC, ...(onAiden ? { aiden: onAiden.aiden } : {}),
           grinder: target ? { id: target.id, name: target.name } : null, grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
           hasRange: Boolean(target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, why, steps,
           ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}),
@@ -565,7 +592,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       run: (a) => {
         const owned = new Set(gearRows.map((g: any) => g.catalogId).filter(Boolean));
         const items = loadCatalog().gear.filter((g) => (!a.type || g.type === a.type) && matches(a.query, g.name, g.brand, g.category)).slice(0, 15)
-          .map((g) => ({ libraryId: g.id, name: g.name, brand: g.brand, type: g.type, category: g.category, units: g.units ?? null, defaultMethod: g.defaultMethod ?? null, ...(g.variants?.length ? { variants: g.variants } : {}),
+          .map((g) => ({ libraryId: g.id, name: g.name, brand: g.brand, type: g.type, category: g.category, units: g.units ?? null, defaultMethod: g.defaultMethod ?? null, ...(g.profiles === AIDEN_PROFILES ? { takesAidenProfiles: true } : g.automatic ? { brewsByItself: true } : {}), ...(g.variants?.length ? { variants: g.variants } : {}),
             ...(g.grindRanges ? { dial: { min: g.grindRanges.min ?? null, max: g.grindRanges.max ?? null }, methodRanges: g.grindRanges.methods, cannotGrind: g.grindRanges.unsupported ?? [] } : {}),
             rangeSource: g.rangeInfo?.source ?? null, owned: owned.has(g.id) }));
         return { label: "gear library", result: { items } };
@@ -581,7 +608,8 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     if (f.kind === "brew") { const r = runTool("get_brew", { id: Number(f.id) }); return !r || r.error ? null : { brew: r }; }
     if (f.kind === "setup" && f.setup) {
       const s = f.setup;
-      const setup = s.recipeId != null ? runTool("brew_setup", { recipeId: s.recipeId, ...(s.doseG != null ? { doseG: s.doseG } : {}), ...(s.waterG != null ? { waterG: s.waterG } : {}), ...(s.bagId != null ? { bagId: s.bagId } : {}), ...(s.grinderId != null ? { grinderId: s.grinderId } : {}) }) : null;
+      const setup = s.recipeId != null ? runTool("brew_setup", { recipeId: s.recipeId, ...(s.doseG != null ? { doseG: s.doseG } : {}), ...(s.waterG != null ? { waterG: s.waterG } : {}), ...(s.bagId != null ? { bagId: s.bagId } : {}), ...(s.grinderId != null ? { grinderId: s.grinderId } : {}),
+        ...(s.aidenBasket ? { aidenBasket: s.aidenBasket } : {}), ...(s.aidenRatio != null ? { aidenRatio: s.aidenRatio } : {}), ...(s.aidenPulses != null ? { aidenPulses: s.aidenPulses } : {}), ...(s.aidenRatio != null && s.tempC != null ? { aidenTempC: s.tempC } : {}) }) : null;
       const bag = s.bagId != null ? runTool("get_bag", { id: s.bagId }) : null;
       return { brewSetup: { onScreen: { doseG: s.doseG ?? null, waterG: s.waterG ?? null, tempC: s.tempC ?? null, grindSetting: s.grindSetting ?? null, grinderId: s.grinderId != null && grinder(s.grinderId) ? s.grinderId : null,
         ...(s.drink || s.milkG != null || s.milkType ? { drink: s.drink ?? null, milkG: s.milkG ?? null, milkType: s.milkType ?? null } : {}) },

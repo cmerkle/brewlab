@@ -128,6 +128,7 @@ With an AI provider connected, the Brewlab assistant can write recipes for your 
 
 - A new recipe comes as a draft set up for the Aiden. *Review recipe* opens it with the suggested settings in the editor's own fields.
 - A change to how a recipe is brewed on the Aiden is reviewed in the editor (there is no one-tap **Apply** for it), so what you save is what the Aiden can do.
+- Ask about a brew ("what if I make 900 g?", "a bit stronger?") and it works it out as Brew setup does: the basket, an amount on the dial, the ratio to set and the coffee the Aiden will ask for. Opened from Brew setup, it knows what you've picked there.
 - Settings outside the Aiden's limits are left out, and the reply says why.
 - The assistant never sends anything to your Aiden: tap *Save and send to Aiden*.
 

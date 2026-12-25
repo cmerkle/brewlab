@@ -920,7 +920,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               onAdd={() => setStepEdit({ index: null, step: { label: "", detail: null, targetWaterG: water, atSec: (steps.at(-1)?.atSec ?? 0) + 30 } })} />
             {own && <button type="button" className="link small" data-testid="steps-reset" onClick={() => setOwn(null)}>Use the recipe's steps</button>}
           </section>}
-          {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: choice.grinderId ?? null, doseG: dose, waterG: water, tempC, grindSetting: grind, ...drinkPayload(drink) } })}>Ask the assistant about this brew</button>}
+          {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: choice.grinderId ?? null, doseG: dose, waterG: water, tempC, grindSetting: grind, ...(aiden && !cold ? { aidenBasket, aidenRatio: aidenSet, aidenPulses: pulses } : {}), ...drinkPayload(drink) } })}>Ask the assistant about this brew</button>}
         </div>
       )}
 

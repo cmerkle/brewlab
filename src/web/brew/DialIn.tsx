@@ -14,8 +14,9 @@ import { ratingDrivers } from "../../shared/insights";
 import { bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePair, changesBetween, outcomesOf, outcomeOf, scatterOf, trendOf, bestGroup, applyFilter, comparableTo, filterOptions, FILTER_KEYS, ANY, type DialBrew, type DialFilter, type Outcome } from "../../shared/dialin";
 import { agesAt, type BagLife } from "../../shared/coffee";
 import { dialToValue, valueToDial, fmtGrind } from "../../shared/grind";
-import { adviseFromRules, stepWord, type SliderDef } from "../../shared/suggest";
+import { adviseFromRules, fitBracketToAiden, stepWord, type AdviceInput, type SliderDef } from "../../shared/suggest";
 import { bracketAdvice } from "../../shared/brew-trial";
+import { AIDEN_PROFILES } from "../../shared/aiden";
 import { methodOf } from "../grindui";
 import { timelineDiffs } from "../../shared/timeline";
 import { MetricCards, grindMetric, type Metric } from "../cards";
@@ -196,11 +197,15 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
   const L = next.latest;
   const grinder = gear.find((g) => g.id === L.grinderId) ?? null;
   const trial = (b: Brew) => ({ ...b, method: methodOf(b, gear) });
-  const advice = bracketAdvice(trial(L), brews.filter((b) => b.mine !== false).map(trial), grinder, vocab) ?? adviseFromRules({
+  // A machine that pours by itself gets no advice about pouring, and an Aiden only what it can be set to (like For next time).
+  const brewer = gear.find((g) => g.id === L.brewerId && g.type === "brewer"), programmed = brewer?.profiles === AIDEN_PROFILES, automatic = !programmed && Boolean(brewer?.automatic);
+  const input: AdviceInput = {
     ratings: [L.rating!], tasteTags: L.tasteTags, processTags: L.processTags, sliders: [L.sliders ?? {}], steps: L.steps,
     doseG: L.doseG, waterG: L.waterG, tempC: L.tempC, grindSetting: L.grindSetting, method: methodOf(L, gear), grinder,
     totalTimeSec: L.totalTimeSec ?? L.timeline?.finishSec, targetSec: L.targetSec, targetMarginPct: settings.targetMarginPct,
-  }, vocab, settings.brewAdvice.belowRating);
+    programmed, automatic, ...(programmed ? { aidenWater: settings.aidenWater } : {}),
+  };
+  const advice = fitBracketToAiden(bracketAdvice(trial(L), brews.filter((b) => b.mine !== false).map(trial), grinder, vocab), input) ?? adviseFromRules(input, vocab, settings.brewAdvice.belowRating);
   const one = advice.changes[0] ?? null;
   // The rule's numbers when it has them: "Grind finer: 22 → 21 clicks".
   const nums = one && one.from != null && one.to != null
@@ -245,7 +250,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
           <strong className="dial-next-head">Same settings as your best</strong>
           <p data-testid="dial-next-same">Your latest ({fmtRating(L.rating!)}★) used exactly the settings of your {fmtRating(t.rating!)}★ cup on {fmtDate(t.brewedAt)}, so they probably weren't the difference.
             {other.length > 0 ? <> What did differ: {other.map((row) => `${row.label.toLowerCase()} ${row.get(L)} (best: ${row.get(t)})`).join(", ")}.</> : null}
-            {" "}Pouring, grind consistency or the coffee's age is likelier. Brew it the same way again before changing anything.</p>
+            {" "}{programmed || automatic ? "Grind consistency" : "Pouring, grind consistency"} or the coffee's age is likelier. Brew it the same way again before changing anything.</p>
           {oneText && <p className="muted small">If it's {tasted.length ? tasted.join(" and ") : "off"} again, then: {oneText.replace(/^./, (c) => c.toLowerCase())}.</p>}
         </>;
       })()}

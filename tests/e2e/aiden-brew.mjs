@@ -328,6 +328,35 @@ try {
   await send();
   ok((await request("GET", "recipes")).filter((r) => r.name === "Suggested" && r.aidenProfile?.deviceProfileId).length === 1, "a recommendation: Save and brew, Send to Aiden, brew");
 
+  // The rest of Brewlab knows about it too. The assistant gets what Brew setup has on screen: basket, ratio and pulses.
+  const one = await request("POST", "recipes", { name: "One cup", brewerId: aiden.id, method: "pourover", doseG: 20, waterG: 320, tempC: 94, steps: [] });
+  let asked = null;
+  await page.route("**/api/assistant", (r) => { asked = r.request().postDataJSON(); return r.fulfill({ json: { answer: "Fine.", sources: [], warnings: [], lookups: [], brews: [], recipes: [], gear: [], bags: [], waters: [], actions: [] } }); });
+  await openBrew(one.id);
+  await page.selectOption("#sd-water", "450");
+  await page.getByTestId("ask-setup").click();
+  await page.locator("#assistant-message").fill("Is this strong?");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByText("Fine.", { exact: true }).waitFor();
+  ok(asked.focus.setup.aidenBasket === "ss" && asked.focus.setup.aidenRatio === 16 && asked.focus.setup.waterG === 450, "the assistant is told the basket and ratio on screen");
+  // Log a brew with more water than the recipe's basket takes: logged as the batch basket.
+  await page.goto(`${base}/#/brew/log`);
+  await page.reload();
+  await page.getByRole("button", { name: "Log a brew" }).first().click();
+  await page.selectOption("#bl-recipe", String(one.id));
+  await page.fill("#bl-water", "900");
+  const logged = page.waitForResponse((r) => r.url().endsWith("/api/brews") && r.request().method() === "POST");
+  await page.getByRole("dialog").getByRole("button", { name: /^(Save|Log)/ }).last().click();
+  const big = await (await logged).json();
+  ok(big.waterG === 900 && big.method === "batch", "Log a brew: 900 g is the batch basket, whatever the recipe's is");
+  // The coffee page: nothing about pouring by hand for a machine that pours.
+  const lot = await request("POST", "inventory", { name: "Machine lot" });
+  for (const day of [1, 2]) await request("POST", "brews", { inventoryId: lot.id, coffee: "Machine lot", brewerId: aiden.id, method: "pourover", doseG: 20, waterG: 320, rating: 2.5, processTags: ["dry spots"], brewedAt: `2026-01-0${day}T08:00:00.000Z` });
+  await page.goto(`${base}/#/brew/stash/bag-${lot.id}`);
+  await page.reload();
+  const nextCup = await page.getByTestId("dial-next").first().innerText();
+  ok(!/swirl|pour/i.test(nextCup), "the coffee page's Next cup has no hand pouring for an Aiden");
+
   // Without a Fellow account: straight on, with the settings to enter by hand.
   await request("DELETE", "aiden/account");
   await openBrew(full.id);

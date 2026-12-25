@@ -10,7 +10,7 @@ import { getSettings } from "./settings.js";
 import { loadBrewVocab } from "./catalog.js";
 import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
-import { adviceTrialScale, adviseFromRules, leansOf, somethingOff, stepWord, pulsesText, doseChange, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
+import { adviceTrialScale, adviseFromRules, fitBracketToAiden, leansOf, somethingOff, stepWord, pulsesText, doseChange, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
 import { bracketAdvice, changedTrialFields, sameTrialPours, sameTrialSetup, type TrialBrew } from "../shared/brew-trial.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, pulsesLogged } from "../shared/aiden.js";
 import { aidenRatioTrial } from "../shared/aidenfit.js";
@@ -266,13 +266,7 @@ export function bracketForBrew(db: DB, input: ReturnType<typeof adviceInput>, vo
   const past = current.inventoryId == null ? [] : db.prepare(`SELECT * FROM brews
     WHERE userId=? AND inventoryId=? AND brewedAt<=? AND id<>?
     ORDER BY brewedAt DESC, id DESC LIMIT 12`).all(current.userId, current.inventoryId, current.brewedAt, current.id);
-  const advice = bracketAdvice(asTrial(db, current), past.map((b) => asTrial(db, b)), input.grinder, vocab);
-  const c = advice?.changes[0];
-  if (!c || (c.kind !== "water" && c.kind !== "dose") || c.to == null || !input.aidenWater || !input.doseG || !input.waterG) return advice;
-  // Only a half-step ratio between the two brews: without one there is nothing to split.
-  const fits = aidenRatioTrial({ kind: c.kind, to: c.to }, input.doseG, input.waterG, input.method === "coldbrew"), ratio = fits && input.waterG / fits.to;
-  const now = input.waterG / input.doseG, half = Math.abs((c.kind === "water" ? c.to / input.doseG : input.waterG / c.to) - now);
-  return fits && Math.abs(ratio! - now) < 2 * half - 0.05 ? { ...advice!, changes: [doseChange(input, fits.to, c.why)] } : null;
+  return fitBracketToAiden(bracketAdvice(asTrial(db, current), past.map((b) => asTrial(db, b)), input.grinder, vocab), input);
 }
 
 export function suggestionRow(r: any): Suggestion | null {

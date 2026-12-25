@@ -87,7 +87,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null };
+export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null };
 /**
  * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
@@ -111,7 +111,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     variants: (src?.variants ?? draft?.variants ?? []).join(", "),
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     profiles: (src?.profiles ?? null) as string | null,
-    automatic: src?.automatic === true,
+    automatic: (src?.automatic ?? draft?.automatic) === true,
     category: (src?.category ?? "") as string,
     coffeejsonId: src?.coffeejsonId ?? "",
     step: base?.step ?? null as number | null,

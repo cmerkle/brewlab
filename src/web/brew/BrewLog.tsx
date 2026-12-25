@@ -23,6 +23,8 @@ import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS } from "../../shared/grind";
+import { AIDEN_PROFILES, BASKET_METHOD, basketOf } from "../../shared/aiden";
+import { basketAt } from "../../shared/aidenwater";
 import { WaterSelect } from "./Water";
 import { dayKey } from "../../shared/insights";
 import { localDay } from "../../shared/filters";
@@ -525,6 +527,9 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   const pickedRecipe = recipes.find((r) => r.id === f.recipeId) ?? null;
   const knownBrewer = gear.find((g) => g.id === f.brewerId);
   const logMethod = brew?.method ?? pickedRecipe?.method ?? (knownBrewer ? methodOf({ method: null, brewerId: f.brewerId }, gear) : null);
+  // On an Aiden the method says which basket: the recipe's (or the brew's own), unless only the other one takes this much water.
+  const aidenMethod = knownBrewer?.profiles === AIDEN_PROFILES && logMethod !== "coldbrew" && held.water != null && (!brew || held.water !== brew.waterG)
+    ? BASKET_METHOD[basketAt(held.water, basketOf(held.water, brew?.method ?? pickedRecipe?.method), settings.aidenWater)] : null;
   const drinkShown = logMethod ? Boolean(vocab && asksDrink(logMethod, vocab)) : Boolean(f.drink || f.milkG != null || f.milkType);
   const waterLabel = gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "yield" : "water";
   // "Steps as brewed": an edit keeps the brew's record (or offers its steps to correct); a new log takes its recipe's steps, scaled
@@ -579,7 +584,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
       // The drink only where it's asked (a recipe's latte doesn't follow it onto a V60 brew).
       ...(vocab && !drinkShown ? { drink: null, milkG: null, milkType: null } : drinkPayload(drinkValue(f))),
       // A new log from a recipe records the recipe's method, so the server judges the drink as the form did.
-      ...(!brew && pickedRecipe?.method ? { method: pickedRecipe.method } : {}),
+      ...(aidenMethod ? { method: aidenMethod } : !brew && pickedRecipe?.method ? { method: pickedRecipe.method } : {}),
       // A new brew keeps its recipe's target time; an edit keeps the brew's own (the server merges it).
       ...(!brew && recipeOf?.targetSec != null ? { targetSec: recipeOf.targetSec } : {}),
       ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };

@@ -162,6 +162,14 @@ test("assistant: Fellow Aiden profiles on recipe drafts (only for an Aiden, only
   r = (await admin("POST", "/api/assistant", msg)).body;
   assert.equal(r.recipes[0].aidenProfile, null); assert.match(notes(r), /only go with a recipe for a Fellow Aiden/);
 
+  // Gear drafts say whether a brewer brews by itself (null when it isn't said).
+  reply.recipeDraft = null;
+  reply.gearDraft = { name: "Office drip", type: "brewer", brand: null, details: null, units: null, burrs: null, defaultMethod: "batch", automatic: true };
+  assert.equal((await admin("POST", "/api/assistant", msg)).body.gear[0].automatic, true);
+  delete reply.gearDraft.automatic;
+  assert.equal((await admin("POST", "/api/assistant", msg)).body.gear[0].automatic, null);
+  reply.gearDraft = null;
+
   // A profile for an existing recipe on the Aiden (editId only): kept; get_recipe shows the current profile without device ids.
   const recipe = (await admin("POST", "/api/recipes", { name: "Aiden existing", brewerId: aiden.id, method: "batch", doseG: 20, waterG: 320, tempC: 94, steps: [] })).body;
   reply.recipeDraft = { ...recipeKeys, editId: recipe.id, name: null, aidenProfile: profile };

@@ -9,7 +9,9 @@
 - **Drip coffee makers have their own brew screen.** Brewing on one shows what to do at the machine (grind, fill, start, and anything the recipe adds) instead of the pour timer, with an optional time that counts up. The step timer is still a tap away. It's the *Brews by itself* setting on a brewer: on for drip coffee makers, including ones you already have, and yours to change.
 - *Import a brew.link* turns a link into a recipe, for the basket and water you choose.
 - Connect your Fellow account in Settings → Brewing → Fellow Aiden. It's kept in the private secrets file, never in the database, exports or backups. This uses Fellow's unofficial app service. Without an account, the settings are listed to enter by hand.
-- The Brewlab assistant and Recommend a brew know the Aiden's amounts and limits.
+- The Brewlab assistant and Recommend a brew know the Aiden's amounts and limits. The assistant sets up a brew on it the way Brew setup does
+  (basket, water, ratio, coffee, pulses), and can say in a gear draft that a brewer brews by itself.
+- The coffee page's *Next cup* gives advice an Aiden or a drip machine can follow, and Log a brew records the basket the water goes in.
 - The recipe library has two recipes for the Aiden.
 - The ratio's ⓘ explanation opens across the full width under the coffee and water boxes instead of pushing them away. In every form, an ⓘ explanation opens under its row, so the value stays beside its label. On/Off switches line up with their labels.
 - Copy buttons work over plain http on your network (browsers only offer the clipboard there to https pages): the brew.link and settings copies, Status → Copy, API tokens and Suggest to the library.
