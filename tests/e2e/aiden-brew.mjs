@@ -149,7 +149,7 @@ try {
   ok(await basketIs("ss"), "Brew setup starts on the recipe's basket");
   await page.getByTestId("sd-basket-batch").click();
   await shows("#sd-water", "450");
-  ok(await basketIs("batch") && /260 g → 450 g/.test(await page.getByTestId("aiden-basket-moved").innerText()) && /^Batch basket/.test(await page.getByTestId("aiden-setup-program").innerText()), "switching to batch moves the water to its smallest amount and says so");
+  ok(await basketIs("batch") && /^Batch basket/.test(await page.getByTestId("aiden-setup-program").innerText()), "switching to batch moves the water to its smallest amount");
   await page.getByTestId("sd-basket-batch").scrollIntoViewIfNeeded();
   await fits("setup-basket");
   await page.reload();

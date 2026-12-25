@@ -224,6 +224,11 @@ try {
   await page.getByTestId("re-basket-ss").click();
   ok(await page.inputValue("#re-water") === "320" && await page.locator("#re-water option").last().getAttribute("value") === "450" && await page.inputValue("#ap-ss-n") === "3", "back to single-serve: its own amounts, the water and pulses from before");
   await page.getByTestId("re-basket-batch").click();
+  await page.selectOption("#re-water", "600");
+  await page.selectOption("#re-water", "450");
+  await page.getByTestId("re-basket-ss").click();
+  ok(await page.inputValue("#re-water") === "450", "an amount picked since stays");
+  await page.getByTestId("re-basket-batch").click();
   await page.selectOption("#re-water", "1500");
   ok(await page.inputValue("#re-ratio") === "18.5" && await page.locator("#re-ratio option").count() === 4 && await page.locator("#re-dose").innerText() === "81.1 g", "a full tank: only the ratios its basket can hold");
   await page.selectOption("#ap-batch-n", "2");

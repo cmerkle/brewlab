@@ -116,16 +116,18 @@ export function AidenWaterNote({ held, cold = false }: { held: HeldRatio; cold?:
  */
 export function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenBasket; waterG: number; onPick: (k: AidenBasket, waterG: number) => void; idPrefix: string }) {
   const { settings } = useData();
-  const [moved, setMoved] = useState<{ from: number; to: number } | null>(null);
+  const moved = useRef<{ from: number; to: number } | null>(null);
+  // Another amount picked since: there's nothing to go back to.
+  useEffect(() => { if (moved.current && moved.current.to !== waterG) moved.current = null; }, [waterG]);
   const pick = (k: AidenBasket) => {
     if (k === basket) return;
-    const fit = fitAidenWater(waterG, settings.aidenWater, k), before = moved?.to === waterG && fitAidenWater(moved.from, settings.aidenWater, k)?.exact ? moved.from : null;
+    const fit = fitAidenWater(waterG, settings.aidenWater, k), was = moved.current, before = was?.to === waterG && fitAidenWater(was.from, settings.aidenWater, k)?.exact ? was.from : null;
     const to = before ?? (!fit || fit.exact ? waterG : fit.nearest.g);
-    setMoved(before != null || Math.abs(to - waterG) < 0.05 ? null : { from: waterG, to });
+    moved.current = before != null || Math.abs(to - waterG) < 0.05 ? null : { from: waterG, to };
     onPick(k, to);
   };
   return (
-    <Field label="Basket" htmlFor={`${idPrefix}-basket`} hint={moved && moved.to === waterG ? <span role="status" data-testid="aiden-basket-moved">Water {Math.round(moved.from)} g → {moved.to} g, to suit this basket.</span> : undefined}>
+    <Field label="Basket" htmlFor={`${idPrefix}-basket`}>
       <div className="seg big" role="group" aria-label="Basket" id={`${idPrefix}-basket`}>
         {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`${idPrefix}-basket-${k}`} onClick={() => pick(k)}>{BASKETS[k]}</button>)}
       </div>

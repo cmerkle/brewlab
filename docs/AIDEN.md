@@ -29,8 +29,8 @@ There is one thing to fill in, the recipe. With an Aiden as its brewer, Edit rec
 | Bloom | on or off, 1–3× the coffee, and its time |
 | Pulses | 1 to 10, and 1–60 s between them (equal amounts: the Aiden splits the water itself) |
 
-The grind category follows the basket. Switching baskets keeps the water if the other one takes it, and otherwise moves it to the nearest amount
-and says so. The Aiden's profile doesn't hold the basket or the water: Brewlab keeps both with the recipe, and you set them at the machine. The other basket brews the recipe the same way unless you *Set it separately*. The
+The grind category follows the basket. Switching baskets keeps the water if the other one takes it, and otherwise moves it to the nearest
+amount. The Aiden's profile doesn't hold the basket or the water: Brewlab keeps both with the recipe, and you set them at the machine. The other basket brews the recipe the same way unless you *Set it separately*. The
 recipe's name is its name on the Aiden (accents and symbols the Aiden can't show are simplified; at most 50 characters), and its
 steps are the bloom and pulses.
 
