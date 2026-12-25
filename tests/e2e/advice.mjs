@@ -120,7 +120,9 @@ try {
   await p.waitForFunction((expected) => Number(document.querySelector("#sd-grind")?.value) < expected, base.grindSetting);
   await p.fill("#sd-grind", String(base.grindSetting));
   await brew(4.5, [], []);
-  await p.getByRole("heading", { name: "Brew setup" }).waitFor({ state: "detached" });
+  // Saved and closed (its history entry too), or the next recipe opened would close with it.
+  await p.getByRole("heading", { name: "Save to Brew Log" }).waitFor({ state: "detached" });
+  await p.waitForFunction(() => !document.querySelector("[role=dialog]") && !history.state?.brewlabDialogDepth);
   check(!(await p.getByTestId("follow-up").count()), "undoing the trial leaves nothing to save to the recipe");
 
   // Interrupted: Apply, start the timer, reload (the brew resumes), finish and save: still counts.
