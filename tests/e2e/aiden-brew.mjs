@@ -350,6 +350,9 @@ try {
   const big = await (await logged).json();
   ok(big.waterG === 900 && big.method === "batch", "Log a brew: 900 g is the batch basket, whatever the recipe's is");
   // The coffee page: nothing about pouring by hand for a machine that pours.
+  // The form's history entry goes as it closes: moving on before that would be undone by it.
+  await page.getByRole("heading", { name: "Log a brew" }).waitFor({ state: "detached" });
+  await page.waitForFunction(() => !document.querySelector("[role=dialog]") && !history.state?.brewlabDialogDepth);
   const lot = await request("POST", "inventory", { name: "Machine lot" });
   for (const day of [1, 2]) await request("POST", "brews", { inventoryId: lot.id, coffee: "Machine lot", brewerId: aiden.id, method: "pourover", doseG: 20, waterG: 320, rating: 2.5, processTags: ["dry spots"], brewedAt: `2026-01-0${day}T08:00:00.000Z` });
   await page.goto(`${base}/#/brew/stash/bag-${lot.id}`);
