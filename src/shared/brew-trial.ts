@@ -2,6 +2,7 @@
 import { dialToValue, effectiveRanges, safeRecommendedDial, type GrinderLike } from "./grind.js";
 import { stepLabelWithoutTarget, type Step } from "./brew.js";
 import { brewedSteps, STEP_LATE_SEC, type Timeline } from "./timeline.js";
+import { pulsesLogged } from "./aiden.js";
 import type { Advice, AdviceChange, AdviceInput, BrewVocab } from "./suggest.js";
 
 export interface TrialBrew {
@@ -48,8 +49,19 @@ function sameDetail(a: string, b: string, movedBy: number | null) {
   return temps(a).every((t, i) => Math.abs(t - tb[i] - movedBy) <= 0.5 || (movedBy > 0 ? t >= 99 || tb[i] <= 50 : t <= 50 || tb[i] >= 99));
 }
 
-/** `movesTemp`: the trial is of the temperature, so step temperatures may differ by the same amount. */
-export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean, movesTemp = false) {
+/**
+ * How far apart a programmed brewer's pours may be in a trial of the coffee: its bloom is a multiple of the coffee, and the pulses share
+ * what's left. 0 when the bloom changed by more than that.
+ */
+function bloomMove(a: TrialBrew, b: TrialBrew): number {
+  if (pulsesLogged(a.steps) == null || pulsesLogged(b.steps) == null) return 0;
+  const [x, y] = [a, b].map((t) => (t.steps![0].label === "Bloom" ? t.steps![0].targetWaterG ?? 0 : 0));
+  return x && y && Math.abs(x / a.doseG - y / b.doseG) <= 0.1 ? Math.abs(x - y) : 0;
+}
+
+/** `movesTemp`: the trial is of the temperature, so step temperatures may differ by the same amount. `movesDose`: of the coffee (bloomMove). */
+export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean, movesTemp = false, movesDose = false) {
+  const slack = 1 + (movesDose ? bloomMove(a, b) : 0);
   const movedBy = movesTemp && a.tempC != null && b.tempC != null ? a.tempC - b.tempC : null;
   const planA = a.steps ?? [], planB = b.steps ?? [];
   const as = brewedSteps(planA, a.timeline), bs = brewedSteps(planB, b.timeline);
@@ -69,7 +81,7 @@ export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean, 
     // A drawdown step repeating the last target can move as a consequence of the grind.
     if (pourA !== pourB || (pourA && Math.abs((s.atSec ?? 0) - (t.atSec ?? 0)) > STEP_LATE_SEC)) return false;
     return scaleWater ? a.waterG > 0 && b.waterG > 0 && Math.abs(lastA / a.waterG - lastB / b.waterG) < 0.01
-      : Math.abs(lastA - lastB) <= 1;
+      : Math.abs(lastA - lastB) <= slack;
   });
 }
 
@@ -95,7 +107,7 @@ export function bracketAdvice(latest: TrialBrew, older: readonly TrialBrew[], gr
     const changed = changedTrialFields(latest, past);
     if (changed.length !== 1) continue;
     const kind = changed[0], field = trialFields[kind];
-    if (!sameTrialPours(latest, past, kind === "water", kind === "temp")) continue;
+    if (!sameTrialPours(latest, past, kind === "water", kind === "temp", kind === "dose")) continue;
     const from = latest[field], other = past[field];
     if (from == null || other == null || (kind === "grind" && (!grinder || grinder.id !== latest.grinderId))) continue;
     const extraction = kind === "temp" || kind === "grind";

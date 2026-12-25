@@ -2,7 +2,7 @@ import { drinkWords } from "../../shared/drinks";
 import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
 import { CoffeeField } from "./CoffeeField";
-import { AIDEN_START, BASKETS, BASKET_METHOD, basketOf, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
+import { AIDEN_START, BASKETS, BASKET_METHOD, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe, withProgram } from "../../shared/aidenfit";
 import { httpUrl } from "../../shared/url";
 import { AidenAmountFields, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
@@ -406,7 +406,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
   const grindBasket = useRef<{ method: string; setting: number | null } | null>(null);
-  const setAidenAmounts = (doseG: number, waterG: number, basket: AidenBasket = basketOf(waterG)) => {
+  const setAidenAmounts = (doseG: number | null, waterG: number, basket: AidenBasket) => {
     const g = grinders.find((x) => x.id === f.grinderId), from = fitted?.method, to = cold ? "coldbrew" : BASKET_METHOD[basket];
     if (!cold) set("method", to as Method);
     if (from && from !== to && f.grindSetting != null) {

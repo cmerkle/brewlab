@@ -10,10 +10,9 @@ import {
   type AidenProfile, type AidenBasket, type RecipeAiden,
 } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
-import { aidenAmountsFor, aidenRatios, asAidenRecipe, largestBatch, type AidenRecipe } from "../../shared/aidenfit";
+import { aidenAmountsFor, aidenRatios, asAidenRecipe, type AidenRecipe } from "../../shared/aidenfit";
 import { AIDEN_ML_PER_CUP, AIDEN_TANK_ML, BATCH_KEY, aidenAmounts, basketRanges, coffeeFor, fitAidenWater, parseRanges, rangesText, type AidenWater } from "../../shared/aidenwater";
 import { MetricCards } from "../cards";
-import type { HeldRatio } from "./RatioCalculator";
 import { RecipeEditor } from "./Recipes";
 
 /** Brewers you can see that take Aiden profiles. */
@@ -82,34 +81,6 @@ export const onAiden = (a: RecipeAiden | null | undefined) => !!a?.deviceProfile
 /** Cold brew is one of the Aiden's own profiles (Guided Brew); Brewlab only makes hot ones. */
 export const aidenCold = (method: string | null | undefined) => method === "coldbrew";
 
-/** Brew setup, under the coffee / water fields: water the Aiden can't be set to (what this brew will use instead, the ratio kept), or too much coffee. */
-export function AidenWaterNote({ held, cold = false }: { held: HeldRatio; cold?: boolean }) {
-  const { settings } = useData();
-  const { dose, water } = held;
-  if (!dose || !water) return null;
-  const uses = aidenAmountsFor(dose, water, held.lock, settings.aidenWater, cold);
-  const { exact, over, max, choose, fit } = uses, ratio = uses.g / uses.dose;
-  if (exact && !uses.blocked) return null;
-  const w1 = Math.round(water * 10) / 10, kept = held.lock === "dose";
-  // Each button is an amount it can brew: at this ratio, or with the locked coffee.
-  const at = (x: { g: number; label: string } | null | undefined) => x && { ...x, dose: kept && !over ? dose : coffeeFor(x.g, water / dose) };
-  const most = over ? at(largestBatch(water / dose, settings.aidenWater, cold)) : null;
-  // The same water with as much coffee as the basket takes, while that isn't weaker than the Aiden's own ratios go.
-  const less = over && (cold || uses.g / max! <= AIDEN_LIMITS.ratio.max) ? { g: uses.g, label: uses.label, dose: max! } : null;
-  const pick = over ? [most, less] : [at(fit?.below), at(fit?.above)];
-  return (
-    <div className="note stack" id="sd-aiden-amounts" role="status" data-testid="aiden-water-note">
-      {choose ? <p>The water is locked at {w1} g, which the Aiden can't be set to. Pick an amount to brew it:</p>
-        : !exact && <p>The Aiden can't be set to {w1} g of water. This brew will use {uses.label} with {uses.dose} g of coffee, {kept ? `the coffee you locked (1:${Math.round(ratio * 10) / 10})` : "at the same ratio"}.</p>}
-      {over && <p data-testid="aiden-dose-note">That's {uses.dose} g of coffee. Fellow's limit for the batch basket is {max} g; more can overflow. Brew less, or use less coffee, to go on.</p>}
-      {uses.overTank && <p>The Aiden's tank holds {AIDEN_TANK_ML} ml. Use less water to go on.</p>}
-      <div className="row wrap">
-        {pick.map((x) => x && <button key={`${x.g}-${x.dose}`} type="button" onClick={() => held.setBoth(x.dose, x.g, Math.abs(x.g / x.dose - water / dose) < 0.05 ? held.ratio : undefined)}>{x.label} · {x.dose} g coffee</button>)}
-      </div>
-    </div>
-  );
-}
-
 /**
  * Which basket, picked before the water (owner's choice 2026-12-25). `onPick` gets the basket and an amount on its dial: the same water
  * when it's there, else the nearest. Switching straight back gives back the water it was.
@@ -135,16 +106,25 @@ export function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket:
   );
 }
 
-/** The recipe editor's coffee and water for an Aiden: only the amounts on its dial and its half-step ratios; the coffee follows. */
-export function AidenAmountFields({ recipe, cold, onChange, idPrefix }: { recipe: AidenRecipe; cold: boolean; onChange: (doseG: number, waterG: number, basket?: AidenBasket) => void; idPrefix: string }) {
-  const { settings } = useData();
+/**
+ * Coffee and water for an Aiden, set like the machine is: the basket, an amount on its dial and a half-step ratio; the coffee follows.
+ * In Brew setup (`weighed`; owner's choice 2026-12-25) you can type the coffee you really use: the water and ratio stay, as they're what
+ * the Aiden is set to, until either is picked again.
+ */
+export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = false }: { recipe: Pick<AidenRecipe, "waterG" | "ratio" | "basket"> & { doseG: number | null }; cold: boolean;
+  onChange: (doseG: number | null, waterG: number, basket: AidenBasket, ratio: number) => void; idPrefix: string; weighed?: boolean }) {
+  const { settings, limits } = useData();
   const { waterG, doseG, ratio, basket } = recipe, all = aidenAmounts(settings.aidenWater, cold ? undefined : basket), max = maxDose(waterG, cold), limit = basket === "batch" ? (cold ? AIDEN_LIMITS.batchMaxColdDoseG : AIDEN_LIMITS.batchMaxDoseG) : null;
   // More water at this ratio can be too much coffee: then the strongest ratio the basket takes.
   const setWater = (g: number, k = basket) => {
-    if (cold) { const most = maxDose(g, true), d = coffeeFor(g, ratio); return onChange(most == null ? d : Math.min(most, d), g); }
-    const can = aidenRatios(g);
-    onChange(coffeeFor(g, can.includes(ratio) ? ratio : can[0]), g, k);
+    if (cold) { const most = maxDose(g, true), d = doseG && coffeeFor(g, waterG / doseG); return onChange(d && most != null ? Math.min(most, d) : d, g, k, ratio); }
+    const can = aidenRatios(g), r = can.includes(ratio) ? ratio : can[0];
+    onChange(coffeeFor(g, r), g, k, r);
   };
+  const asks = coffeeFor(waterG, ratio), over = max != null && doseG != null && doseG > max;
+  const typed = <Field label="Coffee (g)" htmlFor={`${idPrefix}-dose`} info={cold ? undefined : "Worked out from the water and the ratio. Type over it if you weigh out another amount: the Aiden keeps its settings."}>
+    <NumInput id={`${idPrefix}-dose`} value={doseG} onChange={(n) => (n || weighed) && onChange(n && max != null && !weighed ? Math.min(max, n) : n, waterG, basket, ratio)} min={1} max={weighed ? limits?.doseG.max : max ?? undefined} decimals={1} />
+  </Field>;
   return (
     <>
       {!cold && <AidenBasketField basket={basket} waterG={waterG} onPick={(k, g) => setWater(g, k)} idPrefix={idPrefix} />}
@@ -154,16 +134,17 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix }: { recipe
           {!all.some((a) => a.g === waterG) && <option value={waterG}>{waterG} ml</option>}
         </select>
       </Field>
-      {cold ? (
-        <Field label="Coffee (g)" htmlFor={`${idPrefix}-dose`}><NumInput id={`${idPrefix}-dose`} value={doseG} onChange={(n) => n && onChange(max == null ? n : Math.min(max, n), waterG)} min={1} max={max ?? undefined} decimals={1} /></Field>
-      ) : <>
+      {cold ? typed : <>
         <Field label="Ratio" htmlFor={`${idPrefix}-ratio`} info={max != null && aidenRatios(waterG)[0] > AIDEN_LIMITS.ratio.min ? `The batch basket takes at most ${max} g of coffee, so ${waterG} ml starts at 1:${aidenRatios(waterG)[0]}.` : undefined}>
-          <select id={`${idPrefix}-ratio`} value={ratio} onChange={(e) => onChange(coffeeFor(waterG, Number(e.target.value)), waterG)}>
+          <select id={`${idPrefix}-ratio`} value={ratio} onChange={(e) => { const r = Number(e.target.value); onChange(coffeeFor(waterG, r), waterG, basket, r); }}>
             {aidenRatios(waterG).map((r) => <option key={r} value={r}>1:{r}</option>)}
+            {!aidenRatios(waterG).includes(ratio) && <option value={ratio}>1:{ratio}</option>}
           </select>
         </Field>
-        <Field label="Coffee"><output id={`${idPrefix}-dose`} className="aiden-dose" htmlFor={`${idPrefix}-water ${idPrefix}-ratio`}>{doseG} g</output></Field>
+        {weighed ? typed : <Field label="Coffee"><output id={`${idPrefix}-dose`} className="aiden-dose" htmlFor={`${idPrefix}-water ${idPrefix}-ratio`}>{doseG} g</output></Field>}
       </>}
+      {over ? <p className="note" role="status" id="sd-aiden-amounts" data-testid="aiden-dose-note">Fellow's limit for the batch basket is {max} g of coffee; more can overflow. Use less to go on.</p>
+        : weighed && !cold && doseG != null && Math.abs(doseG - asks) >= 0.05 ? <p className="muted small hint" role="status" data-testid="aiden-weighed">The Aiden will ask for {asks} g. With {doseG} g this brews at 1:{Math.round((waterG / doseG) * 10) / 10}. <button type="button" className="link" onClick={() => onChange(asks, waterG, basket, ratio)}>Use {asks} g</button></p> : null}
       <p className="muted small hint" data-testid="aiden-basket">{BASKETS[basket]} basket: {basket === "ss" ? "cone filter" : "flat-bottom filter"}{limit != null ? `, at most ${limit} g of coffee` : ""}.</p>
     </>
   );
@@ -334,7 +315,7 @@ export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, g
         </ol>
         {ready && onResend && <p className="small muted">It isn't there? <button type="button" className="link" data-testid="aiden-resend" onClick={onResend}>Send it again</button></p>}
       </section>
-      {Math.abs(suggests - dose) >= 0.5 && <p className="note" data-testid="aiden-ratio-note">The recipe's ratio is 1:{profile!.ratio}, so the Aiden will ask for {suggests} g of coffee. Use your {dose} g.</p>}
+      {Math.abs(suggests - dose) >= 0.5 && <p className="note" data-testid="aiden-ratio-note">The Aiden is set to 1:{profile!.ratio}, so it will ask for {suggests} g of coffee. Use your {dose} g.</p>}
       <p className="hint">Tap <b>Log brew</b> when it's done. You can leave the app meanwhile: this screen is kept for three hours.</p>
       {!cold && <div><button type="button" className="link" onClick={onTimer}>Use the pour timer instead</button></div>}
     </div>
@@ -595,7 +576,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
         )}
         {error && <p className="error" role="alert" data-reveal="error" data-testid="aiden-error">{error}</p>}
         {demo && <p className="note">The demo can't reach Fellow, so it can't send recipes. Copy settings works.</p>}
-        {oneOff && <p className="note" data-testid="aiden-one-off">Changed for this brew: {words(`${basketTemp(p, run!.basket)}°C`)}, {basketWords(p, run!.basket).replace(/^./, (c) => c.toLowerCase())}. This changes the recipe on your Aiden. Brewlab keeps the recipe as it is, and Brew setup offers to put it back next time.</p>}
+        {oneOff && <p className="note" data-testid="aiden-one-off">Changed for this brew: {p.ratio !== usual.ratio ? `1:${p.ratio}, ` : ""}{words(`${basketTemp(p, run!.basket)}°C`)}, {basketWords(p, run!.basket).replace(/^./, (c) => c.toLowerCase())}. This changes the recipe on your Aiden. Brewlab keeps the recipe as it is, and Brew setup offers to put it back next time.</p>}
         {!oneOff && saved?.oneOff && <p className="note">This puts the recipe's own settings back on your Aiden.</p>}
         <AidenFitNotes notes={notes} />
         <section className="card stack">

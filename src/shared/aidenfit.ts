@@ -1,7 +1,7 @@
 // A recipe for a Fellow Aiden is its brew profile: the same water, ratio, bloom, pulses and temperatures, all ones the Aiden has.
 // `asAidenRecipe` makes a recipe from elsewhere one of those and says what changed; nothing is saved until the person does.
 import { scaleSteps, type Step } from "./brew.js";
-import { AIDEN_LIMITS, aidenRatio, aidenSteps, aidenTitle, basketOf, basketTemp, basketTemps, BASKET_METHOD, bothBaskets, eitherBasket, maxDose, recipeFromProfile, recipeProgram, type AidenBasket, type AidenProfile, type ProfileSource, type RecipeAiden } from "./aiden.js";
+import { AIDEN_LIMITS, aidenRatio, aidenSteps, aidenTitle, basketOf, basketTemp, basketTemps, BASKET_METHOD, bothBaskets, eitherBasket, maxDose, pulsesLogged, recipeFromProfile, recipeProgram, type AidenBasket, type AidenProfile, type ProfileSource, type RecipeAiden } from "./aiden.js";
 import { AIDEN_TANK_ML, aidenAmounts, basketAt, coffeeFor, fitAidenWater, type AidenWater } from "./aidenwater.js";
 
 /** The largest amount on the dial whose coffee, at this ratio, the batch basket takes. */
@@ -46,8 +46,15 @@ export interface AidenRecipe {
   /** What had to change for the Aiden, in words. */ notes: string[];
 }
 
-/** Brew setup's quick ratios for an Aiden: whole ones in its range. */
-export const AIDEN_QUICK_RATIOS = [14, 15, 16, 17, 18];
+/**
+ * The ratio the Aiden was set to for a logged brew. The coffee weighed can be another amount than it asked for, so the brew's own ratio
+ * isn't proof: a bloom that is the usual ratio's (water ÷ ratio × the bloom) says it was the usual one.
+ */
+export function ratioRan(b: { doseG: number; waterG: number; steps: readonly Step[] | null }, usual: AidenProfile): number {
+  const bloom = b.steps?.[0];
+  if (usual.bloomEnabled && pulsesLogged(b.steps) != null && bloom?.label === "Bloom" && Math.abs((bloom.targetWaterG ?? 0) - (b.waterG / usual.ratio) * usual.bloomRatio) <= 1) return usual.ratio;
+  return aidenRatio(b.waterG / b.doseG);
+}
 
 /** The ratios this water can be brewed at: the Aiden's half steps, without those that need more coffee than the basket takes. */
 export const aidenRatios = (waterG: number): number[] => {

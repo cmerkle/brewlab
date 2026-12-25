@@ -311,11 +311,11 @@ export const pulseCount = (p: AidenProfile, k: AidenBasket) => (p[`${k}PulsesEna
 export const pulsesLogged = (steps: readonly Step[] | null | undefined): number | null =>
   steps?.length && steps.every((s) => /^(Bloom|Pour|Pulse \d+)$/.test(s.label)) ? steps.filter((s) => s.label !== "Bloom").length || null : null;
 /**
- * The program for one brew: the usual profile with this brew's temperature (the first pulse's; the rest move with it) and number
+ * The program for one brew: the usual profile with this brew's ratio, temperature (the first pulse's; the rest move with it) and number
  * of pulses, when the brew asks for others. The one profile that's sent, shown at the machine and logged.
  */
-export function programFor(usual: AidenProfile, basket: AidenBasket, ask: { tempC?: number | null; pulses?: number | null }): AidenProfile {
-  let p = usual;
+export function programFor(usual: AidenProfile, basket: AidenBasket, ask: { tempC?: number | null; pulses?: number | null; ratio?: number | null }): AidenProfile {
+  let p = ask.ratio != null && ask.ratio !== usual.ratio ? { ...usual, ratio: ask.ratio } : usual;
   if (ask.pulses != null && ask.pulses !== pulseCount(p, basket))
     p = { ...p, [`${basket}PulsesEnabled`]: true, [`${basket}PulsesNumber`]: ask.pulses, [`${basket}PulseTemperatures`]: resizeTemps(p[`${basket}PulseTemperatures`], ask.pulses, p.bloomTemperature) };
   return ask.tempC != null && Math.abs(basketTemp(p, basket) - ask.tempC) > 0.25 ? shiftProfileTemp(p, ask.tempC, basket) : p;

@@ -89,20 +89,24 @@ timer's place, step by step at the machine. Tap **Log brew** when it's done; the
 
 If it was removed on the Aiden, tap **Send it again** there.
 
-**Amounts it can't brew.** With more coffee than the batch basket takes, or more water than the tank holds, sending and starting are
-off until you pick an amount that fits. You can still log the brew. If you locked the water at an amount the dial doesn't have, pick one.
+**Amounts.** Brew setup is set like the machine: the basket, a water amount on its dial and a ratio, and the coffee is filled in. You can
+type over the coffee, say to use up the last 20 g of a bag. The water and ratio stay, since they're what the Aiden is set to, and
+Brewlab says what the Aiden will ask for and what ratio you're really brewing. The bloom is still the one for the coffee it asked for,
+so for more than a gram or two pick another ratio instead. Another water amount or ratio works the coffee out again. The log saves what you used.
 
-**Temperature and trials.** The Aiden brews at the temperature it was sent. Type another in Brew setup, or apply a suggestion (also for
+A recipe with amounts the Aiden can't be set to starts from the closest it can, and says so. With more coffee than the batch basket
+takes, sending and starting are off until you use less; you can still log the brew.
+
+**Ratio, temperature and trials.** The Aiden brews at the ratio and temperature it was sent. Pick another ratio or type another temperature in Brew setup, or apply a suggestion (also for
 fewer pulses), and the main button sends the recipe changed for that brew. The temperature is the first pulse's, and the bloom and
 other pulses move with it. The recipe keeps its own settings: next time, Brew setup offers to put the usual ones back. *Save to
 recipe* after a better trial keeps it.
 
-**The other basket.** Brew setup has the same basket switch, for this brew only. Typing an amount only the other basket takes switches to it. The
-grind then moves to that basket's range. The note by
+**The other basket.** Brew setup has the same basket switch, for this brew only. The grind then moves to that basket's range. The note by
 the grind setting has a starting point; check it before you grind.
 
-**Water amounts.** The Aiden's dial only offers certain amounts. Brewlab moves a brew to the nearest one and changes the
-coffee to keep the ratio (40 g / 640 g becomes 40.6 g / 650 g), and says so first. Settings → Brewing → Fellow Aiden has the units your Aiden shows and the amounts:
+**Water amounts.** The Aiden's dial only offers certain amounts. A recipe from elsewhere is moved to the
+nearest one, with the coffee that keeps the ratio (40 g / 640 g becomes 40.6 g / 650 g). Settings → Brewing → Fellow Aiden has the units your Aiden shows and the amounts:
 
 | Units on the Aiden | Single-serve | Batch |
 |---|---|---|

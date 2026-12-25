@@ -59,7 +59,7 @@ try {
 
   await openBrew(recipe.id);
   ok(/isn't on your Aiden yet/.test(await page.getByTestId("aiden-setup").innerText()), "Brew setup says it isn't on the Aiden yet");
-  ok(/can't be set to 640 g.*650 ml with 40\.6 g/.test(await page.getByTestId("aiden-water-note").innerText()), "640 g: the note offers 650 ml with 40.6 g");
+  ok(/can't be set to 40 g of coffee with 640 g/.test(await page.getByTestId("aiden-water-note").innerText()) && await page.inputValue("#sd-water") === "650" && await page.inputValue("#sd-dose") === "40.6", "640 g: it starts from 650 ml with 40.6 g, and says so");
   ok(await page.getByRole("heading", { name: "Pours" }).count() === 0, "no pours to edit: the Aiden does them");
   await page.getByTestId("aiden-water-note").scrollIntoViewIfNeeded();
   await fits("setup");
@@ -161,21 +161,23 @@ try {
   const small = await saveBrew();
   ok(small.waterG === 450 && small.method === "batch", "the log has it as a batch");
   await openBrew(hand.id);
-  await page.fill("#sd-water", "900");
-  await page.locator("#sd-water").blur();
-  await page.waitForFunction(() => document.querySelector('[data-testid="sd-basket-batch"]')?.getAttribute("aria-pressed") === "true");
-  ok(true, "water only the batch basket takes switches to it");
+  ok(await page.locator("#sd-water option").last().getAttribute("value") === "450" && await page.locator("#sd-dose").inputValue() === "15.3", "next time it starts on the recipe's basket again, with only its amounts");
 
   // A full tank at 1:16 is more coffee than the batch basket takes.
   const full = await request("POST", "recipes", { name: "Full tank", brewerId: aiden.id, method: "batch", doseG: 93.8, waterG: 1500, tempC: 94, steps: [{ atSec: 0, label: "Bloom", targetWaterG: 188 }, { atSec: 45, label: "Pulse", targetWaterG: 1500 }] });
   await openBrew(full.id);
+  ok(await page.inputValue("#sd-water") === "1300" && await page.inputValue("#sd-dose") === "81.3" && await page.getByTestId("aiden-water-note").count() === 1, "it starts from the largest batch that fits");
+  await page.selectOption("#sd-water", "1500");
+  ok(await page.inputValue("#sd-ratio") === "18.5" && await page.inputValue("#sd-dose") === "81.1" && await page.getByTestId("aiden-water-note").count() === 0, "a full tank: the strongest ratio the basket holds");
+  await page.fill("#sd-dose", "93.8");
+  await page.locator("#sd-dose").blur();
   ok(await page.getByTestId("aiden-setup-send").isDisabled() && await page.getByTestId("aiden-skip").count() === 0 && await page.getByTestId("log-without-timer").isEnabled(), "too much coffee can't be sent or brewed, only logged");
-  ok(await page.getByTestId("aiden-water-note").getByRole("button").allInnerTexts().then((x) => x.join() === "1300 ml · 81.3 g coffee,1500 ml · 82.5 g coffee"), "it offers a smaller batch, or the full one with less coffee");
-  ok(/93\.8 g of coffee.*82\.5 g/.test(await page.getByTestId("aiden-dose-note").innerText()), "too much coffee for the batch basket is said");
+  ok(/82\.5 g of coffee/.test(await page.getByTestId("aiden-dose-note").innerText()), "too much coffee for the batch basket is said");
   await fits("setup-full");
-  await page.getByTestId("aiden-water-note").getByRole("button", { name: /^1300 ml/ }).click();
-  await shows("#sd-dose", "81.3");
-  ok(await page.inputValue("#sd-dose") === "81.3" && await page.getByTestId("aiden-dose-note").count() === 0, "and the largest batch that fits is a tap away");
+  await page.selectOption("#sd-ratio", "18.5");
+  await page.fill("#sd-dose", "80");
+  await page.getByTestId("aiden-dose-note").waitFor({ state: "detached" });
+  ok(await page.getByTestId("aiden-setup-send").isEnabled(), "less coffee, and it goes on");
 
   // Cold brew is the Aiden's own profile.
   const cold = await request("POST", "recipes", { name: "Cold", brewerId: aiden.id, method: "coldbrew", doseG: 100, waterG: 1000, tempC: null, steps: [{ atSec: 0, label: "Pour", targetWaterG: 1000 }] });
@@ -188,6 +190,9 @@ try {
   ok(coldBrew.tempC === null && coldBrew.steps.length === 0, "its log makes up no temperature or pours");
   const tooCold = await request("POST", "recipes", { name: "Too much cold", brewerId: aiden.id, method: "coldbrew", doseG: 120, waterG: 1500, tempC: null, steps: [] });
   await openBrew(tooCold.id);
+  ok(Number(await page.inputValue("#sd-dose")) <= 110 && await page.getByTestId("aiden-water-note").count() === 1 && await page.locator("#sd-ratio").count() === 0, "too much cold brew: it starts from a batch that fits, with no ratio to pick");
+  await page.fill("#sd-dose", "120");
+  await page.getByTestId("aiden-dose-note").waitFor();
   ok(await page.getByRole("button", { name: "Ready to brew" }).isDisabled(), "120 g of cold brew is over its limit too");
 
   // The first send carries the temperature typed for this brew; the usual profile is kept and comes back next time.
@@ -221,8 +226,8 @@ try {
   // Across 450 ml: the other basket's temperatures, grind range and category. Locked water waits for a choice.
   await request("PUT", `recipes/${cone.id}/aiden`, { profile: { ...c1.aidenProfile.profile, batchPulseTemperatures: [90, 89] } });
   await openBrew(cone.id);
-  await page.fill("#sd-water", "500");
-  await page.locator("#sd-water").blur();
+  await page.getByTestId("sd-basket-batch").click();
+  await page.selectOption("#sd-water", "500");
   ok(/batch basket/.test(await page.getByTestId("aiden-grind-note").innerText()), "500 g: the grind note says it's the other basket");
   await setTemp(unit(97));
   await send();
@@ -230,15 +235,35 @@ try {
   await page.getByTestId("aiden-log").click();
   const crossed = await saveBrew();
   ok(crossed.method === "batch" && crossed.tempC === 97 && /96°C/.test(crossed.steps.at(-1).detail), "the log: batch grind category, 97, and each pulse's temperature");
+
+  // The ratio is the profile's: another one is sent for this brew. Your own coffee isn't: the Aiden keeps its settings.
+  await request("PUT", "recipes/" + cone.id, { ...(await recipeOf(cone.id)), doseG: 20, waterG: 320, method: "pourover" });
   await openBrew(cone.id);
-  await page.fill("#sd-water", "315");
-  await page.locator("#sd-water").blur();
-  await page.getByTestId("lock-water").click();
-  ok(/water is locked at 315 g/.test(await page.getByTestId("aiden-water-note").innerText()) && await page.getByTestId("aiden-setup-send").isDisabled(), "locked water off the dial: pick an amount first");
-  await page.getByTestId("aiden-water-note").getByRole("button", { name: /^320 ml/ }).click();
-  await page.getByTestId("aiden-water-note").waitFor({ state: "detached" });
-  await shows("#sd-water", "320");
-  ok(await page.inputValue("#sd-water") === "320" && await page.getByTestId("aiden-setup-send").isEnabled(), "then it goes on");
+  ok(await page.inputValue("#sd-water") === "320" && await page.inputValue("#sd-ratio") === "16" && await page.inputValue("#sd-dose") === "20" && await page.getByTestId("lock-water").count() === 0, "Brew setup: water and ratio to pick, the coffee filled in");
+  await page.selectOption("#sd-ratio", "17");
+  await shows("#sd-dose", "18.8");
+  await page.fill("#sd-dose", "18");
+  await page.locator("#sd-dose").blur();
+  ok(/ask for 18\.8 g\. With 18 g this brews at 1:17\.8/.test(await page.getByTestId("aiden-weighed").innerText()) && await page.inputValue("#sd-ratio") === "17" && await page.inputValue("#sd-water") === "320", "your own coffee: the water and ratio stay, and the real ratio is said");
+  await fits("setup-weighed");
+  await page.reload();
+  await shows("#sd-ratio", "17");
+  ok(await page.inputValue("#sd-dose") === "18", "both are kept over a reload");
+  await send();
+  c1 = await recipeOf(cone.id);
+  ok(c1.aidenProfile.profile.ratio === 17 && c1.aidenProfile.oneOff.ratio === 16 && c1.doseG === 20, "1:17 is sent for this brew; the recipe keeps 1:16");
+  ok(/set to 1:17, so it will ask for 18\.8 g/.test(await page.getByTestId("aiden-ratio-note").innerText()), "at the machine: what it asks for, and to use yours");
+  await page.getByTestId("aiden-log").click();
+  const own = await saveBrew(), bloomG = own.steps[0].targetWaterG;
+  ok(own.doseG === 18 && own.waterG === 320 && Math.abs(bloomG - (320 / 17) * c1.aidenProfile.profile.bloomRatio) <= 1, "the log: the coffee you used, and the bloom the Aiden poured for 1:17");
+  await openBrew(cone.id);
+  await page.fill("#sd-dose", "25");
+  await page.locator("#sd-dose").blur();
+  await page.selectOption("#sd-water", "300");
+  await shows("#sd-dose", "18.8");
+  ok(await page.inputValue("#sd-ratio") === "16" && await page.getByTestId("aiden-weighed").count() === 0, "another water amount works the coffee out again");
+  await send();
+  ok((await recipeOf(cone.id)).aidenProfile.oneOff == null, "and the recipe's own ratio goes back on the Aiden");
 
   // A trial of fewer pulses changes the profile, and is judged by what ran.
   const bagless = await request("POST", "recipes", { name: "Pulses", brewerId: aiden.id, method: "pourover", doseG: 20, waterG: 320, tempC: 94, steps: [{ atSec: 0, label: "Bloom", targetWaterG: 40 }, { atSec: 40, label: "Pulse 1", targetWaterG: 180 }, { atSec: 70, label: "Pulse 2", targetWaterG: 320 }] });
@@ -306,7 +331,6 @@ try {
   // Without a Fellow account: straight on, with the settings to enter by hand.
   await request("DELETE", "aiden/account");
   await openBrew(full.id);
-  await page.getByTestId("aiden-water-note").getByRole("button", { name: /^1300 ml/ }).click();
   await page.getByTestId("aiden-card-send").waitFor();
   await page.getByRole("button", { name: "Ready to brew" }).click();
   ok(/Ratio 1:16/.test(await page.getByTestId("aiden-by-hand").innerText()), "no account: the profile's settings to enter by hand");
@@ -345,7 +369,7 @@ try {
   await page.getByTestId("aiden-water-settings").scrollIntoViewIfNeeded();
   await fits("settings");
   await openBrew(recipe.id);
-  ok(/4½ cups \(675 ml\)/.test(await page.getByTestId("aiden-water-note").innerText()), "Brew setup then speaks in cups");
+  ok(/4½ cups \(675 ml\)/.test(await page.locator("#sd-water option:checked").innerText()), "Brew setup then speaks in cups");
   // The recipe editor offers those amounts, at the same ratio.
   await page.goto(`${base}/#/brew/recipes`);
   await page.reload();

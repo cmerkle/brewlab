@@ -39,7 +39,7 @@ import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
-import { AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, basketOf, basketTemp, maxDose, checkAidenProfile, pulseCount, pulsesLogged, recipeFingerprint, usualProfile } from "../shared/aiden.js";
+import { AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenRatio, basketOf, basketTemp, maxDose, checkAidenProfile, pulseCount, pulsesLogged, recipeFingerprint, usualProfile } from "../shared/aiden.js";
 import { aidenOf, nextAiden, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
@@ -955,7 +955,7 @@ export function brewRouter(db: DB) {
     });
     if (!tested.length) return null;
     if (changedTrialFields(a, b).some((kind) => !tested.some((c) => c.kind === kind))) return null;
-    if (!tested.some((c) => c.kind === "technique") && !sameTrialPours(a, b, tested.some((c) => c.kind === "water"), tested.some((c) => c.kind === "temp"))) return null;
+    if (!tested.some((c) => c.kind === "technique") && !sameTrialPours(a, b, tested.some((c) => c.kind === "water"), tested.some((c) => c.kind === "temp"), tested.some((c) => c.kind === "dose"))) return null;
     const [oldRating, newRating] = trialRatings(before, after);
     return { fromBrewId, before: oldRating, after: newRating, better: oldRating != null && newRating != null && newRating > oldRating,
       recipeId: after.recipeId ?? null, changes: tested };
@@ -999,7 +999,7 @@ export function brewRouter(db: DB) {
       db.prepare("UPDATE brew_suggestions SET status='kept' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);
       // The Aiden's profile as tried is now the recipe's own, unless it was already put back.
       const a = aidenOf(rec), k = basketOf(recipe.waterG, recipe.method);
-      if (a?.oneOff && f.changes.every((c) => c.kind === "temp" ? c.to != null && Math.abs(basketTemp(a.profile, k) - c.to) <= 0.25 : c.pulses != null && pulseCount(a.profile, k) === c.pulses)) {
+      if (a?.oneOff && f.changes.every((c) => c.kind === "temp" ? c.to != null && Math.abs(basketTemp(a.profile, k) - c.to) <= 0.25 : c.kind === "dose" || c.kind === "water" ? a.profile.ratio === aidenRatio(next.waterG / next.doseG) : c.pulses != null && pulseCount(a.profile, k) === c.pulses)) {
         const same = a.fromRecipe === recipeFingerprint(recipe);
         storeAiden(db, rec.id, { ...a, oneOff: undefined, ...(same ? { fromRecipe: recipeFingerprint(next) } : {}) });
       }

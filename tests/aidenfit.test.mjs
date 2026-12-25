@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as A from "../dist/shared/aiden.js";
-import { aidenAmountsFor, aidenRatioTrial, aidenRatios, asAidenRecipe, largestBatch, withProgram } from "../dist/shared/aidenfit.js";
+import { aidenAmountsFor, aidenRatioTrial, aidenRatios, asAidenRecipe, largestBatch, ratioRan, withProgram } from "../dist/shared/aidenfit.js";
 import { DEFAULT_AIDEN_WATER as W, aidenAmounts, aidenWaterText, basketAt, basketRanges } from "../dist/shared/aidenwater.js";
 import { adviseFromRules } from "../dist/shared/suggest.js";
 import { sameTrialPours } from "../dist/shared/brew-trial.js";
@@ -172,6 +172,16 @@ test("trials the Aiden can run, and count afterwards", () => {
   assert.equal(sameTrialPours(hotter, brew(p, 1), false, true), true, "every phase moved together");
   assert.equal(sameTrialPours(hotter, brew(p, 1), false), false, "but not for a trial of something else");
   assert.equal(sameTrialPours(brew({ ...p, batchPulseTemperatures: [96, 90, 92] }, 3), brew(p, 1), false, true), false, "another ramp isn't the same");
+  // A ratio trial is sent to the Aiden, so its bloom changes with the coffee.
+  const usual = { ...p, ratio: 16, bloomRatio: 2 }, at17 = A.programFor(usual, "batch", { ratio: 17 });
+  const cup = (q, id, doseG) => ({ ...brew(q, id), doseG });
+  assert.equal(at17.ratio, 17);
+  assert.equal(A.programFor(usual, "batch", { ratio: 16 }), usual);
+  assert.equal(sameTrialPours(cup(at17, 5, 58.8), cup(usual, 4, 62.5), false, false, true), true, "the bloom follows the coffee");
+  assert.equal(sameTrialPours(cup(at17, 5, 58.8), cup(usual, 4, 62.5), false), false, "but not for a trial of something else");
+  assert.equal(sameTrialPours(cup({ ...at17, bloomRatio: 3 }, 6, 58.8), cup(usual, 4, 62.5), false, false, true), false, "nor with another bloom");
+  assert.equal(ratioRan(cup(usual, 4, 55), usual), 16, "less coffee than it asked for: it was still set to 1:16");
+  assert.equal(ratioRan(cup(at17, 5, 58.8), usual), 17);
   const vocab = JSON.parse(fs.readFileSync(new URL("../catalog/brew-vocab.json", import.meta.url)));
   const many = adviseFromRules({ ratings: [2], tasteTags: [], processTags: ["too many pours"], steps: A.aidenPours(p, 1000), doseG: 62.5, waterG: 1000, tempC: 94, grindSetting: null, method: "batch", grinder: null, programmed: true, aidenWater: W }, vocab);
   assert.equal(many.changes[0].pulses, 2);

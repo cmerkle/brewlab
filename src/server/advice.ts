@@ -122,7 +122,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
         const earlier = asTrial(db, p);
         const changed = changedTrialFields(latest, earlier);
         const comparison = !sameTrialSetup(latest, earlier) ? "a different setup"
-          : !sameTrialPours(latest, earlier, changed.length === 1 && changed[0] === "water", changed.length === 1 && changed[0] === "temp") ? "the pours differed"
+          : !sameTrialPours(latest, earlier, changed.length === 1 && changed[0] === "water", changed.length === 1 && changed[0] === "temp", changed.length === 1 && changed[0] === "dose") ? "the pours differed"
           : changed.length > 1 ? `several variables differed: ${changed.join(", ")}`
           : changed.length === 1 ? `only the recorded ${changed[0]} differed` : "the recorded setup matched";
         lines.push(`- ${p.brewedAt.slice(0, 10)}: ${p.doseG} g / ${p.waterG} g, ${p.tempC ?? "?"} °C, grind ${grind(p.grindSetting == null ? null : Number(p.grindSetting))}, ${p.totalTimeSec != null ? fmtSec(p.totalTimeSec) : "time ?"}; rating ${p.rating ?? "none"}; tasted ${parseTags(p.tasteTags).join(", ") || "—"}; process ${parseTags(p.processTags).join(", ") || "—"}${scales(p.sliders)}; compared with this brew, ${comparison}${a?.changes?.length ? `; suggested then: ${a.changes.map((c) => c.text).join("; ")} (${p.status})` : ""}`);
