@@ -114,7 +114,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the picked recipe's). Brew facts, the advice prompt and the assistant say the time against it (`targetWords`); past the margin it is a
   `fast`/`slow` lean in For next time (`leansOf`, so it counts as something off). Library templates carry `targetSec` only where the recipe's
   own text states a time (a stated range → its middle); assistant recipe drafts and Recommend a brew may suggest one (missing = none).
-  CoffeeJSON's `finish_s` is the target time both ways (owner's choice 2026-12-16; an old *Finish* step without water still goes out as it).
+  CoffeeJSON's `finish_s` is the target time both ways (without one, the end of `finish_window_s`, said and kept in the notes; the window rides along until the target changes; owner's choice 2026-12-16; an old *Finish* step without water still goes out as it).
 - **Timing for a different dose** (`timeFactor`/`scaleStepTimes` in `src/shared/brew.ts`, `settings.timeNudge`, Settings →
   Brewing; off by default, 20%): step times × (1 + percent/100)^log2(dose / recipe dose). Brew setup shows a "Timing per 2×
   dose" field whenever the dose differs and the recipe has timed steps (the setting fills it; empty/0 = recipe times; the note's *Use recipe timing* clears it); the value persists with the
@@ -221,15 +221,16 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   and keep invalid component ranges in notes. *Add to inventory* (`addToInventory`) puts them on the bag.
 - **CoffeeJSON** (docs/COFFEEJSON.md; `src/shared/coffeejson.ts` read/write, `src/server/routes-coffeejson.ts`, `src/web/brew/CoffeeJson.tsx`):
   opened from the + menu on Recipes and the Stash (*Import from CoffeeJSON…*, `add-coffeejson` → `fireAction("open-coffeejson")`, next to
-  Import from Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.3 written) and ask before departing from it; the one deliberate departure is grind conversion
+  Import from Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.4 written) and ask before departing from it; the one deliberate departure is grind conversion
   (owner's decision: the format defines none; Brewlab converts, always showing the sender's setting as written and labelling the result as
   Brewlab's conversion; microns never applied to a dial). `POST /api/coffeejson/read {text, langs, today}` (the device day must be a calendar date, else the server day is used) (links decoded per the format's
-  transport rules, never fetched; the format's failure `kind`s plus `malformed_collection`; MAJOR.MINOR gate, major 1) → `{ beans, recipes,
+  transport rules, never fetched; the format's failure `kind`s; a damaged entry is skipped, said and doesn't count, the rest is read; MAJOR.MINOR gate, major 1) → `{ beans, recipes,
   tastings, generator, warnings }`; `CoffeeJsonFlow` lists coffees (bag editor drafts; `existing` = same name+roaster, not finished) and
   recipes (unsaved `RecipeEditor` drafts linked by `bean_ref`, else the only bean, never a guess). QR codes: `QrScanner` (live camera
   + photo, jsQR lazy-loaded, camera stopped on close); a hosted code (no `?d=`) is explained, never fetched. Coffee words map via `coffeejson` in
   catalog/coffee-vocab.json (data, validated); registry ids/aliases/labels from catalog/coffeejson-gear.json (CC0 copy, replace to update;
-  library `coffeejsonId`s must be current ids). Saved recipes/bags keep the element they came from (`coffeejson` column `{raw, base}`, never
+  library `coffeejsonId`s must be current ids). Grinder versions (`variants`, the editor's *Version*) compare with `versionMatch` (`src/shared/variants.ts`,
+  also items files): two different stated ones are never the same grinder, one missing = used with a note, both missing = no note; a gear PUT without them keeps a grinder's, `[]` clears. Saved recipes/bags keep the element they came from (`coffeejson` column `{raw, base}`, never
   sent to the client: `fromCoffeeJson`); shares overlay only fields changed since opening (present wins, absent strips), else ride raw.
   `GET /api/recipes/:id/coffeejson`, `GET /api/inventory/:id/coffeejson?recipes&notes` (each only with `=1`; coffee only: never size, price, purchase/opened
   dates, ratings, notes). Every share is checked against the format's runtime schema (`catalog/coffeejson-schema.json`, a copy of the test fixture
@@ -239,10 +240,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Source indexes keep extras on identified steps and blend items as they move. New or ambiguous entries are authored fresh.
   Older imports without indexes match unique unchanged entries. Notes-only prep and the legacy Finish cue are handled separately.
   A step's explicit kind stays unless its role changes. All read-only, allowed in the demo. Output must pass the format's schemas (`tests/fixtures/coffeejson`, ajv in
-  tests; carried round trips the runtime schema). mL water → g by density at the recipe's temperature, said; unknown units = missing.
+  tests; carried round trips the runtime schema). Broken values read by the format's Repairs table (`repair-vectors.json` in the tests): mL water = 1 g per mL (goes back out as mL), an amount of 0 or below = missing; a numeric grind setting = its text; unknown units = missing.
   Coffees: variety/species/producer/elevation ride on the origin item and `varietals` (species as varietals, owner's choice 2026-12-16: the format
   has none; `speciesWord` reads them back), a blend's components are the origin's items (`percentage` = share; shares failing `componentsProblem`
-  are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
+  are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial (`variants` = the versions the entry covers, gear editor *Version*: both stated and different = not the same grinder, one missing = used with a note, `variantMatch`; library ones filled while NULL, `[]` = cleared), brewers by family (size →
   `variant`); NULL = follow the library (`fillGearCoffeeJson`, startup/restore), `""` = none, kept.
 - **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, Water): base + volume
   + additives (amount + unit). GH/KH (ppm as CaCO₃) come from additive strengths that are **data**

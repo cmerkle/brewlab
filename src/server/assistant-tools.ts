@@ -118,7 +118,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     estimatedCaffeineMg: Math.round(caffeineShareMg(b)),
     estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
   };
-  const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod,
+  const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod, ...(g.variants?.length ? { variants: g.variants } : {}),
     ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },
       // Grind moves (dose, roast, trials) are a percentage of the distance from here; null = not calibrated, 0 assumed.
       burrContact: g.grindRanges?.contactDial ?? null, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
@@ -558,7 +558,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       run: (a) => {
         const owned = new Set(gearRows.map((g: any) => g.catalogId).filter(Boolean));
         const items = loadCatalog().gear.filter((g) => (!a.type || g.type === a.type) && matches(a.query, g.name, g.brand, g.category)).slice(0, 15)
-          .map((g) => ({ libraryId: g.id, name: g.name, brand: g.brand, type: g.type, category: g.category, units: g.units ?? null, defaultMethod: g.defaultMethod ?? null,
+          .map((g) => ({ libraryId: g.id, name: g.name, brand: g.brand, type: g.type, category: g.category, units: g.units ?? null, defaultMethod: g.defaultMethod ?? null, ...(g.variants?.length ? { variants: g.variants } : {}),
             ...(g.grindRanges ? { dial: { min: g.grindRanges.min ?? null, max: g.grindRanges.max ?? null }, methodRanges: g.grindRanges.methods, cannotGrind: g.grindRanges.unsupported ?? [] } : {}),
             rangeSource: g.rangeInfo?.source ?? null, owned: owned.has(g.id) }));
         return { label: "gear library", result: { items } };

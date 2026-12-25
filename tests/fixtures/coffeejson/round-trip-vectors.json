@@ -1,0 +1,33 @@
+{
+  "$comment": "Round-trip test vectors for a consumer that reads a document and writes it back, as an app does when it stores a recipe and shares it again. Each vector is a document and a list of what the written document must still state: `preserve` gives a JSON Pointer (RFC 6901) into the written document and the value it must hold, compared as JSON values, so key order and number spelling do not matter. Read `document` with your reader, write it with your writer, and check every entry. A writer may add or drop other members; it may not change these. water-by-volume: the file keeps milliliter as its source stated it (docs/spec/03-recipe.md § Water quantity). A reader counts 1 mL as 1 g where it needs a mass, and that mass is never what it writes back: 225 milliliter leaves as 225 milliliter, not as 225 gram.",
+  "vectors": [
+    {
+      "name": "water-by-volume",
+      "document": {
+        "coffeejson": "1.0",
+        "recipes": [
+          {
+            "title": "Drip (hot)",
+            "method": "pour_over",
+            "coffee": { "value": 15, "unit": "gram" },
+            "water": { "value": 225, "unit": "milliliter" },
+            "steps": [
+              { "at_s": 0, "to_water": { "value": 30, "unit": "milliliter" } },
+              { "at_s": 45, "to_water": { "value": 225, "unit": "milliliter" } }
+            ]
+          }
+        ]
+      },
+      "preserve": [
+        {
+          "pointer": "/recipes/0/water",
+          "value": { "value": 225, "unit": "milliliter" }
+        },
+        {
+          "pointer": "/recipes/0/steps/1/to_water",
+          "value": { "value": 225, "unit": "milliliter" }
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 // knows about an item (grind category, ranges, water links …); unlike the full export it can be opened next to
 // what's already there.
 
+import { versionMatch } from "./variants.js";
 export const ITEMS_FORMAT = "brewlab-items";
 export const ITEMS_VERSION = 1;
 /** Largest file read (characters) and most items per kind. */
@@ -53,7 +54,7 @@ export function readItemsFile(text: string): { ok: true; file: ItemsFile } | { o
   let j: any;
   try { j = JSON.parse(text.replace(/^﻿/, "")); } catch { return { ok: false, error: "That file isn't JSON." }; }
   if (j?.kind === "brewlab-export" || j?.kind === "brewlab-personal-export") return { ok: false, error: "That's a full Brewlab export. It restores into an empty install (first-run setup → Restore), not here." };
-  if (typeof j?.coffeejson === "string") return { ok: false, error: "That's a CoffeeJSON file. Open it from Recipes → New recipe or Stash → Add a bag." };
+  if (typeof j?.coffeejson === "string") return { ok: false, error: "That's a CoffeeJSON file. On Recipes or the Stash, tap + and choose Import from CoffeeJSON…" };
   if (j?.format !== ITEMS_FORMAT) return { ok: false, error: "That isn't a Brewlab items file." };
   if (typeof j.version !== "number" || j.version > ITEMS_VERSION) return { ok: false, error: "That file comes from a newer Brewlab. Update this one first." };
   const file = { ...j } as ItemsFile;
@@ -73,7 +74,8 @@ export interface PlannedItem { kind: ItemKind; item: Row; label: string; existin
 
 /**
  * What an import would do: each item is new, or one you already have (used for links and not added again).
- * Gear matches by library id, else type + name; water by library id, else name; a bag by name + roaster (like Add
+ * Gear matches by library id, else type + name, but never a grinder that states another version (its dial differs: the
+ * file's one is added as its own grinder); water by library id, else name; a bag by name + roaster (like Add
  * to Stash); a recipe by name + brewer.
  */
 export function planImport(file: ItemsFile, have: Record<ItemKind, Row[]>): PlannedItem[] {
@@ -82,12 +84,20 @@ export function planImport(file: ItemsFile, have: Record<ItemKind, Row[]>): Plan
     // A concentrate before the waters that add it.
     const list = k === "waters" ? [...file[k]].sort((x, y) => Number(!!y.concentrate) - Number(!!x.concentrate)) : file[k];
     for (const item of list) {
-      const found = have[k].find((h) => {
+      const hits = have[k].filter((h) => {
         if (k === "gear") return (item.catalogId && h.catalogId === item.catalogId) || (h.type === item.type && norm(h.name) === norm(item.name));
         if (k === "waters") return (item.catalogId && h.catalogId === item.catalogId) || norm(h.name) === norm(item.name);
         if (k === "bags") return norm(h.name) === norm(item.name) && norm(h.roaster) === norm(item.roaster);
         return norm(h.name) === norm(item.name) && norm(h.brewerName) === norm(item.brewerName);
       });
+      const version = (h: Row) => (k === "gear" && item.type === "grinder" ? versionMatch(item.variants, h.variants) : "same");
+      const found = hits.find((h) => version(h) === "same") ?? hits.find((h) => version(h) === "unknown");
+      if (hits.length && !found) {
+        const v = item.variants.join(", ");
+        // Not installed from the library again: that's the model you have, in the version you have.
+        out.push({ kind: k, item: { ...item, catalogId: null }, label: norm(item.name).includes(norm(v)) ? String(item.name) : `${item.name} (${v})`, existingId: null });
+        continue;
+      }
       const label = k === "bags" && item.roaster ? `${item.name} · ${item.roaster}` : k === "recipes" && item.brewerName ? `${item.name} · ${item.brewerName}` : String(item.name);
       out.push({ kind: k, item, label, existingId: found ? found.id : null });
     }

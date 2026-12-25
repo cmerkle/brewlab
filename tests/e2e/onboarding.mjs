@@ -470,7 +470,7 @@ try {
     : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, norm(v[k])]).filter(([, x]) => x !== undefined))
     : v === null || v === "" ? undefined : typeof v === "number" ? Math.round(v * 1e9) / 1e9 : v;
   const numText = (n) => { for (const d of [1, 3, 6, 7, 9, 12]) { const k = Math.round(n * d); if (Math.abs(k / d - n) < 1e-9) return d === 1 ? String(k) : Math.abs(Math.round(n * 1000) / 1000 - n) < 1e-9 ? String(n) : `${k}/${d}`; } return String(n); };
-  for (const libId of ["k-ultra", "ode-gen2", "df64-gen2", "hario-v60-02"]) {
+  for (const libId of ["k-ultra", "ode-gen2", "fellow-ode", "df64-gen2", "hario-v60-02"]) {
     const lib = await (await fetch(`${BASE}/api/gear/from-catalog`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: libId }) })).json();
     const name = `${lib.name} (by hand)`;
     await p.goto(`${BASE}/#/brew/gear`);
@@ -487,6 +487,7 @@ try {
       await p.selectOption("#ge-units", lib.units ?? "");
       for (const m of r.unsupported ?? []) await p.getByLabel(`Can do ${LABEL[m]}`).uncheck();
       await p.fill("#ge-burrs", lib.burrs ?? "");
+      await p.fill("#ge-var", (lib.variants ?? []).join(", "));
       for (const [m, v] of Object.entries(r.methods)) {
         await p.getByLabel(`${LABEL[m]} low`).fill(numText(v.low));
         await p.getByLabel(`${LABEL[m]} high`).fill(numText(v.high));

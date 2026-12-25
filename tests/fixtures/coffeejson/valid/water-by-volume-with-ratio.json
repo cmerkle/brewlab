@@ -1,0 +1,16 @@
+{
+  "coffeejson": "1.0",
+  "recipes": [
+    {
+      "title": "Pour-over, water by volume",
+      "method": "pour_over",
+      "coffee": { "value": 15, "unit": "gram" },
+      "water": { "value": 225, "unit": "milliliter" },
+      "ratio": 15,
+      "steps": [
+        { "kind": "bloom", "at_s": 0, "to_water": { "value": 45, "unit": "gram" } },
+        { "at_s": 45, "to_water": { "value": 225, "unit": "milliliter" } }
+      ]
+    }
+  ]
+}

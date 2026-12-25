@@ -46,7 +46,7 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   for (const id of synced.contact) console.log(`[catalog] ${id}: burr contact point added from the gear library`);
   for (const id of migrateEspressoCapable(db)) console.log(`[gear] ${id}: "not espresso-capable" is now "can't do espresso"`);
   const cj = fillGearCoffeeJson(db);
-  if (cj.length) console.log(`[catalog] CoffeeJSON ids added to ${cj.length} gear item(s) from the library`);
+  if (cj.length) console.log(`[catalog] CoffeeJSON ids or versions added to ${cj.length} gear item(s) from the library`);
   const tidied = tidyBags(db);
   if (tidied.roast) console.log(`[stash] ${tidied.roast} roast level(s) matched to the roast list`);
   if (tidied.tags) console.log(`[stash] tasting notes moved into tags on ${tidied.tags} bag(s)`);

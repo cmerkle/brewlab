@@ -20,6 +20,11 @@ const cjGear = loadCoffeeJsonGear(CATALOG_DIR);
 if (!cjGear.byId.size) problems.push("coffeejson-gear.json: missing or unreadable");
 else for (const g of c.gear) if (g.coffeejsonId && !cjGear.byId.has(g.coffeejsonId))
   problems.push(`${g.id}: coffeejsonId ${g.coffeejsonId} isn't in CoffeeJSON's gear registry${cjGear.alias.has(g.coffeejsonId) ? ` (it's a former id of ${cjGear.alias.get(g.coffeejsonId)})` : ""}`);
+// Grinders sharing one CoffeeJSON id must each name another version: a setting on that id is used as it is.
+const { versionMatch } = await import(new URL("../dist/shared/variants.js", import.meta.url));
+const shared = c.gear.filter((g) => g.type === "grinder" && g.coffeejsonId);
+shared.forEach((g, i) => { for (const o of shared.slice(0, i)) if (o.coffeejsonId === g.coffeejsonId && versionMatch(o.variants, g.variants) !== "different")
+  problems.push(`${g.id}: ${o.id} has the same coffeejsonId (${g.coffeejsonId}); give each its own version in "variants"`); });
 
 // A water recipe's published GH/KH must match what its additives add up to (within 10%).
 for (const t of w.recipes) {

@@ -1,0 +1,12 @@
+{
+  "coffeejson": "1.3",
+  "recipes": [
+    {
+      "title": "Off-registry grinder named with nothing",
+      "method": "pour_over",
+      "coffee": { "value": 15, "unit": "gram" },
+      "water": { "value": 250, "unit": "gram" },
+      "grind": { "grinder": { "id": "custom", "label": "" }, "size": "medium" }
+    }
+  ]
+}

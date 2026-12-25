@@ -1,0 +1,184 @@
+{
+  "$comment": "Repair vectors for a consumer that meets a document breaking a producer rule, or holding blank text (docs/spec/07-versioning.md § Repairs). Each vector holds such a `document` and one of three results. `reads_as` is a document your reader must read exactly as it reads `document`: read both with your own reader and compare your own results, so the vectors fit any model. `refuse` is the failure your reader reports for `document`, named from the failure vocabulary of docs/integration-guide.md. `extraction_yields` holds, for each tasting in order, the extraction yield in percent that a reader which computes one gives, or null for none. Every `document` fails the authoring schema unless its vector says \"document_conformant\": true, which marks blank text that both schemas accept. A `reads_as` is conformant unless its vector says \"reads_as_conformant\": false.",
+  "vectors": [
+    {
+      "name": "member-of-the-wrong-type",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "method": "pour_over", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "water_temp": "hot" } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "method": "pour_over", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] }
+    },
+    {
+      "name": "member-of-the-wrong-type-in-a-bean",
+      "document": { "coffeejson": "1.0", "beans": [ { "name": "Nano Challa", "roast_level": "light", "roast_agtron": "sixty-five" } ] },
+      "reads_as": { "coffeejson": "1.0", "beans": [ { "name": "Nano Challa", "roast_level": "light" } ] }
+    },
+    {
+      "name": "member-that-is-null",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "notes": null, "grind": null } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] }
+    },
+    {
+      "name": "array-element-of-the-wrong-type",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ 17, { "kind": "bloom", "at_s": 0, "to_water": { "value": 50, "unit": "gram" } }, { "at_s": 45, "to_water": { "value": 250, "unit": "gram" } } ] } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0, "to_water": { "value": 50, "unit": "gram" } }, { "at_s": 45, "to_water": { "value": 250, "unit": "gram" } } ] } ] }
+    },
+    {
+      "name": "collection-of-the-wrong-type",
+      "document": { "coffeejson": "1.0", "beans": [ { "name": "Nano Challa" } ], "recipes": "Sunday V60" },
+      "reads_as": { "coffeejson": "1.0", "beans": [ { "name": "Nano Challa" } ] }
+    },
+    {
+      "name": "no-collection-left",
+      "document": { "coffeejson": "1.0", "recipes": "Sunday V60" },
+      "refuse": "empty_document"
+    },
+    {
+      "name": "collection-element-of-the-wrong-type",
+      "document": { "coffeejson": "1.0", "beans": [ null, { "name": "Nano Challa" } ], "recipes": [ 17, { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "beans": [ { "name": "Nano Challa" } ], "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] }
+    },
+    {
+      "name": "no-collection-element-left",
+      "document": { "coffeejson": "1.0", "beans": [ null ], "recipes": [ 17, "Sunday V60" ] },
+      "refuse": "empty_document"
+    },
+    {
+      "name": "required-member-of-the-wrong-type",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": "15 g", "water": { "value": 250, "unit": "gram" } }, { "title": "Iced V60", "coffee": { "value": 20, "unit": "gram" }, "water": { "value": 160, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "water": { "value": 250, "unit": "gram" } }, { "title": "Iced V60", "coffee": { "value": 20, "unit": "gram" }, "water": { "value": 160, "unit": "gram" } } ] },
+      "reads_as_conformant": false
+    },
+    {
+      "name": "title-blank",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": " ", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as_conformant": false
+    },
+    {
+      "name": "title-of-the-wrong-type",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": 5, "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as_conformant": false
+    },
+    {
+      "name": "title-of-unicode-whitespace",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "\t\u00a0\u3000\ufeff", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as_conformant": false
+    },
+    {
+      "name": "step-label-blank",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "label": "", "instruction": "Wet all the grounds" }, { "label": " ", "instruction": "Pour in circles" } ] } ] },
+      "document_conformant": true,
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "instruction": "Wet all the grounds" }, { "instruction": "Pour in circles" } ] } ] }
+    },
+    {
+      "name": "gear-text-blank",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "brewer": { "id": "hario-v60", "variant": " " }, "grind": { "grinder": { "id": "example-grinder", "brand": " ", "model": "One", "label": "" } } } ] },
+      "document_conformant": true,
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "brewer": { "id": "hario-v60" }, "grind": { "grinder": { "id": "example-grinder", "model": "One" } } } ] }
+    },
+    {
+      "name": "other-text-blank",
+      "document": { "coffeejson": "1.0", "beans": [ { "name": " ", "description": "", "roaster_notes": [ " ", "Bergamot" ], "origin": { "items": [ { "country": "ET", "region": " " } ] } } ], "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "notes": " ", "grind": { "setting": "", "size": "medium" }, "filter": { "material": "paper", "label": " " } } ] },
+      "document_conformant": true,
+      "reads_as": { "coffeejson": "1.0", "beans": [ { "roaster_notes": [ "Bergamot" ], "origin": { "items": [ { "country": "ET" } ] } } ], "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "grind": { "size": "medium" }, "filter": { "material": "paper" } } ] }
+    },
+    {
+      "name": "to-water-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "method": "pour_over", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0, "to_water": { "value": 0, "unit": "gram" } }, { "at_s": 45, "to_water": { "value": 250, "unit": "gram" } } ] } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "method": "pour_over", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0 }, { "at_s": 45, "to_water": { "value": 250, "unit": "gram" } } ] } ] }
+    },
+    {
+      "name": "to-water-zero-after-a-pour",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "method": "pour_over", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0, "to_water": { "value": 50, "unit": "gram" } }, { "at_s": 30, "to_water": { "value": 0, "unit": "gram" } }, { "at_s": 60, "to_water": { "value": 250, "unit": "gram" } } ] } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "method": "pour_over", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0, "to_water": { "value": 50, "unit": "gram" } }, { "at_s": 30 }, { "at_s": 60, "to_water": { "value": 250, "unit": "gram" } } ] } ] }
+    },
+    {
+      "name": "to-water-below-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0, "to_water": { "value": 50, "unit": "gram" } }, { "at_s": 30, "to_water": { "value": -10, "unit": "gram" } }, { "at_s": 60, "to_water": { "value": 250, "unit": "gram" } } ] } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0, "to_water": { "value": 50, "unit": "gram" } }, { "at_s": 30 }, { "at_s": 60, "to_water": { "value": 250, "unit": "gram" } } ] } ] }
+    },
+    {
+      "name": "to-water-window-from-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0, "to_water": { "min": 0, "max": 50, "unit": "gram" } }, { "at_s": 45, "to_water": { "value": 250, "unit": "gram" } } ] } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "kind": "bloom", "at_s": 0 }, { "at_s": 45, "to_water": { "value": 250, "unit": "gram" } } ] } ] }
+    },
+    {
+      "name": "coffee-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 0, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as_conformant": false
+    },
+    {
+      "name": "water-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 0, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" } } ] },
+      "reads_as_conformant": false
+    },
+    {
+      "name": "pressure-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Shot", "method": "espresso", "basis": "yield", "coffee": { "value": 18, "unit": "gram" }, "yield": { "value": 36, "unit": "gram" }, "pressure": { "value": 0, "unit": "bar" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Shot", "method": "espresso", "basis": "yield", "coffee": { "value": 18, "unit": "gram" }, "yield": { "value": 36, "unit": "gram" } } ] }
+    },
+    {
+      "name": "addition-amount-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Iced V60", "coffee": { "value": 20, "unit": "gram" }, "water": { "value": 160, "unit": "gram" }, "additions": [ { "type": "ice", "amount": { "value": 0, "unit": "gram" }, "temperature": { "value": 0, "unit": "celsius" } } ] } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Iced V60", "coffee": { "value": 20, "unit": "gram" }, "water": { "value": 160, "unit": "gram" }, "additions": [ { "type": "ice", "temperature": { "value": 0, "unit": "celsius" } } ] } ] }
+    },
+    {
+      "name": "tasting-yield-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ], "tastings": [ { "rating": 4, "measured": { "tds": 1.35, "yield": { "value": 0, "unit": "gram" } } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ], "tastings": [ { "rating": 4, "measured": { "tds": 1.35 } } ] }
+    },
+    {
+      "name": "tasting-yield-unusable",
+      "document": { "coffeejson": "1.0", "recipes": [ { "id": "shot", "title": "Shot", "method": "espresso", "basis": "yield", "coffee": { "value": 18, "unit": "gram" }, "yield": { "value": 36, "unit": "gram" } } ], "tastings": [ { "recipe_ref": "shot", "measured": { "tds": 9 } }, { "recipe_ref": "shot", "measured": { "tds": 9, "yield": { "value": 40, "unit": "gram" } } }, { "recipe_ref": "shot", "measured": { "tds": 9, "yield": { "value": 0, "unit": "gram" } } }, { "recipe_ref": "shot", "measured": { "tds": 9, "yield": { "value": 40, "unit": "g" } } }, { "recipe_ref": "shot", "measured": { "tds": 9, "yield": "40 g" } } ] },
+      "extraction_yields": [ 18, 20, null, null, null ]
+    },
+    {
+      "name": "value-beside-a-window",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "min": 14, "max": 16, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" } } ] }
+    },
+    {
+      "name": "value-beside-a-window-with-a-bound-at-zero",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "at_s": 0, "to_water": { "value": 250, "min": 0, "max": 300, "unit": "gram" } } ] } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "steps": [ { "at_s": 0, "to_water": { "value": 250, "unit": "gram" } } ] } ] }
+    },
+    {
+      "name": "setting-number",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "grind": { "grinder": { "id": "comandante-c40" }, "setting": 22 } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "grind": { "grinder": { "id": "comandante-c40" }, "setting": "22" } } ] }
+    },
+    {
+      "name": "setting-number-with-a-point",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "grind": { "grinder": { "id": "comandante-c40" }, "setting": 22.0 } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "grind": { "grinder": { "id": "comandante-c40" }, "setting": "22" } } ] }
+    },
+    {
+      "name": "setting-number-with-a-fraction",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "grind": { "grinder": { "id": "comandante-c40" }, "setting": 6.5 } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Sunday V60", "coffee": { "value": 15, "unit": "gram" }, "water": { "value": 250, "unit": "gram" }, "grind": { "grinder": { "id": "comandante-c40" }, "setting": "6.5" } } ] }
+    },
+    {
+      "name": "origin-item-members-of-the-wrong-type",
+      "document": { "coffeejson": "1.0", "beans": [ { "name": "Guji", "origin": { "items": [ { "country": "ET", "region": "Guji", "producers": "Tesfaye Bekele", "altitude": 1950, "process": [ "washed" ] } ] } } ] },
+      "reads_as": { "coffeejson": "1.0", "beans": [ { "name": "Guji", "origin": { "items": [ { "country": "ET", "region": "Guji", "process": [ "washed" ] } ] } } ] }
+    },
+    {
+      "name": "flat-bean-members-stay-unknown",
+      "document": { "coffeejson": "1.0", "beans": [ { "name": "Guji", "producer": "Tesfaye Bekele", "altitude": 1950, "variety": "Heirloom", "origin": { "items": [ { "country": "ET" } ] } } ] },
+      "reads_as": { "coffeejson": "1.0", "beans": [ { "name": "Guji", "origin": { "items": [ { "country": "ET" } ] } } ] }
+    },
+    {
+      "name": "yield-basis-with-water",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Shot", "method": "espresso", "basis": "yield", "coffee": { "value": 18, "unit": "gram" }, "yield": { "value": 36, "unit": "gram" }, "water": { "value": 36, "unit": "gram" } } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Shot", "method": "espresso", "basis": "yield", "coffee": { "value": 18, "unit": "gram" }, "yield": { "value": 36, "unit": "gram" } } ] }
+    },
+    {
+      "name": "yield-basis-with-ratio",
+      "document": { "coffeejson": "1.0", "recipes": [ { "title": "Shot", "method": "espresso", "basis": "yield", "coffee": { "value": 18, "unit": "gram" }, "yield": { "value": 36, "unit": "gram" }, "ratio": 2 } ] },
+      "reads_as": { "coffeejson": "1.0", "recipes": [ { "title": "Shot", "method": "espresso", "basis": "yield", "coffee": { "value": 18, "unit": "gram" }, "yield": { "value": 36, "unit": "gram" } } ] }
+    }
+  ]
+}

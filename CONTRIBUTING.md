@@ -32,7 +32,7 @@ One file per model in `catalog/gear/<id>.json` (the `id` must match the file nam
 
 - `type`: `grinder` or `brewer`.
 - `category`: one of `hand-grinder`, `electric-grinder`, `cone-dripper`, `flat-bottom-dripper`, `hybrid-dripper`, `immersion-dripper`, `aeropress`, `rapid-brewer`, `french-press`, `moka-pot`, `espresso-machine`, `batch-brewer`, `cezve`, `cold-brew-maker`, `siphon`, `other` (a brewer that fits none of these). Recipe templates match brewers by category.
-- Brewers must set `defaultMethod`, one of the brew methods below (see "Brewers need a grind category"), and can list `variants`.
+- Brewers must set `defaultMethod`, one of the brew methods below (see "Brewers need a grind category"), and can list `variants`. A grinder lists `variants` only when its `coffeejsonId` covers versions with different dials: the version (or versions, when they share a dial) this entry is for ("Gen 1"). Two grinders may share a `coffeejsonId` only when each names other versions.
 - `coffeejsonId` (optional): the model's id in [CoffeeJSON's gear registry](https://coffeejson.org), so CoffeeJSON recipes link to it. A grinder only when the registry entry is the same grinder with the same dial (its settings are used as written); a brewer by family (`hario-v60` for every V60 size). It must be a current id in `catalog/coffeejson-gear.json` (a copy of the registry; `npm run check:catalog` checks it). If the registry has added your model, replace that file with the registry's latest `registries/gear.json`.
 
 ## Grind ranges need a source

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.25.0
+
+- **CoffeeJSON 1.4.** Brewlab reads and writes the format's new version. A file with a damaged entry opens without it (and says so)
+  instead of being refused. A coffee marked as single origin that lists several places opens as one coffee instead of a blend. A brew
+  time given as a window (2:30–3:00) is kept in the notes, and its end is the target time unless the recipe also gives one time. Water in
+  millilitres counts as 1 g per mL (225 mL is 225 g; it was weighed at the recipe's temperature before), an amount of 0 reads as
+  missing, and a grind setting written as a bare number is read instead of dropped.
+- **A grinder's version counts.** A CoffeeJSON recipe for a Fellow Ode Gen 2 no longer fills in its setting on a Gen 1, whose dial is
+  different: it's converted. When only the recipe or only your grinder names a version, the setting is used with a note to check it.
+  Grinders have a *Version* field in the gear editor, filled in for library grinders that need it, and the assistant can fill it in. The library's Ode
+  Gen 2 is recognized in CoffeeJSON recipes and shared by its id. Importing Brewlab JSON doesn't take a grinder of another version for yours.
+- Sharing a CoffeeJSON recipe or coffee you changed keeps more of the original: a recipe in millilitres stays in millilitres when you
+  scale it, the author's own paragraphs stay when you edit the notes, and a coffee's varieties stay when you change its origin.
+- Opening CoffeeJSON: what was left out is said at the top, also when a single recipe opens straight away. With a keyboard or a screen reader,
+  focus goes to the list, and each button names its coffee or recipe.
+
 ## 0.24.0
 
 - **Show all in Insights.** A chart that folds its smaller groups into "Other" has a *Show all* button that lists every one,

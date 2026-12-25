@@ -64,7 +64,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
                           ? `${ranges} ${ranges === 1 ? "range" : "ranges"}${confidence ? ` · ${confidence}` : ""}`
                           : "No conversion data yet"}</dd></div>
                       </>}
-                      {!!g.variants?.length && <div><dt>Variants</dt><dd>{g.variants.join(", ")}</dd></div>}
+                      {!!g.variants?.length && <div><dt>{g.type === "grinder" ? "Version" : "Variants"}</dt><dd>{g.variants.join(", ")}</dd></div>}
                       {used > 0 && <div><dt>Used by</dt><dd>{used} recipe{used > 1 ? "s" : ""}</dd></div>}
                     </dl>}
                     <GearCareLines gear={g} />
@@ -86,7 +86,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; defaultMethod: Method | null };
+export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null };
 /**
  * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
@@ -107,7 +107,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     details: src?.details ?? draft?.details ?? "",
     units: src?.units ?? (draft ? draft.units ?? "" : "clicks"),
     burrs: src?.burrs ?? draft?.burrs ?? "",
-    variants: (src?.variants ?? []).join(", "),
+    variants: (src?.variants ?? draft?.variants ?? []).join(", "),
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     category: (src?.category ?? "") as string,
     coffeejsonId: src?.coffeejsonId ?? "",
@@ -125,6 +125,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
     care: careForm(src?.care),
     ...((resume?.f ?? {}) as {}),
+    // A change drafted by the assistant gives them as a list; an editor reopened, as typed.
+    ...(Array.isArray(resume?.f?.variants) ? { variants: (resume.f.variants as string[]).join(", ") } : {}),
   });
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
@@ -239,7 +241,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
       ...(ownCare ? { care: ownCare.care } : {}),
       name: f.name, type: f.type, brand: f.brand || null, details: f.details || null,
       units: f.type === "grinder" ? f.units || null : null, burrs: f.type === "grinder" ? f.burrs || null : null,
-      variants: f.type === "brewer" ? f.variants.split(",").map((s) => s.trim()).filter(Boolean) : null,
+      // A grinder's empty list stays unset, so the library can fill it in later, unless you cleared one ([] = none).
+      variants: f.type === "brewer" || (f.type === "grinder" && (f.variants.trim() || src?.variants)) ? f.variants.split(",").map((s) => s.trim()).filter(Boolean) : null,
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, grindRanges,
       category: f.category || null,
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
@@ -316,13 +319,16 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
         </Field>
         <Field label="CoffeeJSON id" htmlFor="ge-coffeejson"
           info={<>This model's id in CoffeeJSON's gear list (coffeejson.org), like hario-v60, so CoffeeJSON recipes that name it link to it, and recipes you share name it.
-            {f.type === "grinder" ? " For a grinder, only the same grinder with the same dial: a recipe's setting on it is used as it is." : " For a brewer, its family is fine (the size goes as CoffeeJSON's variant)."} Leave empty for none.</>}>
+            {f.type === "grinder" ? " For a grinder, only the same grinder with the same dial: a recipe's setting on it is used as it is, unless it names another version." : " For a brewer, its family is fine (the size goes as CoffeeJSON's variant)."} Leave empty for none.</>}>
           <input id="ge-coffeejson" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="none" value={f.coffeejsonId} onChange={(e) => set("coffeejsonId", e.target.value)} />
         </Field>
         </div>
         {f.type === "grinder" && (
           <>
             <div className="group">
+            <Field label="Version" htmlFor="ge-var" info="Only if the model comes in versions with different dials or burrs, as the maker names them, like Gen 2 (more than one, separated by commas, when they share a dial). A CoffeeJSON recipe for another version then isn't used on this grinder.">
+              <input id="ge-var" placeholder="none" value={f.variants} onChange={(e) => set("variants", e.target.value)} />
+            </Field>
             <Field label="Adjustment units" htmlFor="ge-units">
               <select id="ge-units" value={f.units} onChange={(e) => set("units", e.target.value)}>
                 <option value="clicks">clicks</option><option value="rotations">rotations</option><option value="">numbered settings</option>
