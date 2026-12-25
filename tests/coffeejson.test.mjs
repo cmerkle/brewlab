@@ -396,7 +396,7 @@ test("steps: a step pours when it has a time and water, whatever its kind; deriv
     steps: [{ kind: "wait", at_s: 0, to_water: { value: 50, unit: "gram" } }, { kind: "levitate", at_s: 30 }, { to_water: { value: 160, unit: "gram" } }],
     additions: [{ type: "ice", amount: { value: 90, unit: "gram" }, note: "in the carafe" }, { type: "milk", temperature: { value: 60, unit: "celsius" } }],
   }] }, libCtx()).recipes[0];
-  assert.deepEqual(out.draft.steps.map((s) => [s.label, s.atSec, s.targetWaterG, s.detail]), [["Pour to 50g", 0, 50, null], ["Step", 30, null, null], ["Pour", null, null, "to 160 g"]]);
+  assert.deepEqual(out.draft.steps.map((s) => [s.label, s.atSec, s.targetWaterG, s.detail]), [["Wait", 0, 50, null], ["Step", 30, null, null], ["Pour", null, null, "to 160 g"]]);
   assert.equal(out.draft.doseG, 15);
   assert.ok(out.warnings.some((w) => /Coffee: 15 g is the middle of 14–16 g.*isn't the recipe's own number/.test(w)));
   assert.ok(out.warnings.some((w) => /ratio \(1:10\) doesn't match its amounts/.test(w)), "an unknown basis is read from what's there; amounts win over the ratio");
@@ -430,11 +430,11 @@ test("shared again, an opened recipe sends what came in; only what you changed i
   const same = toCoffeeJson(x.draft, gear, gen, ctx, x.carried).recipes[0];
   const { bean_ref: _b, ...rest } = r;
   assert.deepEqual(same, rest, "unchanged: exactly what came in, less the coffee reference");
-  // A new name replaces the title and drops the translations (they'd no longer match); everything else stays.
+  // A new name replaces the title and drops its translations; everything else stays, the language too.
   const renamed = toCoffeeJson({ ...x.draft, name: "My window" }, gear, gen, ctx, x.carried).recipes[0];
   assert.equal(renamed.title, "My window");
   assert.equal(renamed.localizations, undefined);
-  assert.equal(renamed.lang, undefined);
+  assert.equal(renamed.lang, "en");
   assert.deepEqual([renamed.coffee, renamed.water, renamed.future_member, renamed.ext, renamed.author], [r.coffee, r.water, 1, r.ext, r.author]);
   // A new dose replaces coffee (and a ratio, which would no longer match), not the sender's water; a new grind setting keeps the sender's size and microns.
   const redosed = toCoffeeJson({ ...x.draft, doseG: 18, grindSetting: 22, grinderName: "Hand mill" }, { ...gear, grinderName: "Hand mill" }, gen, ctx, x.carried).recipes[0];
@@ -1145,4 +1145,45 @@ test("API: the library's Ode Gen 1 and Gen 2 are told apart; a grinder's version
     assert.deepEqual((await call("PUT", `gear/${gen1.id}`, { ...gen1, variants: [] })).variants, []);
     assert.equal((await entry()).variants, undefined);
   } finally { server.close(); db.close(); }
+});
+
+test("a step that pours keeps its kind: a timed stir says to stir, also sent on or written fresh", () => {
+  const g = (value) => ({ value, unit: "gram" });
+  const x = readOne({ steps: [{ kind: "bloom", at_s: 0, to_water: g(45) }, { kind: "stir", at_s: 30, to_water: g(150) }, { at_s: 60, to_water: g(200) }, { kind: "from_1_9", at_s: 90, to_water: g(250) }] });
+  assert.deepEqual(x.draft.steps.map((s) => [s.label, s.targetWaterG]), [["Bloom to 45g", 45], ["Stir", 150], ["Pour 1 to 200g", 200], ["Pour 2 to 250g", 250]]);
+  const el = (carried) => { const e = recipeElement(x.draft, noGear, {}, carried); valid({ coffeejson: "1.4", recipes: [e] }, "a stir", !carried); return e.steps; };
+  assert.deepEqual(el(x.carried).map((s) => s.kind), ["bloom", "stir", undefined, "other"]);
+  assert.deepEqual(el(null)[1], { kind: "stir", at_s: 30, to_water: g(150) }, "no default name in the file");
+});
+
+test("an edit drops only the translations of the wording it changed", () => {
+  const g = (value) => ({ value, unit: "gram" });
+  const r = { title: "Cup", lang: "en", description: "Short.", coffee: g(15), water: g(250), notes: "Slowly.",
+    steps: [{ kind: "prep", instruction: "Rinse" }, { at_s: 0, to_water: g(50), instruction: "Swirl", label: "Wet" }, { at_s: 40, to_water: g(250), instruction: "Centre" }],
+    localizations: { de: { title: "Tasse", description: "Kurz.", notes: "Langsam.", steps: [{ instruction: "Spülen" }, { instruction: "Schwenken", label: "Nass" }, { instruction: "Mitte" }] }, fr: { title: "Tasse FR" }, it: { steps: [{ instruction: "x" }] } } };
+  const x = readCoffeeJson({ coffeejson: "1.4", recipes: [r] }, libCtx()).recipes[0], d = x.draft;
+  const el = (c) => { const e = recipeElement(c, noGear, {}, x.carried); valid({ coffeejson: "1.4", recipes: [e] }, "translations", false); assert.equal(e.lang, "en"); return e; };
+  const de = r.localizations.de;
+  // Numbers only: every translation stays.
+  const scaled = el({ ...d, doseG: 30, waterG: 500, steps: d.steps.map((s) => ({ ...s, targetWaterG: s.targetWaterG * 2 })) });
+  assert.deepEqual([scaled.steps[2].to_water, scaled.localizations.de, scaled.localizations.fr], [g(500), de, r.localizations.fr]);
+  // One word each: its own translation goes, and a translation with nothing left.
+  const named = el({ ...d, name: "Mug" }).localizations;
+  assert.deepEqual([named.de, named.fr], [{ description: "Kurz.", notes: "Langsam.", steps: de.steps }, undefined]);
+  const swirled = el({ ...d, steps: d.steps.map((s, i) => i ? s : { ...s, detail: "Stir" }) });
+  assert.deepEqual(swirled.localizations.de, { ...de, steps: [de.steps[0], { label: "Nass" }, de.steps[2]] });
+  const noted = el({ ...d, notes: d.notes + "\n\nMine." }).localizations.de;
+  assert.deepEqual([noted.title, noted.notes, noted.description, noted.steps], ["Tasse", undefined, undefined, de.steps]);
+  // Steps added and taken out: the wording follows its step, and a list that never lined up goes.
+  const moved = el({ ...d, steps: [{ label: "Pour", detail: "New", targetWaterG: 30, atSec: 0 }, d.steps[1]] });
+  assert.deepEqual(moved.localizations.de.steps, [de.steps[0], {}, de.steps[2]]);
+  assert.equal(moved.localizations.it, undefined);
+  // Someone who reads it in German sees the edit in what they changed and the rest in German.
+  const again = readCoffeeJson({ coffeejson: "1.4", recipes: [swirled] }, { ...libCtx(), langs: ["de"] }).recipes[0].draft;
+  assert.deepEqual([again.name, ...again.steps.map((s) => [s.label, s.detail])], ["Tasse", ["Nass", "Stir"], ["Pour 2 to 250g", "Mitte"]]);
+  // A coffee's new name leaves the roaster's translated description and notes.
+  const b = { name: "Lot", lang: "en", description: "Bright.", roaster_notes: ["plum"], localizations: { de: { name: "Los", description: "Hell.", roaster_notes: ["Pflaume"] }, fr: { name: "Le lot" } } };
+  const y = readCoffeeJson({ coffeejson: "1.4", beans: [b] }, libCtx()).beans[0];
+  const { bean } = beanElement({ ...y.draft, name: "Mine" }, cjVocab(), { roasterNotes: true }, y.carried);
+  assert.deepEqual([bean.lang, bean.localizations], ["en", { de: { description: "Hell.", roaster_notes: ["Pflaume"] } }]);
 });

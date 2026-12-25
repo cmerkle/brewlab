@@ -494,7 +494,10 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     const to = s.to_water ? grams(s.to_water, `Step ${i + 1} water`, true) : null;
     return [{ i, kind, at, to, pours: at != null && to != null, label: text(l.label, 200) ?? text(s.label, 200), instruction: text(l.instruction, 400) ?? text(s.instruction, 400), dur: s.action_duration_s }];
   });
-  const pourCount = parsed.filter((s) => s.pours && s.kind !== "bloom").length;
+  // A step that pours is still what it says it is (the format: a stir to 100 g is a stir with a water target, not a pour).
+  // Only a pour, or a kind Brewlab doesn't know (it may be a newer sort of pour), is named as one.
+  const pourLike = (s: { kind: string; pours: boolean }) => s.pours && (s.kind === "pour" || s.kind === "other");
+  const pourCount = parsed.filter(pourLike).length;
   for (const s of parsed) {
     if (!steps.length && s.at == null && s.to == null) {
       const what = s.label ?? KIND_LABELS[s.kind as keyof typeof KIND_LABELS];
@@ -502,9 +505,9 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
       before.push(s.instruction ? `${what}: ${s.instruction}` : what);
       continue;
     }
-    if (s.pours && s.kind !== "bloom") pours++;
-    const named = s.label ?? (s.pours ? (s.kind === "bloom" ? "Bloom" : pourCount > 1 ? `Pour ${pours}` : "Pour") : KIND_LABELS[s.kind as keyof typeof KIND_LABELS]);
-    const label = !s.label && s.pours ? `${named} to ${s.to}g` : named;
+    if (pourLike(s)) pours++;
+    const named = s.label ?? (pourLike(s) ? (pourCount > 1 ? `Pour ${pours}` : "Pour") : KIND_LABELS[s.kind as keyof typeof KIND_LABELS]);
+    const label = !s.label && (pourLike(s) || (s.pours && s.kind === "bloom")) ? `${named} to ${s.to}g` : named;
     const dur = isNum(s.dur) && s.dur > 0 ? `over ${Math.round(s.dur)} s` : null;
     // A water target without a time isn't a pour Brewlab can time: it stays in the words.
     const loose = !s.pours && s.to != null ? `to ${s.to} g` : null;
@@ -848,9 +851,12 @@ function gearObj(g: GearRef | null, name: string | null, ctx: WriteContext) {
 
 /** Older imports put finish_s into a final waterless Finish cue. */
 const finishCue = (label: unknown, water: unknown, at: unknown) => typeof label === "string" && /^finish$/i.test(label.trim()) && water == null && at != null;
-const stepKind = (label: string, water: number | null) => water != null && water > 0
-  ? (/^bloom/i.test(label) ? "bloom" : "pour")
-  : KIND_OF.find(([re]) => re.test(label))?.[1] ?? "other";
+/** A step's kind from its name. With water it's a pour, unless it carries another kind's own name ("Stir" to 225 g is a stir). */
+const stepKind = (label: string, water: number | null) => {
+  const named = Object.keys(KIND_LABELS).find((k) => k !== "pour" && k !== "other" && KIND_LABELS[k].toLowerCase() === label.trim().toLowerCase());
+  if (water != null && water > 0) return named ?? (/^bloom/i.test(label) ? "bloom" : "pour");
+  return named ?? KIND_OF.find(([re]) => re.test(label))?.[1] ?? "other";
+};
 
 /** A Brewlab recipe as a CoffeeJSON recipe element, written fresh from its fields. */
 function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
@@ -870,7 +876,7 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
       ...(s.atSec != null ? { at_s: s.atSec } : {}),
       ...(water != null && !espresso ? { to_water: { value: water, unit: "gram" } } : {}),
       ...(s.detail?.trim() ? { instruction: s.detail.trim() } : {}),
-      ...(label && !DERIVED_LABEL.test(label) ? { label } : {}),
+      ...(label && !DERIVED_LABEL.test(label) && label !== KIND_LABELS[kind] ? { label } : {}),
     };
   });
   const grinder = gearObj(gear.grinder, gear.grinderName, ctx);
@@ -990,7 +996,7 @@ function inVolume(o: Obj, volume: boolean): Obj {
 }
 
 /** Match by source index on new imports. Older carries can safely reuse only unique unchanged steps. */
-function mergeSteps(theirs: unknown[], ours: Obj[], was: unknown[][], now: unknown[][], prep: number[] | undefined, volume: boolean): unknown[] {
+function mergeSteps(theirs: unknown[], ours: Obj[], was: unknown[][], now: unknown[][], prep: number[] | undefined, volume: boolean): { steps: Obj[]; from: (number | null)[] } {
   // Older carries have no source indexes. The leading prep was read into notes and finish_s into a synthetic cue.
   const prepFromImport = prep != null;
   const rawIndexes = theirs.flatMap((s, i) => isObj(s) ? [i] : []);
@@ -1007,12 +1013,16 @@ function mergeSteps(theirs: unknown[], ours: Obj[], was: unknown[][], now: unkno
   const same = (a: unknown[], b: unknown[]) => prepFromImport
     ? a[4] != null && a[4] === b[4]
     : JSON.stringify(a.slice(0, 4)) === JSON.stringify(b.slice(0, 4));
+  const from: (number | null)[] = [];
   const merged = ours.map((fresh, j) => {
     const i = sourceMatch(was, now, now[j], same);
+    from[j] = null;
     if (i < 0) return inVolume(fresh, volume);
-    const from = prepFromImport ? was[i][4] as number : rawIndexes.length === was.length ? rawIndexes[i] : -1;
-    if (!isObj(theirs[from])) return inVolume(fresh, volume);
-    const step = structuredClone(theirs[from]);
+    const at = prepFromImport ? was[i][4] as number : rawIndexes.length === was.length ? rawIndexes[i] : -1;
+    const source = theirs[at];
+    if (!isObj(source)) return inVolume(fresh, volume);
+    from[j] = at;
+    const step = structuredClone(source);
     inVolume(fresh, isObj(step.to_water) ? step.to_water.unit === "milliliter" : volume);
     STEP_FIELD_KEYS.forEach((key, f) => {
       if (was[i][f] !== now[j][f]) overlay(step, fresh, [key]);
@@ -1020,7 +1030,39 @@ function mergeSteps(theirs: unknown[], ours: Obj[], was: unknown[][], now: unkno
     if (stepKind(was[i][0] as string, was[i][2] as number | null) !== stepKind(now[j][0] as string, now[j][2] as number | null)) overlay(step, fresh, ["kind"]);
     return step;
   });
-  return [...prep.map((i) => theirs[i]).filter(isObj), ...merged];
+  const kept = prep.filter((i) => isObj(theirs[i]));
+  return { steps: [...kept.map((i) => theirs[i] as Obj), ...merged], from: [...kept, ...from] };
+}
+
+/**
+ * The sender's translations after an edit (the format's Overview § Preservation on re-share): each loses only the wording whose
+ * own text changed, and its steps follow the recipe's (`from`: each step's place in the sender's list, null = a new one; left
+ * out when the steps weren't touched), `{}` where nothing is left. `lang` stays. A translation with nothing left goes.
+ */
+function keepTranslations(out: Obj, raw: Obj, members: string[], from?: (number | null)[]) {
+  if (!isObj(out.localizations)) return;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const theirs = Array.isArray(raw.steps) ? raw.steps : [], ours = Array.isArray(out.steps) ? out.steps : [];
+  const gone = members.filter((k) => !same(raw[k], out[k]));
+  for (const [tag, loc] of Object.entries(out.localizations)) {
+    if (!isObj(loc)) continue;
+    let touched = false;
+    for (const k of gone) if (k in loc) { delete loc[k]; touched = true; }
+    if (from && "steps" in loc) {
+      touched = true;
+      // A list that never lined up says nothing (and mustn't start to line up by accident).
+      const words = loc.steps;
+      if (!Array.isArray(words) || words.length !== theirs.length || !ours.length) delete loc.steps;
+      else loc.steps = from.map((i, j) => {
+        const w = i == null ? null : words[i];
+        if (i == null || !isObj(w)) return {};
+        const src = theirs[i] as Obj, now = ours[j] as Obj;
+        return Object.fromEntries(Object.entries(w).filter(([k]) => !["label", "instruction"].includes(k) || same(src[k], now[k])));
+      });
+    }
+    if (touched && !Object.entries(loc).some(([k, v]) => k !== "steps" || (Array.isArray(v) && v.some((s) => isObj(s) && Object.keys(s).length)))) delete out.localizations[tag];
+  }
+  if (!Object.keys(out.localizations).length) delete out.localizations;
 }
 /** Which members of a blend's origin item each component field is written to. */
 const COMPONENT_KEYS: [(keyof Component)[], string[]][] = [
@@ -1031,7 +1073,7 @@ const COMPONENT_KEYS: [(keyof Component)[], string[]][] = [
 /**
  * A recipe as a CoffeeJSON recipe element. One opened from CoffeeJSON (`carried`) goes back as it came, with only what was
  * changed since replaced: everything else the sender wrote (windows, millilitres, author, links, additions, members
- * Brewlab doesn't know) rides along. Changed wording drops the translations (they'd no longer match).
+ * Brewlab doesn't know) rides along. Changed wording drops its own translations (keepTranslations); changed numbers drop none.
  */
 export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, carried?: Carried<RecipeBase> | null): Obj {
   const fresh = authorRecipe(r, gear, ctx);
@@ -1057,12 +1099,14 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
     if (Object.keys(g).length) out.grind = g; else delete out.grind;
   }
   const stepsChanged = now.steps !== was.steps, notesChanged = now.notes !== was.notes;
+  let stepsFrom: (number | null)[] | undefined;
   const targetChanged = (now.targetSec ?? null) !== (was.targetSec ?? null);
   if (stepsChanged) {
     const wasSteps = JSON.parse(was.steps) as unknown[][], nowSteps = JSON.parse(now.steps) as unknown[][];
     const theirs = Array.isArray(out.steps) ? out.steps : [], ours = Array.isArray(fresh.steps) ? fresh.steps as Obj[] : [];
-    const merged = mergeSteps(theirs, ours, wasSteps, nowSteps.slice(0, ours.length), was.prepSteps, volume);
+    const { steps: merged, from } = mergeSteps(theirs, ours, wasSteps, nowSteps.slice(0, ours.length), was.prepSteps, volume);
     if (merged.length) out.steps = merged; else delete out.steps;
+    stepsFrom = from;
   }
   if (targetChanged) delete out.finish_window_s; // the sender's window was for their time
   if (targetChanged || (stepsChanged && now.targetSec == null)) overlay(out, fresh, ["finish_s"]);
@@ -1104,7 +1148,7 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
     }
     overlay(out, fresh, ["notes", "description"]); // the opened notes held the description
   }
-  if (now.name !== was.name || stepsChanged || notesChanged) { delete out.localizations; delete out.lang; }
+  keepTranslations(out, carried.raw, ["title", "description", "notes"], stepsFrom);
   conformRecipe(out);
   if (out.coffee == null && fresh.coffee != null) out.coffee = fresh.coffee; // required: the sender's was in a unit the format lacks
   return out;
@@ -1271,10 +1315,11 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
     else overlay(out, fresh, ["rest_days"]);
   }
   if (changed("tastingNotes") || !opts.roasterNotes) overlay(out, fresh, ["roaster_notes"]);
-  if (changed("name")) { delete out.localizations; delete out.lang; }
-  else if ((changed("tastingNotes") || !opts.roasterNotes) && isObj(out.localizations)) {
+  keepTranslations(out, carried.raw, ["name"]);
+  if ((changed("tastingNotes") || !opts.roasterNotes) && isObj(out.localizations)) {
     // Notes edited or left out: only the translated tasting notes go (they'd no longer match); the translated name and description still do.
-    for (const l of Object.values(out.localizations)) if (isObj(l)) delete l.roaster_notes;
+    for (const [tag, l] of Object.entries(out.localizations)) if (isObj(l) && "roaster_notes" in l) { delete l.roaster_notes; if (!Object.keys(l).length) delete out.localizations[tag]; }
+    if (!Object.keys(out.localizations).length) delete out.localizations;
   }
   conformBean(out);
   return { bean: out, leftOut: [...left.filter(([k]) => changed(k) || k === "tastingNotes" || (k === "processMethod" && lostProcess)).map(([, l]) => l), ...componentProcesses.values()] };
