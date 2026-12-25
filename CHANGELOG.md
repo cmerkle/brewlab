@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.0
 
 - **CoffeeJSON 1.4.** Brewlab reads and writes the format's new version. A file with a damaged entry opens without it (and says so)
   instead of being refused. A coffee marked as single origin that lists several places opens as one coffee instead of a blend. A brew
