@@ -6,12 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
 import { copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, NumInput, TimeInput, CardHead } from "../ui";
 import {
-  AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, BASKET_METHOD, basketFor, basketTemps, basketWords, maxDose, pulseCount, recipeFingerprint, resizeTemps, recipeFromProfile, sameProfile, aidenProfileText, basketTemp,
+  AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, BASKET_METHOD, basketTemps, bothBaskets, eitherBasket, basketWords, maxDose, pulseCount, recipeFingerprint, resizeTemps, recipeFromProfile, sameProfile, aidenProfileText, basketTemp,
   type AidenProfile, type AidenBasket, type RecipeAiden,
 } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
 import { aidenAmountsFor, aidenRatios, asAidenRecipe, largestBatch, type AidenRecipe } from "../../shared/aidenfit";
-import { AIDEN_CUPS, AIDEN_ML, AIDEN_ML_PER_CUP, AIDEN_TANK_ML, aidenAmounts, coffeeFor, fitAidenWater, parseRanges, rangesText } from "../../shared/aidenwater";
+import { AIDEN_ML_PER_CUP, AIDEN_TANK_ML, BATCH_KEY, aidenAmounts, basketRanges, coffeeFor, fitAidenWater, parseRanges, rangesText, type AidenWater } from "../../shared/aidenwater";
 import { MetricCards } from "../cards";
 import type { HeldRatio } from "./RatioCalculator";
 import { RecipeEditor } from "./Recipes";
@@ -110,24 +110,45 @@ export function AidenWaterNote({ held, cold = false }: { held: HeldRatio; cold?:
   );
 }
 
-/** The recipe editor's coffee and water for an Aiden: only the amounts on its dial and its half-step ratios; the coffee follows. */
-export function AidenAmountFields({ recipe, cold, onChange, idPrefix }: { recipe: AidenRecipe; cold: boolean; onChange: (doseG: number, waterG: number) => void; idPrefix: string }) {
+/**
+ * Which basket, picked before the water (owner's choice 2026-12-25). `onPick` gets the basket and an amount on its dial: the same water
+ * when it's there, else the nearest. Switching straight back gives back the water it was.
+ */
+export function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenBasket; waterG: number; onPick: (k: AidenBasket, waterG: number) => void; idPrefix: string }) {
   const { settings } = useData();
-  const { waterG, doseG, ratio, basket } = recipe, all = aidenAmounts(settings.aidenWater), max = maxDose(waterG, cold);
+  const [moved, setMoved] = useState<{ from: number; to: number } | null>(null);
+  const pick = (k: AidenBasket) => {
+    if (k === basket) return;
+    const fit = fitAidenWater(waterG, settings.aidenWater, k), before = moved?.to === waterG && fitAidenWater(moved.from, settings.aidenWater, k)?.exact ? moved.from : null;
+    const to = before ?? (!fit || fit.exact ? waterG : fit.nearest.g);
+    setMoved(before != null || Math.abs(to - waterG) < 0.05 ? null : { from: waterG, to });
+    onPick(k, to);
+  };
+  return (
+    <Field label="Basket" htmlFor={`${idPrefix}-basket`} hint={moved && moved.to === waterG ? <span role="status" data-testid="aiden-basket-moved">Water {Math.round(moved.from)} g → {moved.to} g, to suit this basket.</span> : undefined}>
+      <div className="seg big" role="group" aria-label="Basket" id={`${idPrefix}-basket`}>
+        {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`${idPrefix}-basket-${k}`} onClick={() => pick(k)}>{BASKETS[k]}</button>)}
+      </div>
+    </Field>
+  );
+}
+
+/** The recipe editor's coffee and water for an Aiden: only the amounts on its dial and its half-step ratios; the coffee follows. */
+export function AidenAmountFields({ recipe, cold, onChange, idPrefix }: { recipe: AidenRecipe; cold: boolean; onChange: (doseG: number, waterG: number, basket?: AidenBasket) => void; idPrefix: string }) {
+  const { settings } = useData();
+  const { waterG, doseG, ratio, basket } = recipe, all = aidenAmounts(settings.aidenWater, cold ? undefined : basket), max = maxDose(waterG, cold), limit = basket === "batch" ? (cold ? AIDEN_LIMITS.batchMaxColdDoseG : AIDEN_LIMITS.batchMaxDoseG) : null;
   // More water at this ratio can be too much coffee: then the strongest ratio the basket takes.
-  const setWater = (g: number) => {
+  const setWater = (g: number, k = basket) => {
     if (cold) { const most = maxDose(g, true), d = coffeeFor(g, ratio); return onChange(most == null ? d : Math.min(most, d), g); }
     const can = aidenRatios(g);
-    onChange(coffeeFor(g, can.includes(ratio) ? ratio : can[0]), g);
+    onChange(coffeeFor(g, can.includes(ratio) ? ratio : can[0]), g, k);
   };
   return (
     <>
-      <Field label="Water" htmlFor={`${idPrefix}-water`} info={`The amounts your Aiden can be set to (Settings → Brewing → Fellow Aiden). Up to ${AIDEN_LIMITS.singleServeMaxG} ml uses the single-serve basket, more the batch basket.`}>
+      {!cold && <AidenBasketField basket={basket} waterG={waterG} onPick={(k, g) => setWater(g, k)} idPrefix={idPrefix} />}
+      <Field label="Water" htmlFor={`${idPrefix}-water`} info={`The amounts your Aiden can be set to (Settings → Brewing → Fellow Aiden)${cold ? "" : `, with the ${BASKETS[basket].toLowerCase()} basket`}.`}>
         <select id={`${idPrefix}-water`} value={waterG} onChange={(e) => setWater(Number(e.target.value))}>
-          {(Object.keys(BASKETS) as AidenBasket[]).map((k) => {
-            const list = all.filter((a) => basketFor(a.g) === k);
-            return list.length > 0 && <optgroup key={k} label={`${BASKETS[k]} basket`}>{list.map((a) => <option key={a.g} value={a.g}>{a.label}</option>)}</optgroup>;
-          })}
+          {all.map((a) => <option key={a.g} value={a.g}>{a.label}</option>)}
           {!all.some((a) => a.g === waterG) && <option value={waterG}>{waterG} ml</option>}
         </select>
       </Field>
@@ -141,7 +162,7 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix }: { recipe
         </Field>
         <Field label="Coffee"><output id={`${idPrefix}-dose`} className="aiden-dose" htmlFor={`${idPrefix}-water ${idPrefix}-ratio`}>{doseG} g</output></Field>
       </>}
-      <p className="muted small hint" data-testid="aiden-basket">{BASKETS[basket]} basket: {basket === "ss" ? "cone filter" : "flat-bottom filter"}{max != null ? `, at most ${max} g of coffee` : ""}.</p>
+      <p className="muted small hint" data-testid="aiden-basket">{BASKETS[basket]} basket: {basket === "ss" ? "cone filter" : "flat-bottom filter"}{limit != null ? `, at most ${limit} g of coffee` : ""}.</p>
     </>
   );
 }
@@ -179,15 +200,14 @@ function PulseFields({ k, p, set, idPrefix, each }: { k: AidenBasket; p: AidenPr
  * How the Aiden brews the recipe, in place of its steps: the bloom, the pulses and the temperature. The other basket follows the one
  * this recipe's water uses until it's set on its own.
  */
-export function AidenProgramFields({ p, onChange, waterG, idPrefix }: { p: AidenProfile; onChange: (p: AidenProfile) => void; waterG: number; idPrefix: string }) {
-  const own = basketFor(waterG), other: AidenBasket = own === "ss" ? "batch" : "ss", max = AIDEN_LIMITS.singleServeMaxG;
+export function AidenProgramFields({ p, onChange, waterG, basket: own, idPrefix }: { p: AidenProfile; onChange: (p: AidenProfile) => void; waterG: number; basket: AidenBasket; idPrefix: string }) {
+  const other: AidenBasket = own === "ss" ? "batch" : "ss", either = eitherBasket(waterG, own);
   const pulses = (q: AidenProfile, k: AidenBasket) => JSON.stringify([pulseCount(q, k), pulseCount(q, k) > 1 ? q[`${k}PulsesInterval`] : 0, q[`${k}PulseTemperatures`].slice(0, pulseCount(q, k))]);
-  const [apart, setApart] = useState(() => pulses(p, "ss") !== pulses(p, "batch"));
+  const [own2, setApart] = useState(() => pulses(p, "ss") !== pulses(p, "batch"));
+  const apart = own2 && !either;
   const temps = [...basketTemps(p, own), ...basketTemps(p, other)];
   const [each, setEach] = useState(() => temps.some((t) => t !== temps[0]));
-  const copyTo = (q: AidenProfile, from: AidenBasket, to: AidenBasket): AidenProfile => ({ ...q, [`${to}PulsesEnabled`]: q[`${from}PulsesEnabled`], [`${to}PulsesNumber`]: q[`${from}PulsesNumber`],
-    [`${to}PulsesInterval`]: q[`${from}PulsesInterval`], [`${to}PulseTemperatures`]: [...q[`${from}PulseTemperatures`]] });
-  const set = (patch: Partial<AidenProfile>) => { const q = { ...p, ...patch }; onChange(apart ? q : copyTo(q, own, other)); };
+  const set = (patch: Partial<AidenProfile>) => { const q = { ...p, ...patch }; onChange(apart ? q : bothBaskets(q, own)); };
   const all = (c: number): Partial<AidenProfile> => ({ bloomTemperature: c, ssPulseTemperatures: p.ssPulseTemperatures.map(() => c), batchPulseTemperatures: p.batchPulseTemperatures.map(() => c) });
   return (
     <>
@@ -214,12 +234,13 @@ export function AidenProgramFields({ p, onChange, waterG, idPrefix }: { p: Aiden
         <button type="button" className="link" data-testid="aiden-each-temp" onClick={() => { if (each) set(all(basketTemp(p, own))); setEach(!each); }}>{each ? "Use one temperature" : "Set a temperature for each pour"}</button>
       </div>
       {apart ? <>
-        <h3 className="group-title">If you brew it {other === "batch" ? `above ${max} ml` : `at ${max} ml or less`}</h3>
+        <h3 className="group-title">If you brew it in the {BASKETS[other].toLowerCase()} basket</h3>
         <div className="group" data-testid="aiden-other-basket">
           <PulseFields k={other} p={p} set={set} idPrefix={idPrefix} each={each} />
-          <button type="button" className="link" onClick={() => { setApart(false); onChange(copyTo(p, own, other)); }}>Use the same for both baskets</button>
+          <button type="button" className="link" onClick={() => { setApart(false); onChange(bothBaskets(p, own)); }}>Use the same for both baskets</button>
         </div>
-      </> : <p className="hint">The {BASKETS[other].toLowerCase()} basket brews it the same way. <button type="button" className="link" data-testid="aiden-apart" onClick={() => setApart(true)}>Set it separately</button></p>}
+      </> : either ? <p className="hint" data-testid="aiden-either">Fellow doesn't say which basket's pulses the Aiden uses for a batch of {waterG} ml, so both baskets get these.</p>
+        : <p className="hint">The {BASKETS[other].toLowerCase()} basket brews it the same way. <button type="button" className="link" data-testid="aiden-apart" onClick={() => setApart(true)}>Set it separately</button></p>}
     </>
   );
 }
@@ -234,14 +255,14 @@ export function AidenFitNotes({ notes }: { notes: string[] }) {
 export interface AidenRun { profile: AidenProfile; /** It's on the Aiden (as last sent), not to be entered by hand. */ ready: boolean; deviceName: string | null }
 
 /** Brew setup for an Aiden, in place of the pours (the Aiden does those): how it will brew, and whether the recipe is on it. */
-export function AidenSetupCard({ recipe, theirs, cold, water, program, onIt, asks, blocked, connected, onSend, onSkip }: {
-  recipe: Recipe | null; theirs: boolean; cold: boolean; /** The water it will be set to. */ water: number;
+export function AidenSetupCard({ recipe, theirs, cold, basket: k, program, onIt, asks, blocked, connected, onSend, onSkip }: {
+  recipe: Recipe | null; theirs: boolean; cold: boolean; /** The one this brew uses. */ basket: AidenBasket;
   /** What this brew runs (programFor). */ program: AidenProfile | null; /** That's what is on the Aiden now. */ onIt: boolean;
   /** This brew runs another program than the recipe's own. */ asks: boolean; /** The amounts can't be brewed: nothing goes on. */ blocked: boolean; connected: boolean;
   onSend: () => void; onSkip: () => void;
 }) {
   const opt = useTempOption();
-  const a = recipe?.aidenProfile, k = basketFor(water), on = onAiden(a), mine = !!recipe && !theirs && !cold;
+  const a = recipe?.aidenProfile, on = onAiden(a), mine = !!recipe && !theirs && !cold;
   // A brew.link gives the recipe as it is, not as changed for this brew.
   const link = asks ? null : httpUrl(a?.link);
   const now = a && on ? basketTemp(a.profile, k) : null, wants = program ? basketTemp(program, k) : null;
@@ -270,8 +291,8 @@ export function AidenSetupCard({ recipe, theirs, cold, water, program, onIt, ask
 }
 
 /** What to do at the machine, instead of the timer: the Aiden pours by itself. */
-export function AidenBrewScreen({ run, cold, name, dose, water, grind, grinderName, onTimer, onResend }: {
-  run: AidenRun | null; cold: boolean;
+export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, grinderName, onTimer, onResend }: {
+  run: AidenRun | null; cold: boolean; basket: AidenBasket;
   name: string; dose: number; water: number; grind: string; grinderName: string | null; onTimer: () => void;
   /** Send it again (removed on the Aiden since). */ onResend?: () => void;
 }) {
@@ -280,7 +301,7 @@ export function AidenBrewScreen({ run, cold, name, dose, water, grind, grinderNa
   const { label, max, blocked } = aidenAmountsFor(dose, water, null, settings.aidenWater, cold);
   const profile = cold ? null : run?.profile ?? null, ready = !!run?.ready;
   const suggests = profile ? coffeeFor(water, profile.ratio) : dose;
-  const single = basketFor(water) === "ss";
+  const single = basket === "ss";
   if (blocked) return (
     <div className="stack" data-testid="aiden-brew">
       <p className="note" role="alert">{water > AIDEN_TANK_ML ? `${water} ml is more than the Aiden's ${AIDEN_TANK_ML} ml tank holds.` : `${dose} g is more than the batch basket's ${max} g limit and can overflow.`} Go back and brew less.</p>
@@ -331,22 +352,37 @@ export function AidenPutBack({ recipe }: { recipe: Recipe | null }) {
   );
 }
 
+/** Settings: the amounts the dial offers with one basket. */
+function AidenAmountsInput({ k, w, save }: { k: AidenBasket; w: AidenWater; save: (patch: Partial<AidenWater>) => void }) {
+  const key = w.units, by = basketRanges(w), shown = rangesText(by[k]);
+  const [text, setText] = useState(shown);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { setText(shown); setError(null); }, [shown]);
+  const commit = () => {
+    if (text === shown) return setError(null);
+    const r = parseRanges(text), max = k === "ss" ? AIDEN_LIMITS.singleServeMaxG : AIDEN_TANK_ML;
+    if (!r) return setError('Write each range like "150–450 by 10", separated by commas.');
+    if (r.some((x) => x.to * (key === "cups" ? w.mlPerCup ?? AIDEN_ML_PER_CUP : 1) > max)) return setError(k === "ss" ? `The single-serve basket takes up to ${max} ml, so no amount can be larger.` : `The Aiden's tank holds ${max} ml, so no amount can be larger.`);
+    // Both are saved, so a list from before each basket had its own is split once.
+    setError(null); save({ [key]: by.ss, [BATCH_KEY[key]]: by.batch, [k === "ss" ? key : BATCH_KEY[key]]: r });
+  };
+  const id = k === "ss" ? "aw-list" : "aw-list-batch";
+  return (
+    <>
+      <Field label={`${BASKETS[k]} amounts (${key})`} htmlFor={id} info={k === "ss" ? "The amounts the Aiden's dial offers with each basket, in these units. Brewlab fits a brew's water to them. Fellow doesn't publish the list, so these come from owners' reports: change them if your Aiden shows others." : undefined}>
+        <input id={id} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
+      </Field>
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
+  );
+}
+
 /** Settings: whether the Aiden's screen is in ml or cups, and the amounts its dial offers. */
 function AidenWaterSettings() {
   const { settings, saveSettings, act } = useData();
-  const w = settings.aidenWater, key = w.units, list = w[key] ?? (key === "ml" ? AIDEN_ML : AIDEN_CUPS);
-  const [text, setText] = useState(rangesText(list));
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setText(rangesText(list)); setError(null); }, [JSON.stringify(list), key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const w = settings.aidenWater, key = w.units;
   const save = (patch: Partial<typeof w>) => void act(() => saveSettings({ aidenWater: { ...w, ...patch } }));
-  const commit = () => {
-    if (text === rangesText(list)) return setError(null);
-    const r = parseRanges(text);
-    if (!r) return setError('Write each range like "150–450 by 10", separated by commas.');
-    if (r.some((x) => x.to * (key === "cups" ? w.mlPerCup ?? AIDEN_ML_PER_CUP : 1) > AIDEN_TANK_ML)) return setError(`The Aiden's tank holds ${AIDEN_TANK_ML} ml, so no amount can be larger.`);
-    setError(null); save({ [key]: r });
-  };
-  const own = w[key] != null || (key === "cups" && w.mlPerCup != null);
+  const own = w[key] != null || w[BATCH_KEY[key]] != null || (key === "cups" && w.mlPerCup != null);
   return (
     <div className="stack" data-testid="aiden-water-settings">
       <div className="pref-row">
@@ -356,13 +392,10 @@ function AidenWaterSettings() {
           <option value="cups">Cups</option>
         </select>
       </div>
-      <Field label={key === "ml" ? "Water amounts (ml)" : "Water amounts (cups)"} htmlFor="aw-list" info="The amounts the Aiden's dial offers in these units. Brewlab fits a brew's water to them. Fellow doesn't publish the list, so these come from owners' reports: change them if your Aiden shows others.">
-        <input id="aw-list" autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />
-      </Field>
-      {error && <p className="error" role="alert">{error}</p>}
+      {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <AidenAmountsInput key={`${key}-${k}`} k={k} w={w} save={save} />)}
       {key === "cups" && <div className="pref-row"><label htmlFor="aw-cup">One cup (ml)</label>
         <NumInput id="aw-cup" className="short" value={w.mlPerCup ?? AIDEN_ML_PER_CUP} min={50} max={500} decimals={1} onChange={(n) => { if (n != null && n >= 50 && n <= 500 && n !== (w.mlPerCup ?? AIDEN_ML_PER_CUP)) save({ mlPerCup: n }); }} /></div>}
-      {own && <div><button type="button" className="link" onClick={() => save({ [key]: null, ...(key === "cups" ? { mlPerCup: null } : {}) })}>Use the default amounts</button></div>}
+      {own && <div><button type="button" className="link" onClick={() => save({ [key]: null, [BATCH_KEY[key]]: null, ...(key === "cups" ? { mlPerCup: null } : {}) })}>Use the default amounts</button></div>}
     </div>
   );
 }
@@ -594,7 +627,7 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
   // The Aiden is set by water, so that's what's asked; the coffee follows from the profile's ratio.
   const [picked, setPicked] = useState<Record<AidenBasket, number | null>>({ ss: null, batch: null });
   const ratio = found?.profile.ratio ?? 16;
-  const amounts = aidenAmounts(settings.aidenWater).filter((a) => basketFor(a.g) === basket && (maxDose(a.g) == null || coffeeFor(a.g, ratio) <= maxDose(a.g)!));
+  const amounts = aidenAmounts(settings.aidenWater, basket).filter((a) => (maxDose(a.g) == null || coffeeFor(a.g, ratio) <= maxDose(a.g)!));
   const usual = basket === "ss" ? 300 : 900;
   const water = amounts.find((a) => a.g === picked[basket])?.g ?? amounts.reduce<number | null>((b, a) => (b == null || Math.abs(a.g - usual) < Math.abs(b - usual) ? a.g : b), null);
   const dose = water == null ? null : coffeeFor(water, ratio);

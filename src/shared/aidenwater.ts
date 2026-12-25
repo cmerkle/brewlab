@@ -1,16 +1,21 @@
 // The water amounts a Fellow Aiden can be set to. Fellow doesn't publish them. In cups (its default) the dial moves in half
 // cups of 150 ml; with precise units on, owners report 10 ml steps up to 450 ml, then 50 ml steps from 500 ml. So they're
 // defaults a person can change (`settings.aidenWater`, Settings → Brewing → Fellow Aiden), never a limit on what's saved.
+// Each basket has its own list (owner's choice 2026-12-25); 450 ml is on both.
+import { AIDEN_LIMITS, type AidenBasket } from "./aiden.js";
 export interface AmountRange { from: number; to: number; step: number }
 export interface AidenWater {
   /** What the Aiden's own screen is set to. */
   units: "ml" | "cups";
-  /** null = the defaults below. */
+  /** The single-serve basket's amounts; null = the defaults below. */
   ml: AmountRange[] | null; cups: AmountRange[] | null; mlPerCup: number | null;
+  /** The batch basket's. Missing (saved before each basket had its own list) = what `ml` / `cups` has above the single-serve basket. */
+  mlBatch?: AmountRange[] | null; cupsBatch?: AmountRange[] | null;
 }
-export const DEFAULT_AIDEN_WATER: AidenWater = { units: "ml", ml: null, cups: null, mlPerCup: null };
-export const AIDEN_ML: AmountRange[] = [{ from: 150, to: 450, step: 10 }, { from: 500, to: 1500, step: 50 }];
-export const AIDEN_CUPS: AmountRange[] = [{ from: 1, to: 10, step: 0.5 }];
+export const BATCH_KEY = { ml: "mlBatch", cups: "cupsBatch" } as const;
+export const DEFAULT_AIDEN_WATER: AidenWater = { units: "ml", ml: null, cups: null, mlPerCup: null, mlBatch: null, cupsBatch: null };
+export const AIDEN_ML: Record<AidenBasket, AmountRange[]> = { ss: [{ from: 150, to: 450, step: 10 }], batch: [{ from: 450, to: 1500, step: 50 }] };
+export const AIDEN_CUPS: Record<AidenBasket, AmountRange[]> = { ss: [{ from: 1, to: 3, step: 0.5 }], batch: [{ from: 3, to: 10, step: 0.5 }] };
 export const AIDEN_ML_PER_CUP = 150;
 
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
@@ -18,11 +23,37 @@ const expand = (list: AmountRange[]) => [...new Set(list.flatMap((r) => Array.fr
 
 /** The tank's MAX line (Fellow's guide): no amount above it can be brewed, whatever the list says. */
 export const AIDEN_TANK_ML = 1500;
-/** Every amount the dial offers: its water in grams (1 ml = 1 g) and what the Aiden's screen shows. */
-export function aidenAmounts(w: AidenWater): { g: number; label: string }[] {
-  const per = w.mlPerCup ?? AIDEN_ML_PER_CUP;
-  return (w.units === "ml" ? expand(w.ml ?? AIDEN_ML).map((g) => ({ g, label: `${g} ml` }))
-    : expand(w.cups ?? AIDEN_CUPS).map((c) => ({ g: round(c * per), label: `${cupsWords(c)} (${round(c * per)} ml)` }))).filter((a) => a.g <= AIDEN_TANK_ML);
+/** Ranges cut to what's up to `max`, and what's above it. */
+function splitRanges(list: AmountRange[], max: number): { low: AmountRange[]; high: AmountRange[] } {
+  const low: AmountRange[] = [], high: AmountRange[] = [];
+  for (const r of list) {
+    if (r.to <= max + 1e-9) { low.push(r); continue; }
+    if (r.from > max + 1e-9) { high.push(r); continue; }
+    const last = round(r.from + Math.floor((max - r.from) / r.step + 1e-9) * r.step, 3);
+    low.push({ ...r, to: last });
+    if (last + r.step <= r.to + 1e-9) high.push({ ...r, from: round(last + r.step, 3) });
+  }
+  return { low, high };
+}
+/** Each basket's amounts, in the Aiden's units: the person's, else the defaults. */
+export function basketRanges(w: AidenWater): Record<AidenBasket, AmountRange[]> {
+  const usual = w.units === "ml" ? AIDEN_ML : AIDEN_CUPS, max = AIDEN_LIMITS.singleServeMaxG / (w.units === "ml" ? 1 : w.mlPerCup ?? AIDEN_ML_PER_CUP);
+  const own = splitRanges(w[w.units] ?? usual.ss, max), old = w[w.units] ? own.high : [];
+  return { ss: own.low.length ? own.low : usual.ss, batch: w[BATCH_KEY[w.units]] ?? (old.length ? old : usual.batch) };
+}
+/** Every amount the dial offers, for one basket or both: its water in grams (1 ml = 1 g) and what the Aiden's screen shows. */
+export function aidenAmounts(w: AidenWater, basket?: AidenBasket): { g: number; label: string }[] {
+  const per = w.mlPerCup ?? AIDEN_ML_PER_CUP, by = basketRanges(w);
+  const of = (k: AidenBasket) => expand(by[k]).map((n) => (w.units === "ml" ? { g: n, label: `${n} ml` } : { g: round(n * per), label: `${cupsWords(n)} (${round(n * per)} ml)` }))
+    .filter((a) => a.g <= (k === "ss" ? AIDEN_LIMITS.singleServeMaxG : AIDEN_TANK_ML));
+  if (basket) return of(basket);
+  return [...new Map([...of("ss"), ...of("batch")].map((a) => [a.g, a])).values()].sort((a, b) => a.g - b.g);
+}
+/** The basket a brew uses: the one picked, while the dial has the water for it, else the other (300 ml isn't a batch, 900 ml isn't a single). */
+export function basketAt(waterG: number, pick: AidenBasket, w: AidenWater): AidenBasket {
+  const g = fitAidenWater(waterG, w)?.nearest.g, other: AidenBasket = pick === "ss" ? "batch" : "ss";
+  const has = (k: AidenBasket) => aidenAmounts(w, k).some((a) => a.g === g);
+  return has(pick) || !has(other) ? pick : other;
 }
 export function cupsWords(c: number): string {
   const whole = Math.floor(c), part = ({ 0.25: "¼", 0.5: "½", 0.75: "¾" } as Record<number, string>)[round(c - whole, 3)];
@@ -31,8 +62,8 @@ export function cupsWords(c: number): string {
 
 export interface AidenFit { exact: boolean; nearest: { g: number; label: string }; below: { g: number; label: string } | null; above: { g: number; label: string } | null }
 /** How a water amount sits on the Aiden's dial: exactly on it, or between two amounts (a tie goes to the larger). */
-export function fitAidenWater(waterG: number, w: AidenWater): AidenFit | null {
-  const all = aidenAmounts(w);
+export function fitAidenWater(waterG: number, w: AidenWater, basket?: AidenBasket): AidenFit | null {
+  const all = aidenAmounts(w, basket);
   if (!all.length || !(waterG > 0)) return null;
   const on = all.find((a) => Math.abs(a.g - waterG) < 0.05);
   if (on) return { exact: true, nearest: on, below: null, above: null };
@@ -58,6 +89,8 @@ export function parseRanges(text: string): AmountRange[] | null {
 export const validRange = (r: AmountRange) => r.from > 0 && r.to >= r.from && r.to <= 5000 && r.step >= 0.1 && (r.to - r.from) / r.step <= 2000;
 
 /** For AI prompts. */
-export const aidenWaterText = (w: AidenWater) => w.units === "ml"
-  ? `The Aiden can only be set to these water amounts (ml = g): ${rangesText(w.ml ?? AIDEN_ML)}.`
-  : `The Aiden is set in cups of ${w.mlPerCup ?? AIDEN_ML_PER_CUP} g of water, and only to these: ${rangesText(w.cups ?? AIDEN_CUPS)} cups.`;
+export function aidenWaterText(w: AidenWater): string {
+  const by = basketRanges(w), lists = `single-serve basket ${rangesText(by.ss)}; batch basket ${rangesText(by.batch)}`;
+  return w.units === "ml" ? `The Aiden can only be set to these water amounts (ml = g): ${lists}.`
+    : `The Aiden is set in cups of ${w.mlPerCup ?? AIDEN_ML_PER_CUP} g of water, and only to these (cups): ${lists}.`;
+}

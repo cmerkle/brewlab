@@ -447,7 +447,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   whose brewer takes Aiden profiles, Brew setup shows where the profile is instead of the pours, its main button is *Send to Aiden* / *Update on Aiden* until
   `onAiden`, and the phase `aiden` (what to do at the machine; persisted like setup) takes the timer's place (*Use the pour timer instead* stays); logged with
   no timeline. Water amounts the dial offers = `settings.aidenWater` (per person: ml | cups, own ranges, ml per cup; defaults in `src/shared/aidenwater.ts`,
-  from owners' reports, not Fellow): going on moves the water to the nearest and the coffee with it (ratio kept, said first). The assistant and Recommend a brew get `aidenWaterText` + `aidenBrewText`. **Baskets** follow the water (`basketFor`: ≤ 450 g single-serve cone, above = batch): the grind category is pour-over /
+  from owners' reports, not Fellow): going on moves the water to the nearest and the coffee with it (ratio kept, said first). The assistant and Recommend a brew get `aidenWaterText` + `aidenBrewText`. **Baskets** are picked before the water (`AidenBasketField`, recipe editor and Brew setup; owner's choice
+  2026-12-25) and each has its own amounts (`basketRanges`; `mlBatch`/`cupsBatch`; 450 ml is on both). Fellow's profile holds neither basket nor water: the grind category says which (`basketOf`: batch = batch,
+  else by water), so no field is stored; Brew setup's pick is `aidenPick`; `basketAt` uses the other basket when only that one has the water. A 450 ml batch gets the same pulses for both baskets
+  (`eitherBasket`/`bothBaskets`: which the Aiden runs there is unknown). The grind category is pour-over /
   batch (`BASKET_METHOD`, Fellow's grind guidance), the batch basket takes 82.5 g of coffee (110 g cold; `maxDose`, Fellow's guide), and `AidenBrewScreen` names the basket, filter, shower-head dots and vessel.
   Its quick ratios are `AIDEN_QUICK_RATIOS`. **One program per brew** (`programFor`; owner's choices
   2026-12-25): the recipe's usual profile with this brew's temperature (the first pulse of the basket in use; the other phases move with it) and a trial's pulses. The same program is previewed, sent, shown at the machine

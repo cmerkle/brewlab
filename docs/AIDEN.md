@@ -21,14 +21,16 @@ There is one thing to fill in, the recipe. With an Aiden as its brewer, Edit rec
 
 | Field | What you can pick |
 |---|---|
-| Water | the amounts on the Aiden's dial, by basket (see *Water amounts*) |
+| Basket | single-serve or batch |
+| Water | the amounts on the Aiden's dial for that basket (see *Water amounts*) |
 | Ratio | 1:14 to 1:20 in half steps, without those that need more coffee than the basket takes |
 | Coffee | follows from the water and the ratio |
 | Temperature | 50–99 °C in half degrees; *Set a temperature for each pour* for the bloom and each pulse |
 | Bloom | on or off, 1–3× the coffee, and its time |
 | Pulses | 1 to 10, and 1–60 s between them (equal amounts: the Aiden splits the water itself) |
 
-The grind category follows the basket. The other basket brews the recipe the same way unless you *Set it separately*. The
+The grind category follows the basket. Switching baskets keeps the water if the other one takes it, and otherwise moves it to the nearest amount
+and says so. The Aiden's profile doesn't hold the basket or the water: Brewlab keeps both with the recipe, and you set them at the machine. The other basket brews the recipe the same way unless you *Set it separately*. The
 recipe's name is its name on the Aiden (accents and symbols the Aiden can't show are simplified; at most 50 characters), and its
 steps are the bloom and pulses.
 
@@ -41,13 +43,16 @@ list first, and the recipe is saved as sent.
 
 | | Single-serve basket (green) | Batch basket (blue) |
 |---|---|---|
-| Water | up to 450 ml | above 450 ml, up to 1.5 L |
+| Water | up to 450 ml | 450 ml to 1.5 L |
 | Filter | cone (#2) | flat-bottom (8–12 cup) |
 | Shower head | one green dot | three blue dots |
 | Most coffee | not stated by Fellow | 82.5 g (110 g for cold brew) |
 | Grind category in Brewlab | Pour-over | Drip coffee maker |
 
 At 1:16 the batch limit is about 1300 ml. The limits come from Fellow's get-to-know-you guide.
+
+**450 ml** can go in either basket. Fellow's guide suggests the single-serve one, and doesn't say which basket's pulses the Aiden uses if you
+brew it as a batch, so a 450 ml batch gets the same pulses for both.
 
 **Cold brew** is one of the Aiden's own profiles (in Guided Brew). Pick *Cold brew* in the recipe; Brewlab logs it but has nothing to send.
 
@@ -92,16 +97,17 @@ fewer pulses), and the main button sends the recipe changed for that brew. The t
 other pulses move with it. The recipe keeps its own settings: next time, Brew setup offers to put the usual ones back. *Save to
 recipe* after a better trial keeps it.
 
-**The other basket.** A recipe written for one basket and brewed at an amount for the other gets that basket's grind range. The note by
+**The other basket.** Brew setup has the same basket switch, for this brew only. Typing an amount only the other basket takes switches to it. The
+grind then moves to that basket's range. The note by
 the grind setting has a starting point; check it before you grind.
 
 **Water amounts.** The Aiden's dial only offers certain amounts. Brewlab moves a brew to the nearest one and changes the
 coffee to keep the ratio (40 g / 640 g becomes 40.6 g / 650 g), and says so first. Settings → Brewing → Fellow Aiden has the units your Aiden shows and the amounts:
 
-| Units on the Aiden | Default amounts |
-|---|---|
-| Precise (ml) | 150–450 ml in steps of 10, then 500–1500 ml in steps of 50 |
-| Cups | 1–10 cups in half cups, a cup being 150 ml (75 ml steps) |
+| Units on the Aiden | Single-serve | Batch |
+|---|---|---|
+| Precise (ml) | 150–450 ml in steps of 10 | 450–1500 ml in steps of 50 |
+| Cups (150 ml each) | 1–3 cups in half cups | 3–10 cups in half cups |
 
 Fellow doesn't publish these: they come from its cup sizes, a retailer's video and owners' reports. Change them if your Aiden shows others.
 

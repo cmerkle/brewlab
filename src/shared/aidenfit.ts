@@ -1,8 +1,8 @@
 // A recipe for a Fellow Aiden is its brew profile: the same water, ratio, bloom, pulses and temperatures, all ones the Aiden has.
 // `asAidenRecipe` makes a recipe from elsewhere one of those and says what changed; nothing is saved until the person does.
 import { scaleSteps, type Step } from "./brew.js";
-import { AIDEN_LIMITS, aidenRatio, aidenSteps, aidenTitle, basketFor, basketTemp, basketTemps, BASKET_METHOD, maxDose, recipeFromProfile, recipeProgram, type AidenBasket, type AidenProfile, type ProfileSource, type RecipeAiden } from "./aiden.js";
-import { AIDEN_TANK_ML, aidenAmounts, coffeeFor, fitAidenWater, type AidenWater } from "./aidenwater.js";
+import { AIDEN_LIMITS, aidenRatio, aidenSteps, aidenTitle, basketOf, basketTemp, basketTemps, BASKET_METHOD, bothBaskets, eitherBasket, maxDose, recipeFromProfile, recipeProgram, type AidenBasket, type AidenProfile, type ProfileSource, type RecipeAiden } from "./aiden.js";
+import { AIDEN_TANK_ML, aidenAmounts, basketAt, coffeeFor, fitAidenWater, type AidenWater } from "./aidenwater.js";
 
 /** The largest amount on the dial whose coffee, at this ratio, the batch basket takes. */
 export const largestBatch = (ratio: number, w: AidenWater, cold = false) =>
@@ -63,8 +63,8 @@ const prepOf = (r: ProfileSource) => {
 };
 
 /** The recipe's pours, temperature and name as its Aiden program: the two are one thing, so saving either saves both. */
-export function withProgram(r: ProfileSource, p: AidenProfile): { profile: AidenProfile; tempC: number; steps: Step[] } {
-  const basket = basketFor(r.waterG), profile = { ...p, title: aidenTitle(r.name), ratio: aidenRatio(r.waterG / r.doseG) };
+export function withProgram(r: ProfileSource, p: AidenProfile, basket = basketOf(r.waterG, r.method)): { profile: AidenProfile; tempC: number; steps: Step[] } {
+  const profile = { ...(eitherBasket(r.waterG, basket) ? bothBaskets(p, basket) : p), title: aidenTitle(r.name), ratio: aidenRatio(r.waterG / r.doseG) };
   return { profile, tempC: basketTemp(profile, basket), steps: [...prepOf(r), ...recipeFromProfile(profile, r.doseG, basket, r.waterG).steps] };
 }
 
@@ -75,7 +75,7 @@ export function withProgram(r: ProfileSource, p: AidenProfile): { profile: Aiden
 export function asAidenRecipe(r: { name: string; doseG: number | null; waterG: number | null; tempC: number | null; steps: Step[]; method?: string | null }, a: RecipeAiden | null | undefined, w: AidenWater, fmtTemp: (c: number) => string = (c) => `${c}°C`): AidenRecipe {
   const cold = r.method === "coldbrew", notes: string[] = [], one = (n: number) => Math.round(n * 10) / 10;
   const water = r.waterG && r.waterG > 0 ? r.waterG : r.doseG ? r.doseG * 16 : 300, dose = r.doseG && r.doseG > 0 ? r.doseG : water / 16;
-  const asked = water / dose;
+  const asked = water / dose, was = basketAt(water, basketOf(water, r.method), w);
   let waterG = fitAidenWater(water, w)?.nearest.g ?? water;
   if (Math.abs(waterG - water) >= 0.05) notes.push(`Water ${one(water)} g → ${waterG} g, the nearest amount on the Aiden's dial.`);
   // Rounding to grams alone moves the ratio a little: 650 g with 40.6 g is 1:16.
@@ -87,7 +87,7 @@ export function asAidenRecipe(r: { name: string; doseG: number | null; waterG: n
     const less = largestBatch(ratio, w, cold);
     if (less) { notes.push(`${coffeeFor(waterG, ratio)} g of coffee is more than the batch basket's ${max} g, so it's a smaller batch: ${less.g} g of water.`); waterG = less.g; }
   }
-  const doseG = Math.abs(waterG - water) < 0.05 && (cold || isRatio) ? one(dose) : coffeeFor(waterG, ratio), basket = basketFor(waterG);
+  const doseG = Math.abs(waterG - water) < 0.05 && (cold || isRatio) ? one(dose) : coffeeFor(waterG, ratio), basket = basketAt(waterG, was, w);
   if (cold) return { doseG, waterG, tempC: r.tempC, method: "coldbrew", steps: scaleSteps(r.steps, water, waterG), ratio, basket, profile: null, notes };
   const method = BASKET_METHOD[basket];
   if (r.method && r.method !== method) notes.push(basket === "ss" ? "Grind category: pour-over, the closest to the single-serve basket's cone." : "Grind category: drip coffee maker, for the batch basket.");
@@ -98,8 +98,8 @@ export function asAidenRecipe(r: { name: string; doseG: number | null; waterG: n
   if (a && !own.notes.length) {
     const says = basketTemps(p, basket);
     if (r.tempC != null && !says.some((t) => Math.abs(t - r.tempC!) <= 0.25)) notes.push(`Temperature ${fmtTemp(r.tempC)} → ${fmtTemp(basketTemp(p, basket))}, as set for the Aiden.`);
-    if (main.steps.length && !samePours(main, p, basketFor(water))) notes.push("The steps become the bloom and pulses set for the Aiden.");
+    if (main.steps.length && !samePours(main, p, was)) notes.push("The steps become the bloom and pulses set for the Aiden.");
   }
-  const { profile, tempC, steps } = withProgram({ ...main, doseG, waterG }, p);
+  const { profile, tempC, steps } = withProgram({ ...main, doseG, waterG }, p, basket);
   return { doseG, waterG, tempC, method, steps: [...prep, ...steps], ratio: profile.ratio, basket, profile, notes };
 }

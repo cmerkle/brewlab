@@ -142,6 +142,30 @@ try {
   ok(/single-serve basket[\s\S]*one green dot[\s\S]*mug[\s\S]*Guided Brew[\s\S]*260 ml[\s\S]*Hand pour/.test(await brew.innerText()), "single serve: the cone basket, one green dot, a mug, 260 ml");
   await fits("aiden-single");
 
+  const saveBrew = async () => { await page.getByRole("button", { name: "Save brew" }).click(); await page.locator("#lg-water").waitFor({ state: "detached" }); return (await request("GET", "brews"))[0]; };
+  // The basket switch: 450 ml as a batch, for one brew.
+  await openBrew(hand.id);
+  const basketIs = async (k) => (await page.getByTestId(`sd-basket-${k}`).getAttribute("aria-pressed")) === "true";
+  ok(await basketIs("ss"), "Brew setup starts on the recipe's basket");
+  await page.getByTestId("sd-basket-batch").click();
+  await shows("#sd-water", "450");
+  ok(await basketIs("batch") && /260 g → 450 g/.test(await page.getByTestId("aiden-basket-moved").innerText()) && /^Batch basket/.test(await page.getByTestId("aiden-setup-program").innerText()), "switching to batch moves the water to its smallest amount and says so");
+  await page.getByTestId("sd-basket-batch").scrollIntoViewIfNeeded();
+  await fits("setup-basket");
+  await page.reload();
+  await page.getByTestId("sd-basket-batch").waitFor();
+  ok(await basketIs("batch"), "the basket is kept over a reload");
+  await page.getByRole("button", { name: "Ready to brew" }).click(); // both baskets have the same pulses, so it's on the Aiden already
+  ok(/blue batch basket[\s\S]*three blue dots[\s\S]*carafe[\s\S]*450 ml/.test(await brew.innerText()), "at the machine: the batch basket, three blue dots, the carafe, 450 ml");
+  await page.getByTestId("aiden-log").click();
+  const small = await saveBrew();
+  ok(small.waterG === 450 && small.method === "batch", "the log has it as a batch");
+  await openBrew(hand.id);
+  await page.fill("#sd-water", "900");
+  await page.locator("#sd-water").blur();
+  await page.waitForFunction(() => document.querySelector('[data-testid="sd-basket-batch"]')?.getAttribute("aria-pressed") === "true");
+  ok(true, "water only the batch basket takes switches to it");
+
   // A full tank at 1:16 is more coffee than the batch basket takes.
   const full = await request("POST", "recipes", { name: "Full tank", brewerId: aiden.id, method: "batch", doseG: 93.8, waterG: 1500, tempC: 94, steps: [{ atSec: 0, label: "Bloom", targetWaterG: 188 }, { atSec: 45, label: "Pulse", targetWaterG: 1500 }] });
   await openBrew(full.id);
@@ -160,7 +184,6 @@ try {
   await page.getByRole("button", { name: "Ready to brew" }).click();
   ok(/choose Cold Brew/.test(await brew.innerText()), "cold brew: the Aiden's own profile");
   await page.getByTestId("aiden-log").click();
-  const saveBrew = async () => { await page.getByRole("button", { name: "Save brew" }).click(); await page.locator("#lg-water").waitFor({ state: "detached" }); return (await request("GET", "brews"))[0]; };
   const coldBrew = await saveBrew();
   ok(coldBrew.tempC === null && coldBrew.steps.length === 0, "its log makes up no temperature or pours");
   const tooCold = await request("POST", "recipes", { name: "Too much cold", brewerId: aiden.id, method: "coldbrew", doseG: 120, waterG: 1500, tempC: null, steps: [] });
@@ -301,17 +324,22 @@ try {
   await page.reload();
   await page.selectOption("#aw-units", "cups");
   await page.locator("#aw-cup").waitFor();
-  ok(await page.inputValue("#aw-list") === "1–10 by 0.5", "cups: 1 to 10 in halves");
+  ok(await page.inputValue("#aw-list") === "1–3 by 0.5" && await page.inputValue("#aw-list-batch") === "3–10 by 0.5", "cups in halves: up to 3 for single serve, from 3 for a batch");
   await page.fill("#aw-list", "nonsense");
   await page.locator("#aw-list").blur();
   await page.getByText("Write each range like").waitFor();
-  await page.fill("#aw-list", "1-12 by 1");
+  await page.fill("#aw-list", "1-4 by 1");
   await page.locator("#aw-list").blur();
+  await page.getByText("takes up to 450 ml").waitFor();
+  await page.fill("#aw-list", "1-3 by 1");
+  await page.fill("#aw-list-batch", "3-12 by 1");
+  await page.locator("#aw-list-batch").blur();
   await page.getByText("tank holds 1500 ml").waitFor();
-  await page.fill("#aw-list", "1-10 by 1");
-  await page.locator("#aw-list").blur();
+  await page.fill("#aw-list-batch", "3-10 by 1");
+  await page.locator("#aw-list-batch").blur();
   await page.getByRole("button", { name: "Use the default amounts" }).waitFor();
-  ok((await request("GET", "setup")).settings.aidenWater.cups[0].step === 1, "your own amounts are saved");
+  await page.waitForFunction(async () => { const w = (await (await fetch("/api/setup")).json()).settings.aidenWater; return w.cups?.[0].step === 1 && w.cupsBatch?.[0].step === 1; });
+  ok(true, "your own amounts are saved, for each basket");
   await page.getByRole("button", { name: "Use the default amounts" }).click();
   await page.getByRole("button", { name: "Use the default amounts" }).waitFor({ state: "detached" });
   await page.getByTestId("aiden-water-settings").scrollIntoViewIfNeeded();

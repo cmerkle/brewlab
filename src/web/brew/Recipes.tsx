@@ -2,7 +2,7 @@ import { drinkWords } from "../../shared/drinks";
 import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
 import { CoffeeField } from "./CoffeeField";
-import { AIDEN_START, BASKETS, BASKET_METHOD, basketFor, recipeFingerprint, sameProfile, type AidenProfile } from "../../shared/aiden";
+import { AIDEN_START, BASKETS, BASKET_METHOD, basketOf, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe, withProgram } from "../../shared/aidenfit";
 import { httpUrl } from "../../shared/url";
 import { AidenAmountFields, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
@@ -399,21 +399,22 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   /** The recipe as it's saved and brewed: for an Aiden, one it can brew. */
   const fitted = (() => {
     if (!aidenBase) return null;
-    const at = asAidenRecipe({ ...f, doseG: held.dose, waterG: held.water, method: cold ? "coldbrew" : null }, aidenBase.profile && { profile: aidenBase.profile }, settings.aidenWater);
-    return cold || !aidenBase.profile ? at : { ...at, ...withProgram({ name: f.name, doseG: at.doseG, waterG: at.waterG, tempC: null, steps: f.steps }, prog ?? aidenBase.profile) };
+    const at = asAidenRecipe({ ...f, doseG: held.dose, waterG: held.water, method: cold ? "coldbrew" : f.method }, aidenBase.profile && { profile: aidenBase.profile }, settings.aidenWater);
+    return cold || !aidenBase.profile ? at : { ...at, ...withProgram({ name: f.name, doseG: at.doseG, waterG: at.waterG, tempC: null, steps: f.steps }, prog ?? aidenBase.profile, at.basket) };
   })();
   const out = fitted ? { ...f, doseG: fitted.doseG, waterG: fitted.waterG, tempC: fitted.tempC, steps: fitted.steps, method: cold ? f.method : fitted.method as Method } : f;
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
-  // Across 450 ml it's the other basket, with its own grind range: the setting moves to the same place there (and back again).
+  // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
   const grindBasket = useRef<{ method: string; setting: number | null } | null>(null);
-  const setAidenAmounts = (doseG: number, waterG: number) => {
-    const g = grinders.find((x) => x.id === f.grinderId), from = fitted?.method, to = cold ? "coldbrew" : BASKET_METHOD[basketFor(waterG)];
+  const setAidenAmounts = (doseG: number, waterG: number, basket: AidenBasket = basketOf(waterG)) => {
+    const g = grinders.find((x) => x.id === f.grinderId), from = fitted?.method, to = cold ? "coldbrew" : BASKET_METHOD[basket];
+    if (!cold) set("method", to as Method);
     if (from && from !== to && f.grindSetting != null) {
       const was = grindBasket.current ?? { method: from, setting: f.grindSetting };
       grindBasket.current = was;
       const moved = was.method === to ? was.setting : g ? settingForMethod(was.setting!, g, was.method as Method, to as Method) : null;
       if (moved != null) set("grindSetting", moved);
-      setGrindMessage(was.method === to ? null : `${BASKETS[basketFor(waterG)]} basket: ${moved != null ? `moved to the same place in the grinder's range for ${METHOD_LABELS[to as Method].toLowerCase()}. A starting point.` : `grind ${to === "batch" ? "coarser" : "finer"} than before.`}`);
+      setGrindMessage(was.method === to ? null : `${BASKETS[basket]} basket: ${moved != null ? `moved to the same place in the grinder's range for ${METHOD_LABELS[to as Method].toLowerCase()}. A starting point.` : `grind ${to === "batch" ? "coarser" : "finer"} than before.`}`);
     }
     held.setBoth(doseG, waterG);
   };
@@ -560,7 +561,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
         {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>
-        {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} idPrefix="ap" /> : <>
+        {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : <>
         <h3 className="group-title">Steps</h3>
         {selfBrews && <p className="hint" data-testid="re-automatic">{brewerName} brews by itself, so there are no pours to time. The first step fills it; add only what you do yourself, like stirring the carafe.</p>}
         {draft && !f.steps.some((s) => s.targetWaterG != null && s.targetWaterG > 0) && <div className="note" role="status">No water targets were provided. Review the instructions and add targets if this brew needs timed pours.</div>}

@@ -27,7 +27,7 @@ test("a brew between two amounts: the nearest, a tie to the larger, the ratio ke
   assert.equal(W.fitAidenWater(0, ml), null);
 });
 test("your own amounts: read from text and checked on save", () => {
-  assert.deepEqual(W.parseRanges(W.rangesText(W.AIDEN_ML)), W.AIDEN_ML);
+  for (const k of ["ss", "batch"]) assert.deepEqual(W.parseRanges(W.rangesText(W.AIDEN_ML[k])), W.AIDEN_ML[k]);
   assert.deepEqual(W.parseRanges("300, 500 to 700 by 25"), [{ from: 300, to: 300, step: 1 }, { from: 500, to: 700, step: 25 }]);
   for (const bad of ["", "abc", "500-300 by 10", "100-200", "100-200 by 0"]) assert.equal(W.parseRanges(bad), null, bad);
   assert.equal(W.fitAidenWater(640, { ...ml, ml: [{ from: 150, to: 1500, step: 10 }] }).exact, true);
