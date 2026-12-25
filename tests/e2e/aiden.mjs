@@ -108,7 +108,7 @@ try {
   await panel.getByRole("button", { name: "Copy", exact: true }).click();
   await page.getByText("brew.link copied").waitFor();
   ok((await page.evaluate(() => window.__copied)) === "https://brew.link/p/s1x", "Copy works without the clipboard API (plain http)");
-  ok(await page.getByTestId("aiden-send").isDisabled(), "nothing to send again until something changes");
+  ok(await page.getByTestId("aiden-send").count() === 0 && await page.getByTestId("aiden-done").isVisible(), "nothing to send again until something changes: Done");
 
   // Change it: the link is marked out of date until Update sends it.
   await page.fill("#ap-bdur", "40");
@@ -145,7 +145,7 @@ try {
   await page.getByRole("dialog").last().getByRole("button", { name: /^Save( recipe)?$/ }).first().click();
   await page.getByText("Recipe saved with its Aiden profile").waitFor();
   const imported = (await request("GET", "recipes")).find((r) => r.name === "Holiday Batch (imported)");
-  ok(imported?.aidenProfile?.link === "https://brew.link/p/s2x" && imported.aidenProfile.profile.bloomDuration === 40 && imported.waterG === 320, "the imported recipe keeps the profile and its link");
+  ok(imported?.aidenProfile?.link === "https://brew.link/p/s2x" && imported.aidenProfile.profile.bloomDuration === 40 && imported.waterG === 300 && imported.method === "pourover", "the imported recipe keeps the profile and its link");
 
   // Remove it in the recipe editor: Cancel keeps it; Save recipe clears it (the profile stays on the Aiden).
   card = await openRecipe(recipe.id);

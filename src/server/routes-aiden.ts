@@ -83,6 +83,7 @@ export function aidenRouter(db: DB) {
     const a = aidenOf(row);
     if (!a?.profile) return bad(res, "Save the Aiden profile first.");
     if (!takesAiden(db, uid, row.brewerId)) return bad(res, NOT_AN_AIDEN);
+    if (row.method === "coldbrew") return bad(res, "Cold brew uses the Aiden's own Cold Brew profile (in Guided Brew). Brewlab only sends hot ones.");
     const problems = aidenProblems(a.profile);
     if (problems.length) return bad(res, problems[0]);
     if (sending.has(uid)) return bad(res, "Already sending a profile. Wait for it to finish.", 429);

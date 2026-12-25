@@ -59,7 +59,7 @@ type Range = { min: number; max: number; step: number };
 export const AIDEN_LIMITS = {
   titleMax: 50,
   /** Up to this much water takes the single-serve basket (Fellow's guide: 450 ml, 3 cups). */
-  singleServeMaxG: 450,
+  singleServeMaxG: 450, batchMaxDoseG: 82.5, batchMaxColdDoseG: 110,
   ratio: { min: 14, max: 20, step: 0.5 },
   bloomRatio: { min: 1, max: 3, step: 0.5 },
   bloomDuration: { min: 1, max: 120, step: 1 },
@@ -179,9 +179,10 @@ export function aidenSteps(r: ProfileSource) {
  */
 export function aidenFromRecipe(r: ProfileSource, fmtTemp: (c: number) => string = (c) => `${c}°C`): { profile: AidenProfile; notes: string[] } {
   const L = AIDEN_LIMITS, notes: string[] = [];
-  const fit = (v: number, rng: Range, say: (from: string, to: string) => string, show = (x: number) => String(Math.round(x * 10) / 10)) => {
+  // `slack`: what rounding to grams alone can move a value by, so 650 g / 40.6 g reads as 1:16.
+  const fit = (v: number, rng: Range, say: (from: string, to: string) => string, show = (x: number) => String(Math.round(x * 10) / 10), slack = 0) => {
     const out = snap(v, rng);
-    if (Math.abs(out - v) > 1e-9 && show(out) !== show(v)) notes.push(say(show(v), show(out)));
+    if (Math.abs(out - v) > 1e-9 + slack && show(out) !== show(v)) notes.push(say(show(v), show(out)));
     return out;
   };
   const temp = r.tempC == null ? 94 : fit(r.tempC, L.temperature, (a, b) => `Temperature ${a} → ${b} (the Aiden takes ${fmtTemp(L.temperature.min)}–${fmtTemp(L.temperature.max)} in half degrees).`, (c) => fmtTemp(Math.round(c * 10) / 10));
@@ -215,8 +216,8 @@ export function aidenFromRecipe(r: ProfileSource, fmtTemp: (c: number) => string
   const n = fit(count, L.pulses, (a, b) => `${a} pours → ${b} pulses (the Aiden does at most ${L.pulses.max}).`);
   const interval = fit(avg, L.interval, (a, b) => `Pulses ${a} s apart → ${b} s (the Aiden takes ${L.interval.min}–${L.interval.max} s).`);
   const temps = Array.from({ length: n }, () => temp);
-  const ratio = r.doseG > 0 ? fit(r.waterG / r.doseG, L.ratio, (a, b) => `Ratio 1:${a} → 1:${b} (the Aiden takes 1:${L.ratio.min}–1:${L.ratio.max} in halves).`) : 16;
-  const bloomRatio = r.doseG > 0 ? fit(bloomWater / r.doseG, L.bloomRatio, (a, b) => `Bloom water ${a}× → ${b}× the coffee (the Aiden takes ${L.bloomRatio.min}–${L.bloomRatio.max}× in halves).`) : 2;
+  const ratio = r.doseG > 0 ? fit(r.waterG / r.doseG, L.ratio, (a, b) => `Ratio 1:${a} → 1:${b} (the Aiden takes 1:${L.ratio.min}–1:${L.ratio.max} in halves).`, undefined, (r.waterG / r.doseG) * 0.051 / r.doseG) : 16;
+  const bloomRatio = r.doseG > 0 ? fit(bloomWater / r.doseG, L.bloomRatio, (a, b) => `Bloom water ${a}× → ${b}× the coffee (the Aiden takes ${L.bloomRatio.min}–${L.bloomRatio.max}× in halves).`, undefined, 0.5 / r.doseG + (bloomWater / r.doseG) * 0.051 / r.doseG) : 2;
   return {
     profile: {
       profileType: 0,
@@ -252,8 +253,7 @@ export const basketTemp = (p: AidenProfile, k: AidenBasket) => p[`${k}PulseTempe
  * then one step per pulse of that basket sharing the rest of the water evenly (one pour when its pulses are off). The
  * Aiden does the timing; the steps are there so the recipe reads like the profile and the timer follows it.
  */
-export function recipeFromProfile(p: AidenProfile, doseG = 20, basket: AidenBasket = "ss"): { name: string; doseG: number; waterG: number; tempC: number; steps: Step[] } {
-  const waterG = Math.round(doseG * p.ratio);
+export function recipeFromProfile(p: AidenProfile, doseG = 20, basket: AidenBasket = "ss", waterG = Math.round(doseG * p.ratio)): { name: string; doseG: number; waterG: number; tempC: number; steps: Step[] } {
   const steps: Step[] = [];
   let at = 0, poured = 0;
   if (p.bloomEnabled) {
@@ -271,6 +271,40 @@ export function recipeFromProfile(p: AidenProfile, doseG = 20, basket: AidenBask
     at += p[`${basket}PulsesInterval`];
   }
   return { name: p.title, doseG, waterG, tempC: p.bloomEnabled ? p.bloomTemperature : basketTemp(p, basket), steps };
+}
+
+/** Which basket a water amount goes in: the green single-serve one up to 450 g, the blue batch one above. */
+export const basketFor = (waterG: number): AidenBasket => (waterG <= AIDEN_LIMITS.singleServeMaxG ? "ss" : "batch");
+/** The grind category closest to a basket: Fellow's settings for the cone are its pour-over ones, well finer than for a batch. */
+export const BASKET_METHOD: Record<AidenBasket, "pourover" | "batch"> = { ss: "pourover", batch: "batch" };
+/** The most coffee Fellow allows in the batch basket (more can overflow); it states none for the single-serve one. */
+export const maxDose = (waterG: number, cold = false): number | null => basketFor(waterG) === "ss" ? null : cold ? AIDEN_LIMITS.batchMaxColdDoseG : AIDEN_LIMITS.batchMaxDoseG;
+
+/** The temperatures a basket's brew runs at: the bloom's (when on), then each pulse's. */
+export const basketTemps = (p: AidenProfile, k: AidenBasket): number[] =>
+  [...(p.bloomEnabled ? [p.bloomTemperature] : []), ...(p[`${k}PulsesEnabled`] ? p[`${k}PulseTemperatures`] : [basketTemp(p, k)])];
+/** Every temperature moved so the first pulse of `basket` is at `toC` (differences between pulses kept, within the limits). */
+export function shiftProfileTemp(p: AidenProfile, toC: number, basket: AidenBasket): AidenProfile {
+  const by = toC - basketTemp(p, basket), move = (t: number) => snap(t + by, AIDEN_LIMITS.temperature);
+  return { ...p, bloomTemperature: move(p.bloomTemperature), ssPulseTemperatures: p.ssPulseTemperatures.map(move), batchPulseTemperatures: p.batchPulseTemperatures.map(move) };
+}
+/**
+ * What the Aiden pours when it's set to `waterG`: it knows the water and the profile's ratio, not the coffee you weighed, so
+ * the bloom is a multiple of water ÷ ratio. For the brew log; the times are the profile's (drawdown isn't known).
+ */
+export function aidenPours(p: AidenProfile, waterG: number, basket = basketFor(waterG)): Step[] {
+  const temps = basketTemps(p, basket), same = temps.every((t) => t === temps[0]);
+  return recipeFromProfile(p, waterG / p.ratio, basket, waterG).steps.map((s) => ({ ...s, label: s.label.replace(/ to [\d.]+g$/, ""), detail: same ? null : s.detail }));
+}
+/** One basket's program in a line, e.g. "Bloom 2.5× for 0:45, then 2 pulses 0:45 apart". */
+export function basketWords(p: AidenProfile, k: AidenBasket): string {
+  const n = p[`${k}PulsesEnabled`] ? p[`${k}PulsesNumber`] : 1;
+  const pulses = n === 1 ? "one pour" : `${n} pulses ${fmtClock(p[`${k}PulsesInterval`])} apart`;
+  return p.bloomEnabled ? `Bloom ${p.bloomRatio}× the coffee for ${fmtClock(p.bloomDuration)}, then ${pulses}` : pulses.replace(/^o/, "O");
+}
+/** The recipe has moved on since its profile was filled from it, and filling it again would give another profile. */
+export function profileBehind(r: ProfileSource, a: RecipeAiden | null | undefined): boolean {
+  return !!a?.fromRecipe && a.fromRecipe !== recipeFingerprint(r) && JSON.stringify({ ...profileFromRecipe(r), title: a.profile.title }) !== JSON.stringify(a.profile);
 }
 
 /** The id in a brew.link ("https://brew.link/p/ws98", or the bare id); null if it isn't one. */
@@ -300,6 +334,13 @@ export function aidenLimitsText(): string {
     `bloomEnabled; bloomRatio ${r(L.bloomRatio, "×")} the coffee; bloomDuration ${r(L.bloomDuration, " s")}; temperatures ${r(L.temperature, " °C")}; ` +
     `for the single-serve basket (ss…) and the batch basket (batch…) separately: pulses on/off, ${r(L.pulses)} pulses, ${r(L.interval, " s")} apart, and one temperature per pulse`;
 }
+
+/** How the Aiden brews, for AI prompts (Fellow's get-to-know-you guide and grind guidance). */
+export const aidenBrewText = () =>
+  `The Aiden has two baskets: up to ${AIDEN_LIMITS.singleServeMaxG} g of water uses the single-serve basket (cone filter; use the pourover grind category, clearly finer than a batch), ` +
+  `more uses the batch basket (flat-bottom filter; use the batch category, coarser for the largest batches). The batch basket takes at most ${AIDEN_LIMITS.batchMaxDoseG} g of coffee, so above about 1300 g of water use a ratio of 1:16.5 to 1:18.5 or brew less. ` +
+  `The ratio goes in half steps. Fellow's own defaults are 96 °C, 1:16, a 2× bloom for 30 s, then 3 pulses 23 s apart for single serve and 1 for a batch: a reference, not a rule. ` +
+  `Nobody pours, stirs or swirls: write no hand technique, only a bloom step and evenly spaced pulse steps that share the rest of the water equally.`;
 
 /**
  * A profile someone (the assistant) suggested, made into one the Aiden takes, or the first reason it can't be: only

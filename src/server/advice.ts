@@ -12,6 +12,7 @@ import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
 import { adviceTrialScale, adviseFromRules, leansOf, somethingOff, stepWord, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
 import { bracketAdvice, changedTrialFields, sameTrialPours, sameTrialSetup, type TrialBrew } from "../shared/brew-trial.js";
+import { AIDEN_PROFILES } from "../shared/aiden.js";
 import { timelineLines, type Timeline } from "../shared/timeline.js";
 import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, trialGrindMove, grindMagnitude, safeRecommendedDial, contactDial, type GrinderLike, type Method } from "../shared/grind.js";
 
@@ -44,6 +45,7 @@ export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
     processTags: parseTags(brew.processTags), steps: parse(brew.steps),
     sliders: [brew.brewerDrank === 0 ? {} : parseSliders(brew.sliders), ...others.map((o) => parseSliders(o.sliders))],
     doseG: numberOrNull(brew.doseG), waterG: numberOrNull(brew.waterG), tempC: numberOrNull(brew.tempC), grindSetting: numberOrNull(brew.grindSetting),
+    programmed: !!brew.brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(brew.brewerId) as any)?.profiles === AIDEN_PROFILES,
     method: methodOf(db, brew), grinder: grinderOf(db, brew.grinderId),
     totalTimeSec: numberOrNull(brew.totalTimeSec ?? parse(brew.timeline)?.finishSec), targetSec: numberOrNull(brew.targetSec), targetMarginPct: getSettings(db, brew.userId).targetMarginPct,
   };
@@ -81,6 +83,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     ...(g && input.method && grindTrialMinimum(input, g, input.method, vocab, belowRating) > 0
       && firstTrial?.kind === "grind" && firstTrial.to != null && firstTrial.from != null
       ? [`If testing grind on this poorly rated brew, make a move at least as large as the rules trial (${grind(firstTrial.from)} to ${grind(firstTrial.to)}).`] : []),
+    ...(input.programmed ? ["The brewer is a Fellow Aiden, which pours by itself: a bloom, then evenly spaced equal pulses. Nobody pours, stirs or swirls, so never suggest a hand technique. A technique trial may only change the profile's bloom (time or water) or its number of pulses or time between them. Its temperature goes to 99 °C at most."] : []),
     "Write for the brewer, briefly and concretely.",
     "",
     "## The brew",
@@ -198,7 +201,7 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
         if (!direction || (tempRule && direction !== Math.sign(tempRule.deltaC))
           || (extractionDirection && direction !== extractionDirection)) continue;
         const max = Math.abs(tempRule?.deltaC ?? 2) * scale;
-        to = Math.round(Math.min(vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, from + direction * Math.min(max, Math.abs(to - from)))));
+        to = Math.round(Math.min(input.programmed ? 99 : vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, from + direction * Math.min(max, Math.abs(to - from)))));
         if ((to - from) * direction <= 0) continue;
       } else if (to != null) continue;
     } else if (c.kind === "dose" || c.kind === "water") {

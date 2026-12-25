@@ -437,7 +437,12 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `onAiden`, and the phase `aiden` (what to do at the machine; persisted like setup) takes the timer's place (*Use the pour timer instead* stays); logged with
   no timeline. Water amounts the dial offers = `settings.aidenWater` (per person: ml | cups, own ranges, ml per cup; defaults in `src/shared/aidenwater.ts`,
   from owners' reports, not Fellow): going on moves the water to the nearest and the coffee with it (ratio kept, said first); a saved recipe is never
-  changed. The assistant and Recommend a brew get `aidenWaterText`. Tests: `tests/aidenwater.test.mjs`, e2e `aiden-brew.mjs` (same setup as `aiden.mjs`).
+  changed. The assistant and Recommend a brew get `aidenWaterText` + `aidenBrewText`. **Baskets** follow the water (`basketFor`: ≤ 450 g single-serve cone, above = batch): the grind category is pour-over /
+  batch (`BASKET_METHOD`, Fellow's grind guidance), the batch basket takes 82.5 g of coffee (110 g cold; `maxDose`, Fellow's guide), and `AidenBrewScreen` names the basket, filter, shower-head dots and vessel.
+  The recipe editor's `AidenFitCard` lists what the Aiden can't do (`checkAiden`, src/shared/aidenfit.ts) and *Make it fit* changes only the form. The **profile decides the temperature**: another one in Brew setup
+  (typed or a trial's) means *Update on Aiden* (`shiftProfileTemp`; the recipe keeps its own), and without that the log gets the profile's. The log's steps are what the Aiden pours (`aidenPours`: bloom from water ÷
+  profile ratio, no grams in labels, so trials compare). A draft's *Save and brew* saves first. Without a Fellow account Ready to brew stays the main button and the settings are shown to enter by hand. Cold brew is
+  the Aiden's own profile: nothing is sent. Advice for it is `programmed`: no hand techniques. Tests: `tests/aidenwater.test.mjs`, `tests/aidenfit.test.mjs`, e2e `aiden-brew.mjs` (same setup as `aiden.mjs`).
 - **Fellow Aiden profiles** (`src/shared/aiden.ts`, `src/server/fellow.ts`, `src/server/routes-aiden.ts`,
   `src/web/brew/AidenProfile.tsx`, docs/AIDEN.md): shown only while a visible brewer has `profiles` = `AIDEN_PROFILES`
   (gear column + catalog field, `PROFILE_FORMATS`; brewers only; a gear-editor select; `fillGearProfiles` fills

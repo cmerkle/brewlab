@@ -106,6 +106,8 @@ export interface AdviceInput {
   grindSetting: number | null;
   method: Method | null;
   grinder: GrinderLike | null;
+  /** The brewer pours by itself from a program (a Fellow Aiden): nothing to do by hand, temperatures in half degrees. */
+  programmed?: boolean;
   /** The brew's total time and the target it was brewed to (seconds): outside the target points to fast or slow flow. */
   totalTimeSec?: number | null;
   targetSec?: number | null;
@@ -208,7 +210,7 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   }
   for (const tag of input.processTags) {
     const word = findWord(vocab.process, tag);
-    if (!word?.tip || (word.tipMethods && (!input.method || !word.tipMethods.includes(input.method)))) continue;
+    if (!word?.tip || (input.programmed && !word.fewerPours) || (word.tipMethods && (!input.method || !word.tipMethods.includes(input.method)))) continue;
     const text = techniqueTrial(input, word);
     const lean = word.leans?.[0];
     if (text && lean) return { basis: "rules", diagnosis: lean, headline: vocab.leans[lean].label,
@@ -240,6 +242,7 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
     const why = `${list(words).replace(/^./, (c) => c.toUpperCase())} ${def.why}.`;
     for (const c of def.changes) {
       if (changes.length >= max || taken.has(c.kind)) continue;
+      if (input.programmed && c.kind === "technique" && c.methods) continue; // advice about pouring or stirring by hand
       if (c.methods && (!input.method || !c.methods.includes(input.method))) continue;
       const made = make(c, input, vocab, why, scale);
       if (made) { changes.push(made); taken.add(c.kind); }
@@ -282,7 +285,8 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scal
     case "temp": {
       const word = c.deltaC > 0 ? "hotter" : "cooler";
       if (b.tempC == null) return { kind: "temp", from: null, to: null, text: `Use slightly ${word} water`, why };
-      const to = Math.min(vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, b.tempC + c.deltaC * scale));
+      const aim = Math.min(b.programmed ? 99 : vocab.limits.tempMaxC, Math.max(vocab.limits.tempMinC, b.tempC + c.deltaC * scale));
+      const to = b.programmed ? Math.round(aim * 2) / 2 : aim;
       return (to - b.tempC) * c.deltaC <= 0 ? null : { kind: "temp", from: b.tempC, to, text: `Use ${word} water`, why };
     }
     case "dose": {

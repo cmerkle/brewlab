@@ -1,7 +1,7 @@
 {
   "id": "aiden-batch",
   "legacyId": 1013,
-  "version": 1,
+  "version": 2,
   "name": "Aiden Batch",
   "credit": null,
   "method": "batch",
@@ -11,7 +11,7 @@
     ],
     "categories": []
   },
-  "doseG": 60,
+  "doseG": 62.5,
   "waterG": 1000,
   "tempC": 93,
   "grind": {
@@ -23,28 +23,28 @@
   "steps": [
     {
       "atSec": 0,
-      "label": "Bloom to 150g",
-      "targetWaterG": 150,
+      "label": "Bloom to 156g",
+      "targetWaterG": 156,
       "detail": "Program: batch basket, 93°C, bloom 2.5× dose for 60s"
     },
     {
       "atSec": 60,
-      "label": "Pulse to 430g",
-      "targetWaterG": 430,
+      "label": "Pulse to 437g",
+      "targetWaterG": 437,
       "detail": "Program: pulse 1"
     },
     {
-      "atSec": 150,
-      "label": "Pulse to 720g",
-      "targetWaterG": 720,
+      "atSec": 120,
+      "label": "Pulse to 719g",
+      "targetWaterG": 719,
       "detail": "Program: pulse 2"
     },
     {
-      "atSec": 240,
+      "atSec": 180,
       "label": "Pulse to 1000g",
       "targetWaterG": 1000,
       "detail": "Program: pulse 3; brew ends on its own"
     }
   ],
-  "notes": "Fellow Aiden batch profile using the batch basket: 93°C, 60s bloom, 3 pulses."
+  "notes": "Fellow Aiden batch profile, batch basket (flat-bottom filter): 1:16, 93°C, 60 s bloom, 3 pulses."
 }

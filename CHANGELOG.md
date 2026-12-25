@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Aiden recipes: Edit recipe says whether the Aiden can brew the recipe as written (water, ratio, temperature, pours, coffee limit, grind category), and *Make it fit* changes it to the closest it can.
+- Aiden baskets: up to 450 g of water is the single-serve basket, more is the batch basket, and each screen says which. The grind category follows (pour-over for the cone, drip for a batch), and more coffee than the batch basket takes (82.5 g) is pointed out.
+- The Aiden screen gives the filter, shower-head position, mug or carafe, and Guided Brew settings. Without the profile on your Aiden it lists the settings to enter by hand.
+- Aiden temperature: changing it in Brew setup (or applying a For next time suggestion) offers to update the profile, and the log records the temperature and pours the Aiden really used. Suggestions for an Aiden no longer mention swirling or pouring by hand.
+- *Save and brew* on a recommended recipe for an Aiden, so its profile can be sent. Cold brew on an Aiden points to its own Cold Brew profile.
+- Importing a brew.link asks for the water, from the amounts the basket takes, and works out the coffee.
+- Recipe library: the two Aiden recipes use amounts, ratios and pulse times the Aiden has.
 - Brewing on a Fellow Aiden: Brew setup offers *Send to Aiden* (or *Update on Aiden*) when the profile isn't there, and a screen with what to do at the machine (grind, basket, profile, water) takes the timer's place. Saving a recipe the assistant wrote with a profile offers to send it at once.
 - Fellow Aiden water amounts: Brew setup moves water the Aiden can't be set to (640 g) to the nearest it can (650 g), keeping the ratio, and the recipe editor offers the amounts either side. The assistant and Recommend a brew know them. Settings → Brewing → Fellow Aiden: precise ml or cups, and the amounts themselves.
 - Aiden profile: what a button at the bottom brings up (the Fellow sign-in, the choice of Aiden, the new brew.link or an error) is scrolled into view instead of appearing unseen at the other end of the page.

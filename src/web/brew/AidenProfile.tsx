@@ -6,11 +6,12 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
 import { copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, NumInput, TimeInput, CardHead, confirmDiscard } from "../ui";
 import {
-  AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, aidenProblems, aidenFromRecipe, recipeFingerprint, resizeTemps, recipeFromProfile, aidenProfileText, basketTemp,
+  AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, BASKET_METHOD, aidenProblems, aidenFromRecipe, basketFor, basketTemps, basketWords, maxDose, profileBehind, recipeFingerprint, resizeTemps, recipeFromProfile, shiftProfileTemp, aidenProfileText, basketTemp,
   type AidenProfile, type AidenBasket, type RecipeAiden,
 } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
-import { AIDEN_CUPS, AIDEN_ML, AIDEN_ML_PER_CUP, coffeeFor, fitAidenWater, parseRanges, rangesText } from "../../shared/aidenwater";
+import { checkAiden, largestBatch, type AidenCheck } from "../../shared/aidenfit";
+import { AIDEN_CUPS, AIDEN_ML, AIDEN_ML_PER_CUP, aidenAmounts, coffeeFor, fitAidenWater, parseRanges, rangesText } from "../../shared/aidenwater";
 import { MetricCards } from "../cards";
 import type { HeldRatio } from "./RatioCalculator";
 import { RecipeEditor } from "./Recipes";
@@ -41,7 +42,7 @@ function useProfileWords() {
 const clamp = (n: number | null, r: { min: number; max: number }, d: number) => Math.min(r.max, Math.max(r.min, Math.round(n ?? d)));
 
 type Account = { connected: boolean; email: string | null };
-function useFellowAccount() {
+export function useFellowAccount() {
   const demo = useDemo();
   const [account, setAccount] = useState<Account | null>(null);
   useEffect(() => {
@@ -78,71 +79,130 @@ function ConnectFellow({ onConnected, idPrefix }: { onConnected: (a: Account & {
 /** Is this recipe's profile on the Aiden as it is now? */
 export const onAiden = (a: RecipeAiden | null | undefined) => !!a?.deviceProfileId && !a.stale && !a.createPending;
 
-/** Under the coffee / water fields for an Aiden: water it can't be set to, with the amounts either side (the ratio kept). */
-export function AidenWaterNote({ held, onBrew = false }: { held: HeldRatio; /** Brew setup: says what will happen when you go on. */ onBrew?: boolean }) {
+/** Cold brew is one of the Aiden's own profiles (Guided Brew); Brewlab only makes hot ones. */
+export const aidenCold = (method: string | null | undefined) => method === "coldbrew";
+
+/** Brew setup, under the coffee / water fields: water the Aiden can't be set to (what this brew will use instead, the ratio kept), or too much coffee. */
+export function AidenWaterNote({ held, cold = false }: { held: HeldRatio; cold?: boolean }) {
   const { settings } = useData();
   const { dose, water } = held;
   const fit = water ? fitAidenWater(water, settings.aidenWater) : null;
-  if (!fit || fit.exact || !dose || !water) return null;
+  if (!fit || !dose || !water) return null;
   const ratio = water / dose;
+  const uses = fit.exact ? { g: water, dose } : { g: fit.nearest.g, dose: coffeeFor(fit.nearest.g, ratio) };
+  const max = maxDose(uses.g, cold), over = max != null && uses.dose > max;
+  if (fit.exact && !over) return null;
+  const most = over && !cold ? largestBatch(ratio, settings.aidenWater) : null;
+  const pick = over ? [most] : [fit.below, fit.above];
   return (
     <div className="note stack" role="status" data-testid="aiden-water-note">
-      <p>The Aiden can't be set to {Math.round(water * 10) / 10} g of water.{onBrew ? ` This brew will use ${fit.nearest.label} with ${coffeeFor(fit.nearest.g, ratio)} g of coffee, at the same ratio.` : ""}</p>
+      {!fit.exact && <p>The Aiden can't be set to {Math.round(water * 10) / 10} g of water. This brew will use {fit.nearest.label} with {uses.dose} g of coffee, at the same ratio.</p>}
+      {over && <p data-testid="aiden-dose-note">That's {uses.dose} g of coffee. Fellow's limit for the batch basket is {max} g; more can overflow. Brew less, or use less coffee.</p>}
       <div className="row wrap">
-        {[fit.below, fit.above].map((x) => x && <button key={x.g} type="button" onClick={() => held.setBoth(coffeeFor(x.g, ratio), x.g, held.ratio)}>{x.label} · {coffeeFor(x.g, ratio)} g coffee</button>)}
+        {pick.map((x) => x && <button key={x.g} type="button" onClick={() => held.setBoth(coffeeFor(x.g, ratio), x.g, held.ratio)}>{x.label} · {coffeeFor(x.g, ratio)} g coffee</button>)}
       </div>
     </div>
   );
 }
 
-/** Brew setup for an Aiden, in place of the pours (the Aiden does those): where the recipe's profile is. */
-export function AidenSetupCard({ recipe, theirs, onOpen, onSkip }: { recipe: Recipe | null; theirs: boolean; onOpen: () => void; onSkip: () => void }) {
-  const a = recipe?.aidenProfile, on = onAiden(a), link = httpUrl(a?.link);
-  const changed = !!a?.fromRecipe && !!recipe && a.fromRecipe !== recipeFingerprint(recipe);
+/** The recipe editor: how the Aiden will brew this recipe, what in it the Aiden can't do, and one tap to the closest it can. */
+export function AidenFitCard({ recipe, method, pending, onFit }: {
+  recipe: { name: string; doseG: number | null; waterG: number | null; tempC: number | null; steps: Recipe["steps"] };
+  method: string; /** A profile saved with the recipe on Save (the assistant's, a brew.link's). */ pending: AidenProfile | null; onFit: (r: AidenCheck["fitted"]) => void;
+}) {
+  const { settings } = useData();
+  const temp = useTemp();
+  if (aidenCold(method)) return (
+    <div className="note" data-testid="aiden-fit">Cold brew uses the Aiden's own Cold Brew profile (in Guided Brew), so there's no profile to send. The batch basket takes up to {AIDEN_LIMITS.batchMaxColdDoseG} g of coffee for it.</div>
+  );
+  const check = checkAiden({ ...recipe, doseG: recipe.doseG ?? 0, waterG: recipe.waterG ?? 0, method }, settings.aidenWater, pending, (c) => temp.fmt(c));
+  if (!check) return null;
+  const { problems, fitted } = check;
+  return (
+    <div className={problems.length ? "note stack" : "hint"} role="status" data-testid="aiden-fit">
+      {problems.length === 0 ? <p>Fits the Aiden: {BASKETS[check.basket].toLowerCase()} basket. {basketWords(check.profile, check.basket)}.</p> : <>
+        <p>The Aiden can't brew this exactly as written:</p>
+        <ul>{problems.map((x, i) => <li key={i}>{x}</li>)}</ul>
+        <div className="row wrap">
+          <button type="button" data-testid="aiden-make-fit" onClick={() => onFit(fitted)}>Make it fit · {fitted.doseG} g / {fitted.waterG} g</button>
+        </div>
+      </>}
+    </div>
+  );
+}
+
+/** Brew setup for an Aiden, in place of the pours (the Aiden does those): how it will brew, and where the recipe's profile is. */
+export function AidenSetupCard({ recipe, theirs, cold, water, wantsTemp, connected, onOpen, onSend, onSkip }: {
+  recipe: Recipe | null; theirs: boolean; cold: boolean; /** The water it will be set to. */ water: number;
+  /** This brew's temperature, when the profile brews at another. */ wantsTemp: number | null; connected: boolean;
+  onOpen: () => void; onSend: () => void; onSkip: () => void;
+}) {
+  const opt = useTempOption();
+  const a = recipe?.aidenProfile, on = onAiden(a), link = httpUrl(a?.link), k = basketFor(water);
+  const p = a?.profile ?? (recipe ? aidenFromRecipe(recipe).profile : null);
+  const where = cold ? "Cold brew uses the Aiden's own Cold Brew profile, so there's nothing to send."
+    : !recipe ? "Save this as a recipe to send its profile to your Aiden."
+    : theirs ? (link ? "Open this recipe's brew.link to add its profile to your Aiden." : "Copy this recipe to your own to send its profile to your Aiden.")
+    : on ? <>The profile “{a!.profile.title}” is on {a!.deviceName ?? "your Aiden"}.</>
+    : a?.deviceProfileId ? "The profile has changed since it was sent to your Aiden."
+    : "This recipe's profile isn't on your Aiden yet.";
+  const mine = !!recipe && !theirs && !cold;
   return (
     <section className="card stack" data-testid="aiden-setup">
       <h3 className="eyebrow">Fellow Aiden</h3>
-      <p>{!recipe ? "Save this recipe to send its profile to your Aiden."
-        : theirs ? (link ? "Open this recipe's brew.link to add its profile to your Aiden." : "Copy this recipe to your own to send its profile to your Aiden.")
-        : on ? <>The profile “{a!.profile.title}” is on {a!.deviceName ?? "your Aiden"}.</>
-        : a?.deviceProfileId ? "The profile has changed since it was sent to your Aiden."
-        : "This recipe's profile isn't on your Aiden yet."}</p>
-      {!theirs && changed && <p className="hint">The recipe has changed since its profile was made. Open the profile to refill it.</p>}
+      <p>{where}</p>
+      {!cold && p && <p className="muted small" data-testid="aiden-setup-program">{BASKETS[k]} basket: {basketWords(p, k).replace(/^./, (c) => c.toLowerCase())}, at {[...new Set(basketTemps(p, k))].map(opt).join(", ")}.</p>}
+      {mine && wantsTemp != null && p && a && <p className="note" data-testid="aiden-temp-note">The profile brews at {opt(basketTemp(p, k))}, this brew says {opt(wantsTemp)}. <button type="button" className="link" onClick={onSend}>Set the profile to {opt(wantsTemp)}</button></p>}
+      {mine && profileBehind(recipe!, a) && <p className="note" data-testid="aiden-behind">The recipe has changed since its profile was made. <button type="button" className="link" onClick={onOpen}>Review the profile</button></p>}
       <div className="row wrap">
-        {theirs && link && <a className="button" href={link} target="_blank" rel="noreferrer">Open brew.link</a>}
-        {recipe && !theirs && a && <button type="button" className="link" onClick={onOpen}>Open the profile</button>}
-        {recipe && !theirs && !on && <button type="button" className="link" data-testid="aiden-skip" onClick={onSkip}>Continue without sending</button>}
+        {theirs && !cold && link && <a className="button" href={link} target="_blank" rel="noreferrer">Open brew.link</a>}
+        {mine && !on && !connected && <button type="button" data-testid="aiden-card-send" onClick={onSend}>Send to Aiden…</button>}
+        {mine && a && <button type="button" className="link" onClick={onOpen}>Open the profile</button>}
+        {mine && !on && connected && <button type="button" className="link" data-testid="aiden-skip" onClick={onSkip}>Continue without sending</button>}
       </div>
     </section>
   );
 }
 
 /** What to do at the machine, instead of the timer: the Aiden pours by itself. */
-export function AidenBrewScreen({ profile, name, deviceName, dose, water, grind, grinderName, onTimer }: {
-  profile: AidenProfile | null; name: string; deviceName: string | null; dose: number; water: number; grind: string; grinderName: string | null; onTimer: () => void;
+export function AidenBrewScreen({ profile, ready, cold, name, deviceName, dose, water, grind, grinderName, onTimer }: {
+  profile: AidenProfile | null; /** The profile is on the Aiden as it is now. */ ready: boolean; cold: boolean;
+  name: string; deviceName: string | null; dose: number; water: number; grind: string; grinderName: string | null; onTimer: () => void;
 }) {
   const { settings } = useData();
+  const words = useProfileWords();
   const fit = fitAidenWater(water, settings.aidenWater);
   const amount = fit?.exact ? fit.nearest.label : `${water} ml`;
-  const suggests = profile ? coffeeFor(water, profile.ratio) : dose;
+  const suggests = profile && !cold ? coffeeFor(water, profile.ratio) : dose;
+  const single = basketFor(water) === "ss", max = maxDose(water, cold);
   return (
     <div className="stack" data-testid="aiden-brew">
       <MetricCards label="At the Aiden" tiles={[
         { key: "dose", label: "Coffee", value: String(dose), unit: "g" },
         { key: "water", label: "Water", value: String(water), unit: "g" },
       ]} />
+      {max != null && dose > max && <p className="note" role="alert">{dose} g is more than the batch basket's {max} g limit and can overflow. Go back to brew less.</p>}
       <section className="card">
         <ol className="aiden-do">
           <li>Grind <b>{dose} g</b>{grind ? <> at <b>{grind}</b></> : null}{grinderName ? ` on ${grinderName}` : ""}.</li>
-          <li>Use the <b>{water <= AIDEN_LIMITS.singleServeMaxG ? "single-serve" : "batch"}</b> basket, and fill the tank.</li>
-          <li>On {deviceName ?? "the Aiden"}, choose the profile <b>{profile?.title ?? name}</b>.</li>
-          <li>Set the water to <b>{amount}</b>.</li>
-          <li>Start the brew. The Aiden does the bloom and the pours.</li>
+          {single ? <li>Put a cone filter and the coffee in the green <b>single-serve</b> basket.</li>
+            : <li>Put a flat-bottom filter and the coffee in the blue <b>batch</b> basket.</li>}
+          <li>Turn the shower head to <b>{single ? "one green dot" : "three blue dots"}</b>.</li>
+          <li>Fill the tank with at least {water} ml, and put {single ? "your mug under the basket" : "the carafe in place with its lid on"}.</li>
+          <li>On {deviceName ?? "the Aiden"}, open <b>Guided Brew</b>. Set the quantity to <b>{amount}</b> and {cold ? <>choose <b>Cold Brew</b></>
+            : ready ? <>choose the profile <b>{profile?.title ?? name}</b></> : <>choose this recipe's profile</>}.</li>
+          <li>Press the dial to start. The Aiden pours by itself and shows the time left.</li>
         </ol>
       </section>
-      {Math.abs(suggests - dose) >= 0.5 && <p className="note" data-testid="aiden-ratio-note">The profile's ratio is 1:{profile!.ratio}, so the Aiden will suggest {suggests} g of coffee. This brew uses {dose} g.</p>}
+      {!ready && !cold && profile && (
+        <section className="card stack" data-testid="aiden-by-hand">
+          <p>If the profile isn't on your Aiden yet, make one there or in Fellow's app with these settings:</p>
+          <p className="pre-line small">{words(aidenProfileText(profile))}</p>
+        </section>
+      )}
+      {Math.abs(suggests - dose) >= 0.5 && <p className="note" data-testid="aiden-ratio-note">The profile's ratio is 1:{profile!.ratio}, so the Aiden will ask for {suggests} g of coffee. Use your {dose} g.</p>}
       <p className="hint">Tap <b>Log brew</b> when it's done. You can leave the app meanwhile: this screen is kept for three hours.</p>
-      <div><button type="button" className="link" onClick={onTimer}>Use the pour timer instead</button></div>
+      {!cold && <div><button type="button" className="link" onClick={onTimer}>Use the pour timer instead</button></div>}
     </div>
   );
 }
@@ -278,8 +338,9 @@ function PulseGroup({ k, title, p, set, idPrefix }: { k: "ss" | "batch"; title: 
 }
 
 /** The profile's fields as an inset grouped form. */
-function ProfileForm({ p, set, idPrefix }: { p: AidenProfile; set: (patch: Partial<AidenProfile>) => void; idPrefix: string }) {
+function ProfileForm({ p, set, idPrefix, waterG }: { p: AidenProfile; set: (patch: Partial<AidenProfile>) => void; idPrefix: string; /** The recipe's water: its basket comes first. */ waterG: number }) {
   const opt = useTempOption();
+  const own = basketFor(waterG), other = own === "ss" ? "batch" as const : "ss" as const, max = AIDEN_LIMITS.singleServeMaxG;
   return (
     <>
       <div className="group">
@@ -318,8 +379,9 @@ function ProfileForm({ p, set, idPrefix }: { p: AidenProfile; set: (patch: Parti
           </Field>
         </>}
       </div>
-      <PulseGroup k="ss" title="Single-serve basket" p={p} set={set} idPrefix={idPrefix} />
-      <PulseGroup k="batch" title="Batch basket" p={p} set={set} idPrefix={idPrefix} />
+      <PulseGroup k={own} title={`${BASKETS[own]} basket`} p={p} set={set} idPrefix={idPrefix} />
+      <p className="hint">This recipe's {Math.round(waterG)} g of water uses this basket. The Aiden uses the next one's settings {other === "batch" ? `above ${max} ml` : `for ${max} ml or less`}.</p>
+      <PulseGroup k={other} title={`${BASKETS[other]} basket`} p={p} set={set} idPrefix={idPrefix} />
     </>
   );
 }
@@ -351,14 +413,17 @@ function LinkPanel({ a, recipeName }: { a: RecipeAiden; recipeName: string }) {
 }
 
 /** A recipe's Aiden profile: filled from the recipe, adjustable, saved with it; Send to Aiden puts it on the Aiden and makes its brew.link. */
-export function AidenProfileSheet({ recipe, onClose, onSent }: { recipe: Recipe; onClose: () => void; /** Brew setup: go on once it is on the Aiden. */ onSent?: () => void }) {
+export function AidenProfileSheet({ recipe, onClose, onSent, tempC }: { recipe: Recipe; onClose: () => void; /** Brew setup: open with the profile moved to this temperature. */ tempC?: number | null; /** Brew setup: go on once it is on the Aiden. */ onSent?: () => void }) {
   const { reload, toast } = useData();
   const { account, setAccount, demo } = useFellowAccount();
   const temp = useTemp();
   const words = useProfileWords();
   const fill = () => aidenFromRecipe(recipe, (c) => temp.fmt(c));
   const [saved, setSaved] = useState<RecipeAiden | null>(recipe.aidenProfile ?? null);
-  const [p, setP] = useState<AidenProfile>(() => recipe.aidenProfile?.profile ?? fill().profile);
+  const [p, setP] = useState<AidenProfile>(() => {
+    const from = recipe.aidenProfile?.profile ?? fill().profile;
+    return tempC != null ? shiftProfileTemp(from, tempC, basketFor(recipe.waterG)) : from;
+  });
   // What filling it from the recipe changed or left out, shown until it's saved.
   const [fillNotes, setFillNotes] = useState<string[]>(() => (recipe.aidenProfile ? [] : fill().notes));
   // Several Aidens (or the one it was on is gone): which to send to.
@@ -382,7 +447,7 @@ export function AidenProfileSheet({ recipe, onClose, onSent }: { recipe: Recipe;
   const dirty = JSON.stringify(p) !== JSON.stringify(saved?.profile ?? null);
   const problems = aidenProblems(p);
   const fp = recipeFingerprint(recipe);
-  const recipeChanged = !!saved?.fromRecipe && saved.fromRecipe !== fp;
+  const recipeChanged = profileBehind(recipe, saved) && !refilled;
   const close = () => { if (confirmDiscard(dirty && !!saved, "Discard your changes to the profile?")) onClose(); };
 
   const save = async () => {
@@ -429,7 +494,8 @@ export function AidenProfileSheet({ recipe, onClose, onSent }: { recipe: Recipe;
       footer={
         <div className="row">
           <button disabled={!!busy || !dirty || problems.length > 0} onClick={onSave}>{busy === "save" ? "Saving…" : "Save"}</button>
-          {!demo && account?.connected && <button className="primary grow" data-testid="aiden-send" disabled={!!busy || problems.length > 0 || !needsLink || !!saved?.createPending || (choosing && !deviceId)} onClick={() => send()}>{sendLabel}</button>}
+          {!demo && account?.connected && !needsLink && !busy && <button className="primary grow" data-testid="aiden-done" onClick={onClose}>Done</button>}
+          {!demo && account?.connected && (needsLink || !!busy) && <button className="primary grow" data-testid="aiden-send" disabled={!!busy || problems.length > 0 || !!saved?.createPending || (choosing && !deviceId)} onClick={() => send()}>{sendLabel}</button>}
           {!demo && account && !account.connected && <button className="primary grow" onClick={openConnect}>Connect Fellow to send</button>}
         </div>
       }>
@@ -466,6 +532,7 @@ export function AidenProfileSheet({ recipe, onClose, onSent }: { recipe: Recipe;
             <button type="button" className="link" onClick={() => { const f = fill(); setP({ ...f.profile, title: p.title }); setFillNotes(f.notes); setRefilled(true); }}>Refill from the recipe</button>
           </p>
         )}
+        {tempC != null && dirty && saved && <p className="note">Set to {words(`${tempC}°C`)} for this brew. The recipe keeps its own temperature.</p>}
         {!saved && <p className="hint">Filled in from the recipe: the Aiden knows a bloom and evenly spaced pulses, and splits the water itself. Adjust anything, then send it to your Aiden (that also makes a brew.link to share).</p>}
         {fillNotes.length > 0 && (
           <div className="note" data-testid="aiden-fill-notes">
@@ -473,7 +540,7 @@ export function AidenProfileSheet({ recipe, onClose, onSent }: { recipe: Recipe;
             <ul>{fillNotes.map((n, i) => <li key={i}>{n}</li>)}</ul>
           </div>
         )}
-        <ProfileForm p={p} set={set} idPrefix="ap" />
+        <ProfileForm p={p} set={set} idPrefix="ap" waterG={recipe.waterG} />
         {problems.length > 0 && <p className="error" role="alert">{problems[0]}</p>}
         {error && <p className="error" role="alert" data-reveal="error" data-testid="aiden-error">{error}</p>}
         <div className="row"><button type="button" className="link" onClick={copySettings}>Copy settings as text</button></div>
@@ -496,7 +563,14 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
   // Which basket the recipe is for: its steps follow that basket's pulses.
   const [basket, setBasket] = useState<AidenBasket>("ss");
   const [found, setFound] = useState<{ profile: AidenProfile; link: string } | null>(null);
-  const [dose, setDose] = useState<number | null>(20);
+  const { settings } = useData();
+  // The Aiden is set by water, so that's what's asked; the coffee follows from the profile's ratio.
+  const [picked, setPicked] = useState<Record<AidenBasket, number | null>>({ ss: null, batch: null });
+  const ratio = found?.profile.ratio ?? 16;
+  const amounts = aidenAmounts(settings.aidenWater).filter((a) => basketFor(a.g) === basket && (maxDose(a.g) == null || coffeeFor(a.g, ratio) <= maxDose(a.g)!));
+  const usual = basket === "ss" ? 300 : 900;
+  const water = amounts.find((a) => a.g === picked[basket])?.g ?? amounts.reduce<number | null>((b, a) => (b == null || Math.abs(a.g - usual) < Math.abs(b - usual) ? a.g : b), null);
+  const dose = water == null ? null : coffeeFor(water, ratio);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -507,11 +581,11 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
     finally { setBusy(false); }
   };
   if (editing && found) {
-    const r = recipeFromProfile(found.profile, dose ?? 20, basket);
+    const r = recipeFromProfile(found.profile, dose ?? 20, basket, water ?? undefined);
     // The profile (and the link it came from) is saved with the recipe, in the same save.
     return (
-      <RecipeEditor recipe={null} initial={{ ...r, brewerId: brewers[0]?.id ?? null, method: "batch", notes: `Fellow Aiden profile from ${found.link} (${BASKETS[basket].toLowerCase()} basket)` }}
-        sourceNote={`From a brew.link. The steps follow the profile's ${BASKETS[basket].toLowerCase()} basket (the Aiden times and splits the pulses itself); check the coffee amount, then save.`}
+      <RecipeEditor recipe={null} initial={{ ...r, brewerId: brewers[0]?.id ?? null, method: BASKET_METHOD[basket], notes: `Fellow Aiden profile from ${found.link} (${BASKETS[basket].toLowerCase()} basket)` }}
+        sourceNote={`From a brew.link. The steps follow the profile's ${BASKETS[basket].toLowerCase()} basket (the Aiden times and splits the pulses itself). Check it, then save.`}
         aidenDraft={found.profile} aidenLink={found.link}
         onClose={onClose} />
     );
@@ -541,8 +615,10 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
                   {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`ai-basket-${k}`} onClick={() => setBasket(k)}>{BASKETS[k]}</button>)}
                 </div>
               </Field>
-              <Field label="Coffee (g)" htmlFor="ai-dose" hint="For the recipe's numbers; the Aiden weighs nothing and uses the ratio.">
-                <NumInput id="ai-dose" value={dose} onChange={setDose} decimals={1} min={1} max={200} />
+              <Field label="Water" htmlFor="ai-water" hint={dose == null ? "No amount on your Aiden's dial suits this basket." : `${dose} g of coffee at the profile's 1:${ratio}.`}>
+                <select id="ai-water" value={water ?? ""} onChange={(e) => setPicked((x) => ({ ...x, [basket]: Number(e.target.value) }))}>
+                  {amounts.map((a) => <option key={a.g} value={a.g}>{a.label}</option>)}
+                </select>
               </Field>
             </div>
           </>

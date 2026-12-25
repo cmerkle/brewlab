@@ -60,15 +60,37 @@ marked out of date until **Update on Aiden**, which changes the same profile on 
 If Fellow loses the response to a new profile, Brewlab remembers which brewer it tried and pauses automatic retries.
 Check that brewer in Fellow’s app. You can use an existing copy there, or remove it before choosing **I checked · try again**.
 
+## Recipes the Aiden can brew
+
+For a recipe on your Aiden, Edit recipe says how the Aiden will brew it, or what it can't do as written: water its dial doesn't
+offer, a ratio between half steps, a temperature above 99 °C, uneven pours, a stir, too much coffee, or a grind category for the
+other basket. **Make it fit** changes the form to the closest recipe it can brew; nothing is saved until you save.
+
+| | Single-serve basket (green) | Batch basket (blue) |
+|---|---|---|
+| Water | up to 450 ml | above 450 ml, up to 1.5 L |
+| Filter | cone (#2) | flat-bottom (8–12 cup) |
+| Shower head | one green dot | three blue dots |
+| Most coffee | not stated by Fellow | 82.5 g (110 g for cold brew) |
+| Grind category in Brewlab | Pour-over | Drip coffee maker |
+
+At 1:16 the batch limit is about 1300 ml. The limits come from Fellow's get-to-know-you guide.
+
+**Cold brew** is one of the Aiden's own profiles (in Guided Brew). Brewlab logs it but has no profile to send.
+
 ## Brewing on the Aiden
 
-**Brew** on a recipe for the Aiden opens Brew setup with a *Fellow Aiden* card instead of the pours, because the Aiden pours
-by itself. If the profile isn't on your Aiden (or has changed), the main button is **Send to Aiden** / **Update on Aiden**; once
-it's there you go straight on. The next screen takes the timer's place: how much to grind, which basket, which profile to
-choose and the water to set. Tap **Log brew** when it's done. *Use the pour timer instead* is there if you want it.
+**Brew** on a recipe for the Aiden opens Brew setup with a *Fellow Aiden* card instead of the pours: the basket, the bloom and
+pulses, and where the profile is. If it isn't on your Aiden (or has changed), the main button is **Send to Aiden** / **Update on
+Aiden**. Without a Fellow account you can go straight on, and the settings to enter by hand are listed. The next screen takes the
+timer's place, step by step at the machine. Tap **Log brew** when it's done; the log gets the temperature and pours of the profile.
+*Use the pour timer instead* is there if you want it.
+
+**Temperature.** The Aiden brews at its profile's temperature. Type another in Brew setup, or apply a suggestion, and the main button
+updates the profile (all its temperatures move together). The recipe keeps its own.
 
 **Water amounts.** The Aiden's dial only offers certain amounts. Brewlab moves a brew to the nearest one and changes the
-coffee to keep the ratio (40 g / 640 g becomes 40.6 g / 650 g), and says so first. The recipe editor offers the amounts either side; saved
+coffee to keep the ratio (40 g / 640 g becomes 40.6 g / 650 g), and says so first. Saved
 recipes never change by themselves. Settings → Brewing → Fellow Aiden has the units your Aiden shows and the amounts:
 
 | Units on the Aiden | Default amounts |
@@ -81,7 +103,7 @@ Fellow doesn't publish these: they come from its cup sizes, a retailer's video a
 ## Importing a brew.link
 
 **Import a brew.link** asks for the link, shows the profile, and asks which basket the recipe is for and how much
-coffee you use (the Aiden works from the ratio, so a recipe needs a dose to show grams). **Make a recipe** opens
+water you brew (the coffee follows from the profile's ratio). **Make a recipe** opens
 the recipe editor with a bloom step and one step per pulse of that basket; save it and the profile and its link are
 saved with it. Importing works without a Fellow account. Brewlab takes hot brew profiles; a link to a kind it doesn't
 know (such as a cold brew profile) is refused with a reason rather than guessed.

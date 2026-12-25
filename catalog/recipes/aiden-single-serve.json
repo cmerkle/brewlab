@@ -1,10 +1,10 @@
 {
   "id": "aiden-single-serve",
   "legacyId": 1012,
-  "version": 1,
+  "version": 2,
   "name": "Aiden Single-Serve",
   "credit": null,
-  "method": "batch",
+  "method": "pourover",
   "brewer": {
     "ids": [
       "fellow-aiden"
@@ -15,7 +15,7 @@
   "waterG": 320,
   "tempC": 94,
   "grind": {
-    "position": 0.5,
+    "position": 0.33,
     "preferredGrinders": [
       "ode-gen2"
     ]
@@ -40,5 +40,5 @@
       "detail": "Program: pulse 2; brew ends on its own"
     }
   ],
-  "notes": "Fellow Aiden single-serve profile using the single-serve basket: 94°C, 45s bloom, 2 pulses."
+  "notes": "Fellow Aiden single-serve profile, single-serve basket (cone filter, ground like a pour-over): 94°C, 45 s bloom, 2 pulses."
 }
