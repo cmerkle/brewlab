@@ -3,6 +3,7 @@
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
 import { useEffect, useMemo, useState } from "react";
 import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
+import { AidenPutBack } from "./AidenProfile";
 import { RecipeEditor } from "./Recipes";
 import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo, usePref } from "../ui";
 import { G_PER_OZ } from "../../shared/brew";
@@ -384,7 +385,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
 
 /** A trial that rated the same or lower: go back to the earlier setup next time (a suggestion Brew setup offers), or leave it. */
 function TrialDidNotHelp({ f, brew, onDone }: { f: FollowUp; brew: Brew; onDone: () => void }) {
-  const { act } = useData();
+  const { act, recipes } = useData();
   const numeric = f.changes.some((c) => c.kind !== "technique");
   const worse = f.after! < f.before!;
   return (
@@ -393,6 +394,7 @@ function TrialDidNotHelp({ f, brew, onDone }: { f: FollowUp; brew: Brew; onDone:
       <p className="small">{fmtRating(f.before!)}★ → {fmtRating(f.after!)}★. {numeric
         ? "Go back to what you had next time, then try the other direction or another change."
         : "The technique didn't help this time; leave it out next time."}</p>
+      <AidenPutBack recipe={recipes.find((r) => r.id === f.recipeId) ?? null} />
       <div className="row wrap">
         {numeric && <button className="primary" data-testid="follow-up-revert" onClick={() => act(async () => {
           await api.post(`/api/brews/${brew.id}/follow-up/revert`, {});

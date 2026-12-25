@@ -38,7 +38,19 @@ export function changedTrialFields(a: TrialBrew, b: TrialBrew) {
   return (Object.keys(trialFields) as (keyof typeof trialFields)[]).filter((kind) => a[trialFields[kind]] !== b[trialFields[kind]]);
 }
 
-export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean) {
+const TEMP = /(\d+(?:\.\d+)?)\s*°C/g;
+/** The same words, or only their temperatures moved, by as much as the brews' own did (a program's phases move together). */
+function sameDetail(a: string, b: string, movedBy: number | null) {
+  if (a === b) return true;
+  if (movedBy == null || a.replace(TEMP, "") !== b.replace(TEMP, "")) return false;
+  const temps = (s: string) => [...s.matchAll(TEMP)].map((m) => Number(m[1])), tb = temps(b);
+  // A phase stopped by the brewer's limits (50–99 °C) moves less.
+  return temps(a).every((t, i) => Math.abs(t - tb[i] - movedBy) <= 0.5 || (movedBy > 0 ? t >= 99 || tb[i] <= 50 : t <= 50 || tb[i] >= 99));
+}
+
+/** `movesTemp`: the trial is of the temperature, so step temperatures may differ by the same amount. */
+export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean, movesTemp = false) {
+  const movedBy = movesTemp && a.tempC != null && b.tempC != null ? a.tempC - b.tempC : null;
   const planA = a.steps ?? [], planB = b.steps ?? [];
   const as = brewedSteps(planA, a.timeline), bs = brewedSteps(planB, b.timeline);
   if (as.length !== bs.length) return false;
@@ -47,7 +59,7 @@ export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean) 
     const t = bs[i];
     const sameLabel = s.label === t.label || (scaleWater &&
       stepLabelWithoutTarget(planA[i]) === stepLabelWithoutTarget(planB[i]));
-    if (!sameLabel || (s.detail ?? "") !== (t.detail ?? "")) return false;
+    if (!sameLabel || !sameDetail(s.detail ?? "", t.detail ?? "", movedBy)) return false;
     if (s.targetWaterG == null || t.targetWaterG == null) {
       return s.targetWaterG == null && t.targetWaterG == null && Math.abs((s.atSec ?? 0) - (t.atSec ?? 0)) <= STEP_LATE_SEC;
     }
@@ -83,7 +95,7 @@ export function bracketAdvice(latest: TrialBrew, older: readonly TrialBrew[], gr
     const changed = changedTrialFields(latest, past);
     if (changed.length !== 1) continue;
     const kind = changed[0], field = trialFields[kind];
-    if (!sameTrialPours(latest, past, kind === "water")) continue;
+    if (!sameTrialPours(latest, past, kind === "water", kind === "temp")) continue;
     const from = latest[field], other = past[field];
     if (from == null || other == null || (kind === "grind" && (!grinder || grinder.id !== latest.grinderId))) continue;
     const extraction = kind === "temp" || kind === "grind";

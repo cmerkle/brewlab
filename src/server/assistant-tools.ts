@@ -267,7 +267,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         return { label: `recipe: ${r.name}`, result: { ...recipeBrief(r), brewerId: r.brewerId, grinderId: r.grinderId, grindSecondary: r.grindSecondary, roastLevel: r.roastLevel ?? null,
           waterName: r.waterName ?? null, notes: clip(r.notes, 3000), steps: r.steps,
           // Its Aiden profile without the device ids: the settings, and whether its brew.link exists and is up to date.
-          aidenProfile: r.aidenProfile ? { profile: r.aidenProfile.profile, hasBrewLink: !!r.aidenProfile.link, brewLinkOutOfDate: !!r.aidenProfile.stale } : null } };
+          aidenProfile: r.aidenProfile ? { profile: r.aidenProfile.oneOff ?? r.aidenProfile.profile, hasBrewLink: !!r.aidenProfile.link, brewLinkOutOfDate: !!r.aidenProfile.stale } : null } };
       },
     },
     {

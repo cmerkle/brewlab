@@ -53,6 +53,11 @@ export interface RecipeAiden {
   fromRecipe?: string | null;
   /** The profile changed after the link was made: Send again to update the Aiden and the link. */
   stale?: boolean;
+  /**
+   * The recipe's usual profile while `profile` is one changed for a single brew (another temperature, a trial's pulses): Brew
+   * setup offers to put it back. Cleared when the profile is saved as the recipe's own, or the trial is kept.
+   */
+  oneOff?: AidenProfile | null;
 }
 
 type Range = { min: number; max: number; step: number };
@@ -210,6 +215,9 @@ export function aidenFromRecipe(r: ProfileSource, fmtTemp: (c: number) => string
   const timedPulses = pulses.flatMap((s) => s.atSec == null ? [] : [s.atSec]);
   if (new Set(timedPulses).size < timedPulses.length) notes.push(`Some pulses start together in the recipe; the Aiden spaces them ${even} s apart.`);
   if (pulses.some((s) => s.atSec == null)) notes.push(`Some pulses have no start time; the Aiden spaces them ${even} s apart${positiveGaps.length ? " using the timed gaps between adjacent pulses" : " using the default interval"}.`);
+  // The Aiden splits the water after the bloom equally, whatever the recipe pours.
+  const grams = pulses.map((s, i) => s.targetWaterG! - ((i ? pulses[i - 1] : bloom)?.targetWaterG ?? 0)), each = grams.reduce((a, g) => a + g, 0) / (grams.length || 1);
+  if (grams.some((g) => Math.abs(g - each) > Math.max(5, each * 0.1))) notes.push(`The pours are ${grams.map((g) => `${Math.round(g)} g`).join(", ")}; the Aiden makes its pulses equal, about ${Math.round(each)} g each.`);
   const first = bloom ?? pulses[0];
   if (first?.atSec != null && first.atSec > 0) notes.push(`The first pour is at ${fmtClock(first.atSec)}; the Aiden starts its ${bloom ? "bloom" : "first pulse"} straight away.`);
   const count = pulses.length || 2;
@@ -270,7 +278,7 @@ export function recipeFromProfile(p: AidenProfile, doseG = 20, basket: AidenBask
     steps.push({ atSec: at, label: n === 1 ? `Pour to ${target}g` : `Pulse ${i + 1} to ${target}g`, targetWaterG: target, detail: `${t}°C` });
     at += p[`${basket}PulsesInterval`];
   }
-  return { name: p.title, doseG, waterG, tempC: p.bloomEnabled ? p.bloomTemperature : basketTemp(p, basket), steps };
+  return { name: p.title, doseG, waterG, tempC: basketTemp(p, basket), steps };
 }
 
 /** Which basket a water amount goes in: the green single-serve one up to 450 g, the blue batch one above. */
@@ -283,6 +291,24 @@ export const maxDose = (waterG: number, cold = false): number | null => basketFo
 /** The temperatures a basket's brew runs at: the bloom's (when on), then each pulse's. */
 export const basketTemps = (p: AidenProfile, k: AidenBasket): number[] =>
   [...(p.bloomEnabled ? [p.bloomTemperature] : []), ...(p[`${k}PulsesEnabled`] ? p[`${k}PulseTemperatures`] : [basketTemp(p, k)])];
+/** The recipe's usual profile, not one it was changed to for a single brew. */
+export const usualProfile = (a: Pick<RecipeAiden, "profile" | "oneOff">): AidenProfile => a.oneOff ?? a.profile;
+export const sameProfile = (a: AidenProfile, b: AidenProfile) => JSON.stringify(cleanAidenProfile(a)) === JSON.stringify(cleanAidenProfile(b));
+/** How many pulses a basket makes (pulses off = one pour). */
+export const pulseCount = (p: AidenProfile, k: AidenBasket) => (p[`${k}PulsesEnabled`] ? p[`${k}PulsesNumber`] : 1);
+/** The pulses in a brew the Aiden made, from its logged steps; null when they aren't an Aiden's (see aidenPours). */
+export const pulsesLogged = (steps: readonly Step[] | null | undefined): number | null =>
+  steps?.length && steps.every((s) => /^(Bloom|Pour|Pulse \d+)$/.test(s.label)) ? steps.filter((s) => s.label !== "Bloom").length || null : null;
+/**
+ * The program for one brew: the usual profile with this brew's temperature (the first pulse's; the rest move with it) and number
+ * of pulses, when the brew asks for others. The one profile that's sent, shown at the machine and logged.
+ */
+export function programFor(usual: AidenProfile, basket: AidenBasket, ask: { tempC?: number | null; pulses?: number | null }): AidenProfile {
+  let p = usual;
+  if (ask.pulses != null && ask.pulses !== pulseCount(p, basket))
+    p = { ...p, [`${basket}PulsesEnabled`]: true, [`${basket}PulsesNumber`]: ask.pulses, [`${basket}PulseTemperatures`]: resizeTemps(p[`${basket}PulseTemperatures`], ask.pulses, p.bloomTemperature) };
+  return ask.tempC != null && Math.abs(basketTemp(p, basket) - ask.tempC) > 0.25 ? shiftProfileTemp(p, ask.tempC, basket) : p;
+}
 /** Every temperature moved so the first pulse of `basket` is at `toC` (differences between pulses kept, within the limits). */
 export function shiftProfileTemp(p: AidenProfile, toC: number, basket: AidenBasket): AidenProfile {
   const by = toC - basketTemp(p, basket), move = (t: number) => snap(t + by, AIDEN_LIMITS.temperature);
@@ -304,7 +330,7 @@ export function basketWords(p: AidenProfile, k: AidenBasket): string {
 }
 /** The recipe has moved on since its profile was filled from it, and filling it again would give another profile. */
 export function profileBehind(r: ProfileSource, a: RecipeAiden | null | undefined): boolean {
-  return !!a?.fromRecipe && a.fromRecipe !== recipeFingerprint(r) && JSON.stringify({ ...profileFromRecipe(r), title: a.profile.title }) !== JSON.stringify(a.profile);
+  return !!a?.fromRecipe && a.fromRecipe !== recipeFingerprint(r) && !sameProfile({ ...profileFromRecipe(r), title: a.profile.title }, { ...usualProfile(a), title: a.profile.title });
 }
 
 /** The id in a brew.link ("https://brew.link/p/ws98", or the bare id); null if it isn't one. */
@@ -318,7 +344,7 @@ export const brewLinkUrl = (id: string) => `https://brew.link/p/${id}`;
 /** The profile as text, for typing into Fellow's app by hand. */
 export function aidenProfileText(p: AidenProfile): string {
   const set = (k: "ss" | "batch", label: string) =>
-    p[`${k}PulsesEnabled`] ? `${label}: ${p[`${k}PulsesNumber`]} pulses, ${p[`${k}PulsesInterval`]} s apart, ${p[`${k}PulseTemperatures`].map((t) => `${t}°C`).join(", ")}` : `${label}: pulses off, brews at ${basketTemp(p, k)}°C`;
+    p[`${k}PulsesEnabled`] ? `${label}: ${p[`${k}PulsesNumber`] === 1 ? "1 pulse" : `${p[`${k}PulsesNumber`]} pulses, ${p[`${k}PulsesInterval`]} s apart`}, ${p[`${k}PulseTemperatures`].map((t) => `${t}°C`).join(", ")}` : `${label}: pulses off, brews at ${basketTemp(p, k)}°C`;
   return [
     p.title, `Ratio 1:${p.ratio}`,
     p.bloomEnabled ? `Bloom: ${p.bloomRatio}× coffee, ${p.bloomDuration} s, ${p.bloomTemperature}°C` : "Bloom: off",

@@ -404,7 +404,7 @@ test("what the Aiden can't keep is said: a wait before the first pour, gaps a fe
   assert.ok(untimed.notes.some((n) => /no start time.*default interval/.test(n)));
   const uneven = A.aidenFromRecipe(pours([0, 30, 60, 93])).notes;
   assert.ok(uneven.some((n) => /30 s, 30 s, 33 s apart/.test(n)), uneven.join(" | "));
-  assert.deepEqual(A.aidenFromRecipe(pours([0, 30, 60])).notes, [], "even, from the start: nothing to say");
+  assert.deepEqual(A.aidenFromRecipe(pours([0, 30, 60])).notes.filter((n) => !/pulses equal/.test(n)), [], "evenly spaced, from the start: only the uneven amounts are said");
   // The assistant's profile: a temperature beyond the pulses is still checked (refused when out of range, not trimmed unseen).
   const p = A.profileFromRecipe(singleServe);
   const extra = A.checkAidenProfile({ ...p, ssPulseTemperatures: [...p.ssPulseTemperatures, 120] }, "X");
@@ -432,6 +432,56 @@ test("items import: a recipe whose Aiden profile can't be taken here is saved wi
   assert.equal(calls.at(-1).aiden, undefined);
   out = await runImport(plan("g1"), new Set(), callWith({ error: "Name is required" }));
   assert.deepEqual(out.map((o) => [o.ok, o.error]), [[false, "Name is required"]], "not the profile's problem: the recipe isn't saved without it");
+});
+
+test("API: a profile changed for one brew keeps the usual one, a kept trial makes it the recipe's, and trials follow what the Aiden ran", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-aiden-trial-"));
+  const db = openDb(path.join(dir, "t.db"));
+  const { app } = createApp(db);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const call = async (method, url, body) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    const aiden = (await call("POST", "/api/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
+    const recipe = (await call("POST", "/api/recipes", { ...singleServe, name: "Trial Cup", brewerId: aiden.id, method: "pourover" })).body;
+    const usual = { ...A.profileFromRecipe({ ...singleServe, name: "Trial Cup" }), bloomTemperature: 96, ssPulseTemperatures: [94, 92] };
+    const fp = A.recipeFingerprint(recipe);
+    assert.equal(usual.ssPulsesNumber, 2);
+    const put = (profile, more = {}) => call("PUT", `/api/recipes/${recipe.id}/aiden`, { profile, fromRecipe: fp, ...more });
+    const now = async () => (await call("GET", "/api/recipes")).body.find((r) => r.id === recipe.id);
+    await put(usual);
+    const hot = A.programFor(usual, "ss", { tempC: 96 });
+    assert.deepEqual((await put(hot, { oneOff: usual })).body.aidenProfile.oneOff, usual);
+    assert.equal((await put(hot, { oneOff: { ...usual, ratio: 3 } })).status, 400, "checked like any profile");
+    assert.deepEqual((await call("POST", `/api/recipes/${recipe.id}/copy`)).body.aidenProfile.profile, usual, "a copy takes the usual one");
+    assert.equal((await put(usual, { oneOff: usual })).body.aidenProfile.oneOff, undefined, "back to the usual: nothing to put back");
+    await put(hot, { oneOff: usual });
+    assert.equal((await put(hot)).body.aidenProfile.oneOff, undefined, "saved as the recipe's own");
+
+    // A brew at 94, a trial at 96 with every phase moved: it counts, and keeping it makes the tried profile the recipe's.
+    const log = (p, o) => call("POST", "/api/brews", { recipeId: recipe.id, brewerId: aiden.id, method: "pourover", doseG: recipe.doseG, waterG: 320, tempC: A.basketTemp(p, "ss"), steps: A.aidenPours(p, 320), ...o });
+    const suggest = (id, change) => db.prepare("INSERT OR REPLACE INTO brew_suggestions (brewId, userId, basis, advice, status, createdAt) VALUES (?, 1, 'rules', ?, 'new', '2026-01-01T00:00:00Z')")
+      .run(id, JSON.stringify({ basis: "rules", diagnosis: "under", headline: "x", changes: [{ from: null, to: null, text: "Trial", why: "", ...change }] }));
+    const first = (await log(usual, { rating: 3, brewedAt: "2026-01-02T08:00:00.000Z" })).body;
+    suggest(first.id, { kind: "temp", from: 94, to: 96 });
+    await put(hot, { oneOff: usual });
+    const trial = (await log(hot, { rating: 4.5, suggestionFrom: first.id, brewedAt: "2026-01-03T08:00:00.000Z" })).body;
+    assert.deepEqual(trial.followUp?.changes.map((c) => [c.kind, c.to]), [["temp", 96]], "a ramp's temperature trial can be judged");
+    assert.equal((await call("POST", `/api/brews/${trial.id}/follow-up/keep`, { edits: [{ field: "tempC", from: 94, to: 96 }] })).status, 200);
+    let r = await now();
+    assert.deepEqual([r.tempC, r.aidenProfile.oneOff, r.aidenProfile.profile.ssPulseTemperatures], [96, undefined, [96, 94]]);
+    assert.equal(A.profileBehind(r, r.aidenProfile), false, "and it isn't called out of date");
+
+    // Pulses: judged by what was poured, with nothing to tick.
+    suggest(trial.id, { kind: "technique", pulses: 1, text: "Set the profile to one pulse instead of 2." });
+    const one = A.programFor(hot, "ss", { pulses: 1 });
+    const same = (await log(hot, { rating: 5, suggestionFrom: trial.id, techniqueTried: true, brewedAt: "2026-01-04T08:00:00.000Z" })).body;
+    assert.equal(same.followUp, null, "the same two pulses: not tried, whatever was ticked");
+    const pulsed = (await log(one, { rating: 5, suggestionFrom: trial.id, brewedAt: "2026-01-05T08:00:00.000Z" })).body;
+    assert.deepEqual(pulsed.followUp?.changes.map((c) => c.pulses), [1]);
+  } finally { server.close(); db.close(); }
 });
 
 test("a restore keeps a brewer's \"none\" for brew profiles; only gear from an export without the field is filled from the library", async () => {

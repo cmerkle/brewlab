@@ -39,7 +39,7 @@ import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
-import { AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, maxDose, checkAidenProfile } from "../shared/aiden.js";
+import { AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, basketFor, basketTemp, maxDose, checkAidenProfile, pulseCount, pulsesLogged, recipeFingerprint, usualProfile } from "../shared/aiden.js";
 import { aidenOf, nextAiden, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
@@ -155,8 +155,12 @@ export function recipeRow(r0: any) {
 export { recipeScope } from "./sharing.js";
 const withOwner = (uid: number) => (r: any) => {
   const row = recipeRow(r);
-  // Someone else's recipe: its brew.link is shareable, which Aiden it's saved on isn't yours to know.
-  if (r.userId !== uid && row.aidenProfile) row.aidenProfile = { profile: row.aidenProfile.profile, link: row.aidenProfile.link ?? null };
+  // Someone else's recipe: its brew.link is shareable, which Aiden it's saved on isn't yours to know. A link made before the profile
+  // last changed gives other settings than the ones shown, so it's left out until there's a new one.
+  if (r.userId !== uid && row.aidenProfile) {
+    const a = row.aidenProfile;
+    row.aidenProfile = { profile: a.profile, link: a.stale || a.linkPending ? null : a.link ?? null };
+  }
   return { ...row, mine: r.userId === uid, owner: r.userId === uid ? null : r.ownerName ?? null };
 };
 
@@ -795,7 +799,7 @@ export function brewRouter(db: DB) {
     // Its Aiden profile comes too, as settings only: the brew.link and the Aiden it was saved on stay with the original.
     const a = recipeRow(src).aidenProfile;
     if (!a?.profile) return res.json(copy);
-    db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile: a.profile, fromRecipe: a.fromRecipe ?? null, gen: crypto.randomUUID() }), copy.id);
+    db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile: usualProfile(a), fromRecipe: a.fromRecipe ?? null, gen: crypto.randomUUID() }), copy.id);
     res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(copy.id)));
   });
 
@@ -934,6 +938,8 @@ export function brewRouter(db: DB) {
     if (!sameTrialSetup(a, b)) return null;
     const near = (x: unknown, y: number, tol: number) => x != null && Math.abs(Number(x) - y) <= tol;
     const tested = sg.advice.changes.flatMap((c): AdviceChange[] => {
+      // A number of pulses is in what the brewer poured: nothing to confirm by hand.
+      if (c.pulses != null) return pulsesLogged(a.steps) === c.pulses && pulsesLogged(b.steps) !== c.pulses ? [c] : [];
       if (c.kind === "technique") return techniqueTried ? [c] : [];
       if (c.to == null) return [];
       const value = c.kind === "grind" ? a.grindSetting : c.kind === "temp" ? after.tempC : c.kind === "dose" ? after.doseG : after.waterG;
@@ -947,7 +953,7 @@ export function brewRouter(db: DB) {
     });
     if (!tested.length) return null;
     if (changedTrialFields(a, b).some((kind) => !tested.some((c) => c.kind === kind))) return null;
-    if (!tested.some((c) => c.kind === "technique") && !sameTrialPours(a, b, tested.some((c) => c.kind === "water"))) return null;
+    if (!tested.some((c) => c.kind === "technique") && !sameTrialPours(a, b, tested.some((c) => c.kind === "water"), tested.some((c) => c.kind === "temp"))) return null;
     const [oldRating, newRating] = trialRatings(before, after);
     return { fromBrewId, before: oldRating, after: newRating, better: oldRating != null && newRating != null && newRating > oldRating,
       recipeId: after.recipeId ?? null, changes: tested };
@@ -989,6 +995,12 @@ export function brewRouter(db: DB) {
       db.prepare("UPDATE recipes SET grindSetting=@grindSetting, tempC=@tempC, doseG=@doseG, waterG=@waterG, steps=@steps, notes=@notes, updatedAt=@updatedAt WHERE id=@id")
         .run({ id: rec.id, grindSetting: next.grindSetting, tempC: next.tempC, doseG: next.doseG, waterG: next.waterG, steps: JSON.stringify(next.steps), notes: next.notes ?? null, updatedAt: nowIso() });
       db.prepare("UPDATE brew_suggestions SET status='kept' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);
+      // The Aiden's profile as tried is now the recipe's own, unless it was already put back.
+      const a = aidenOf(rec), k = basketFor(recipe.waterG);
+      if (a?.oneOff && f.changes.every((c) => c.kind === "temp" ? c.to != null && Math.abs(basketTemp(a.profile, k) - c.to) <= 0.25 : c.pulses != null && pulseCount(a.profile, k) === c.pulses)) {
+        const same = a.fromRecipe === recipeFingerprint(recipe);
+        storeAiden(db, rec.id, { ...a, oneOff: undefined, ...(same ? { fromRecipe: recipeFingerprint(next) } : {}) });
+      }
       return { status: 200, edits };
     })();
     if (result.status !== 200) return res.status(result.status).json({ error: result.error, ...(result.edits ? { edits: result.edits } : {}) });

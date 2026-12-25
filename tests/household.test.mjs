@@ -276,6 +276,14 @@ test("sharing: the admin chooses what the household shares", async () => {
   assert.equal(copy.userId, 1, "a copy is the admin's own");
   const b = (await admin("POST", "/api/brews", { doseG: 15, waterG: 250, recipeId: mine.id })).body;
   assert.equal(b.recipeName, "Sam's Switch", "you can brew from a shared recipe");
+  // Its Aiden profile: the settings and the brew.link, but not a link that still gives older settings, nor which Aiden or a trial.
+  const asStored = (a) => db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify(a), mine.id);
+  const theirs = async () => (await admin("GET", "/api/recipes")).body.find((r) => r.id === mine.id).aidenProfile;
+  const link = "https://brew.link/p/ab12", kept = { profile: { title: "Cup" }, link, deviceId: "d", deviceName: "Kitchen", deviceProfileId: "p1", oneOff: { title: "Usual" } };
+  asStored(kept);
+  assert.deepEqual(await theirs(), { profile: { title: "Cup" }, link });
+  for (const more of [{ stale: true }, { linkPending: true }]) { asStored({ ...kept, ...more }); assert.deepEqual(await theirs(), { profile: { title: "Cup" }, link: null }); }
+  db.prepare("UPDATE recipes SET aidenProfile=NULL WHERE id=?").run(mine.id);
   await share({ recipes: "off" });
   assert.ok(!(await admin("GET", "/api/recipes")).body.some((r) => r.id === mine.id), "off: even shared ones are private");
   await share({ recipes: "all" });

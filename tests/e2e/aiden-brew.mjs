@@ -78,7 +78,7 @@ try {
 
   // On the Aiden already: straight on. A changed profile: Update.
   await openBrew(recipe.id);
-  ok(await page.getByTestId("aiden-setup-send").count() === 0 && /is on /.test(await page.getByTestId("aiden-setup").innerText()), "already on the Aiden: no need to send");
+  ok(await page.getByTestId("aiden-setup-send").count() === 0 && /was sent to Kitchen Aiden/.test(await page.getByTestId("aiden-setup").innerText()), "already on the Aiden: no need to send");
   await page.getByRole("button", { name: "Ready to brew" }).click();
   await brew.waitFor();
   await page.getByRole("button", { name: "Use the pour timer instead" }).click();
@@ -138,6 +138,8 @@ try {
   // A full tank at 1:16 is more coffee than the batch basket takes.
   const full = await request("POST", "recipes", { name: "Full tank", brewerId: aiden.id, method: "batch", doseG: 93.8, waterG: 1500, tempC: 94, steps: [{ atSec: 0, label: "Bloom", targetWaterG: 188 }, { atSec: 45, label: "Pulse", targetWaterG: 1500 }] });
   await openBrew(full.id);
+  ok(await page.getByTestId("aiden-setup-send").isDisabled() && await page.getByTestId("aiden-skip").count() === 0 && await page.getByTestId("log-without-timer").isEnabled(), "too much coffee can't be sent or brewed, only logged");
+  ok(await page.getByTestId("aiden-water-note").getByRole("button").allInnerTexts().then((x) => x.join() === "1300 ml · 81.3 g coffee,1500 ml · 82.5 g coffee"), "it offers a smaller batch, or the full one with less coffee");
   ok(/93\.8 g of coffee.*82\.5 g/.test(await page.getByTestId("aiden-dose-note").innerText()), "too much coffee for the batch basket is said");
   await fits("setup-full");
   await page.getByTestId("aiden-water-note").getByRole("button", { name: /^1300 ml/ }).click();
@@ -150,6 +152,122 @@ try {
   ok(await page.getByTestId("aiden-setup-send").count() === 0 && await page.getByTestId("aiden-dose-note").count() === 0, "cold brew: nothing to send, up to 110 g");
   await page.getByRole("button", { name: "Ready to brew" }).click();
   ok(/choose Cold Brew/.test(await brew.innerText()), "cold brew: the Aiden's own profile");
+  await page.getByTestId("aiden-log").click();
+  const saveBrew = async () => { await page.getByRole("button", { name: "Save brew" }).click(); await page.locator("#lg-water").waitFor({ state: "detached" }); return (await request("GET", "brews"))[0]; };
+  const coldBrew = await saveBrew();
+  ok(coldBrew.tempC === null && coldBrew.steps.length === 0, "its log makes up no temperature or pours");
+  const tooCold = await request("POST", "recipes", { name: "Too much cold", brewerId: aiden.id, method: "coldbrew", doseG: 120, waterG: 1500, tempC: null, steps: [] });
+  await openBrew(tooCold.id);
+  ok(await page.getByRole("button", { name: "Ready to brew" }).isDisabled(), "120 g of cold brew is over its limit too");
+
+  // The first send carries the temperature typed for this brew; the usual profile is kept and comes back next time.
+  const recipeOf = async (id) => (await request("GET", "recipes")).find((r) => r.id === id);
+  const setTemp = async (n) => { await page.fill("#sd-temp", String(n)); await page.locator("#sd-temp").blur(); };
+  const f = (c) => Math.round((c * 9 / 5 + 32) * 10) / 10, unit = /°F/.test(await page.locator("label[for=sd-temp]").innerText()) ? f : (c) => c;
+  const cone = await request("POST", "recipes", { name: "Cone", brewerId: aiden.id, method: "pourover", doseG: 28.1, waterG: 450, tempC: 94, steps: [{ atSec: 0, label: "Bloom", targetWaterG: 56 }, { atSec: 40, label: "Pulse 1", targetWaterG: 253 }, { atSec: 70, label: "Pulse 2", targetWaterG: 450 }] });
+  await openBrew(cone.id);
+  await setTemp(unit(97));
+  await page.getByTestId("aiden-setup-send").click();
+  ok(/Changed for this brew/.test(await page.getByTestId("aiden-one-off").innerText()), "the sheet says the profile is changed for this brew");
+  await page.getByTestId("aiden-one-off").scrollIntoViewIfNeeded();
+  await fits("sheet-one-off");
+  await page.getByTestId("aiden-send").click();
+  await brew.waitFor();
+  let c1 = await recipeOf(cone.id);
+  ok(c1.aidenProfile.profile.ssPulseTemperatures[0] === 97 && c1.aidenProfile.oneOff.ssPulseTemperatures[0] === 94 && c1.tempC === 94, "97 is sent the first time; the usual 94 is kept");
+  // What the log says is what ran, even if the profile is edited meanwhile and the page reloads.
+  await request("PUT", `recipes/${cone.id}/aiden`, { profile: { ...c1.aidenProfile.profile, ssPulseTemperatures: [91, 91], bloomTemperature: 91 }, oneOff: c1.aidenProfile.oneOff });
+  await page.reload();
+  await brew.waitFor();
+  await page.getByTestId("aiden-log").click();
+  ok((await saveBrew()).tempC === 97, "the log has the program that ran, not one edited since");
+  await request("PUT", `recipes/${cone.id}/aiden`, { profile: c1.aidenProfile.profile, oneOff: c1.aidenProfile.oneOff });
+  await request("POST", `aiden/recipes/${cone.id}/send`, {});
+  await openBrew(cone.id);
+  ok(/still the one you changed for an earlier brew/.test(await page.getByTestId("aiden-setup").innerText()), "next time, Brew setup says the trial's profile is still there");
+  await fits("setup-put-back");
+  await page.getByTestId("aiden-setup-send").click();
+  await page.getByTestId("aiden-send").click();
+  await brew.waitFor();
+  c1 = await recipeOf(cone.id);
+  ok(c1.aidenProfile.profile.ssPulseTemperatures[0] === 94 && c1.aidenProfile.oneOff == null, "and puts the usual one back");
+
+  // Across 450 ml: the other basket's temperatures, grind range and category. Locked water waits for a choice.
+  await request("PUT", `recipes/${cone.id}/aiden`, { profile: { ...c1.aidenProfile.profile, batchPulseTemperatures: [90, 89] } });
+  await openBrew(cone.id);
+  await page.fill("#sd-water", "500");
+  await page.locator("#sd-water").blur();
+  ok(/batch basket/.test(await page.getByTestId("aiden-grind-note").innerText()), "500 g: the grind note says it's the other basket");
+  await setTemp(unit(97));
+  await page.getByTestId("aiden-setup-send").click();
+  await page.getByTestId("aiden-send").click();
+  await brew.waitFor();
+  ok((await recipeOf(cone.id)).aidenProfile.profile.batchPulseTemperatures.join() === "97,96", "97 is the batch basket's first pulse");
+  await page.getByTestId("aiden-log").click();
+  const crossed = await saveBrew();
+  ok(crossed.method === "batch" && crossed.tempC === 97 && /96°C/.test(crossed.steps.at(-1).detail), "the log: batch grind category, 97, and each pulse's temperature");
+  await openBrew(cone.id);
+  await page.fill("#sd-water", "315");
+  await page.locator("#sd-water").blur();
+  await page.getByTestId("lock-water").click();
+  ok(/water is locked at 315 g/.test(await page.getByTestId("aiden-water-note").innerText()) && await page.getByTestId("aiden-setup-send").isDisabled(), "locked water off the dial: pick an amount first");
+  await page.getByTestId("aiden-water-note").getByRole("button", { name: /^320 ml/ }).click();
+  await page.getByTestId("aiden-water-note").waitFor({ state: "detached" });
+  await shows("#sd-water", "320");
+  ok(await page.inputValue("#sd-water") === "320" && await page.getByTestId("aiden-setup-send").isEnabled(), "then it goes on");
+
+  // A trial of fewer pulses changes the profile, and is judged by what ran.
+  const bagless = await request("POST", "recipes", { name: "Pulses", brewerId: aiden.id, method: "pourover", doseG: 20, waterG: 320, tempC: 94, steps: [{ atSec: 0, label: "Bloom", targetWaterG: 40 }, { atSec: 40, label: "Pulse 1", targetWaterG: 180 }, { atSec: 70, label: "Pulse 2", targetWaterG: 320 }] });
+  await request("PUT", "settings", { brewAdvice: { enabled: false, when: "always", belowRating: 4, useAi: false } });
+  const poor = await request("POST", "brews", { recipeId: bagless.id, brewerId: aiden.id, method: "pourover", doseG: 20, waterG: 320, tempC: 94, rating: 2, processTags: ["too many pours"], steps: [{ atSec: 0, label: "Bloom", targetWaterG: 40 }, { atSec: 40, label: "Pulse 1", targetWaterG: 180 }, { atSec: 70, label: "Pulse 2", targetWaterG: 320 }] });
+  const advice = await request("POST", `brews/${poor.id}/suggestion`, {});
+  ok(advice.advice.changes[0].pulses === 1, "too many pours on an Aiden: one pulse instead of two");
+  await openBrew(bagless.id);
+  await page.getByTestId("trial-preview").getByText("Pulses: 2 → 1").waitFor();
+  await page.getByTestId("next-time-apply").click();
+  await page.getByTestId("trial-applied").waitFor();
+  await page.getByTestId("aiden-setup-send").click();
+  await page.getByTestId("aiden-send").click();
+  await brew.waitFor();
+  ok([...stub.state.profiles.values()].find((x) => x.title === "Pulses").ssPulsesNumber === 1, "the trial's one pulse is on the Aiden");
+  await page.getByTestId("aiden-log").click();
+  await page.getByRole("button", { name: /^2 star/ }).first().click().catch(() => {});
+  await page.getByRole("button", { name: "Save brew" }).click();
+  await page.locator("#lg-water").waitFor({ state: "detached" });
+  const tried = (await request("GET", "brews"))[0];
+  if (tried.rating == null) await request("PUT", `brews/${tried.id}`, { rating: 1 });
+  ok((await request("GET", `brews/${tried.id}/follow-up`))?.changes[0].pulses === 1, "and the follow-up knows it was tried");
+  await page.goto(`${base}/#/brew/log/brew-${tried.id}`);
+  await page.reload();
+
+  // Removed on the Aiden, disconnected elsewhere, and an uncertain send: the way on is always on screen.
+  await page.goto(`${base}/#/brew/recipes`);
+  const inView = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  await openBrew(cone.id);
+  if (await page.getByTestId("aiden-setup-send").count()) { await page.getByTestId("aiden-setup-send").click(); await page.getByTestId("aiden-send").click(); } else await page.getByRole("button", { name: "Ready to brew" }).click();
+  await brew.waitFor();
+  const mine = (await recipeOf(cone.id)).aidenProfile.deviceProfileId;
+  stub.state.profiles.delete(mine);
+  await page.getByTestId("aiden-resend").click();
+  await page.getByTestId("aiden-send-again").click();
+  await page.getByTestId("aiden-sheet").waitFor({ state: "detached" });
+  const again = (await recipeOf(cone.id)).aidenProfile.deviceProfileId;
+  ok(again !== mine && stub.state.profiles.has(again) && await brew.isVisible(), "removed on the Aiden: Send it again, and back to the steps");
+  const lost = await request("POST", "recipes", { ...bagless, id: undefined, aidenProfile: undefined, name: "Lost reply" });
+  await openBrew(lost.id);
+  await page.getByTestId("aiden-setup-send").click();
+  stub.state.dropCreateResponse = true;
+  await page.getByTestId("aiden-send").click();
+  const retry = page.getByRole("button", { name: "I checked · try again" });
+  await retry.waitFor();
+  await page.waitForTimeout(300);
+  ok(await inView(retry), "an uncertain send: Try again is on screen");
+  await request("DELETE", "aiden/account");
+  await retry.click();
+  await page.locator("#ap-email").waitFor();
+  await page.waitForTimeout(300);
+  ok(await inView(page.locator("#ap-email")), "disconnected elsewhere: the sign-in form comes up, on screen");
+  await request("PUT", "aiden/account", { email: "pat@example.com", password: "correct horse" });
 
   // An AI recommendation for the Aiden: saved first, so its profile can be sent, once and without a second recipe.
   await page.route("**/api/ai", (r) => r.fulfill({ json: { enabled: true, using: "household", researchSupported: false } }));
@@ -170,10 +288,18 @@ try {
   // Without a Fellow account: straight on, with the settings to enter by hand.
   await request("DELETE", "aiden/account");
   await openBrew(full.id);
+  await page.getByTestId("aiden-water-note").getByRole("button", { name: /^1300 ml/ }).click();
   await page.getByTestId("aiden-card-send").waitFor();
   await page.getByRole("button", { name: "Ready to brew" }).click();
   ok(/Ratio 1:16/.test(await page.getByTestId("aiden-by-hand").innerText()), "no account: the profile's settings to enter by hand");
   await fits("aiden-by-hand");
+  // By hand, from a recipe the Aiden can't follow: the log has the settings listed, not the recipe's swirl and 100 °C.
+  const swirl = await request("POST", "recipes", { name: "Swirl", brewerId: aiden.id, method: "pourover", doseG: 20, waterG: 320, tempC: 100, steps: [{ atSec: 0, label: "Bloom and swirl", targetWaterG: 60 }, { atSec: 95, label: "Swirl again", targetWaterG: null }, { atSec: 120, label: "Pour", targetWaterG: 320 }] });
+  await openBrew(swirl.id);
+  await page.getByRole("button", { name: "Ready to brew" }).click();
+  await page.getByTestId("aiden-log").click();
+  const byHand = await saveBrew();
+  ok(byHand.tempC === 99 && byHand.steps.map((x) => x.label).join() === "Bloom,Pour", "by hand: the log has the program that was entered");
 
   // Cups, and your own amounts.
   await page.goto(`${base}/#/more/settings/brewing`);
@@ -184,6 +310,9 @@ try {
   await page.fill("#aw-list", "nonsense");
   await page.locator("#aw-list").blur();
   await page.getByText("Write each range like").waitFor();
+  await page.fill("#aw-list", "1-12 by 1");
+  await page.locator("#aw-list").blur();
+  await page.getByText("tank holds 1500 ml").waitFor();
   await page.fill("#aw-list", "1-10 by 1");
   await page.locator("#aw-list").blur();
   await page.getByRole("button", { name: "Use the default amounts" }).waitFor();

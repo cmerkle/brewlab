@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import { type DB, nowIso } from "./db.js";
 import { visibleRow } from "./sharing.js";
-import { AIDEN_PROFILES, aidenProblems, readAidenProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
+import { AIDEN_PROFILES, aidenProblems, readAidenProfile, sameProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
 
 export const aidenOf = (row: { aidenProfile?: string | null } | undefined): RecipeAiden | null => {
   try { return row?.aidenProfile ? JSON.parse(row.aidenProfile) : null; } catch { return null; }
@@ -25,20 +25,23 @@ export const NOT_AN_AIDEN = "This recipe's brewer doesn't take Aiden profiles. P
  */
 export function nextAiden(db: DB, uid: number, brewerId: string | null, before: RecipeAiden | null, body: unknown): { value: RecipeAiden | null; error: null } | { value: null; error: string } {
   if (body === null) return { value: null, error: null };
-  const b = (body ?? {}) as { profile?: unknown; link?: unknown; fromRecipe?: unknown };
+  const b = (body ?? {}) as { profile?: unknown; link?: unknown; fromRecipe?: unknown; oneOff?: unknown };
   if (!takesAiden(db, uid, brewerId)) return { value: null, error: NOT_AN_AIDEN };
   const read = readAidenProfile(b.profile);
   if (read.problem != null) return { value: null, error: `The Aiden profile can't be saved: ${read.problem}` };
   const profile = read.profile;
   const problems = aidenProblems(profile);
   if (problems.length) return { value: null, error: problems[0] };
+  // `oneOff`: the recipe's usual profile, when this one is only for a brew. Any other save makes the profile the usual one.
+  const usual = b.oneOff == null ? null : readAidenProfile(b.oneOff);
+  if (usual && (usual.problem != null || aidenProblems(usual.profile).length)) return { value: null, error: "The recipe's usual Aiden profile can't be kept." };
   const fromRecipe = typeof b.fromRecipe === "string" ? b.fromRecipe.slice(0, 5000) : null;
   const id = typeof b.link === "string" ? brewLinkId(b.link) : null;
   const imported = id ? brewLinkUrl(id) : null;
   const changed = !before || JSON.stringify(before.profile) !== JSON.stringify(profile);
   return {
     value: {
-      ...(before ?? {}), profile, fromRecipe: fromRecipe ?? before?.fromRecipe ?? null,
+      ...(before ?? {}), profile, oneOff: usual?.profile && !sameProfile(usual.profile, profile) ? usual.profile : undefined, fromRecipe: fromRecipe ?? before?.fromRecipe ?? null,
       // A new profile is a new one (its own gen); an edit keeps the profile's.
       gen: before?.gen ?? crypto.randomUUID(),
       // Changed since it was put on the Aiden (linked, or saved there waiting for its link): the next send updates it there.

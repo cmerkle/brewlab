@@ -533,3 +533,11 @@ export function roastGrindMove<L extends RoastShiftLevel>(
   const nudge = roastNudgePercentage(g, m, bag, recipe, levels, cfg);
   return nudge ? { move: grindMagnitude(g, dial) * nudge.percent / 100, from: nudge.from, assumed: nudge.assumed } : null;
 }
+
+/** A setting moved to the same place in the same grinder's range for another method; null when either range is missing. */
+export function settingForMethod(dial: number, g: GrinderLike, from: Method, to: Method): number | null {
+  const range = rangeFor(g, to);
+  if (!range || !rangeFor(g, from)) return null;
+  const r = convertSetting(dial, g, { ...g, grindRanges: { ...g.grindRanges!, methods: { ...g.grindRanges!.methods, [from]: range } } }, from);
+  return r.ok ? r.value : null;
+}

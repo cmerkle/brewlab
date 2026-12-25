@@ -6,6 +6,11 @@
 - Aiden baskets: up to 450 g of water is the single-serve basket, more is the batch basket, and each screen says which. The grind category follows (pour-over for the cone, drip for a batch), and more coffee than the batch basket takes (82.5 g) is pointed out.
 - The Aiden screen gives the filter, shower-head position, mug or carafe, and Guided Brew settings. Without the profile on your Aiden it lists the settings to enter by hand.
 - Aiden temperature: changing it in Brew setup (or applying a For next time suggestion) offers to update the profile, and the log records the temperature and pours the Aiden really used. Suggestions for an Aiden no longer mention swirling or pouring by hand.
+- An Aiden brew with more coffee than the basket takes, or more water than the tank holds, can't be sent or started until the amounts are changed. Locked water the Aiden can't be set to asks for an amount.
+- Aiden trials: a changed temperature or number of pulses is sent as a change for that brew, and Brew setup offers to put the recipe's usual profile back next time. Suggested amounts are ones the Aiden can be set to.
+- Changing the water past 450 ml moves the grind to the other basket's range and says so.
+- *Send it again* for a profile removed on the Aiden. The sign-in form and *I checked · try again* come into view when they're needed.
+- A shared recipe no longer offers a brew.link that gives older settings.
 - *Save and brew* on a recommended recipe for an Aiden, so its profile can be sent. Cold brew on an Aiden points to its own Cold Brew profile.
 - Importing a brew.link asks for the water, from the amounts the basket takes, and works out the coffee.
 - Recipe library: the two Aiden recipes use amounts, ratios and pulse times the Aiden has.

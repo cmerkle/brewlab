@@ -43,7 +43,7 @@ export function buildItemsFile(data: Record<ItemKind, Row[]>, chosen: Record<Ite
       if (k === "waters") o.additives = (r.additives ?? []).map((l: Row) => pick(l, ["additiveId", "concentrateId", "name", "amount", "unit", "gh", "kh"]));
       if (k === "recipes") o.steps = (r.steps ?? []).map((s: Row) => pick(s, ["label", "detail", "targetWaterG", "atSec"]));
       // Its Aiden profile as settings only: the brew.link and the Aiden it's saved on stay with this install's account.
-      if (k === "recipes" && r.aidenProfile?.profile) o.aiden = { profile: r.aidenProfile.profile };
+      if (k === "recipes" && r.aidenProfile?.profile) o.aiden = { profile: r.aidenProfile.oneOff ?? r.aidenProfile.profile };
       return o;
     });
   }

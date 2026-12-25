@@ -16,11 +16,13 @@ export const AIDEN_ML_PER_CUP = 150;
 const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
 const expand = (list: AmountRange[]) => [...new Set(list.flatMap((r) => Array.from({ length: Math.floor((r.to - r.from) / r.step + 1e-9) + 1 }, (_, i) => round(r.from + i * r.step, 3))))].sort((a, b) => a - b);
 
+/** The tank's MAX line (Fellow's guide): no amount above it can be brewed, whatever the list says. */
+export const AIDEN_TANK_ML = 1500;
 /** Every amount the dial offers: its water in grams (1 ml = 1 g) and what the Aiden's screen shows. */
 export function aidenAmounts(w: AidenWater): { g: number; label: string }[] {
-  if (w.units === "ml") return expand(w.ml ?? AIDEN_ML).map((g) => ({ g, label: `${g} ml` }));
   const per = w.mlPerCup ?? AIDEN_ML_PER_CUP;
-  return expand(w.cups ?? AIDEN_CUPS).map((c) => ({ g: round(c * per), label: `${cupsWords(c)} (${round(c * per)} ml)` }));
+  return (w.units === "ml" ? expand(w.ml ?? AIDEN_ML).map((g) => ({ g, label: `${g} ml` }))
+    : expand(w.cups ?? AIDEN_CUPS).map((c) => ({ g: round(c * per), label: `${cupsWords(c)} (${round(c * per)} ml)` }))).filter((a) => a.g <= AIDEN_TANK_ML);
 }
 export function cupsWords(c: number): string {
   const whole = Math.floor(c), part = ({ 0.25: "¼", 0.5: "½", 0.75: "¾" } as Record<number, string>)[round(c - whole, 3)];

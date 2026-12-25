@@ -86,8 +86,18 @@ Aiden**. Without a Fellow account you can go straight on, and the settings to en
 timer's place, step by step at the machine. Tap **Log brew** when it's done; the log gets the temperature and pours of the profile.
 *Use the pour timer instead* is there if you want it.
 
-**Temperature.** The Aiden brews at its profile's temperature. Type another in Brew setup, or apply a suggestion, and the main button
-updates the profile (all its temperatures move together). The recipe keeps its own.
+If the profile was removed on the Aiden, tap **Send it again** there or in *Aiden profile…*.
+
+**Amounts it can't brew.** With more coffee than the batch basket takes, or more water than the tank holds, sending and starting are
+off until you pick an amount that fits. You can still log the brew. If you locked the water at an amount the dial doesn't have, pick one.
+
+**Temperature and trials.** The Aiden brews at its profile's temperature. Type another in Brew setup, or apply a suggestion (also for
+fewer pulses), and the main button sends the profile changed for that brew. The temperature is the first pulse's, and the bloom and
+other pulses move with it. The recipe keeps its own settings: next time, Brew setup offers to put the usual profile back. *Save to
+recipe* after a better trial keeps it.
+
+**The other basket.** A recipe written for one basket and brewed at an amount for the other gets that basket's grind range. The note by
+the grind setting has a starting point; check it before you grind.
 
 **Water amounts.** The Aiden's dial only offers certain amounts. Brewlab moves a brew to the nearest one and changes the
 coffee to keep the ratio (40 g / 640 g becomes 40.6 g / 650 g), and says so first. Saved

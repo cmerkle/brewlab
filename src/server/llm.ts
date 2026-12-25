@@ -252,7 +252,7 @@ export const BrewAdviceOut = z.object({
   headline: z.string().max(80).describe("A few words, e.g. 'Under-extracted' or 'Nothing to change'"),
   changes: z.array(z.object({
     kind: z.enum(["grind", "temp", "dose", "water", "technique"]),
-    to: z.number().nullable().describe("The new value in the brew's own units (grind dial number, °C, grams); null for technique"),
+    to: z.number().nullable().describe("The new value in the brew's own units (grind dial number, °C, grams); null for technique, unless the brief asks for a number there"),
     text: z.string().max(300).describe("What to do, in a short imperative sentence"),
     why: z.string().max(300).describe("Why, referring to what the brewer noted"),
   })).max(3),

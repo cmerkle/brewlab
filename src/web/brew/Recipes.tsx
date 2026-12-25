@@ -2,7 +2,7 @@ import { drinkWords } from "../../shared/drinks";
 import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
 import { CoffeeField } from "./CoffeeField";
-import { aidenProfileText, recipeFingerprint, type AidenProfile } from "../../shared/aiden";
+import { aidenProfileText, profileFromRecipe, recipeFingerprint, sameProfile, usualProfile, type AidenProfile } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
 import { AidenFitCard, AidenProfileSheet, aidenCold, ImportBrewLink, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
@@ -445,6 +445,13 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
       doseG: f.doseG!, waterG: f.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null }, mode);
   };
 
+  // A saved profile someone tuned (it isn't what the saved recipe would fill in) is what the Aiden runs, so the fit is checked against it.
+  const tunedAiden = (() => {
+    const was = recipe && !removeAiden ? allRecipes.find((x) => x.id === recipe.id) ?? recipe : null, a = was?.aidenProfile;
+    if (!was || !a || (a.fromRecipe && a.fromRecipe !== recipeFingerprint(was))) return null;
+    const usual = usualProfile(a);
+    return sameProfile({ ...profileFromRecipe(was), title: usual.title }, usual) ? null : usual;
+  })();
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
   return (
     <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
@@ -488,7 +495,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             );
             return (
               <Field label="Aiden profile" htmlFor="re-aiden"
-                hint={!saved ? "Made from the steps when you save. Brew sends it to your Aiden."
+                hint={!saved ? "Save the recipe first. Its profile is then filled in from the steps when you open it here, or tap Brew to send it."
                   : removeAiden ? `Removed when you save the recipe${a?.deviceProfileId ? ". It stays on your Aiden, and its brew.link keeps working" : ""}.` : undefined}>
                 {removeAiden ? (
                   <span className="row-actions"><button type="button" id="re-aiden" className="link" data-testid="re-aiden-undo" onClick={() => setRemoveAiden(false)}>Undo remove</button></span>
@@ -538,7 +545,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         </div>
         <div className="group">
           <RatioFields held={held} idPrefix="re" waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />
-          {takesAidenProfile(f, aidenBrewers) && <AidenFitCard recipe={{ ...f, doseG: held.dose, waterG: held.water }} method={effMethod} pending={pendingAiden}
+          {takesAidenProfile(f, aidenBrewers) && <AidenFitCard recipe={{ ...f, doseG: held.dose, waterG: held.water }} method={effMethod} pending={pendingAiden} savedProfile={tunedAiden}
             onFit={(r) => {
               // The new steps are written for the new water, so the water moving doesn't scale them again.
               base.current = { steps: r.steps, water: r.waterG };

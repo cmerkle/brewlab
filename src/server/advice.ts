@@ -10,9 +10,10 @@ import { getSettings } from "./settings.js";
 import { loadBrewVocab } from "./catalog.js";
 import { parseTags, parseSliders } from "./bags.js";
 import { adviseBrew, llmEnabled, llmModel } from "./llm.js";
-import { adviceTrialScale, adviseFromRules, leansOf, somethingOff, stepWord, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
+import { adviceTrialScale, adviseFromRules, leansOf, somethingOff, stepWord, pulsesText, LEANS, DEFAULT_BREW_ADVICE, type Advice, type AdviceChange, type AdviceInput, type BrewVocab } from "../shared/suggest.js";
 import { bracketAdvice, changedTrialFields, sameTrialPours, sameTrialSetup, type TrialBrew } from "../shared/brew-trial.js";
-import { AIDEN_PROFILES } from "../shared/aiden.js";
+import { AIDEN_LIMITS, AIDEN_PROFILES, pulsesLogged } from "../shared/aiden.js";
+import { aidenRatioTrial } from "../shared/aidenfit.js";
 import { timelineLines, type Timeline } from "../shared/timeline.js";
 import { dialToValue, effectiveRanges, rangeFor, fmtGrind, METHODS, canGrind, moveGrind, trialGrindMove, grindMagnitude, safeRecommendedDial, contactDial, type GrinderLike, type Method } from "../shared/grind.js";
 
@@ -38,6 +39,8 @@ function methodOf(db: DB, b: any): Method | null {
 /** Everything a suggestion is made from: the brew, the brewer's process tags, everyone's taste tags and ratings. */
 export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
   const others = db.prepare("SELECT rating, tasteTags, sliders FROM brew_drinkers WHERE brewId=?").all(brew.id) as { rating: number | null; tasteTags: string; sliders: string }[];
+  const settings = getSettings(db, brew.userId);
+  const programmed = !!brew.brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(brew.brewerId) as any)?.profiles === AIDEN_PROFILES;
   return {
     brew,
     ratings: [brew.brewerDrank === 0 ? null : brew.rating, ...others.map((o) => o.rating)].filter((r): r is number => r != null),
@@ -45,9 +48,9 @@ export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
     processTags: parseTags(brew.processTags), steps: parse(brew.steps),
     sliders: [brew.brewerDrank === 0 ? {} : parseSliders(brew.sliders), ...others.map((o) => parseSliders(o.sliders))],
     doseG: numberOrNull(brew.doseG), waterG: numberOrNull(brew.waterG), tempC: numberOrNull(brew.tempC), grindSetting: numberOrNull(brew.grindSetting),
-    programmed: !!brew.brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(brew.brewerId) as any)?.profiles === AIDEN_PROFILES,
+    programmed, ...(programmed ? { aidenWater: settings.aidenWater } : {}),
     method: methodOf(db, brew), grinder: grinderOf(db, brew.grinderId),
-    totalTimeSec: numberOrNull(brew.totalTimeSec ?? parse(brew.timeline)?.finishSec), targetSec: numberOrNull(brew.targetSec), targetMarginPct: getSettings(db, brew.userId).targetMarginPct,
+    totalTimeSec: numberOrNull(brew.totalTimeSec ?? parse(brew.timeline)?.finishSec), targetSec: numberOrNull(brew.targetSec), targetMarginPct: settings.targetMarginPct,
   };
 }
 
@@ -83,7 +86,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     ...(g && input.method && grindTrialMinimum(input, g, input.method, vocab, belowRating) > 0
       && firstTrial?.kind === "grind" && firstTrial.to != null && firstTrial.from != null
       ? [`If testing grind on this poorly rated brew, make a move at least as large as the rules trial (${grind(firstTrial.from)} to ${grind(firstTrial.to)}).`] : []),
-    ...(input.programmed ? ["The brewer is a Fellow Aiden, which pours by itself: a bloom, then evenly spaced equal pulses. Nobody pours, stirs or swirls, so never suggest a hand technique. A technique trial may only change the profile's bloom (time or water) or its number of pulses or time between them. Its temperature goes to 99 °C at most."] : []),
+    ...(input.programmed ? ["The brewer is a Fellow Aiden, which pours by itself: a bloom, then evenly spaced equal pulses. Nobody pours, stirs or swirls, so never suggest a hand technique. A technique trial may only change the number of pulses after the bloom (1 to 10): give the new number in `to`. Its temperature goes to 99 °C at most."] : []),
     "Write for the brewer, briefly and concretely.",
     "",
     "## The brew",
@@ -117,7 +120,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
         const earlier = asTrial(db, p);
         const changed = changedTrialFields(latest, earlier);
         const comparison = !sameTrialSetup(latest, earlier) ? "a different setup"
-          : !sameTrialPours(latest, earlier, changed.length === 1 && changed[0] === "water") ? "the pours differed"
+          : !sameTrialPours(latest, earlier, changed.length === 1 && changed[0] === "water", changed.length === 1 && changed[0] === "temp") ? "the pours differed"
           : changed.length > 1 ? `several variables differed: ${changed.join(", ")}`
           : changed.length === 1 ? `only the recorded ${changed[0]} differed` : "the recorded setup matched";
         lines.push(`- ${p.brewedAt.slice(0, 10)}: ${p.doseG} g / ${p.waterG} g, ${p.tempC ?? "?"} °C, grind ${grind(p.grindSetting == null ? null : Number(p.grindSetting))}, ${p.totalTimeSec != null ? fmtSec(p.totalTimeSec) : "time ?"}; rating ${p.rating ?? "none"}; tasted ${parseTags(p.tasteTags).join(", ") || "—"}; process ${parseTags(p.processTags).join(", ") || "—"}${scales(p.sliders)}; compared with this brew, ${comparison}${a?.changes?.length ? `; suggested then: ${a.changes.map((c) => c.text).join("; ")} (${p.status})` : ""}`);
@@ -168,7 +171,8 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
   const pairedRatio = (evidence.has("weak") && evidence.has("over")) || (evidence.has("strong") && evidence.has("under"));
   const diagnosis = [...LEANS, "good", "unclear"].includes(out.diagnosis as any) ? out.diagnosis : "unclear";
   const rule = (LEANS as readonly string[]).includes(diagnosis) ? vocab.leans[diagnosis as (typeof LEANS)[number]] : null;
-  for (const c of out.changes) {
+  for (const given of out.changes) {
+    const c = { ...given };
     if (changes.length >= vocab.limits.maxChanges || diagnosis === "good") break;
     if (reference?.kind === "technique" && c.kind !== "technique") continue;
     if (reference?.kind === "water" && input.method === "espresso" && c.kind !== "water") continue;
@@ -217,7 +221,19 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
           && (input.method !== "espresso" || c.kind !== "water" || direction !== extractionDirection)) continue;
         const max = from * Math.abs(ratioRule?.percent ?? 6) * scale / 100;
         to = Math.round((from + direction * Math.min(max, Math.abs(to - from))) * 10) / 10;
+        if (input.aidenWater && input.doseG && input.waterG) {
+          // An amount its dial has, or the coffee that makes the same ratio.
+          const fits = aidenRatioTrial({ kind: c.kind, to }, input.doseG, input.waterG, input.aidenWater, input.method === "coldbrew");
+          if (!fits || (reference && fits.kind !== c.kind && reference.kind === c.kind)) continue;
+          c.kind = fits.kind; to = fits.to; from = fits.kind === "dose" ? input.doseG : input.waterG;
+        }
       } else if (to != null) continue;
+    } else if (input.programmed) {
+      // Only a number of pulses can be set in its program; anything done by hand is left out.
+      const now = pulsesLogged(input.steps);
+      if (to == null || now == null || !Number.isInteger(to) || to === now || to < 1 || to > AIDEN_LIMITS.pulses.max) continue;
+      changes.push({ kind: "technique", from: null, to: null, pulses: to, text: pulsesText(now, to), why: c.why });
+      continue;
     } else to = null;
     if (reference?.kind === c.kind && reference.from != null && reference.to != null && to != null && from != null
       && (to - from) * (reference.to - reference.from) <= 0) continue;
@@ -246,7 +262,13 @@ export function bracketForBrew(db: DB, input: ReturnType<typeof adviceInput>, vo
   const past = current.inventoryId == null ? [] : db.prepare(`SELECT * FROM brews
     WHERE userId=? AND inventoryId=? AND brewedAt<=? AND id<>?
     ORDER BY brewedAt DESC, id DESC LIMIT 12`).all(current.userId, current.inventoryId, current.brewedAt, current.id);
-  return bracketAdvice(asTrial(db, current), past.map((b) => asTrial(db, b)), input.grinder, vocab);
+  const advice = bracketAdvice(asTrial(db, current), past.map((b) => asTrial(db, b)), input.grinder, vocab);
+  const c = advice?.changes[0];
+  if (!c || c.kind !== "water" || c.to == null || !input.aidenWater || !input.doseG || !input.waterG) return advice;
+  // Its dial may have no amount between the two brews: then there is nothing to split.
+  const by = Math.abs(c.to - input.waterG), fits = aidenRatioTrial({ kind: "water", to: c.to }, input.doseG, input.waterG, input.aidenWater, input.method === "coldbrew");
+  if (fits?.kind === "water" && Math.abs(fits.to - input.waterG) < 2 * by) return { ...advice!, changes: [{ ...c, to: fits.to }] };
+  return null;
 }
 
 export function suggestionRow(r: any): Suggestion | null {

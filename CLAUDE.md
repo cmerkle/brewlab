@@ -439,9 +439,13 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   from owners' reports, not Fellow): going on moves the water to the nearest and the coffee with it (ratio kept, said first); a saved recipe is never
   changed. The assistant and Recommend a brew get `aidenWaterText` + `aidenBrewText`. **Baskets** follow the water (`basketFor`: ≤ 450 g single-serve cone, above = batch): the grind category is pour-over /
   batch (`BASKET_METHOD`, Fellow's grind guidance), the batch basket takes 82.5 g of coffee (110 g cold; `maxDose`, Fellow's guide), and `AidenBrewScreen` names the basket, filter, shower-head dots and vessel.
-  The recipe editor's `AidenFitCard` lists what the Aiden can't do (`checkAiden`, src/shared/aidenfit.ts) and *Make it fit* changes only the form. The **profile decides the temperature**: another one in Brew setup
-  (typed or a trial's) means *Update on Aiden* (`shiftProfileTemp`; the recipe keeps its own), and without that the log gets the profile's. The log's steps are what the Aiden pours (`aidenPours`: bloom from water ÷
-  profile ratio, no grams in labels, so trials compare). A draft's *Save and brew* saves first. Without a Fellow account Ready to brew stays the main button and the settings are shown to enter by hand. Cold brew is
+  The recipe editor's `AidenFitCard` lists what the Aiden can't do (`checkAiden`, src/shared/aidenfit.ts) and *Make it fit* changes only the form. **One program per brew** (`programFor`; owner's choices
+  2026-12-25): the recipe's usual profile with this brew's temperature (the first pulse of the basket in use; the other phases move with it) and a trial's pulses. The same program is previewed, sent, shown at the machine
+  (`AidenRun`, persisted with the active brew) and logged (`aidenPours`: bloom from water ÷ profile ratio, no grams in labels), so never read the recipe's or profile's own temperature or steps for an Aiden's log. Sending another one changes the
+  profile on the Aiden and keeps the usual one in `aidenProfile.oneOff`: the next brew's main button puts it back, *Save to recipe* or a plain save clears it, copies and items files take the usual one. Amounts
+  (`aidenAmountsFor`): over the coffee limit or the 1.5 L tank, or locked water off the dial, nothing goes to the machine (Log brew stays). Another basket than the recipe's: `method` and the grind move to that basket's range
+  (`settingForMethod`). For next time on an Aiden: water moves only to a dial amount in the same basket, else the coffee makes the ratio (`aidenRatioTrial`); a technique is a number of `pulses`, judged by what was poured. A shared
+  recipe's brew.link is left out while it's older than the settings. Without a Fellow account Ready to brew stays the main button and the program is listed to enter by hand. Cold brew is
   the Aiden's own profile: nothing is sent. Advice for it is `programmed`: no hand techniques. Tests: `tests/aidenwater.test.mjs`, `tests/aidenfit.test.mjs`, e2e `aiden-brew.mjs` (same setup as `aiden.mjs`).
 - **Fellow Aiden profiles** (`src/shared/aiden.ts`, `src/server/fellow.ts`, `src/server/routes-aiden.ts`,
   `src/web/brew/AidenProfile.tsx`, docs/AIDEN.md): shown only while a visible brewer has `profiles` = `AIDEN_PROFILES`

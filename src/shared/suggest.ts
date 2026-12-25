@@ -3,6 +3,9 @@
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
 import type { Step } from "./brew.js";
+import { aidenRatioTrial } from "./aidenfit.js";
+import { pulsesLogged } from "./aiden.js";
+import type { AidenWater } from "./aidenwater.js";
 import type { DrinkWord, MilkWord } from "./drinks.js";
 import { againstTarget, targetWords } from "./target.js";
 import { dialToValue, moveGrind, trialGrindMove, type GrinderLike, type Method } from "./grind.js";
@@ -66,6 +69,8 @@ export interface AdviceChange {
   kind: "grind" | "temp" | "dose" | "water" | "technique";
   from: number | null;
   to: number | null;
+  /** A technique for a brewer that pours by itself: the number of pulses to set in its program. */
+  pulses?: number | null;
   /** The grinder a grind change is for (its dial). */
   grinderId?: string | null;
   /** What to do, in words (always set; the app shows numbers itself when there are some). */
@@ -108,6 +113,8 @@ export interface AdviceInput {
   grinder: GrinderLike | null;
   /** The brewer pours by itself from a program (a Fellow Aiden): nothing to do by hand, temperatures in half degrees. */
   programmed?: boolean;
+  /** The water amounts that brewer can be set to: a change of coffee or water is made one it can brew. */
+  aidenWater?: AidenWater;
   /** The brew's total time and the target it was brewed to (seconds): outside the target points to fast or slow flow. */
   totalTimeSec?: number | null;
   targetSec?: number | null;
@@ -210,11 +217,11 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   }
   for (const tag of input.processTags) {
     const word = findWord(vocab.process, tag);
-    if (!word?.tip || (input.programmed && !word.fewerPours) || (word.tipMethods && (!input.method || !word.tipMethods.includes(input.method)))) continue;
+    if (!word?.tip || (input.programmed && !word.fewerPours) || (word.tipMethods && !input.programmed && (!input.method || !word.tipMethods.includes(input.method)))) continue;
     const text = techniqueTrial(input, word);
     const lean = word.leans?.[0];
     if (text && lean) return { basis: "rules", diagnosis: lean, headline: vocab.leans[lean].label,
-      changes: [{ kind: "technique", from: null, to: null, text, why: `You noted ${word.label}.` }], note: null };
+      changes: [{ kind: "technique", from: null, to: null, text: text.text, ...(text.pulses ? { pulses: text.pulses } : {}), why: `You noted ${word.label}.` }], note: null };
   }
   const percolation = input.method === "pourover" || input.method === "batch" || input.method === "rapid";
   const espresso = input.method === "espresso";
@@ -253,8 +260,12 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   return { basis: "rules", diagnosis: leans[0].lean, headline: top.label, changes, note: null };
 }
 
-function techniqueTrial(input: AdviceInput, word: BrewWord): string | null {
-  if (!word.fewerPours) return word.tip ?? null;
+function techniqueTrial(input: AdviceInput, word: BrewWord): { text: string; pulses?: number } | null {
+  if (!word.fewerPours) return word.tip ? { text: word.tip } : null;
+  if (input.programmed) {
+    const now = pulsesLogged(input.steps);
+    return now != null && now > 1 ? { text: pulsesText(now, now - 1), pulses: now - 1 } : null;
+  }
   let cumulative = 0, pours = 0;
   for (const step of input.steps ?? []) {
     if (step.targetWaterG != null && step.targetWaterG > cumulative) {
@@ -264,9 +275,15 @@ function techniqueTrial(input: AdviceInput, word: BrewWord): string | null {
   }
   // Leave the first pour (usually the bloom) alone. Combine the last two pours only if both exist.
   return pours >= 3
-    ? `Keep the first pour. Combine the last two pours into one to make ${pours - 1} pours total, keeping the total water, dose, grind and temperature the same.`
+    ? { text: `Keep the first pour. Combine the last two pours into one to make ${pours - 1} pours total, keeping the total water, dose, grind and temperature the same.` }
     : null;
 }
+
+export const pulsesText = (from: number, to: number) =>
+  `Set the profile to ${to === 1 ? "one pulse" : `${to} pulses`} instead of ${from}, keeping the water, coffee, grind and temperature the same.`;
+
+const doseChange = (b: AdviceInput, to: number, why: string): AdviceChange => ({ kind: "dose", from: b.doseG, to,
+  text: `Use ${to > b.doseG! ? "more" : "less"} coffee${b.waterG ? ` for 1:${round1(b.waterG / to)}` : ""} (same water)`, why });
 
 function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scale: number): AdviceChange | null {
   switch (c.kind) {
@@ -293,14 +310,19 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scal
       const word = c.percent > 0 ? "more" : "less";
       if (b.doseG == null) return { kind: "dose", from: null, to: null, text: `Use a little ${word} coffee`, why };
       const to = round1(b.doseG * (1 + c.percent * scale / 100));
-      const ratio = b.waterG ? ` for 1:${round1(b.waterG / to)}` : "";
-      return to === b.doseG ? null : { kind: "dose", from: b.doseG, to, text: `Use ${word} coffee${ratio} (same water)`, why };
+      if (b.aidenWater && b.waterG && !aidenRatioTrial({ kind: "dose", to }, b.doseG, b.waterG, b.aidenWater, b.method === "coldbrew")) return null; // more than the basket takes
+      return to === b.doseG ? null : doseChange(b, to, why);
     }
     case "water": {
       const word = c.percent > 0 ? "more" : "less";
       const amount = b.method === "espresso" ? "yield" : "water";
       if (b.waterG == null) return { kind: "water", from: null, to: null, text: `Use ${word} ${amount} at the same dose`, why };
-      const to = round1(b.waterG * (1 + c.percent * scale / 100));
+      let to = round1(b.waterG * (1 + c.percent * scale / 100));
+      if (b.aidenWater && b.doseG) {
+        const fits = aidenRatioTrial({ kind: "water", to }, b.doseG, b.waterG, b.aidenWater, b.method === "coldbrew");
+        if (!fits || fits.kind === "dose") return fits && doseChange(b, fits.to, `${why} The Aiden's water can't move by so little, so the coffee makes the same ratio.`);
+        to = fits.to;
+      }
       const ratio = b.doseG ? ` for 1:${round1(to / b.doseG)}` : "";
       return to === b.waterG ? null : { kind: "water", from: b.waterG, to, text: `Use ${word} ${amount}${ratio} (same dose)`, why };
     }
