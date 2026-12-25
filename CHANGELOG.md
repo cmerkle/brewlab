@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Aiden profile: what a button at the bottom brings up (the Fellow sign-in, the choice of Aiden, the new brew.link or an error) is scrolled into view instead of appearing unseen at the other end of the page.
 - A delayed Fellow connection respects Disconnect and newer connections. When Fellow may have created a profile without returning its id, Brewlab remembers the attempt and asks you to check the brewer before retrying.
 - Editing a copied or older Aiden profile during its first send keeps it linked to the same profile on the brewer.
 - Recipe imports explain when an Aiden profile was left out because its brewer was missing.

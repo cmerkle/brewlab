@@ -2,7 +2,7 @@
 // and the Fellow account card in Settings → Brewing. All of it shows only when you can see a brewer that takes Aiden
 // profiles (gear `profiles`, set in the gear library's data or the gear editor). Sending goes through Fellow's
 // private service (src/server/fellow.ts); saving a profile and "Copy settings" work without it.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
 import { copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, NumInput, TimeInput, CardHead, confirmDiscard } from "../ui";
 import {
@@ -257,6 +257,16 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [refilled, setRefilled] = useState(!recipe.aidenProfile);
+  // The buttons are in the footer and the page is long: what a tap brings up is scrolled to (and its first field focused).
+  const sheet = useRef<HTMLDivElement>(null);
+  const [reveal, setReveal] = useState<{ what: "connect" | "device" | "link" | "error" } | null>(null);
+  useEffect(() => {
+    const el = reveal && sheet.current?.querySelector<HTMLElement>(`[data-reveal="${reveal.what}"]`);
+    if (!el) return;
+    if (reveal.what === "connect" || reveal.what === "device") el.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "center" });
+  }, [reveal]);
+  const openConnect = () => { setConnecting(true); setReveal({ what: "connect" }); };
   const set = (patch: Partial<AidenProfile>) => setP((x) => ({ ...x, ...patch }));
   const dirty = JSON.stringify(p) !== JSON.stringify(saved?.profile ?? null);
   const problems = aidenProblems(p);
@@ -272,7 +282,7 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
   const onSave = async () => {
     setBusy("save"); setError(null);
     try { await save(); await reload(["recipes"]); toast("Profile saved"); }
-    catch (e: any) { setError(e.message); }
+    catch (e: any) { setError(e.message); setReveal({ what: "error" }); }
     finally { setBusy(null); }
   };
   const send = async (retryCreate = false) => {
@@ -282,12 +292,13 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
       const out = await api.post<{ recipe: Recipe; deviceName: string }>(`/api/aiden/recipes/${recipe.id}/send`, { ...(deviceId ? { deviceId } : {}), ...(retryCreate ? { retryCreate } : {}) });
       setSaved(out.recipe.aidenProfile ?? null); setDevices(null);
       await reload(["recipes"]);
+      setReveal({ what: "link" });
       toast(`Saved to ${out.deviceName}; brew.link ready`);
     } catch (e: any) {
-      setError(e.message);
-      if (e instanceof ApiError && /Connect your Fellow account/.test(e.message)) setConnecting(true);
+      setError(e.message); setReveal({ what: "error" });
+      if (e instanceof ApiError && /Connect your Fellow account/.test(e.message)) openConnect();
       // Choose an Aiden: nothing was sent yet.
-      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body?.devices)) { setDevices(e.body.devices); setDeviceId(""); }
+      if (e instanceof ApiError && e.status === 409 && Array.isArray(e.body?.devices)) { setDevices(e.body.devices); setDeviceId(""); setReveal({ what: "device" }); }
       // Saved on the Aiden, but no link yet: show that (sending again only makes the link).
       if (e instanceof ApiError && e.body?.recipe) { setSaved(e.body.recipe.aidenProfile ?? null); reload(["recipes"]); }
     } finally { setBusy(null); }
@@ -308,11 +319,11 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
         <div className="row">
           <button disabled={!!busy || !dirty || problems.length > 0} onClick={onSave}>{busy === "save" ? "Saving…" : "Save"}</button>
           {!demo && account?.connected && <button className="primary grow" data-testid="aiden-send" disabled={!!busy || problems.length > 0 || !needsLink || !!saved?.createPending || (choosing && !deviceId)} onClick={() => send()}>{sendLabel}</button>}
-          {!demo && account && !account.connected && <button className="primary grow" onClick={() => setConnecting(true)} disabled={connecting}>Connect Fellow for a brew.link</button>}
+          {!demo && account && !account.connected && <button className="primary grow" onClick={openConnect}>Connect Fellow for a brew.link</button>}
         </div>
       }>
-      <div className="stack form grouped" data-testid="aiden-sheet">
-        {saved?.link && <LinkPanel a={saved} recipeName={recipe.name} />}
+      <div className="stack form grouped" data-testid="aiden-sheet" ref={sheet}>
+        {saved?.link && <div data-reveal="link"><LinkPanel a={saved} recipeName={recipe.name} /></div>}
         {saved?.createPending && (
           <div className="note stack">
             <p>Fellow may have saved “{saved.createPending.title}” on {saved.createPending.deviceName}. Check in Fellow’s app and remove any copy there before creating it again.</p>
@@ -323,7 +334,7 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
           <p className="note" data-testid="aiden-link-pending">Saved on {saved.deviceName ?? "your Aiden"}, but its brew.link wasn't made. Make the brew.link to finish (it won't add a second profile).</p>
         )}
         {choosing && (
-          <div className="group">
+          <div className="group" data-reveal="device">
             <Field label="Send to" htmlFor="ap-device" hint="The Aiden the profile is saved on. Its brew.link works on any Aiden.">
               <select id="ap-device" data-testid="aiden-device" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
                 <option value="">Choose an Aiden…</option>
@@ -333,8 +344,8 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
           </div>
         )}
         {connecting && account && !account.connected && (
-          <div className="group">
-            <ConnectFellow idPrefix="ap" onConnected={(a) => { setAccount(a); setConnecting(false); toast(`Connected${a.devices[0] ? ` to ${a.devices[0].name}` : ""}`); }} />
+          <div className="group" data-reveal="connect">
+            <ConnectFellow idPrefix="ap" onConnected={(a) => { setAccount(a); setConnecting(false); toast(`Connected${a.devices[0] ? ` to ${a.devices[0].name}` : ""}. Now make the brew.link.`); }} />
           </div>
         )}
         {demo && <p className="note">The demo can't reach Fellow, so it can't make brew.links. Save and Copy settings work.</p>}
@@ -353,7 +364,7 @@ export function AidenProfileSheet({ recipe, onClose }: { recipe: Recipe; onClose
         )}
         <ProfileForm p={p} set={set} idPrefix="ap" />
         {problems.length > 0 && <p className="error" role="alert">{problems[0]}</p>}
-        {error && <p className="error" role="alert" data-testid="aiden-error">{error}</p>}
+        {error && <p className="error" role="alert" data-reveal="error" data-testid="aiden-error">{error}</p>}
         <div className="row"><button type="button" className="link" onClick={copySettings}>Copy settings as text</button></div>
         {settingsText && (
           <div className="stack" data-testid="aiden-settings-text">

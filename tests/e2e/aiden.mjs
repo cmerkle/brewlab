@@ -66,7 +66,20 @@ try {
   ok((await page.inputValue("#ap-ss-n")) === "2" && (await page.inputValue("#ap-ss-int")) === "0:45", "the steps after the bloom become two pulses 45 s apart");
 
   // Connect from the sheet: a wrong password says so; the right one connects.
-  await page.getByRole("button", { name: "Connect Fellow for a brew.link" }).click();
+  // The button is in the footer and the form at the top of a long page: from the bottom, the tap brings it into view.
+  const inView = (sel) => page.waitForFunction((s) => {
+    const el = document.querySelector(s), foot = document.querySelector('[data-testid="aiden-sheet"]')?.closest("[role=dialog]")?.querySelector("footer, .fs-foot, .fs-footer");
+    if (!el) return false;
+    const b = el.getBoundingClientRect();
+    return b.top >= 0 && b.bottom <= (foot?.getBoundingClientRect().top ?? innerHeight);
+  }, sel, { timeout: 3000 });
+  const toBottom = () => page.getByRole("button", { name: "Copy settings as text" }).scrollIntoViewIfNeeded();
+  for (const again of [false, true]) {
+    await toBottom();
+    await page.getByRole("button", { name: "Connect Fellow for a brew.link" }).click();
+    await inView("#ap-email");
+    ok(await page.evaluate(() => document.activeElement?.id) === "ap-email", `the Fellow sign-in is on screen and focused${again ? " when tapped again" : ""}`);
+  }
   await page.fill("#ap-email", "pat@example.com");
   await page.fill("#ap-password", "nope");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
@@ -78,9 +91,12 @@ try {
   ok(await page.getByTestId("fellow-connect").count() === 0, "connected: the form goes and Create brew.link appears");
 
   // Create the link.
+  await toBottom();
   await page.getByTestId("aiden-send").click();
   const panel = page.getByTestId("aiden-link");
   await panel.waitFor();
+  await inView(".aiden-url");
+  ok(true, "the new brew.link is scrolled into view");
   ok(/brew\.link\/p\/s1x/.test(await panel.innerText()) && /Also saved on your Aiden "Kitchen Aiden" as "Holiday Batch"/.test(await panel.innerText()), "the brew.link shows, and says it's on the Aiden too");
   ok(stub.state.profiles.get("p0")?.ratio === 16, "the profile went to the Aiden");
   // Copy works over plain http on the local network too, where browsers have no clipboard API (the fallback).
