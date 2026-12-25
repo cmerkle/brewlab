@@ -1,0 +1,13 @@
+{
+  "coffeejson": "1.4",
+  "recipes": [
+    {
+      "title": "A window that opens before the brew",
+      "method": "espresso",
+      "basis": "yield",
+      "coffee": { "value": 18, "unit": "gram" },
+      "yield": { "value": 36, "unit": "gram" },
+      "finish_window_s": { "min": -5, "max": 30 }
+    }
+  ]
+}

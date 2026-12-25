@@ -32,7 +32,7 @@ One file per model in `catalog/gear/<id>.json` (the `id` must match the file nam
 
 - `type`: `grinder` or `brewer`.
 - `category`: one of `hand-grinder`, `electric-grinder`, `cone-dripper`, `flat-bottom-dripper`, `hybrid-dripper`, `immersion-dripper`, `aeropress`, `rapid-brewer`, `french-press`, `moka-pot`, `espresso-machine`, `batch-brewer`, `cezve`, `cold-brew-maker`, `siphon`, `other` (a brewer that fits none of these). Recipe templates match brewers by category.
-- Brewers must set `defaultMethod`, one of the brew methods below (see "Brewers need a grind category"), and can list `variants`.
+- Brewers must set `defaultMethod`, one of the brew methods below (see "Brewers need a grind category"), and can list `variants`. A grinder lists `variants` only when its `coffeejsonId` covers versions with different dials: the version (or versions, when they share a dial) this entry is for ("Gen 1"). Two grinders may share a `coffeejsonId` only when each names other versions.
 - `coffeejsonId` (optional): the model's id in [CoffeeJSON's gear registry](https://coffeejson.org), so CoffeeJSON recipes link to it. A grinder only when the registry entry is the same grinder with the same dial (its settings are used as written); a brewer by family (`hario-v60` for every V60 size). It must be a current id in `catalog/coffeejson-gear.json` (a copy of the registry; `npm run check:catalog` checks it). If the registry has added your model, replace that file with the registry's latest `registries/gear.json`.
 
 ## Grind ranges need a source
@@ -79,6 +79,8 @@ A base water can have a `note` that stays visible in the editor, and optional ba
 `catalog/coffee-vocab.json` holds the bag form's lists: roast levels (with other spellings to match and a rule-of-thumb rest / peak window in days), processes, origins and tasting-note suggestions. Add an origin or process there, not in the code.
 
 ## Discover's built-in tags
+
+`catalog/gear-care.json` holds the gear care reminders. `global` ones are the maintenance intervals in Settings (one for grinders, one for brewing machines, by `categories`); the others are suggestions people can add to one piece of gear. `amount` counts `g` ground or `brews`; null = not counted. Give a source for the numbers.
 
 `catalog/taste-defaults.json` holds the tags Discover → Taste starts with (all off), per section and list. `words` are extra words that count as a match.
 

@@ -181,7 +181,8 @@ try {
   await step("Settings → Brewing: the grams per tap", async () => {
     // A fresh load: a hash change while the last step's dialog is still closing can be undone by its history entry.
     await page.goto("about:blank");
-    await page.goto(`${base}/#/more/settings/brewing`);
+    const settings = () => page.goto(`${base}/#/more/settings/brewing`);
+    await settings().catch(settings); // that history entry can still interrupt the first try
     assert.match(page.url(), /#\/more\/settings\/brewing$/);
     assert.equal(await page.locator(".fullscreen").count(), 0, "no dialog left open");
     await page.getByTestId("pour-step-settings").waitFor();

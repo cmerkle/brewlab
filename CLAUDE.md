@@ -114,7 +114,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   the picked recipe's). Brew facts, the advice prompt and the assistant say the time against it (`targetWords`); past the margin it is a
   `fast`/`slow` lean in For next time (`leansOf`, so it counts as something off). Library templates carry `targetSec` only where the recipe's
   own text states a time (a stated range → its middle); assistant recipe drafts and Recommend a brew may suggest one (missing = none).
-  CoffeeJSON's `finish_s` is the target time both ways (owner's choice 2026-12-16; an old *Finish* step without water still goes out as it).
+  CoffeeJSON's `finish_s` is the target time both ways (without one, the end of `finish_window_s`, said and kept in the notes; the window rides along until the target changes; owner's choice 2026-12-16; an old *Finish* step without water still goes out as it).
 - **Timing for a different dose** (`timeFactor`/`scaleStepTimes` in `src/shared/brew.ts`, `settings.timeNudge`, Settings →
   Brewing; off by default, 20%): step times × (1 + percent/100)^log2(dose / recipe dose). Brew setup shows a "Timing per 2×
   dose" field whenever the dose differs and the recipe has timed steps (the setting fills it; empty/0 = recipe times; the note's *Use recipe timing* clears it); the value persists with the
@@ -221,15 +221,16 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   and keep invalid component ranges in notes. *Add to inventory* (`addToInventory`) puts them on the bag.
 - **CoffeeJSON** (docs/COFFEEJSON.md; `src/shared/coffeejson.ts` read/write, `src/server/routes-coffeejson.ts`, `src/web/brew/CoffeeJson.tsx`):
   opened from the + menu on Recipes and the Stash (*Import from CoffeeJSON…*, `add-coffeejson` → `fireAction("open-coffeejson")`, next to
-  Import from Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.3 written) and ask before departing from it; the one deliberate departure is grind conversion
+  Import from Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.4 written) and ask before departing from it; the one deliberate departure is grind conversion
   (owner's decision: the format defines none; Brewlab converts, always showing the sender's setting as written and labelling the result as
   Brewlab's conversion; microns never applied to a dial). `POST /api/coffeejson/read {text, langs, today}` (the device day must be a calendar date, else the server day is used) (links decoded per the format's
-  transport rules, never fetched; the format's failure `kind`s plus `malformed_collection`; MAJOR.MINOR gate, major 1) → `{ beans, recipes,
+  transport rules, never fetched; the format's failure `kind`s; a damaged entry is skipped, said and doesn't count, the rest is read; MAJOR.MINOR gate, major 1) → `{ beans, recipes,
   tastings, generator, warnings }`; `CoffeeJsonFlow` lists coffees (bag editor drafts; `existing` = same name+roaster, not finished) and
   recipes (unsaved `RecipeEditor` drafts linked by `bean_ref`, else the only bean, never a guess). QR codes: `QrScanner` (live camera
   + photo, jsQR lazy-loaded, camera stopped on close); a hosted code (no `?d=`) is explained, never fetched. Coffee words map via `coffeejson` in
   catalog/coffee-vocab.json (data, validated); registry ids/aliases/labels from catalog/coffeejson-gear.json (CC0 copy, replace to update;
-  library `coffeejsonId`s must be current ids). Saved recipes/bags keep the element they came from (`coffeejson` column `{raw, base}`, never
+  library `coffeejsonId`s must be current ids). Grinder versions (`variants`, the editor's *Version*) compare with `versionMatch` (`src/shared/variants.ts`,
+  also items files): two different stated ones are never the same grinder, one missing = used with a note, both missing = no note; a gear PUT without them keeps a grinder's, `[]` clears. Saved recipes/bags keep the element they came from (`coffeejson` column `{raw, base}`, never
   sent to the client: `fromCoffeeJson`); shares overlay only fields changed since opening (present wins, absent strips), else ride raw.
   `GET /api/recipes/:id/coffeejson`, `GET /api/inventory/:id/coffeejson?recipes&notes` (each only with `=1`; coffee only: never size, price, purchase/opened
   dates, ratings, notes). Every share is checked against the format's runtime schema (`catalog/coffeejson-schema.json`, a copy of the test fixture
@@ -239,10 +240,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Source indexes keep extras on identified steps and blend items as they move. New or ambiguous entries are authored fresh.
   Older imports without indexes match unique unchanged entries. Notes-only prep and the legacy Finish cue are handled separately.
   A step's explicit kind stays unless its role changes. All read-only, allowed in the demo. Output must pass the format's schemas (`tests/fixtures/coffeejson`, ajv in
-  tests; carried round trips the runtime schema). mL water → g by density at the recipe's temperature, said; unknown units = missing.
+  tests; carried round trips the runtime schema). Broken values read by the format's Repairs table (`repair-vectors.json` in the tests): mL water = 1 g per mL (goes back out as mL), an amount of 0 or below = missing; a numeric grind setting = its text; unknown units = missing.
   Coffees: variety/species/producer/elevation ride on the origin item and `varietals` (species as varietals, owner's choice 2026-12-16: the format
   has none; `speciesWord` reads them back), a blend's components are the origin's items (`percentage` = share; shares failing `componentsProblem`
-  are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial, brewers by family (size →
+  are dropped on reading with a warning, kept in the notes), elevation goes out as `altitude` in metres (`altitudeOf`) and comes in from metres or feet (an altitude with only a top, or another unit, goes to the notes). Gear `coffeejsonId` (catalog field + gear editor *CoffeeJSON id*): grinders only for the same grinder and dial (`variants` = the versions the entry covers, gear editor *Version*: both stated and different = not the same grinder, one missing = used with a note, `variantMatch`; library ones filled while NULL, `[]` = cleared), brewers by family (size →
   `variant`); NULL = follow the library (`fillGearCoffeeJson`, startup/restore), `""` = none, kept.
 - **Water recipes** (`src/shared/water.ts`, `src/server/routes-water.ts`, Water): base + volume
   + additives (amount + unit). GH/KH (ppm as CaCO₃) come from additive strengths that are **data**
@@ -256,6 +257,32 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`concentrateId` line → stock ppm × stock litres / total litres). One level only (a concentrate
   can't contain one), not brewed with directly, can't be deleted or un-flagged while a water uses it.
   Library concentrates (Barista Hustle's) are additives of kind `concentrate`, calculated from their salts.
+- **Saving a brew** (`src/web/brew/brewQueue.ts`, `BrewQueue.tsx`): new brews go through `sendBrew(body, opId, uid)`, never a bare POST. The `opId` lives with the form
+  (active brew, `useKeepForReload`); the server's `brew_ops` (90 days) answers a repeat, before any other check, with the brew already made (`repeated`; `changed` =
+  the form was edited since, its date too, and the server put that onto the brew in the same transaction via `editBrew`), 409 when the brew was edited in the log
+  since (`edited`: a late retry never overwrites that), 410 when it was deleted. `forUser` must be the person signed in (409 `otherPerson`: it stays queued for its own person).
+  `repair: true` (*Save without what's gone*) drops only links that no longer exist. `GET /api/brews/ops/:opId` says whether a save got through (Discard asks it) and that the
+  server keeps the ids: the queue waits when it's missing (rolled back to 0.22). `brew_ops` is in the JSON export; restore points ids of deleted brews at 0. A deleted gear id isn't
+  given to custom gear again (`meta` `gear-gone:<id>`), so a waiting brew can't land on a namesake. `brewedAt` is saved in UTC. No answer (`unreachable`: network, timeout, 502–504) → kept in localStorage
+  `brewlab.brewQueue.<uid>`, sent on open / focus / online / every 30 s; a refusal is kept with its reason. It isn't cleared on sign-out and only its person sees it.
+  `getActiveBrew` drops an active brew after 3 h unless it's finished and waiting on the log form; the snapshot's `uid` keeps it from anyone else. A brew's `brewedAt`
+  is the timer's finish (else the first Save). `tests/brew-ops.test.mjs`, `tests/e2e/offline-brew.mjs`.
+- **What should I brew?** (`src/shared/brewnext.ts` rules, `BrewNext.tsx`; `settings.brewNext`: on, `lowCups` 2 (also the Stash card's low note), `lowDays` 7,
+  0 = never): no AI, computed in the browser; a resting bag only when nothing else is ready; a bag of unknown size stops the stash-low note rather than being guessed. Only recipes there's enough coffee for; `usualDose` is shared with the Stash card's low note.
+- **Gear care** (`src/shared/care.ts`, `src/server/routes-care.ts`, `GearCare.tsx`; tasks and starting intervals in `catalog/gear-care.json`): off by default.
+  `settings.gearCare` is per person (`since` = when switched on, set by the server); owner's choice 2026-12-22: two `global` tasks set in Settings (grinders; brewing machines
+  = espresso machines and drip coffee makers, never drippers), and `gear_items.care` per piece of gear = an override of its global task (left out follows Settings, both
+  numbers null = off) plus added reminders (catalog suggestions such as backflush and descale, or `own-…` ids with a `label`), which come on top of the global one. Usage = every brew on that gear since it was last done (`gear_care` rows), else since the later of
+  `since` and the gear being added. A gear PUT without `care` keeps it. Future-dated brews don't count yet; intervals are whole numbers. `useData().care` reloads with gear and brews, when Gear opens, when the app comes back to the front and from a tapped notification (`refreshCare`, latest answer wins). `tests/care.test.mjs`, `tests/e2e/gear-care.mjs`.
+- **Notifications** (`src/server/notify.ts`, `src/web/Notifications.tsx`, sw.js `push`/`notificationclick`; owner's choice 2026-12-22): gear care by push (per device,
+  `push_devices`) and email (`settings.notifications.email`, only with SMTP set up and an address on the account). `notifyDue` runs hourly: each person once a day from
+  `settings.notifications.hour` (server time), one notice per task, count (`since`) and channel (`care_notices`). `notifyAfterBrew` (POST/PUT /brews, after the reply; never in the demo) sends what the
+  brew got to its brews or grams unless `settings.notifications.when` is "daily" (owner's choice 2026-12-22: default "due"); days wait for the daily check. A failure is retried the next hour, whatever the daily hour (`meta` `notify-retry:<uid>`); a device that missed what another got is retried alone for a day (`push-missed:<device>` in `care_notices`).
+  Push eligibility uses the session rule itself (`sessionLive`), and turning sign-in off takes signed-out devices off the list. `webPush` rechecks the address, reads only the status and ends after 15 s; logs carry a status or code only. VAPID keys are made on first
+  use in secrets.json (`vapid`), so not in backups or exports; a device registered for other keys, or answered 404/410, is dropped. A push endpoint is an address the server
+  calls: `pushEndpoint` (https, public, default port) and the `guardedLookup` agent; never log it, never return someone else's. With sign-in on a device only counts while its
+  session lives; the app re-registers on opening (`usePushUpkeep`, `refresh`), except a device removed from the list. The payload is encrypted, and the VAPID contact is the
+  repo's page, never the household's. A new kind of reminder goes through `notifyDue`. `tests/notify.test.mjs`, `tests/e2e/notifications.mjs`.
 - **Insights** (`src/shared/insights.ts` pure functions, `src/web/insights/`): computed in the browser
   from the loaded brews and bags, plus Use coffee taps (`/api/coffee-uses`). Owner's choice 2026-12-17:
   `brewsMade` uses the brewer's `userId` and the person selected in Whose brews, including for `?who=`. Activity, ratios,
@@ -267,7 +294,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   The drill gives the period and count, includes Use coffee taps where applicable, and opens the brew or coffee page.
   Coffee used and spending can show per-period columns or running totals. A line's drill shows the selected day's contributions.
   Chart groups and text facets trim and fold case and show the most common spelling. Structured blends group by component
-  values, with each brew or bag counted once per group. Free-text origins stay as entered. Charts are hand-built SVG/HTML, one hue `--chart-1` (exception, owner's choice 2026-12-16: the Coffee and Setup tabs' ranked charts switch Bars / Donut per section (prefs `insights.coffeeChart`, `insights.gearChart` (Setup's, kept under the tab's old name); `RankChart`/`Donut` in charts.tsx); donut slices take `--cat-1…8` in fixed order (the dataviz reference palette, validated for colour-blind separation on every theme's cards; light mode leans on the legend and Table view), `rankBy`'s folded Other is `--cat-other`; where a blend counts in several groups the slices are shares of the memberships (they add to 100%: `sliceValue`/`sliceBasis`, Other by its folded value) and the drill, hover/focus or the Table gives the share of brews/bags/coffee (`coverage`; owner's choice 2026-12-17), a legend names every slice in text colours and a focused/hovered slice shows in the middle)
+  values, with each brew or bag counted once per group. Free-text origins stay as entered. Charts are hand-built SVG/HTML, one hue `--chart-1` (exception, owner's choice 2026-12-16: the Coffee and Setup tabs' ranked charts switch Bars / Donut per section (prefs `insights.coffeeChart`, `insights.gearChart` (Setup's, kept under the tab's old name); `RankChart`/`Donut` in charts.tsx); donut slices take `--cat-1…8` in fixed order (the dataviz reference palette, validated for colour-blind separation on every theme's cards; light mode leans on the legend and Table view), `rankBy`'s folded Other is `--cat-other`; *Show all N* (`ChartCard showAll`, 2026-12-24; on every ranked chart that folds an Other and on What you rate highest past 12) gives every row its own bar, table row or donut slice, each slice its own colour (owner's choice 2026-12-24: `--cat-1…7`, then `--cat-9…25`, computed to be far apart and 3:1 on cards (theme.test.mjs), starting over past 24; `--cat-8` is too close to orange beside them); the button sits right under the rows, after Other (owner's choice 2026-12-24, over beside Table; by keyboard focus moves to the first row it opened, folding scrolls it back into view, and a card stretched beside a taller one keeps it under its own rows), slivers are widened toward 2 units but by at most 4% of the ring together (`ringShares`), each group's one keyboard stop is its legend row, and a share is its own rounded percent (`pct` in insights.ts, "<1%"), so labels may not add to exactly 100, kept per card until the app reloads; where a blend counts in several groups the slices are shares of the memberships (they add to 100%: `sliceValue`/`sliceBasis`, Other by its folded value) and the drill, hover/focus or the Table gives the share of brews/bags/coffee (`coverage`; owner's choice 2026-12-17), a legend names every slice in text colours and a focused/hovered slice shows in the middle)
   (from the person's accent via `palette()`: 3:1 on cards and chroma ≥ 0.1 (`chartBase`) — a muted accent is too low-chroma for marks;
   Copper's (the default) hand-tuned light #a85a22 / dark #cf7f3e), bars ≤ 24px with 4px rounded data ends, solid hairline grid on
   `niceTicks`, a hover/focus tooltip on every mark, and a Table view per card. Card grids are at most two columns with paired cards the same height (Overview: eight half-width cards in pairs — Brews per day + When you brew, Coffee used + Spent on beans, Cost per day + Average rating per day, Brew ratings + Brew ratios; Day/Week/Month sits with the period); an odd Setup card out is `wide`. **Cost of your coffee** (owner's choice 2026-12-16): `pricePerGram` = bag price ÷ size; Overview's *Cost per cup* tile = `costPerCup` (your
@@ -327,6 +354,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`useBrewDialogs().open`; someone else's log keeps the Details dialog). Rating, tags, sliders and notes stay in Details & rating
   (`brew-rate`), the brew in Edit (`edit-brew`, in the page's ⋯ menu), so the page has nothing to leave unsaved. App keeps each hash's scroll
   position for the session, so Back returns to the same place in a list.
+- The Brew Log draws in batches (`BATCH`, `LoadMore`; the count per address is kept for the session so Back lands in the same place; printing draws all). Month counts stay whole.
 - **Photos** (Brew Log's List / Photos switch (pressed buttons), per-device pref `log.view`; `PhotoLibrary.tsx`): one tile per brew photo of the brews the log
   shows (its search and filters apply), newest first by instant, by month (`byMonth`), the date and rating on each; a tap opens it large (`FullScreen`) with
   Newer / Older (←/→, a sideways swipe away from the Back edge) and *Open brew* (`afterDrill` closes it first, then `useBrewDialogs().open`).

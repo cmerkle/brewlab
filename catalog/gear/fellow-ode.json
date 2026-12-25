@@ -9,6 +9,9 @@
   "details": "Electric flat-burr filter grinder (the first Ode); settings 1–11 with sub-steps.",
   "units": "",
   "burrs": null,
+  "variants": [
+    "Gen 1"
+  ],
   "grindRanges": {
     "scale": "numbered settings 1–11, with two sub-steps between numbers (5.1 = 5⅓, 5.2 = 5⅔)",
     "min": 1,

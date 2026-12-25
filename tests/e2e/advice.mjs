@@ -307,7 +307,7 @@ try {
   check(compared.includes("Trial brew") && compared.includes("Before trial") && compared.includes("4.5★"),
     "the coffee page can revisit a saved trial and compare it with the original brew");
 } catch (e) {
-  check(false, e.message.split("\n")[0]);
+  check(false, `${e.message.split("\n")[0]} ${/advice\.mjs:\d+/.exec(e.stack)?.[0] ?? ""}`);
   await p.screenshot({ path: "advice-fail.png" }).catch(() => {});
 }
 check(errors.length === 0, `no page errors${errors.length ? `: ${errors.join("; ")}` : ""}`);

@@ -9,6 +9,10 @@
   "details": "Compact single-dose electric grinder with 38 mm conical burrs and a stepless dial (Gen 1 and Gen 2 share one chart).",
   "units": "",
   "burrs": "38 mm conical burrs",
+  "variants": [
+    "Gen 1",
+    "Gen 2"
+  ],
   "grindRanges": {
     "scale": "numbers from zero (burrs closed), stepless",
     "contactDial": 0,

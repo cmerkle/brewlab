@@ -93,7 +93,7 @@ test("reading a file: only Brewlab items files, with a reason otherwise", () => 
   const bad = (t) => { const r = readItemsFile(t); assert.equal(r.ok, false); return r.error; };
   assert.match(bad("nope"), /isn't JSON/);
   assert.match(bad(JSON.stringify({ kind: "brewlab-export" })), /full Brewlab export/);
-  assert.match(bad(JSON.stringify({ coffeejson: "1.3", recipes: [] })), /CoffeeJSON/);
+  assert.match(bad(JSON.stringify({ coffeejson: "1.3", recipes: [] })), /tap \+ and choose Import from CoffeeJSON…/);
   assert.match(bad(JSON.stringify({ format: "brewlab-items", version: 2, recipes: [{ name: "x" }] })), /newer Brewlab/);
   assert.match(bad(JSON.stringify({ format: "brewlab-items", version: 1 })), /nothing in it/);
   assert.match(bad(JSON.stringify({ format: "brewlab-items", version: 1, bags: [{ roaster: "x" }] })), /aren't readable/);
@@ -115,4 +115,33 @@ test("one item's export: a recipe takes its gear, water (with its concentrate) a
   assert.deepEqual(ids(linkedChoice(data, "bags", 10, { links: true, recipes: true })), { gear: ["g-b", "g-g"], waters: [1, 2], bags: [10], recipes: [20] });
   assert.deepEqual(ids(linkedChoice(data, "waters", 2, { links: true })), { gear: [], waters: [1, 2], bags: [], recipes: [] });
   assert.deepEqual(ids(linkedChoice(data, "gear", "g-x", { links: true })), { gear: ["g-x"], waters: [], bags: [], recipes: [] });
+});
+
+test("a grinder that states another version isn't the one you have: it's added, and its recipe keeps its own setting", async () => {
+  const b = await instance("versions");
+  try {
+    const mine = await b.call("POST", "/api/gear", { name: "Example Mill", type: "grinder", variants: ["Gen 1"] });
+    const file = (variants, extra = {}) => { const r = readItemsFile(JSON.stringify({ format: "brewlab-items", version: 1, gear: [{ id: "x", name: "Example Mill", type: "grinder", variants, ...extra }],
+      recipes: [{ id: 1, name: `Cup ${variants}`, doseG: 15, waterG: 250, grinderId: "x", grindSetting: 12, steps: [{ label: "Pour", targetWaterG: 250, atSec: 0 }] }] })); assert.ok(r.ok); return r.file; };
+    const run = async (f) => { const plan = planImport(f, await b.lists()); const out = await runImport(plan, new Set(), b.call); assert.ok(out.every((o) => o.ok), JSON.stringify(out)); return plan; };
+    const plan = await run(file(["Gen 2"]));
+    assert.deepEqual([plan[0].existingId, plan[0].label], [null, "Example Mill (Gen 2)"]);
+    let { gear, recipes } = await b.lists();
+    const other = gear.find((g) => g.variants?.[0] === "Gen 2");
+    assert.ok(other && other.id !== mine.id);
+    assert.deepEqual(recipes.map((r) => [r.grinderId, r.grindSetting]), [[other.id, 12]]);
+    // Written differently, or not stated: one you have (the same version first), nothing added.
+    assert.equal(planImport(file(["GEN-2"]), await b.lists())[0].existingId, other.id);
+    assert.equal(planImport(file(["gen1"]), await b.lists())[0].existingId, mine.id);
+    assert.ok(planImport(file(null), await b.lists())[0].existingId);
+    // Library gear: an older file without a version gets the library's; one stating another version isn't the library's model.
+    const lib = { catalogId: "fellow-ode", name: "Fellow Ode (Gen 1)" };
+    await run(file(null, lib));
+    ({ gear } = await b.lists());
+    assert.deepEqual(gear.find((g) => g.catalogId === "fellow-ode").variants, ["Gen 1"]);
+    await run(file(["Prototype"], lib));
+    ({ gear } = await b.lists());
+    assert.equal(gear.filter((g) => g.catalogId === "fellow-ode").length, 1);
+    assert.deepEqual(gear.find((g) => g.variants?.[0] === "Prototype").catalogId, null);
+  } finally { b.close(); }
 });

@@ -115,3 +115,30 @@ test("answer-spread shades: neighbouring stops stay apart on every preset and ac
     steps.forEach((bg, i) => assert.ok(contrast(pal.distInk[i], bg) >= 4.5, `${at}: the number on stop ${i + 1} under 4.5:1`));
   }
 });
+
+test("a donut showing every row: 24 slice colours that stand out on every card and from each other, colour-blind vision included", () => {
+  // Machado et al. 2009, severity 1, on linear RGB: protanopia, deuteranopia, tritanopia.
+  const CVD = [[[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+    [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
+    [[1.255528, -0.076749, -0.178779], [-0.078411, 0.930809, 0.147602], [0.004733, 0.691367, 0.3039]]];
+  const seen = (hex, m) => {
+    const lin = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return "#" + m.map((r) => Math.max(0, Math.min(1, r[0] * lin[0] + r[1] * lin[1] + r[2] * lin[2])))
+      .map((c) => Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)).toString(16).padStart(2, "0")).join("");
+  };
+  const apart = (a, b) => { const [x, y] = [toOklab(a), toOklab(b)]; return 100 * Math.hypot(...x.map((v, i) => v - y[i])); };
+  for (const mode of ["light", "dark"]) {
+    const block = mode === "light" ? css.slice(css.indexOf(":root {")) : css.slice(css.indexOf(':root[data-theme="dark"] {'));
+    const cat = (n) => block.match(new RegExp(`--cat-${n}: (#[0-9a-f]{6});`))[1];
+    const more = Array.from({ length: 17 }, (_, i) => cat(i + 9)), slices = [1, 2, 3, 4, 5, 6, 7].map(cat).concat(more);
+    for (const p of THEME_PRESETS) for (const c of more) assert.ok(contrast(c, p[mode].surface) >= 3, `${p.id} ${mode} ${c}: ${contrast(c, p[mode].surface).toFixed(2)}`);
+    slices.forEach((a, i) => slices.slice(Math.max(i + 1, 7)).forEach((b) => assert.ok(apart(a, b) >= 10, `${mode} ${a} ${b}: ${apart(a, b).toFixed(1)}`)));
+    // Neighbours round the ring; past 24 the added colours start over, so the last meets the first of them; any added one can end the ring beside the first.
+    const pairs = more.map((c, i) => [i ? more[i - 1] : slices[6], c]).concat([[more[16], more[0]]]);
+    for (const [a, b] of pairs) {
+      assert.ok(apart(a, b) >= 18, `${mode} neighbours ${a} ${b}`);
+      for (const m of CVD) assert.ok(apart(seen(a, m), seen(b, m)) >= 12, `${mode} neighbours ${a} ${b}, colour-blind: ${apart(seen(a, m), seen(b, m)).toFixed(1)}`);
+    }
+    for (const c of more) for (const m of CVD) assert.ok(apart(seen(c, m), seen(slices[0], m)) >= 7.5, `${mode} ${c} closing the ring`);
+  }
+});

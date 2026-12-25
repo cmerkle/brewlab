@@ -1,0 +1,29 @@
+{
+  "coffeejson": "1.4",
+  "recipes": [
+    {
+      "title": "A shot timed as a window",
+      "method": "espresso",
+      "basis": "yield",
+      "coffee": { "value": 18, "unit": "gram" },
+      "yield": { "min": 30, "max": 40, "unit": "gram" },
+      "finish_window_s": { "min": 25, "max": 30 }
+    },
+    {
+      "title": "A pour-over with a target inside its window",
+      "method": "pour_over",
+      "brewer": { "id": "hario-v60" },
+      "coffee": { "value": 15, "unit": "gram" },
+      "water": { "value": 225, "unit": "gram" },
+      "finish_s": 165,
+      "finish_window_s": { "min": 150, "max": 180 }
+    },
+    {
+      "title": "A ceiling and no floor",
+      "method": "immersion",
+      "coffee": { "value": 20, "unit": "gram" },
+      "ratio": 15,
+      "finish_window_s": { "max": 180 }
+    }
+  ]
+}

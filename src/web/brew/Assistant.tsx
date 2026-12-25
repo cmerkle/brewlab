@@ -66,7 +66,7 @@ const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "u
     ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
   recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"],
     ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
-  gear: [["name", "Name"], ["type", "Type"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["defaultMethod", "Grind category"]],
+  gear: [["name", "Name"], ["type", "Type"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["variants", "Version or sizes"], ["defaultMethod", "Grind category"]],
   bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["decaffeination", "Decaffeination", "decaf"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
     ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "usd"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
   waters: [["name", "Name"], ["volume", "Volume"], ["volumeUnit", "Volume unit"], ["notes", "Notes", "text"]],
@@ -79,6 +79,10 @@ export function libraryMatch(draft: AssistantGearDraft, items: LibGear[]): LibGe
   const name = norm(draft.name ?? ""), full = norm(`${draft.brand ?? ""} ${draft.name ?? ""}`);
   if (name.length < 3) return null;
   const typed = items.filter((g) => !draft.type || draft.type === "other" || g.type === draft.type);
+  // A grinder's stated version is part of the library's name ("Fellow Ode" + "Gen 2").
+  const version = draft.type === "grinder" && draft.variants?.length === 1 ? norm(draft.variants[0]) : "";
+  const versioned = version ? typed.find((g) => [`${name} ${version}`, `${full} ${version}`].includes(norm(g.name))) : undefined;
+  if (versioned) return versioned;
   const exact = typed.find((g) => [name, full].includes(norm(g.name)) || [name, full].includes(norm(`${g.brand ?? ""} ${g.name}`)));
   if (exact) return exact;
   const close = typed.filter((g) => { const n = norm(g.name); return n.length >= 4 && (full.includes(n) || n.includes(full)); });
@@ -310,7 +314,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       // A suggested Aiden profile rides alongside the form (the recipe editor shows it and saves it with the recipe).
       return { f, ...(d.aidenProfile ? { aiden: d.aidenProfile } : {}) };
     }
-    if (kind === "gear") return { f: only(d, ["name", "type", "brand", "details", "units", "burrs", "defaultMethod"]) };
+    if (kind === "gear") return { f: only(d, ["name", "type", "brand", "details", "units", "burrs", "variants", "defaultMethod"]) };
     if (kind === "bags") return { f: only(d, ["name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "purchaseDate", "tastingNotes", "amountG", "price", "url", "notes"]) };
     return { f: only(d, ["name", "baseId", "volume", "volumeUnit", "notes"]), ...(d.additives?.length ? { lines: d.additives.map((l: any) => ({ ...l, concentrateId: l.concentrateId ?? null })) } : {}) };
   };

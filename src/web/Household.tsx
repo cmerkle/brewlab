@@ -768,7 +768,7 @@ interface SmtpView {
   fromEnv: boolean;
 }
 
-function EmailCard() {
+export function EmailCard({ onChange }: { /** Saved or turned off. */ onChange?: () => void }) {
   const { act, toast } = useData();
   const { me, reload } = useMe();
   const [v, setV] = useState<SmtpView | null>(null);
@@ -790,16 +790,16 @@ function EmailCard() {
   );
   return (
     <section className="card stack" data-testid="email-card">
-      <CardHead title="Email" info={<>Optional. With your own mail server (SMTP), Brewlab can email password-reset links and invites. Nothing else is ever sent.</>}>
+      <CardHead title={me.signin ? "Email" : "Mail server"} info={<>Optional. With your own mail server (SMTP), Brewlab can email password-reset links, invites and the reminders people turn on for themselves in Settings → Notifications. Nothing else is ever sent.</>}>
         <span className="small muted">{v.fromEnv ? "set by the server" : s ? "on" : "off"}</span>
       </CardHead>
       {v.fromEnv ? <p className="hint">Set with SMTP_* environment variables on the server.</p> : !open ? (
         <div className="row wrap">
           <button onClick={() => setOpen(true)}>{s ? "Edit…" : "Set up…"}</button>
-          {s && <button className="danger" onClick={() => act(async () => { setV(await api.del<SmtpView>("/api/auth/smtp")); await reload(); }, "Email turned off")}>Turn off</button>}
+          {s && <button className="danger" onClick={() => act(async () => { setV(await api.del<SmtpView>("/api/auth/smtp")); await reload(); onChange?.(); }, "Email turned off")}>Turn off</button>}
         </div>
       ) : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { setV(await api.put<SmtpView>("/api/auth/smtp", { ...f, port: Number(f.port) })); setOpen(false); await reload(); }, "Saved"); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); act(async () => { setV(await api.put<SmtpView>("/api/auth/smtp", { ...f, port: Number(f.port) })); setOpen(false); await reload(); onChange?.(); }, "Saved"); }}>
           {field("host", "Mail server", "Like smtp.fastmail.com, or your own relay.")}
           <div className="grid2">
             <div className="field">

@@ -15,6 +15,54 @@
 - Aiden profiles are read strictly: a brew.link of a kind Brewlab doesn't know (a cold brew profile) or with settings of the wrong type is refused with a reason instead of being guessed. Pulses can be 1–60 s apart, as Fellow documents. With a basket's pulses off, its brew temperature is shown and editable; temperatures in °F show a decimal so neighbouring half degrees differ.
 - Importing a brew.link asks which basket the recipe is for and is also in Recipes' + menu. A recipe and its Aiden profile are saved together (import, the assistant, Edit recipe), and a profile only goes with a recipe whose brewer takes them; a recipe moved to another brewer can still remove its profile. Brewlab JSON files carry a brewer's *Brew profiles* and a recipe's Aiden settings (never the brew.link or the Aiden it's on).
 - Aiden profiles, safer sends: a profile whose Aiden is gone from your account asks where to send it, even when only one other is left; a profile removed and made again while the old one was still being sent doesn't get the old one's link; *Make brew.link* after a failed link shares the profile that's already on your Aiden without writing it again; and one send keeps to one Fellow account. The profile sheet also says when the first pour waits (the Aiden pulses straight away) and when pours a few seconds uneven become even pulses, and the assistant's profile is refused if a pulse temperature it gives is out of range. Importing a Brewlab JSON file saves a recipe without its Aiden profile only when the profile is the problem, and says so in the results; a restore keeps a brewer's *Brew profiles: None*.
+
+## 0.25.1
+
+- CoffeeJSON: a step that stirs, waits or presses while the water goes to a target is named for what it is ("Stir", with its target)
+  instead of as a pour.
+- CoffeeJSON: changing a recipe's dose or other numbers keeps the publisher's translations when you share it, and changing some wording
+  drops only the translations of that wording. Before, any change to the steps, name or notes dropped them all.
+
+## 0.25.0
+
+- **CoffeeJSON 1.4.** Brewlab reads and writes the format's new version. A file with a damaged entry opens without it (and says so)
+  instead of being refused. A coffee marked as single origin that lists several places opens as one coffee instead of a blend. A brew
+  time given as a window (2:30–3:00) is kept in the notes, and its end is the target time unless the recipe also gives one time. Water in
+  millilitres counts as 1 g per mL (225 mL is 225 g; it was weighed at the recipe's temperature before), an amount of 0 reads as
+  missing, and a grind setting written as a bare number is read instead of dropped.
+- **A grinder's version counts.** A CoffeeJSON recipe for a Fellow Ode Gen 2 no longer fills in its setting on a Gen 1, whose dial is
+  different: it's converted. When only the recipe or only your grinder names a version, the setting is used with a note to check it.
+  Grinders have a *Version* field in the gear editor, filled in for library grinders that need it, and the assistant can fill it in. The library's Ode
+  Gen 2 is recognized in CoffeeJSON recipes and shared by its id. Importing Brewlab JSON doesn't take a grinder of another version for yours.
+- Sharing a CoffeeJSON recipe or coffee you changed keeps more of the original: a recipe in millilitres stays in millilitres when you
+  scale it, the author's own paragraphs stay when you edit the notes, and a coffee's varieties stay when you change its origin.
+- Opening CoffeeJSON: what was left out is said at the top, also when a single recipe opens straight away. With a keyboard or a screen reader,
+  focus goes to the list, and each button names its coffee or recipe.
+
+## 0.24.0
+
+- **Show all in Insights.** A chart that folds its smaller groups into "Other" has a *Show all* button that lists every one,
+  such as every roaster you've had. Bars, donuts and tables all follow it; a donut has 24 colours
+  before they repeat. It's also on *What you rate highest*.
+- Insights: the same amount always shows the same share in a donut, a very small group shows as "<1%" with its slice widened a little, and
+  coffee shared by a household can no longer add up to 101% of its grams.
+- With a keyboard or a screen reader, each group in a donut is one stop (its row in the list) instead of two.
+
+## 0.23.0
+
+- Brews saved without a connection are kept on your device and sent when Brewlab answers again. The Brew Log lists what's waiting, with *Try now* and *Discard*; a brew the server won't take (its bag was deleted meanwhile, say) says why and can be saved without what's gone. On a shared browser, a waiting brew is only ever saved for the person who made it. The app has to be open already: starting it still needs a connection, and so do photos.
+- *What should I brew?* on the Stash suggests a bag and one of your recipes for it, from freshness, what's left and your ratings, and says when your coffee is running low at your pace. Turn it off, or change when a bag or the stash counts as low, in Settings → Brewing.
+- *Gear care*, off by default: maintenance reminders by grams ground, brews made or days, whichever comes first. Settings → Brewing turns it on and has one interval for all your grinders and one for all your brewing machines (espresso machines and drip coffee makers, not drippers). In the gear editor, one piece can have its own interval or none, and more reminders on top: a backflush, a descale, a deep clean or anything you name, each with its own interval and log. The Gear tab shows where each stands and gets a dot when something is due, and each reminder has its own *Done* (with *Undo*) that starts its count again; *Care log* has earlier dates and past entries. The starting numbers are catalog data (`catalog/gear-care.json`) and rules of thumb: your gear's manual comes first.
+- Settings → *Notifications*: gear care reminders by push and by email. Push is turned on per device (on an iPhone, from the Home Screen app over HTTPS) and arrives while Brewlab is closed; email needs your mail server and an address on your account. You're told once each time something comes due: right after the brew that gets a task to its brews or grams (or at the daily check, if you prefer), and at the daily check, from the hour you choose, for what counts days. Both are off by default, each has *Send a test*, and signing out turns push off for that device. Push goes through the browser maker's push service, encrypted for your device.
+- With sign-in off, the mail server can now be set up too, in Settings → Notifications.
+- Saving a brew again after the reply got lost no longer adds it twice, also after a restore, and changes made in between are kept.
+- A finished brew you haven't saved yet is kept until you save or discard it (it was dropped three hours after it started), and is dated when you finished it.
+- A broken link into the app opens a page instead of a blank screen, and a page that fails says so with a way out.
+- Faster: pages and data are sent compressed, app files are cached for good, a long Brew Log draws as you scroll, and looking up what's left of each bag no longer reads the whole log.
+- Updated the HTML parser used by the link importer (security advisories in its dependencies), and a malformed photo address is "not found" instead of a server error.
+
+## 0.22.0
+
 - Brew Log → *Photos*: every photo on your brews as a grid by month, newest first, each dated (and rated). The log's search and filters apply. Tap one to see it large and step through newer and older photos (arrows or a swipe); *Open brew* goes to the brew. Good for following latte art over time. The large view stays open when an iPhone Duo folds or the phone rotates, and in landscape the photo sits beside its caption.
 - Milk drinks: espresso and moka brews and recipes can say what they were made into (espresso, ristretto, lungo, americano, macchiato, cortado, flat white, cappuccino, latte, mocha, iced latte or your own) and the milk (grams and type). Brew setup and the log start from the recipe's drink, Re-brew keeps it, the log card and brew page show it, and the Log and Insights can filter by drink and milk. For next time keeps judging the shot, and the assistant sees and drafts drinks. CoffeeJSON shares the milk as a `milk` addition (a drink without milk as a `Drink: …` paragraph of the notes) and reads both back, your own drink and milk words included; changing the milk of a recipe that came from CoffeeJSON keeps the sender's other additions and milk details. A drink left over after switching to a method that isn't espresso or moka says saving clears it, and the assistant's one-tap Apply leaves such a change to the editor. 0 g of milk counts as no amount. Picking a drink that takes no milk (an espresso) clears the milk; picking a milk drink again brings it back. Recipes can be searched and filtered by drink, Insights → Setup counts drinks and milks, the timer shows the drink, Recommend a brew can suggest one, the assistant can search by drink, and the Grafana dashboard has a Milk drinks row. The drink and milk lists are catalog data (`catalog/brew-vocab.json`); seed files can carry them.
 - Insights' *Gear* tab is now *Setup*, its section *What you brew with*: besides brewers and grinders it ranks recipes, grind categories, waters, drinks and milks. Old links to the Gear tab open Setup.

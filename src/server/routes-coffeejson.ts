@@ -1,6 +1,7 @@
 // CoffeeJSON (src/shared/coffeejson.ts, docs/COFFEEJSON.md): open what someone sent, share a recipe or a bag.
 // All of it only reads: opening returns drafts for the bag and recipe editors (nothing is saved until the person saves),
 // sharing returns the document and its link. Nothing here calls out, so the online demo can use them too.
+import { versionMatch } from "../shared/variants.js";
 import { loadBrewVocab } from "./catalog.js";
 import express, { type Request, type Response } from "express";
 import zlib from "node:zlib";
@@ -87,8 +88,10 @@ export function coffeeJsonRouter(db: DB) {
   const r = express.Router();
   const bad = (res: Response, msg: string, code = 400, kind?: string) => res.status(code).json({ error: msg, ...(kind ? { kind } : {}) });
   const myGear = (req: Request): Grinder[] => visibleRows(db, uidOf(req), "gear", { order: "name" }).map(gearRow);
-  const libraryGrinder = (id: string): Grinder | null => {
-    const c = loadCatalog().gear.find((g) => g.type === "grinder" && g.coffeejsonId === id);
+  /** The library's grinder for a CoffeeJSON id: the version the sender names, else the first (whose version is then said). */
+  const libraryGrinder = (id: string, variant: string | null): Grinder | null => {
+    const all = loadCatalog().gear.filter((g) => g.type === "grinder" && g.coffeejsonId === id);
+    const c = all.find((g) => versionMatch(variant ? [variant] : [], g.variants) === "same") ?? all[0];
     return c ? gearRow(gearFromCatalog(c)) : null;
   };
   const shareError = (res: Response) => bad(res, "Brewlab couldn't make a valid CoffeeJSON share from the saved details.", 422);
@@ -107,7 +110,7 @@ export function coffeeJsonRouter(db: DB) {
     try {
       const registry = registryLookup();
       const today = realDate(req.body?.today) ? req.body.today : todayLocal(); // the device's local day, else the server's
-      const ctx: ReadContext = { gear: myGear(req), libraryGrinder: (id) => libraryGrinder(registry(id)?.id ?? id), registry, langs, vocab: cjVocab(), countryName, today,
+      const ctx: ReadContext = { gear: myGear(req), libraryGrinder: (id, variant) => libraryGrinder(registry(id)?.id ?? id, variant), registry, langs, vocab: cjVocab(), countryName, today,
         milkTypes: (loadBrewVocab().vocab.milkTypes ?? []).map((m) => m.label), drinks: (loadBrewVocab().vocab.drinks ?? []).map((d) => d.label), drinkMethods: loadBrewVocab().vocab.drinkMethods };
       const out = readCoffeeJson(decodeCoffeeJsonInput(input), ctx);
       // The Stash's own rule for the same coffee: name + roaster, among bags not finished.
@@ -152,7 +155,7 @@ export function coffeeJsonRouter(db: DB) {
     if (!checked) return shareError(res);
     const doc = nfc({ coffeejson: COFFEEJSON_VERSION, generator: generator(), recipes: [checked.el] });
     if (!validShare(schema, doc)) return shareError(res);
-    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson, leftOut: checked.notes });
+    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson && !checked.rewritten, leftOut: checked.notes });
   });
 
   /**
@@ -198,7 +201,7 @@ export function coffeeJsonRouter(db: DB) {
     const notesFromRoaster = !!carried && Array.isArray((carried.raw as any)?.roaster_notes) && (carried.base as BagBase).tastingNotes === bagBase(bag).tastingNotes;
     // The names say what's in the file: with recipes, the ones that fit (and the ones left out); without, the ones there are.
     const included = withRecipes ? rows.slice(0, recipes.length) : rows;
-    res.json({ document: doc, filename: coffeeJsonFileName(bag.name), link: coffeeJsonLink(doc), leftOut, recipeCount: rows.length, fromCoffeeJson: bag.fromCoffeeJson,
+    res.json({ document: doc, filename: coffeeJsonFileName(bag.name), link: coffeeJsonLink(doc), leftOut, recipeCount: rows.length, fromCoffeeJson: bag.fromCoffeeJson && !checked.rewritten,
       hasNotes: bag.tastingNotes.length > 0, notesFromRoaster, recipeNames: included.map((x) => x.name), recipesLeftOut: withRecipes ? rows.slice(recipes.length).map((x) => x.name) : [],
       recipesWithNotes: included.filter((x) => x.notes?.trim()).map((x) => x.name) });
   });

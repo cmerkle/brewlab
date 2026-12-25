@@ -1,3 +1,5 @@
+import { DEFAULT_BREW_NEXT, type BrewNextSettings } from "../shared/brewnext";
+import { DEFAULT_GEAR_CARE, type CareItem, type CareTask, type GearCareSettings } from "../shared/care";
 import { contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -105,6 +107,12 @@ export interface Settings {
   sharing: Sharing;
   /** Brew improvement suggestions (src/shared/suggest.ts). */
   brewAdvice: BrewAdviceSettings;
+  /** The Stash's "What should I brew?" card and when coffee counts as low. */
+  brewNext: BrewNextSettings;
+  /** Gear care reminders (src/shared/care.ts). */
+  gearCare: GearCareSettings;
+  /** Reminders sent to you: by email, the hour of the daily check, and whether brews can set one off (push itself is per device). */
+  notifications: { email: boolean; hour: number; when: "due" | "daily" };
   /** Sign-in sessions (the admin's): signed out after this many minutes without use. */
   sessions: { minutes: number };
 }
@@ -113,6 +121,7 @@ export interface Sharing { gear: boolean; stash: boolean; water: boolean; recipe
 export interface DemoInfo { idleMinutes: number; repo: string }
 export interface SetupState { onboarded: boolean; empty: boolean; settings: Settings; timeZone?: string; demo?: DemoInfo | null }
 
+interface CareData { tasks: CareTask[]; items: CareItem[] }
 interface Data {
   loaded: boolean;
   /** First-run state + preferences (null until loaded). */
@@ -126,6 +135,11 @@ interface Data {
   brews: Brew[];
   bags: Bag[];
   water: WaterRecipe[];
+  /** Gear care: the tasks, and where each stands on your gear (no items while reminders are off). */
+  care: CareData;
+  setCare: (c: CareData) => void;
+  /** Read the reminders again (opening Gear, a tapped notification). */
+  refreshCare: () => Promise<void>;
   reload: (what?: ("gear" | "recipes" | "brews" | "bags" | "water")[]) => Promise<void>;
   toast: (msg: string, kind?: "ok" | "err") => void;
   /** Run an action, toasting `ok` on success and the error message on failure. */
@@ -150,6 +164,9 @@ export const DEFAULT_SETTINGS: Settings = {
   freshness: DEFAULT_FRESHNESS,
   sharing: { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false },
   brewAdvice: DEFAULT_BREW_ADVICE,
+  brewNext: DEFAULT_BREW_NEXT,
+  gearCare: DEFAULT_GEAR_CARE,
+  notifications: { email: false, hour: 9, when: "due" },
   sessions: { minutes: 180 * 1440 },
 };
 
@@ -345,6 +362,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [brews, setBrews] = useState<Brew[]>([]);
   const [bags, setBags] = useState<Bag[]>([]);
   const [water, setWater] = useState<WaterRecipe[]>([]);
+  const [care, setCareState] = useState<CareData>({ tasks: [], items: [] });
+  // Only the latest answer counts: a slow refresh doesn't undo a Done or Undo made meanwhile.
+  const careTurn = useRef(0);
+  const setCare = useCallback((c: CareData) => { careTurn.current++; setCareState(c); }, []);
+  const refreshCare = useCallback(async () => {
+    const turn = ++careTurn.current;
+    const c = await api.get<CareData>("/api/care");
+    if (turn === careTurn.current) setCareState(c);
+  }, []);
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string }[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetup] = useState<SetupState | null>(null);
@@ -362,7 +388,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const settings = await api.put<Settings>("/api/settings", patch);
     if (patch.waterUnit) setPref("waterUnit", patch.waterUnit);
     setSetup((s) => (s ? { ...s, settings } : s));
-  }, []);
+    if (patch.gearCare) await refreshCare();
+  }, [refreshCare]);
 
   const reload = useCallback(async (what: ("gear" | "recipes" | "brews" | "bags" | "water")[] = ["gear", "recipes", "brews", "bags", "water"]) => {
     await Promise.all([
@@ -371,8 +398,19 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       what.includes("brews") && api.get<Brew[]>("/api/brews").then(setBrews),
       what.includes("bags") && api.get<Bag[]>("/api/inventory").then(setBags),
       what.includes("water") && api.get<WaterRecipe[]>("/api/water").then(setWater),
+      // Reminders move with brews and gear. A miss here never fails the save that asked for the reload.
+      (what.includes("gear") || what.includes("brews")) && refreshCare().catch(() => {}),
     ]);
-  }, []);
+  }, [refreshCare]);
+  // Days pass and others brew while the app stays open: look again when it comes back to the front.
+  const careOn = Boolean(setup?.settings.gearCare.enabled);
+  useEffect(() => {
+    if (!careOn) return;
+    let at = Date.now();
+    const look = () => { if (document.visibilityState === "hidden" || Date.now() - at < 10_000) return; at = Date.now(); refreshCare().catch(() => {}); };
+    window.addEventListener("focus", look); document.addEventListener("visibilitychange", look);
+    return () => { window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
+  }, [careOn, refreshCare]);
   const toast = useCallback((msg: string, kind: "ok" | "err" = "ok") => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, msg, kind }]);
@@ -405,7 +443,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [reload, reloadSetup, toast]);
 
   return (
-    <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, reload, toast, act }}>
+    <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, care, setCare, refreshCare, reload, toast, act }}>
       {children}
       {/* At the document root, outside what an open dialog makes inert, so it's still announced. */}
       {createPortal(

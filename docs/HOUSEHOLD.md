@@ -243,12 +243,12 @@ Environment variables replace that half of the settings (Settings then shows it 
 | `LDAP_URL`, `LDAP_BASE_DN`, `LDAP_BIND_DN`, `LDAP_BIND_PASSWORD` | The directory |
 | `LDAP_USER_FILTER` (default `(cn={username})`), `LDAP_ADMIN_GROUP`, `LDAP_ALLOWED_GROUP`, `LDAP_TLS_INSECURE=1` | Optional |
 
-## Email (password resets and invites)
+## Email (password resets, invites and reminders)
 
 **Settings → Household → Email** (admins): your own mail server's host, security (STARTTLS on 587,
 TLS on 465, or none for a relay on your network), username and password (write-only), the sender,
-and Brewlab's address (links in emails start with it). **Send test** checks it. Brewlab sends
-nothing else.
+and Brewlab's address (links in emails start with it). **Send test** checks it. Besides
+those links, Brewlab only sends the reminders someone turned on for themselves (Settings → Notifications).
 
 Or set it on the server: `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY` (`starttls` / `tls` / `none`),
 `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` and `PUBLIC_URL`.

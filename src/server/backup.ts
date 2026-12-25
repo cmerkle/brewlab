@@ -114,7 +114,7 @@ export function mirrorUploads(db: DB): { copied: number; removed: number; files:
   return { copied, removed, files: live.length };
 }
 
-const TABLES = ["gear_items", "water_recipes", "recipes", "brews", "inventory_items", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses"];
+const TABLES = ["gear_items", "water_recipes", "recipes", "brews", "inventory_items", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "user_settings", "discover_state", "brew_drinkers", "bag_notes", "brew_suggestions", "coffee_uses", "gear_care", "brew_ops"];
 
 export function exportAll(db: DB) {
   const out: Record<string, unknown> = { app: "brewlab", exportedAt: nowIso() };
