@@ -128,7 +128,7 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
     <FullScreen title="Open CoffeeJSON" onClose={onClose}>
       <div className="stack form grouped" data-testid="cj-import">
         {doc ? (<>
-          <p className="muted small" ref={intro} tabIndex={-1}>
+          <p className="muted small cj-intro" ref={intro} tabIndex={-1}>
             {doc.beans.length ? "Add the coffee to your Stash to brew it and link its recipes to the bag; open a recipe to check it, save it or brew it." : "Open a recipe to check it, then save it or brew it."}
             {doc.generator && <> Made with {doc.generator}.</>}
           </p>
@@ -169,7 +169,7 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
           </>)}
           <div className="row"><button type="button" className="link" onClick={onBack}>Open something else</button></div>
         </>) : (<>
-          <p className="muted small" ref={intro} tabIndex={-1}>
+          <p className="muted small cj-intro" ref={intro} tabIndex={-1}>
             CoffeeJSON is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens recipes in the recipe editor with your gear
             (converting the grind for your grinder when it can) and coffees as bags for your Stash. Nothing is saved until you save it.
           </p>
