@@ -46,7 +46,7 @@ Only the recipe forgets it: a profile already on your Aiden stays there, and its
 
 ## The brew.link
 
-Fellow only makes a brew.link for a profile that's saved on an Aiden, so **Create brew.link** needs your Fellow account
+Fellow only makes a brew.link for a profile that's saved on an Aiden, so **Send to Aiden** needs your Fellow account
 (the email and password you use in Fellow's app). It:
 
 1. saves the profile to the Aiden on your account (it stays there, like a profile you made in Fellow's app); with more
@@ -55,10 +55,28 @@ Fellow only makes a brew.link for a profile that's saved on an Aiden, so **Creat
    **Make brew.link** tries the link again for that profile (it never adds a second one).
 
 The link shows at the top of the profile (Copy, Share, Open) and on the recipe. Change the profile and the link is
-marked out of date until **Update brew.link**, which changes the same profile on your Aiden and makes a new link. If you deleted the profile on the Aiden, Update makes it again.
+marked out of date until **Update on Aiden**, which changes the same profile on your Aiden and makes a new link. If you deleted the profile on the Aiden, Update makes it again.
 
 If Fellow loses the response to a new profile, Brewlab remembers which brewer it tried and pauses automatic retries.
 Check that brewer in Fellow’s app. You can use an existing copy there, or remove it before choosing **I checked · try again**.
+
+## Brewing on the Aiden
+
+**Brew** on a recipe for the Aiden opens Brew setup with a *Fellow Aiden* card instead of the pours, because the Aiden pours
+by itself. If the profile isn't on your Aiden (or has changed), the main button is **Send to Aiden** / **Update on Aiden**; once
+it's there you go straight on. The next screen takes the timer's place: how much to grind, which basket, which profile to
+choose and the water to set. Tap **Log brew** when it's done. *Use the pour timer instead* is there if you want it.
+
+**Water amounts.** The Aiden's dial only offers certain amounts. Brewlab moves a brew to the nearest one and changes the
+coffee to keep the ratio (40 g / 640 g becomes 40.6 g / 650 g), and says so first. The recipe editor offers the amounts either side; saved
+recipes never change by themselves. Settings → Brewing → Fellow Aiden has the units your Aiden shows and the amounts:
+
+| Units on the Aiden | Default amounts |
+|---|---|
+| Precise (ml) | 150–450 ml in steps of 10, then 500–1500 ml in steps of 50 |
+| Cups | 1–10 cups in half cups, a cup being 150 ml (75 ml steps) |
+
+Fellow doesn't publish these: they come from its cup sizes, a retailer's video and owners' reports. Change them if your Aiden shows others.
 
 ## Importing a brew.link
 
@@ -79,8 +97,8 @@ or a profile for one of your recipes ("an Aiden profile for my Kenya recipe, a l
   one tap, or review in the recipe's editor.
 - Only for recipes on a brewer that takes Aiden profiles, and only profiles within the Aiden's limits: anything else
   is left out, and the reply says why. Nothing is moved to fit.
-- The assistant never makes or sends a brew.link. Tap *Create brew.link* in the recipe's Aiden profile; after a
-  suggested profile replaces one that had a link, *Update brew.link*.
+- The assistant never makes or sends a brew.link. Tap *Send to Aiden* in the recipe's Aiden profile; after a
+  suggested profile replaces one that had a link, *Update on Aiden*.
 
 ## Your Fellow account
 

@@ -1815,6 +1815,10 @@ ol.timeline.steps .step-btns { display: flex; gap: 2px; }
   ol.timeline.steps.editable > li:not(:last-child)::after { top: 29px; bottom: -29px; }
 }
 
+/* Brew on the Aiden: what to do at the machine. */
+.aiden-do { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; }
+.aiden-do li::marker { color: var(--muted); }
+
 @media print {
   html, body, html.tabbar, html.tabbar body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
   .shell, html.tabbar .shell { display: block !important; height: auto !important; background: none !important; }

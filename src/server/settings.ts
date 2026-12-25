@@ -1,4 +1,5 @@
 // Per-instance preferences and first-run ("onboarding") state.
+import { DEFAULT_AIDEN_WATER, validRange } from "../shared/aidenwater.js";
 import fs from "node:fs";
 import { PRESET_IDS, HEX, DEFAULT_APPEARANCE } from "../shared/theme.js";
 import path from "node:path";
@@ -29,6 +30,7 @@ const PrefTagSchema = z.object({
 const PrefListSchema = z.array(PrefTagSchema).max(150).refine((l) => new Set(l.map((t) => t.id)).size === l.length, "Two tags in one list have the same id");
 const SectionSchema = z.object({ prefer: PrefListSchema, avoid: PrefListSchema, exclude: PrefListSchema });
 const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRecord(z.enum(METHODS), z.number().min(-100).max(100)));
+const AmountRanges = z.array(z.object({ from: z.number(), to: z.number(), step: z.number() }).refine(validRange, "Each range needs a start, an end and a step.")).min(1).max(10).nullable();
 export const SettingsSchema = z.object({
   dailyCaffeineLimitMg: z.number().int().positive(),
   tempUnit: z.enum(["C", "F"]),
@@ -71,6 +73,8 @@ export const SettingsSchema = z.object({
   }),
   /** Brew timer: grams per tap of a step's − / + (what you actually poured). */
   pourStepG: z.number().min(0.1).max(50),
+  /** The water amounts a Fellow Aiden can be set to, and whether its screen is in ml or cups (src/shared/aidenwater.ts; null = the defaults). */
+  aidenWater: z.object({ units: z.enum(["ml", "cups"]), ml: AmountRanges, cups: AmountRanges, mlPerCup: z.number().min(50).max(500).nullable() }),
   /** % of a recipe's target time, either side, that still counts as on target (`againstTarget`). */
   targetMarginPct: z.number().min(0).max(50),
   /**
@@ -171,6 +175,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeNudge: { ...DEFAULT_TIME_NUDGE },
   pourStepG: DEFAULT_POUR_STEP_G,
   targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
+  aidenWater: { ...DEFAULT_AIDEN_WATER },
   brewAdvice: { ...DEFAULT_BREW_ADVICE },
   brewNext: { ...DEFAULT_BREW_NEXT },
   notifications: { email: false, hour: 9, when: "due" },

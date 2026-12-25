@@ -2,6 +2,7 @@
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
 // plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
 // goes in the prompt so the model knows what exists; the tools give the details and everything older.
+import { coffeeFor, fitAidenWater } from "../shared/aidenwater.js";
 import { fmtElevation } from "../shared/elevation.js";
 import { fmtTarget, scaleTarget, targetWords } from "../shared/target.js";
 import { z } from "zod";
@@ -535,6 +536,8 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const { doseG: dose, waterG: water } = heldAmounts(r.doseG, r.waterG, a.doseG, a.waterG);
         if (a.waterG != null && a.doseG == null && dose !== r.doseG) why.push(`Coffee ${dose} g to hold the recipe's ratio.`);
         const bagRow = a.bagId != null ? visibleRow(db, uid, "stash", a.bagId) : r.inventoryId != null ? visibleRow(db, uid, "stash", r.inventoryId) : null;
+        const fit = brewer?.profiles === AIDEN_PROFILES ? fitAidenWater(water, settings.aidenWater) : null;
+        if (fit && !fit.exact) why.push(`The Aiden can't be set to ${water} g of water: Brew setup uses ${fit.nearest.label} with ${coffeeFor(fit.nearest.g, water / dose)} g of coffee.`);
         if (a.bagId != null && !bagRow) return { label: "Brew setup", result: { error: "No bag with that id is visible to this person." } };
         if (target && method && setting != null) {
           const roast = roastGrindMove(target, method, setting, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge);

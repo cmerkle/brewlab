@@ -58,6 +58,8 @@ export interface RecipeAiden {
 type Range = { min: number; max: number; step: number };
 export const AIDEN_LIMITS = {
   titleMax: 50,
+  /** Up to this much water takes the single-serve basket (Fellow's guide: 450 ml, 3 cups). */
+  singleServeMaxG: 450,
   ratio: { min: 14, max: 20, step: 0.5 },
   bloomRatio: { min: 1, max: 3, step: 0.5 },
   bloomDuration: { min: 1, max: 120, step: 1 },

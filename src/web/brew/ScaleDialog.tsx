@@ -20,6 +20,8 @@ import { RatioCalculator, RatioFields, useHeldRatio } from "./RatioCalculator";
 import { WaterSelect } from "./Water";
 import { calendarDateForZone, dayKey } from "../../shared/insights";
 import { caffeineShareMg } from "../../shared/caffeine";
+import { AidenBrewScreen, AidenProfileSheet, AidenSetupCard, AidenWaterNote, onAiden, takesAidenProfile, useAidenBrewers } from "./AidenProfile";
+import { coffeeFor, fitAidenWater } from "../../shared/aidenwater";
 import { AdviceCard, BrewTagFields, SliderFields, FollowUpCard, NextTimeBanner } from "./Advice";
 import type { FollowUp, Suggestion } from "../api";
 import { brewedSteps, differsFromPlan, lastPourGroup, plannedTimeline, setStepGrams, setStepStart, withWater, type Timeline } from "../../shared/timeline";
@@ -93,7 +95,7 @@ export interface ActiveBrew {
   waterId?: number | null;
   /** The screen it was on. Brew setup, the timer before Start and a log without the timer are kept too (`notStarted`), so a
    *  reload (iOS Safari moving between a foldable's screens) brings them back; `startAt` is then when it was saved. */
-  phase: "setup" | "timer" | "log";
+  phase: "setup" | "timer" | "aiden" | "log";
   startAt: number;
   notStarted?: boolean;
   /** Brew setup's own steps (edited for this brew) and the water they were made at. */
@@ -295,7 +297,14 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const keptWater = waterId != null ? null : trialWaterName !== undefined ? trialWaterName
     : seen(plan.waterId, waters) == null ? plan.waterName ?? null : null;
   const waterRec = waters.find((w) => w.id === waterId) ?? null;
-  const [phase, setPhase] = useState<"setup" | "timer" | "log" | "done">(resume?.phase ?? (startAtLog ? "log" : startAtTimer ? "timer" : "setup"));
+  // A Fellow Aiden pours by itself: setup sends the recipe's profile, and the "aiden" screen says what to do at the machine
+  // instead of the timer (owner's feedback 2026-12-25). A draft's Brew now starts at setup for it, where the profile is sent.
+  const aidenBrewers = useAidenBrewers();
+  const aiden = takesAidenProfile(plan, aidenBrewers);
+  const aidenRecipe = aiden ? recipes.find((r) => r.id === plan.recipeId) ?? null : null;
+  const aidenTheirs = !!aidenRecipe?.owner;
+  const [aidenSheet, setAidenSheet] = useState<"open" | "send" | null>(null);
+  const [phase, setPhase] = useState<"setup" | "timer" | "aiden" | "log" | "done">(resume?.phase ?? (startAtLog ? "log" : startAtTimer && !aiden ? "timer" : "setup"));
   // The earlier brew whose "For next time" suggestion this brew applied (Brew setup's Apply).
   const [trialUndo, setTrialUndo] = useState<TrialUndo | null>(resume?.trialUndo ?? null);
   const [suggestionFrom, setSuggestionFrom] = useState<number | null>(resume?.suggestionFrom ?? null);
@@ -476,6 +485,16 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     setEndAt(null);
     setPhase("timer");
   };
+  /** On to the machine: water the Aiden can't be set to becomes the nearest it can, with the coffee that keeps the ratio. */
+  const toAiden = () => {
+    const fit = water ? fitAidenWater(water, settings.aidenWater) : null;
+    if (fit && !fit.exact && dose && water) setBoth(coffeeFor(fit.nearest.g, water / dose), fit.nearest.g, held.ratio);
+    setAidenSheet(null);
+    setStartAt(null);
+    setEndAt(null);
+    setPhase("aiden");
+  };
+  const mustSend = !!aidenRecipe && !aidenTheirs && !setup?.demo && !onAiden(aidenRecipe.aidenProfile);
   const start = () => {
     chime.unlock();
     lastIdx.current = 0; // the first step is on screen; the next change chimes
@@ -516,7 +535,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     setLogWater(water);
     setLogTemp(tempC);
     setLogTime(null);
-    setLogTl(plannedTimeline(steps));
+    setLogTl(aiden ? null : plannedTimeline(steps)); // the Aiden pours: there are no steps to correct
     setPhase("log");
   };
   const close = () => {
@@ -665,7 +684,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     </Field>
   );
 
-  const title = phase === "setup" ? "Brew setup" : phase === "timer" ? plan.name : phase === "done" ? "For next time" : "Save to Brew Log";
+  const title = phase === "setup" ? "Brew setup" : phase === "timer" ? plan.name : phase === "aiden" ? "Brew on the Aiden" : phase === "done" ? "For next time" : "Save to Brew Log";
   return (
     <>
     <FullScreen
@@ -676,7 +695,14 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         phase === "setup" ? (
           <div className="row">
             <button disabled={!valid} onClick={logOnly} data-testid="log-without-timer">Log brew</button>
-            <button className="primary grow" disabled={!valid} onClick={ready}>Ready to brew</button>
+            {aiden && mustSend
+              ? <button className="primary grow" disabled={!valid} data-testid="aiden-setup-send" onClick={() => setAidenSheet("send")}>{aidenRecipe?.aidenProfile?.deviceProfileId ? "Update on Aiden" : "Send to Aiden"}</button>
+              : <button className="primary grow" disabled={!valid} onClick={aiden ? toAiden : ready}>Ready to brew</button>}
+          </div>
+        ) : phase === "aiden" ? (
+          <div className="row">
+            <button onClick={() => setPhase("setup")}>Back</button>
+            <button className="primary grow" onClick={logOnly} data-testid="aiden-log">Log brew</button>
           </div>
         ) : phase === "timer" ? (
           <div className="row">
@@ -711,10 +737,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
             </RatioFields>
+            {aiden && <AidenWaterNote held={held} onBrew />}
           </div>
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before starting.</div>}
           {target != null && <dl className="card rows"><div data-testid="sd-target"><dt>Target time</dt><dd>{fmtTarget(target)}{timeScale !== 1 ? <span className="small muted"> · Adjusted for dose</span> : null}</dd></div></dl>}
-          {timedSteps && dose !== plan.doseG && (
+          {!aiden && timedSteps && dose !== plan.doseG && (
             <div className="group">
               <Field label="Timing per 2× dose (%)" htmlFor="sd-timing" info="Step times grow by this much for each doubling of the recipe's dose and shrink the same way for each halving. Empty or 0 = recipe times. The default is in Settings → Brewing → Timing for a different dose.">
                 <NumInput id="sd-timing" className="short" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} />
@@ -729,7 +756,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </div>
           )}
           <div className="group">
-          <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp"><TempInput id="sd-temp" value={tempC} onChange={setTempC} /></Field>
+          <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp" hint={aiden ? "For the log. The Aiden brews at its profile's temperatures." : undefined}><TempInput id="sd-temp" value={tempC} onChange={setTempC} /></Field>
           {bagPicker("sd-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
           </div>
@@ -783,9 +810,10 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </section>
           )}
 
-          {scaledTextWarning && <div className="note" role="status">Pour targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setScaledTextWarning(false)}>Dismiss</button></div>}
-          {incompleteWaterTarget(steps, water) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
-          <section className="card">
+          {!aiden && scaledTextWarning && <div className="note" role="status">Pour targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setScaledTextWarning(false)}>Dismiss</button></div>}
+          {!aiden && incompleteWaterTarget(steps, water) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
+          {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} onOpen={() => setAidenSheet("open")} onSkip={toAiden} />}
+          {!aiden && <section className="card">
             <h3 className="eyebrow">Pours</h3>
             <StepList steps={steps}
               onEdit={(i) => setStepEdit({ index: i, step: steps[i] })}
@@ -793,9 +821,14 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               removable={removable}
               onAdd={() => setStepEdit({ index: null, step: { label: "", detail: null, targetWaterG: water, atSec: (steps.at(-1)?.atSec ?? 0) + 30 } })} />
             {own && <button type="button" className="link small" data-testid="steps-reset" onClick={() => setOwn(null)}>Use the recipe's steps</button>}
-          </section>
+          </section>}
           {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: choice.grinderId ?? null, doseG: dose, waterG: water, tempC, grindSetting: grind, ...drinkPayload(drink) } })}>Ask the assistant about this brew</button>}
         </div>
+      )}
+
+      {phase === "aiden" && (
+        <AidenBrewScreen profile={aidenRecipe?.aidenProfile?.profile ?? null} name={plan.name} deviceName={aidenRecipe?.aidenProfile?.deviceName ?? null}
+          dose={dose ?? 0} water={water ?? 0} grind={fmtGrind(grind, grinder)} grinderName={choice.grinderName} onTimer={ready} />
       )}
 
       {phase === "timer" && (
@@ -942,6 +975,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         if (!problem) setStepEdit(null);
         return problem;
       }} />}
+    {aidenSheet && aidenRecipe && <AidenProfileSheet recipe={aidenRecipe} onClose={() => setAidenSheet(null)} onSent={aidenSheet === "send" ? toAiden : undefined} />}
     {calc && <RatioCalculator onClose={() => setCalc(false)} initial={{ doseG: dose, waterG: water }} />}
     </>
   );

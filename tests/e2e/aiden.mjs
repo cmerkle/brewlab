@@ -76,7 +76,7 @@ try {
   const toBottom = () => page.getByRole("button", { name: "Copy settings as text" }).scrollIntoViewIfNeeded();
   for (const again of [false, true]) {
     await toBottom();
-    await page.getByRole("button", { name: "Connect Fellow for a brew.link" }).click();
+    await page.getByRole("button", { name: "Connect Fellow to send" }).click();
     await inView("#ap-email");
     ok(await page.evaluate(() => document.activeElement?.id) === "ap-email", `the Fellow sign-in is on screen and focused${again ? " when tapped again" : ""}`);
   }
@@ -88,7 +88,7 @@ try {
   await page.fill("#ap-password", "correct horse");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await page.getByTestId("aiden-send").waitFor();
-  ok(await page.getByTestId("fellow-connect").count() === 0, "connected: the form goes and Create brew.link appears");
+  ok(await page.getByTestId("fellow-connect").count() === 0, "connected: the form goes and Send to Aiden appears");
 
   // Create the link.
   await toBottom();
@@ -116,7 +116,7 @@ try {
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText("Profile saved").waitFor();
   ok(/You've changed the profile since this link was made/.test(await panel.innerText()), "a saved change marks the link out of date");
-  await page.getByRole("button", { name: "Update brew.link" }).click();
+  await page.getByRole("button", { name: "Update on Aiden" }).click();
   await page.waitForFunction(() => /s2x/.test(document.querySelector("[data-testid=aiden-link]")?.textContent ?? ""));
   ok(stub.state.profiles.size === 1 && stub.state.profiles.get("p0").bloomDuration === 40, "Update changes the same profile on the Aiden");
   await page.getByRole("button", { name: "Back" }).first().click();
@@ -202,6 +202,10 @@ try {
   let made;
   for (let i = 0; i < 50 && !made?.aidenProfile; i++) { made = (await request("GET", "recipes")).find((x) => x.name === "Assistant Batch"); if (!made?.aidenProfile) await page.waitForTimeout(100); }
   ok(made?.aidenProfile?.profile.ratio === 16.5 && made.aidenProfile.profile.batchPulsesNumber === 3 && !made.aidenProfile.link, "Save recipe saves the profile with it (no brew.link until asked)");
+  await page.getByTestId("aiden-send").waitFor();
+  ok(await page.getByTestId("aiden-send").innerText() === "Send to Aiden", "and Send to Aiden is offered at once");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.getByTestId("aiden-sheet").waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Back" }).last().click();
   await page.locator("#re-name").waitFor({ state: "detached" });
   await ask("Profile for Holiday Batch");

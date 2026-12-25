@@ -4,7 +4,7 @@ import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../
 import { CoffeeField } from "./CoffeeField";
 import { aidenProfileText, recipeFingerprint, type AidenProfile } from "../../shared/aiden";
 import { httpUrl } from "../../shared/url";
-import { AidenProfileSheet, ImportBrewLink, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
+import { AidenProfileSheet, AidenWaterNote, ImportBrewLink, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
@@ -12,7 +12,7 @@ import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Brew, type Recipe } from "../api";
-import { useData, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
+import { useData, useDemo, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
 import { GrinderSwitcher, grindFor, grindLabel, methodOf, useGrinders } from "../grindui";
 import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
 import { fmtG, fmtRatio, ratioOf, RATIO_TOGGLES, scaleSteps, scaleStepTimes, timeFactor, hasTimeText, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets, validateBrewPlan, type Step } from "../../shared/brew";
@@ -310,6 +310,9 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const vocab = useVocab();
   const aidenBrewers = useAidenBrewers();
   const [aidenOpen, setAidenOpen] = useState(false);
+  // Saved with a profile the assistant wrote: sending it to the Aiden is the next step, so it's offered at once.
+  const [sendNow, setSendNow] = useState<Recipe | null>(null);
+  const demo = useDemo();
   // Remove (in the Aiden profile row) is applied by Save recipe, like the editor's other changes; Cancel keeps it.
   const [removeAiden, setRemoveAiden] = useState(false);
   // A profile the assistant suggested: shown in the row and saved with the recipe (kept with the draft's other edits).
@@ -422,7 +425,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
       toast("aiden" in aiden && aiden.aiden ? "Recipe saved with its Aiden profile" : "Recipe saved");
       onSaved?.(saved.id);
       // A recommendation stays open after saving, so Brew now is still one tap away.
-      if (!draft && !(initial && onBrew)) onClose();
+      if ("aiden" in aiden && aiden.aiden && !aidenLink && !demo) setSendNow(saved);
+      else if (!draft && !(initial && onBrew)) onClose();
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -472,7 +476,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             }
             if (pendingAiden) return (
               <Field label="Aiden profile" htmlFor="re-aiden-pending"
-                hint={<span data-testid="re-aiden-suggested" className="pre-line">{aidenProfileText(pendingAiden).replace(/(\d+(?:\.\d)?)°C/g, (_m, c) => temp.fmt(Number(c)))}{"\n"}Saved with the recipe{a ? `, replacing its current profile${a.link ? " (then Update brew.link)" : ""}` : ""}.</span>}>
+                hint={<span data-testid="re-aiden-suggested" className="pre-line">{aidenProfileText(pendingAiden).replace(/(\d+(?:\.\d)?)°C/g, (_m, c) => temp.fmt(Number(c)))}{"\n"}Saved with the recipe{a ? `, replacing its current profile${a.link ? " (then Update on Aiden)" : ""}` : ""}.</span>}>
                 <span className="row-actions">
                   <span id="re-aiden-pending" className="muted">{aidenLink ? "From the brew.link" : "From the assistant"}</span>
                   <button type="button" className="date-x" data-testid="re-aiden-drop" aria-label="Leave out the suggested Aiden profile" title="Leave out" onClick={() => setPendingAiden(null)}>×</button>
@@ -504,6 +508,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           </Field>
         </div>
         <DrinkFields idPrefix="re" method={effMethod} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
+        {sendNow && <AidenProfileSheet recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
         {aidenOpen && recipe && (
           <AidenProfileSheet onClose={() => setAidenOpen(false)}
             recipe={{ ...(allRecipes.find((x) => x.id === recipe.id) ?? recipe), name: f.name, brewerId: f.brewerId, doseG: held.dose ?? recipe.doseG, waterG: held.water ?? recipe.waterG, tempC: f.tempC, steps: f.steps }} />
@@ -530,6 +535,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         </div>
         <div className="group">
           <RatioFields held={held} idPrefix="re" waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />
+          {takesAidenProfile(f, aidenBrewers) && <AidenWaterNote held={held} />}
         {draft && f.doseG !== draft.doseG && f.steps.some((s) => (s.atSec ?? 0) > 0) && <>
           <Field label="Timing per 2× dose (%)" htmlFor="re-timing" info="Adjust step times for the change from the recommended dose. Empty or 0 keeps the original times."><NumInput id="re-timing" value={timePct} onChange={setTimePct} min={0} max={100} decimals={1} /></Field>
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}

@@ -1,4 +1,5 @@
 import { DEFAULT_BREW_NEXT, type BrewNextSettings } from "../shared/brewnext";
+import { DEFAULT_AIDEN_WATER, type AidenWater } from "../shared/aidenwater";
 import { DEFAULT_GEAR_CARE, type CareItem, type CareTask, type GearCareSettings } from "../shared/care";
 import { contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -97,6 +98,8 @@ export interface Settings {
   pourStepG: number;
   /** % of a recipe's target time, either side, that still counts as on target. */
   targetMarginPct: number;
+  /** The water amounts a Fellow Aiden can be set to (src/shared/aidenwater.ts). */
+  aidenWater: AidenWater;
   updateCheck: boolean;
   metrics: boolean;
   backupKeep: number | null;
@@ -156,6 +159,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeNudge: DEFAULT_TIME_NUDGE,
   pourStepG: DEFAULT_POUR_STEP_G,
   targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
+  aidenWater: DEFAULT_AIDEN_WATER,
   updateCheck: false,
   metrics: false,
   backupKeep: null,

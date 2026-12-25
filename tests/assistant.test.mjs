@@ -143,7 +143,7 @@ test("assistant: Fellow Aiden profiles on recipe drafts (only for an Aiden, only
   const aiden = (await admin("POST", "/api/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
   const v60 = (await admin("POST", "/api/gear", { name: "Plain dripper", type: "brewer", defaultMethod: "pourover" })).body;
   await admin("POST", "/api/assistant", msg);
-  assert.match(prompt, /takesAidenProfiles/); assert.match(prompt, /ratio 1:14–20 in steps of 0\.5/); assert.match(prompt, /You cannot make or send brew\.links/);
+  assert.match(prompt, /takesAidenProfiles/); assert.match(prompt, /ratio 1:14–20 in steps of 0\.5/); assert.match(prompt, /You cannot send profiles/);
   assert.match(prompt, /"takesAidenProfiles":true/, "the snapshot marks the Aiden");
 
   // Kept, tidied: the title made acceptable, the single-serve temperatures fitted to its 3 pulses.

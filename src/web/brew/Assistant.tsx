@@ -362,7 +362,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
     }
     if (kind === "recipes" && f.steps) lines.push(`Steps: ${was.steps?.length ?? 0} replaced with ${f.steps.length}`);
     else if (kind === "recipes" && stepsFollowWater(f, was)) lines.push("Steps: water targets scaled to the new water");
-    if (kind === "recipes" && start.aiden) lines.push(was.aidenProfile ? `Aiden profile: replaced${was.aidenProfile.link ? " (then Update brew.link)" : ""}` : "Aiden profile: added");
+    if (kind === "recipes" && start.aiden) lines.push(was.aidenProfile ? `Aiden profile: replaced${was.aidenProfile.link ? " (then Update on Aiden)" : ""}` : "Aiden profile: added");
     if (kind === "waters" && start.lines) lines.push(`Minerals: ${was.lines?.length ?? was.additives?.length ?? 0} replaced with ${start.lines.length}`);
     if (kind === "waters" && f.baseId && f.baseId !== was.baseId) lines.push("Base water changed");
     return lines;
