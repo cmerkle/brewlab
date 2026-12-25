@@ -120,6 +120,8 @@ export interface Gear {
   id: string;
   name: string;
   type: "grinder" | "brewer" | "other";
+  /** Brews by itself once started (a drip machine): no pour timer. */
+  automatic?: boolean | null;
   /** Brewers that take brew profiles in a known format ("aiden" = Fellow Aiden). */
   profiles?: string | null;
   brand: string | null;

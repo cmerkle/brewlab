@@ -23,6 +23,9 @@ export const METHOD_LABELS: Record<Method, string> = {
   coldbrew: "Cold brew",
 };
 
+/** Kinds of brewer that brew by themselves once started (gear `automatic`): what a new one starts with. */
+export const AUTOMATIC_KINDS: readonly string[] = ["batch-brewer"];
+
 /** The grind category a kind of brewer uses by default (a brewer's own defaultMethod wins). */
 export const CATEGORY_METHOD: Record<string, Method> = {
   "cone-dripper": "pourover",

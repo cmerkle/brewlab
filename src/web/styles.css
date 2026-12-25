@@ -1830,6 +1830,8 @@ ol.timeline.steps .step-btns { display: flex; gap: 2px; }
 /* Brew on the Aiden: what to do at the machine. */
 .aiden-do { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; }
 .aiden-do li::marker { color: var(--muted); }
+.machine-time { display: grid; justify-items: center; gap: 10px; text-align: center; }
+.machine-time > p { margin: 0; }
 div.group > .field > .aiden-dose { margin-left: auto; padding: 0 12px; }
 div.group[data-testid^="aiden-"] > button.link { min-height: 44px; text-align: left; justify-content: flex-start; }
 

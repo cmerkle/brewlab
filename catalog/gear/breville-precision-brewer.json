@@ -6,5 +6,6 @@
   "type": "brewer",
   "category": "batch-brewer",
   "details": "Drip coffee maker with adjustable temperature and bloom (Sage in the UK and Europe).",
-  "defaultMethod": "batch"
+  "defaultMethod": "batch",
+  "automatic": true
 }

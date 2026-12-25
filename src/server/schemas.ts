@@ -326,6 +326,8 @@ export const GearSchema = z.object({
   variants: z.array(z.string().max(200)).max(20).nullable().optional(),
   grindRanges: GrindRangesSchema,
   defaultMethod: method,
+  /** Brews by itself once started (a drip machine). Omit to keep it; a new brewer then follows its kind. */
+  automatic: z.boolean().nullable().optional(),
   /** Brew-profile format a brewer takes ("aiden" = Fellow Aiden), or null. */
   profiles: z.enum(Object.keys(PROFILE_FORMATS) as [string, ...string[]]).nullable().optional(),
   /** The same model's id in CoffeeJSON's gear registry ("hario-v60"), or null. Omit to keep it. */

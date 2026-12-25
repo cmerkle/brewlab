@@ -7,7 +7,7 @@ import { householdSettings } from "./settings.js";
 import fs from "node:fs";
 import path from "node:path";
 import { type DB, nowIso, deriveStatus } from "./db.js";
-import { toGrindNumber } from "../shared/grind.js";
+import { AUTOMATIC_KINDS, toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
 import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, type OwnedGear, type GearRangeInfo } from "./catalog.js";
 
@@ -236,6 +236,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     db.prepare("INSERT INTO meta (key, value) VALUES ('seededAt', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(t);
   })();
   normalizeGrindSettings(db);
+  fillGearAutomatic(db);
   return report;
 }
 
@@ -492,6 +493,21 @@ export function syncGearWithLibrary(db: DB): { updated: string[]; merged: string
  * espresso-capable (and with no espresso range) gets espresso in grindRanges.unsupported. Runs at
  * startup after syncGearWithLibrary; clears the old column so it runs once per row.
  */
+/**
+ * Brewers from before gear said which brew by themselves (`automatic` NULL: an older install, export or seed): the library's value,
+ * else by kind (a drip coffee maker does). Only fills NULLs, so a choice made in the gear editor stays.
+ */
+export function fillGearAutomatic(db: DB): string[] {
+  const out: string[] = [];
+  for (const g of db.prepare("SELECT id, catalogId, category FROM gear_items WHERE type='brewer' AND automatic IS NULL").all() as { id: string; catalogId: string | null; category: string | null }[]) {
+    const lib = g.catalogId ? catalogGear(g.catalogId) : null;
+    const on = lib ? lib.automatic === true : AUTOMATIC_KINDS.includes(g.category ?? "");
+    db.prepare("UPDATE gear_items SET automatic=? WHERE id=?").run(on ? 1 : 0, g.id);
+    if (on) out.push(g.id);
+  }
+  return out;
+}
+
 /**
  * Brewers installed from the library before it said which take brew profiles (gear.profiles) get the library's
  * value — once (meta.gearProfilesFilled), so choosing "none" in the gear editor afterwards sticks. A restore

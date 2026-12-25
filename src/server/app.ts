@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import cron from "node-cron";
 import { openDb, UPLOAD_DIR, DB_PATH, type DB } from "./db.js";
-import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, syncGearWithLibrary, migrateEspressoCapable, fillGearProfiles, fillGearCoffeeJson } from "./seed.js";
+import { seedIfNeeded, counts, linkGearToCatalog, normalizeGrindSettings, migrateGrindUnits, syncGearWithLibrary, migrateEspressoCapable, fillGearProfiles, fillGearAutomatic, fillGearCoffeeJson } from "./seed.js";
 import { loadCatalog, loadWaterCatalog } from "./catalog.js";
 import { brewRouter, sweepUploads, mayUsePhoto, mayViewBrewPhoto } from "./routes-brew.js";
 import { backupRouter, createBackup } from "./backup.js";
@@ -47,6 +47,7 @@ export function prepareDb(db: ReturnType<typeof openDb>) {
   for (const id of synced.contact) console.log(`[catalog] ${id}: burr contact point added from the gear library`);
   for (const id of migrateEspressoCapable(db)) console.log(`[gear] ${id}: "not espresso-capable" is now "can't do espresso"`);
   for (const id of fillGearProfiles(db)) console.log(`[gear] ${id}: takes brew profiles (from the gear library)`);
+  for (const id of fillGearAutomatic(db)) console.log(`[gear] ${id}: brews by itself, so no pour timer`);
   const cj = fillGearCoffeeJson(db);
   if (cj.length) console.log(`[catalog] CoffeeJSON ids or versions added to ${cj.length} gear item(s) from the library`);
   const tidied = tidyBags(db);

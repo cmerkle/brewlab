@@ -385,6 +385,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   // A recipe for an Aiden is its brew profile: the fields below offer only what the Aiden takes, and its steps are its bloom and pulses.
   // One from elsewhere is made one that fits as it opens (or as its brewer becomes the Aiden), and says what that changed.
   const isAiden = takesAidenProfile(f, aidenBrewers), cold = isAiden && aidenCold(effMethod);
+  // A drip machine: its steps are notes for its own screen (gear `automatic`).
+  const itsBrewer = gear.find((g) => g.id === f.brewerId), selfBrews = !isAiden && itsBrewer?.automatic === true, brewerName = itsBrewer?.name;
   const [prog, setProg] = useState<AidenProfile | null>(() => (resume && "aiden" in resume ? resume.aiden ?? null : null));
   const aidenBase = useMemo(() => {
     if (!isAiden) return null;
@@ -560,6 +562,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         </div>
         {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} idPrefix="ap" /> : <>
         <h3 className="group-title">Steps</h3>
+        {selfBrews && <p className="hint" data-testid="re-automatic">{brewerName} brews by itself, so there are no pours to time. The first step fills it; add only what you do yourself, like stirring the carafe.</p>}
         {draft && !f.steps.some((s) => s.targetWaterG != null && s.targetWaterG > 0) && <div className="note" role="status">No water targets were provided. Review the instructions and add targets if this brew needs timed pours.</div>}
         {quantityWarning && <div className="note" role="status">Water targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setQuantityWarning(false)}>Dismiss</button></div>}
         {draft && noWaterTargets(f.steps) && <div className="note" role="status" data-testid="no-water-targets">This recommendation has no water targets. Add them to the steps so the timer can show each pour and scaling can adjust them.</div>}

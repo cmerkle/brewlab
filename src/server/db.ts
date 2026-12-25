@@ -420,6 +420,8 @@ function migrate(db: DB) {
   if (!has("recipes", "roastLevel")) db.exec("ALTER TABLE recipes ADD COLUMN roastLevel TEXT");
   // Brewers that take brew profiles (gear.profiles: "aiden" = Fellow Aiden), and a recipe's Aiden profile + brew.link (JSON).
   if (!has("gear_items", "profiles")) db.exec("ALTER TABLE gear_items ADD COLUMN profiles TEXT");
+  // Brewers that brew by themselves once started (1 / 0; NULL = not known yet, filled by fillGearAutomatic).
+  if (!has("gear_items", "automatic")) db.exec("ALTER TABLE gear_items ADD COLUMN automatic INTEGER");
   if (!has("recipes", "aidenProfile")) db.exec("ALTER TABLE recipes ADD COLUMN aidenProfile TEXT");
   // Target time: when the brew should finish, in seconds; a brew keeps the target it was brewed to.
   for (const t of ["recipes", "brews"]) if (!has(t, "targetSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN targetSec INTEGER`);

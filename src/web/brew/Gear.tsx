@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
 import { copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo } from "../ui";
-import { METHODS, METHOD_LABELS, CATEGORY_METHOD, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
+import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
 const TYPES = [
@@ -111,6 +111,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     variants: (src?.variants ?? draft?.variants ?? []).join(", "),
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     profiles: (src?.profiles ?? null) as string | null,
+    automatic: src?.automatic === true,
     category: (src?.category ?? "") as string,
     coffeejsonId: src?.coffeejsonId ?? "",
     step: base?.step ?? null as number | null,
@@ -245,7 +246,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
       units: f.type === "grinder" ? f.units || null : null, burrs: f.type === "grinder" ? f.burrs || null : null,
       // A grinder's empty list stays unset, so the library can fill it in later, unless you cleared one ([] = none).
       variants: f.type === "brewer" || (f.type === "grinder" && (f.variants.trim() || src?.variants)) ? f.variants.split(",").map((s) => s.trim()).filter(Boolean) : null,
-      defaultMethod: f.type === "brewer" ? f.defaultMethod : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
+      defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
       ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
@@ -307,7 +308,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
           <select id="ge-cat" value={f.category} onChange={(e) => {
             const c = e.target.value;
             // The kind suggests the grind category, unless one was chosen by hand.
-            setF((x) => ({ ...x, category: c, defaultMethod: !x.defaultMethod || x.defaultMethod === CATEGORY_METHOD[x.category] ? CATEGORY_METHOD[c] ?? x.defaultMethod : x.defaultMethod }));
+            setF((x) => ({ ...x, category: c, automatic: x.automatic === AUTOMATIC_KINDS.includes(x.category) ? AUTOMATIC_KINDS.includes(c) : x.automatic, defaultMethod: !x.defaultMethod || x.defaultMethod === CATEGORY_METHOD[x.category] ? CATEGORY_METHOD[c] ?? x.defaultMethod : x.defaultMethod }));
           }}>
             <option value="">—</option>
             {Object.entries(CATEGORY_LABELS)
@@ -476,6 +477,11 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
                 {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
               </select>
             </Field>
+            {!f.profiles && <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
+              <div className="seg big" role="group" aria-label="Brews by itself" id="ge-automatic">
+                {([true, false] as const).map((v) => <button key={String(v)} type="button" className={f.automatic === v ? "on" : ""} aria-pressed={f.automatic === v} onClick={() => set("automatic", v)}>{v ? "Yes" : "No"}</button>)}
+              </div>
+            </Field>}
             <Field label="Brew profiles" htmlFor="ge-profiles" info="For a brewer you can program. Its own settings then replace the standard ones in its recipes, and a recipe can be sent straight to it. For a Fellow Aiden, connect your Fellow account in Settings → Brewing. Leave it at None for any other brewer.">
               <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => set("profiles", e.target.value || null)}>
                 <option value="">None</option>

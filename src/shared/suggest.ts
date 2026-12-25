@@ -113,6 +113,8 @@ export interface AdviceInput {
   grinder: GrinderLike | null;
   /** The brewer pours by itself from a program (a Fellow Aiden): nothing to do by hand, temperatures in half degrees. */
   programmed?: boolean;
+  /** The brewer brews by itself once started (a drip machine): nothing to pour, bloom or swirl. */
+  automatic?: boolean;
   /** The water amounts that brewer can be set to: a change of coffee or water is made one it can brew. */
   aidenWater?: AidenWater;
   /** The brew's total time and the target it was brewed to (seconds): outside the target points to fast or slow flow. */
@@ -217,7 +219,7 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
   }
   for (const tag of input.processTags) {
     const word = findWord(vocab.process, tag);
-    if (!word?.tip || (input.programmed && !word.fewerPours) || (word.tipMethods && !input.programmed && (!input.method || !word.tipMethods.includes(input.method)))) continue;
+    if (!word?.tip || input.automatic || (input.programmed && !word.fewerPours) || (word.tipMethods && !input.programmed && (!input.method || !word.tipMethods.includes(input.method)))) continue;
     const text = techniqueTrial(input, word);
     const lean = word.leans?.[0];
     if (text && lean) return { basis: "rules", diagnosis: lean, headline: vocab.leans[lean].label,
@@ -249,7 +251,7 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
     const why = `${list(words).replace(/^./, (c) => c.toUpperCase())} ${def.why}.`;
     for (const c of def.changes) {
       if (changes.length >= max || taken.has(c.kind)) continue;
-      if (input.programmed && c.kind === "technique" && c.methods) continue; // advice about pouring or stirring by hand
+      if ((input.programmed || input.automatic) && c.kind === "technique" && c.methods) continue; // advice about pouring or stirring by hand
       if (c.methods && (!input.method || !c.methods.includes(input.method))) continue;
       const made = make(c, input, vocab, why, scale);
       if (made) { changes.push(made); taken.add(c.kind); }

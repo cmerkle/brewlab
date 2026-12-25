@@ -7,5 +7,6 @@
   "coffeejsonId": "ratio-six",
   "category": "batch-brewer",
   "details": "Drip coffee maker with a bloom phase.",
-  "defaultMethod": "batch"
+  "defaultMethod": "batch",
+  "automatic": true
 }

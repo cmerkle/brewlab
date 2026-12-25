@@ -193,6 +193,10 @@ You can return to a logged brew after tasting it, add your rating, tags and note
 
 **Re-brew** starts with the logged grind and pours. **Apply** starts with the previous brew's setup and enters the trial change. For a technique trial, confirm you tried it when saving the brew. If comparable brews get a higher rating from the same taster or tasters, Brewlab offers to save the tested setup and roast as the recipe or a new copy. You can also see the result in Brew Details after adding a rating later.
 
+## Drip coffee makers
+
+A brewer set to **Brews by itself** in Gear (drip coffee makers are) has no pour timer. **Ready to brew** shows what to do at the machine: how much to grind, how much water to fill, start, and anything else the recipe says, like stirring the carafe. *Start timing* is optional and goes in the log.
+
 ## Fellow Aiden recipes and brew.links
 
 With a **Fellow Aiden** in your gear, a recipe for it is its brew profile: Edit recipe offers only what the Aiden can do (the water on its dial, its ratios, the bloom, pulses and temperatures). **Save and send to Aiden** puts it on your Aiden and gives you its brew.link, to share or open in Fellow's app; change the recipe and send it again to update the same one. **Brew** offers to send it, moves the water to an amount the Aiden can be set to, and shows what to do at the machine instead of the timer. Going the other way, **Import a brew.link** (on the Aiden's recipes, or Settings → Brewing → Fellow Aiden) turns someone's link into a recipe. With an AI provider, the Brewlab assistant can write recipes for your Aiden, or change them, for you to review.

@@ -12,5 +12,6 @@
     "Batch basket"
   ],
   "defaultMethod": "batch",
+  "automatic": true,
   "profiles": "aiden"
 }

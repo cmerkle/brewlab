@@ -534,7 +534,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   const [rec, setRec] = useState<Rec | null>(() => resume?.rec ?? (brew?.steps?.length
     ? { tl: brew.timeline ?? plannedTimeline(brew.steps)!, base: baseWater(brew.timeline, brew.waterG), steps: brew.steps, edited: false } : null));
   const autoRec = useMemo((): Rec | null => {
-    if (brew || !recipeOf?.steps.length || held.water == null) return null;
+    // A machine that brews by itself has no pours to correct.
+    if (brew || !recipeOf?.steps.length || held.water == null || gear.some((g) => g.id === (f.brewerId ?? recipeOf.brewerId) && g.type === "brewer" && (g.automatic || g.profiles))) return null;
     const steps = scaleSteps(recipeOf.steps, recipeOf.waterG, held.water);
     const tl = plannedTimeline(steps);
     return tl ? { tl, base: held.water, steps, edited: false } : null;

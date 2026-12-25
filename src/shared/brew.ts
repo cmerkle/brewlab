@@ -248,3 +248,13 @@ export function nextStepNow(steps: Step[], shifts: StepShift[], idx: number, ela
   const sec = elapsed - stepTimes(steps, shifts)[k];
   return sec ? [...shifts, { from: k, sec }] : shifts;
 }
+
+/**
+ * On a brewer that brews by itself (gear `automatic`), a recipe's steps are notes for the person at the machine. The first step that puts
+ * in all the water is "fill it and start", which the screen says itself (`fill`: anything more it says); the rest are listed (`after`).
+ */
+export function machineSteps(steps: readonly Step[], water: number | null): { fill: string | null; after: Step[] } {
+  const [first, ...rest] = steps;
+  const fills = !!first && first.targetWaterG != null && (water == null || first.targetWaterG >= water - 0.5);
+  return fills ? { fill: first.detail || null, after: rest } : { fill: null, after: [...steps] };
+}

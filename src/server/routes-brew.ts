@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { type DB, nowIso, todayLocal, localDayOf, deriveStatus, UPLOAD_DIR } from "./db.js";
 import { RecipeSchema, BrewSchema, RoasterNoteScoresSchema, InventorySchema, GearSchema, RecommendationSchema, TastingSchema, LIMITS, firstError } from "./schemas.js";
-import { validateRanges, METHODS, toGrindNumber, CATEGORY_METHOD, type Method } from "../shared/grind.js";
+import { validateRanges, METHODS, toGrindNumber, CATEGORY_METHOD, AUTOMATIC_KINDS, type Method } from "../shared/grind.js";
 import { loadWaterCatalog } from "./catalog.js";
 import { unitsFor, CONCENTRATE_UNITS } from "../shared/water.js";
 import { loadCatalog, catalogGear, gearFromCatalog, libraryEntryFor, rangeInfoFromCatalog, loadEstimateRules } from "./catalog.js";
@@ -89,6 +89,7 @@ export function gearRow(r: any) {
     grindRanges: parseJ(r.grindRanges),
     rangeInfo: parseJ(r.rangeInfo) ?? null,
     care: parseJ(r.care) ?? null,
+    automatic: r.type === "brewer" ? r.automatic === 1 : null,
     builtin: Boolean(r.builtin),
     library: libraryInfo(r),
   };
@@ -482,6 +483,7 @@ export function brewRouter(db: DB) {
       espressoCapable: null, variants: j(g.variants ?? null),
       grindRanges: j(ranges),
       defaultMethod: g.type === "brewer" ? g.defaultMethod ?? (g.category ? CATEGORY_METHOD[g.category] : null) ?? null : null,
+      automatic: g.type === "brewer" ? ((g.automatic ?? AUTOMATIC_KINDS.includes(g.category ?? "")) ? 1 : 0) : null,
       profiles: g.type === "brewer" ? g.profiles ?? null : null,
       coffeejsonId: g.coffeejsonId ?? null,
 
@@ -503,9 +505,9 @@ export function brewRouter(db: DB) {
       }
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
-         variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, category=COALESCE(@category, category), updatedAt=@updatedAt,
+         variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, automatic=CASE WHEN @keepAutomatic THEN automatic ELSE @automatic END, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, category=COALESCE(@category, category), updatedAt=@updatedAt,
          care=CASE WHEN @keepCare THEN care ELSE @care END, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
-      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
+      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
         // A grinder's version is cleared with []: null or nothing is a client from before grinders had one.
         keepVariants: g.type === "grinder" && previous.type === "grinder" && g.variants == null ? 1 : 0, id });
       // Keep recorded names in sync while the link exists.
@@ -518,8 +520,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=? UNION ALL SELECT 1 FROM meta WHERE key=?").get(newId, `gear-gone:${newId}`)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, profiles, coffeejsonId, category, care, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @profiles, @coffeejsonId, @category, @care, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, category, care, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @category, @care, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
@@ -562,8 +564,8 @@ export function brewRouter(db: DB) {
     const same = visibleRows(db, uidOf(req), "gear", { where: "catalogId=?", args: [row.catalogId], cols: "id" }).length;
     const t = nowIso();
     db.prepare(
-      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, profiles, coffeejsonId, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
-       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @profiles, @coffeejsonId, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
+      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
+       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
     ).run({ ...row, id, name: same ? `${row.name} (${same + 1})` : row.name, ownerId: uidOf(req), t });
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
   });
@@ -1302,6 +1304,7 @@ export function brewRouter(db: DB) {
     const window = bag.restWindow ?? restWindowFor(bag.roastLevel, levels, windows);
     const freshness = { asOf: todayLocal(), chronologicalDays: age.chronological, effectiveDays: age.effective, totalFrozenDays: age.frozenDays, frozen: age.frozen, estimatedWindow: window ? { rest: window.rest, peakEnd: window.peakEnd } : null, estimate: age.effective == null ? null : freshnessNote(Math.floor(age.effective), bag.roastLevel, levels, windows, bag.restWindow)?.text ?? null };
     const history = brewLog(db, uid, " AND b.inventoryId=?", [Number(req.params.id)]).map((b: any) => ({ recipeName: b.recipeName, brewerName: b.brewerName, grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, rating: b.rating, notes: b.notes, tasteTags: b.tasteTags, processTags: b.processTags, timeline: b.timeline, steps: b.steps, totalTimeSec: b.totalTimeSec, brewedAt: b.brewedAt, drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null }));
+    const selfBrewing = brewers.filter((g: any) => g.automatic && g.profiles !== AIDEN_PROFILES);
     const prompt = [
       "Recommend one detailed coffee brewing recipe that is a strong starting point for this specific coffee, using the selected equipment and the drinker's stated preferences.",
       "Start with the coffee: consider its roast level, process, origin, tasting notes, age and other known details when choosing the brewer, grinder, method, temperature, grind and technique. Consider the character and capabilities of the selected equipment when known. For example, a darker roast may benefit from lower temperature or a body-oriented immersion or espresso approach; a light washed coffee may suit a clarity-oriented grinder and pour-over. These are examples, not rules: make your own judgment and do not assume a piece of equipment's characteristics if they are not known.",
@@ -1311,6 +1314,7 @@ export function brewRouter(db: DB) {
       "The roaster URL is supplied as context; you cannot browse it and must not claim to have read it. Do not invent facts about the coffee or equipment. Use one of these method IDs: " + METHODS.join(", "),
       `For an espresso or moka recipe that the drinker wants as a milk drink (their notes, or past brews made into one), set drink to one of: ${(loadBrewVocab().vocab.drinks ?? []).map((d) => `${d.label}${d.milkG ? ` (about ${d.milkG} g milk)` : ""}`).join(", ")}; milkG and milkType only for a milk drink. Otherwise leave them null. The milk doesn't change the shot: dial in the espresso itself.`,
       ...(brewers.some((g: any) => g.profiles === AIDEN_PROFILES) ? [`${brewers.filter((g: any) => g.profiles === AIDEN_PROFILES).map((g: any) => g.name).join(", ")}: a programmable brewer that pours by itself, a bloom and then evenly spaced pulses. If you choose it, write the steps that way. ${aidenBrewText()} ${aidenWaterText(getSettings(db, uid).aidenWater)}`] : []),
+      ...(selfBrewing.length ? [`${selfBrewing.map((g: any) => g.name).join(", ")}: brews by itself once started. If you choose it, nobody pours: give one step at 0 with the whole water amount (fill it and start), then only what the person does while or after it brews, if anything. No bloom, pulses, swirls or pours. Give a temperature only if the machine is known to let you set one, else null.`] : []),
       JSON.stringify({ coffee, freshness, brewers: brewers.map(gearForPrompt), grinders: grinders.map(gearForPrompt), history, userNotes: input.data.notes }),
     ].join("\n\n");
     if (res.destroyed) return;
@@ -1393,6 +1397,8 @@ export function brewRouter(db: DB) {
         gearRows.some((g) => g.type === "brewer" && g.profiles === AIDEN_PROFILES)
           ? `Brewers with takesAidenProfiles are Fellow Aidens. A recipe for one is its brew profile, so its draft carries aidenProfile, what the Aiden runs: ${aidenLimitsText()}. The Aiden pours a bloom and then evenly spaced pulses and splits the water itself, so make the recipe's steps match the profile: a bloom step, then one step per pulse of the basket the recipe is for (by its water amount), at the pulse interval. ${aidenBrewText()} Fill both baskets. Fill aidenProfile on every new recipe for one of these brewers (else null); keep it within those limits. To change how the Aiden brews an existing recipe, set editId and aidenProfile and leave the other fields null. get_recipe shows a recipe's current aidenProfile and whether it has a brew.link. ${aidenWaterText(settings.aidenWater)} Give every recipe for it one of these amounts, with the coffee that makes one of its half-step ratios (the profile's). Speak of the recipe, not of a separate profile. You cannot send it: the person taps Save and send to Aiden in the recipe's editor (or Send to Aiden in Brew setup), which puts it on their Aiden and makes its brew.link; a changed recipe needs sending again.`
           : "Leave aidenProfile null on recipe drafts (none of their brewers takes Aiden profiles).",
+        ...(gearRows.some((g) => g.type === "brewer" && g.automatic && g.profiles !== AIDEN_PROFILES)
+          ? ["Brewers with brewsByItself are drip machines: the person fills them, starts them and logs the brew; there is no pour timer. A recipe for one has a first step at 0 with the whole water amount, then only what the person does by hand (such as stirring the carafe). Never give one pours, a bloom or pulses, or suggest pouring techniques for it."] : []),
         ...(page || focus ? [[page ? `The person opened the assistant on ${page}.` : "", focus ? `They opened it from this ${input.data.focus!.kind === "setup" ? "Brew setup screen" : input.data.focus!.kind}, so "this" or "it" means it unless they say otherwise: ${JSON.stringify(focus)}` : ""].filter(Boolean).join(" ")] : []),
         JSON.stringify({ snapshot: ctx.snapshot(), messages: input.data.messages }),
       ].join("\n\n");

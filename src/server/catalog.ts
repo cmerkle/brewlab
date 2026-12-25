@@ -54,6 +54,8 @@ export const CatalogGear = z.object({
   burrs: z.string().nullable().optional(),
   variants: z.array(z.string()).nullable().optional(),
   defaultMethod: z.enum(METHODS).nullable().optional(),
+  /** A brewer that brews by itself once started (a drip machine): no pour timer. */
+  automatic: z.boolean().optional(),
   /** Brewers that take brew profiles in a known format (e.g. "aiden"): the app offers to make them from recipes. */
   profiles: z.string().optional(),
   /** The same model's id in CoffeeJSON's gear registry (coffeejson.org), for opening and sharing CoffeeJSON recipes. A grinder
@@ -92,6 +94,7 @@ export const CatalogGear = z.object({
   if (g.type !== "grinder" && isGrinderCat) issue(`category "${g.category}" is for grinders, but type is "${g.type}"`, ["category"]);
   if (g.type !== "grinder" && g.grindRanges) issue("only grinders have grind ranges", ["grindRanges"]);
   if (g.type !== "brewer" && g.defaultMethod) issue("defaultMethod is for brewers", ["defaultMethod"]);
+  if (g.automatic !== undefined && g.type !== "brewer") issue("automatic is for brewers", ["automatic"]);
   if (g.profiles !== undefined && g.type !== "brewer") issue("profiles is for brewers", ["profiles"]);
   if (g.profiles !== undefined && !PROFILE_FORMATS[g.profiles]) issue(`profiles must be one of: ${Object.keys(PROFILE_FORMATS).join(", ")}`, ["profiles"]);
   if (g.type === "brewer" && !g.defaultMethod)
@@ -283,7 +286,7 @@ export const slugify = (s: string) =>
 export interface GearRowForEntry {
   id: string; name: string; type: string; brand: string | null; category: string | null; details: string | null;
   units: string | null; burrs: string | null; variants: string[] | null;
-  defaultMethod: string | null; grindRanges: GrindRanges | null; catalogId: string | null; profiles?: string | null; coffeejsonId?: string | null;
+  defaultMethod: string | null; grindRanges: GrindRanges | null; catalogId: string | null; automatic?: boolean | number | null; profiles?: string | null; coffeejsonId?: string | null;
   rangeInfo?: GearRangeInfo | null;
 }
 
@@ -336,12 +339,12 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
       id, version: 1, name: g.name, brand: g.brand ?? null, type: g.type, coffeejsonId: g.coffeejsonId || undefined, category: g.category ?? undefined,
       details: g.details, units: g.type === "grinder" ? g.units : undefined, burrs: g.type === "grinder" ? g.burrs : undefined,
       variants: g.variants,
-      defaultMethod: g.type === "brewer" ? g.defaultMethod : undefined, profiles: g.type === "brewer" ? g.profiles ?? undefined : undefined,
+      defaultMethod: g.type === "brewer" ? g.defaultMethod : undefined, automatic: (g.type === "brewer" && g.automatic) ? true : undefined, profiles: g.type === "brewer" ? g.profiles ?? undefined : undefined,
       grindRanges: ranges ?? undefined, rangeInfo,
     });
     if (!("brand" in entry)) entry = { ...entry, brand: null };
     // Keep the library's key order (id, version, name, brand, …).
-    entry = Object.fromEntries(["id", "version", "name", "brand", "type", "coffeejsonId", "category", "details", "units", "burrs", "variants", "defaultMethod", "profiles", "grindRanges", "rangeInfo"].filter((k) => k in entry).map((k) => [k, entry[k]]));
+    entry = Object.fromEntries(["id", "version", "name", "brand", "type", "coffeejsonId", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "grindRanges", "rangeInfo"].filter((k) => k in entry).map((k) => [k, entry[k]]));
   }
   const id = String(entry.id);
   const issues: string[] = [];
@@ -394,6 +397,7 @@ export function gearFromCatalog(c: CatalogGearT) {
     grindRanges: c.grindRanges ? JSON.stringify(c.grindRanges) : null,
     rangeInfo: rangeInfoFromCatalog(c) ? JSON.stringify(rangeInfoFromCatalog(c)) : null,
     defaultMethod: c.defaultMethod ?? null,
+    automatic: c.type === "brewer" ? (c.automatic ? 1 : 0) : null,
     profiles: c.profiles ?? null,
     coffeejsonId: c.coffeejsonId ?? null,
     catalogId: c.id,

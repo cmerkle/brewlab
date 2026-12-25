@@ -41,8 +41,9 @@ export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
   const others = db.prepare("SELECT rating, tasteTags, sliders FROM brew_drinkers WHERE brewId=?").all(brew.id) as { rating: number | null; tasteTags: string; sliders: string }[];
   const settings = getSettings(db, brew.userId);
   const programmed = !!brew.brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(brew.brewerId) as any)?.profiles === AIDEN_PROFILES;
+  const automatic = !programmed && !!brew.brewerId && (db.prepare("SELECT automatic FROM gear_items WHERE id=?").get(brew.brewerId) as any)?.automatic === 1;
   return {
-    brew,
+    brew, automatic,
     ratings: [brew.brewerDrank === 0 ? null : brew.rating, ...others.map((o) => o.rating)].filter((r): r is number => r != null),
     tasteTags: [...(brew.brewerDrank === 0 ? [] : parseTags(brew.tasteTags)), ...others.flatMap((o) => parseTags(o.tasteTags))],
     processTags: parseTags(brew.processTags), steps: parse(brew.steps),
@@ -87,6 +88,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
       && firstTrial?.kind === "grind" && firstTrial.to != null && firstTrial.from != null
       ? [`If testing grind on this poorly rated brew, make a move at least as large as the rules trial (${grind(firstTrial.from)} to ${grind(firstTrial.to)}).`] : []),
     ...(input.programmed ? ["The brewer is a Fellow Aiden, which pours by itself: a bloom, then evenly spaced equal pulses. Nobody pours, stirs or swirls, so never suggest a hand technique. A technique trial may only change the number of pulses after the bloom (1 to 10): give the new number in `to`. Its temperature goes to 99 °C at most."] : []),
+    ...(input.automatic ? ["The brewer is a drip machine that brews by itself once started. Nobody pours, blooms or swirls, so never suggest a pouring technique. Suggest a temperature only if one is recorded."] : []),
     "Write for the brewer, briefly and concretely.",
     "",
     "## The brew",

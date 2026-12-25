@@ -6,6 +6,7 @@
 - Brewing on an Aiden: Brew setup sends the recipe if it isn't on your Aiden, and a screen with what to do at the machine (grind, basket, filter, shower head, water) takes the timer's place. The log records the temperature and pours the Aiden used.
 - A temperature or number of pulses changed for one brew is sent for that brew only; next time, Brew setup offers to put the recipe's own back. For next time suggests changes the Aiden can make.
 - Water: a brew moves to the nearest amount your Aiden can be set to, keeping the ratio. Settings → Brewing → Fellow Aiden has precise ml or cups, and the amounts themselves.
+- **Drip coffee makers have their own brew screen.** Brewing on one shows what to do at the machine (grind, fill, start, and anything the recipe adds) instead of the pour timer, with an optional time that counts up. The step timer is still a tap away. It's the *Brews by itself* setting on a brewer: on for drip coffee makers, including ones you already have, and yours to change.
 - *Import a brew.link* turns a link into a recipe, for the basket and water you choose.
 - Connect your Fellow account in Settings → Brewing → Fellow Aiden. It's kept in the private secrets file, never in the database, exports or backups. This uses Fellow's unofficial app service. Without an account, the settings are listed to enter by hand.
 - The Brewlab assistant and Recommend a brew know the Aiden's amounts and limits.

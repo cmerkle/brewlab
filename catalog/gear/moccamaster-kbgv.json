@@ -7,5 +7,6 @@
   "coffeejsonId": "technivorm-moccamaster",
   "category": "batch-brewer",
   "details": "SCA-certified drip coffee maker, up to 1.25 L, with a half-batch setting.",
-  "defaultMethod": "batch"
+  "defaultMethod": "batch",
+  "automatic": true
 }
