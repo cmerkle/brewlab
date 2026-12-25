@@ -321,7 +321,9 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
   if (base) {
     kind = "update";
     const { grindRanges: _r, rangeInfo: _i, ...rest } = base;
-    entry = clean({ ...rest, version: base.version + 1, coffeejsonId: g.coffeejsonId || base.coffeejsonId, grindRanges: ranges ?? undefined, rangeInfo });
+    entry = clean({ ...rest, version: base.version + 1, coffeejsonId: g.coffeejsonId || base.coffeejsonId,
+      // Your version of a grinder goes along ([] = taken out); null is a copy from before grinders had one.
+      variants: g.type === "grinder" && g.variants ? g.variants : base.variants, grindRanges: ranges ?? undefined, rangeInfo });
   } else {
     kind = "new";
     const id = slugify(g.brand && !g.name.toLowerCase().startsWith(g.brand.toLowerCase()) ? `${g.brand} ${g.name}` : g.name) || "gear";

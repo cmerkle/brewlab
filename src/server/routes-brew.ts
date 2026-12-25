@@ -490,9 +490,11 @@ export function brewRouter(db: DB) {
       }
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
-         variants=@variants, grindRanges=@grindRanges, defaultMethod=@defaultMethod, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, category=COALESCE(@category, category), updatedAt=@updatedAt,
+         variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, category=COALESCE(@category, category), updatedAt=@updatedAt,
          care=CASE WHEN @keepCare THEN care ELSE @care END, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
-      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepCare: g.care === undefined ? 1 : 0, id });
+      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
+        // A grinder's version is cleared with []: null or nothing is a client from before grinders had one.
+        keepVariants: g.type === "grinder" && previous.type === "grinder" && g.variants == null ? 1 : 0, id });
       // Keep recorded names in sync while the link exists.
       db.prepare("UPDATE recipes SET brewerName=? WHERE brewerId=?").run(g.name, id);
       db.prepare("UPDATE recipes SET grinderName=? WHERE grinderId=?").run(g.name, id);

@@ -86,7 +86,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; defaultMethod: Method | null };
+export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null };
 /**
  * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
@@ -107,7 +107,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     details: src?.details ?? draft?.details ?? "",
     units: src?.units ?? (draft ? draft.units ?? "" : "clicks"),
     burrs: src?.burrs ?? draft?.burrs ?? "",
-    variants: (src?.variants ?? []).join(", "),
+    variants: (src?.variants ?? draft?.variants ?? []).join(", "),
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     category: (src?.category ?? "") as string,
     coffeejsonId: src?.coffeejsonId ?? "",
@@ -125,6 +125,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
     care: careForm(src?.care),
     ...((resume?.f ?? {}) as {}),
+    // A change drafted by the assistant gives them as a list; an editor reopened, as typed.
+    ...(Array.isArray(resume?.f?.variants) ? { variants: (resume.f.variants as string[]).join(", ") } : {}),
   });
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).

@@ -63,7 +63,7 @@ export function CoffeeJsonFlow({ onClose, onEditGrinder }: { onClose: () => void
         onOpenRecipe={setOpenRecipe} onAddBean={setAddBean} />}
       {opened && openedDraft && (
         <RecipeEditor recipe={null} initial={openedDraft.initial} carried={opened.carried}
-          warnings={[...openedDraft.warnings, ...(opened.bean != null && !bagFor(opened) ? [`It's for ${doc!.beans[opened.bean].draft.name}: add that coffee to your Stash from the list first to link this recipe to its bag.`] : [])]}
+          warnings={[...(direct ? doc!.warnings : []), ...openedDraft.warnings, ...(opened.bean != null && !bagFor(opened) ? [`It's for ${doc!.beans[opened.bean].draft.name}: add that coffee to your Stash from the list first to link this recipe to its bag.`] : [])]}
           sourceNote="Opened from CoffeeJSON. Check it, then save it or brew it."
           onBrew={(plan, mode) => setBrewing({ plan, log: mode === "log" })} onClose={() => { if (direct) onClose(); else setOpenRecipe(null); }} />
       )}
@@ -119,15 +119,20 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
     void read(t);
   };
 
+  // The form gives way to what's in the file (and back): focus goes to the new content's first line, not to nowhere.
+  const intro = useRef<HTMLParagraphElement>(null), shown = useRef(doc);
+  useEffect(() => { if (shown.current !== doc) { shown.current = doc; intro.current?.focus(); } }, [doc]);
+
   const beanName = (i: number | null) => (i != null && doc ? doc.beans[i]?.draft.name : null);
   return (
     <FullScreen title="Open CoffeeJSON" onClose={onClose}>
       <div className="stack form grouped" data-testid="cj-import">
         {doc ? (<>
-          <p className="muted small">
+          <p className="muted small" ref={intro} tabIndex={-1}>
             {doc.beans.length ? "Add the coffee to your Stash to brew it and link its recipes to the bag; open a recipe to check it, save it or brew it." : "Open a recipe to check it, then save it or brew it."}
             {doc.generator && <> Made with {doc.generator}.</>}
           </p>
+          {doc.warnings.map((w, i) => <p key={i} className="muted small" data-testid="cj-doc-warning">{w}</p>)}
           {doc.beans.length > 0 && (<>
             <h3 className="group-title">{doc.beans.length === 1 ? "Coffee" : `Coffees (${doc.beans.length})`}</h3>
             <div className="group" role="group" aria-label="Coffees" data-testid="cj-beans">
@@ -141,7 +146,7 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
                       <span className="muted small">{[b.draft.roaster, b.draft.origin, b.draft.processMethod, b.draft.roastLevel].filter(Boolean).join(" · ")}</span>
                       {have && <span className="small" data-testid="cj-bean-have">✓ {mine ? "Added to" : "In"} your Stash{have.name !== b.draft.name ? ` as ${have.name}` : ""}{doc.recipes.some((x) => x.bean === i) ? "; its recipes link to this bag" : ""}</span>}
                     </div>
-                    <button type="button" className={have ? "" : "primary"} data-testid="cj-bean-add" onClick={() => onAddBean(i)}>{have ? "Add another bag…" : "Add to Stash…"}</button>
+                    <button type="button" className={have ? "" : "primary"} data-testid="cj-bean-add" aria-label={`${have ? "Add another bag…" : "Add to Stash…"} ${b.draft.name}`} onClick={() => onAddBean(i)}>{have ? "Add another bag…" : "Add to Stash…"}</button>
                   </div>
                 );
               })}
@@ -157,15 +162,14 @@ function OpenCoffeeJson({ doc, added, onClose, onBack, onRead, onOpenRecipe, onA
                     {x.recommended && <span className="tag" data-testid="cj-recommended">{doc.beans.length ? "Roaster's pick" : "Recommended"}</span>}
                     <span className="muted small">{[x.draft.brewerName, x.draft.doseG != null && x.draft.waterG != null ? `${x.draft.doseG} g : ${x.draft.waterG} g` : null, doc.beans.length > 1 && beanName(x.bean) ? `for ${beanName(x.bean)}` : null].filter(Boolean).join(" · ")}</span>
                   </div>
-                  <button type="button" data-testid="cj-pick" onClick={() => onOpenRecipe(i)}>Open</button>
+                  <button type="button" data-testid="cj-pick" aria-label={`Open ${x.draft.name}`} onClick={() => onOpenRecipe(i)}>Open</button>
                 </div>
               ))}
             </div>
           </>)}
-          {doc.warnings.map((w, i) => <p key={i} className="muted small" data-testid="cj-doc-warning">{w}</p>)}
           <div className="row"><button type="button" className="link" onClick={onBack}>Open something else</button></div>
         </>) : (<>
-          <p className="muted small">
+          <p className="muted small" ref={intro} tabIndex={-1}>
             CoffeeJSON is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens recipes in the recipe editor with your gear
             (converting the grind for your grinder when it can) and coffees as bags for your Stash. Nothing is saved until you save it.
           </p>

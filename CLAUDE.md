@@ -229,7 +229,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   recipes (unsaved `RecipeEditor` drafts linked by `bean_ref`, else the only bean, never a guess). QR codes: `QrScanner` (live camera
   + photo, jsQR lazy-loaded, camera stopped on close); a hosted code (no `?d=`) is explained, never fetched. Coffee words map via `coffeejson` in
   catalog/coffee-vocab.json (data, validated); registry ids/aliases/labels from catalog/coffeejson-gear.json (CC0 copy, replace to update;
-  library `coffeejsonId`s must be current ids). Saved recipes/bags keep the element they came from (`coffeejson` column `{raw, base}`, never
+  library `coffeejsonId`s must be current ids). Grinder versions (`variants`, the editor's *Version*) compare with `versionMatch` (`src/shared/variants.ts`,
+  also items files): two different stated ones are never the same grinder, one missing = used with a note, both missing = no note; a gear PUT without them keeps a grinder's, `[]` clears. Saved recipes/bags keep the element they came from (`coffeejson` column `{raw, base}`, never
   sent to the client: `fromCoffeeJson`); shares overlay only fields changed since opening (present wins, absent strips), else ride raw.
   `GET /api/recipes/:id/coffeejson`, `GET /api/inventory/:id/coffeejson?recipes&notes` (each only with `=1`; coffee only: never size, price, purchase/opened
   dates, ratings, notes). Every share is checked against the format's runtime schema (`catalog/coffeejson-schema.json`, a copy of the test fixture

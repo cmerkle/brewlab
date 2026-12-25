@@ -135,6 +135,29 @@ try {
   await page.getByRole("button", { name: "Back" }).last().click();
   await page.getByTestId("cj-import").waitFor({ state: "detached" });
 
+  // A damaged file: said at the top of the list; with one good recipe, in the editor it opens straight into.
+  const damaged = async (body) => {
+    await page.getByRole("button", { name: "New recipe" }).click();
+    await page.getByTestId("add-coffeejson").click();
+    await page.getByTestId("cj-import").getByLabel("Link").fill(`https://coffeejson.org/r?d=${Buffer.from(JSON.stringify({ coffeejson: "1.4", ...body })).toString("base64url")}`);
+    await page.locator("#cj-link").press("Enter");
+  };
+  await damaged({ beans: [false], recipes: [recipe("Lone Cup"), null] });
+  await page.getByTestId("ai-draft-note").getByText("left out 1 damaged coffee and 1 damaged recipe").waitFor();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.getByRole("heading", { name: "New recipe" }).waitFor({ state: "detached" });
+  await damaged({ beans: [{ name: "Test Lot A" }, 3, { name: "Test Lot B" }], recipes: [recipe("Listed Cup")] });
+  await page.getByTestId("cj-beans").waitFor();
+  assert.ok(await page.evaluate(() => { const a = document.activeElement; return a.tagName === "P" && !!a.closest('[data-testid="cj-import"]'); }), "focus is on the results");
+  const top = await page.getByTestId("cj-doc-warning").boundingBox(), first = await page.getByTestId("cj-beans").boundingBox();
+  assert.ok(top.y < first.y, "what was left out is said before the list");
+  await page.getByRole("button", { name: "Add to Stash… Test Lot B" }).waitFor();
+  await page.getByRole("button", { name: "Open Listed Cup" }).waitFor();
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.getByTestId("cj-import").waitFor({ state: "detached" });
+  ok("damaged entries are said in the editor and above the list; focus and button names follow");
+
   // A roaster's bag: one coffee, two recipes (one their pick), opened from Add a bag.
   const bean = { name: "Kiambu Test Lot", roaster: { name: "Example Roastery" }, origin: { type: "single", items: [{ country: "KE", region: "Kiambu" }] },
     process: ["washed"], roast_level: "light", roast_date: "2026-11-30", rest_days: { min: 7, max: 30 }, roaster_notes: ["blackcurrant", "lime"], description: "Bright and juicy.", varietals: ["SL28"] };

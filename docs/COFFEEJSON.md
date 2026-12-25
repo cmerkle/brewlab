@@ -66,7 +66,8 @@ wrong type and blank text read as absent.
 - **Windows:** a window (`min`/`max`) uses its middle, and the note says Brewlab worked it out.
 - **Brew time as a window:** `finish_window_s` goes in the notes as given ("Brew time in the recipe: 2:30–3:00"). The
   target time is `finish_s` when the recipe has one, else the window's end (its start when that's all there is), with a
-  note. Shared again, the window goes as it came; changing the target time replaces it with your `finish_s`.
+  note. A time longer than a target can be (10 hours) leaves the target empty, and says so. Shared again, the window
+  goes as it came; changing the target time replaces it with your `finish_s`.
 - **Water and ratio:** water comes from the ratio only when the recipe gives no water. When the amounts and the
   ratio disagree, the amounts win, with a note.
 - **Basis:** `basis: "yield"` keeps the yield as the water field, as Brewlab's espresso recipes do. An unknown
@@ -76,7 +77,8 @@ wrong type and blank text read as absent.
 - **Grind** (never guessed):
   - your grinder with the same CoffeeJSON id gets the recipe's setting as written;
     When the recipe and your grinder both name a version (`variant`, like "Gen 2") and they differ, it isn't the same
-    grinder: the setting isn't used or converted. When only one names it, the setting is used, with a note. Case,
+    grinder: the setting is never used as it is. It's converted when Brewlab has ranges for the version the recipe
+    names, else left empty. When only one names it, the setting is used, with a note. Case,
     spacing and punctuation don't count;
   - otherwise, when the recipe names a grinder Brewlab has ranges for (yours, or the library's), Brewlab
     converts the setting to your grinder;
@@ -191,6 +193,8 @@ Gear has a `coffeejsonId` (the gear editor's *CoffeeJSON id*; catalog field `cof
   are left unmapped.
   An entry whose id covers versions with different dials names its own in `variants` (`["Gen 1"]`; several when they
   share a dial), the gear editor's *Version*. Installed library grinders get it at startup while they have none.
+  Two library grinders may share an id when they name different versions (the Ode Gen 1 and Gen 2 are both
+  `fellow-ode`): the version the sender names picks which one a setting is converted from.
 - **Brewers:** the family id (`hario-v60`), with the size as CoffeeJSON's `variant`.
 - Library gear gets the library's id at startup while yours is empty (`fillGearCoffeeJson`). Setting it
   yourself (or clearing it, saved as `""`) wins and stays.

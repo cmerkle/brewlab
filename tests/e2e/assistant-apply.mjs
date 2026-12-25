@@ -61,6 +61,8 @@ try {
     "More epsom": { ...empty, waters: [{ editId: water.id, name: null, baseId: null, volume: null, volumeUnit: null, notes: null, additives: [{ concentrateId: null, additiveId: "epsom-salt", name: "Epsom salt", amount: 0.2, unit: "g" }] }] },
     "Use distilled": { ...empty, waters: [{ editId: tapWater.id, name: null, baseId: "distilled", volume: null, volumeUnit: null, notes: null, additives: [] }] },
     "Describe the grinder": { ...empty, gear: [{ ...noGear, editId: myGrinder.id, details: "Cleaned monthly" }] },
+    "It is the second version": { ...empty, gear: [{ ...noGear, editId: myGrinder.id, variants: ["Test Gen 2"] }] },
+    "A new grinder with a version": { ...empty, gear: [{ ...noGear, editId: null, name: "Example Unlisted Mill", type: "grinder", variants: ["Gen 2"] }] },
   };
   await page.route("**/api/assistant", (route) => route.fulfill({ json: { answer: "Here you go.", warnings: [], lookups: [], ...answers[route.request().postDataJSON().messages.at(-1).text] } }));
   await page.route("**/api/ai", (route) => route.request().method() === "GET" ? route.fulfill({ json: { enabled: true, using: "household" } }) : route.continue());
@@ -157,6 +159,13 @@ try {
     assert.ok(a.hardness.gh < 5, "distilled water's own hardness");
   });
   await applyEach("Describe the grinder", "Gear changed", "gear", myGrinder.id, ["details"], (a) => assert.equal(a.details, "Cleaned monthly"));
+  await applyEach("It is the second version", "Gear changed", "gear", myGrinder.id, ["variants"], (a) => assert.deepEqual(a.variants, ["Test Gen 2"]), [/Version or sizes: .*→ Test Gen 2/]);
+  // A new grinder's draft, and a change opened in the editor, both fill in Version.
+  await ask("A new grinder with a version");
+  await page.getByRole("button", { name: /^Review gear/ }).last().click();
+  assert.equal(await page.locator("#ge-var").inputValue(), "Gen 2");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await page.locator("#ge-var").waitFor({ state: "detached" });
 
   // Steps with written quantities ("Pour 50 g") need a look in the editor, so there's no one-tap Apply.
   await ask("More water, loose");

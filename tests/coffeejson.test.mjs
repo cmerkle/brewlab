@@ -18,6 +18,7 @@ const { decodeCoffeeJsonInput, coffeeJsonLink } = await import("../dist/server/r
 const { COFFEEJSON_ID, readCoffeeJson, pickLocale, toCoffeeJson, beanElement, bagToCoffeeJson, recipeBase, recipeElement, CoffeeJsonError } = await import("../dist/shared/coffeejson.js");
 const { registryLookup, cjVocab } = await import("../dist/server/routes-coffeejson.js");
 const { convertSetting } = await import("../dist/shared/grind.js");
+const { versionMatch } = await import("../dist/shared/variants.js");
 const spec = JSON.parse(fs.readFileSync(new URL("./fixtures/spec-grinders.json", import.meta.url)));
 
 const doc = (recipe, extra = {}) => ({ coffeejson: "1.3", recipes: [recipe], ...extra });
@@ -40,15 +41,16 @@ const V60 = {
   author: { name: "A. Example", url: "https://example.org/a" },
 };
 
-test("the gear library's CoffeeJSON ids are registry ids, and no two grinders share one (a shared id would mean the same dial)", () => {
+test("the gear library's CoffeeJSON ids are registry ids; grinders sharing one each name another version", () => {
   const cat = loadCatalog(undefined, true);
   const seen = new Map();
   for (const g of cat.gear) {
     if (g.coffeejsonId === undefined) continue;
     assert.match(g.coffeejsonId, COFFEEJSON_ID, g.id);
     if (g.type !== "grinder") continue;
-    assert.ok(!seen.has(g.coffeejsonId), `${g.id} and ${seen.get(g.coffeejsonId)} both say ${g.coffeejsonId}`);
-    seen.set(g.coffeejsonId, g.id);
+    const others = seen.get(g.coffeejsonId) ?? [];
+    for (const o of others) assert.equal(versionMatch(o.variants, g.variants), "different", `${g.id} and ${o.id} both say ${g.coffeejsonId}`);
+    seen.set(g.coffeejsonId, [...others, g]);
   }
   assert.ok(seen.size >= 40);
 });
@@ -975,7 +977,7 @@ test("the format's repair vectors: a broken value reads as the format says, and 
   assert.ok(ran >= 30);
   const out = readCoffeeJson({ coffeejson: "1.4", beans: [null, { name: "A" }, 3], recipes: "x" }, libCtx());
   assert.deepEqual(out.beans.map((b) => b.draft.name), ["A"]);
-  assert.ok(out.warnings.some((w) => /left out 2 damaged entries in its beans and its recipes \(not a list\)/.test(w)), out.warnings.join(" | "));
+  assert.ok(out.warnings.some((w) => /left out 2 damaged coffees and its recipes \(not a list\)/.test(w)), out.warnings.join(" | "));
 });
 
 test("the format's round-trip vectors: what came in millilitres goes out in millilitres", () => {
@@ -1007,6 +1009,8 @@ test("a brew time given as a window: shown as given, aimed at its end, and share
   x = read({ finish_window_s: { min: 43200, max: 86400 } });
   assert.equal(x.draft.targetSec, null);
   assert.match(x.draft.notes, /Brew time in the recipe: 12:00:00–24:00:00\./);
+  assert.match(said(x), /12:00:00–24:00:00, longer than the 10 hours/);
+  assert.match(said(read({ finish_s: 43200 })), /says 12:00:00, longer than/);
 });
 
 test("custom gear with a blank name goes out by its brand and model, or not at all", () => {
@@ -1034,8 +1038,111 @@ test("a coffee stated as single stays one coffee, however many places it lists",
   assert.deepEqual(e.origin.items.map((i) => i.future_member), ["Guji", "Sidama"]);
   const again = read(e).draft;
   assert.deepEqual([again.producer, again.elevationLow, again.elevationHigh, again.variety, again.processMethod, again.origin], ["Farm Three", 1950, null, "Dega", "Washed", "Ethiopia"]);
-  assert.equal(read(el({ ...d, origin: "Kenya" })).draft.origin, "Kenya");
+  // Another origin replaces the places; the varieties only they stated move to the bean, and a process that can't be said is named.
+  const moved = beanElement({ ...d, origin: "Kenya" }, vocab, { roasterNotes: true }, x.carried), kenya = read(moved.bean).draft;
+  assert.deepEqual([kenya.origin, kenya.variety, kenya.producer], ["Kenya", "Kurume, Dega", "Farm One, Farm Two"]);
+  assert.ok(moved.leftOut.some((l) => /Washed, Natural/.test(l)), moved.leftOut.join());
+  const washed = { ...bean, origin: { type: "single", items: bean.origin.items.map((i) => ({ ...i, process: ["washed"] })) } }, w = read(washed);
+  const w2 = beanElement({ ...w.draft, origin: "Kenya" }, vocab, { roasterNotes: true }, w.carried);
+  assert.deepEqual([w2.bean.process, w2.leftOut], [["washed"], []]);
   // Not stated, or stated a blend: as before.
   assert.equal(read({ ...bean, origin: { items: bean.origin.items } }).draft.components.length, 2);
   assert.equal(read({ ...bean, origin: { type: "blend", items: bean.origin.items.slice(0, 1) } }).draft.origin, "Blend (several origins)");
+});
+
+const noGear = { brewer: null, brewerName: null, grinder: null, grinderName: null };
+const cjSchema = () => JSON.parse(fs.readFileSync(new URL("../catalog/coffeejson-schema.json", import.meta.url)));
+const readOne = (r) => readCoffeeJson(doc({ ...V60, ...r }, { coffeejson: "1.4" }), libCtx()).recipes[0];
+
+test("versions are compared in full, however long", () => {
+  const long = "Example edition with a very long version name";
+  const g = { ...spec.zp6, id: "m", name: "Mill", type: "grinder", coffeejsonId: "example-mill", variants: [long] };
+  const read = (variant) => readCoffeeJson(doc({ ...V60, grind: { grinder: { id: "example-mill", variant }, setting: "5" } }), { ...libCtx(), gear: [g] }).recipes[0];
+  assert.equal(read(long).draft.grindSetting, 5);
+  assert.equal(read(`${long} B`).draft.grindSetting, null);
+});
+
+test("a good amount beside a bad bound: shared with the amount and its unit, only the bound left out", () => {
+  const share = (x) => shareable(cjSchema(), "recipes", recipeElement(x.draft, noGear, {}, x.carried), () => recipeElement(x.draft, noGear, {}, null));
+  const ml = (value, more) => ({ value, unit: "milliliter", ...more });
+  let out = share(readOne({ water: ml(225, { min: 0 }), future_annotation: "kept", steps: [{ at_s: 0, to_water: ml(45) }, { at_s: 30, to_water: ml(225, { min: 0 }) }] }));
+  assert.deepEqual([out.el.water, out.el.steps[1].to_water, out.el.future_annotation, out.rewritten], [ml(225), ml(225), "kept", false]);
+  assert.match(out.notes.join(), /water\.min/);
+  // An amount of 0 still goes, bounds and all.
+  out = share(readOne({ ratio: 15, water: ml(0, { min: 100 }) }));
+  assert.equal(out.el.water, undefined);
+  // Rewritten from Brewlab's fields only when it can't pass otherwise, and it says so.
+  assert.equal(shareable(cjSchema(), "recipes", { title: "T" }, () => recipeElement(readOne({}).draft, noGear, {}, null)).rewritten, true);
+});
+
+test("scaled after opening, a recipe in millilitres stays in millilitres", () => {
+  const ml = (value) => ({ value, unit: "milliliter" });
+  const x = readOne({ coffee: { value: 15, unit: "gram" }, water: ml(225), steps: [{ at_s: 0, to_water: ml(45) }, { at_s: 30, to_water: ml(225) }] });
+  const steps = x.draft.steps.map((s) => ({ ...s, targetWaterG: s.targetWaterG * 2 }));
+  const e = recipeElement({ ...x.draft, doseG: 30, waterG: 450, steps: [...steps, { label: "Pour", detail: null, targetWaterG: 460, atSec: 60 }] }, noGear, {}, x.carried);
+  assert.deepEqual([e.coffee, e.water, ...e.steps.map((s) => s.to_water)], [{ value: 30, unit: "gram" }, ml(450), ml(90), ml(450), ml(460)]);
+  // A shot's yield is a mass, and a recipe in grams stays in grams.
+  const shot = recipeElement({ ...x.draft, method: "espresso", waterG: 36, steps: [] }, noGear, {}, x.carried);
+  assert.deepEqual([shot.yield, shot.water], [{ value: 36, unit: "gram" }, undefined]);
+  const g = readOne({});
+  assert.equal(recipeElement({ ...g.draft, waterG: 300 }, noGear, {}, g.carried).water.unit, "gram");
+});
+
+test("editing the notes never drops the sender's own paragraph that sounds like one of Brewlab's", () => {
+  const mine = "Brew time in the recipe: aim for a slow drawdown.";
+  const x = readOne({ notes: mine, grind: undefined, finish_s: undefined, finish_window_s: { min: 150, max: 180 } });
+  const e = recipeElement({ ...x.draft, notes: x.draft.notes + "\n\nA new note." }, noGear, {}, x.carried);
+  assert.equal(e.notes, `${mine}\n\nA new note.`, "kept; the window's own line and the author's aren't repeated");
+});
+
+test("a blend with one part stated: the part's details are in the notes", () => {
+  const bean = { name: "House", origin: { type: "blend", items: [{ country: "ET", process: ["washed"], varietals: ["Dega"], producers: [{ name: "Example Farm" }], altitude: { value: 1900, unit: "meter" } }] } };
+  const d = readCoffeeJson({ coffeejson: "1.4", beans: [bean] }, libCtx()).beans[0].draft;
+  assert.deepEqual([d.origin, d.components], ["Blend (several origins)", null]);
+  assert.match(d.notes, /Blend: \(Ethiopia\), Washed, Dega, Example Farm, 1900 m\./);
+});
+
+test("a damaged origin item doesn't make a single origin a blend when shared", () => {
+  const x = readCoffeeJson({ coffeejson: "1.4", beans: [{ name: "Lot", origin: { type: "future", items: [null, { country: "ET" }] } }] }, libCtx()).beans[0];
+  const { el } = shareable(cjSchema(), "beans", beanElement(x.draft, cjVocab(), { roasterNotes: true }, x.carried).bean, () => assert.fail("not rewritten"));
+  assert.deepEqual(el.origin, { type: "single", items: [{ country: "ET" }] });
+  assert.equal(readCoffeeJson({ coffeejson: "1.4", beans: [el] }, libCtx()).beans[0].draft.origin, "Ethiopia");
+});
+
+test("API: the library's Ode Gen 1 and Gen 2 are told apart; a grinder's version survives older clients", async () => {
+  const db = openDb(path.join(tmp, "ode.db"));
+  const { app } = createApp(db);
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  try {
+    const call = async (method, url, body) => {
+      const r = await fetch(`http://127.0.0.1:${server.address().port}/api/${url}`, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) });
+      const j = await r.json(); assert.ok(r.ok, JSON.stringify(j)); return j;
+    };
+    const open = async (variant) => (await call("POST", "coffeejson/read", { text: JSON.stringify(doc({ ...V60, grind: { grinder: { id: "fellow-ode", ...(variant ? { variant } : {}) }, setting: "6" } })) })).recipes[0];
+    const gen1 = await call("POST", "gear/from-catalog", { catalogId: "fellow-ode" });
+    // A Gen 2 setting is converted for a Gen 1 (from the library's Gen 2 ranges), never used as it is.
+    let x = await open("Gen 2");
+    const o = x.grind.find((g) => g.grinderId === gen1.id);
+    assert.equal(o.how, "converted");
+    assert.notEqual(o.setting, 6);
+    const gen2 = await call("POST", "gear/from-catalog", { catalogId: "ode-gen2" });
+    assert.deepEqual([gen2.coffeejsonId, gen2.variants], ["fellow-ode", ["Gen 2"]]);
+    x = await open("Gen 2");
+    assert.deepEqual([x.draft.grinderId, x.draft.grindSetting], [gen2.id, 6]);
+    x = await open("gen1");
+    assert.deepEqual([x.draft.grinderId, x.draft.grindSetting], [gen1.id, 6]);
+    const rec = await call("POST", "recipes", { name: "Gen 2 cup", doseG: 15, waterG: 250, method: "pourover", grinderId: gen2.id, grindSetting: 6, steps: [{ label: "Pour", targetWaterG: 250, atSec: 0 }] });
+    const shared = await call("GET", `recipes/${rec.id}/coffeejson`);
+    assert.deepEqual([shared.document.recipes[0].grind.grinder.id, shared.document.recipes[0].grind.grinder.variant], ["fellow-ode", "Gen 2"]);
+    // 0.24 sends null for a grinder's variants (it had no such field); others leave them out. [] is a real clear.
+    const { variants, ...without } = gen1;
+    assert.deepEqual((await call("PUT", `gear/${gen1.id}`, { ...gen1, variants: null })).variants, ["Gen 1"]);
+    assert.deepEqual((await call("PUT", `gear/${gen1.id}`, without)).variants, ["Gen 1"]);
+    // An edited version (or a cleared one) is part of a suggestion to the library.
+    await call("PUT", `gear/${gen1.id}`, { ...gen1, variants: ["First edition"] });
+    const entry = async () => { const r = await call("POST", `gear/${gen1.id}/library-entry`, {}); return JSON.parse(r.json); };
+    assert.deepEqual((await entry()).variants, ["First edition"]);
+    assert.deepEqual((await call("PUT", `gear/${gen1.id}`, { ...gen1, variants: [] })).variants, []);
+    assert.equal((await entry()).variants, undefined);
+  } finally { server.close(); db.close(); }
 });
