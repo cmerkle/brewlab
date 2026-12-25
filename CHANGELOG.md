@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- CoffeeJSON: a step that stirs, waits or presses while the water goes to a target is named for what it is ("Stir", with its target)
+  instead of as a pour.
+- CoffeeJSON: changing a recipe's dose or other numbers keeps the publisher's translations when you share it, and changing some wording
+  drops only the translations of that wording. Before, any change to the steps, name or notes dropped them all.
+
 ## 0.25.0
 
 - **CoffeeJSON 1.4.** Brewlab reads and writes the format's new version. A file with a damaged entry opens without it (and says so)

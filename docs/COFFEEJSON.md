@@ -89,6 +89,8 @@ wrong type and blank text read as absent.
 - **Steps:**
   - Steps keep their order.
   - A step **pours when it has a time and a water target, whatever its kind** (the format's data guard).
+    It keeps its kind: a stir to 225 g is named "Stir", with its water target. Only a pour, or a kind Brewlab doesn't
+    know, is named as a pour.
     `to_water` is cumulative, and labels like "Bloom", "Pour 2" or "Drawdown" are Brewlab's own names.
   - A water target without a time stays in the step's words. Untimed prep before the first timed step goes
     into the notes ("Before you start"). An unknown kind is a plain step. `finish_s` ("seconds from brew start to the drawdown / brewer-removal cue — for espresso, the target shot time") is the recipe's **target time**, both ways; a recipe saved before target times, whose last step is a *Finish* step without water, still sends that step's time as `finish_s` when it has no target.
@@ -144,7 +146,8 @@ column on `recipes` and `inventory_items`: `{ raw, base }`, ≤ 64 KB, never sen
 `fromCoffeeJson`). Sharing it again sends that element. Only the fields you changed since opening are
 replaced: present values win and absent ones are removed. Everything else rides along: windows, millilitres,
 author, links, images, additions (a changed milk replaces only the `milk` addition), translations, and members Brewlab doesn't know. The format asks this of a
-round trip. Changed wording (name, notes, steps) drops the translations, which would no longer match. A
+round trip. Changed wording drops its own translations and keeps the rest (`keepTranslations`):
+each step's translated wording follows its step, and `lang` stays. Changed numbers drop none. A
 changed grind replaces the grinder and setting and keeps the sender's size and microns. `bean_ref` and a
 coffee's `id` aren't sent: a share links its recipes by putting them in the same file. A new dose replaces the sender's
 `ratio` too, which would no longer match; their water stays unless it was stated only by that ratio. The share says
