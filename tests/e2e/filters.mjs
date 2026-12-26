@@ -8,7 +8,8 @@ const browser = await chromium.launch();
 const page = await (await browser.newContext(devices["iPhone 13"])).newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
-page.on("dialog", (d) => d.accept());
+const asked = []; let answer = true;
+page.on("dialog", (d) => { asked.push(d.message()); return answer ? d.accept() : d.dismiss(); });
 const back = () => page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
 try {
   for (const f of await get("/filters")) await fetch(`${base}/api/filters/${f.id}`, { method: "DELETE" }); // the demo's: start without any
@@ -38,6 +39,13 @@ try {
   await lib.getByRole("button", { name: "Add another Hario V60 White 02" }).waitFor();
   assert.equal(await lib.getByRole("button", { name: "Add Hario V60 White 03" }).count(), 1);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Add another Hario V60 White 02", "the keyboard keeps its place");
+  assert.match(await lib.locator('[data-lib="hario-v60-white"]').innerText(), /✓ 02 added/);
+  // A second one of the same is asked about first, and shapes are found by name.
+  answer = false;
+  await lib.getByRole("button", { name: "Add another Hario V60 White 02" }).click();
+  assert.match(asked.at(-1) ?? "", /already in your filters\. Add another\?/); answer = true;
+  await lib.getByRole("searchbox").fill("cone 02");
+  assert.ok(await lib.locator('[data-lib="hario-v60-white"]').count(), "a shape's name finds what fits it");
   await back();
   const all = await get("/filters"), [f] = all;
   assert.equal(all.length, 1);
@@ -52,7 +60,13 @@ try {
   await page.getByRole("heading", { name: "Tabbed Hario 02" }).waitFor();
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-blank").click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Give the filter a name.").waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "fe-name", "the missing name gets the focus");
   await page.fill("#fe-name", "Mesh cone");
+  answer = false;
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(await page.inputValue("#fe-name"), "Mesh cone", "unsaved edits are asked about"); answer = true;
   await page.selectOption("#fe-material", "metal");
   await page.getByTestId("fe-fit-add").click();
   await page.selectOption("#fe-fit-0", "cone-02");

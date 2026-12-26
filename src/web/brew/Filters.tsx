@@ -1,7 +1,7 @@
 // Gear → Filters: your coffee filters, the library's, and their editor. Also the list of shapes a brewer or a filter names.
 import { useRef, useState } from "react";
 import { api, type CoffeeFilter, type FilterCatalog, type LibraryFilter } from "../api";
-import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, NumInput, SearchInput, useAction, useData, useInfo, useShared, useUsedValues } from "../ui";
+import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, NumInput, SearchInput, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
 import { httpUrl } from "../../shared/url";
 import { brewersTaking, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
@@ -81,7 +81,7 @@ function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: (
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   // Each size on its own: "v60 03" finds the 03, not the line's other sizes.
   const found = (cat?.filters ?? []).map((f) => ({ f, sizes: f.sizes.filter((s) => {
-    const text = `${f.name} ${f.brand} ${materialWords(f)} ${s.label}`.toLowerCase();
+    const text = `${f.name} ${f.brand} ${materialWords(f)} ${s.label} ${s.fits.map((id) => { const x = cat?.shapes.find((y) => y.id === id); return x ? `${x.label} ${x.group}` : ""; }).join(" ")}`.toLowerCase();
     return words.every((w) => text.includes(w));
   }) })).filter((x) => x.sizes.length);
   const anyMine = Boolean(cat?.filters.some((f) => f.sizes.some(mine)));
@@ -91,13 +91,15 @@ function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: (
   const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))]
     .map((g) => [g, shown.map((x) => ({ ...x, sizes: x.sizes.filter((s) => groupOf(s) === g) })).filter((x) => x.sizes.length)] as const).filter(([, xs]) => xs.length);
   const owned = (f: LibraryFilter, s: Size) => filters.some((x) => x.catalogId === f.id && x.catalogSize === s.label);
-  const add = async (f: LibraryFilter, size: string) => {
+  const add = async (f: LibraryFilter, size: string, again: boolean) => {
     if (busy) return;
+    const name = `${f.name}${f.sizes.length > 1 ? ` ${size}` : ""}`;
+    if (again && !confirm(`${name} is already in your filters. Add another? Name them apart in Edit (with and without a tab, say).`)) return;
     setBusy(true);
     await act(async () => {
       const saved = await api.post<CoffeeFilter>("/api/filters/from-catalog", { catalogId: f.id, size });
       setFilters((x) => withFilter(x, saved));
-    }, `Added ${f.name}${f.sizes.length > 1 ? ` ${size}` : ""}`);
+    }, `Added ${again ? "another " : ""}${name}`);
     setBusy(false);
   };
   return (
@@ -123,7 +125,7 @@ function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: (
                 <div className={`row wrap filter-sizes${sizes.length === 1 ? " one" : ""}`}>
                   {/* aria-disabled, not disabled: a disabled button would drop the keyboard's place in the list. */}
                   {sizes.map((s) => { const have = owned(f, s); return (
-                    <button key={s.label} className="small-btn" aria-disabled={busy} onClick={() => add(f, s.label)} aria-label={`Add ${have ? "another " : ""}${f.name} ${s.label}`}>{have ? "✓" : "+"} {s.label}</button>
+                    <button key={s.label} className="small-btn" aria-disabled={busy} onClick={() => add(f, s.label, have)} aria-label={`Add ${have ? "another " : ""}${f.name} ${s.label}`}>{have ? `✓ ${s.label} added` : `+ ${s.label}`}</button>
                   ); })}
                 </div>
               </li>
@@ -182,9 +184,12 @@ export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onC
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const nameBox = useRef<HTMLInputElement>(null);
+  const close = useDiscardGuard(f, onClose);
   const save = async () => {
     if (saving) return;
     setError(null);
+    if (!f.name.trim()) { setError("Give the filter a name."); nameBox.current?.focus(); return; }
     setSaving(true);
     try {
       const body = { ...f, brand: f.brand || null, size: f.size || null, fits: f.fits.map((x) => x.fit).filter(Boolean), notes: f.notes || null, source: f.source.trim() || null };
@@ -205,11 +210,11 @@ export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onC
     if (ok) onClose();
   };
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : "Add a filter"} onClose={onClose}
-      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
+    <FullScreen title={item ? `Edit ${item.name}` : "Add a filter"} onClose={close}
+      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
       <div className="stack form grouped" data-testid="filter-form">
         <div className="group">
-          <Field label="Name" htmlFor="fe-name"><input id="fe-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
+          <Field label="Name" htmlFor="fe-name"><input id="fe-name" ref={nameBox} aria-invalid={error != null && !f.name.trim() || undefined} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Brand" htmlFor="fe-brand"><ListTextInput single id="fe-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
           <Field label="Material" htmlFor="fe-material">
             <select id="fe-material" value={f.material} onChange={(e) => set("material", e.target.value as typeof f.material)}>
