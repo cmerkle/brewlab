@@ -89,7 +89,8 @@ export function Gear({ arg }: { arg: string }) {
     const go = () => {
       if (history.state?.brewlabDialogDepth) { timer = window.setTimeout(go, 20); return; }
       setLand(null);
-      if (location.hash !== gearTabHref(land)) location.replace(gearTabHref(land));
+      // Going to another page (a tapped notification) closes the dialog too: leave that address alone.
+      if (location.hash.startsWith("#/brew/gear") && location.hash !== gearTabHref(land)) location.replace(gearTabHref(land));
     };
     go();
     return () => clearTimeout(timer);
