@@ -141,17 +141,20 @@ type Call = <T = any>(method: "POST" | "PUT", url: string, body: unknown) => Pro
  * Runs a planned import through the API (`call` is the app's fetch): items you already have are only linked to; new
  * ones (not in `skip`) are saved in order, and each saved item's id is noted so later items link to it. Library gear
  * is installed from the library first (it stays linked), then given the file's fields. One failure doesn't stop the rest.
- * `currency`: what the file's prices are in and what they become here; with no exchange rate a bag is saved without its price.
+ * `currency`: what the file's prices are in; the server converts them to the household's as it is now (`to`, what this page last knew,
+ * may be out of date). With no exchange rate a bag is saved without its price.
  */
 export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, call: Call, currency?: { from: string; to: string }): Promise<ImportOutcome[]> {
   const ids = emptyIdMap();
   for (const p of plan) if (p.existingId != null && p.item.id != null) ids[p.kind].set(String(p.item.id), p.existingId);
   const out: ImportOutcome[] = [];
-  const priced = currency && currency.from !== currency.to ? plan.filter((p) => p.kind === "bags" && p.existingId == null && !skip.has(p) && typeof p.item.price === "number") : [];
+  const priced = currency ? plan.filter((p) => p.kind === "bags" && p.existingId == null && !skip.has(p) && typeof p.item.price === "number") : [];
   const converted = new Map<PlannedItem, number | null>();
+  let to = currency?.to ?? "";
   if (priced.length) {
-    const r = await call<{ prices: (number | null)[] }>("POST", "/api/import/prices", { from: currency!.from, amounts: priced.map((p) => p.item.price) }).catch(() => null);
-    priced.forEach((p, i) => converted.set(p, r?.prices[i] ?? null));
+    const r = await call<{ to?: string; prices: (number | null)[] }>("POST", "/api/import/prices", { from: currency!.from, amounts: priced.map((p) => p.item.price) }).catch(() => null);
+    if (r?.to) to = r.to;
+    if (currency!.from !== to) priced.forEach((p, i) => converted.set(p, r?.prices[i] ?? null));
   }
   for (const p of plan) {
     if (p.existingId != null || skip.has(p)) continue;
@@ -159,9 +162,9 @@ export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, cal
     try {
       const body = bodyFor(p.kind, p.item, ids);
       if (converted.has(p)) {
-        const to = converted.get(p)!, was = fmtMoney(p.item.price, currency!.from, { named: true });
-        body.price = to;
-        note = to == null ? `saved without its price (${was}; there's no exchange rate for it)` : `price converted from ${was} to ${fmtMoney(to, currency!.to, { named: true })}`;
+        const price = converted.get(p)!, was = fmtMoney(p.item.price, currency!.from, { named: true });
+        body.price = price;
+        note = price == null ? `saved without its price (${was}; there's no exchange rate for it)` : `price converted from ${was} to ${fmtMoney(price, to, { named: true })}`;
       }
       if (p.kind === "recipes" && p.item.aiden && body.brewerId == null) note = "saved without its Aiden settings (the brewer wasn't imported or matched)";
       let saved: { id: number | string };

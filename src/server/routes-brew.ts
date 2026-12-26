@@ -504,7 +504,7 @@ export function brewRouter(db: DB) {
     if (id) {
       const previous = visibleRow(db, uidOf(req), "gear", id);
       if (!previous) return bad(res, "Gear not found", 404);
-      if (previous.type === "grinder" && (previous.units ?? "") !== (row.units ?? "")) {
+      if (previous.type === "grinder" && ((previous.units ?? "") !== (row.units ?? "") || (blade && !isBlade(previous)))) {
         const linked = db.prepare("SELECT 1 FROM recipes WHERE grinderId=? AND grindSetting IS NOT NULL UNION ALL SELECT 1 FROM brews WHERE grinderId=? AND grindSetting IS NOT NULL LIMIT 1").get(id, id);
         let suggested = false;
         for (const entry of db.prepare("SELECT advice FROM brew_suggestions").all() as { advice: string }[]) {
@@ -676,6 +676,11 @@ export function brewRouter(db: DB) {
     return { drink: normalizeDrink(d.drink, v), milkG: d.milkG == null || d.milkG <= 0 ? null : Math.round(d.milkG * 10) / 10, milkType: normalizeMilk(d.milkType, v) };
   };
   const isBladeId = (id: string | null | undefined) => id != null && isBlade(db.prepare("SELECT category FROM gear_items WHERE id=?").get(id) as { category: string | null } | undefined);
+  /** For bladeValues: true / false, or null when there's no such grinder (any more). */
+  const bladeKind = (id: string | null | undefined): boolean | null => {
+    const g = id != null ? db.prepare("SELECT category FROM gear_items WHERE id=?").get(id) as { category: string | null } | undefined : undefined;
+    return g ? isBlade(g) : null;
+  };
   const recipeValues = (d: z.infer<typeof RecipeSchema>, userId: number) => {
     const names = gearNames();
     let coffee = d.coffee ?? null;
@@ -689,7 +694,7 @@ export function brewRouter(db: DB) {
     return {
       name: d.name.trim(), brewerId: d.brewerId || null, brewerName: (d.brewerId && names.get(d.brewerId)) || d.brewerName || null,
       method: d.method ?? null, coffee, doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId: d.grinderId || null,
-      grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, ...bladeValues(d, isBladeId(d.grinderId)), grindSecondary: isBladeId(d.grinderId) ? null : d.grindSecondary?.trim() || null,
+      grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, ...bladeValues(d, bladeKind(d.grinderId)), grindSecondary: isBladeId(d.grinderId) ? null : d.grindSecondary?.trim() || null,
       steps: JSON.stringify(d.steps ?? []), notes: d.notes ?? null, favorite: d.favorite ? 1 : 0, inventoryId,
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), roastLevel: normalizeRoastLevel(d.roastLevel), userId,
       ...targetValues(d), ...drinkValues(d),
@@ -762,6 +767,8 @@ export function brewRouter(db: DB) {
     if (!p.success) return bad(res, firstError(p.error));
     try {
       const vals = recipeValues(p.data, uidOf(req));
+      // As for a brew: from when its grinder was a blade one, kept until the grind itself is changed.
+      if (vals.grinderId != null && vals.grinderId === existing.grinderId && vals.grindSetting == null && p.data.grindSize === existing.grindSize && p.data.grindTimeSec === existing.grindTimeSec) Object.assign(vals, { grindSize: existing.grindSize, grindTimeSec: existing.grindTimeSec });
       const before = db.prepare("SELECT aidenProfile, updatedAt FROM recipes WHERE id=?").get(id) as { aidenProfile: string | null; updatedAt: string };
       // A save of the whole recipe as it was read (Send to Aiden's fitted one): not over changes made since.
       if (typeof req.body?.ifUpdatedAt === "string" && req.body.ifUpdatedAt !== before.updatedAt) return res.status(409).json({ error: CHANGED_ELSEWHERE, changed: true });
@@ -926,15 +933,15 @@ export function brewRouter(db: DB) {
     const drank = d.brewerDrank !== false;
     const notes = keptRoasterNotes ?? bagNotes;
     const brewerId = gearLink(d.brewerId);
-    // Coffee bought ground: no grinder or setting. Not said (an older client): the bag's, unless the brew names a grinder.
-    const preGround = d.preGround ?? (Boolean(bag?.preGround) && !d.grinderId && !d.grinderName);
+    // Coffee bought ground: no grinder or setting. Not said (an older client, which sends the recipe's grinder whatever the bag): as the bag is.
+    const preGround = d.preGround ?? Boolean(bag?.preGround);
     const grinderId = preGround ? null : gearLink(d.grinderId);
     return {
       recipeId, recipeName, brewerId,
       brewerName: (brewerId && names.get(brewerId)) || d.brewerName || null, method: d.method ?? null, coffee,
       doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId,
       grinderName: preGround ? null : (grinderId && names.get(grinderId)) || d.grinderName || null, grindSecondary: preGround || isBladeId(grinderId) ? null : d.grindSecondary?.trim() || null, preGround: preGround ? 1 : 0,
-      ...(preGround ? { grindSetting: null, grindSize: d.grindSize !== undefined ? d.grindSize : bag?.grindSize ?? null, grindTimeSec: null } : bladeValues(d, isBladeId(grinderId))),
+      ...(preGround ? { grindSetting: null, grindSize: d.grindSize !== undefined ? d.grindSize : bag?.grindSize ?? null, grindTimeSec: null } : bladeValues(d, bladeKind(grinderId))),
       steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
@@ -1117,14 +1124,15 @@ export function brewRouter(db: DB) {
     });
   });
 
-  /** Another bag without saying how its coffee was ground (an older client, the assistant): as the new bag is, unless a grinder is given. */
+  /** Another bag without saying how its coffee was ground (an older client, the assistant): as the new bag is; a grinder given with it only counts for whole beans. */
   const groundAfter = (ex: any, body: any) => {
     // A size or time belongs to how it was ground: not carried from a pre-ground bag to a grinder, or from one grinder to another.
     const newGrind = { grindSize: body.grindSize ?? null, grindTimeSec: body.grindTimeSec ?? null };
     const moved = body.grinderId !== undefined && body.grinderId !== ex.grinderId;
     if (body.preGround !== undefined) return !body.preGround && (ex.preGround || moved) ? newGrind : {};
-    if (body.grinderId) return { preGround: false, ...(ex.preGround || moved ? newGrind : {}) };
-    return body.inventoryId !== undefined && body.inventoryId !== ex.inventoryId ? (isGround(body.inventoryId) ? { grinderId: null, grinderName: null, preGround: true, grindSize: undefined } : { preGround: false, ...(ex.preGround ? newGrind : {}) }) : moved ? newGrind : {};
+    const toGround = body.inventoryId !== undefined && body.inventoryId !== ex.inventoryId && isGround(body.inventoryId);
+    if (body.grinderId && !toGround) return { preGround: false, ...(ex.preGround || moved ? newGrind : {}) };
+    return body.inventoryId !== undefined && body.inventoryId !== ex.inventoryId ? (toGround ? { grinderId: null, grinderName: null, preGround: true, grindSize: undefined } : { preGround: false, ...(ex.preGround ? newGrind : {}) }) : moved ? newGrind : {};
   };
   const isGround = (bagId: number | null) => bagId != null && (db.prepare("SELECT preGround FROM inventory_items WHERE id=?").get(bagId) as { preGround: number } | undefined)?.preGround === 1;
 
@@ -1142,6 +1150,8 @@ export function brewRouter(db: DB) {
       const bagChanged = (p.data.inventoryId ?? null) !== ex.inventoryId;
       const keptNotes = bagChanged || ex.roasterNotes == null ? undefined : parseTags(ex.roasterNotes);
       const v = brewValues(bagChanged && body.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null);
+      // A brew from when its grinder was a blade one keeps its size and time until the grind itself is changed.
+      if (v.grinderId != null && v.grinderId === ex.grinderId && v.grindSetting == null && !v.preGround && p.data.grindSize === ex.grindSize && p.data.grindTimeSec === ex.grindTimeSec) Object.assign(v, { grindSize: ex.grindSize, grindTimeSec: ex.grindTimeSec });
       const oldBag = bagChanged && v.inventoryId == null && (body.coffee === undefined || v.coffee === ex.coffee)
         ? db.prepare("SELECT * FROM inventory_items WHERE id=?").get(ex.inventoryId) as Parameters<typeof caffeineCoffee>[0] | undefined
         : undefined;
@@ -1892,6 +1902,7 @@ export function brewRouter(db: DB) {
       if (req.query.read === "0") return res.json({ found: false, message: "Photo attached.", source: "upload", photo });
       const buffer = fs.readFileSync(req.file.path);
       const result = await importFromPhoto({ path: req.file.path, buffer, mimetype: req.file.mimetype });
+      if (result.found) await settlePrice(result.draft, getSettings(db, uidOf(req)).currency);
       res.json({ ...result, photo });
     });
   });

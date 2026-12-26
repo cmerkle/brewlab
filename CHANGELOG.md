@@ -27,6 +27,9 @@
 - A price in another currency is converted when a coffee is added from a link, a photo's lookup, the assistant, Discover or a Brewlab JSON file. The form shows
   the original price and the rate. Rates are the European Central Bank's daily ones, read only when a price needs converting. Without a rate the
   price is left for you to fill in.
+- A price printed on a bag's photo is read too.
+- Restoring a Brewlab export brings back the household's currency and what it shares. Before, a restored household went back to sharing gear, stash and water.
+- Product links: a price written with a decimal comma ("24,50") is read right, and a price never takes the currency of another price on the page.
 - Grafana: money panels show plain amounts instead of US dollars, and `brewlab_currency_info` names the currency.
 
 - **Pre-ground coffee.** A bag can be whole beans or pre-ground, with an optional grind size from extra fine to extra coarse. Brewing a pre-ground

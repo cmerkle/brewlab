@@ -113,3 +113,77 @@ test("the online demo never asks for rates", async () => {
   try { let asked = 0; assert.equal(await currentRates(async () => { asked++; throw new Error("no"); }), null); assert.equal(asked, 0); }
   finally { delete process.env.DEMO; forgetRates(); }
 });
+
+/** Another install, to restore or seed into. */
+const other = async (file) => {
+  const d = openDb(path.join(process.env.DATA_DIR, file)), { app: a } = createApp(d);
+  const s = await new Promise((r) => { const x = a.listen(0, "127.0.0.1", () => r(x)); });
+  after(() => { s.closeAllConnections(); s.close(); });
+  return { db: d, call: async (method, url, body) => { const r = await fetch(`http://127.0.0.1:${s.address().port}${url}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }); return { status: r.status, body: await r.json() }; } };
+};
+
+test("a full export brings the currency its prices are in, and what the household shares; an older one changes neither", async () => {
+  const sharing = { ...(await call("GET", "/api/setup")).body.settings.sharing, gear: false, recipes: "all" };
+  assert.equal((await call("PUT", "/api/settings", { currency: "JPY", sharing })).status, 200);
+  await call("POST", "/api/inventory", { name: "Harbor Blend", price: 1800 });
+  const file = (await call("GET", "/api/export")).body;
+  assert.deepEqual(file.household, { currency: "JPY", sharing });
+  const b = await other("restored.db");
+  assert.equal((await b.call("POST", "/api/setup/restore", file)).status, 200);
+  const set = (await b.call("GET", "/api/setup")).body.settings;
+  assert.deepEqual([set.currency, set.sharing], ["JPY", sharing]);
+  assert.equal((await b.call("GET", "/api/inventory")).body.find((x) => x.name === "Harbor Blend").price, 1800);
+  for (const [i, household] of [undefined, { currency: "nope", sharing: { gear: "yes" } }].entries()) {
+    const c = await other(`older-${i}.db`);
+    assert.equal((await c.call("POST", "/api/setup/restore", { ...file, household })).status, 200);
+    const s = (await c.call("GET", "/api/setup")).body.settings;
+    assert.deepEqual([s.currency, s.sharing.gear], ["USD", true]);
+  }
+  await call("PUT", "/api/settings", { currency: "USD", sharing: { ...sharing, gear: true, recipes: "per-recipe" } });
+});
+
+test("an items import uses the household's currency as it is now, not what an open page last knew", async () => {
+  await currency("JPY");
+  const plan = [{ kind: "bags", label: "Stale Tab", existingId: null, item: { name: "Stale Tab", price: 24 } }];
+  const run = async (to) => { const seen = []; const out = await runImport(plan, new Set(), async (m, u, b) => { const r = await call(m, u, b); if (u === "/api/inventory") seen.push(b.price); if (r.status >= 300) throw new Error(r.body.error); return r.body; }, { from: "USD", to }); return [seen[0], out[0].note]; };
+  for (const to of ["USD", "GBP", "JPY"]) { const [price, note] = await run(to); assert.equal(price, 3600, `page thought ${to}`); assert.match(note, /¥3,600/); }
+  await currency("USD");
+  assert.deepEqual(await run("JPY"), [24, undefined], "the same currency: nothing converted or said");
+});
+
+test("a candidate changed by an older client keeps its price's currency, and answers say what's saved", async () => {
+  await currency("GBP");
+  const made = (await call("POST", "/api/discover/candidates", { name: "Dune", roaster: "Example", priceAmount: 9 })).body;
+  assert.equal(made.priceCurrency, "GBP");
+  await currency("JPY");
+  const put = async (b) => (await call("PUT", `/api/discover/candidates/${made.id}`, { name: "Dune 2", roaster: "Example", priceAmount: 9, ...b })).body.priceCurrency;
+  assert.equal(await put({}), "GBP");
+  assert.equal(await put({ priceCurrency: "EUR" }), "EUR");
+  assert.equal(await put({ priceCurrency: null }), "JPY", "null = the household's");
+  await currency("USD");
+});
+
+test("seeded picks keep a stated currency; one without was USD", async () => {
+  const { runSeed } = await import("../dist/server/seed.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-picks-"));
+  const pick = (id, x) => ({ id, name: `Pick ${id}`, roaster: "Example", ...x });
+  fs.writeFileSync(path.join(dir, "recommendations-board.json"), JSON.stringify({ latestEdition: { id: 1, weekLabel: "Week 1", picks: [pick(1, { priceAmount: 25, priceCurrency: "EUR" }), pick(2, { priceAmount: 20 }), pick(3, {})] } }));
+  const d = openDb(path.join(process.env.DATA_DIR, "seeded.db"));
+  runSeed(d, dir);
+  assert.deepEqual(d.prepare("SELECT priceCurrency c FROM picks ORDER BY id").all().map((x) => x.c), ["EUR", "USD", null]);
+});
+
+test("prices read from pages and labels: the amount as written, with its own currency", async () => {
+  const I = await import("../dist/server/imports.js");
+  for (const [x, n] of [[24, 24], ["24.50", 24.5], ["24,50", 24.5], ["€ 1.234,50", 1234.5], ["1,234.50", 1234.5], ["1,900", 1900], ["1.234.567", 1234567], ["", null], ["free", null], [0, null], ["1,2,3", null]]) assert.equal(I.readAmount(x), n, String(x));
+  const page = (offers, meta = "", more = "") => I.extractFromHtml(`<html><head><meta property="og:type" content="product">${meta}<script type="application/ld+json">${JSON.stringify({ "@type": "Product", name: "Hillside Coffee", description: `Washed coffee from Kenya. ${more}`, offers })}</script></head><body><main>Origin: Kenya</main></body></html>`, "https://example.com/x").draft;
+  const og = (a, c) => `<meta property="product:price:amount" content="${a}"><meta property="product:price:currency" content="${c}">`;
+  const money = (d) => [d.price, d.priceCurrency];
+  assert.deepEqual(money(page({ price: "24,50", priceCurrency: "EUR" })), [24.5, "EUR"]);
+  assert.deepEqual(money(page({ price: 24 }, og("18", "GBP"))), [24, undefined], "another price's currency isn't this one's");
+  assert.deepEqual(money(page({ price: 24 }, og("24.00", "GBP"))), [24, "GBP"], "the same price: its currency is");
+  assert.deepEqual(money(page(undefined, og("18", "GBP"))), [18, "GBP"]);
+  const label = (t) => money(I.draftFromOcrText(`Coffee: Hillside\n${t}\n250 g`));
+  assert.deepEqual(label("Price: USD 24.00"), [24, "USD"]); assert.deepEqual(label("PRICE £12.50"), [12.5, "GBP"]); assert.deepEqual(label("Price: 9,50 €"), [9.5, "EUR"]);
+  assert.deepEqual(label("Price: $14"), [14, undefined]); assert.deepEqual(label("Priced to share"), [undefined, undefined]);
+});

@@ -13,7 +13,7 @@ import { recipeRow } from "./routes-brew.js";
 import { llmConfig, pingLlm, PROVIDERS, ownKey, setOwnKey, aiUse } from "./llm.js";
 import { readSecrets, writeSecrets } from "./secrets.js";
 import { uidOf, isAdmin } from "./auth.js";
-import { householdKeysIn, householdSettings } from "./settings.js";
+import { householdKeysIn, householdSettings, restoreHousehold } from "./settings.js";
 
 export const DEMO_DIR = process.env.DEMO_DIR || path.resolve("demo");
 
@@ -246,6 +246,7 @@ export function setupRouter(db: DB) {
           }
           counts[table] = rows.length;
         }
+        restoreHousehold(db, ex.household);
         // A deleted brew's id can be given out again here: its waiting copies must not find the new one.
         db.prepare("UPDATE brew_ops SET brewId=0 WHERE brewId NOT IN (SELECT id FROM brews)").run();
         linkGearToCatalog(db); // exports from before the gear library

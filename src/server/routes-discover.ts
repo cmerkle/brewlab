@@ -321,21 +321,25 @@ export function discoverRouter(db: DB) {
   });
 
   /** A typed price is in the household's currency today: written down, so it stays right if the setting changes. */
-  const inCurrency = (c: Candidate, req: express.Request): Candidate => ({ ...c, priceCurrency: c.priceAmount == null ? null : c.priceCurrency ?? getSettings(db, uidOf(req)).currency });
+  const inCurrency = (c: Candidate, req: express.Request, was?: string | null): Candidate => ({ ...c, priceCurrency: c.priceAmount == null ? null : c.priceCurrency ?? was ?? getSettings(db, uidOf(req)).currency });
 
   /* Manual research step: queue candidates for the next refresh. */
   r.post("/candidates", (req, res) => {
     const p = CandidateSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
-    const info = db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, ?)").run(JSON.stringify(inCurrency(p.data, req)), nowIso(), uidOf(req));
-    res.json({ id: Number(info.lastInsertRowid), ...p.data });
+    const saved = inCurrency(p.data, req);
+    const info = db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, ?)").run(JSON.stringify(saved), nowIso(), uidOf(req));
+    res.json({ id: Number(info.lastInsertRowid), ...saved });
   });
   r.put("/candidates/:id", (req, res) => {
     const p = CandidateSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
-    const result = db.prepare("UPDATE refresh_candidates SET data=? WHERE id=? AND userId=?").run(JSON.stringify(inCurrency(p.data, req)), req.params.id, uidOf(req));
+    // Not said (an older client): the price stays in the currency it was saved in.
+    const was = req.body?.priceCurrency !== undefined ? null : (db.prepare("SELECT json_extract(data,'$.priceCurrency') AS c FROM refresh_candidates WHERE id=? AND userId=? AND json_valid(data)").get(req.params.id, uidOf(req)) as { c: string | null } | undefined)?.c;
+    const saved = inCurrency(p.data, req, was);
+    const result = db.prepare("UPDATE refresh_candidates SET data=? WHERE id=? AND userId=?").run(JSON.stringify(saved), req.params.id, uidOf(req));
     if (!result.changes) return bad(res, "Candidate not found", 404);
-    res.json({ id: Number(req.params.id), ...p.data });
+    res.json({ id: Number(req.params.id), ...saved });
   });
   r.delete("/candidates/:id", (req, res) => {
     db.prepare("DELETE FROM refresh_candidates WHERE id=? AND userId=?").run(req.params.id, uidOf(req));

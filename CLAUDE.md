@@ -674,7 +674,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   6 h, `RATES_URL` for tests; the request says nothing about the household) and set `priceFrom` {amount, currency, rate, date}, shown by `foundPriceNote`.
   No currency stated or no rate = the price is left out and said, never guessed; the AI states a price as found and never converts. Discover's
   picks and candidates keep the roaster's price with `priceCurrency` (rows from before = USD) and convert on Add to inventory. Items files carry
-  `currency` with personal details (missing = USD) and convert through `POST /api/import/prices`. Tests: `tests/money.test.mjs`, e2e `stash-currency.mjs`.
+  `currency` with personal details (missing = USD) and convert through `POST /api/import/prices` (its `to` is the currency used: an open page's setting can
+  be out of date). The full export has `household` {currency, sharing} (`portableHousehold`), restored with the rows: without them prices change meaning and
+  private gear is shown. A page's amount and currency come from the same place (`readAmount`: decimal commas). Tests: `tests/money.test.mjs`, e2e `stash-currency.mjs`.
 - **Library recipes** (`templatesByBrewer` in catalog.ts: `compatibleTemplates` per owned brewer, so two V60s each get theirs;
   `GET /api/setup/templates[?brewerId=]`, `POST /api/recipes/from-templates` `{ items: [{id, brewerId}] }` or the older `{ ids }`; never twice
   per name + brewer): one picker, `RecipesStep` (Setup.tsx), in setup's Starter recipes (all ticked), Recipes' + → *From the recipe library…*

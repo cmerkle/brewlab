@@ -193,6 +193,29 @@ function jsonLdProducts($: cheerio.CheerioAPI): any[] {
   return out;
 }
 
+/**
+ * A price as written, or null when it can't be told: "24.50", "24,50" (a decimal comma), "1,234.50" and "1.234,50" (the last separator is the
+ * decimal one), "1,900" (thousands).
+ */
+export function readAmount(x: unknown): number | null {
+  if (typeof x === "number") return Number.isFinite(x) && x > 0 ? x : null;
+  let t = String(x ?? "").replace(/[^0-9.,]/g, "").replace(/^[.,]+|[.,]+$/g, "");
+  const dot = t.lastIndexOf("."), comma = t.lastIndexOf(",");
+  if (dot >= 0 && comma >= 0) t = dot > comma ? t.replace(/,/g, "") : t.replace(/\./g, "").replace(",", ".");
+  else if (comma >= 0) t = /^\d{1,3}(,\d{3})+$/.test(t) ? t.replace(/,/g, "") : t.replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3}){2,}$/.test(t)) t = t.replace(/\./g, "");
+  const n = /^\d+(\.\d+)?$/.test(t) ? Number(t) : 0;
+  return n > 0 ? n : null;
+}
+/** A line that says it's the price ("Price: USD 24.00", "Price £12.50"). A bare $ or ¥ is several currencies', so only the amount is read. */
+function statedPrice(text: string): Pick<BagDraft, "price" | "priceCurrency"> {
+  const said = text.match(/(?:^|\n)[ \t]*price[ \t]*[:\-–]?[ \t]*([^\n]{1,40})/i)?.[1] ?? "";
+  const m = said.match(/^([A-Z]{3}|[£€$¥])?[ \t]*(\d[\d.,]*)[ \t]*([A-Z]{3}|[£€$¥])?(?![\w/])/i), price = m ? readAmount(m[2]) : null;
+  if (!m || price == null) return {};
+  const code = [m[1], m[3]].map((c) => (c === "£" ? "GBP" : c === "€" ? "EUR" : currencyCode(c))).find(Boolean);
+  return { price, ...(code ? { priceCurrency: code } : {}) };
+}
+
 export function extractFromHtml(html: string, url: string): ImportResult {
   const $ = cheerio.load(html);
   const meta = (k: string) => $(`meta[property="${k}"]`).attr("content") || $(`meta[name="${k}"]`).attr("content") || "";
@@ -210,14 +233,12 @@ export function extractFromHtml(html: string, url: string): ImportResult {
   const desc = clean(p?.description) || clean(meta("og:description")) || clean(meta("description"));
   const text = `${desc}\n${bodyText.replace(/[ \t]+/g, " ").replace(/\n\s*\n+/g, "\n")}`;
 
-  let price: number | undefined;
+  // The amount and its currency come from the same place. Another place's currency counts only when it states the same amount.
   const offers = p?.offers ? (Array.isArray(p.offers) ? p.offers[0] : p.offers) : null;
-  const rawPrice = offers?.price ?? offers?.lowPrice ?? (meta("product:price:amount") || meta("og:price:amount"));
-  const currency = clean(offers?.priceCurrency || meta("product:price:currency") || meta("og:price:currency")).toUpperCase();
-  if (rawPrice !== undefined && rawPrice !== "") {
-    const n = parseFloat(String(rawPrice).replace(/[^0-9.]/g, ""));
-    if (Number.isFinite(n) && n > 0) price = n;
-  }
+  const stated = [[offers?.price ?? offers?.lowPrice, offers?.priceCurrency], ...["product", "og"].map((k) => [meta(`${k}:price:amount`), meta(`${k}:price:currency`)])]
+    .map(([amount, code]) => ({ amount: readAmount(amount), code: clean(code).toUpperCase() })).filter((x) => x.amount != null);
+  const price = stated[0]?.amount ?? undefined;
+  const currency = stated.find((x) => x.amount === price && x.code)?.code ?? "";
 
   const brand = typeof p?.brand === "string" ? p.brand : p?.brand?.name;
   const roaster = clean(brand) || clean(meta("og:site_name"));
@@ -246,7 +267,7 @@ export function extractFromHtml(html: string, url: string): ImportResult {
       processMethod: process, decaffeination: f.decaffeination ?? undefined,
       roastLevel,
       tastingNotes: tasting,
-      ...groundFrom(name),
+      ...groundFrom(name, text.match(/\bwhole[- ]?beans?\b/i)?.[0]), // offered as whole beans too: not said which
       details: detailsLine(f),
       ...originFields(f),
       amountG,
@@ -499,6 +520,8 @@ export async function importFromLink(url: string): Promise<ImportResult> {
   if (shopDraft && shopDraft.evidence) {
     const { evidence: _e, ...draft } = shopDraft;
     const merged = pageResult && pageResult.found ? mergeDrafts(draft, pageResult.draft) : draft;
+    // The shop's own list of what's sold decides the grind; the page's guess is only from the same title.
+    if (!draft.preGround) { delete merged.preGround; delete merged.grindSize; }
     return finalize(merged, "link");
   }
   if (pageResult) return pageResult;
@@ -582,6 +605,7 @@ export function draftFromOcrText(text: string): BagDraft {
     roastDate,
     ...groundFrom(t),
     amountG: findBagSize(t),
+    ...statedPrice(t),
   };
 }
 
@@ -618,6 +642,7 @@ export async function importFromPhoto(file: { path: string; buffer: Buffer; mime
           name: d.name, roaster: d.roaster, origin: d.origin, processMethod: d.processMethod, decaffeination: d.decaffeination ?? undefined, roastLevel: d.roastLevel,
           roastDate: /^\d{4}-\d{2}-\d{2}$/.test(d.roastDate) ? d.roastDate : undefined, amountG: d.amountG ?? undefined,
           ...statedGround(d),
+          ...(d.price != null && d.price > 0 ? { price: d.price, priceCurrency: currencyCode(d.priceCurrency) ?? undefined } : {}),
         },
         "vision",
       );
