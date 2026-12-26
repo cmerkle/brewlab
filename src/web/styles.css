@@ -2047,9 +2047,11 @@ div.group > p.hint[data-testid="drank-hint"] { padding-top: 8px; padding-bottom:
 .drank-even .link { min-height: 44px; }
 
 /* Small controls keep their look and get a finger-sized area around them. */
-button.link.small, button.link:not(p button, li button), button.th-filter, .label-info > .info-btn, .label-row .info-btn { position: relative; }
+button.link.small, button.link:not(p button, li button), button.th-filter, button.th-sort, .info-btn { position: relative; }
 button.link.small::before, button.link:not(p button, li button)::before, button.th-filter::before { content: ""; position: absolute; inset: -9px -5px; }
-.label-info > .info-btn::before, .label-row .info-btn::before { content: ""; position: absolute; inset: -7px; }
+button.th-sort::before { content: ""; position: absolute; inset: -5px 0; }
+.info-btn::before { content: ""; position: absolute; inset: -6px; }
+[data-testid="coffee-timeline"] li button.link, .brew-open:not(:has(.brew-line)) { padding-block: 6px; margin-block: -6px; }
 /* Settings rows: a long label wraps beside its control instead of pushing it to a line of its own. */
 .pref-row > :is(label, span):first-child:not(:last-child) { flex: 1 1 8em; min-width: 0; }
 /* Remaining on its own (no freshness to show beside it) takes the row. */

@@ -209,7 +209,7 @@ export function FreshnessBar({ day, rest, peakEnd, label, testId, compact }: {
       {!compact && <div className="fresh-scale muted" aria-hidden="true">
         <span>Roast</span>
         <span>Peak {rest}–{peakEnd} d</span>
-        <span>Past {peakEnd} d+</span>
+        <span>Past</span>
       </div>}
     </div>
   );
