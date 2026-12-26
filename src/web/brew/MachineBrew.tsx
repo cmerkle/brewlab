@@ -26,7 +26,7 @@ export function MachineBrewScreen({ brewer, dose, water, grind, blade = "", grin
   // Started: its clock and Stop come into view (they can be below the fold on a phone on its side).
   const time = useRef<HTMLElement>(null), timing = elapsed != null;
   useEffect(() => { if (timing) time.current?.scrollIntoView({ block: "nearest" }); }, [timing]);
-  const { before, fill, after } = machineSteps(steps, water);
+  const { before, fill, after, pours } = machineSteps(steps, water);
   const at = elapsed != null && target != null ? againstTarget(elapsed, target, margin) : null;
   return (
     <div className="stack" data-testid="machine-brew">
@@ -34,6 +34,7 @@ export function MachineBrewScreen({ brewer, dose, water, grind, blade = "", grin
         { key: "dose", label: "Coffee", value: fmtG(dose), unit: "g" },
         { key: "water", label: "Water", value: fmtG(water), unit: "g" },
       ]} />
+      {pours > 0 && <p className="note" data-testid="machine-pours">This recipe has {pours} pours to do by hand. {brewer} pours by itself, so they're left out here. To pour yourself, <button type="button" className="link" onClick={onTimer}>use the step timer</button>.</p>}
       <section className="card">
         <ol className="aiden-do">
           {before.map((s, i) => <li key={`before-${i}`} data-testid="machine-before">{s.label}{s.detail ? <span className="muted"> · {s.detail}</span> : null}</li>)}

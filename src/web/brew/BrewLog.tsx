@@ -122,7 +122,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
         <div className="stats" data-testid="brew-stats">
           <span><strong>{stats.n}</strong> brew{stats.n === 1 ? "" : "s"}</span>
           {stats.avg != null && <span>avg <strong>{stats.avg.toFixed(1)}</strong>★</span>}
-          <span><strong>{Math.round(stats.grams)}</strong> g coffee</span>
+          <span><strong>{Math.round(stats.grams).toLocaleString()}</strong> g coffee</span>
         </div>
       )}
       {brews.length > 0 && (
@@ -447,7 +447,7 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
         ) : (
           <div className="group">
             {notMine && <p className="hint" data-testid="brew-not-drunk">You made this for {others.map((d) => d.name).join(" and ")} and didn't drink it, so there's no rating of yours. Edit brew changes who drank it.</p>}
-            {!notMine && <DrankField idPrefix="bd" brew={b} value={drankMl} onChange={setDrankMl} shared={others.length > 0} />}
+            {!notMine && <DrankField idPrefix="bd" brew={b} value={drankMl} onChange={setDrankMl} shared={others.length > 0} others={others.reduce((a, d) => a + (d.drankMl ?? 0), 0)} />}
             {!notMine && <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>}
             {!notMine && <>
               <SliderFields idPrefix="bd" value={sliders} onChange={setSliders} />

@@ -61,6 +61,14 @@
   It's asked from 600 g of water, and for any brew several people drank; Settings → Brewing → Daily caffeine limit changes that or turns it off.
 - After saving a brew started from a Stash card, you're back on the Stash instead of on *Choose a recipe*.
 - First-run setup: the main button's text is readable again.
+- A shared pot no longer counts as one cup of yours on the coffee page, the Stash table and What should I brew?: cost per cup and cups left go by your share, as
+  Insights' cost per cup does.
+- Average daily caffeine starts at the first cup you logged, so a new person's isn't thinned out over days before they used Brewlab.
+- Gear and water editors ask before closing with unsaved changes.
+- The brew page doesn't draw a freshness bar for a coffee without a roast date.
+- Easier to tap: small links, ⓘ buttons and small switches have a larger touch area. Settings rows keep their control on the right, and the
+  caffeine limit saves itself like the other numbers.
+- Discover says *Add to Stash*, the Grind guide writes a range as "20–35 clicks", and a saved message makes way for a form's error.
 - Costs have a price tag icon instead of a dollar sign. The log writes a grind as "Ode Gen 2 at 5".
 
 ## 0.25.1

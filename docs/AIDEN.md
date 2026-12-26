@@ -44,7 +44,7 @@ list first, and the recipe is saved as sent.
 | | Single-serve basket (green) | Batch basket (blue) |
 |---|---|---|
 | Water | up to 450 ml | 450 ml to 1.5 L |
-| Filter | cone (#2) | flat-bottom (8–12 cup) |
+| Filter | #2 wedge (102) | flat-bottom (8–12 cup) |
 | Shower head | one green dot | three blue dots |
 | Most coffee | not stated by Fellow | 82.5 g (110 g for cold brew) |
 | Grind category in Brewlab | Pour-over | Drip coffee maker |
@@ -87,7 +87,7 @@ Check that brewer in Fellow’s app. You can use an existing copy there, or remo
 pulses, and whether the recipe is on your Aiden. If it isn't on your Aiden (or has changed), the main button is **Send to Aiden** / **Update on
 Aiden**. Without a Fellow account you can go straight on, and the settings to enter by hand are listed. The next screen takes the
 timer's place, step by step at the machine. Tap **Log brew** when it's done; the log gets the temperature and pours it brewed with.
-*Use the pour timer instead* is there if you want it. Back returns to Brew setup.
+*Use the pour timer instead* times the same pours for you to do by hand; the log then says it was poured by hand, not by the Aiden. Back returns to Brew setup.
 
 **Re-brew** repeats a cup as it was: its ratio, basket, temperature and pulses, even if the recipe has changed since. Brews logged before
 Brewlab kept those settings are worked out from their pours. Log a brew asks which basket it was when both take the water (450 ml).

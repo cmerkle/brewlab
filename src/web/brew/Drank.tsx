@@ -11,12 +11,12 @@ type Unit = "ml" | "oz";
 /** The amounts of the people still ticked. */
 export const pickKeys = (x: Record<number, number | null>, ids: number[]) => Object.fromEntries(ids.filter((id) => x[id] !== undefined).map((id) => [id, x[id]]));
 
-function useDrankUnit() {
+export function useDrankUnit() {
   // Starts as the water fields' unit on this device, then remembered on its own.
   const [water] = usePref<WaterUnit>("waterUnit", "g");
   const [picked, setUnit] = usePref<Unit | null>("drankUnit", null);
   const unit: Unit = picked ?? (water === "oz" ? "oz" : "ml");
-  return { unit, setUnit, say: (ml: number) => (unit === "oz" ? `${Math.round(ml / ML_PER_FL_OZ)} oz` : `${Math.round(ml / 5) * 5} ml`) };
+  return { unit, setUnit, /** An amount someone gave, as given. */ exact: (ml: number) => (unit === "oz" ? `${Math.round((ml / ML_PER_FL_OZ) * 10) / 10} oz` : `${Math.round(ml)} ml`), say: (ml: number) => (unit === "oz" ? `${Math.round(ml / ML_PER_FL_OZ)} oz` : `${Math.round(ml / 5) * 5} ml`) };
 }
 
 const UnitSwitch = ({ unit, onUnit }: { unit: Unit; onUnit: (u: Unit) => void }) => (
@@ -37,8 +37,8 @@ function MlInput({ id, unit, value, onChange }: { id: string; unit: Unit; value:
 }
 
 /** Your own part of a brew. `shared`: others drank it too, so left empty means an even share. */
-export function DrankField({ idPrefix, brew, value, onChange, shared = false }: {
-  idPrefix: string; brew: Sized; value: number | null; onChange: (ml: number | null) => void; shared?: boolean;
+export function DrankField({ idPrefix, brew, value, onChange, shared = false, others = 0 }: {
+  idPrefix: string; brew: Sized; value: number | null; onChange: (ml: number | null) => void; shared?: boolean; /** What the others said they had, in ml. */ others?: number;
 }) {
   const { settings } = useData();
   const vocab = useVocab();
@@ -50,7 +50,7 @@ export function DrankField({ idPrefix, brew, value, onChange, shared = false }: 
     <div className="field" data-testid="drank">
       <div className="label-row"><label htmlFor={id}>How much did you drink?</label><UnitSwitch unit={unit} onUnit={setUnit} /></div>
       <MlInput id={id} unit={unit} value={value} onChange={onChange} />
-      <div className="hint">{made != null && value != null && value > made ? `That's more than this brew makes (about ${say(made)}), so it counts as all of it.`
+      <div className="hint">{made != null && value != null && value + others > made + 1 ? `${others > 0 ? `With the ${say(others)} the others had, that's` : "That's"} more than this brew makes (about ${say(made)}), so ${shared ? "everyone's part is scaled down to fit" : "it counts as all of it"}.`
         : `${made != null ? `This brew makes about ${say(made)}. ` : ""}Leave it empty if ${shared ? "you shared it evenly" : "you drank it all"}. It's for your caffeine estimate.`}</div>
     </div>
   );

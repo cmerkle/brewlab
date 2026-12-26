@@ -318,3 +318,11 @@ test("Notes you found: the latest score breaks ties by brew id", async () => {
   const [row] = roasterNoteSummary([{ id: 9, brewedAt: at, roasterNoteScores: [{ note: "plum", score: 5 }] }, { id: 3, brewedAt: at, roasterNoteScores: [{ note: "plum", score: 1 }] }]);
   assert.deepEqual([row.latest, row.mean, row.n], [5, 3, 2]);
 });
+
+test("a shared pot isn't one cup: cost per cup and cups left go by your share, as Insights does", async () => {
+  const { bagStats } = await import("../dist/shared/coffee.js");
+  const bag = { price: 14, amountG: 500, remainingG: 440, status: "open" }, pot = { doseG: 60, share: 0.5, brewedAt: "2026-12-01T08:00:00Z", recipeName: null };
+  const s = bagStats(bag, [pot], []);
+  assert.deepEqual([s.usualDose, s.serving, s.cupsLeft, s.costPerCup.toFixed(2)], [60, 30, 14, "0.84"]);
+  assert.equal(bagStats(bag, [{ ...pot, share: 0 }], []).serving, 60, "only made for others: the whole brew");
+});

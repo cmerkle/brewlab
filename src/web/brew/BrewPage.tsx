@@ -1,4 +1,5 @@
 import { AIDEN_PROFILES, BASKETS, basketOf } from "../../shared/aiden";
+import { useDrankUnit } from "./Drank";
 import { bladeWords } from "../../shared/blade";
 import { drinkWords } from "../../shared/drinks";
 import { RoasterNoteResults } from "./RoasterNotes";
@@ -66,6 +67,7 @@ function BrewView({ b }: { b: Brew }) {
         if (await act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags"]); }, "Removed from your log")) leave();
       } },
   ];
+  const drank = useDrankUnit();
   const title = b.coffee ?? b.recipeName ?? "Brew";
   const hasTastingScales = Object.keys(b.sliders ?? {}).length > 0;
   const hasRoasterNotes = Boolean(b.roasterNoteScores?.length);
@@ -128,7 +130,7 @@ function BrewView({ b }: { b: Brew }) {
               <li key={d.id}>
                 <span>{d.you ? `${d.name} (you)` : d.name}</span>
                 {d.drank === false ? <span className="muted small">made it for {list(people.slice(1).map((x) => (x.you ? "you" : x.name)))}, didn't drink it</span>
-                  : <span className="nobr">{d.rating != null ? `${fmtRating(d.rating)}★` : <span className="muted small">not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? <span className="muted small"> · {d.tasteTags.join(", ")}</span> : null}</span>}
+                  : <span className="nobr">{d.drankMl != null && <span className="muted" data-testid="brew-page-drank">{drank.exact(d.drankMl)} · </span>}{d.rating != null ? `${fmtRating(d.rating)}★` : <span className="muted small">not rated yet</span>}{"tasteTags" in d && d.tasteTags?.length ? <span className="muted small"> · {d.tasteTags.join(", ")}</span> : null}</span>}
               </li>
             ))}
           </ul>
@@ -144,7 +146,7 @@ function BrewView({ b }: { b: Brew }) {
             <h3 className="eyebrow">The coffee that day</h3>
             {that.state && <span className="muted small">{that.state}</span>}
           </div>
-          {that.win && <FreshnessBar day={that.day} rest={that.win.rest} peakEnd={that.win.peakEnd}
+          {that.win && that.day != null && <FreshnessBar day={that.day} rest={that.win.rest} peakEnd={that.win.peakEnd}
             label={`${that.day != null ? `Brewed on day ${Math.floor(that.day)} off roast. ` : ""}Peak window: days ${that.win.rest}–${that.win.peakEnd}, Brewlab's estimate.`} />}
           <p className="muted small">{[
             that.day != null ? `Day ${Math.floor(that.day)}` : null,
@@ -173,6 +175,7 @@ function TagRow({ label, tags }: { label: string; tags: string[] }) {
 /** What it was brewed with: brewer, grinder, water and recipe as quiet rows. */
 function BrewGear({ b }: { b: Brew }) {
   const { gear } = useData();
+  const drank = useDrankUnit();
   const grinder = gear.find((g) => g.id === b.grinderId)?.name ?? b.grinderName;
   // The method only when it isn't the brewer's usual one (a Switch used for immersion), so an AeroPress isn't "AeroPress · AeroPress".
   const brewer = gear.find((g) => g.id === b.brewerId), usual = brewer?.defaultMethod;
@@ -182,6 +185,8 @@ function BrewGear({ b }: { b: Brew }) {
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
     ["Drink", drinkWords(b) || null, null],
+    // Shared: beside each name under Who drank it.
+    ["You drank", (b.drinkers?.length ?? 0) < 2 && b.drankMl != null ? drank.exact(b.drankMl) : null, null],
     ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);

@@ -429,6 +429,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setToasts((t) => [...t, { id, msg, kind }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
   }, []);
+  // A form's error shows where the "saved" messages do: they make way for it.
+  useEffect(() => {
+    const clear = () => setToasts((t) => (t.some((x) => x.kind === "ok") ? t.filter((x) => x.kind !== "ok") : t));
+    window.addEventListener("brewlab:form-error", clear);
+    return () => window.removeEventListener("brewlab:form-error", clear);
+  }, []);
   const act = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
     try {
       await fn();
@@ -936,6 +942,22 @@ export function confirmDiscard(dirty: boolean, message = "Discard your unsaved c
   return !dirty || window.confirm(message);
 }
 
+/**
+ * An editor's way out: asks first when `state` (its form) differs from how it was once the person first typed or tapped in it, so values
+ * filled in while it loads aren't edits. `skip`: the edits are kept elsewhere (a draft opened from the assistant).
+ */
+export function useDiscardGuard(state: unknown, onClose: () => void, skip = false): () => void {
+  const now = JSON.stringify(state), latest = useRef(now), first = useRef<string | null>(null);
+  latest.current = now;
+  useEffect(() => {
+    const mark = () => { first.current ??= latest.current; };
+    const kinds = ["pointerdown", "keydown", "beforeinput", "change"] as const;
+    kinds.forEach((k) => document.addEventListener(k, mark, true));
+    return () => kinds.forEach((k) => document.removeEventListener(k, mark, true));
+  }, []);
+  return () => { if (skip || confirmDiscard(first.current != null && first.current !== now)) onClose(); };
+}
+
 /** Full-screen dialog: fixed to the viewport so it is always visible on a phone. */
 /** `bodyClassName`: e.g. "pinned" — the body fills the screen without scrolling and a child scrolls instead. */
 export function FullScreen({ title, onClose, children, footer, bodyClassName }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; bodyClassName?: string }) {
@@ -1039,6 +1061,7 @@ export function ErrorBox({ error }: { error: string | null }) {
   useEffect(() => {
     setHidden(false);
     if (!slot?.el || !error) return;
+    window.dispatchEvent(new Event("brewlab:form-error"));
     const t = setTimeout(() => setHidden(true), errorMs(error));
     return () => clearTimeout(t);
   }, [error, taps, slot?.el]);

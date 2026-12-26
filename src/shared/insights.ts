@@ -357,7 +357,10 @@ export function dailyCaffeine<T extends { brewedAt: string; caffeineMg?: number 
     ...bucket, value: items.length ? items.reduce((sum, day) => sum + day.value, 0) / items.length : 0,
     items: items.flatMap((day) => day.items),
   }));
-  return { buckets, average: days.length ? total / days.length : 0, today: days.at(-1)?.value ?? 0 };
+  // The average starts at the first cup ever logged: days before you used Brewlab aren't days without caffeine.
+  const first = events.length ? Math.min(...events.map((e) => +e.date)) : null;
+  const counted = first == null ? days.length : days.filter((_, i) => i === days.length - 1 || +days[i + 1].start > first).length;
+  return { buckets, average: counted ? total / counted : 0, today: days.at(-1)?.value ?? 0 };
 }
 
 /** Running total per day across the range, with the events that contributed that day. */

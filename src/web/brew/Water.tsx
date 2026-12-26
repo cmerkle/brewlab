@@ -4,7 +4,7 @@ import { httpUrl } from "../../shared/url";
 import { exportItem } from "../ItemsTransfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu } from "../ui";
+import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -172,6 +172,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
   }));
   const [lines, setLines] = useState<Line[]>(() => ((resume?.lines as WaterLine[] | undefined) ?? water?.additives ?? draft?.additives.map((l) => ({ ...l, concentrateId: l.concentrateId ?? null })) ?? []).map((l) => ({ ...l, key: nextKey++ })));
   useReportEdits(onEdit, { f, lines: lines.map(({ key: _k, ...l }) => l) });
+  const close = useDiscardGuard({ f, lines: lines.map(({ key: _k, ...l }) => l) }, onClose, onEdit != null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -246,8 +247,8 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
 
   const concentrateHelp = useInfo("Concentrate", "A concentrate is a stock solution you add by the gram to other waters.");
   return (
-    <FullScreen title={water ? "Edit water" : "New water"} onClose={onClose}
-      footer={<div className="row">{water && <button className="danger" onClick={remove}>Delete</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save water"}</button></div>}>
+    <FullScreen title={water ? "Edit water" : "New water"} onClose={close}
+      footer={<div className="row">{water && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>{saving ? "Saving…" : "Save water"}</button></div>}>
       <div className="stack form grouped" data-testid="water-form">
         {(draft || aiEdit) && <AiDraftNote onDiscard={onDiscard} text={aiEdit ? AI_EDIT_NOTE : "AI-generated draft. Check the amounts before saving; strengths come from Brewlab's library."} warnings={warnings} changes={aiEdit ? changes : undefined} />}
         <div className="group">

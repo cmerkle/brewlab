@@ -135,17 +135,17 @@ export function bagStats(
   bag: { price: number | null; amountG: number | null; remainingG: number | null; status: string },
   brews: { doseG: number; share?: number; brewedAt: string; recipeName: string | null }[],
   uses: { grams: number }[],
-): { usedG: number; cups: number; usualDose: number | null; cupsLeft: number | null; costPerCup: number | null; lastBrewed: string | null; usualRecipe: { name: string; n: number } | null } {
+): { usedG: number; cups: number; usualDose: number | null; /** Coffee in one cup of yours: your share of a brew, so a pot for two isn't one cup. */ serving: number | null; cupsLeft: number | null; costPerCup: number | null; lastBrewed: string | null; usualRecipe: { name: string; n: number } | null } {
   const usedG = brews.reduce((a, b) => a + b.doseG * (b.share ?? 1), 0) + uses.reduce((a, u) => a + u.grams, 0);
-  const doses = brews.map((b) => b.doseG).filter((d) => d > 0).sort((a, b) => a - b);
-  const usualDose = doses.length ? (doses.length % 2 ? doses[(doses.length - 1) / 2] : (doses[doses.length / 2 - 1] + doses[doses.length / 2]) / 2) : null;
-  const cupsLeft = usualDose && bag.status !== "finished" && bag.remainingG != null && bag.remainingG > 0 ? Math.floor(bag.remainingG / usualDose) : null;
+  const mid = (list: number[]) => { const x = list.filter((d) => d > 0).sort((a, b) => a - b), n = x.length; return !n ? null : n % 2 ? x[(n - 1) / 2] : (x[n / 2 - 1] + x[n / 2]) / 2; };
+  const usualDose = mid(brews.map((b) => b.doseG)), serving = mid(brews.map((b) => b.doseG * (b.share ?? 1))) ?? usualDose;
+  const cupsLeft = serving && bag.status !== "finished" && bag.remainingG != null && bag.remainingG > 0 ? Math.floor(bag.remainingG / serving) : null;
   // A price of 0 is a free bag (0 a cup), as in Insights' pricePerGram; no price (null) is unknown.
-  const costPerCup = usualDose && bag.price != null && bag.price >= 0 && bag.amountG ? (bag.price / bag.amountG) * usualDose : null;
+  const costPerCup = serving && bag.price != null && bag.price >= 0 && bag.amountG ? (bag.price / bag.amountG) * serving : null;
   const lastBrewed = brews.reduce<string | null>((m, b) => (!m || b.brewedAt > m ? b.brewedAt : m), null);
   const counts = new Map<string, number>();
   for (const b of brews) if (b.recipeName) counts.set(b.recipeName, (counts.get(b.recipeName) ?? 0) + 1);
   const [top, next] = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const usual = top && top[1] >= 2 && (!next || top[1] > next[1]) ? top : null;
-  return { usedG, cups: brews.length, usualDose, cupsLeft, costPerCup, lastBrewed, usualRecipe: usual ? { name: usual[0], n: usual[1] } : null };
+  return { usedG, cups: brews.length, usualDose, serving, cupsLeft, costPerCup, lastBrewed, usualRecipe: usual ? { name: usual[0], n: usual[1] } : null };
 }

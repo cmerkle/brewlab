@@ -10,7 +10,7 @@ import { BrewAdviceSettings } from "./brew/Advice";
 import { FellowAccountCard } from "./brew/AidenProfile";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Gear } from "./api";
-import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, fmtRating, ContactAssumedNote } from "./ui";
+import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, doseGrindMove, roastGrindMove, fmtGrind, fmtGrindMove, rangeFor, safeRecommendedDial, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
@@ -314,6 +314,7 @@ function About() {
     await act(async () => setInfo(await api.post<AboutInfo>("/api/about/check")));
     setChecking(false);
   };
+  const checks = useInfo("update checks", <>Asks GitHub for the latest release ({(info?.repo ?? "").replace("https://", "")}). Nothing about you or your coffee is sent, but GitHub sees your server's address. Off by default.</>);
   if (!info) return null;
   const u = info.update;
   const bugUrl = `${info.links.bug}&version=${encodeURIComponent(info.version)}&device=${encodeURIComponent(deviceSummary())}`;
@@ -335,6 +336,7 @@ function About() {
         </div>
       )}
       {!demo && admin && <>
+      <div className="row label-info">
       <label className="toggle-row">
         <input type="checkbox" checked={settings.updateCheck} data-testid="update-check"
           onChange={(e) => {
@@ -346,7 +348,8 @@ function About() {
           }} />
         <span>Check for updates once a day</span>
       </label>
-      <Info about="update checks">Asks GitHub for the latest release ({info.repo.replace("https://", "")}). Nothing about you or your coffee is sent, but GitHub sees your server's address. Off by default.</Info>
+      {checks.button}</div>
+      {checks.panel}
       <div className="row wrap">
         <button disabled={checking} onClick={checkNow} data-testid="check-now">{checking ? "Checking…" : "Check now"}</button>
         <span className="small muted" data-testid="update-status" aria-live="polite">
@@ -363,7 +366,7 @@ function About() {
         <li><a href={info.links.gear} target="_blank" rel="noopener noreferrer" data-testid="request-gear">Ask for gear to be added <span className="muted">›</span></a></li>
         <li><a href={info.repo} target="_blank" rel="noopener noreferrer">Source code on GitHub <span className="muted">›</span></a></li>
       </ul>
-      <Info about="these links">These open GitHub in your browser; a bug report starts with your Brewlab version and device, and nothing is sent until you submit it there. Have gear of your own with a cited grind chart? Use <strong>Suggest to the library</strong> in its gear editor.</Info>
+      <p className="muted small">These open GitHub in your browser; a bug report starts with your Brewlab version and device, and nothing is sent until you submit it there. Have gear of your own with a cited grind chart? Use <strong>Suggest to the library</strong> in its gear editor.</p>
     </section>
   );
 }
@@ -906,26 +909,20 @@ function CaffeineLimitSettings() {
   const [value, setValue] = useState<number | null>(settings.dailyCaffeineLimitMg);
   const [large, setLarge] = useState<number | null>(settings.largeBrewG);
   useEffect(() => setLarge(settings.largeBrewG), [settings.largeBrewG]);
-  const [saving, setSaving] = useState(false);
   useEffect(() => setValue(settings.dailyCaffeineLimitMg), [settings.dailyCaffeineLimitMg]);
-  const valid = value != null && Number.isSafeInteger(value) && value > 0;
   return (
     <section className="card stack" data-testid="caffeine-limit-settings">
       <CardHead title="Daily caffeine limit" titleAction={<CaffeineInfo forLimit />} />
-      <form className="pref-row" onSubmit={async (e) => {
-        e.preventDefault();
-        if (!valid || saving) return;
-        setSaving(true);
-        await act(() => saveSettings({ dailyCaffeineLimitMg: value }), "Caffeine limit saved");
-        setSaving(false);
-      }}>
+      <div className="pref-row">
         <label htmlFor="caffeine-limit">Daily limit</label>
         <span className="row">
-          <NumInput id="caffeine-limit" className="short" min={1} decimals={0} value={value} onChange={setValue} />
+          <NumInput id="caffeine-limit" className="short" min={1} decimals={0} value={value} onChange={(n) => {
+            setValue(n);
+            if (n != null && Number.isSafeInteger(n) && n > 0 && n !== settings.dailyCaffeineLimitMg) void act(() => saveSettings({ dailyCaffeineLimitMg: n }));
+          }} />
           <span className="muted">mg</span>
-          <button type="submit" disabled={!valid || value === settings.dailyCaffeineLimitMg || saving}>Save</button>
         </span>
-      </form>
+      </div>
       <div className="pref-row">
         <label htmlFor="large-brew">Large brews, from</label>
         <span className="row">

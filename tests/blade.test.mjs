@@ -216,3 +216,12 @@ test("an Aiden isn't offered the recipes for drip machines in general; another d
   assert.deepEqual(names({ id: "a", catalogId: "fellow-aiden", name: "Fellow Aiden", profiles: "fellow-aiden" }), ["aiden-batch", "aiden-single-serve"]);
   assert.deepEqual(names({ id: "b", name: "Some drip machine" }), ["hamilton-beach-big-batch"]);
 });
+
+test("the running app offers an Aiden only its own recipes", async () => {
+  const mine = async (catalogId) => {
+    const g = await made("/api/gear/from-catalog", { catalogId });
+    return (await call("GET", `/api/setup/templates?brewerId=${g.id}`)).body.map((t) => t.id).sort();
+  };
+  assert.deepEqual(await mine("fellow-aiden"), ["aiden-batch", "aiden-single-serve"]);
+  assert.ok((await mine("hamilton-beach-drip")).includes("hamilton-beach-big-batch"));
+});

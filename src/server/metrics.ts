@@ -110,6 +110,9 @@ export function collect(db: DB, now = new Date()): Family[] {
   const oldestCaffeineDay = localDay(since(400));
   const dailyCaffeine: Family["samples"] = [], caffeineWindows: Family["samples"] = [], caffeineAverages: Family["samples"] = [];
   for (const [person_id, intake] of caffeine) {
+    // Averages start at the first cup ever logged, as in Insights.
+    const began = [...intake].filter(([, mg]) => mg > 0).map(([day]) => day).sort()[0];
+    const loggedDays = began ? Math.round((Date.parse(today) - Date.parse(began)) / 86_400_000) + 1 : Infinity;
     // Include today's point even before the first cup.
     if (!intake.has(today)) intake.set(today, 0);
     for (const [day, value] of [...intake].sort(([a], [b]) => a.localeCompare(b))) {
@@ -119,12 +122,12 @@ export function collect(db: DB, now = new Date()): Family[] {
       const first = localDay(since(days));
       const value = [...intake].reduce((sum, [day, mg]) => sum + (day >= first ? mg : 0), 0);
       caffeineWindows.push({ labels: { person_id, window }, value });
-      caffeineAverages.push({ labels: { person_id, window }, value: value / days });
+      caffeineAverages.push({ labels: { person_id, window }, value: value / Math.max(1, Math.min(days, loggedDays)) });
     }
   }
   add("caffeine_estimated_by_day_milligrams", "Estimated caffeine on logged days in the last 400 local days, by account ID or household.", "gauge", dailyCaffeine);
   add("caffeine_estimated_window_milligrams", "Estimated caffeine from logged coffee in the selected local-day window, by how much each person drank (an even share unless they said).", "gauge", caffeineWindows);
-  add("caffeine_daily_average_window_milligrams", "Estimated caffeine per calendar day in the selected window, including days without a cup.", "gauge", caffeineAverages);
+  add("caffeine_daily_average_window_milligrams", "Estimated caffeine per calendar day in the selected window, including days without a cup, from the first cup logged.", "gauge", caffeineAverages);
   add("caffeine_daily_limit_milligrams", "Configured personal daily caffeine limit by account ID.", "gauge", [...caffeine.keys()]
     .filter((id) => id !== "household").map((person_id) => ({ labels: { person_id }, value: (person_id === "1" ? settings : getSettings(db, Number(person_id))).dailyCaffeineLimitMg })));
 

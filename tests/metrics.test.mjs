@@ -44,7 +44,7 @@ test("caffeine metrics count the full brew once and split estimates by drinker",
   assert.equal(m.get('brewlab_caffeine_estimated_by_day_milligrams{person_id="household",day="2026-12-20"}'), 388.8);
   assert.equal(m.get('brewlab_caffeine_estimated_window_milligrams{person_id="1",window="today"}'), 108);
   assert.equal(m.get('brewlab_caffeine_estimated_window_milligrams{person_id="2",window="today"}'), 280.8);
-  assert.equal(m.get('brewlab_caffeine_daily_average_window_milligrams{person_id="2",window="7d"}'), 40.114);
+  assert.equal(m.get('brewlab_caffeine_daily_average_window_milligrams{person_id="2",window="7d"}'), 280.8, "from the first cup logged");
   assert.equal(m.get('brewlab_caffeine_daily_limit_milligrams{person_id="2"}'), 275);
   assert.doesNotMatch(text, /Test Drinker/);
   db.close();
