@@ -834,6 +834,10 @@ const dialogStack: DialogEntry[] = [];
 export const anyDialogOpen = () => dialogStack.length > 0;
 let nextDialogId = 1;
 let ignorePops = 0;
+/** Dialogs that opened as another closed (a library's "Add custom gear"): their history entries wait until the closed one's is gone, or going back would take theirs with it. */
+let waiting: DialogEntry[] = [];
+const pushEntry = (entry: DialogEntry) => history.pushState({ brewlabDialogDepth: dialogStack.indexOf(entry) + 1, brewlabDialogId: entry.id }, "");
+const pushWaiting = () => { const open = waiting.filter((x) => dialogStack.includes(x)); waiting = []; open.forEach(pushEntry); };
 let popListening = false;
 
 function ensurePopListener() {
@@ -842,6 +846,7 @@ function ensurePopListener() {
   window.addEventListener("popstate", () => {
     if (ignorePops > 0) {
       ignorePops--;
+      if (!ignorePops) pushWaiting();
       return;
     }
     const depth = (history.state && history.state.brewlabDialogDepth) || 0;
@@ -976,7 +981,9 @@ export function FullScreen({ title, onClose, children, footer, bodyClassName }: 
     applyInert();
     // Focus into the dialog: a field that asked for it (autoFocus), else the title.
     if (!boxRef.current?.contains(document.activeElement)) titleRef.current?.focus({ preventScroll: true });
-    history.pushState({ brewlabDialogDepth: dialogStack.length, brewlabDialogId: entry.id }, "");
+    // The timer: in case the browser never says the closed one's entry is gone.
+    if (ignorePops > 0) { waiting.push(entry); setTimeout(() => { if (waiting.includes(entry)) pushWaiting(); }, 400); }
+    else pushEntry(entry);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
