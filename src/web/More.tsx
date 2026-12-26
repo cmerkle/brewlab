@@ -116,7 +116,7 @@ function AssistantSettings() {
   const { act, settings, saveSettings } = useData();
   const [canSearch, setCanSearch] = useState<boolean | null>(null);
   useEffect(() => { api.get<{ researchSupported?: boolean }>("/api/ai").then((a) => setCanSearch(Boolean(a.researchSupported)), () => setCanSearch(null)); }, []);
-  return <section className="card" data-testid="assistant-settings"><CardHead title="Brewlab assistant" info={<>A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</>}><div className="seg big" role="group" aria-label="Brewlab assistant">{[true, false].map((v) => <button key={String(v)} className={settings.assistantEnabled === v ? "on" : ""} aria-pressed={settings.assistantEnabled === v} onClick={() => act(() => saveSettings({ assistantEnabled: v }))}>{v ? "On" : "Off"}</button>)}</div></CardHead>{settings.assistantEnabled && <><CardHead title="Web search" level={3} info={<>Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</>}><div className="seg" role="group" aria-label="Assistant web search">{[true, false].map((v) => <button key={String(v)} className={settings.assistantWebSearch === v ? "on" : ""} aria-pressed={settings.assistantWebSearch === v} onClick={() => act(() => saveSettings({ assistantWebSearch: v }))}>{v ? "On" : "Off"}</button>)}</div></CardHead><CardHead title="Keep the conversation" level={3} info={<>Opening the assistant continues your last conversation; New conversation starts over. It's kept only on this device and cleared when you sign out.</>}><div className="seg wide" role="group" aria-label="Keep the assistant conversation">{KEEP_CHOICES.map(([v, label]) => <button key={v} className={settings.assistantKeepDays === v ? "on" : ""} aria-pressed={settings.assistantKeepDays === v} onClick={() => act(() => saveSettings({ assistantKeepDays: v }))}>{label}</button>)}</div></CardHead></>}</section>;
+  return <section className="card" data-testid="assistant-settings"><CardHead title="Brewlab assistant" info={<>A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</>}><div className="seg big" role="group" aria-label="Brewlab assistant">{[true, false].map((v) => <button key={String(v)} className={settings.assistantEnabled === v ? "on" : ""} aria-pressed={settings.assistantEnabled === v} onClick={() => act(() => saveSettings({ assistantEnabled: v }))}>{v ? "On" : "Off"}</button>)}</div></CardHead>{settings.assistantEnabled && <><CardHead title="Web search" level={3} info={<>Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</>}><div className="seg big" role="group" aria-label="Assistant web search">{[true, false].map((v) => <button key={String(v)} className={settings.assistantWebSearch === v ? "on" : ""} aria-pressed={settings.assistantWebSearch === v} onClick={() => act(() => saveSettings({ assistantWebSearch: v }))}>{v ? "On" : "Off"}</button>)}</div></CardHead><CardHead title="Keep the conversation" level={3} info={<>Opening the assistant continues your last conversation; New conversation starts over. It's kept only on this device and cleared when you sign out.</>}><div className="seg wide" role="group" aria-label="Keep the assistant conversation">{KEEP_CHOICES.map(([v, label]) => <button key={v} className={settings.assistantKeepDays === v ? "on" : ""} aria-pressed={settings.assistantKeepDays === v} onClick={() => act(() => saveSettings({ assistantKeepDays: v }))}>{label}</button>)}</div></CardHead></>}</section>;
 }
 
 export function Settings({ tab = "" }: { tab?: string }) {
@@ -735,16 +735,21 @@ function GrindPercentageInput({ label, value, automatic, save }: {
   const id = useId();
   const [draft, setDraft] = useState(value);
   const valid = draft != null && draft >= -100 && draft <= 100;
-  return <form className="row wrap" onSubmit={(event) => {
+  return <form className="grind-percent" onSubmit={(event) => {
     event.preventDefault();
     if (valid && draft !== value) save(draft);
   }}>
-    <label htmlFor={id}>{label}</label>
-    <NumInput id={id} className="short" value={draft} min={-100} max={100} decimals={2}
-      placeholder={automatic == null ? "—" : fmtGrindNumber(automatic)} onChange={setDraft} />
-    <span className="muted">% of grind setting{value == null && " · automatic"}{draft != null && draft < 0 && " · negative turns the direction around"}</span>
-    {draft != null && draft !== value && <button type="submit" disabled={!valid}>Save</button>}
-    {value != null && <button type="button" className="link" onClick={() => save(null)}>Use automatic</button>}
+    <div className="pref-row">
+      <label htmlFor={id}>{label}</label>
+      <span className="row">
+        <NumInput id={id} className="short" value={draft} min={-100} max={100} decimals={2}
+          placeholder={automatic == null ? "—" : fmtGrindNumber(automatic)} onChange={setDraft} />
+        <span className="muted">%</span>
+        {draft != null && draft !== value && <button type="submit" disabled={!valid}>Save</button>}
+      </span>
+    </div>
+    <p className="muted small">Of the grind setting{value == null && ", worked out automatically"}{draft != null && draft < 0 && "; negative turns the direction around"}.
+      {value != null && <> <button type="button" className="link" onClick={() => save(null)}>Use automatic</button></>}</p>
   </form>;
 }
 

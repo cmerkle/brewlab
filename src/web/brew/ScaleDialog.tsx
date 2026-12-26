@@ -813,7 +813,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         setInventoryId(e.target.value ? Number(e.target.value) : null);
         setRoasterNoteScores([]);
       }}>
-        <option value="">— none{plan.coffee ? ` (${plan.coffee})` : ""} —</option>
+        <option value="">None{plan.coffee ? ` (${plan.coffee})` : ""}</option>
         {bags.filter((b) => b.status !== "finished" || b.id === inventoryId).map((b) => (
           <option key={b.id} value={b.id}>{b.name}{b.roaster ? ` — ${b.roaster}` : ""}{decafBadge(b) ? ` · ${decafBadge(b)}` : ""}{b.remainingG != null ? ` · ${Math.max(0, b.remainingG)} g left` : ""}</option>
         ))}

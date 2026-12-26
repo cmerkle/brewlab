@@ -657,13 +657,13 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
               if (r) held.setBoth(held.dose ?? r.doseG, held.water ?? r.waterG);
               setF((x) => r ? { ...x, recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, ...(!x.preGround && !x.grinderId && byBlade(grinders.find((g) => g.id === r.grinderId), r) ? bladeValue(r) : {}), ...(sameDrink(drinkValue(x), drinkValue(recipes.find((y) => y.id === x.recipeId))) ? drinkValue(r) : {}), grindSecondary: x.grindSecondary || ((!x.grinderId || x.grinderId === r.grinderId) ? r.grindSecondary ?? "" : ""), waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
             }}>
-              <option value="">{f.recipeName && !f.recipeId ? f.recipeName : "— none —"}</option>
+              <option value="">{f.recipeName && !f.recipeId ? f.recipeName : "None"}</option>
               {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </Field>
           <Field label="Brewer" htmlFor="bl-brewer">
             <select id="bl-brewer" value={f.brewerId ?? ""} onChange={(e) => set("brewerId", e.target.value || null)}>
-              <option value="">{f.brewerName && !f.brewerId ? f.brewerName : "— none —"}</option>
+              <option value="">{f.brewerName && !f.brewerId ? f.brewerName : "None"}</option>
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
@@ -693,7 +693,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null, was = blade, now = isBlade(grinders.find((g) => g.id === id));
               // A size and time are for a blade grinder, a number for a dial: neither carries over to the other kind.
               setF((x) => ({ ...x, grinderId: id, grindSecondary: "", ...bladeValue(null), ...(was !== now ? { grindSetting: null } : {}) })); }}>
-              <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "— none —"}</option>
+              <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "None"}</option>
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </Field>
