@@ -71,17 +71,17 @@ try {
   }, sel, { timeout: 3000 });
   const toBottom = () => page.getByRole("button", { name: "Copy settings as text" }).scrollIntoViewIfNeeded();
   for (const again of [false, true]) {
-    if (again) { await toBottom(); await page.getByRole("button", { name: "Connect Fellow to send" }).click(); }
+    if (again) { await toBottom(); await page.getByTestId("aiden-connect").click(); }
     await inView("#ap-email");
     ok(await page.evaluate(() => document.activeElement?.id) === "ap-email", `the Fellow sign-in is on screen and focused${again ? " when tapped again" : ""}`);
   }
   await page.fill("#ap-email", "pat@example.com");
   await page.fill("#ap-password", "nope");
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByTestId("aiden-connect").click();
   await page.getByText("Fellow didn't accept that email and password.").waitFor();
   ok(true, "a wrong Fellow password is refused, in words");
   await page.fill("#ap-password", "correct horse");
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByTestId("aiden-connect").click();
   // Connected: it goes on by itself, since sending is what was asked for.
   const panel = page.getByTestId("aiden-link");
   await panel.waitFor();

@@ -55,6 +55,13 @@
   size to look for per brew method. First-run setup, filters, the assistant, Recommend a brew, Brewlab JSON and CoffeeJSON know about it too.
 - A recipe card's grinder follows the recipe when you change its grinder in Edit, instead of staying on the old one until the page reloads.
 
+- **How much did you drink?** Saving a large brew asks for the amount you had, in ml or oz, so a whole pot doesn't all count as your caffeine. Leave it empty
+  if you drank it all, or shared it evenly. Each person in a household can say their own in the brew's details. The coffee used and its cost don't change.
+  It's asked from 600 g of water; Settings → Brewing → Daily caffeine limit changes that or turns it off.
+- After saving a brew started from a Stash card, you're back on the Stash instead of on *Choose a recipe*.
+- First-run setup: the main button's text is readable again.
+- Costs have a price tag icon instead of a dollar sign. The log writes a grind as "Ode Gen 2 at 5".
+
 ## 0.25.1
 
 - CoffeeJSON: a step that stirs, waits or presses while the water goes to a target is named for what it is ("Stir", with its target)

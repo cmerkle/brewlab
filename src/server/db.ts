@@ -503,6 +503,8 @@ function migrate(db: DB) {
   if (!has("brews", "sliders")) db.exec("ALTER TABLE brews ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   // 0 = the brewer made it for others and didn't drink it (no rating of theirs; their share of the coffee is 0).
   if (!has("brews", "brewerDrank")) db.exec("ALTER TABLE brews ADD COLUMN brewerDrank INTEGER NOT NULL DEFAULT 1");
+  // How much of the brew this person drank, in ml (NULL = all of it, or an even share). Only their caffeine counts it.
+  for (const t of ["brews", "brew_drinkers"]) if (!has(t, "drankMl")) db.exec(`ALTER TABLE ${t} ADD COLUMN drankMl REAL`);
   if (!has("brew_drinkers", "sliders")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN sliders TEXT NOT NULL DEFAULT '{}'");
   // The coffee's advertised notes are saved with the brew. NULL marks a brew logged before this feature.
   // Whether the brew that applied a suggestion confirmed its technique ("I tried this technique").

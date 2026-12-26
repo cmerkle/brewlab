@@ -66,8 +66,8 @@ test("a blade grinder has no dial, burrs or ranges, in the library too", async (
 });
 
 test("words, and what's saved: a size and time stand in for a dial number", () => {
-  assert.equal(bladeWords({ grindSize: "medium_fine", grindTimeSec: 12 }), "Medium-fine, 0:12");
-  assert.equal(bladeWords({ grindTimeSec: 75 }), "1:15"); assert.equal(bladeWords({ preGround: true, grindSize: "fine" }), null); assert.equal(bladeWords({}), null);
+  assert.equal(bladeWords({ grindSize: "medium_fine", grindTimeSec: 12 }), "Medium-fine, 12 s");
+  assert.equal(bladeWords({ grindTimeSec: 75 }), "1 min 15 s"); assert.equal(bladeWords({ preGround: true, grindSize: "fine" }), null); assert.equal(bladeWords({}), null);
   assert.equal(bladeHow({ grindSize: "medium", grindTimeSec: 14 }), "for 14 seconds, to a medium grind"); assert.equal(bladeHow({ grindTimeSec: 61 }), "for 1 minute 1 second");
   assert.equal(bladeHow({ grindSize: "extra_fine" }), "to an extra fine grind"); assert.equal(bladeHow({ grindTimeSec: 120 }), "for 2 minutes"); assert.equal(bladeHow({}), "");
   assert.deepEqual(bladeValues({ grindSetting: 14, grindSize: "fine" }, false), { grindSetting: 14, grindSize: null, grindTimeSec: null });
@@ -133,10 +133,10 @@ test("advice: grind longer or shorter, and no numbers", () => {
 test("Dialing in, search and the filter tell the cups apart", () => {
   const cup = { brewerId: "a", grinderId: "b", grinderName: "Test blade", grindSetting: null, doseG: 18, waterG: 300, tempC: 93, method: "pourover", grindSize: "medium", grindTimeSec: 12, brewedAt: "2026-12-01T08:00:00Z" };
   const fmt = { grind: (_, n) => String(n), temp: (n) => String(n) };
-  assert.deepEqual(changesBetween(cup, { ...cup, grindTimeSec: 15 }, fmt).map((c) => [c.field, c.text]), [["grind", "Grind medium, 0:12 → medium, 0:15"]]);
+  assert.deepEqual(changesBetween(cup, { ...cup, grindTimeSec: 15 }, fmt).map((c) => [c.field, c.text]), [["grind", "Grind medium, 12 s → medium, 15 s"]]);
   assert.deepEqual(changesBetween(cup, { ...cup }, fmt), []);
   const items = withBags([{ ...cup, id: 1 }, { ...cup, id: 2, grindSize: "coarse" }], new Map());
-  assert.equal(filterBrews(items, { picked: { grindSize: ["Coarse"] }, dates: {} }, "coarse, 0:12").length, 1);
+  assert.equal(filterBrews(items, { picked: { grindSize: ["Coarse"] }, dates: {} }, "coarse, 12 s").length, 1);
   assert.equal(sameTrialSetup({ ...cup, id: 2 }, { ...cup, id: 1, grindTimeSec: 9 }), false);
 });
 
@@ -208,4 +208,11 @@ test("a size and time aren't kept for a grinder with a dial, but history from a 
   await made("/api/recipes", { ...base, name: "On seven", grinderId: numbered.id, grindSetting: 7 });
   const no = await call("PUT", `/api/gear/${numbered.id}`, { name: "Numbered", type: "grinder", category: "blade-grinder" });
   assert.equal(no.status, 400); assert.match(no.body.error, /saved grind settings/);
+});
+
+test("an Aiden isn't offered the recipes for drip machines in general; another drip machine is", async () => {
+  const { compatibleTemplates } = await import("../dist/server/catalog.js");
+  const names = (g) => compatibleTemplates([{ type: "brewer", category: "batch-brewer", grindRanges: null, ...g }]).map((x) => x.template.id).sort();
+  assert.deepEqual(names({ id: "a", catalogId: "fellow-aiden", name: "Fellow Aiden", profiles: "fellow-aiden" }), ["aiden-batch", "aiden-single-serve"]);
+  assert.deepEqual(names({ id: "b", name: "Some drip machine" }), ["hamilton-beach-big-batch"]);
 });

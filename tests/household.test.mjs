@@ -356,6 +356,29 @@ test("who drank this: one brew in each drinker's log, each with their own rating
   assert.ok((await admin("GET", "/api/brews")).body.some((b) => b.id === made.body.id), "still Alex's");
 });
 
+test("how much each drank changes their caffeine only: not the coffee used, nor each other's answer", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id;
+  const big = { doseG: 60, waterG: 1000, method: "batch", coffee: "Big Pot" };
+  const mg = (b) => b.caffeineMg * b.drankShare;
+  const made = (await admin("POST", "/api/brews", { ...big, drankMl: 220 })).body;
+  assert.deepEqual([made.drankMl, made.drankShare, made.share], [220, 0.25, 1], "the coffee still counts whole");
+  for (const drankMl of [0, 6000, "a mug"]) assert.equal((await admin("POST", "/api/brews", { ...big, drankMl })).status, 400);
+  const kept = (await admin("PUT", `/api/brews/${made.id}`, { rating: 4 })).body;
+  assert.equal(kept.drankMl, 220, "an edit that doesn't mention it keeps it");
+  const shared = (await admin("PUT", `/api/brews/${made.id}`, { drinkers: [samId] })).body;
+  const sams = async () => (await sam("GET", "/api/brews")).body.find((b) => b.id === made.id);
+  assert.deepEqual([(await sams()).drankMl, (await sams()).drankShare], [null, 0.5], "Sam hasn't said: an even share, and doesn't see Alex's as theirs");
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { drankMl: 440 })).body.drankShare, 0.5);
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { drankMl: 88 })).body.drankShare, 0.1);
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { rating: 3 })).body.drankMl, 88);
+  const alexs = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.id);
+  assert.deepEqual([alexs.drankMl, alexs.drankShare, mg(alexs)], [220, 0.25, shared.caffeineMg / 4]);
+  const notHers = (await admin("PUT", `/api/brews/${made.id}`, { brewerDrank: false })).body;
+  assert.deepEqual([notHers.drankMl, notHers.drankShare], [null, 0], "made for Sam: none of it is Alex's");
+  assert.equal((await sams()).drankShare, 0.1);
+  await admin("DELETE", `/api/brews/${made.id}`);
+});
+
 test("daily caffeine limits are personal and follow Insights sharing", async () => {
   const { settings } = (await admin("GET", "/api/setup")).body;
   const samId = (await sam("GET", "/api/auth/me")).body.user.id;

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { estimateCaffeineMg, caffeineShareMg } from "../dist/shared/caffeine.js";
+import { beverageMl, drankShares, estimateCaffeineMg, caffeineShareMg } from "../dist/shared/caffeine.js";
 import { calendarDateForZone, dailyCaffeine, dayKey, periodRange } from "../dist/shared/insights.js";
 import { separateDecaffeination } from "../dist/shared/decaffeination.js";
 import { openDb } from "../dist/server/db.js";
@@ -110,4 +110,20 @@ test("a measured variety or species replaces the Arabica value, in a bag and in 
   assert.equal(mg({ name: "Fictional Lot", species: "Eugenioides" }), 91.8, "Eugenioides 5.1 mg/g");
   assert.equal(mg({ name: "Fictional Blend", components: [{ species: "Arabica", variety: "Laurina", pct: 50 }, { species: "Arabica", variety: "Typica", pct: 50 }] }), 171);
   assert.equal(mg({ name: "Fictional Decaf", species: "Arabica", variety: "Laurina", decaffeination: "swiss-water" }), 10.8, "decaf still wins");
+});
+
+test("how much each person drank: said in ml of what the brew came to, else an even share of it, never more than the brew", () => {
+  const model = loadVocab().vocab.caffeine;
+  assert.equal(beverageMl({ doseG: 60, waterG: 1000, method: "batch" }, model), 880, "the grounds keep some of the water");
+  assert.equal(beverageMl({ doseG: 18, waterG: 36, method: "espresso" }, model), 36, "espresso's water is its yield");
+  assert.equal(beverageMl({ doseG: 60, waterG: null }, model), null);
+  assert.deepEqual(drankShares([null], 880), [1]);
+  assert.deepEqual(drankShares([220], 880), [0.25]);
+  assert.deepEqual(drankShares([null, null], 880), [0.5, 0.5]);
+  assert.deepEqual(drankShares([220, null], 880), [0.25, 0.5], "not saying is an even share, not all the rest");
+  assert.deepEqual(drankShares([660, null], 880), [0.75, 0.25], "but no more than what's left");
+  assert.deepEqual(drankShares([880, 880], 880), [0.5, 0.5]);
+  assert.deepEqual(drankShares([2000], 880), [1]);
+  assert.deepEqual(drankShares([300], null), [1], "an amount means nothing without the brew's");
+  assert.equal(caffeineShareMg({ caffeineMg: 600, share: 1, drankShare: 0.25 }), 150);
 });

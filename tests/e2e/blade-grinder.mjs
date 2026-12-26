@@ -80,7 +80,7 @@ try {
   await setup(recipe.id);
   ok(await page.locator("#sd-grind").count() === 0 && await page.locator("#sd-grind-size").inputValue() === "medium_fine" && await page.locator("#sd-grind-time").inputValue() === "0:12", "Brew setup has the size and time in place of a setting");
   await page.fill("#sd-dose", "25"); await page.locator("#sd-dose").blur();
-  ok(/0:12 was for 18 g/.test(await page.getByTestId("sd-blade-dose").innerText()), "another dose: a note, not a worked-out time");
+  ok(/12 s was for 18 g/.test(await page.getByTestId("sd-blade-dose").innerText()), "another dose: a note, not a worked-out time");
   await page.selectOption("#sd-grind-size", "coarse");
   ok(/usually needs/.test(await page.getByTestId("sd-blade-warning").innerText()), "a size that doesn't suit the brew says so");
   await page.locator("#sd-grind-size").scrollIntoViewIfNeeded();
@@ -101,8 +101,8 @@ try {
 
   // Next time: the last time is there to go by.
   await setup(recipe.id);
-  ok(/Last time: 0:15 for 18 g, medium, 4★/.test(await page.getByTestId("sd-blade-last").innerText()), "the last time is shown");
-  await page.getByTestId("sd-blade-last").getByRole("button", { name: "Use 0:15" }).click();
+  ok(/Last time: 15 s for 18 g, medium, 4★/.test(await page.getByTestId("sd-blade-last").innerText()), "the last time is shown");
+  await page.getByTestId("sd-blade-last").getByRole("button", { name: "Use 15 s" }).click();
   await page.waitForFunction(() => document.querySelector("#sd-grind-time").value === "0:15");
   ok(true, "and one tap uses it");
   // The other way: a dial grinder gets its range, and an empty setting.
@@ -112,7 +112,7 @@ try {
   // The log card and page, and Log a brew.
   await go(`brew/log/brew-${brew.id}`);
   await page.getByTestId("brew-facts").waitFor();
-  ok(/Medium/.test(await page.getByTestId("brew-facts").innerText()) && /0:15/.test(await page.getByTestId("brew-facts").innerText()), "the brew page shows them");
+  ok(/Medium/.test(await page.getByTestId("brew-facts").innerText()) && /15 s/.test(await page.getByTestId("brew-facts").innerText()), "the brew page shows them");
   await shot("blade-brew-page");
   await go("brew/log");
   await page.getByRole("button", { name: "Log a brew" }).first().click(); await page.locator("#bl-grinder").waitFor();

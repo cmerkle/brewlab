@@ -1,3 +1,4 @@
+import { AIDEN_PROFILES, BASKETS, basketOf } from "../../shared/aiden";
 import { bladeWords } from "../../shared/blade";
 import { drinkWords } from "../../shared/drinks";
 import { RoasterNoteResults } from "./RoasterNotes";
@@ -174,9 +175,11 @@ function BrewGear({ b }: { b: Brew }) {
   const { gear } = useData();
   const grinder = gear.find((g) => g.id === b.grinderId)?.name ?? b.grinderName;
   // The method only when it isn't the brewer's usual one (a Switch used for immersion), so an AeroPress isn't "AeroPress · AeroPress".
-  const usual = gear.find((g) => g.id === b.brewerId)?.defaultMethod;
+  const brewer = gear.find((g) => g.id === b.brewerId), usual = brewer?.defaultMethod;
+  // On an Aiden the method is which basket it went in, so that's what it says.
+  const basket = brewer?.profiles === AIDEN_PROFILES && b.method !== "coldbrew" ? `${BASKETS[basketOf(b.waterG, b.method)]} basket` : null;
   const rows: [string, string | null, string | null][] = [
-    ["Brewer", b.brewerName, b.method && b.method !== usual ? METHOD_LABELS[b.method] : null],
+    ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
     ["Drink", drinkWords(b) || null, null],
     ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),

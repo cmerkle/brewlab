@@ -904,6 +904,8 @@ function PourStepSettings() {
 function CaffeineLimitSettings() {
   const { settings, saveSettings, act } = useData();
   const [value, setValue] = useState<number | null>(settings.dailyCaffeineLimitMg);
+  const [large, setLarge] = useState<number | null>(settings.largeBrewG);
+  useEffect(() => setLarge(settings.largeBrewG), [settings.largeBrewG]);
   const [saving, setSaving] = useState(false);
   useEffect(() => setValue(settings.dailyCaffeineLimitMg), [settings.dailyCaffeineLimitMg]);
   const valid = value != null && Number.isSafeInteger(value) && value > 0;
@@ -924,6 +926,17 @@ function CaffeineLimitSettings() {
           <button type="submit" disabled={!valid || value === settings.dailyCaffeineLimitMg || saving}>Save</button>
         </span>
       </form>
+      <div className="pref-row">
+        <label htmlFor="large-brew">Ask how much you drank from</label>
+        <span className="row">
+          <NumInput id="large-brew" className="short" min={1} max={5000} decimals={0} value={large} onChange={(n) => {
+            setLarge(n);
+            if (n !== settings.largeBrewG && (n == null || (n >= 1 && n <= 5000))) void act(() => saveSettings({ largeBrewG: n }));
+          }} />
+          <span className="muted">g of water</span>
+        </span>
+      </div>
+      <p className="hint">Saving a brew this large asks how much of it you had, so a shared pot doesn't all count as your caffeine. Leave it empty to never be asked.</p>
     </section>
   );
 }

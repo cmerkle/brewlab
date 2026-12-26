@@ -6,7 +6,7 @@ import path from "node:path";
 import { z } from "zod";
 import { type DB, HOUSEHOLD_SETTING_KEYS } from "./db.js";
 import { DEFAULT_BREW_ADVICE } from "../shared/suggest.js";
-import { DEFAULT_CAFFEINE_LIMIT_MG } from "../shared/caffeine.js";
+import { DEFAULT_CAFFEINE_LIMIT_MG, DEFAULT_LARGE_BREW_G } from "../shared/caffeine.js";
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
@@ -34,6 +34,8 @@ const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRec
 const AmountRanges = z.array(z.object({ from: z.number(), to: z.number(), step: z.number() }).refine(validRange, "Each range needs a start, an end and a step.")).min(1).max(10).nullable();
 export const SettingsSchema = z.object({
   dailyCaffeineLimitMg: z.number().int().positive(),
+  /** Brews with at least this much water (g) ask how much of it you drank; null = never asked. */
+  largeBrewG: z.number().min(1).max(5000).nullable(),
   /** The household's currency (ISO 4217): what bag prices are in. Changing it never changes an amount. */
   currency: z.string().refine((c) => currencyCode(c) === c, "isn't a currency code Brewlab knows"),
   tempUnit: z.enum(["C", "F"]),
@@ -168,6 +170,7 @@ export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Setti
 export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
   dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
+  largeBrewG: DEFAULT_LARGE_BREW_G,
   currency: DEFAULT_CURRENCY, tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: { ...DEFAULT_APPEARANCE },
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null, backupPhotos: false,

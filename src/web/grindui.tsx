@@ -127,7 +127,7 @@ export function GrinderSwitcher({
   );
 }
 
-/** "K-Ultra 88 clicks" / "Ode 5.1" for a recorded brew or recipe (grinder looked up by id). */
+/** "K-Ultra at 88 clicks" / "Ode at 5.1" / "Kitchen blade, coarse, 12 s" for a recorded brew or recipe (grinder looked up by id). */
 export function grindLabel(r: { grinderId: string | null; grinderName: string | null; grindSetting: number | null; grindSecondary?: string | null; preGround?: boolean; grindSize?: string | null; grindTimeSec?: number | null }, gear: Gear[], withName = true): string {
   const ground = preGroundWords(r);
   if (ground) return ground;
@@ -135,7 +135,8 @@ export function grindLabel(r: { grinderId: string | null; grinderName: string | 
   const n = [r.grindSetting == null ? bladeWords(r) : fmtGrind(r.grindSetting, g), r.grindSecondary ? `${g?.grindRanges?.secondaryLabel || "Secondary"}: ${r.grindSecondary}` : ""].filter(Boolean).join(" · ");
   const name = g?.name ?? r.grinderName;
   if (!withName) return n || "—";
-  return name ? `${name}${n ? ` ${n}` : ""}` : n || "—";
+  if (!name) return n || "—";
+  return !n ? name : r.grindSetting != null ? `${name} at ${n}` : `${name}, ${n.replace(/^[A-Z]/, (c) => c.toLowerCase())}`;
 }
 
 /** Unit word for a grinder's number field ("clicks", "rotations"), or "". */

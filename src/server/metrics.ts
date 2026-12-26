@@ -22,6 +22,7 @@ import { restState } from "../shared/stash.js";
 import { bagStats, effectiveWindow } from "../shared/coffee.js";
 import { stepWord } from "../shared/suggest.js";
 import { brewDate } from "../shared/insights.js";
+import { caffeineShareMg } from "../shared/caffeine.js";
 
 type Labels = Record<string, string | number | null | undefined>;
 interface Family { name: string; help: string; type: "gauge" | "counter"; samples: { labels: Labels; value: number }[] }
@@ -102,9 +103,9 @@ export function collect(db: DB, now = new Date()): Family[] {
     const date = brewDate(b.brewedAt);
     if (b.caffeineMg == null || !Number.isFinite(date.getTime()) || localDay(date) > today) continue;
     const day = localDay(date);
-    addCaffeine("household", day, b.caffeineMg);
-    const drinkers = (b.drinkers as { id: number; drank?: boolean }[]).filter((d) => d.drank !== false);
-    for (const drinker of drinkers) addCaffeine(String(drinker.id), day, b.caffeineMg / drinkers.length);
+    addCaffeine("household", day, caffeineShareMg(b));
+    const drinkers = (b.drinkers as { id: number; drank?: boolean; drankShare: number }[]).filter((d) => d.drank !== false);
+    for (const drinker of drinkers) addCaffeine(String(drinker.id), day, b.caffeineMg * drinker.drankShare);
   }
   const oldestCaffeineDay = localDay(since(400));
   const dailyCaffeine: Family["samples"] = [], caffeineWindows: Family["samples"] = [], caffeineAverages: Family["samples"] = [];
@@ -122,7 +123,7 @@ export function collect(db: DB, now = new Date()): Family[] {
     }
   }
   add("caffeine_estimated_by_day_milligrams", "Estimated caffeine on logged days in the last 400 local days, by account ID or household.", "gauge", dailyCaffeine);
-  add("caffeine_estimated_window_milligrams", "Estimated caffeine from logged coffee in the selected local-day window, split evenly among drinkers.", "gauge", caffeineWindows);
+  add("caffeine_estimated_window_milligrams", "Estimated caffeine from logged coffee in the selected local-day window, by how much each person drank (an even share unless they said).", "gauge", caffeineWindows);
   add("caffeine_daily_average_window_milligrams", "Estimated caffeine per calendar day in the selected window, including days without a cup.", "gauge", caffeineAverages);
   add("caffeine_daily_limit_milligrams", "Configured personal daily caffeine limit by account ID.", "gauge", [...caffeine.keys()]
     .filter((id) => id !== "household").map((person_id) => ({ labels: { person_id }, value: (person_id === "1" ? settings : getSettings(db, Number(person_id))).dailyCaffeineLimitMg })));

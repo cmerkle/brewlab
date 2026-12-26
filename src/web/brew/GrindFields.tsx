@@ -1,8 +1,7 @@
 // Coffee without a dial setting: whether it was bought ground, how coarsely, and whether that suits the method (src/shared/grindsize.ts).
 import { Field, TimeInput, fmtRating, useData } from "../ui";
 import { fmtG } from "../../shared/brew";
-import { fmtClock } from "../../shared/clock";
-import { lastBladeUse } from "../../shared/blade";
+import { lastBladeUse, runTime } from "../../shared/blade";
 import type { Method } from "../../shared/grind";
 import { GRIND_SIZES, isGrindSize, preGroundWords, sizeLabel, sizeOption, sizeRange, sizeWarning, type GrindSize, type GrindSizeWords } from "../../shared/grindsize";
 import { useBrewVocab } from "./Advice";
@@ -71,8 +70,8 @@ export function BladeFields({ idPrefix, value, onChange, grinderId, method, dose
     </Field>
     {value.grindSize == null && sizes && sizes.length > 0 && <div className="hint">Usually {sizeRange(sizes)} for this brew.</div>}
     {warning && <div className="note" role="status" data-testid={`${idPrefix}-blade-warning`}>{warning}</div>}
-    {otherDose && <div className="hint" role="status" data-testid={`${idPrefix}-blade-dose`}>{fmtClock(value.grindTimeSec)} was for {fmtG(from!.doseG)} g. With {fmtG(doseG!)} g, go by how it looks.</div>}
-    {last && <div className="hint" data-testid={`${idPrefix}-blade-last`}>Last time: {fmtClock(last.grindTimeSec)} for {fmtG(last.doseG)} g{sizeLabel(last.grindSize) ? `, ${sizeLabel(last.grindSize)!.toLowerCase()}` : ""}{last.rating != null ? `, ${fmtRating(last.rating)}★` : ""}.
-      {last.grindTimeSec !== value.grindTimeSec && <> <button type="button" className="link" onClick={() => onChange({ ...value, grindTimeSec: last.grindTimeSec ?? null })}>Use {fmtClock(last.grindTimeSec)}</button></>}</div>}
+    {otherDose && <div className="hint" role="status" data-testid={`${idPrefix}-blade-dose`}>{runTime(value.grindTimeSec!)} was for {fmtG(from!.doseG)} g. With {fmtG(doseG!)} g, go by how it looks.</div>}
+    {last && <div className="hint" data-testid={`${idPrefix}-blade-last`}>Last time: {runTime(last.grindTimeSec!)} for {fmtG(last.doseG)} g{sizeLabel(last.grindSize) ? `, ${sizeLabel(last.grindSize)!.toLowerCase()}` : ""}{last.rating != null ? `, ${fmtRating(last.rating)}★` : ""}.
+      {last.grindTimeSec !== value.grindTimeSec && <> <button type="button" className="link" onClick={() => onChange({ ...value, grindTimeSec: last.grindTimeSec ?? null })}>Use {runTime(last.grindTimeSec!)}</button></>}</div>}
   </>;
 }

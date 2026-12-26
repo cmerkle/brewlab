@@ -1,5 +1,4 @@
-import { fmtClock } from "../shared/clock.js";
-import { bladeWords, isBlade, lastBladeUse } from "../shared/blade.js";
+import { bladeWords, isBlade, lastBladeUse, runTime } from "../shared/blade.js";
 // The assistant's read-only lookups: the model asks for what it needs instead of getting every record
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
 // plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
@@ -143,7 +142,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       ...(Math.abs(doseG - asks) >= 0.05 ? { note: `The Aiden asks for ${asks} g; with ${doseG} g it brews at 1:${(waterG / doseG).toFixed(1)}. Its bloom is still the one for ${asks} g.` } : {}),
       ...(r.owner ? {} : { onTheAiden: there ? "as last sent, ready for this brew" : "not set for this brew: Brew setup's main button sends it" }) } };
   }
-  const caffeineBrief = (b: { caffeineMg?: number | null; share?: number }) => b.caffeineMg == null ? {} : {
+  const caffeineBrief = (b: { caffeineMg?: number | null; share?: number; drankShare?: number }) => b.caffeineMg == null ? {} : {
     estimatedCaffeineMg: Math.round(caffeineShareMg(b)),
     estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
   };
@@ -158,7 +157,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : bladeFields(b)), rating: b.rating, tasteTags: b.tasteTags,
     ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec,
     ...(b.targetSec != null ? { targetSec: b.targetSec, ...(b.totalTimeSec != null ? { againstTarget: targetWords(b.totalTimeSec, b.targetSec, settings.targetMarginPct) } : {}) } : {}), waterName: b.waterName ?? null, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
-    ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}),
+    ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}), ...(b.drankMl != null ? { drankMl: b.drankMl } : {}),
     // Steps that went differently from the plan (over/under-poured, started late/early); get_brew has every step.
     ...(timelineDiffs(b.timeline, b.steps).length ? { offPlan: timelineDiffs(b.timeline, b.steps) } : {}) });
   const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
@@ -473,7 +472,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           // A blade grinder's cups by how long it ran, one per grinder.
           ...[...new Set(answered.filter((b: any) => !b.preGround && b.grindTimeSec != null).map((b: any) => b.grinderId ?? b.grinderName))].map((id) => {
             const mine = pool.filter((b: any) => (b.grinderId ?? b.grinderName) === id);
-            return strip(`grind time on ${mine[0].grinderName ?? "a blade grinder"}`, mine, (b) => b.grindTimeSec, (v) => fmtClock(v));
+            return strip(`grind time on ${mine[0].grinderName ?? "a blade grinder"}`, mine, (b) => b.grindTimeSec, (v) => runTime(v));
           }),
           strip("water temperature", pool, (b) => b.tempC, (v) => `${v}°C`),
           strip("ratio", pool, ratioOf, (v) => `1:${v}`),

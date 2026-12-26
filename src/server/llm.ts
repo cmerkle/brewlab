@@ -337,6 +337,7 @@ const BrewDraftOut = z.object({
   totalTimeSec: z.number().min(0).max(36000).nullable(),
   drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
   milkG: z.number().min(0).max(2000).nullable().default(null).describe("milk in grams, only when stated"), milkType: z.string().max(60).nullable().default(null).describe("the milk, in Brewlab's words when one fits (listed in the instructions); only when stated"),
+  drankMl: z.number().min(1).max(5000).nullable().default(null).describe("how much of the brew the person drank, in ml (1 fl oz = 29.6 ml), only when they say they had part of it; else null"),
   preGround: z.boolean().nullable().default(null).describe("true when the coffee was bought ground (no grinder or grind setting then); null = as the bag is"), grindSize: GrindSizeOut, grindTimeSec: GrindTimeOut,
   /** The scales (How it brewed / Flavour): a scale id and its stop, 1–5 (3 = the middle). */
   scales: z.array(z.object({ id: z.string().max(40), stop: z.number().int().min(1).max(5) })).max(10).default([])

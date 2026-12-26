@@ -179,6 +179,8 @@ export const BrewSchema = z.object({
   techniqueTried: z.boolean().optional(),
   /** false = you made it for the people in `drinkers` and didn't drink it yourself (default true). */
   brewerDrank: z.boolean().optional(),
+  /** How much of the brew you drank, in ml (null = all of it, or an even share with the others who drank it). */
+  drankMl: z.number({ error: "How much you drank must be a number" }).min(1, "How much you drank must be at least 1 ml").max(5000, "How much you drank must be at most 5000 ml").nullable().optional(),
 });
 
 const ppmIn = (label: string) =>

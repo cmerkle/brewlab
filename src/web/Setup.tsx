@@ -444,7 +444,7 @@ export function RecipesStep({ onAdded, doneLabel = "Next", brewerId, preselect =
                   <span className="lib-main">
                     <strong>{t.name}</strong>
                     <span className="muted small" data-testid="tpl-detail">
-                      {t.doseG} g : {t.waterG} g{t.tempC != null ? ` · ${temp.fmt(t.tempC)}` : ""} · {t.grinderName ? `${t.grinderName} ${t.grindSetting != null ? fmtGrind(t.grindSetting, gear.find((g) => g.id === t.grinderId)) : bladeWords(t)?.toLowerCase() ?? "— set the grind yourself"}` : "no grinder"}
+                      {t.doseG} g : {t.waterG} g{t.tempC != null ? ` · ${temp.fmt(t.tempC)}` : ""} · {t.grinderName ? `${t.grinderName}${t.grindSetting != null ? ` at ${fmtGrind(t.grindSetting, gear.find((g) => g.id === t.grinderId))}` : bladeWords(t) ? `, ${bladeWords(t)!.toLowerCase()}` : " — set the grind yourself"}` : "no grinder"}
                       {t.alreadyAdded ? " · already in your recipes" : ""}
                     </span>
                   </span>
