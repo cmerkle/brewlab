@@ -27,6 +27,8 @@ const sharedCup = async () => {
   await page.getByTestId("drank-hint").getByText("these come to 150 ml").waitFor();
   await page.fill("#lg-drank", "150"); await page.locator("#lg-drank").blur();
   await page.getByTestId("drank-hint").getByText("scaled down to it").waitFor();
+  await page.getByTestId("drank-even").click();
+  await page.waitForFunction(() => ["#lg-drank", "#lg-drank-2"].every((x) => document.querySelector(x).value === "110"));
   await page.fill("#lg-drank", ""); await page.locator("#lg-drank").blur();
   await sam.uncheck();
   assert.equal(await page.getByTestId("drank").count(), 0);
