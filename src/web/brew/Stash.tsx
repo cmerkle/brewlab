@@ -901,7 +901,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
     // × clears (always shown, disabled while empty): phones' date pickers often can't empty a date once it's set. Focus goes back to the field only with a
     // mouse/keyboard: on a touch screen, focusing a date field opens its picker.
     <Field label={label} htmlFor={`bf-${k}`}><div className="date-clear"><input id={`bf-${k}`} type="date" value={f[k] ?? ""} onChange={(e) => set(k, e.target.value)} />
-      <button type="button" className="date-x" data-testid={`bf-${k}-clear`} aria-label={`Clear ${label.toLowerCase()}`} title="Clear" disabled={!f[k]} onClick={() => { set(k, ""); if (matchMedia("(pointer: fine)").matches) document.getElementById(`bf-${k}`)?.focus(); }}>×</button></div></Field>
+      <button type="button" className="row-x" data-testid={`bf-${k}-clear`} aria-label={`Clear ${label.toLowerCase()}`} title="Clear" disabled={!f[k]} onClick={() => { set(k, ""); if (matchMedia("(pointer: fine)").matches) document.getElementById(`bf-${k}`)?.focus(); }}>×</button></div></Field>
   );
 
   return (

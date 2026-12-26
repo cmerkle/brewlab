@@ -196,7 +196,7 @@ button.icon-action.primary { background: none; border-color: transparent; color:
 /* Desktop (a mouse): quiet hover feedback, like macOS. Touch screens keep the press state only. */
 @media (hover: hover) and (pointer: fine) {
   .nav a:not(.on):hover { background: var(--fill); color: var(--text); }
-  button:not(.primary, .link, .on, :disabled, .row-main, .brew-open, .star, .date-x, .info-btn, .icon-action, .sort-dir, .ptag-toggle, .ptag-x, .avatar-btn, .assistant-button):hover, a.button:not(.primary):hover { background: var(--fill-2); }
+  button:not(.primary, .link, .on, :disabled, .row-main, .brew-open, .star, .row-x, .info-btn, .icon-action, .sort-dir, .ptag-toggle, .ptag-x, .avatar-btn, .assistant-button):hover, a.button:not(.primary):hover { background: var(--fill-2); }
   .stars button:hover { background: none; }
   button.primary:not(:disabled):hover, a.button.primary:hover { filter: brightness(1.08); }
   button.icon-action:hover, .assistant-button:hover, button.info-btn:hover, .sort-row .sort-dir:hover { background: var(--fill); }
@@ -1022,7 +1022,6 @@ div.group > .field > select, div.group > .switcher > select { flex: 1 1 0; max-w
 div.group > .field > .label-info { justify-content: flex-start; gap: 6px; }
 div.group > .field > .date-clear { flex: 1 1 0; max-width: 280px; }
 div.group > .field > .date-clear input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius-control); }
-div.group > .field > .date-clear .date-x { width: 36px; min-height: 36px; }
 /* Anything after the value (hints, an ⓘ's panel, the "your own" text box, warnings) takes a line of its own. */
 div.group > .field > :is(.hint, .info-panel, .note, input + input, select + input, .seg + input), div.group > .switcher > :not(label, select) { flex: 1 0 100%; max-width: none; }
 div.group > .field > select + input, div.group > .field > input + input { text-align: left; margin: 0 0 8px; }
@@ -1039,7 +1038,6 @@ div.group > .field.list-fields { flex-direction: column; align-items: stretch; g
 .list-fields .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
 .list-line { display: flex; gap: 8px; align-items: center; }
 .list-line > input { flex: 1; min-width: 0; width: auto; text-align: left; }
-.list-line > .icon-btn { flex: none; min-width: 44px; min-height: 44px; }
 .list-fields > .small-btn { align-self: flex-start; min-height: 40px; }
 div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: 10px; }
 div.group > .field:has(> textarea) > label, div.group > .tag-field > label { min-height: 40px; max-width: none; }
@@ -1217,8 +1215,7 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 /* A date field with its × (Edit bag): the input takes the room, × sits beside it, dimmed while there's nothing to clear. */
 .date-clear { display: flex; align-items: center; gap: 4px; }
 .date-clear input { flex: 1; min-width: 0; }
-.date-clear .date-x { flex: none; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-title-2); line-height: 1; }
-.date-clear .date-x:disabled { opacity: 0.35; }
+.row-x:disabled { opacity: 0.35; }
 
 /* Settings → App → Appearance: colour presets (a little preview each) and accent swatches. */
 .theme-presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; max-width: 560px; }
@@ -1308,7 +1305,6 @@ html.repaint .shell > main { will-change: transform; }
 div.group > .field > .seg { margin-left: auto; align-self: center; }
 div.group > .field > button.link { margin-left: auto; min-height: 44px; }
 div.group > .field > .row-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
-div.group > .field > .row-actions > .date-x { flex: none; width: 36px; min-height: 44px; margin-right: -8px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-title-2); line-height: 1; }
 div.group > .field > .row-actions > button.link { min-height: 44px; }
 /* CoffeeJSON: the coffees and recipes in what was opened (CoffeeJson.tsx). */
 /* Focus is put here when the list replaces the form, for screen readers and the keyboard; it is text, so no ring. */
@@ -2078,7 +2074,7 @@ button.th-sort::before { content: ""; position: absolute; inset: -5px 0; }
 /* × has two looks. In a tag or chip: small, taking that tag off. Beside a field or a row: larger, clearing or removing it. */
 .ptag .ptag-x, .tag-chip button { min-width: 32px; min-height: 32px; padding: 0; font-size: var(--fs-card-title); font-weight: 600; line-height: 1; }
 .tag-chip { padding-block: 0; }
-.list-line > .icon-btn { min-width: 36px; width: 36px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-title-2); }
+.row-x { flex: none; width: 36px; min-width: 36px; min-height: 44px; margin-right: -8px; padding: 0; border: 0; background: none; color: var(--muted); font-size: var(--fs-title-2); line-height: 1; }
 button.link.danger { color: var(--danger); }
 /* A card's title is one size, whichever heading it is (page sections, outside cards, are larger). */
 .card h2:not(.display) { font-size: var(--fs-card-title); }
