@@ -69,6 +69,12 @@ export function DrankAmounts({ idPrefix, brew, self, mine, onMine, drinkers, the
   const said = [...(self ? [mine] : []), ...drinkers.map((id) => theirs[id] ?? null)], total = said.reduce<number>((a, x) => a + (x ?? 0), 0);
   if (settings.largeBrewG == null && !total) return null;
   const made = beverageMl(brew, vocab.caffeine);
+  // Real numbers in the boxes, to start from and adjust (rounded down, so they never come to more than the brew).
+  const splitEvenly = () => {
+    const each = Math.floor(made! / said.length);
+    if (self) onMine(each);
+    onTheirs({ ...theirs, ...Object.fromEntries(drinkers.map((id) => [id, each])) });
+  };
   const name = (id: number) => me.household?.find((u) => u.id === id)?.name ?? "Someone";
   return (
     <div className="group" role="group" aria-labelledby={`${idPrefix}-drank-title`} data-testid="drank">
@@ -76,6 +82,7 @@ export function DrankAmounts({ idPrefix, brew, self, mine, onMine, drinkers, the
       {self && <Field label="You" htmlFor={`${idPrefix}-drank`}><MlInput id={`${idPrefix}-drank`} unit={unit} value={mine} onChange={onMine} /></Field>}
       {drinkers.map((id) => <Field key={id} label={name(id)} htmlFor={`${idPrefix}-drank-${id}`}>
         <MlInput id={`${idPrefix}-drank-${id}`} unit={unit} value={theirs[id] ?? null} onChange={(ml) => onTheirs({ ...theirs, [id]: ml })} /></Field>)}
+      {made != null && <div className="drank-even"><button type="button" className="link" data-testid="drank-even" onClick={splitEvenly}>Split evenly</button></div>}
       <p className="hint" data-testid="drank-hint">{made != null && total > made + 1 ? `That's more than this brew makes (about ${say(made)}), so the amounts are scaled down to it.`
         : `${made != null ? `This brew makes about ${say(made)}${total ? `; these come to ${say(total)}` : ""}. ` : ""}Empty means an even share. It's for caffeine estimates, and each person can change their own.`}</p>
     </div>

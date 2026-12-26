@@ -48,7 +48,7 @@
 - A recipe card's grinder follows the recipe when you change its grinder in Edit, instead of staying on the old one until the page reloads.
 
 - **How much did you drink?** Saving a large brew asks for the amount you had, in ml or oz, so a whole pot doesn't all count as your caffeine. Leave it empty
-  if you drank it all, or shared it evenly. When several people drank it, whoever made it can enter how much each had, and each can change
+  if you drank it all, or shared it evenly. When several people drank it, whoever made it can enter how much each had (*Split evenly* fills it in), and each can change
   their own in the brew's details. The coffee used and its cost don't change.
   It's asked from 600 g of water, and for any brew several people drank; Settings → Brewing → Daily caffeine limit changes that or turns it off.
 - After saving a brew started from a Stash card, you're back on the Stash instead of on *Choose a recipe*.
