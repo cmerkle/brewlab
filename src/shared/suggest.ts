@@ -9,6 +9,7 @@ import type { AidenWater } from "./aidenwater.js";
 import type { DrinkWord, MilkWord } from "./drinks.js";
 import { againstTarget, targetWords } from "./target.js";
 import { dialToValue, moveGrind, trialGrindMove, type GrinderLike, type Method } from "./grind.js";
+import type { GrindSizeWords } from "./grindsize.js";
 
 export const LEANS = ["under", "over", "slow", "fast", "uneven", "weak", "strong"] as const;
 export type Lean = (typeof LEANS)[number];
@@ -35,6 +36,9 @@ export interface BrewVocab {
   drinkMethods?: Method[];
   drinks?: DrinkWord[];
   milkTypes?: MilkWord[];
+  /** Grind sizes in words and the ones each method takes (src/shared/grindsize.ts). */
+  grindSizes?: GrindSizeWords["grindSizes"];
+  sizesFor?: GrindSizeWords["sizesFor"];
 }
 /**
  * A scale between two words. `dialIn` scales have a target (the `middle`, or the `high` end) and say what being off it
@@ -111,6 +115,8 @@ export interface AdviceInput {
   grindSetting: number | null;
   method: Method | null;
   grinder: GrinderLike | null;
+  /** The coffee was bought ground: its grind can't be changed. */
+  ground?: boolean;
   /** The brewer pours by itself from a program (a Fellow Aiden): nothing to do by hand, temperatures in half degrees. */
   programmed?: boolean;
   /** The brewer brews by itself once started (a drip machine): nothing to pour, bloom or swirl. */
@@ -259,7 +265,10 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
     if (changes.length >= max) break;
   }
   const top = vocab.leans[leans[0].lean];
-  return { basis: "rules", diagnosis: leans[0].lean, headline: top.label, changes, note: null };
+  // Pre-ground coffee where only the grind would help: say so rather than nothing.
+  const grind = input.ground && !changes.length ? top.changes.find((c) => c.kind === "grind") : null;
+  return { basis: "rules", diagnosis: leans[0].lean, headline: top.label, changes,
+    note: grind ? `This coffee was bought ground, so its grind can't change. A ${grind.percent < 0 ? "finer" : "coarser"} grind would suit this brew better the next time you buy it.` : null };
 }
 
 /** A change between two brews (`bracketAdvice`), made one the Aiden can brew; other brewers' pass through. */
@@ -300,6 +309,7 @@ export const doseChange = (b: AdviceInput, to: number, why: string): AdviceChang
 function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scale: number): AdviceChange | null {
   switch (c.kind) {
     case "grind": {
+      if (b.ground) return null;
       const word = c.percent < 0 ? "finer" : "coarser";
       if (b.grinder && b.method && b.grindSetting != null) {
         const factor = b.method === "espresso" ? vocab.limits.espressoGrindFactor ?? 0.25 : 1;

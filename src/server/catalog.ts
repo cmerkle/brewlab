@@ -11,6 +11,7 @@ import { evalExpr, type EstimateRules } from "../shared/estimate.js";
 import { PREF_SECTIONS, PREF_LISTS, emptyPrefs, slug, type PrefSection, type Prefs } from "../shared/prefs.js";
 import { AMOUNT_UNITS, VOLUME_UNITS, convertAmount, type WaterAdditive, type WaterBase, type WaterLine } from "../shared/water.js";
 import { LEANS, type BrewVocab } from "../shared/suggest.js";
+import { GRIND_SIZES } from "../shared/grindsize.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
 import { COFFEEJSON_ID, CJ_ROAST_LEVELS, CJ_PROCESSES } from "../shared/coffeejson.js";
 
@@ -656,7 +657,12 @@ const BrewVocabSchema = z.object({
   drinks: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional(), milk: z.boolean().optional(),
     milkG: z.number().positive().max(1000).optional() }).refine((d) => d.milk || d.milkG == null, "milkG is for milk drinks")).max(40).default([]),
   milkTypes: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional() })).max(40).default([]),
+  grindSizesAbout: z.string().optional(),
+  grindSizesSources: z.array(z.url({ protocol: /^https$/ })).min(1).optional(),
+  grindSizes: z.array(z.object({ id: z.enum(GRIND_SIZES), suits: z.string().min(1).max(60), looks: z.string().min(1).max(60) })).max(GRIND_SIZES.length).default([]),
+  sizesFor: z.partialRecord(z.enum(METHODS), z.array(z.enum(GRIND_SIZES)).min(1).max(GRIND_SIZES.length)).default({}),
 }).superRefine((v, ctx) => {
+  if (v.grindSizes.length && !v.grindSizesSources) ctx.addIssue({ code: "custom", path: ["grindSizesSources"], message: "grind sizes need a source" });
   for (const k of ["taste", "process", "drinks", "milkTypes"] as const) {
     const seen = new Set<string>();
     for (const w of v[k]) for (const n of [w.label, ...(w.aliases ?? [])].map((x) => x.toLowerCase())) {
@@ -672,7 +678,7 @@ export function loadBrewVocab(dir = CATALOG_DIR, fresh = false): { vocab: BrewVo
   let out: { vocab: BrewVocab; error: string | null };
   try {
     const p = BrewVocabSchema.safeParse(JSON.parse(fs.readFileSync(path.join(dir, "brew-vocab.json"), "utf8")));
-    out = p.success ? { vocab: p.data as BrewVocab, error: null } : { vocab: EMPTY_BREW_VOCAB, error: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+    out = p.success ? { vocab: p.data as unknown as BrewVocab, error: null } : { vocab: EMPTY_BREW_VOCAB, error: p.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
   } catch (e: any) {
     out = { vocab: EMPTY_BREW_VOCAB, error: e.message };
   }

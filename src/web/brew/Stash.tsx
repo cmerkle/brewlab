@@ -1,3 +1,7 @@
+import { useBrewVocab } from "./Advice";
+import { methodOf } from "../grindui";
+import { preGroundWords, sizeFits, sizeRange } from "../../shared/grindsize";
+import { GroundFields, groundValue } from "./GrindFields";
 import type { PriceFrom } from "../../shared/money";
 import { BrewNextCard } from "./BrewNext";
 import { Photo } from "./BrewPhotos";
@@ -170,6 +174,9 @@ function planForBag(r: Recipe, bag: Bag, gear: { id: string }[]): BrewPlan {
 
 function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => void; resume?: ActiveBrew }) {
   const { recipes, brews, gear } = useData();
+  // Ground to a size that doesn't suit a recipe's method: listed last, and it says so (still yours to pick).
+  const words = useBrewVocab();
+  const unsuited = (r: Recipe) => Boolean(bag.preGround) && sizeFits(bag.grindSize, methodOf(r, gear), words) === false;
   const [query, setQuery] = useState(resume?.origin?.query ?? "");
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [resumed, setResumed] = useState<ActiveBrew | null>(resume ?? null);
@@ -180,7 +187,7 @@ function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => vo
     }
   }
   const ownRecipes = recipes.filter((r) => r.mine !== false).sort((a, b) =>
-    Number(b.inventoryId === bag.id) - Number(a.inventoryId === bag.id) ||
+    Number(b.inventoryId === bag.id) - Number(a.inventoryId === bag.id) || Number(unsuited(a)) - Number(unsuited(b)) ||
     (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0) || a.name.localeCompare(b.name));
   const needle = query.trim().toLowerCase();
   const shown = ownRecipes.filter((r) => [r.name, r.brewerName, r.coffee].some((v) => v?.toLowerCase().includes(needle)));
@@ -196,6 +203,7 @@ function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => vo
           {shown.map((r) => <button type="button" className="card bag-recipe-option" key={r.id} onClick={() => pick(r)}>
             <strong>{r.name}</strong>
             {r.brewerName && <span className="muted small">{r.brewerName}</span>}
+            {unsuited(r) && <span className="muted small" data-testid="recipe-unsuited">Usually ground {sizeRange(words!.sizesFor![methodOf(r, gear)]!)}</span>}
           </button>)}
         </div>
       </FullScreen>
@@ -435,6 +443,7 @@ function BagCard({ b, canRecommend, onBrew, onEdit, onDuplicate }: { b: Bag; can
       <div className="bag-badges">
         <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>
         {decafBadge(b) && <span className="status">{decafBadge(b)}</span>}
+        {b.preGround && <span className="status as-is" data-testid="bag-ground">{preGroundWords(b)}</span>}
         {age.frozen && <span className="status frozen" title="Freshness clock paused"><span aria-hidden="true">❄︎</span> Frozen</span>}
         {b.finishedDate && <span className="muted small" data-testid="bag-finished">Finished {fmtDate(b.finishedDate)}</span>}
       </div>
@@ -605,13 +614,13 @@ function FinishDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   );
 }
 
-type Draft = Record<string, string | number | undefined> & { decaffeination?: Decaffeination; priceCurrency?: string; priceFrom?: PriceFrom };
+type Draft = Record<string, string | number | boolean | undefined> & { decaffeination?: Decaffeination; preGround?: boolean; grindSize?: string; priceCurrency?: string; priceFrom?: PriceFrom };
 interface ImportRes { found: boolean; message: string; draft?: Draft; fields?: string[]; aiFields?: string[]; rawText?: string; photo?: string; rateLimited?: boolean }
 interface LookupRes { found: boolean; message: string; draft?: Draft; sources?: Record<string, "page" | "search">; url?: string }
 
 const FIELD_LABELS: Record<string, string> = {
   name: "name", roaster: "roaster", origin: "origin", processMethod: "process", decaffeination: "decaffeination", roastLevel: "roast level", roastDate: "roast date",
-  amountG: "bag size", price: "price", url: "link", tastingNotes: "tasting notes", details: "details",
+  amountG: "bag size", price: "price", url: "link", tastingNotes: "tasting notes", details: "details", preGround: "pre-ground", grindSize: "grind size",
 };
 
 /**
@@ -691,7 +700,7 @@ export function BlendFields({ prefix, parts, onChange, onSingle, varieties, prod
   </>;
 }
 
-export type AssistantBagDraft = { name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; decaffeination?: Decaffeination | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null; species?: string | null; components?: Component[] | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
+export type AssistantBagDraft = { preGround?: boolean | null; grindSize?: string | null; name: string | null; roaster: string | null; origin: string | null; processMethod: string | null; decaffeination?: Decaffeination | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; elevation?: string | null; species?: string | null; components?: Component[] | null; roastLevel: string | null; roastDate: string | null; purchaseDate: string | null; tastingNotes: string[]; amountG: number | null; price: number | null; url: string | null; notes: string | null; restWindow?: { rest: number; peakEnd: number } | null };
 export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carried, resume, onEdit, warnings, aiEdit, changes, onDiscard }: {
   bag: Bag | null; copyOf?: Bag; onClose: () => void; draft?: AssistantBagDraft; onSaved?: (id?: number) => void;
   /** Where an unsaved `draft` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
@@ -709,6 +718,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
     variety: src?.variety ?? "", producer: src?.producer ?? "", ...elevOf(src as any), species: src?.species ?? "",
     // A blend's components (two or more), as typed; empty = a single origin.
     components: (src?.components ?? []).map(formPart),
+    ...groundValue(src),
     roastLevel: src?.roastLevel ?? "", roastDate: src?.roastDate ?? "", purchaseDate: src?.purchaseDate ?? "",
     openedDate: bag?.openedDate ?? "", finishedDate: bag?.finishedDate ?? "", amountG: src?.amountG ?? null as number | null,
     price: src?.price ?? null as number | null, url: src?.url ?? "", rating: bag?.rating ?? null as number | null,
@@ -759,6 +769,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
       if (processing.processMethod && unchanged("processMethod")) n.processMethod = processing.processMethod;
       if (processing.decaffeination && unchanged("decaffeination")) n.decaffeination = processing.decaffeination;
       for (const k of ["variety", "producer"] as const) if (d[k] && unchanged(k)) n[k] = String(d[k]);
+      if (d.preGround && unchanged("preGround") && unchanged("grindSize")) Object.assign(n, groundValue(d));
       const old = { elevation: d.elevation == null ? null : String(d.elevation) };
       const e = elevOf(old), note = elevNote(old);
       if (unchanged("elevationLow") && unchanged("elevationHigh")) {
@@ -789,6 +800,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           const processing = separateDecaffeination(d.processMethod == null ? null : String(d.processMethod), d.decaffeination);
           if (processing.processMethod && !n.processMethod) { n.processMethod = processing.processMethod; filled.push("processMethod"); }
           if (processing.decaffeination && !n.decaffeination) { n.decaffeination = processing.decaffeination; filled.push("decaffeination"); }
+          if (d.preGround && !n.preGround) { Object.assign(n, groundValue(d)); filled.push("preGround"); }
           if (d.amountG != null && n.amountG == null) { n.amountG = Number(d.amountG); filled.push("amountG"); }
           if (d.price != null && d.priceCurrency === money.code && n.price == null) { n.price = Number(d.price); filled.push("price"); }
           if (d.url && !n.url) { n.url = String(d.url); filled.push("url"); }
@@ -968,6 +980,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
             </select>
           </Field>
         </div>
+        <div className="group"><GroundFields idPrefix="bf" value={groundValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v }))} /></div>
         {!blend ? <>
           <div className="group">
             {/* The coffee itself: one card for a single origin; a blend turns it into component cards. */}

@@ -137,5 +137,27 @@
     { "label": "Almond" },
     { "label": "Soy", "aliases": ["soya"] },
     { "label": "Coconut" }
-  ]
+  ],
+  "grindSizesAbout": "Grind sizes in words, for pre-ground coffee and blade grinders, finest first. 'suits' and 'looks' describe a size; 'sizesFor' lists the sizes a method is usually brewed with, the usual one first. A bag ground to another size gets a note when it's brewed, never a refusal. From the grind charts in 'grindSizesSources'. They disagree a little (moka is medium-fine at its fine end; a drip machine is medium for flat baskets and medium-fine for cone ones), so a method lists each size they give. The Rapid Brewer isn't on them: it sits between AeroPress and pour-over, like in Brewlab's grind categories.",
+  "grindSizesSources": ["https://www.homegrounds.co/coffee-grind-chart/", "https://honestcoffeeguide.com/guides/coffee-grind-size-chart/", "https://www.webstaurantstore.com/article/578/coffee-grind-chart.html"],
+  "grindSizes": [
+    { "id": "extra_fine", "suits": "Turkish", "looks": "flour or powder" },
+    { "id": "fine", "suits": "espresso", "looks": "a little finer than table salt" },
+    { "id": "medium_fine", "suits": "pour-over, moka pot, AeroPress", "looks": "finer than sand" },
+    { "id": "medium", "suits": "filter machine", "looks": "regular sand" },
+    { "id": "medium_coarse", "suits": "Chemex, Clever", "looks": "rough sand" },
+    { "id": "coarse", "suits": "French press", "looks": "sea salt" },
+    { "id": "extra_coarse", "suits": "cold brew", "looks": "ground peppercorns" }
+  ],
+  "sizesFor": {
+    "turkish": ["extra_fine"],
+    "espresso": ["fine"],
+    "moka": ["medium_fine", "fine"],
+    "aeropress": ["medium_fine", "fine", "medium"],
+    "rapid": ["medium_fine", "medium"],
+    "pourover": ["medium_fine", "medium", "medium_coarse"],
+    "batch": ["medium", "medium_fine"],
+    "immersion": ["coarse", "medium_coarse", "medium"],
+    "coldbrew": ["extra_coarse", "coarse", "medium_coarse"]
+  }
 }

@@ -413,6 +413,11 @@ function migrate(db: DB) {
   for (const c of ["species", "variety", "producer"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} TEXT`);
   for (const c of ["elevationLow", "elevationHigh"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} REAL`);
   // …and a blend's components (JSON, like inventory_items.components).
+  // Coffee bought ready ground, and how coarse (src/shared/grindsize.ts). A brew keeps both as they were when it was made.
+  for (const t of ["inventory_items", "brews"]) {
+    if (!has(t, "preGround")) db.exec(`ALTER TABLE ${t} ADD COLUMN preGround INTEGER NOT NULL DEFAULT 0`);
+    if (!has(t, "grindSize")) db.exec(`ALTER TABLE ${t} ADD COLUMN grindSize TEXT`);
+  }
   if (!has("picks", "components")) db.exec("ALTER TABLE picks ADD COLUMN components TEXT");
   // A pick's price is in the roaster's currency; every one from before was USD.
   if (!has("picks", "priceCurrency")) { db.exec("ALTER TABLE picks ADD COLUMN priceCurrency TEXT"); db.exec("UPDATE picks SET priceCurrency='USD' WHERE priceAmount IS NOT NULL"); db.exec("UPDATE refresh_candidates SET data=json_set(data,'$.priceCurrency','USD') WHERE json_valid(data) AND json_extract(data,'$.priceAmount') IS NOT NULL"); }

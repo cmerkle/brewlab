@@ -2,6 +2,7 @@
 // cups on the compass (the dial-in scales). Pure functions over a coffee's brews; the card is src/web/brew/DialIn.tsx.
 
 import type { Step } from "./brew.js";
+import { groundWith, preGroundWords, PRE_GROUND } from "./grindsize.js";
 import { basketOf, basketWords, pulseCount, pulsesLogged, type AidenProfile } from "./aiden.js";
 
 export interface DialBrew {
@@ -14,6 +15,9 @@ export interface DialBrew {
   grinderId: string | null;
   grinderName: string | null;
   grindSetting: number | null;
+  /** Bought ground, and its size: no grinder or setting. */
+  preGround?: boolean;
+  grindSize?: string | null;
   brewerName: string | null;
   recipeName: string | null;
   waterName?: string | null;
@@ -46,7 +50,7 @@ export const ratioOf = (b: Pick<DialBrew, "doseG" | "waterG">): number | null =>
 
 /** What makes two cups "made the same way" (gear, grind, temperature, ratio, dose, recipe, water). */
 export function settingsKey(b: DialBrew): string {
-  return [b.grinderId ?? b.grinderName ?? "", b.grindSetting ?? "", b.tempC ?? "", ratioOf(b) ?? "", b.doseG, b.recipeName ?? "", b.brewerName ?? "", b.waterName ?? "", pulsesOf(b) ?? ""].join("|");
+  return [preGroundWords(b) ?? b.grinderId ?? b.grinderName ?? "", b.grindSetting ?? "", b.tempC ?? "", ratioOf(b) ?? "", b.doseG, b.recipeName ?? "", b.brewerName ?? "", b.waterName ?? "", pulsesOf(b) ?? ""].join("|");
 }
 
 /**
@@ -68,8 +72,10 @@ export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose"
  */
 export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: DialBrew, n: number) => string; temp: (c: number) => string }): Change[] {
   const out: Change[] = [];
-  const sameGrinder = (prev.grinderId ?? prev.grinderName) === (cur.grinderId ?? cur.grinderName);
-  if (!sameGrinder) out.push({ field: "grinder", text: `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : ""}` });
+  const sameGrinder = !prev.preGround && !cur.preGround && (prev.grinderId ?? prev.grinderName) === (cur.grinderId ?? cur.grinderName);
+  // Pre-ground coffee, or another size of it, in place of a grinder.
+  if (prev.preGround || cur.preGround) { if (preGroundWords(prev) !== preGroundWords(cur)) out.push({ field: "grinder", text: cur.preGround ? `Grind → ${preGroundWords(cur)!.toLowerCase()}` : `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : ""}` }); }
+  else if (!sameGrinder) out.push({ field: "grinder", text: `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : ""}` });
   // Grind and temperature count as changed only when they read differently (a dial or °F can show two values alike).
   else if (cur.grindSetting != null && prev.grindSetting != null && fmt.grind(prev, prev.grindSetting) !== fmt.grind(cur, cur.grindSetting))
     out.push({ field: "grind", text: `Grind ${fmt.grind(prev, prev.grindSetting).replace(/\s+[A-Za-z][A-Za-z ]*$/, "")} → ${fmt.grind(cur, cur.grindSetting)}` });
@@ -211,7 +217,7 @@ export const ANY: DialFilter = { brewer: null, grinder: null, recipe: null, wate
 /** A cup's value for each filter (ids when linked, else the name it was logged with; "" = none). */
 export const FILTER_KEYS: Record<keyof DialFilter, (b: DialBrew) => string> = {
   brewer: (b) => b.brewerId ?? b.brewerName ?? "",
-  grinder: (b) => b.grinderId ?? b.grinderName ?? "",
+  grinder: (b) => (b.preGround ? PRE_GROUND : b.grinderId ?? b.grinderName ?? ""),
   recipe: (b) => (b.recipeId != null ? `r${b.recipeId}` : b.recipeName ?? ""),
   water: (b) => (b.waterId != null ? `w${b.waterId}` : b.waterName ?? ""),
 };
@@ -222,7 +228,7 @@ export function applyFilter<T extends DialBrew>(brews: T[], f: DialFilter): T[] 
 }
 /** The choices for one filter among these cups: value, label, how many cups. */
 export function filterOptions(brews: DialBrew[], k: keyof DialFilter): { value: string; label: string; n: number }[] {
-  const label: Record<keyof DialFilter, (b: DialBrew) => string | null | undefined> = { brewer: (b) => b.brewerName, grinder: (b) => b.grinderName, recipe: (b) => b.recipeName, water: (b) => b.waterName };
+  const label: Record<keyof DialFilter, (b: DialBrew) => string | null | undefined> = { brewer: (b) => b.brewerName, grinder: groundWith, recipe: (b) => b.recipeName, water: (b) => b.waterName };
   const m = new Map<string, { value: string; label: string; n: number }>();
   for (const b of brews) { const v = FILTER_KEYS[k](b); const o = m.get(v) ?? { value: v, label: label[k](b) || (k === "water" ? "No water recipe" : `No ${k}`), n: 0 }; o.n++; m.set(v, o); }
   return [...m.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));

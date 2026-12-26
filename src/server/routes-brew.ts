@@ -1,3 +1,4 @@
+import { GRIND_SIZE_LABELS, type GrindSize } from "../shared/grindsize.js";
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
 import { estimateCaffeineMg, type CaffeineCoffee } from "../shared/caffeine.js";
 import { bagBase } from "../shared/coffeejson.js";
@@ -186,7 +187,7 @@ export function brewRow(r: any) {
   const roasterNoteScores = readRoasterNoteScores(r.roasterNoteScores);
   const { caffeineCoffee: _snapshot, ...publicRow } = r;
   return { ...publicRow, roasterNotes: r.roasterNotes == null ? null : parseTags(r.roasterNotes),
-    roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null, aidenProgram: parseJ(r.aidenProgram) ?? null };
+    roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), preGround: r.preGround === 1, photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null, aidenProgram: parseJ(r.aidenProgram) ?? null };
 }
 
 /**
@@ -200,7 +201,7 @@ export function inventoryRow(db: DB, r0: any, uid?: number) {
   const mine = uid == null ? null : (db.prepare("SELECT rating, notes FROM bag_notes WHERE bagId=? AND userId=?").get(r.id, uid) as any);
   const avg = uid == null ? (db.prepare("SELECT AVG(rating) a FROM bag_notes WHERE bagId=? AND rating IS NOT NULL").get(r.id) as { a: number | null }).a : null;
   return {
-    ...r,
+    ...r, preGround: r.preGround === 1,
     ...bagProcessing(r0, components),
     rating: uid == null ? (avg == null ? null : Math.round(avg * 2) / 2) : mine?.rating ?? null,
     notes: uid == null ? null : mine?.notes ?? null,
@@ -893,10 +894,10 @@ export function brewRouter(db: DB) {
   };
   const brewValues = (d: z.infer<typeof BrewSchema>, userId: number, keptRoasterNotes?: string[], legacyNotes = false) => {
     const names = gearNames();
-    let coffee = d.coffee ?? null;
+    let coffee = d.coffee ?? null, bag: any = null;
     let bagNotes: string[] = [];
     if (d.inventoryId != null) {
-      const bag = visibleRow(db, userId, "stash", d.inventoryId);
+      bag = visibleRow(db, userId, "stash", d.inventoryId);
       if (!bag) throw new Error("That inventory bag no longer exists.");
       coffee = coffee || bag.name;
       bagNotes = roasterNotes(parseTags(bag.tastingNotes));
@@ -916,12 +917,16 @@ export function brewRouter(db: DB) {
     // Made for others and not drunk: none of the brewer's tasting (rating, how it tasted, the scales) is kept.
     const drank = d.brewerDrank !== false;
     const notes = keptRoasterNotes ?? bagNotes;
-    const brewerId = gearLink(d.brewerId), grinderId = gearLink(d.grinderId);
+    const brewerId = gearLink(d.brewerId);
+    // Coffee bought ground: no grinder or setting. Not said (an older client): the bag's, unless the brew names a grinder.
+    const preGround = d.preGround ?? (Boolean(bag?.preGround) && !d.grinderId && !d.grinderName);
+    const grinderId = preGround ? null : gearLink(d.grinderId);
     return {
       recipeId, recipeName, brewerId,
       brewerName: (brewerId && names.get(brewerId)) || d.brewerName || null, method: d.method ?? null, coffee,
       doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId,
-      grinderName: (grinderId && names.get(grinderId)) || d.grinderName || null, grindSetting: d.grindSetting ?? null, grindSecondary: d.grindSecondary?.trim() || null,
+      grinderName: preGround ? null : (grinderId && names.get(grinderId)) || d.grinderName || null, grindSetting: preGround ? null : d.grindSetting ?? null, grindSecondary: preGround ? null : d.grindSecondary?.trim() || null,
+      preGround: preGround ? 1 : 0, grindSize: preGround ? (d.grindSize !== undefined ? d.grindSize : bag?.grindSize ?? null) : null,
       steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
@@ -1104,12 +1109,20 @@ export function brewRouter(db: DB) {
     });
   });
 
+  /** Another bag without saying how its coffee was ground (an older client, the assistant): as the new bag is, unless a grinder is given. */
+  const groundAfter = (ex: any, body: any) => {
+    if (body.preGround !== undefined) return {};
+    if (body.grinderId) return { preGround: false };
+    return body.inventoryId !== undefined && body.inventoryId !== ex.inventoryId ? (isGround(body.inventoryId) ? { grinderId: null, grinderName: null, preGround: true, grindSize: undefined } : { preGround: false }) : {};
+  };
+  const isGround = (bagId: number | null) => bagId != null && (db.prepare("SELECT preGround FROM inventory_items WHERE id=?").get(bagId) as { preGround: number } | undefined)?.preGround === 1;
+
   /** Save changes to a brew of this person's (what `body` leaves out stays); `also` runs with them, or not at all. Null = saved. */
   const editBrew = (ex: any, body: any, uid: number, also: () => unknown): { error: string; status: number } | null => {
     const id = ex.id as number;
     const drinkers = body.drinkers === undefined ? null : drinkerIds(body.drinkers, uid);
     if (typeof drinkers === "string") return { error: drinkers, status: 400 };
-    const p = BrewSchema.safeParse({ ...brewRow(ex), ...body, ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}) });
+    const p = BrewSchema.safeParse({ ...brewRow(ex), ...body, ...groundAfter(ex, body), ...(body.grindSecondary === undefined && body.grinderId !== undefined && body.grinderId !== ex.grinderId ? { grindSecondary: null } : {}) });
     if (!p.success) return { error: firstError(p.error), status: 400 };
     if (!mayAttachBrewPhotos(uid, p.data.photos, brewPhotos(ex.photos))) return { error: "Attach photos uploaded from your account.", status: 403 };
     const stillDrinking = drinkers ?? (db.prepare("SELECT userId FROM brew_drinkers WHERE brewId=?").all(id) as { userId: number }[]).map((x) => x.userId);
@@ -1125,7 +1138,7 @@ export function brewRouter(db: DB) {
       db.transaction(() => {
         db.prepare(
             `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
-           doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, photos=@photos,
+           doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, preGround=@preGround, grindSize=@grindSize, steps=@steps, photos=@photos,
            inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, caffeineCoffee=@caffeineSnapshot,
            tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, aidenProgram=@aidenProgram, brewerDrank=@brewerDrank, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
         ).run({ ...v, id, caffeineSnapshot });
@@ -1200,8 +1213,8 @@ export function brewRouter(db: DB) {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, targetSec, drink, milkG, milkType)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @targetSec, @drink, @milkG, @milkType)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, targetSec, drink, milkG, milkType)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @targetSec, @drink, @milkG, @milkType)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
@@ -1311,15 +1324,17 @@ export function brewRouter(db: DB) {
     res.json({ ...inventoryRow(db, row, uidOf(req)), recipes, brews, household });
   });
   r.post("/inventory/:id/recommend-brew", async (req, res) => {
-    const input = z.object({ brewers: z.array(z.string().max(100)).min(1).max(100), grinders: z.array(z.string().max(100)).min(1).max(100), notes: z.string().max(5000).default("") }).safeParse(req.body);
+    const input = z.object({ brewers: z.array(z.string().max(100)).min(1).max(100), grinders: z.array(z.string().max(100)).max(100).default([]), notes: z.string().max(5000).default("") }).safeParse(req.body);
     if (!input.success) return bad(res, firstError(input.error));
     const uid = uidOf(req), row = visibleRow(db, uid, "stash", req.params.id);
     if (!row) return bad(res, "Bag not found", 404);
     if (!llmEnabled()) return bad(res, "Connect an AI provider in Settings → AI & Discover to recommend a brew.", 503);
+    const ground = row.preGround === 1;
+    if (!ground && !input.data.grinders.length) return bad(res, "Pick at least one grinder.");
     const gear = visibleRows(db, uid, "gear").map(gearRow);
     const brewers = gear.filter((g: any) => g.type === "brewer" && input.data.brewers.includes(g.id));
-    const grinders = gear.filter((g: any) => g.type === "grinder" && input.data.grinders.includes(g.id));
-    if (brewers.length !== new Set(input.data.brewers).size || grinders.length !== new Set(input.data.grinders).size) return bad(res, "Selected gear is unavailable.");
+    const grinders = gear.filter((g: any) => g.type === "grinder" && !ground && input.data.grinders.includes(g.id));
+    if (brewers.length !== new Set(input.data.brewers).size || !ground && grinders.length !== new Set(input.data.grinders).size) return bad(res, "Selected gear is unavailable.");
     // Only what describes the gear: no owner, timestamps or library bookkeeping.
     const gearForPrompt = ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges }: any) => ({ id, name, brand, category, details, units, burrs, variants, defaultMethod, grindRanges });
     const bag = inventoryRow(db, row, uid);
@@ -1329,7 +1344,7 @@ export function brewRouter(db: DB) {
     const levels = loadVocab().vocab.roastLevels, windows = getSettings(db, uid).restWindows;
     const window = bag.restWindow ?? restWindowFor(bag.roastLevel, levels, windows);
     const freshness = { asOf: todayLocal(), chronologicalDays: age.chronological, effectiveDays: age.effective, totalFrozenDays: age.frozenDays, frozen: age.frozen, estimatedWindow: window ? { rest: window.rest, peakEnd: window.peakEnd } : null, estimate: age.effective == null ? null : freshnessNote(Math.floor(age.effective), bag.roastLevel, levels, windows, bag.restWindow)?.text ?? null };
-    const history = brewLog(db, uid, " AND b.inventoryId=?", [Number(req.params.id)]).map((b: any) => ({ recipeName: b.recipeName, brewerName: b.brewerName, grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, rating: b.rating, notes: b.notes, tasteTags: b.tasteTags, processTags: b.processTags, timeline: b.timeline, steps: b.steps, totalTimeSec: b.totalTimeSec, brewedAt: b.brewedAt, drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null }));
+    const history = brewLog(db, uid, " AND b.inventoryId=?", [Number(req.params.id)]).map((b: any) => ({ recipeName: b.recipeName, brewerName: b.brewerName, grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, ...(b.preGround ? { preGround: true, grindSize: b.grindSize } : {}), grindSecondary: b.grindSecondary, rating: b.rating, notes: b.notes, tasteTags: b.tasteTags, processTags: b.processTags, timeline: b.timeline, steps: b.steps, totalTimeSec: b.totalTimeSec, brewedAt: b.brewedAt, drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null }));
     const selfBrewing = brewers.filter((g: any) => g.automatic && g.profiles !== AIDEN_PROFILES);
     const prompt = [
       "Recommend one detailed coffee brewing recipe that is a strong starting point for this specific coffee, using the selected equipment and the drinker's stated preferences.",
@@ -1339,6 +1354,7 @@ export function brewRouter(db: DB) {
       "Choose the grind category whose reference range best fits this recipe, regardless of its brewer or brewing style. Use only the selected brewer and grinder IDs. Use the grinder's native dial units and configured method ranges. Set grindSecondary only when that grinder has a secondaryLabel, and use it only for that separate adjustment; otherwise set it to null. Never select a method marked unsupported or exceed physical or safe limits; if a method has no grind data set grindSetting to null. Put instructions to complete before the timer starts in the preparation field, or leave it empty if there are none. Timed steps must not repeat the preparation. Give detailed steps with elapsed seconds and cumulative water grams for a brew timer. Do not repeat exact water quantities in step labels or details; the structured cumulative water target supplies them and can be scaled. Temperature is Celsius. Briefly explain in notes why the coffee, chosen gear and any relevant brew feedback support this recommendation, distinguishing estimates from facts.",
       "The roaster URL is supplied as context; you cannot browse it and must not claim to have read it. Do not invent facts about the coffee or equipment. Use one of these method IDs: " + METHODS.join(", "),
       `For an espresso or moka recipe that the drinker wants as a milk drink (their notes, or past brews made into one), set drink to one of: ${(loadBrewVocab().vocab.drinks ?? []).map((d) => `${d.label}${d.milkG ? ` (about ${d.milkG} g milk)` : ""}`).join(", ")}; milkG and milkType only for a milk drink. Otherwise leave them null. The milk doesn't change the shot: dial in the espresso itself.`,
+      ...(ground ? [`This coffee was bought ground (${bag.grindSize ? GRIND_SIZE_LABELS[bag.grindSize as GrindSize].toLowerCase() : "size not known"}), so there is no grinder: set grinderId to an empty string, and grindSetting and grindSecondary to null. Choose a brewer and method that suit that grind size, and adjust with water temperature, ratio, time and technique; never suggest changing the grind.`] : []),
       ...(brewers.some((g: any) => g.profiles === AIDEN_PROFILES) ? [`${brewers.filter((g: any) => g.profiles === AIDEN_PROFILES).map((g: any) => g.name).join(", ")}: a programmable brewer that pours by itself, a bloom and then evenly spaced pulses. If you choose it, write the steps that way. ${aidenBrewText()} ${aidenWaterText(getSettings(db, uid).aidenWater)}`] : []),
       ...(selfBrewing.length ? [`${selfBrewing.map((g: any) => g.name).join(", ")}: brews by itself once started. If you choose it, nobody pours: give one step at 0 with the whole water amount (fill it and start), then only what the person does while or after it brews, if anything. No bloom, pulses, swirls or pours. Give a temperature only if the machine is known to let you set one, else null.`] : []),
       JSON.stringify({ coffee, freshness, brewers: brewers.map(gearForPrompt), grinders: grinders.map(gearForPrompt), history, userNotes: input.data.notes }),
@@ -1351,24 +1367,25 @@ export function brewRouter(db: DB) {
       const out = await recommendRecipe(prompt, controller.signal);
       if (controller.signal.aborted) return;
       const brewer = brewers.find((g: any) => g.id === out.brewerId), grinder = grinders.find((g: any) => g.id === out.grinderId);
-      if (!brewer || !grinder || !canGrind(grinder, out.method)) return bad(res, "The AI returned an unsupported gear or method choice. Try again.", 502);
+      if (!brewer || (ground ? false : !grinder || !canGrind(grinder, out.method))) return bad(res, "The AI returned an unsupported gear or method choice. Try again.", 502);
       // On an Aiden the water decides the basket, and that the grind category: its grind moves to the same place in that one's range.
       if (brewer.profiles === AIDEN_PROFILES && out.method !== "coldbrew") {
         const to = BASKET_METHOD[basketAt(out.waterG, basketOf(out.waterG, out.method), getSettings(db, uid).aidenWater)];
-        if (!canGrind(grinder, to)) return bad(res, "The AI returned an unsupported gear or method choice. Try again.", 502);
-        if (to !== out.method) { out.grindSetting = out.grindSetting == null ? null : settingForMethod(out.grindSetting, grinder, out.method, to); out.method = to; }
+        if (grinder && !canGrind(grinder, to)) return bad(res, "The AI returned an unsupported gear or method choice. Try again.", 502);
+        if (to !== out.method) { out.grindSetting = out.grindSetting == null || !grinder ? null : settingForMethod(out.grindSetting, grinder, out.method, to); out.method = to; }
       }
-      const ranges = grinder.grindRanges, linear = out.grindSetting == null ? null : dialToValue(grinder, out.grindSetting);
+      if (!grinder) { out.grindSetting = null; out.grindSecondary = null; }
+      const ranges = grinder?.grindRanges, linear = out.grindSetting == null || !grinder ? null : dialToValue(grinder, out.grindSetting);
       if (linear != null && ((ranges?.min != null && linear < ranges.min) || (ranges?.max != null && linear > ranges.max) || (ranges?.safeMin != null && linear < ranges.safeMin) || (ranges?.safeMax != null && linear > ranges.safeMax))) return bad(res, "The AI returned a grind outside the grinder's limits. Try again.", 502);
-      if (!grinder.grindRanges?.secondaryLabel) out.grindSecondary = null;
-      if (!rangeFor(grinder, out.method)) out.grindSetting = null;
+      if (!grinder?.grindRanges?.secondaryLabel) out.grindSecondary = null;
+      if (!grinder || !rangeFor(grinder, out.method)) out.grindSetting = null;
       else if (linear != null) out.grindSetting = safeRecommendedDial(grinder, linear);
       if (validateBrewPlan(out.name, out.doseG, out.waterG, out.steps)) return bad(res, "The AI returned inconsistent brew steps. Try again.", 502);
       // A target past the limits is dropped rather than refusing the plan.
       out.targetSec = out.targetSec == null || out.targetSec <= 0 || out.targetSec > LIMITS.totalTimeSec.max ? null : Math.round(out.targetSec);
       const steps = out.preparation.trim() ? [{ label: "Before starting", detail: out.preparation, atSec: 0, targetWaterG: null }, ...out.steps] : out.steps;
       const milk = drinkValues({ ...out, milkG: out.milkG != null && out.milkG > 0 && out.milkG <= 2000 ? out.milkG : null });
-      const result = RecipeSchema.safeParse({ ...out, ...milk, steps, brewerName: brewer.name, grinderName: grinder.name, inventoryId: Number(row.id), coffee: bag.name, roastLevel: bag.roastLevel });
+      const result = RecipeSchema.safeParse({ ...out, ...milk, steps, brewerName: brewer.name, grinderId: grinder?.id ?? null, grinderName: grinder?.name ?? null, inventoryId: Number(row.id), coffee: bag.name, roastLevel: bag.roastLevel });
       if (!result.success) return bad(res, "The AI returned an invalid recipe. Try again.", 502);
       res.json(result.data);
     } catch { if (!controller.signal.aborted) return bad(res, "The AI could not recommend a brew. Check your provider and try again.", 502); } finally { res.off("close", disconnected); }
@@ -1388,7 +1405,7 @@ export function brewRouter(db: DB) {
     focus: z.object({
       kind: z.enum(["bag", "recipe", "brew", "setup"]), id: z.union([z.number().int(), z.string().max(100)]).nullable().optional(),
       setup: z.object({ recipeId: z.number().int().nullable().optional(), bagId: z.number().int().nullable().optional(), grinderId: z.string().max(100).nullable().optional(),
-        doseG: z.number().nullable().optional(), waterG: z.number().nullable().optional(), tempC: z.number().nullable().optional(), grindSetting: z.number().nullable().optional(),
+        doseG: z.number().nullable().optional(), waterG: z.number().nullable().optional(), tempC: z.number().nullable().optional(), grindSetting: z.number().nullable().optional(), preGround: z.boolean().optional(),
         aidenBasket: z.enum(["ss", "batch"]).nullable().optional().catch(null), aidenRatio: z.number().min(1).max(30).nullable().optional().catch(null), aidenPulses: z.number().int().min(1).max(10).nullable().optional().catch(null),
         drink: z.string().max(60).nullable().optional(), milkG: z.number().min(0).max(2000).nullable().optional(), milkType: z.string().max(60).nullable().optional() }).nullable().optional(),
     }).nullable().optional(),
@@ -1423,6 +1440,7 @@ export function brewRouter(db: DB) {
         `Write the answer as plain text: short paragraphs, and lists as lines starting with "- ". No Markdown emphasis, headings, tables or links. In the answer text, give temperatures in ${units.temperature} and water in ${units.water}. Today is ${todayLocal()}.`,
         `Drafts: brews (brew logs), recipes, gear, bags (coffee) and waters (water recipes). Only propose drafts when the person asks to add or change something; several are fine when they ask for several (for example two brews); there's no limit on how many: asked for ten recipes, give all ten. To change something that already exists, set editId to its id and fill only the fields to change, leaving the rest null or empty: a brew only when it's in the person's own log (editable), a recipe only when it's their own (not one with an owner), gear, bags and waters they can see. For a quick change to a bag use actions instead of a draft: use_coffee with grams for coffee used without logging a brew, set_remaining with grams for how much is left (back to full = the bag size), finish_bag when a bag is empty, open_bag / unopen_bag (opened by mistake), unfinish_bag (a finished bag back to the Stash), freeze_bag / thaw_bag (now); the person confirms each with a tap. A change to an existing item is a draft with editId; the person reviews it or applies it with a tap, so never say it is done. When you prepare a new draft, fill every field you can from the conversation and the records: link the bag, brewer, grinder and recipe by id (a coffee that isn't in the Stash goes by name in coffee, inventoryId null) and copy what they imply (the bag's name; a recipe's dose, water, temperature, grind and steps; a grinder's units; a known bag's roaster, origin, process, roast level and tasting notes), and carry over everything the person said (rating, taste, notes, price, link, amounts). Leave a field null or empty only when nothing supports a value: do not invent missing values, ask for clarification when names are ambiguous, and use only ids you were given or looked up. Do not invent grinder ranges or specifications. A brewer draft needs defaultMethod, the grind category it brews with (one of: ${METHODS.join(", ")}). Dates are YYYY-MM-DD and never in the future; a bag bought today has purchaseDate today. For coffee words use Brewlab's own when one fits: roast levels ${vocab.roastLevels.map((l) => l.label).join(", ")}; processes ${vocab.processes.join(", ")} (decaffeination is its own field, not a process: ${Object.keys(DECAFFEINATION_METHODS).join(", ")}; keep the original process, e.g. Washed with swiss-water); species ${vocab.species.join(", ")} (a blend is a bag with components, each with its own origin, process, species and share); origins ${vocab.origins.join(", ")} (a blend may list its origins in its notes). An espresso or moka brew or recipe may say what it was made into: drinks ${(brewVocab.drinks ?? []).map((d) => d.label).join(", ")}; milks ${(brewVocab.milkTypes ?? []).map((m) => m.label).join(", ")}; milk in grams; never for other methods. A grind setting must be on the grinder's own dial (within dial min/max) and for a method it can grind; use methodRanges when present, otherwise leave grindSetting null. To move a setting between grinders use convert_grind.`,
         `Brews have scales (where the cup landed between two words, stops 1 to 5, 3 = the middle): ${loadBrewVocab().vocab.sliders.filter((s) => !s.retired).map((s) => `${s.id} = ${s.label} (1 ${s.low}${s.middle ? `, 3 ${s.middle}` : ""}, 5 ${s.high}${s.kind === "dialIn" ? `; aim ${s.target === "high" ? "5" : "3"}` : ""})`).join("; ")}. Lookups show a brew's answers in words. In a brew draft, put what the person says about how the cup brewed or tasted on these scales (for example "a bit sour" = extraction 2, "way too strong" = strength 5) and keep other taste words as tasteTags. For a coffee's dialing in (what to brew next, its best cup, how each setting went against the rating or a scale (outcome: e.g. what made cups sour = extraction), the latest cup against the previous and the best, what changed cup to cup, where recent cups landed) call dial_in; it weighs the cups like the coffee page (Same setup = the latest cup's brewer and grinder, when 4+). For a bag's use (coffee used, cups left, cost per cup, usual recipe) call get_bag.`,
+        "Coffee can be bought ground: a bag marked preGround (with its grindSize) has no grinder or grind setting, so leave both null for its brews, never suggest a different grind for it, and mention it when its size doesn't suit the method. For a new bag set preGround only when the person or the page says so.",
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
         "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew. Treat the limit as their tracking preference.",
         "For a newly devised recipe, provide a plausible elapsed start time in seconds for every step, in nondecreasing order, with 0 for the first step; steps at the same time may share a start time. Explain that suggested times are starting points. When transcribing an existing recipe whose timing is unknown, do not invent the missing time: use null and tell the person which step needs a time. Put pre-timer preparation in the notes rather than as a timed step.",
@@ -1534,6 +1552,10 @@ export function brewRouter(db: DB) {
       const was = d.editId == null ? null : brewLog(db, uid, " AND b.id=?", [d.editId])[0];
       if (d.editId != null && !was?.mine) { warn("A change to a brew that isn't in your own log was left out."); return false; }
       links(d, was);
+      // Pre-ground, said or the bag's: no grinder or setting.
+      const itsBag: any = d.inventoryId != null ? visibleRow(db, uid, "stash", d.inventoryId) : null;
+      if (d.preGround == null && itsBag && !d.grinderId) d.preGround = itsBag.preGround === 1 || (was ? false : null);
+      if (d.preGround) { d.grinderId = null; d.grindSetting = null; d.grindSize ??= itsBag?.grindSize ?? null; } else d.grindSize = null;
       if (d.recipeId != null && !visibleRecipe(db, uid, d.recipeId)) { d.recipeId = null; warn("The recipe it named isn't one you can see, so pick one in the editor."); }
       if (!pastDay(d.brewedOn)) { d.brewedOn = null; warn(was ? "The brew date wasn't a valid past day, so it was left as it was." : "The brew date wasn't a valid past day, so it's set to today."); }
       // Scales: only ones Brewlab asks (not retired), once each; anything else is dropped with a warning.
@@ -1573,6 +1595,7 @@ export function brewRouter(db: DB) {
       const was: any = d.editId != null ? visibleRow(db, uid, "stash", d.editId) : null;
       if (d.editId != null && !was) { warn("A change to a bag you can't see was left out."); return false; }
       Object.assign(d, separateDecaffeination(d.processMethod, d.decaffeination));
+      if (d.preGround === false || (!d.preGround && !was?.preGround)) d.grindSize = null;
       // A coffee found by search keeps its page: the link the model gave when the search returned that page (or the
       // person wrote it, or the bag already has it), else (one new bag, one page used) that page. With several bags or
       // pages which page is whose isn't known, so the link stays empty. A link from the model's memory isn't kept, and
@@ -1663,6 +1686,7 @@ export function brewRouter(db: DB) {
       amountG: d.amountG ?? null, price: d.price ?? null, url: d.url ?? null, rating: d.rating ?? null, notes,
       source: d.source ?? "manual", status: deriveStatus(d), photo: d.photo ?? null,
       frozenPeriods: JSON.stringify(d.frozenPeriods ?? []), restWindow: j(d.restWindow),
+      preGround: d.preGround ? 1 : 0, grindSize: d.preGround ? d.grindSize ?? null : null,
       unread,
     };
   };
@@ -1675,8 +1699,8 @@ export function brewRouter(db: DB) {
       const t = nowIso();
       const info = db
         .prepare(
-          `INSERT INTO inventory_items (name, roaster, origin, processMethod, decaffeination, variety, producer, elevationLow, elevationHigh, species, components, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, ownerId, createdAt, updatedAt)
-           VALUES (@name, @roaster, @origin, @processMethod, @decaffeination, @variety, @producer, @elevationLow, @elevationHigh, @species, @components, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @ownerId, @t, @t)`,
+          `INSERT INTO inventory_items (name, roaster, origin, processMethod, decaffeination, variety, producer, elevationLow, elevationHigh, species, components, roastLevel, roastDate, purchaseDate, openedDate, finishedDate, amountG, price, url, rating, notes, tastingNotes, source, status, photo, frozenPeriods, restWindow, preGround, grindSize, ownerId, createdAt, updatedAt)
+           VALUES (@name, @roaster, @origin, @processMethod, @decaffeination, @variety, @producer, @elevationLow, @elevationHigh, @species, @components, @roastLevel, @roastDate, @purchaseDate, @openedDate, @finishedDate, @amountG, @price, @url, NULL, NULL, @tastingNotes, @source, @status, @photo, @frozenPeriods, @restWindow, @preGround, @grindSize, @ownerId, @t, @t)`,
         )
         .run({ ...v, ownerId: uidOf(req), t });
       if (p.data.coffeejson) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(JSON.stringify(p.data.coffeejson), info.lastInsertRowid);
@@ -1702,7 +1726,7 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE inventory_items SET name=@name, roaster=@roaster, origin=@origin, processMethod=@processMethod, decaffeination=@decaffeination, variety=@variety, producer=@producer, elevationLow=@elevationLow, elevationHigh=@elevationHigh, elevation=NULL, species=@species, components=@components, roastLevel=@roastLevel, roastDate=@roastDate,
          purchaseDate=@purchaseDate, openedDate=@openedDate, finishedDate=@finishedDate, amountG=@amountG, price=@price, url=@url, rating=NULL,
-         notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, frozenPeriods=@frozenPeriods, restWindow=@restWindow, updatedAt=@t WHERE id=@id`,
+         notes=NULL, tastingNotes=@tastingNotes, source=@source, status=@status, photo=@photo, frozenPeriods=@frozenPeriods, restWindow=@restWindow, preGround=@preGround, grindSize=@grindSize, updatedAt=@t WHERE id=@id`,
       ).run({ ...v, id, t: nowIso() });
       if (p.data.coffeejson !== undefined) db.prepare("UPDATE inventory_items SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       const b = req.body ?? {};

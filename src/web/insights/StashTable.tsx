@@ -1,6 +1,7 @@
 // Insights → Coffee: the bags in your stash as a table, with the columns you pick (a per-device pref) and sorting by
 // any column. Everything comes from the loaded bags and your brews — the same numbers as each
 // bag's coffee page (bagStats) and the Stash's freshness (effectiveWindow + restState).
+import { preGroundWords } from "../../shared/grindsize";
 import { elevationMid, fmtElevation, inUnit, type ElevationUnit } from "../../shared/elevation";
 import { blendOrSingle, blendWords } from "../../shared/composition";
 import { useMemo, useState, type ReactNode } from "react";
@@ -53,6 +54,7 @@ export const STASH_COLUMNS: Col[] = [
   { id: "process", label: "Process", get: ({ bag }) => text(bag.processMethod) },
   { id: "variety", label: "Variety", get: ({ bag }) => text(bag.variety) },
   { id: "species", label: "Species", get: ({ bag }) => text(bag.species) },
+  { id: "ground", label: "Beans or ground", get: ({ bag }) => text(preGroundWords(bag) ?? "Whole bean") },
   // A blend: "Blend · Brazil 60% · Ethiopia 40%" on screen; sorts and filters as Blend / Single origin.
   // Elevation in the person's unit; a range sorts and filters by its middle.
   { id: "elevation", label: "Elevation", num: true, get: ({ bag, elevUnit }) => { const m = elevationMid(bag); return { v: m == null ? null : inUnit(m, elevUnit), show: fmtElevation(bag, elevUnit) }; } },

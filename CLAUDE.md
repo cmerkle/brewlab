@@ -650,6 +650,15 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
   cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
   favourite star; `--accent-soft` + `--accent-text`, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
+- **Pre-ground coffee** (`src/shared/grindsize.ts`, `src/web/brew/GrindFields.tsx`; owner's choices 2026-12-25): bags have `preGround` + optional `grindSize`
+  (seven sizes = CoffeeJSON's `grind.size`; labels, what each suits and `sizesFor` per method are cited data in `catalog/brew-vocab.json`). Brews
+  snapshot both (`brewValues`: from the bag unless sent; grinder, setting and secondary are then null; an older client's edit keeps them, `groundAfter`).
+  Brew setup, the log and the recipe editor hide the grinder for such a bag but keep the values underneath (another bag brings them back; the recipe
+  never changes); `sizeWarning` warns, never blocks; no size = no warning. Show it with `preGroundWords` / `grindLabel`, group with `groundWith`
+  ("Pre-ground" among grinders). Nothing may suggest a grind change for it (`AdviceInput.ground`, `checkAiAdvice`, Recommend a brew takes no grinder).
+  `groundFrom` reads it from a shop's name/options or a label only when clearly said and not also sold as whole beans. The freshness days are for
+  whole beans: the coffee page says so, no numbers invented. CoffeeJSON: `form: "ground"`; the size has no place on a coffee (`leftOut`).
+  Tests: `tests/preground.test.mjs`, e2e `pre-ground.mjs`.
 - **Currency** (`src/shared/money.ts`, `src/server/rates.ts`; owner's choices 2026-12-25): one household setting, `settings.currency` (ISO 4217, default
   USD, the admin's; `CurrencyField` in `PrefsForm`). `inventory_items.price` is an amount in it with no currency of its own: changing the setting
   relabels, never converts (it asks first). Show money only with `useMoney()` / `fmtMoney` (the currency's own decimals), never a `$`. A price from

@@ -1,4 +1,6 @@
 // "What should I brew?" at the top of the Stash (rules in src/shared/brewnext.ts), and its Settings card.
+import { methodOf } from "../grindui";
+import { useBrewVocab } from "./Advice";
 import { useEffect, useMemo, useState } from "react";
 import type { Bag, Recipe } from "../api";
 import { CardHead, NumInput, useData, useVocab } from "../ui";
@@ -7,8 +9,8 @@ import { freshnessAge, type RestState } from "../../shared/stash";
 import { brewNext, stashLow } from "../../shared/brewnext";
 
 export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: Recipe) => void; onChoose: (bag: Bag) => void }) {
-  const { bags, brews, recipes, settings } = useData();
-  const vocab = useVocab();
+  const { bags, brews, recipes, settings, gear } = useData();
+  const vocab = useVocab(), words = useBrewVocab();
   const [more, setMore] = useState(false);
   const { picks, low } = useMemo(() => {
     const now = new Date();
@@ -17,11 +19,11 @@ export function BrewNextCard({ onBrew, onChoose }: { onBrew: (bag: Bag, recipe: 
       const age = freshnessAge(b.roastDate, b.frozenPeriods, now);
       const day = age.effective == null ? null : Math.floor(age.effective);
       const rest: RestState | null = !w || day == null || day < 0 ? null : day < w.rest ? "resting" : day <= w.peakEnd ? "peak" : "past";
-      return { id: b.id, name: b.name, status: b.status, remainingG: b.remainingG, roastLevel: b.roastLevel, rest, frozen: age.frozen,
+      return { id: b.id, name: b.name, status: b.status, remainingG: b.remainingG, roastLevel: b.roastLevel, grindSize: b.preGround ? b.grindSize : null, rest, frozen: age.frozen,
         daysToPeakEnd: w && day != null ? w.peakEnd - day : null, daysToRest: w && day != null ? w.rest - day : null };
     });
-    return { picks: brewNext(next, brews, recipes), low: stashLow(bags, brews, settings.brewNext.lowDays, now) };
-  }, [bags, brews, recipes, vocab, settings]);
+    return { picks: brewNext(next, brews, recipes.map((r) => ({ ...r, method: methodOf(r, gear) })), 3, words), low: stashLow(bags, brews, settings.brewNext.lowDays, now) };
+  }, [bags, brews, recipes, vocab, settings, gear, words]);
   if (!settings.brewNext.enabled || (!picks.length && !low)) return null;
   const shown = more ? picks : picks.slice(0, 1);
   return (

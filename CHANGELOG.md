@@ -29,6 +29,13 @@
   price is left for you to fill in.
 - Grafana: money panels show plain amounts instead of US dollars, and `brewlab_currency_info` names the currency.
 
+- **Pre-ground coffee.** A bag can be whole beans or pre-ground, with an optional grind size from extra fine to extra coarse. Brewing a pre-ground
+  bag leaves out the grinder and grind setting, and warns when the size doesn't suit the brewer (fine coffee in a pour-over, say). The recipe
+  keeps its own setting for other coffees. The brew records that it was pre-ground, and how coarsely.
+- For pre-ground coffee, the recipe picker lists recipes that suit its size first, What should I brew? leaves out the ones that don't, and For next time,
+  Next cup and Recommend a brew don't suggest changing the grind. Filters, Insights, the assistant, links and photos of bags, Brewlab JSON
+  and CoffeeJSON know about it too.
+
 ## 0.25.1
 
 - CoffeeJSON: a step that stirs, waits or presses while the water goes to a target is named for what it is ("Stir", with its target)

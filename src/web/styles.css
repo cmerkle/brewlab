@@ -325,6 +325,7 @@ ul.card-list { list-style: none; padding: 0; margin: 0; }
 .facts dd { margin: 0; font-weight: 500; font-size: .95rem; }
 .drank-it { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .status { font-size: .75rem; padding: 2px 9px; border-radius: 999px; font-weight: 600; text-transform: capitalize; }
+.status.as-is { text-transform: none; }
 .status.open { background: var(--ok-soft); color: var(--ok); }
 .status.unopened { background: var(--fill); color: var(--text); }
 .status.finished { background: var(--fill); color: var(--text); }

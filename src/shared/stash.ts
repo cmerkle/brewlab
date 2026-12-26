@@ -5,6 +5,7 @@ import { elevationMid, inUnit } from "./elevation.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
 import { fold, ratingValue, type DateDef, type FacetDef } from "./filters.js";
 import { decafWords, type Decaffeination } from "./decaffeination.js";
+import { preGroundWords } from "./grindsize.js";
 
 export interface SortableBag {
   id: number;
@@ -13,6 +14,8 @@ export interface SortableBag {
   origin: string | null;
   processMethod: string | null;
   decaffeination?: Decaffeination | null;
+  preGround?: boolean;
+  grindSize?: string | null;
   /** Free text (optional so older callers and tests needn't pass them). */
   variety?: string | null;
   producer?: string | null;
@@ -99,7 +102,7 @@ export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) =
   const dates = [b.roastDate, b.purchaseDate, b.openedDate, b.finishedDate].filter(Boolean) as string[];
   const monthNames = dates.map((d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { month: "long" }));
   const hay = fold([
-    b.name, b.roaster, b.origin, b.processMethod, decafWords(b.decaffeination), b.variety, b.producer, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
+    b.name, b.roaster, b.origin, b.processMethod, decafWords(b.decaffeination), preGroundWords(b), b.variety, b.producer, b.species, b.roastLevel, b.notes, ...(b.tastingNotes ?? []),
     ...(b.components ?? []).flatMap((c) => [c.name, c.origin, c.processMethod, decafWords(c.decaffeination), c.variety, c.species, c.producer]), (b.components?.length ?? 0) >= 2 ? "blend" : "",
     ...dates, ...dates.map(fmtDate), ...monthNames,
     ...elevationWords(b), ...((b as { elevationBands?: string[] }).elevationBands ?? []),
@@ -239,6 +242,8 @@ export const BAG_FACETS: readonly FacetDef<FilterableBag>[] = [
   { id: "species", label: "Species", get: (b) => speciesOf(b) },
   { id: "variety", label: "Variety", get: (b) => bagVarieties(b) },
   { id: "elevation", label: "Elevation", get: (b) => elevationBandsOf(b), order: "band" },
+  // Shown once there's a pre-ground bag (a filter with one value isn't).
+  { id: "ground", label: "Beans or ground", get: (b) => preGroundWords(b) ?? "Whole bean" },
   { id: "notes", label: "Tasting notes", get: (b) => b.tastingNotes ?? [] },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
 ];

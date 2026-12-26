@@ -1,3 +1,4 @@
+import { groundFrom, type GrindSize } from "../shared/grindsize.js";
 import { currencyCode, type PriceFrom } from "../shared/money.js";
 import { readDecaffeination, separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 // "Import the details". Both paths only return a DRAFT; nothing is saved.
@@ -21,6 +22,9 @@ export interface BagDraft {
   origin?: string;
   processMethod?: string;
   decaffeination?: Decaffeination;
+  /** Sold ground, only when the source says so, and its size. */
+  preGround?: boolean;
+  grindSize?: GrindSize;
   roastLevel?: string;
   roastDate?: string;
   amountG?: number;
@@ -242,6 +246,7 @@ export function extractFromHtml(html: string, url: string): ImportResult {
       processMethod: process, decaffeination: f.decaffeination ?? undefined,
       roastLevel,
       tastingNotes: tasting,
+      ...groundFrom(name),
       details: detailsLine(f),
       ...originFields(f),
       amountG,
@@ -409,6 +414,8 @@ export function extractFromShopify(prod: any, url: string): BagDraft & { evidenc
     decaffeination: f.decaffeination ?? undefined,
     roastLevel: f.roast || tagRoast,
     tastingNotes: f.tasting,
+    // The product or the option it opens on; sold as whole beans too = not said which.
+    ...groundFrom(prod.title, firstVariant?.title, ...variants.filter((v) => /whole/i.test(String(v.title))).map((v) => v.title)),
     details: detailsLine(f),
     ...originFields(f),
     amountG,
@@ -418,6 +425,9 @@ export function extractFromShopify(prod: any, url: string): BagDraft & { evidenc
     evidence: coffeeWords || signals >= 2,
   };
 }
+
+/** What a model read about the grind: kept only for coffee it says is sold ground. */
+const statedGround = (d: { preGround?: boolean | null; grindSize?: GrindSize | null }) => (d.preGround ? { preGround: true, ...(d.grindSize ? { grindSize: d.grindSize } : {}) } : {});
 
 /** Prefer the first non-empty value per field. */
 function mergeDrafts(a: BagDraft, b: BagDraft): BagDraft {
@@ -521,8 +531,8 @@ export async function importLinkWithSearch(url: string, deps = {
   if (!/^https?:$/.test(found.protocol) || found.username || found.password || found.hostname.toLowerCase() !== target.hostname.toLowerCase() || found.port !== target.port || normalizedPath(found.pathname) !== normalizedPath(target.pathname)) return page;
   const draft: BagDraft = page.found ? { ...page.draft } : { url: target.href };
   const aiFields: string[] = [];
-  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination) };
-  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) {
+  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination), preGround: undefined, grindSize: undefined, ...statedGround(hit) };
+  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price", "preGround", "grindSize"] as const) {
     const value = searched[k];
     if ((draft as any)[k] != null || value == null || (typeof value === "string" && !value.trim()) || (typeof value === "number" && !Number.isFinite(value))) continue;
     (draft as any)[k] = typeof value === "string" ? value.trim() : value;
@@ -544,7 +554,7 @@ export function importFromProductText(text: string): ImportResult {
   const f = fieldsFromText(t, t);
   return finalize({ name: labelled(t, ["coffee", "name", "lot"]), roaster: labelled(t, ["roaster", "roasted by"]),
     origin: f.origin || findOrigins(t), processMethod: f.process, decaffeination: f.decaffeination ?? undefined, roastLevel: f.roast,
-    tastingNotes: f.tasting, amountG: findBagSize(f.sizeText), details: detailsLine(f), ...originFields(f) }, "text");
+    tastingNotes: f.tasting, ...groundFrom(t), amountG: findBagSize(f.sizeText), details: detailsLine(f), ...originFields(f) }, "text");
 }
 
 /* ------------------------------ Bag photo ------------------------------ */
@@ -570,6 +580,7 @@ export function draftFromOcrText(text: string): BagDraft {
     decaffeination: processing.decaffeination ?? undefined,
     roastLevel: roastM ? (roastM[1] || roastM[2] || "").trim() : "",
     roastDate,
+    ...groundFrom(t),
     amountG: findBagSize(t),
   };
 }
@@ -606,6 +617,7 @@ export async function importFromPhoto(file: { path: string; buffer: Buffer; mime
         {
           name: d.name, roaster: d.roaster, origin: d.origin, processMethod: d.processMethod, decaffeination: d.decaffeination ?? undefined, roastLevel: d.roastLevel,
           roastDate: /^\d{4}-\d{2}-\d{2}$/.test(d.roastDate) ? d.roastDate : undefined, amountG: d.amountG ?? undefined,
+          ...statedGround(d),
         },
         "vision",
       );
@@ -673,8 +685,8 @@ export async function lookupOnline(known: LookupInput, deps = { search: lookupBa
     /* the search result below still helps */
   }
   // 2. What the search reported from that page fills the gaps.
-  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination) };
-  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) put(k, searched[k], "search");
+  const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination), preGround: undefined, grindSize: undefined, ...statedGround(hit) };
+  for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price", "preGround", "grindSize"] as const) put(k, searched[k], "search");
   // The search's currency goes with its own price, or with the page's when the page gave the same amount without one.
   const hitCurrency = currencyCode(hit.priceCurrency);
   if (hitCurrency && (sources.price === "search" || (!draft.priceCurrency && draft.price != null && draft.price === hit.price))) { draft.priceCurrency = hitCurrency; sources.priceCurrency = "search"; }

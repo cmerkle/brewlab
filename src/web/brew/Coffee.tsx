@@ -1,3 +1,4 @@
+import { preGroundWords } from "../../shared/grindsize";
 import { Photo } from "./BrewPhotos";
 // A coffee's page (#/brew/stash/bag-<id>, from its Stash or Archive card): everything about one bag — its details,
 // a freshness bar, how it has been brewed and rated, its recipes, and a timeline of everything that happened to it.
@@ -74,6 +75,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const blend = isBlend(b);
   const chips = (blend ? [b.roastLevel, "Blend", ...speciesOf(b)] : [b.roastLevel, b.processMethod, b.origin, b.variety, b.species]).filter(Boolean) as string[];
   if (b.decaffeination && b.decaffeination !== "none") chips.push(b.decaffeination === "decaf" ? "Decaf" : `Decaf · ${DECAFFEINATION_METHODS[b.decaffeination]}`);
+  if (b.preGround) chips.push(preGroundWords(b)!);
   const facts: [string, React.ReactNode, string?][] = [
     ["Roasted", b.roastDate ? <>{fmtDate(b.roastDate)}<span className="muted"> · {dayLabel(daysSince(b.roastDate) ?? 0).toLowerCase()} ago</span></> : "—", "coffee-roasted"],
     ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && money.whole(b.price), b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
@@ -141,6 +143,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
             {left != null && (
               <p className="muted small" data-testid="coffee-open-rule">{left >= 1 ? `Open ${days(now.open!)}: finish within ${days(left)}.` : `Open ${days(now.open!)}: past the ${settings.freshness.openDays}-day rule of thumb for an open bag.`}</p>
             )}
+            {b.preGround && <p className="muted small" data-testid="coffee-ground-fresh">These days are for whole beans. Ground coffee goes stale much sooner after opening.</p>}
             {win.own && <p className="muted small">Custom peak window (Edit bag).</p>}
             {(win.earlier || win.later) && (
               <p className="muted small" data-testid="coffee-rated-window">

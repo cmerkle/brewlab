@@ -1,3 +1,4 @@
+import type { GrindSize } from "../shared/grindsize";
 import type { AidenProfile, RecipeAiden } from "../shared/aiden";
 import type { RoasterNoteScore } from "../shared/roaster-notes";
 import type { Component } from "../shared/composition";
@@ -216,6 +217,9 @@ export interface Brew {
   grinderId: string | null;
   grinderName: string | null;
   /** What you set on the grinder, as a plain number (units come from the grinder). */
+  /** Bought ground, and its size (then no grinder or setting), as the coffee was when it was brewed. */
+  preGround?: boolean;
+  grindSize?: GrindSize | null;
   grindSetting: number | null;
   grindSecondary?: string | null;
   /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */
@@ -272,6 +276,9 @@ export interface Bag {
   roaster: string | null;
   origin: string | null;
   processMethod: string | null;
+  /** Bought ground (else whole beans), and how coarsely. */
+  preGround?: boolean;
+  grindSize?: GrindSize | null;
   decaffeination?: Decaffeination | null;
   /** Free text: variety or cultivar, and the farm or person who grew it. */
   variety: string | null;

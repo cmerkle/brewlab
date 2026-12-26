@@ -2,6 +2,7 @@
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
 // plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
 // goes in the prompt so the model knows what exists; the tools give the details and everything older.
+import { groundWith, preGroundWords, sizeWarning } from "../shared/grindsize.js";
 import { basketAt, coffeeFor, fitAidenWater } from "../shared/aidenwater.js";
 import { fmtElevation } from "../shared/elevation.js";
 import { fmtTarget, scaleTarget, targetWords } from "../shared/target.js";
@@ -110,7 +111,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
   };
   /** Rated brews of these bags, for their freshness windows (one query). */
   const ratedOf = (ids: number[]) => ids.length ? brewLog(db, uid, ` AND b.rating IS NOT NULL AND b.inventoryId IN (${ids.map(() => "?").join(",")})`, ids) : [];
-  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, decaffeination: b.decaffeination ?? undefined, variety: b.variety, producer: b.producer, elevation: fmtElevation(b, settings.elevationUnit ?? "m"), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes,
+  const bagBrief = (b: any, rated: any[] = []) => ({ id: b.id, name: b.name, roaster: b.roaster, roastLevel: b.roastLevel, origin: b.origin, processMethod: b.processMethod, decaffeination: b.decaffeination ?? undefined, variety: b.variety, producer: b.producer, elevation: fmtElevation(b, settings.elevationUnit ?? "m"), species: b.species, components: b.components ?? undefined, tastingNotes: b.tastingNotes, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : {}),
     status: b.status, roastDate: b.roastDate, openedDate: b.openedDate, amountG: b.amountG, remainingG: b.remainingG, rating: b.rating, ...freshness(b, rated) });
   const bags = once(() => visibleRows(db, uid, "stash", { order: STASH_ORDER }).map((r: any) => inventoryRow(db, r, uid)));
   const allBrews = once(() => brewLog(db, uid));
@@ -151,7 +152,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       burrContact: g.grindRanges?.contactDial ?? null, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
   // brewedOn is the local day, the one the log shows and from/to filter on.
   const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
-    grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, rating: b.rating, tasteTags: b.tasteTags,
+    grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : {}), rating: b.rating, tasteTags: b.tasteTags,
     ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec,
     ...(b.targetSec != null ? { targetSec: b.targetSec, ...(b.totalTimeSec != null ? { againstTarget: targetWords(b.totalTimeSec, b.targetSec, settings.targetMarginPct) } : {}) } : {}), waterName: b.waterName ?? null, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
     ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}),
@@ -193,7 +194,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       preloadWhen: /\b(bags?|coffees?|beans?|roast(s|ed|er|ers)?|stash|archive|finished|bought|origins?|process(es|ed)?|tasting notes?)\b/i,
       run: (a) => {
         let list = bags().filter((b: any) => (a.status === "all" ? true : a.status === "stash" ? b.status !== "finished" : b.status === a.status))
-          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, decafWords(b.decaffeination), b.variety, b.producer, b.species, b.roastLevel, b.tastingNotes, ...(b.components ?? []).map((c: any) => [c.name, c.origin, c.processMethod, c.variety, c.species, decafWords(c.decaffeination)].filter(Boolean).join(" "))));
+          .filter((b: any) => matches(a.query, b.name, b.roaster, b.origin, b.processMethod, decafWords(b.decaffeination), preGroundWords(b), b.variety, b.producer, b.species, b.roastLevel, b.tastingNotes, ...(b.components ?? []).map((c: any) => [c.name, c.origin, c.processMethod, c.variety, c.species, decafWords(c.decaffeination)].filter(Boolean).join(" "))));
         const by = (k: string) => (x: any, y: any) => String(y[k] ?? "").localeCompare(String(x[k] ?? ""));
         if (a.sort === "added") list = [...list].sort(by("createdAt"));
         if (a.sort === "roastDate") list = [...list].sort(by("roastDate"));
@@ -473,7 +474,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         ].filter(Boolean);
         const choices = ratingDrivers(pool, out, [
           { id: "recipe", label: "recipe", get: (b: any) => b.recipeName ?? "No recipe" }, { id: "water", label: "water", get: (b: any) => b.waterName ?? "No water recipe" },
-          { id: "brewer", label: "brewer", get: (b: any) => b.brewerName }, { id: "grinder", label: "grinder", get: (b: any) => b.grinderName },
+          { id: "brewer", label: "brewer", get: (b: any) => b.brewerName }, { id: "grinder", label: "grinder", get: groundWith },
         ], 8);
         const steps = dialSteps(brews, fmt);
         const cups = compassPoints(brews).slice(-8);
@@ -483,10 +484,10 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           bag: bag.name, brews: brews.length, ratedCups: rated.length, averageRating: round1(rated.reduce((t: number, x: any) => t + x.rating, 0) / rated.length),
           latestRating: latest.rating, bestRating: Math.max(...rated.map((x: any) => x.rating)),
           bestCup: { brewId: b.id, rating: b.rating, brewedOn: localDayOf(b.brewedAt), sameSettingsCups: best.same, sameSettingsAvg: Math.round(best.avg * 10) / 10,
-            grinder: b.grinderName, grind: b.grindSetting != null ? fmt.grind(b, b.grindSetting) : null, tempC: b.tempC, ratio: ratioOf(b) != null ? `1:${ratioOf(b)}` : null,
+            grinder: groundWith(b), ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : {}), grind: b.grindSetting != null ? fmt.grind(b, b.grindSetting) : null, tempC: b.tempC, ratio: ratioOf(b) != null ? `1:${ratioOf(b)}` : null,
             doseG: b.doseG, daysOffRoast: day(b), recipe: b.recipeName, water: b.waterName ?? null, brewer: b.brewerName, ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}) },
           outcome: scale ? { scale: scale.label, id: scale.id, from1: scale.low, to5: scale.high, middle3: scale.middle ?? null } : "rating (stars)",
-          cupsWeighed: { which: useLike ? `same setup as the latest (${latest.brewerName ?? "no brewer"}, ${latest.grinderName ?? "no grinder"})` : "all cups", withAnAnswer: answered.length, withoutAnAnswer: pool.length - answered.length },
+          cupsWeighed: { which: useLike ? `same setup as the latest (${latest.brewerName ?? "no brewer"}, ${groundWith(latest) ?? "no grinder"})` : "all cups", withAnAnswer: answered.length, withoutAnAnswer: pool.length - answered.length },
           settings: settingsOut,
           choices: choices.dims.map((d) => ({ by: d.label, coffeeAverage: choices.overall, values: d.rows.map((r) => ({ value: r.label, [scale ? "avgScale" : "avgRating"]: round1(r.avg), cups: r.n })) })),
           compare: (() => {
@@ -566,6 +567,16 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         if (!onAiden && a.waterG != null && a.doseG == null && dose !== r.doseG) why.push(`Coffee ${dose} g to hold the recipe's ratio.`);
         const bagRow = a.bagId != null ? visibleRow(db, uid, "stash", a.bagId) : r.inventoryId != null ? visibleRow(db, uid, "stash", r.inventoryId) : null;
         if (a.bagId != null && !bagRow) return { label: "Brew setup", result: { error: "No bag with that id is visible to this person." } };
+        // A pre-ground bag has no grinder or setting; its size is checked against what the method usually takes.
+        const ground = Boolean(bagRow?.preGround);
+        if (ground) {
+          setting = null;
+          why.length = 0;
+          if (onAiden) why.push(...asAidenRecipe({ ...r, method: r.method ?? brewer?.defaultMethod ?? null }, r.aidenProfile, settings.aidenWater).notes);
+          why.push("This coffee was bought ground, so there's no grinder or grind setting.");
+          const w = sizeWarning(bagRow.grindSize, method, loadBrewVocab().vocab);
+          if (w) why.push(w);
+        }
         if (target && method && setting != null) {
           const roast = roastGrindMove(target, method, setting, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge);
           const doseMove = method !== written ? 0 : doseGrindMove(target, method, setting, r.doseG, dose, settings.doseNudge);
@@ -578,8 +589,8 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const steps = onAiden?.steps ?? scaleStepTimes(water !== r.waterG ? scaleSteps(r.steps as Step[], r.waterG, water) : r.steps, factor);
         const targetSec = scaleTarget(r.targetSec, factor); // the target moves with the steps, like Brew setup's
         return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: onAiden ? onAiden.tempC : r.tempC, ...(onAiden ? { aiden: onAiden.aiden } : {}),
-          grinder: target ? { id: target.id, name: target.name } : null, grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
-          hasRange: Boolean(target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, why, steps,
+          grinder: target && !ground ? { id: target.id, name: target.name } : null, ...(ground ? { preGround: true, grindSize: bagRow.grindSize ?? null } : {}), grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
+          hasRange: Boolean(!ground && target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, why, steps,
           ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}),
           // The drink it makes, as the recipe has it: Brew setup scales the shot, not the milk.
           ...(r.drink || r.milkG != null || r.milkType ? { drink: r.drink ?? null, milkG: r.milkG ?? null, milkType: r.milkType ?? null, milkNote: "The recipe's drink and milk as saved; scaling the shot doesn't scale the milk." } : {}) } };

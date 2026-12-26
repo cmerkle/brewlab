@@ -23,7 +23,7 @@ export interface ItemsFile { format: typeof ITEMS_FORMAT; version: number; app?:
 export const FIELDS: Record<ItemKind, string[]> = {
   gear: ["id", "catalogId", "name", "type", "brand", "details", "units", "burrs", "variants", "grindRanges", "defaultMethod", "rangeInfo", "category", "automatic", "profiles", "coffeejsonId", "care"],
   waters: ["id", "catalogId", "name", "baseId", "baseName", "baseGh", "baseKh", "volume", "volumeUnit", "additives", "concentrate", "notes", "source"],
-  bags: ["id", "name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "restWindow", "amountG", "url", "tastingNotes"],
+  bags: ["id", "name", "roaster", "origin", "processMethod", "decaffeination", "variety", "producer", "elevationLow", "elevationHigh", "species", "components", "roastLevel", "roastDate", "restWindow", "amountG", "url", "tastingNotes", "preGround", "grindSize"],
   recipes: ["id", "name", "brewerId", "brewerName", "method", "coffee", "doseG", "waterG", "tempC", "grinderId", "grinderName", "grindSetting", "grindSecondary", "steps", "notes", "favorite", "inventoryId", "waterId", "waterName", "roastLevel", "targetSec", "drink", "milkG", "milkType"],
 };
 /** A bag's own history and opinions: only with "Include personal details". Photos never travel (they're uploads). */

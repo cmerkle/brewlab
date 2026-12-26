@@ -1,4 +1,5 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { isGrindSize } from "../shared/grindsize.js";
 import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
 import { loadBrewVocab } from "./catalog.js";
 import { readElevation, strictElevation, tidyElevation } from "../shared/elevation.js";
@@ -159,6 +160,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         roastLevel: i.roastLevel ?? null, roastDate: i.roastDate ?? null, purchaseDate: i.purchaseDate ?? null,
         openedDate: i.openedDate ?? null, finishedDate: i.finishedDate ?? null, amountG: i.amountG ?? null,
         tastingNotes: JSON.stringify(Array.isArray(i.tastingNotes) ? i.tastingNotes : splitTags(i.tastingNotes)),
+        preGround: i.preGround ? 1 : 0, grindSize: i.preGround && isGrindSize(i.grindSize) ? i.grindSize : null,
         price: i.price ?? null, url: i.url ?? null, rating: i.rating ?? null, notes: [i.notes, ...unread].filter(Boolean).join("\n") || null,
         source: i.source ?? "manual", status: deriveStatus(i), createdAt: i.createdAt ?? t, updatedAt: i.updatedAt ?? t,
       });

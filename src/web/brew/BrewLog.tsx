@@ -1,3 +1,4 @@
+import { GroundFields, groundValue } from "./GrindFields";
 import { drinkWords } from "../../shared/drinks";
 import { methodOf } from "../grindui";
 import { DrinkFields, drinkPayload, drinkValue, type DrinkValue } from "./Drink";
@@ -476,7 +477,7 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
 const sameDrink = (a: DrinkValue, b: DrinkValue) => a.drink.trim() === b.drink.trim() && a.milkG === b.milkG && a.milkType.trim() === b.milkType.trim()
   || (!a.drink.trim() && a.milkG == null && !a.milkType.trim());
 
-export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null };
+export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null };
 export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings } = useData();
@@ -501,6 +502,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     grinderName: brew?.grinderName ?? null as string | null,
     grindSetting: brew?.grindSetting ?? draft?.grindSetting ?? null as number | null,
     grindSecondary: brew?.grindSecondary ?? "",
+    // Bought ground (then no grinder): the brew's own, else as the picked bag is.
+    ...groundValue(brew ?? (draft?.preGround != null ? draft : bags.find((b) => b.id === (draft?.inventoryId ?? bagId)))),
     inventoryId: brew?.inventoryId ?? draft?.inventoryId ?? bagId ?? null as number | null,
     rating: brew?.rating ?? draft?.rating ?? null as number | null,
     notes: brew?.notes ?? draft?.notes ?? "",
@@ -588,6 +591,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     const { photos, aidenBasket: _basket, ...fields } = form;
     const body = { ...fields, ...(!brew || JSON.stringify(photos) !== JSON.stringify(savedBrew?.photos ?? []) ? { photos } : {}),
       recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null,
+      ...(f.preGround ? { grinderId: null, grinderName: null, grindSetting: null, grindSecondary: null } : { grindSize: null }),
       // The drink only where it's asked (a recipe's latte doesn't follow it onto a V60 brew).
       ...(vocab && !drinkShown ? { drink: null, milkG: null, milkType: null } : drinkPayload(drinkValue(f))),
       // A new log from a recipe records the recipe's method, so the server judges the drink as the form did.
@@ -652,7 +656,10 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             </select>
           </Field>
           <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({
-            ...x, ...v, roasterNoteScores: v.inventoryId === x.inventoryId ? x.roasterNoteScores : [],
+            ...x, ...v,
+            // Another bag says whether it's ground; back on the brew's own bag, what the brew recorded.
+            ...(v.inventoryId === x.inventoryId || v.inventoryId == null ? {} : groundValue(brew && v.inventoryId === brew.inventoryId ? brew : bags.find((b) => b.id === v.inventoryId))),
+            roasterNoteScores: v.inventoryId === x.inventoryId ? x.roasterNoteScores : [],
           }))} />
         </div>
         <div className="group">
@@ -668,7 +675,9 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         </div>
         </div>
         <div className="group">
-          <Field label="Grinder" htmlFor="bl-grinder">
+          {/* Asked without a bag; a pre-ground bag or brew can be corrected here too. */}
+          {(f.inventoryId == null || f.preGround || bags.find((b) => b.id === f.inventoryId)?.preGround) && <GroundFields idPrefix="bl" value={groundValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v }))} />}
+          {!f.preGround && <><Field label="Grinder" htmlFor="bl-grinder">
             <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; setF((x) => ({ ...x, grinderId: id, grindSecondary: "" })); }}>
               <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "— none —"}</option>
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
@@ -677,7 +686,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="bl-grind">
             <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
           </Field>
-        {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
+        {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}</>}
         <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         </div>
         {shownTl && record && (

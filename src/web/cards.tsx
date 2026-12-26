@@ -1,3 +1,4 @@
+import { PRE_GROUND } from "../shared/grindsize";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fmtG, fmtRatio, pourWeights, ratioOf, type Pours, type Step } from "../shared/brew";
 import { fmtTarget, marginSec, targetWords } from "../shared/target";
@@ -122,6 +123,7 @@ export function MetricCards({ tiles, label, testId, className, max = 6 }: {
 
 /** Keep the unit small even when the setting has a secondary adjustment to show underneath. */
 export function grindMetric(grind: string, grinder?: string | null) {
+  if (grind.startsWith(PRE_GROUND)) return { value: "Ground", unit: undefined, sub: [grind.slice(PRE_GROUND.length + 2), PRE_GROUND.toLowerCase()].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) };
   const [primary, ...secondary] = grind.split(" · ");
   const setting = /^(\d[\d.,]*)(?: (.+))?$/.exec(primary);
   return { value: setting?.[1] ?? primary, unit: setting?.[2], sub: [grinder, ...secondary].filter(Boolean).join(" · ") };

@@ -17,6 +17,7 @@
 import { versionMatch } from "./variants.js";
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "./decaffeination.js";
+import { GRIND_SIZE_LABELS, isGrindSize } from "./grindsize.js";
 import { M_PER_FT, MAX_ELEVATION_M, tidyElevation } from "./elevation.js";
 import { pruneToSchema, realDate } from "./jsonschema.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumber, type GrinderLike, type Method } from "./grind.js";
@@ -272,6 +273,8 @@ export interface ImportedRecipe {
 
 export interface BagDraft {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
+  /** Sold ground (`form`). */
+  preGround?: boolean;
   decaffeination?: Decaffeination | null;
   tastingNotes: string[]; url: string | null; notes: string | null; restWindow: { rest: number; peakEnd: number } | null;
   variety: string | null; producer: string | null; elevationLow: number | null; elevationHigh: number | null; species: string | null;
@@ -281,12 +284,12 @@ export interface BagDraft {
 /** The fields a bag share compares to tell what was changed after opening. */
 export interface BagBase { name: string; roaster: string; origin: string; processMethod: string; roastLevel: string; roastDate: string; url: string; tastingNotes: string; decaffeination?: Decaffeination | null;
   /** Added with blends (2026-12-16): a base kept before then lacks them, and a missing key compares as "". */
-  species?: string; variety?: string; producer?: string; elevation?: string; components?: string; restWindow?: string }
+  species?: string; variety?: string; producer?: string; elevation?: string; components?: string; restWindow?: string; ground?: string }
 /** Metres as a BagBase value ("1800-2000"; "" when none), so a bag saved unchanged compares equal. */
 const elevKey = (b: { elevationLow?: number | null; elevationHigh?: number | null }) => (b.elevationLow == null ? "" : `${Math.round(b.elevationLow)}-${b.elevationHigh == null ? "" : Math.round(b.elevationHigh)}`);
 const restKey = (window: BagDraft["restWindow"] | undefined) => window ? `${window.rest}-${window.peakEnd}` : "";
 export function bagBase(b: { name?: string | null; roaster?: string | null; origin?: string | null; processMethod?: string | null; roastLevel?: string | null; roastDate?: string | null; url?: string | null; tastingNotes?: string[] | null; decaffeination?: Decaffeination | null;
-  species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null; restWindow?: BagDraft["restWindow"] }): BagBase {
+  species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null; restWindow?: BagDraft["restWindow"]; preGround?: boolean | null }): BagBase {
   const s = (x: string | null | undefined) => (x ?? "").trim();
   // Tidied the way a saved bag is (links through httpUrl, tags trimmed, lowercased and de-duplicated: cleanTags in
   // src/server/bags.ts), so a bag saved unchanged compares equal to what it opened as.
@@ -297,7 +300,7 @@ export function bagBase(b: { name?: string | null; roaster?: string | null; orig
   const flat = (x: string | null | undefined) => (blend ? "" : s(x));
   return { name: s(b.name), roaster: s(b.roaster), origin: flat(b.origin), processMethod: flat(b.processMethod), roastLevel: s(b.roastLevel), roastDate: s(b.roastDate), url: httpUrl(b.url) ?? s(b.url), tastingNotes: JSON.stringify(tags),
     ...(b.decaffeination ? { decaffeination: b.decaffeination } : {}),
-    species: flat(b.species), variety: flat(b.variety), producer: flat(b.producer), elevation: blend ? "" : elevKey(b), components: blend ? JSON.stringify(parts) : "", restWindow: restKey(b.restWindow) };
+    species: flat(b.species), variety: flat(b.variety), producer: flat(b.producer), elevation: blend ? "" : elevKey(b), components: blend ? JSON.stringify(parts) : "", restWindow: restKey(b.restWindow), ground: b.preGround ? "1" : "" };
 }
 
 /** What came in, kept with a saved recipe or bag, unless it's too big to keep (it's then written fresh when shared). */
@@ -796,7 +799,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
     const said = lo != null && hi != null ? `${lo}–${hi} days after roasting` : lo != null ? `from ${lo} days after roasting` : hi != null ? `within ${hi} days of roasting` : null;
     if (said) lines.push(`Rest: the roaster says brew it ${said}.`);
   }
-  if (own(FORM_WORDS, b.form) && b.form !== "bean") lines.push(`Form: ${own(FORM_WORDS, b.form)}.`);
+  if (own(FORM_WORDS, b.form) && b.form !== "bean" && b.form !== "ground") lines.push(`Form: ${own(FORM_WORDS, b.form)}.`);
   if (own(EXTRACTION_WORDS, b.preferred_extraction)) lines.push(`Roasted for ${own(EXTRACTION_WORDS, b.preferred_extraction)} (the roaster's intent; any brew works).`);
   const certs = texts(b.certifications, 60);
   if (certs.length) lines.push(`Certifications the roaster states (not checked): ${certs.map((c) => c.replace(/_/g, " ")).join(", ")}.`);
@@ -815,6 +818,7 @@ function readBean(b: Obj, ctx: ReadContext): ImportedBean {
   const draft: BagDraft = {
     name, roaster, origin, processMethod, roastLevel, roastDate, tastingNotes: roasterNotes, url: webUrl(b.url), restWindow, ...own1, components,
     ...(typeof b.decaf === "boolean" ? { decaffeination: b.decaf ? "decaf" : "none" } : {}),
+    ...(b.form === "ground" ? { preGround: true } : {}),
     notes: lines.length ? `From a CoffeeJSON file:\n${lines.join("\n")}`.slice(0, 5000) : null,
   };
   return { draft, warnings, existing: null, carried: keep(b, bagBase(draft)) };
@@ -1161,6 +1165,8 @@ export function toCoffeeJson(r: RecipeOut, gear: GearIn, generator: { name: stri
 
 export interface BagOut {
   name: string; roaster: string | null; origin: string | null; processMethod: string | null; roastLevel: string | null; roastDate: string | null;
+  preGround?: boolean;
+  grindSize?: string | null;
   decaffeination?: Decaffeination | null;
   url: string | null; tastingNotes: string[];
   variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; species?: string | null; components?: Component[] | null;
@@ -1245,6 +1251,8 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
     if (cj) fresh.roast_level = cj; else left.push(["roastLevel", `the roast "${b.roastLevel.trim()}" (not one of CoffeeJSON's roast levels)`]);
   }
   if (b.roastDate && DATE.test(b.roastDate)) fresh.roast_date = b.roastDate;
+  if (b.preGround) fresh.form = "ground";
+  if (b.preGround && isGrindSize(b.grindSize)) left.push(["ground", `how coarsely it's ground (${GRIND_SIZE_LABELS[b.grindSize].toLowerCase()}; CoffeeJSON gives a coffee no grind size)`]);
   if (b.restWindow) fresh.rest_days = { min: b.restWindow.rest, max: b.restWindow.peakEnd };
   if (b.tastingNotes.length && opts.roasterNotes) fresh.roaster_notes = b.tastingNotes;
   else if (b.tastingNotes.length) left.push(["tastingNotes", "the tasting notes (you said they aren't the roaster's)"]);
@@ -1310,6 +1318,7 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
   if (changed("decaffeination") || changed("components") || (changed("processMethod") && !b.decaffeination)) overlay(out, fresh, ["decaf"]);
   if (changed("roastLevel")) overlay(out, fresh, ["roast_level", "roast_agtron"]);
   if (changed("roastDate")) overlay(out, fresh, ["roast_date"]);
+  if (changed("ground")) overlay(out, fresh, ["form"]);
   if (now.restWindow !== (was.restWindow ?? restKey(readRestWindow(out.rest_days)))) {
     if (isObj(out.rest_days) && isObj(fresh.rest_days)) overlay(out.rest_days, fresh.rest_days, ["min", "max"]);
     else overlay(out, fresh, ["rest_days"]);
@@ -1322,7 +1331,7 @@ export function beanElement(b: BagOut, vocab: CjVocab, opts: { roasterNotes: boo
     if (!Object.keys(out.localizations).length) delete out.localizations;
   }
   conformBean(out);
-  return { bean: out, leftOut: [...left.filter(([k]) => changed(k) || k === "tastingNotes" || (k === "processMethod" && lostProcess)).map(([, l]) => l), ...componentProcesses.values()] };
+  return { bean: out, leftOut: [...left.filter(([k]) => changed(k) || k === "ground" || k === "tastingNotes" || (k === "processMethod" && lostProcess)).map(([, l]) => l), ...componentProcesses.values()] };
 }
 
 /** A bag (and recipes for it) as a CoffeeJSON document: the one coffee, its recipes linked by being in the same file. */

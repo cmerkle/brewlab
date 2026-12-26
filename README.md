@@ -124,6 +124,8 @@ Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Detail
 
 **What should I brew?** at the top of the Stash picks a bag and a recipe for it: open bags before unopened ones, at their peak before past it, with the recipe you rated best with that coffee (else one linked to it, your best with that roast, or the one you use most). It also says when your coffee is running low at your pace. Turn it off or change the limits in Settings → Brewing.
 
+Coffee bought ground? Set the bag to **Pre-ground** and pick its grind size: brewing it leaves out the grinder, and Brewlab says when the size doesn't suit the brewer.
+
 In the **Stash**, each card shows the coffee, its freshness and how much is left. **Brew** opens a recipe picker, with recipes linked to the bag first and the ones you use most with it next. Back from Brew setup returns to the picker and keeps your search, even after a reload. The card’s ⋯ menu has **Mark finished** and **Use coffee…** when applicable.
 
 Tap a bag in the Stash or Archive to open its coffee page:

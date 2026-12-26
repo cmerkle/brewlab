@@ -1,6 +1,7 @@
 // More → Insights: your coffee habits and preferences at a glance, in five tabs (#/brew/insights/<tab>): Overview,
 // Coffee, Setup, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
 // across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
+import { groundWith } from "../../shared/grindsize";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useData, useBandedBags, usePref, useMoney } from "../ui";
 import { api, type Brew } from "../api";
@@ -214,7 +215,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         : bags.filter((b) => scope === "all" || b.status !== "finished").map((b) => ({ bag: b, rating: b.rating ?? null, doseG: 0 }));
     const ratedWithBag = drankInP.filter((b) => b.rating != null).map((b) => ({
       bag: brewBag(b, bagMap), rating: b.rating, recipe: b.recipeName, coffee: b.coffee, water: b.waterName ?? null,
-      brewer: b.brewerName, grinder: b.grinderName, brew: b,
+      brewer: b.brewerName, grinder: groundWith(b), brew: b,
     }));
     const cost = costPerCup(drankInP, bagMap);
     const costPrev = prev ? costPerCup(inRange(drank, prev), bagMap) : null;
@@ -282,7 +283,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const drinkBrew = (b: Brew) => Boolean(b.drink || b.milkG != null || b.milkType) || Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab));
   const setupCards: { title: string; key: (b: Brew) => string | null; only?: (b: Brew) => boolean }[] = [
     { title: "Brewers", key: (b) => b.brewerName },
-    { title: "Grinders", key: (b) => b.grinderName },
+    { title: "Grinders", key: groundWith },
     { title: "Recipes", key: (b) => b.recipeName },
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },

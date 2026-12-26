@@ -6,9 +6,9 @@ import { fmtTime, useTemp } from "../ui";
 import { fmtG, machineSteps, type Step } from "../../shared/brew";
 import { againstTarget, fmtTarget } from "../../shared/target";
 
-export function MachineBrewScreen({ brewer, dose, water, grind, grinderName, grindSecondary, tempC, steps, bag, waterName, target, margin, elapsed, stopped, onStart, onStop, onClear, onTimer }: {
+export function MachineBrewScreen({ brewer, dose, water, grind, grinderName, grindSecondary, tempC, steps, bag, ground = false, waterName, target, margin, elapsed, stopped, onStart, onStop, onClear, onTimer }: {
   brewer: string; dose: number; water: number; grind: string; grinderName: string | null; grindSecondary: string; tempC: number | null; steps: Step[];
-  bag: string | null; waterName: string | null; target: number | null; margin: number;
+  bag: string | null; /** Bought ground: weigh it, don't grind it. */ ground?: boolean; waterName: string | null; target: number | null; margin: number;
   /** Seconds since Start timing; null = not timing. */ elapsed: number | null; stopped: boolean;
   onStart: () => void; onStop: () => void; onClear: () => void; onTimer: () => void;
 }) {
@@ -27,7 +27,7 @@ export function MachineBrewScreen({ brewer, dose, water, grind, grinderName, gri
       <section className="card">
         <ol className="aiden-do">
           {before.map((s, i) => <li key={`before-${i}`} data-testid="machine-before">{s.label}{s.detail ? <span className="muted"> · {s.detail}</span> : null}</li>)}
-          <li>Grind <b>{fmtG(dose)} g</b>{bag ? <> of {bag}</> : null}{grind ? <> at <b>{grind}</b></> : null}{grindSecondary ? ` (secondary: ${grindSecondary})` : ""}{grinderName ? ` on ${grinderName}` : ""}.</li>
+          {ground ? <li>Weigh <b>{fmtG(dose)} g</b> of {bag ? `${bag} (already ground)` : "ground coffee"}.</li> : <li>Grind <b>{fmtG(dose)} g</b>{bag ? <> of {bag}</> : null}{grind ? <> at <b>{grind}</b></> : null}{grindSecondary ? ` (secondary: ${grindSecondary})` : ""}{grinderName ? ` on ${grinderName}` : ""}.</li>}
           <li>Put the filter and the coffee in the basket, and the carafe in place.</li>
           <li>Fill the brewer with <b>{fmtG(water)} g</b> of water{waterName ? ` (${waterName})` : ""}.{fill && <span className="muted"> {fill}</span>}</li>
           {tempC != null && <li>If it lets you choose the temperature, set <b>{temp.fmt(tempC)}</b>.</li>}

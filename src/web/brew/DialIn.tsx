@@ -6,6 +6,7 @@
 //  Compass   cups placed by two chosen taste scales (with clarity as the ring), with For next time;
 //  Progress  the ratings cup by cup, numbered like the list of what changed before each.
 // The logic is src/shared/dialin.ts; scales and rules are data (catalog/brew-vocab.json).
+import { groundWith, preGroundWords } from "../../shared/grindsize";
 import { useMemo, useState } from "react";
 import type { Brew, Gear } from "../api";
 import { useData, usePref, useTemp, fmtDate, fmtRating, fmtTime } from "../ui";
@@ -85,7 +86,7 @@ function cmpRows(bag: BagLife, gear: Gear[], fmt: Fmt): CmpRow[] {
   const num = (t: string) => parseFloat(t.replace(/[^0-9.\-]/g, ""));
   return [
     { label: "Grinder", get: (x) => x.grinderName },
-    { label: "Grind", get: (x) => (x.grindSetting != null ? fmt.grind(x, x.grindSetting) : null), change: (a, b) => {
+    { label: "Grind", get: (x) => preGroundWords(x) ?? (x.grindSetting != null ? fmt.grind(x, x.grindSetting) : null), change: (a, b) => {
       if (a.grindSetting == null || b.grindSetting == null || (a.grinderId ?? a.grinderName) !== (b.grinderId ?? b.grinderName)) return null;
       const g = gear.find((x) => x.id === a.grinderId) ?? null;
       const dv = g ? dialToValue(g, a.grindSetting) - dialToValue(g, b.grindSetting) : a.grindSetting - b.grindSetting;
@@ -126,7 +127,7 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
   const tc = b.tempC != null ? fmt.temp(b.tempC) : null;
   const ratio = ratioOf(b);
   const tiles: Metric[] = [
-    ...(b.grindSetting != null ? [{ key: "grind" as const, label: "Grind", ...grindMetric(fmt.grind(b, b.grindSetting)), sub: null }] : []),
+    ...(b.grindSetting != null ? [{ key: "grind" as const, label: "Grind", ...grindMetric(fmt.grind(b, b.grindSetting)), sub: null }] : b.preGround ? [{ key: "grind" as const, label: "Grind", ...grindMetric(preGroundWords(b)!) }] : []),
     ...(tc ? [{ key: "temp" as const, label: "Temp", value: tc.replace(/\s*°[CF]$/, ""), unit: tc.match(/°[CF]$/)?.[0] }] : []),
     ...(ratio != null ? [{ key: "ratio" as const, label: "Ratio", value: `1:${ratio}` }] : []),
     { key: "dose", label: "Dose", value: String(Math.round(b.doseG * 10) / 10), unit: "g" },
@@ -166,7 +167,7 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
 const BRIEF_CHANGES = 2;
 function StepRow({ s, fmt, onOpen, landed, full = false }: { s: ReturnType<typeof dialSteps<Brew>>[number]; fmt: Fmt; onOpen: () => void; landed?: string; full?: boolean }) {
   const b = s.brew;
-  const first = [b.grindSetting != null ? fmt.grind(b, b.grindSetting) : null, b.tempC != null ? fmt.temp(b.tempC) : null, ratioOf(b) != null ? `1:${ratioOf(b)}` : null, `${b.doseG} g`].filter(Boolean).join(", ");
+  const first = [preGroundWords(b) ?? (b.grindSetting != null ? fmt.grind(b, b.grindSetting) : null), b.tempC != null ? fmt.temp(b.tempC) : null, ratioOf(b) != null ? `1:${ratioOf(b)}` : null, `${b.doseG} g`].filter(Boolean).join(", ");
   const what = s.n === 1 ? `First cup · ${first}` : s.changes.length ? s.changes.map((c) => c.text).join(" · ") : "Same again";
   const more = full || s.n === 1 ? 0 : Math.max(0, s.changes.length - BRIEF_CHANGES);
   const shownWhat = more ? `${s.changes.slice(0, BRIEF_CHANGES).map((c) => c.text).join(" · ")} · +${more} more` : what;
@@ -204,7 +205,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
     ratings: [L.rating!], tasteTags: L.tasteTags, processTags: L.processTags, sliders: [L.sliders ?? {}], steps: L.steps,
     doseG: L.doseG, waterG: L.waterG, tempC: L.tempC, grindSetting: L.grindSetting, method: methodOf(L, gear), grinder,
     totalTimeSec: L.totalTimeSec ?? L.timeline?.finishSec, targetSec: L.targetSec, targetMarginPct: settings.targetMarginPct,
-    programmed, automatic, ...(programmed ? { aidenWater: settings.aidenWater } : {}),
+    ground: L.preGround, programmed, automatic, ...(programmed ? { aidenWater: settings.aidenWater } : {}),
   };
   const advice = fitBracketToAiden(bracketAdvice(trial(L), brews.filter((b) => b.mine !== false).map(trial), grinder, vocab), input) ?? adviseFromRules(input, vocab, settings.brewAdvice.belowRating);
   const one = advice.changes[0] ?? null;
@@ -216,7 +217,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
     : null;
   const oneText = one ? `${one.text.replace(/[.\s]+$/, "")}${nums ? ` (${nums})` : ""}` : null;
   const held = (skip: string | null) => [
-    skip !== "grind" && L.grindSetting != null ? fmt.grind(L, L.grindSetting) : null,
+    preGroundWords(L)?.toLowerCase() ?? (skip !== "grind" && L.grindSetting != null ? fmt.grind(L, L.grindSetting) : null),
     skip !== "temp" && L.tempC != null ? fmt.temp(L.tempC) : null,
     skip !== "dose" && skip !== "water" && ratioOf(L) != null ? `1:${ratioOf(L)}` : null,
     skip !== "dose" ? `${Math.round(L.doseG * 10) / 10} g` : null,
@@ -303,7 +304,7 @@ function useDialFilter(brews: Brew[]) {
 function FilterBar({ f }: { f: ReturnType<typeof useDialFilter> }) {
   const n = f.cups.filter((b) => b.rating != null).length;
   const latest = f.latest;
-  const what = f.mode === "comparable" && latest ? [latest.brewerName ?? "no brewer", latest.grinderName ?? "no grinder"].filter(Boolean).join(" · ") : null;
+  const what = f.mode === "comparable" && latest ? [latest.brewerName ?? "no brewer", groundWith(latest) ?? "no grinder"].filter(Boolean).join(" · ") : null;
   if (!f.varied) return <p className="muted small" data-testid="dial-cups">{n} rated cup{n === 1 ? "" : "s"}, all made with the same gear, recipe and water.</p>;
   return (
     <div className="dial-filter" data-testid="dial-filter">
@@ -384,7 +385,7 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
     { id: "recipe", label: "Recipe", get: (b) => b.recipeName ?? "No recipe" },
     { id: "water", label: "Water recipe", get: (b) => b.waterName ?? "No water recipe" },
     { id: "brewer", label: "Brewer", get: (b) => b.brewerName },
-    { id: "grinder", label: "Grinder", get: (b) => b.grinderName },
+    { id: "grinder", label: "Grinder", get: groundWith },
   ], 8), [cups, outcome.id]);
 
   return (

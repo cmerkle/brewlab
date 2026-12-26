@@ -6,6 +6,7 @@
 //   LLM_API_KEY  = provider key (optional for openai-compatible, e.g. Ollama)
 //   LLM_MODEL    = model id (required except for anthropic, which defaults to claude-opus-5-5)
 //   LLM_BASE_URL = override the API endpoint (required for openai-compatible)
+import { GRIND_SIZES } from "../shared/grindsize.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import OpenAI from "openai";
@@ -119,6 +120,9 @@ export const researchSupported = () => llmConfig().researchSupported;
 const DecaffeinationOut = z.enum(Object.keys(DECAFFEINATION_METHODS) as Decaffeination[]).nullable().default(null)
   .describe("Decaffeination separate from the cherry process, only when stated. ea means ethyl acetate or sugarcane, decaf means the method is unknown, and none means explicitly not decaffeinated.");
 
+const GrindSizeOut = z.enum(GRIND_SIZES).nullable().default(null)
+  .describe("how pre-ground coffee is ground, only when stated: fine for espresso, medium_fine for pour-over, moka or AeroPress, medium for filter machines, coarse for French press (cafetiere); else null");
+
 const LabelDraft = z.object({
   name: z.string().describe("Coffee / bean name as printed, or empty string"),
   roaster: z.string(),
@@ -126,6 +130,8 @@ const LabelDraft = z.object({
   processMethod: z.string(),
   decaffeination: DecaffeinationOut,
   roastLevel: z.string(),
+  preGround: z.boolean().nullable().default(null).describe("true only when it's stated to be sold ground (ground coffee, pre-ground), false when stated whole bean; null when it doesn't say or comes either way"),
+  grindSize: GrindSizeOut,
   roastDate: z.string().describe("YYYY-MM-DD if a roast date is printed, else empty"),
   amountG: z.number().nullable().describe("Bag size in grams if printed (convert oz to g), else null"),
 });
@@ -133,7 +139,7 @@ export type LabelDraftT = z.infer<typeof LabelDraft>;
 
 const LABEL_PROMPT =
   "This is a photo of a coffee bag label. Read only what is actually printed on it. " +
-  "Return the coffee name, roaster, origin, process, decaffeination, roast level, roast date and bag size. " +
+  "Return the coffee name, roaster, origin, process, decaffeination, roast level, roast date, bag size, and whether it is whole bean or already ground. " +
   "Leave any field empty (or null) if it is not printed or not legible — never guess.";
 
 const Candidate = z.object({
@@ -188,6 +194,8 @@ const BagLookup = z.object({
   processMethod: z.string(),
   decaffeination: DecaffeinationOut,
   roastLevel: z.string(),
+  preGround: z.boolean().nullable().default(null).describe("true only when it's stated to be sold ground (ground coffee, pre-ground), false when stated whole bean; null when it doesn't say or comes either way"),
+  grindSize: GrindSizeOut,
   tastingNotes: z.string(),
   details: z.string().describe("Other stated details: region, producer/farm, variety, altitude — or empty"),
   amountG: z.number().nullable().describe("Bag size in grams as sold on that page (convert oz to g), else null"),
@@ -200,7 +208,7 @@ export interface LookupInput { name?: string; roaster?: string; origin?: string;
 export function lookupPrompt(o: LookupInput): string {
   if (o.url) return [
     `Use web search to find the coffee product at this exact URL: ${o.url}`,
-    "Return that exact product page URL and only details stated on that page: name, roaster, origin, process, decaffeination, roast level, tasting notes, other details, bag size and price with its currency.",
+    "Return that exact product page URL and only details stated on that page: name, roaster, origin, process, decaffeination, roast level, tasting notes, other details, whether it is sold ground, bag size and price with its currency.",
     "Do not substitute another product or site. Never guess or use model memory; if the page cannot be found or read using web search, set found=false and leave the fields empty.",
   ].join("\n");
   const known = (["name", "roaster", "origin", "processMethod", "roastLevel"] as const)
@@ -210,7 +218,7 @@ export function lookupPrompt(o: LookupInput): string {
     known,
     "",
     "Use web search to find THIS coffee on the roaster's own website (or the roaster's official shop). Return the product page URL and what that page states:",
-    "origin, process, decaffeination, roast level, tasting notes, other details (region, producer/farm, variety, altitude), bag size and price with its currency.",
+    "origin, process, decaffeination, roast level, tasting notes, other details (region, producer/farm, variety, altitude), whether it is sold ground, bag size and price with its currency.",
     "Rules: only use the roaster's own page — not retailers, reviews or roundups. If the roaster has several similar coffees, only match the one the label describes.",
     "Copy what the page says; never guess. Leave a field empty (or null) if the page doesn't state it. If you can't find the coffee on the roaster's site, set found=false and leave everything empty.",
   ].join("\n");
@@ -292,7 +300,7 @@ function validated<T>(schema: z.ZodType<T>, data: unknown, what: string): T {
 
 /** A complete proposed recipe, using only selected gear IDs and the grinder's native units. */
 export const BrewRecipeOut = z.object({
-  name: z.string(), brewerId: z.string(), grinderId: z.string(), method: z.enum(METHODS),
+  name: z.string(), brewerId: z.string(), grinderId: z.string().describe("the grinder's id; an empty string for pre-ground coffee"), method: z.enum(METHODS),
   doseG: z.number(), waterG: z.number(), tempC: z.number(), grindSetting: z.number().nullable(),
   grindSecondary: z.string().nullable(), notes: z.string(), preparation: z.string(),
   steps: z.array(z.object({ label: z.string(), detail: z.string(), atSec: z.number(), targetWaterG: z.number().nullable() })),
@@ -324,6 +332,7 @@ const BrewDraftOut = z.object({
   totalTimeSec: z.number().min(0).max(36000).nullable(),
   drink: z.string().max(60).nullable().default(null).describe("espresso or moka only: what it was made into, in Brewlab's words when one fits (listed in the instructions), else as stated; null when not said"),
   milkG: z.number().min(0).max(2000).nullable().default(null).describe("milk in grams, only when stated"), milkType: z.string().max(60).nullable().default(null).describe("the milk, in Brewlab's words when one fits (listed in the instructions); only when stated"),
+  preGround: z.boolean().nullable().default(null).describe("true when the coffee was bought ground (no grinder or grind setting then); null = as the bag is"), grindSize: GrindSizeOut,
   /** The scales (How it brewed / Flavour): a scale id and its stop, 1–5 (3 = the middle). */
   scales: z.array(z.object({ id: z.string().max(40), stop: z.number().int().min(1).max(5) })).max(10).default([])
     .describe("How it brewed / Flavour scale answers the person gave: scale id and stop 1-5 (3 = the middle); empty when they gave none"),
@@ -345,6 +354,8 @@ const GearDraftOut = z.object({ editId: z.string().max(100).nullable().describe(
   variants: z.array(z.string().max(60)).max(10).nullable().default(null).describe("a grinder's version as its maker names it (Gen 2), or a brewer's sizes; only when stated, else null"), defaultMethod: z.enum(METHODS).nullable(),
   automatic: z.boolean().nullable().default(null).describe("brewers only: true for a drip machine that brews by itself once started, false when the person pours or presses; null for other gear or when unknown") });
 const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).nullable(), roaster: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable().default(null), producer: z.string().max(200).nullable().default(null), elevationLow: z.number().min(0).max(5000).nullable().default(null).describe("elevation in metres (convert feet: × 0.3048); the lower end of a stated range, or the one number"), elevationHigh: z.number().min(0).max(5000).nullable().default(null).describe("the top of a stated elevation range in metres; null for one number"),
+  preGround: z.boolean().nullable().default(null).describe("true when the coffee was bought ground, false when it's whole beans; null when not said"),
+  grindSize: GrindSizeOut,
   decaffeination: DecaffeinationOut,
   species: z.string().max(100).nullable().default(null).describe("Arabica, Robusta (Canephora), Liberica, Excelsa or as stated; null when not stated (never assume Arabica)"),
   components: z.array(z.object({ name: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable(), species: z.string().max(100).nullable(), producer: z.string().max(200).nullable(), elevationLow: z.number().min(0).max(5000).nullable().describe("metres"), elevationHigh: z.number().min(0).max(5000).nullable().describe("metres, top of a range"),

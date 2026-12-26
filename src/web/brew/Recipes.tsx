@@ -1,3 +1,5 @@
+import { preGroundWords } from "../../shared/grindsize";
+import { PreGroundNote } from "./GrindFields";
 import { drinkWords } from "../../shared/drinks";
 import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
@@ -197,7 +199,9 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
   const method = r.method !== usual ? r.method : null;
   const grinder = gear.find((g) => g.id === r.grinderId)?.name ?? r.grinderName;
   const choice = grindFor(r, grinderId, grinders, gear);
-  const grind = grindLabel({ grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: choice.setting }, gear, false);
+  // A linked bag bought ground: no grinder or setting (the recipe keeps its own for another coffee).
+  const ground = preGroundWords(bag);
+  const grind = ground ?? grindLabel({ grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: choice.setting }, gear, false);
   const chips: { icon: Metric["key"]; label: string; value: string }[] = [
     { icon: "dose", label: espresso ? "Dose → yield" : "Dose → water", value: `${fmtG(r.doseG)} → ${fmtG(r.waterG)} g` },
     { icon: "ratio", label: "Ratio", value: fmtRatio(ratioOf(r.doseG, r.waterG)) },
@@ -258,7 +262,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
             { key: "water", label: espresso ? "Yield" : "Water", value: String(r.waterG), unit: "g" },
             { key: "ratio", label: "Ratio", value: fmtRatio(ratioOf(r.doseG, r.waterG)) },
             { key: "temp", label: "Temp", value: r.tempC != null ? temp.fmt(r.tempC).slice(0, -2) : "—", unit: r.tempC != null ? `°${temp.unit}` : undefined },
-            { key: "grind", label: "Grind", ...grindMetric(grindLabel(r, gear, false), grinder) },
+            { key: "grind", label: "Grind", ...grindMetric(ground ?? grindLabel(r, gear, false), grinder) },
             ...(r.targetSec != null ? [{ key: "time" as const, label: "Target time", value: fmtTarget(r.targetSec), valueTestId: "recipe-target" }] : []),
           ]} />
           {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName) && <dl className="rows">
@@ -268,7 +272,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
             {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
             {r.waterName && <div data-testid="recipe-water"><dt>Water</dt><dd>{r.waterName}{r.waterId == null ? " (removed)" : ""}</dd></div>}
           </dl>}
-          <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />
+          {!ground && <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />}
           {r.steps.length > 0 && <section className="stack tight">
             <h3 className="eyebrow">Steps</h3>
             <StepList steps={r.steps} />
@@ -414,7 +418,10 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     if (moved != null) grindOrigin.current = { grinderId: f.grinderId, grindSetting: moved };
     if (f.grindSetting != null) setGrindMessage(moved != null ? `Moved to the same place in the grinder's range for ${METHOD_LABELS[to].toLowerCase()}. A starting point.` : `Check the setting: it was for ${METHOD_LABELS[effMethod].toLowerCase()}.`);
   }, [isAiden, cold]); // eslint-disable-line react-hooks/exhaustive-deps
-  const out = fitted ? { ...f, doseG: fitted.doseG, waterG: fitted.waterG, tempC: fitted.tempC, steps: fitted.steps, method: cold ? f.method : fitted.method as Method } : f;
+  // Its coffee was bought ground: no grinder is asked for. An existing setting is kept for another coffee; a new recipe doesn't save the preselected grinder.
+  const itsBag = bags.find((b) => b.id === f.inventoryId), ground = Boolean(itsBag?.preGround);
+  const noGrinder = ground && !recipe && f.grindSetting == null ? { grinderId: null, grinderName: null, grindSecondary: "" } : {};
+  const out = fitted ? { ...f, ...noGrinder, doseG: fitted.doseG, waterG: fitted.waterG, tempC: fitted.tempC, steps: fitted.steps, method: cold ? f.method : fitted.method as Method } : { ...f, ...noGrinder };
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
   const grindBasket = useRef<{ method: string; setting: number | null } | null>(null);
@@ -484,7 +491,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps);
     if (problem) { showPlanError(problem); return; }
     const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
-    onBrew?.({ ...out, ...finalTarget, recipeId: id, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: grinder?.name ?? f.grinderName,
+    onBrew?.({ ...out, ...finalTarget, recipeId: id, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: out.grinderId == null ? out.grinderName : grinder?.name ?? f.grinderName,
       doseG: out.doseG!, waterG: out.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null }, mode);
   };
 
@@ -553,7 +560,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         </Field>
         {f.targetSec != null && <p className="muted small hint" data-testid="re-target-said">Finish at {fmtTarget(finalTarget.targetSec!)}{timingFactor !== 1 ? " with the timing adjustment" : ""}</p>}
         </div>
-        <div className="group">
+        {ground ? <PreGroundNote size={itsBag!.grindSize} method={effMethod} testId="re-ground"><p className="hint">{itsBag!.name} was bought ground, so there's no grinder to set.{f.grindSetting != null ? " The recipe keeps its grind setting for other coffees." : ""}</p></PreGroundNote>
+        : <div className="group">
           <Field label="Grinder" htmlFor="re-grinder">
             <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; if (id === f.grinderId) return;
               if (f.grinderId) secondaryByGrinder.current.set(f.grinderId, f.grindSecondary);
@@ -572,7 +580,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           </Field>
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
         {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
-        </div>
+        </div>}
         {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : cold && !fitted?.steps.length ? null : <>
         <h3 className="group-title">Steps</h3>
         {selfBrews && <p className="hint" data-testid="re-automatic">{brewerName} brews by itself, so there are no pours to time. The first step fills it; add only what you do yourself, like stirring the carafe.</p>}

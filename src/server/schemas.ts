@@ -4,6 +4,7 @@ import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
 import { currencyCode } from "../shared/money.js";
+import { GRIND_SIZES } from "../shared/grindsize.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
 import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
@@ -45,6 +46,10 @@ const date = z
   .nullable()
   .optional()
   .or(z.literal("").transform(() => null));
+
+/** Bought ready ground (0/1 from the database reads as false/true), and its size. */
+const preGround = z.union([z.boolean(), z.literal(0).transform(() => false), z.literal(1).transform(() => true)]).optional();
+const grindSize = z.enum(GRIND_SIZES).nullable().optional();
 
 /** The currency of a price (ISO 4217); left out = the household's. */
 const currency = z.string().refine((c) => currencyCode(c) != null, "Currency must be a three-letter code like USD or GBP").transform((c) => currencyCode(c)).nullable().optional();
@@ -133,6 +138,9 @@ export const BrewSchema = z.object({
   grinderName: str(200),
   grindSetting: grind,
   grindSecondary: str(100),
+  /** The coffee was bought ground: no grinder or setting. Left out = the bag's, unless a grinder is given. */
+  preGround,
+  grindSize,
   /** What the shot was made into (espresso / moka: a drink from the list or typed), and the milk in it (grams, kind). */
   drink: str(60),
   milkG: z.number().min(0, "Milk can't be negative").max(2000, "Milk must be at most 2000 g").nullable().optional(),
@@ -271,6 +279,8 @@ export const InventorySchema = z.object({
   rating: ratingSchema.nullable().optional(),
   notes: str(5000),
   source: z.enum(["manual", "Coffee Recommendations"]).optional(),
+  preGround,
+  grindSize,
   photo: z.string().regex(/^\/uploads\/bag-[\w.-]+\.(jpg|png)$/, "Invalid photo reference").nullable().optional(),
   /** Tasting-note tags ("strawberry", "milk chocolate"). */
   tastingNotes: z.array(z.string().trim().min(1).max(60, "A tasting note can be at most 60 characters")).max(40).optional(),

@@ -1,3 +1,5 @@
+import { preGroundWords } from "../../shared/grindsize";
+import { PreGroundNote, groundValue } from "./GrindFields";
 import { drinkWords } from "../../shared/drinks";
 import { DrinkFields, drinkPayload, drinkValue, type DrinkValue } from "./Drink";
 import { decafBadge } from "../../shared/decaffeination";
@@ -46,6 +48,9 @@ export interface BrewPlan {
   grinderName: string | null;
   grindSetting: number | null;
   grindSecondary?: string | null;
+  /** A logged brew's coffee, when it was bought ground (a bag picked here says it for itself). */
+  preGround?: boolean;
+  grindSize?: string | null;
   steps: Step[];
   inventoryId: number | null;
   /** The recipe's default water recipe. */
@@ -72,7 +77,7 @@ export const planFromRecipe = (r: Recipe): BrewPlan => ({ ...r, recipeId: r.id }
 export const planFromBrew = (b: Brew): BrewPlan => ({
   recipeId: b.recipeId, name: b.recipeName || "Re-brew", brewerId: b.brewerId, brewerName: b.brewerName, method: b.method,
   coffee: b.coffee, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grinderId: b.grinderId, grinderName: b.grinderName,
-  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, steps: brewedSteps(b.steps ?? [], b.timeline), replay: true, sourceBrewId: b.id, inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
+  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, preGround: b.preGround, grindSize: b.grindSize, steps: brewedSteps(b.steps ?? [], b.timeline), replay: true, sourceBrewId: b.id, inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
   targetSec: b.targetSec ?? null, drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null, aidenProgram: b.aidenProgram ?? null,
 });
 
@@ -394,6 +399,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // Grind: the recipe's (converted to the chosen grinder), moved for the bag's roast and the dose
   // (both settings) — until you type your own number.
   const bag = bags.find((b) => b.id === inventoryId) ?? null;
+  // Bought ground: no grinder or setting. What's set for them stays underneath, so another bag brings it back.
+  const { preGround: ground, grindSize } = groundValue(bag ?? plan);
   const bagRoast = roastLevelOf(bag?.roastLevel, vocab.roastLevels);
   const replayBag = plan.replay ? bags.find((b) => b.id === plan.inventoryId) : null;
   const recipeRoast = roastLevelOf(replayBag?.roastLevel ?? plan.roastLevel ?? recipes.find((r) => r.id === plan.recipeId)?.roastLevel, vocab.roastLevels);
@@ -657,7 +664,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         brewedAt: new Date(endAt ?? savedAt).toISOString(),
         recipeId: plan.recipeId, recipeName: plan.name, brewerId: plan.brewerId, brewerName: plan.brewerName,
         method: aiden && !startAt ? methodFor(logWater || aidenWater) : method, coffee: bag?.name ?? plan.coffee, doseG: logDose, waterG: logWater, tempC: logTemp,
-        grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind, grindSecondary: grindSecondary.trim() || null,
+        ...(ground ? { preGround: true, grindSize, grinderId: null, grinderName: null, grindSetting: null, grindSecondary: null }
+          : { preGround: false, grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: grind, grindSecondary: grindSecondary.trim() || null }),
         // The steps as brewed; rescaled only when the log's water was changed from what the timer ended with.
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         photos, steps: aiden && !startAt ? aidenSteps() : timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
@@ -718,8 +726,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       ["Coffee", grams(dose), grams(trial.dose)],
       [waterLabel, grams(water), grams(trial.water)],
       ["Temperature", temperature(shownTemp), temperature(trial.tempC)],
-      ["Grind", fmtGrind(grind, grinder), fmtGrind(trial.grind, grinder)],
-      ["Secondary grind", grindSecondary || "—", trial.secondary || "—"],
+      ...(ground || source.preGround ? [] : [["Grind", fmtGrind(grind, grinder), fmtGrind(trial.grind, grinder)],
+        ["Secondary grind", grindSecondary || "—", trial.secondary || "—"]]),
       ["Water recipe", waterRec?.name ?? keptWater ?? "—", trial.waterName ?? "—"],
       ["Target time", times(target), times(trial.own.targetSec)],
     ].flatMap(([label, before, after]) => before !== after ? [`${label}: ${before} → ${after}`] : []);
@@ -743,8 +751,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       setAidenMoved(false);
     } else setBoth(trial.dose, trial.water);
     setTempC(trial.tempC); setTempSet(true);
-    setTypedGrind({ value: trial.grind });
-    setGrindSecondary(trial.secondary);
+    if (!ground && !source.preGround) { setTypedGrind({ value: trial.grind }); setGrindSecondary(trial.secondary); }
     setWaterId(trial.waterId);
     setTrialWaterName(trial.waterName);
     setTimePct(null);
@@ -842,7 +849,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       {phase === "setup" && (
         <div className="stack grouped">
           <div className="eyebrow">{plan.name}{plan.brewerName ? ` · ${plan.brewerName}` : ""}</div>
-          {(!resume || notStarted(resume)) && <NextTimeBanner sourceBrewId={plan.sourceBrewId} recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={choice.grinderId} brewerId={plan.brewerId} method={method} appliedId={suggestionFrom} preview={trialPreview} onApply={applySuggestion}
+          {(!resume || notStarted(resume)) && <NextTimeBanner sourceBrewId={plan.sourceBrewId} recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={ground ? null : choice.grinderId} brewerId={plan.brewerId} method={method} appliedId={suggestionFrom} preview={trialPreview} onApply={applySuggestion}
             onPickBag={(id) => { setInventoryId(id); setRoasterNoteScores([]); }} />}
           {trialUndo && <div className="note row wrap" data-testid="trial-applied">
             <span className="small">{techniqueTip ? "Trial applied. Confirm the technique after brewing." : "Trial applied to this brew."}</span>
@@ -883,7 +890,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           <DrinkFields idPrefix="sd" method={method} value={drink} onChange={setDrink} />
           {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
 
-          <div className="group">
+          {ground ? <PreGroundNote size={grindSize} method={method} testId="sd-ground" /> : <div className="group">
           <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" onEditGrinder={onEditGrinder} />
           {grindField("sd-grind")}
           {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="sd-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
@@ -907,7 +914,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {/* A dose or roast change that rounded to no move: with the contact point assumed, the move may be sized wrong. */}
           {!nudge && !typedGrind && (doseMove !== 0 || Boolean(roastAdj?.move)) && <ContactAssumedNote grinder={grinder} />}
           {typedGrind && suggested != null && <div className="hint">{suggested != null && <button type="button" className="link" onClick={() => setTypedGrind(null)}>Restore automatic recommendation ({fmtGrind(suggested, grinder)})</button>}</div>}
-          </div>
+          </div>}
 
           {history.length > 0 && (
             <section className="card" aria-label="Dial-in history" data-testid="dialin">
@@ -919,7 +926,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
                     <div>
                       {[
                         `${fmtG(b.doseG)} g / ${fmtG(b.waterG)} g`,
-                        b.grindSetting != null && grindLabel(b, gear),
+                        (b.preGround || b.grindSetting != null) && grindLabel(b, gear),
                         b.tempC != null && temp.fmt(b.tempC),
                         b.totalTimeSec != null && fmtTime(b.totalTimeSec),
                         b.rating != null && `${fmtRating(b.rating)}★`,
@@ -944,18 +951,18 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               onAdd={() => setStepEdit({ index: null, step: { label: "", detail: null, targetWaterG: water, atSec: (steps.at(-1)?.atSec ?? 0) + 30 } })} />
             {own && <button type="button" className="link small" data-testid="steps-reset" onClick={() => setOwn(null)}>Use the recipe's steps</button>}
           </section>}
-          {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: choice.grinderId ?? null, doseG: dose, waterG: water, tempC: aiden && cold ? null : shownTemp, grindSetting: grind, ...(aiden && !cold ? { aidenBasket, aidenRatio: aidenSet, aidenPulses: pulses ?? (aidenBasis ? pulseCount(aidenBasis, aidenBasket) : null) } : {}), ...drinkPayload(drink) } })}>Ask the assistant about this brew</button>}
+          {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: ground ? null : choice.grinderId ?? null, preGround: ground, doseG: dose, waterG: water, tempC: aiden && cold ? null : shownTemp, grindSetting: ground ? null : grind, ...(aiden && !cold ? { aidenBasket, aidenRatio: aidenSet, aidenPulses: pulses ?? (aidenBasis ? pulseCount(aidenBasis, aidenBasket) : null) } : {}), ...drinkPayload(drink) } })}>Ask the assistant about this brew</button>}
         </div>
       )}
 
       {phase === "aiden" && (
         <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
-          dose={dose ?? 0} water={water ?? 0} grind={fmtGrind(grind, grinder)} grinderName={choice.grinderName} onTimer={() => ready(false)} />
+          dose={dose ?? 0} water={water ?? 0} grind={fmtGrind(grind, grinder)} grinderName={choice.grinderName} ground={ground} onTimer={() => ready(false)} />
       )}
 
       {phase === "machine" && (
         <MachineBrewScreen brewer={plan.brewerName ?? "the brewer"} dose={dose ?? 0} water={water ?? 0} grind={fmtGrind(grind, grinder)} grinderName={choice.grinderName} grindSecondary={grindSecondary} tempC={tempC}
-          steps={steps} bag={bag?.name ?? null} waterName={waterRec?.name ?? null} target={target} margin={margin} elapsed={startAt ? elapsed : null} stopped={!!endAt}
+          steps={steps} ground={ground} bag={bag?.name ?? null} waterName={waterRec?.name ?? null} target={target} margin={margin} elapsed={startAt ? elapsed : null} stopped={!!endAt}
           onStart={start} onStop={() => { const t = Date.now(); setNow(t); setEndAt(t); }} onClear={() => { setStartAt(null); setEndAt(null); }} onTimer={() => ready(false)} />
       )}
 
@@ -1017,7 +1024,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <div className="next-step done"><div>Tap <strong>Finish</strong> when drained.</div></div>
           )}
           <ul className="plain timer-summary">
-            <li>Grind {fmtGrind(grind, grinder) || "—"}{grindSecondary && ` · secondary: ${grindSecondary}`}{choice.grinderName && ` on ${choice.grinderName}`}</li>
+            {ground ? <li>{preGroundWords({ preGround: true, grindSize })}</li> : <li>Grind {fmtGrind(grind, grinder) || "—"}{grindSecondary && ` · secondary: ${grindSecondary}`}{choice.grinderName && ` on ${choice.grinderName}`}</li>}
             {tempC != null && <li>{temp.fmt(tempC)}</li>}
             <li>{dose} g coffee / {water != null ? fmtG(water) : "—"} g {waterLabel.toLowerCase()}</li>
             {bag && <li>{bag.name}</li>}
@@ -1044,7 +1051,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               You didn't save this brew from {new Date(resume.endAt ?? resume.startAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{new Date(resume.endAt ?? resume.startAt).toDateString() !== new Date().toDateString() ? `, ${fmtDate(new Date(resume.endAt ?? resume.startAt).toISOString())}` : ""}. Save it to your log, or Discard.
             </div>
           )}
-          <div className="muted">{plan.name}{logTime != null ? ` · ${fmtTime(logTime)}` : ""} · grind {fmtGrind(grind, grinder) || "—"} on {choice.grinderName ?? "—"}</div>
+          <div className="muted">{plan.name}{logTime != null ? ` · ${fmtTime(logTime)}` : ""} · {ground ? preGroundWords({ preGround: true, grindSize })!.toLowerCase() : <>grind {fmtGrind(grind, grinder) || "—"} on {choice.grinderName ?? "—"}</>}</div>
           <div className="group">
             <div className="cols cols-3">
             <Field label="Coffee (g)" htmlFor="lg-dose">
@@ -1059,8 +1066,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           </div>
           <div className="group">
             <div className="cols cols-2">
-            {grindField("lg-grind")}
-            {(grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
+            {!ground && grindField("lg-grind")}
+            {!ground && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
             <Field label={`Water temperature (${temp.label})`} htmlFor="lg-temp">
               <TempInput id="lg-temp" value={logTemp} onChange={setLogTemp} />
             </Field>
