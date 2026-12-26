@@ -12,6 +12,14 @@ export interface BladeGrind { preGround?: boolean | number | null; grindSize?: s
 export const bladeWords = (b: BladeGrind | null | undefined): string | null =>
   !b || b.preGround ? null : [sizeLabel(b.grindSize), b.grindTimeSec != null ? fmtClock(b.grindTimeSec) : null].filter(Boolean).join(", ") || null;
 
+/** The same as something to do: "for 14 seconds, to a medium grind"; "" when neither is recorded. */
+export function bladeHow(b: BladeGrind | null | undefined): string {
+  if (!bladeWords(b)) return "";
+  const t = b!.grindTimeSec ?? 0, m = Math.floor(t / 60), sec = t % 60, size = sizeLabel(b!.grindSize)?.toLowerCase(), n = (x: number, w: string) => (x ? `${x} ${w}${x === 1 ? "" : "s"}` : "");
+  const time = [n(m, "minute"), n(sec, "second")].filter(Boolean).join(" ");
+  return [time && `for ${time}`, size && `to ${/^[aeiou]/.test(size) ? "an" : "a"} ${size} grind`].filter(Boolean).join(", ");
+}
+
 /**
  * The size and time to save with a brew or recipe. They stand in for a dial number, so a setting on a grinder that has one wins; on a
  * blade grinder they win. An old number on a grinder since changed to a blade one stays until a size or time replaces it.

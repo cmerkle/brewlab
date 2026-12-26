@@ -89,6 +89,9 @@ try {
   await page.selectOption("#sd-grind-size", "medium"); await page.locator("#sd-grind-time").click(); await page.keyboard.type("15"); await page.locator("#sd-grind-time").blur();
   await page.reload(); await page.locator("#sd-grind-time").waitFor();
   ok(await page.locator("#sd-grind-time").inputValue() === "0:15" && await page.locator("#sd-grind-size").inputValue() === "medium", "a reload keeps what was set");
+  await page.getByRole("button", { name: "Ready to brew" }).click();
+  ok(/Grind on Test blade for 15 seconds, to a medium grind/.test(await page.locator(".timer-summary").innerText()), "the timer says what to do");
+  await page.getByRole("button", { name: "Back", exact: true }).last().click();
   await page.getByRole("button", { name: "Log brew" }).click(); await page.locator("#lg-water").waitFor();
   ok(await page.locator("#lg-grind-time").inputValue() === "0:15" && await page.locator("#lg-grind").count() === 0, "the log has them too");
   await fits("blade-log");
