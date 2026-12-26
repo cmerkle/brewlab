@@ -34,7 +34,7 @@ try {
   assert.match(await ask.innerText(), /about 30 oz/);
   await page.fill("#lg-drank", "12"); await page.locator("#lg-drank").blur();
   await ask.getByRole("button", { name: "ml" }).click();
-  assert.equal(await page.locator("#lg-drank").inputValue(), "355", "12 oz is 355 ml");
+  await page.waitForFunction(() => document.querySelector("#lg-drank").value === "355"); // 12 oz is 355 ml
   await page.fill("#lg-drank", "220"); await page.locator("#lg-drank").blur();
   // A reload (a phone folding) keeps the answer.
   await page.reload(); await page.locator("#lg-drank").waitFor();
