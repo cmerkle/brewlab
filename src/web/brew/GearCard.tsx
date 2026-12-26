@@ -7,12 +7,32 @@ import { exportItem } from "../ItemsTransfer";
 import { GearCareLines } from "./GearCare";
 
 /**
- * A piece of gear: its name and one line about it; a tap anywhere on it opens the rest (owner's choice 2026-12-26: the cards were a
- * screenful each). Care that's due always shows.
+ * A card that opens: a name and one line about it; a tap anywhere on it shows the rest (owner's choice 2026-12-26: Gear's cards were a
+ * screenful each). `always` stays when it's folded (care that's due).
  */
+export function FoldCard({ name, summary, testId, onEdit, menu, always, children }: {
+  name: string; summary: string; testId: string; onEdit: () => void; menu?: React.ReactNode; always?: (open: boolean) => React.ReactNode; children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <article className={`card fold-card${open ? " open" : ""}`} data-testid={testId}>
+      <header>
+        <div className="fold-title">
+          <h3><button type="button" className="fold-toggle" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="gear-toggle">{name}</button></h3>
+          {summary && <p className="small muted">{summary}</p>}
+        </div>
+        <button type="button" className="small-btn" onClick={onEdit}>Edit</button>
+        {menu}
+      </header>
+      {always?.(open)}
+      {open && children}
+    </article>
+  );
+}
+
+/** A piece of gear, folded to its name and one line. */
 export function GearCard({ gear: g, onEdit }: { gear: Gear; onEdit: () => void }) {
   const { recipes } = useData();
-  const [open, setOpen] = useState(false);
   const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
   const usedWords = used ? `${used} recipe${used > 1 ? "s" : ""}` : null;
   const ranges = Object.keys(g.grindRanges?.methods ?? {}).length;
@@ -37,20 +57,10 @@ export function GearCard({ gear: g, onEdit }: { gear: Gear; onEdit: () => void }
     ...(usedWords ? [["Used by", usedWords] as [string, string]] : []),
   ];
   return (
-    <article className={`card fold-card${open ? " open" : ""}`} data-testid={`gear-${g.id}`}>
-      <header>
-        <div className="fold-title">
-          <h3><button type="button" className="fold-toggle" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="gear-toggle">{g.name}</button></h3>
-          {summary && <p className="small muted">{summary}</p>}
-        </div>
-        <button type="button" className="small-btn" onClick={onEdit}>Edit</button>
-        <Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} />
-      </header>
-      <GearCareLines gear={g} dueOnly={!open} />
-      {open && <>
-        {g.details && <p className="small muted">{g.details}</p>}
-        <dl className="rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      </>}
-    </article>
+    <FoldCard name={g.name} summary={summary} testId={`gear-${g.id}`} onEdit={onEdit} always={(open) => <GearCareLines gear={g} dueOnly={!open} />}
+      menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} />}>
+      {g.details && <p className="small muted">{g.details}</p>}
+      <dl className="rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+    </FoldCard>
   );
 }
