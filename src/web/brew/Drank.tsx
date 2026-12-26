@@ -1,4 +1,4 @@
-// "How much did you drink?": asked for a large brew (Settings → Brewing → Daily caffeine limit), in ml or fl oz, kept per drinker in ml.
+// "How much did you drink?": asked for a large brew or one several people drank (Settings → Brewing → Daily caffeine limit), in ml or fl oz, kept per drinker in ml.
 // It only changes the caffeine counted as yours: the coffee is used, and paid for, either way.
 import { beverageMl } from "../../shared/caffeine";
 import { NumInput, useData, usePref, useVocab, type WaterUnit } from "../ui";
@@ -15,8 +15,8 @@ export function DrankField({ idPrefix, brew, value, onChange, shared = false }: 
   const [water] = usePref<WaterUnit>("waterUnit", "g");
   const [picked, setPicked] = usePref<"ml" | "oz" | null>("drankUnit", null);
   const unit = picked ?? (water === "oz" ? "oz" : "ml"), per = unit === "oz" ? ML_PER_FL_OZ : 1;
-  const large = settings.largeBrewG != null && brew.waterG != null && brew.waterG >= settings.largeBrewG;
-  if (!large && value == null) return null;
+  const asks = settings.largeBrewG != null && (shared || (brew.waterG != null && brew.waterG >= settings.largeBrewG));
+  if (!asks && value == null) return null;
   const id = `${idPrefix}-drank`, made = beverageMl(brew, vocab.caffeine);
   const say = (ml: number) => (unit === "oz" ? `${Math.round(ml / per)} oz` : `${Math.round(ml / 5) * 5} ml`);
   return (

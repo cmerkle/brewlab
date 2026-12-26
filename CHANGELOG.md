@@ -57,7 +57,7 @@
 
 - **How much did you drink?** Saving a large brew asks for the amount you had, in ml or oz, so a whole pot doesn't all count as your caffeine. Leave it empty
   if you drank it all, or shared it evenly. Each person in a household can say their own in the brew's details. The coffee used and its cost don't change.
-  It's asked from 600 g of water; Settings → Brewing → Daily caffeine limit changes that or turns it off.
+  It's asked from 600 g of water, and for any brew several people drank; Settings → Brewing → Daily caffeine limit changes that or turns it off.
 - After saving a brew started from a Stash card, you're back on the Stash instead of on *Choose a recipe*.
 - First-run setup: the main button's text is readable again.
 - Costs have a price tag icon instead of a dollar sign. The log writes a grind as "Ode Gen 2 at 5".
