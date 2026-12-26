@@ -16,7 +16,7 @@ const TILE_ICONS = {
   ratio: "M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM17.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM19 5 5 19",
   temp: "M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0Z",
   grind: "M12 3v3M12 18v3M3 12h3M18 12h3M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z",
-  cost: "M12 3v18M16 7.5c0-2-8-3-8 1 0 3 8 2 8 6 0 4-8 3-8 1",
+  cost: "M3.5 4.5h8l9 9-7 7-9-9v-7ZM8 9h.01",
   recipe: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
   cup: "M4 5h13v6a6.5 6.5 0 0 1-13 0V5ZM17 6h3v3a3 3 0 0 1-3 3M3 20h16",
   caffeine: "M13 2 5 14h6l-1 8 9-13h-6l1-7Z",
@@ -95,10 +95,10 @@ function perRow(n: number, bp: (typeof BP)[number], max: number): number {
   return pick;
 }
 const score = (r: number) => (r === 0 ? 2 : r >= 2 ? 1 : 0);
-function places(n: number, max: number): Place[] {
+function places(n: number, max: number, roomy = false): Place[] {
   const out: Place[] = Array.from({ length: n }, () => ({ style: {}, lone: "" }));
   for (const bp of BP) {
-    const k = perRow(n, bp, max), r = n % k;
+    const k = roomy && n === 6 && bp !== "s" ? Math.min(bp === "m" ? 2 : 3, max) : perRow(n, bp, max), r = n % k;
     for (let i = 0; i < n; i++) {
       const short = r !== 0 && i >= n - r;
       const span = 12 / (short ? r : k);
@@ -113,7 +113,8 @@ export function MetricCards({ tiles, label, testId, className, max = 6 }: {
   tiles: Metric[]; label: string; testId?: string; className?: string;
   /** Most cards in a row on wide screens. */ max?: number;
 }) {
-  const at = places(tiles.length, max);
+  // Six cards, one with a button beside its label: two a row, three on wide screens, so the label isn't broken mid-word.
+  const at = places(tiles.length, max, tiles.some((t) => t.action));
   return (
     <section className={className ? `metric-cards ${className}` : "metric-cards"} data-testid={testId} aria-label={label}>
       <div className="brew-numbers">{tiles.map((t, i) => <MetricTile key={t.label} tile={t} place={at[i]} />)}</div>
@@ -123,9 +124,12 @@ export function MetricCards({ tiles, label, testId, className, max = 6 }: {
 
 /** Keep the unit small even when the setting has a secondary adjustment to show underneath. */
 export function grindMetric(grind: string, grinder?: string | null) {
-  if (grind.startsWith(PRE_GROUND)) return { value: "Ground", unit: undefined, sub: [grind.slice(PRE_GROUND.length + 2), PRE_GROUND.toLowerCase()].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) };
-  // A blade grinder's "Medium, 0:12": the size large, the time under it.
-  const blade = /^([A-Z][a-z]+[a-z -]*), (\d+:\d\d)$/.exec(grind);
+  if (grind.startsWith(PRE_GROUND)) {
+    const size = grind.slice(PRE_GROUND.length + 2);
+    return size ? { value: size.replace(/^./, (c) => c.toUpperCase()), unit: undefined, sub: PRE_GROUND } : { value: PRE_GROUND, unit: undefined, sub: undefined };
+  }
+  // A blade grinder's "Medium, 12 s": the size large, the time under it.
+  const blade = /^([A-Z][a-z]+[a-z -]*), (\d+ (?:min|s)\b.*)$/.exec(grind);
   if (blade) return { value: blade[1], unit: undefined, sub: [blade[2], grinder].filter(Boolean).join(" · ") };
   const [primary, ...secondary] = grind.split(" · ");
   const setting = /^(\d[\d.,]*)(?: (.+))?$/.exec(primary);
@@ -161,7 +165,7 @@ export function brewCaffeineMetric(b: Brew): Metric | null {
   if (b.caffeineMg == null) return null;
   return {
     key: "caffeine", label: "Estimated caffeine", value: Math.round(caffeineShareMg(b)).toLocaleString(), unit: "mg", testId: "brew-caffeine", action: <CaffeineInfo />,
-    sub: b.share != null && b.share < 1 ? `${Math.round(b.caffeineMg).toLocaleString()} mg in the full brew` : undefined,
+    sub: (b.drankShare ?? b.share ?? 1) < 0.995 ? `${Math.round(b.caffeineMg).toLocaleString()} mg in the full brew` : undefined,
   };
 }
 

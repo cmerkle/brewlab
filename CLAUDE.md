@@ -412,6 +412,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   A species or variety measured apart (`species[].source`, `varieties` with a required https source: e.g. Eugenioides, Laurina) replaces
   the species value when the bag or blend component names it (several varieties averaged, unknown ones at the species value); never add
   a value without a measurement to cite (a seller's own claim isn't one).
+- **How much did you drink?** (owner's choice 2026-12-26: an amount in ml or oz, any brewer): `drankMl` on `brews` and `brew_drinkers`, each drinker's
+  own like `tasteTags`; null = all of it, or an even share. `DrankField` (Drank.tsx) shows from `settings.largeBrewG` grams of water (default 600, null =
+  never) or when there's an answer. `drankShares` turns it into `drankShare` against `beverageMl` (water less `caffeine.keptWaterPerGram` × dose).
+  Only caffeine uses it (`caffeineShareMg`); `share` (coffee used, cost, cups) is unchanged. `tests/e2e/how-much.mjs`.
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
   `processTags` (the brewer's), JSON tag lists, plus `timeline` (planned vs actual step starts from the timer).

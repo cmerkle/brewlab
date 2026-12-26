@@ -207,8 +207,8 @@ function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => vo
           </button>)}
         </div>
       </FullScreen>
-      {brewing && <ScaleDialog plan={brewing} origin={{ kind: "bag-picker", bagId: bag.id, query, hash: location.hash }} onClose={() => setBrewing(null)} />}
-      {resumed && <ResumeScaleDialog resume={resumed} onClose={() => setResumed(null)} />}
+      {brewing && <ScaleDialog plan={brewing} origin={{ kind: "bag-picker", bagId: bag.id, query, hash: location.hash }} onClose={(saved) => { setBrewing(null); if (saved) onClose(); }} />}
+      {resumed && <ResumeScaleDialog resume={resumed} onClose={(saved) => { setResumed(null); if (saved) onClose(); }} />}
     </>
   );
 }

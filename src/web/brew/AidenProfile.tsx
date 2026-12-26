@@ -58,26 +58,27 @@ export function useFellowAccount() {
 const UNREACHED = "Brewlab couldn't be reached. Check your connection, then try again.";
 
 /** Email + password for Fellow; tried before it's kept. */
-function ConnectFellow({ onConnected, idPrefix }: { onConnected: (a: Account & { devices: { name: string }[] }) => void; idPrefix: string }) {
+/** `formId`: a sheet whose footer has the Connect button (it submits this form); `onBusy` tells it while that runs. */
+function ConnectFellow({ onConnected, idPrefix, formId, onBusy }: { onConnected: (a: Account & { devices: { name: string }[] }) => void; idPrefix: string; formId?: string; onBusy?: (busy: boolean) => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const connect = async () => {
-    setBusy(true); setError(null);
+    if (busy) return;
+    setBusy(true); onBusy?.(true); setError(null);
     try { onConnected(await api.put(`/api/aiden/account`, { email, password })); }
     catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
+    finally { setBusy(false); onBusy?.(false); }
   };
   return (
-    <div className="stack" data-testid="fellow-connect">
-      <Field label="Fellow email" htmlFor={`${idPrefix}-email`}><input id={`${idPrefix}-email`} type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-      <Field label="Password" htmlFor={`${idPrefix}-password`}><input id={`${idPrefix}-password`} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && email && password) connect(); }} /></Field>
+    <form id={formId} className={formId ? "group" : "stack"} data-testid="fellow-connect" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
+      <Field label="Fellow email" htmlFor={`${idPrefix}-email`}><input id={`${idPrefix}-email`} type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+      <Field label="Password" htmlFor={`${idPrefix}-password`}><input id={`${idPrefix}-password`} type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="row"><button className="primary" disabled={busy || !email || !password} onClick={connect}>{busy ? "Connecting…" : "Connect"}</button></div>
+      {!formId && <div className="row"><button type="submit" className="primary" disabled={busy || !email || !password}>{busy ? "Connecting…" : "Connect"}</button></div>}
       <p className="hint">The account you use in Fellow's app. Brewlab keeps it in a private file on your server (not in the database, exports or backups) and never shows the password again.</p>
-    </div>
+    </form>
   );
 }
 
@@ -493,6 +494,7 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
   // What a tap brings up is scrolled to (and its first field focused).
   const sheet = useRef<HTMLDivElement>(null);
   const [reveal, setReveal] = useState<{ what: "connect" | "device" | "link" | "error" | "pending" } | null>(null);
@@ -565,7 +567,9 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
         <div className="row">
           {!demo && account?.connected && !needsLink && !busy && <button className="primary grow" data-testid="aiden-done" onClick={onClose}>Done</button>}
           {!demo && account?.connected && (needsLink || busy) && <button className="primary grow" data-testid="aiden-send" disabled={busy || !!saved?.createPending || (choosing && !deviceId)} onClick={() => send()}>{sendLabel}</button>}
-          {!demo && account && !account.connected && <button className="primary grow" onClick={openConnect}>Connect Fellow to send</button>}
+          {!demo && account && !account.connected && (connecting
+            ? <button type="submit" form="ap-connect" className="primary grow" disabled={signingIn} data-testid="aiden-connect">{signingIn ? "Connecting…" : "Connect and send"}</button>
+            : <button className="primary grow" onClick={openConnect}>Connect Fellow to send</button>)}
           {!demo && unreached && <button className="primary grow" data-testid="aiden-retry" onClick={retry}>Try again</button>}
           {demo && <button className="primary grow" onClick={onClose}>Done</button>}
         </div>
@@ -592,8 +596,8 @@ export function AidenSendSheet({ recipe, onClose, onSent, run = null, auto = fal
           </div>
         )}
         {connecting && account && !account.connected && (
-          <div className="group" data-reveal="connect">
-            <ConnectFellow idPrefix="ap" onConnected={(a) => { setConnecting(false); toast(`Connected${a.devices[0] ? ` to ${a.devices[0].name}` : ""}`); setAccount(a); }} />
+          <div data-reveal="connect">
+            <ConnectFellow idPrefix="ap" formId="ap-connect" onBusy={setSigningIn} onConnected={(a) => { setConnecting(false); toast(`Connected${a.devices[0] ? ` to ${a.devices[0].name}` : ""}`); setAccount(a); }} />
           </div>
         )}
         {unreached && <p className="error" role="alert" data-testid="aiden-unreached">{UNREACHED}</p>}
@@ -667,7 +671,7 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
         : <button className="primary block" disabled={busy || !link.trim()} onClick={look}>{busy ? "Looking it up…" : "Look it up"}</button>}>
       <div className="stack form grouped" data-testid="aiden-import">
         <div className="group">
-          <Field label="brew.link" htmlFor="ai-link">
+          <Field label="brew.link" htmlFor="ai-link" hint="A link to an Aiden recipe, shared from Fellow's app or by someone else. Paste it to save the recipe here.">
             <input id="ai-link" inputMode="url" placeholder="https://brew.link/p/…" value={link} onChange={(e) => { asked.current++; setBusy(false); setError(null); setLink(e.target.value); setFound(null); }}
               onKeyDown={(e) => { if (e.key === "Enter" && link.trim()) look(); }} autoFocus />
           </Field>

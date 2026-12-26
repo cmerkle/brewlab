@@ -258,8 +258,8 @@ export function deleteUser(db: DB, id: number, heir = 1) {
   db.transaction(() => {
     // Their brews that others drank too go to the first of those (with that person's rating and notes).
     for (const b of db.prepare("SELECT DISTINCT b.id FROM brews b JOIN brew_drinkers d ON d.brewId=b.id WHERE b.userId=?").all(id) as { id: number }[]) {
-      const d = db.prepare("SELECT userId, rating, notes, tasteTags, sliders, roasterNoteScores FROM brew_drinkers WHERE brewId=? ORDER BY rowid LIMIT 1").get(b.id) as any;
-      db.prepare("UPDATE brews SET userId=?, rating=?, notes=?, tasteTags=?, sliders=?, roasterNoteScores=?, brewerDrank=1 WHERE id=?").run(d.userId, d.rating, d.notes, d.tasteTags ?? "[]", d.sliders ?? "{}", d.roasterNoteScores ?? "[]", b.id);
+      const d = db.prepare("SELECT userId, rating, notes, tasteTags, sliders, roasterNoteScores, drankMl FROM brew_drinkers WHERE brewId=? ORDER BY rowid LIMIT 1").get(b.id) as any;
+      db.prepare("UPDATE brews SET userId=?, rating=?, notes=?, tasteTags=?, sliders=?, roasterNoteScores=?, drankMl=?, brewerDrank=1 WHERE id=?").run(d.userId, d.rating, d.notes, d.tasteTags ?? "[]", d.sliders ?? "{}", d.roasterNoteScores ?? "[]", d.drankMl ?? null, b.id);
       db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(b.id, d.userId);
     }
     // Brews someone made only for them: with nobody else left who drank it, it counts as its brewer's again.

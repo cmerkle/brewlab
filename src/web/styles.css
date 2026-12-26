@@ -562,7 +562,7 @@ button.pour-btn:disabled { opacity: .4; }
 .row-main { flex: 1; min-width: 0; overflow: hidden; text-align: left; background: none; border: 0; border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 0; }
 .row-main > span { display: block; width: 100%; max-width: 100%; }
 .recipe .row-main:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
-.row-main, button.choice { color: var(--text); }
+.row-main, button.choice:not(.primary) { color: var(--text); }
 .row-title { font-weight: 700; font-size: 1.02rem; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-body { border-top: 1px solid var(--line); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
 .star { border: 0; background: none; color: var(--muted); opacity: .55; padding: 6px; min-height: 0; display: inline-grid; place-items: center; }

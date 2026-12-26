@@ -237,6 +237,7 @@ export interface OwnedGear {
   name: string;
   type: string;
   category?: string | null;
+  profiles?: string | null;
   units?: string | null;
   grindRanges?: GrindRanges | null;
 }
@@ -378,7 +379,10 @@ export function compatibleTemplates(owned: OwnedGear[], brewerId?: string) {
     const prev = out.get(key);
     if (!prev || (prev.rendered.matchedBy === "category" && r.matchedBy === "id")) out.set(key, { template: t, rendered: r });
   }
-  return [...out.values()];
+  // A brewer with its own profiles (an Aiden) and recipes made for it isn't offered the ones for its kind of brewer in general.
+  const own = new Set([...out.values()].filter((x) => x.rendered.matchedBy === "id").map((x) => x.rendered.brewerId));
+  const profiled = (id: string | null) => Boolean(owned.find((g) => g.id === id)?.profiles);
+  return [...out.values()].filter((x) => x.rendered.matchedBy === "id" || !own.has(x.rendered.brewerId) || !profiled(x.rendered.brewerId));
 }
 
 /** compatibleTemplates for each brewer on its own (two V60s both get their recipes), or for one brewer. */
@@ -540,6 +544,7 @@ const VocabSchema = z.object({
     varieties: z.array(z.object({ label: z.string().min(1), words: z.array(z.string().min(1)).min(1), mgPerGram: z.number().positive().max(60), source: z.string().url().startsWith("https://") })).default([]),
     unknownMgPerGram: z.number().positive().max(60),
     decafMgPerGram: z.number().min(0).max(5),
+    keptWaterPerGram: z.number().min(0).max(5).optional(),
     extraction: z.object({
       other: z.number().gt(0).max(1),
       espresso: z.object({ baseRatio: z.number().positive(), base: z.number().gt(0).max(1), perRatio: z.number().min(0).max(1), min: z.number().gt(0).max(1), max: z.number().gt(0).max(1) })

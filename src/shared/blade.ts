@@ -1,16 +1,17 @@
 // Blade grinders: no dial and no ranges. What makes a grind is how long you ran it, and how coarse it came out, judged by eye. So a
 // recipe or brew on one has a grind size (src/shared/grindsize.ts) and a grind time (seconds) in place of a setting. Neither is ever
 // worked out from a dial: a time depends on the grinder, the amount in it and how it's shaken.
-import { fmtClock } from "./clock.js";
 import { sizeLabel } from "./grindsize.js";
 
 export const BLADE_GRINDER = "blade-grinder";
 export const isBlade = (g: { category?: string | null } | null | undefined): boolean => g?.category === BLADE_GRINDER;
 
 export interface BladeGrind { preGround?: boolean | number | null; grindSize?: string | null; grindTimeSec?: number | null }
-/** "Medium, 0:12", "Medium" or "0:12": how a blade grinder was used; null when neither is recorded (or the coffee was bought ground). */
+/** "12 s", "1 min 5 s": how long it ran, never as a clock ("0:12" next to a brew reads as its brew time). */
+export const runTime = (sec: number): string => [sec >= 60 ? `${Math.floor(sec / 60)} min` : null, sec % 60 || sec < 60 ? `${sec % 60} s` : null].filter(Boolean).join(" ");
+/** "Medium, 12 s", "Medium" or "12 s": how a blade grinder was used; null when neither is recorded (or the coffee was bought ground). */
 export const bladeWords = (b: BladeGrind | null | undefined): string | null =>
-  !b || b.preGround ? null : [sizeLabel(b.grindSize), b.grindTimeSec != null ? fmtClock(b.grindTimeSec) : null].filter(Boolean).join(", ") || null;
+  !b || b.preGround ? null : [sizeLabel(b.grindSize), b.grindTimeSec != null ? runTime(b.grindTimeSec) : null].filter(Boolean).join(", ") || null;
 
 /** The same as something to do: "for 14 seconds, to a medium grind"; "" when neither is recorded. */
 export function bladeHow(b: BladeGrind | null | undefined): string {

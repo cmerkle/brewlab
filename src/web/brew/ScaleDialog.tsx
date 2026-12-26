@@ -16,6 +16,7 @@ import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
+import { DrankField } from "./Drank";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
@@ -117,7 +118,7 @@ export interface ActiveBrew {
   /** Brew setup's own steps (edited for this brew) and the water they were made at. */
   own?: { steps: Step[]; water: number; targetSec?: number | null } | null;
   /** Save to Brew Log as filled in so far. */
-  log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
+  log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; drankMl?: number | null; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
     dose: number | null; water: number | null; time: number | null; tempC: number | null; timeline?: Timeline | null; photos?: string[]; roasterNoteScores?: RoasterNoteScore[] };
   endAt: number | null;
   /** "Next step now" moves (older versions: none). */
@@ -173,14 +174,14 @@ export const notStarted = (a: Pick<ActiveBrew, "phase" | "notStarted">) => a.pha
 /** A reloaded brew opened from the Stash's recipe picker: the Stash rebuilds the picker and resumes setup on top of it. */
 export const resumesUnderPicker = (a: ActiveBrew | null) => a?.origin?.kind === "bag-picker" && a.origin.hash === location.hash;
 
-export function ResumeScaleDialog({ resume, onClose }: { resume: ActiveBrew; onClose: () => void }) {
+export function ResumeScaleDialog({ resume, onClose }: { resume: ActiveBrew; onClose: (saved?: boolean) => void }) {
   const { loaded, gear, reload, act } = useData();
   const [acceptedUnknownUnits, setAcceptedUnknownUnits] = useState(false);
   const { me } = useMe();
   if (!loaded || (resume.uid != null && resume.uid !== (me.user?.id ?? 1))) return null;
   const missing = (resume.grindUnitVersion ?? 0) < 2 && [resume.grinderId, resume.plan.grindSetting != null ? resume.plan.grinderId : null]
     .some((id) => id && !gear.some((item) => item.id === id));
-  if (missing && !acceptedUnknownUnits) return <FullScreen title="Resume brew" onClose={onClose}>
+  if (missing && !acceptedUnknownUnits) return <FullScreen title="Resume brew" onClose={() => onClose()}>
     <div className="stack">
       <p>The grinder for this saved brew isn't available, so Brewlab can't verify the units of its saved grind setting. The timer continues to run.</p>
       <button type="button" onClick={() => act(() => reload(["gear"]))}>Try loading gear again</button>
@@ -284,7 +285,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   startAtTimer?: boolean;
   /** Straight to Save to Brew Log with the plan's numbers, no timer (a recipe's "Log brew"). Back still reaches setup. */
   startAtLog?: boolean;
-  onClose: () => void;
+  /** `saved`: closed with the brew in the log, so whatever led here (the recipe picker) is done too. */
+  onClose: (saved?: boolean) => void;
   onEditGrinder?: (id: string) => void;
   resume?: ActiveBrew;
 }) {
@@ -533,6 +535,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const [notes, setNotes] = useState(kept?.notes ?? "");
   const [drinkers, setDrinkers] = useState<number[]>(kept?.drinkers ?? []);
   const [brewerDrank, setBrewerDrank] = useState(kept?.brewerDrank !== false);
+  const [drankMl, setDrankMl] = useState<number | null>(kept?.drankMl ?? null);
   const [tasteTags, setTasteTags] = useState<string[]>(kept?.tasteTags ?? []);
   const [processTags, setProcessTags] = useState<string[]>(kept?.processTags ?? []);
   const [roasterNoteScores, setRoasterNoteScores] = useState<RoasterNoteScore[]>(kept?.roasterNoteScores ?? []);
@@ -563,13 +566,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const uid = useMe().me.user?.id ?? 1;
   useEffect(() => {
     if (savedToLog.current || phase === "done") { persisted.current = false; return; }
-    const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
+    const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, drankMl, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
     const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
   }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, ratioPick, tempSet, aidenBasis, grindMigrationMarker, planGrindMigrationMarker, timePct,
-    rating, notes, photos, drinkers, brewerDrank, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
+    rating, notes, photos, drinkers, brewerDrank, drankMl, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. (`machine`: what to do at a brewer that brews by itself.) */
   const ready = (machine = automatic) => {
@@ -653,7 +656,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     if (phase === "aiden") { setPhase("setup"); return; }
     if (phase === "timer" && startAt && !confirm("Stop this brew? The timer will be discarded.")) return;
     clearActiveBrew();
-    onClose();
+    onClose(savedToLog.current);
   };
 
   /** What the Aiden poured (nothing for its own Cold Brew, which Brewlab doesn't know). A temperature corrected in the log moves them all. */
@@ -683,7 +686,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         // The steps as brewed; rescaled only when the log's water was changed from what the timer ended with.
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         photos, steps: aiden && !startAt ? aidenSteps() : timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank,
+        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank, drankMl: brewerDrank ? drankMl : null,
         tasteTags, processTags, sliders, roasterNoteScores, timeline, suggestionFrom, techniqueTried, ...drinkPayload(drink), ...(aiden && !cold ? { aidenProgram: aidenRan() } : {}),
       };
       let b: SavedBrew;
@@ -694,13 +697,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         savedToLog.current = true;
         clearActiveBrew();
         toast(kept);
-        return onClose();
+        return onClose(true);
       }
       savedToLog.current = true;
       clearActiveBrew();
       await reload(["brews", "bags", "water"]);
       const follow = b.followUp && b.followUp.before != null && b.followUp.after != null && b.followUp.changes.length ? b.followUp : null;
-      const done = () => { const c = caffeineNow(b); toast(c ? `Brew saved to the log · ${c.text}` : "Brew saved to the log"); onClose(); };
+      const done = () => { const c = caffeineNow(b); toast(c ? `Brew saved to the log · ${c.text}` : "Brew saved to the log"); onClose(true); };
       if (!settings.brewAdvice.enabled && !follow) return done();
       // "For next time": ask (the server decides whether something's off), then show it here.
       setSaved({ brew: b, advice: null, thinking: settings.brewAdvice.enabled, followUp: follow });
@@ -852,7 +855,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             )}
           </div>
         ) : phase === "done" ? (
-          <button className="primary block" onClick={onClose} data-testid="advice-done">Done</button>
+          <button className="primary block" onClick={() => onClose(true)} data-testid="advice-done">Done</button>
         ) : (
           <div className="row">
             <button onClick={() => { clearActiveBrew(); onClose(); }}>Discard</button>
@@ -1096,6 +1099,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           </div>}
           <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} />
           <div className="group">
+          {brewerDrank && <DrankField idPrefix="lg" brew={{ waterG: logWater, doseG: logDose, method }} value={drankMl} onChange={setDrankMl} shared={drinkers.length > 0} />}
           {brewerDrank && <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>}
           {brewerDrank && <>
             <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />

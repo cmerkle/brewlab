@@ -66,7 +66,7 @@ const only = (d: Record<string, unknown>, keys: string[]) => Object.fromEntries(
 /** The fields a change summary names, per kind, with how to show each value. */
 const FIELDS: Record<Kind, [key: string, label: string, unit?: "size" | "kind" | "g" | "temp" | "money" | "time" | "yesno" | "text" | "blend" | "elev" | "decaf"][]> = {
   brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["preGround", "Pre-ground", "yesno"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
-    ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
+    ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["drankMl", "You drank (ml)"], ["notes", "Notes", "text"]],
   recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"], ["grindSize", "Grind size", "size"], ["grindTimeSec", "Grind time", "time"],
     ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
   gear: [["name", "Name"], ["type", "Type"], ["category", "Kind", "kind"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["variants", "Version or sizes"], ["defaultMethod", "Grind category"], ["automatic", "Brews by itself", "yesno"]],
@@ -302,7 +302,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
   /** A change draft as the editor's starting state (the item itself plus the changes). */
   const changes = (kind: Kind, d: any, was: any): Record<string, any> => {
     if (kind === "brews") {
-      const f = only(d, ["coffee", "inventoryId", "recipeId", "brewerId", "grinderId", "doseG", "waterG", "tempC", "grindSetting", "preGround", "grindSize", "grindTimeSec", "rating", "notes", "totalTimeSec", "tasteTags", "processTags", "drink", "milkG", "milkType"]);
+      const f = only(d, ["coffee", "inventoryId", "recipeId", "brewerId", "grinderId", "doseG", "waterG", "tempC", "grindSetting", "preGround", "grindSize", "grindTimeSec", "rating", "notes", "totalTimeSec", "tasteTags", "processTags", "drink", "milkG", "milkType", "drankMl"]);
       switchGrinder(f, d, was);
       if (d.inventoryId != null && d.coffee == null) f.coffee = bagName(d.inventoryId) ?? "";
       if (d.recipeId != null) f.recipeName = recipes.find((r) => r.id === d.recipeId)?.name ?? "";

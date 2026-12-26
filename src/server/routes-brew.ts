@@ -1,7 +1,7 @@
 import { GRIND_SIZES, GRIND_SIZE_LABELS, type GrindSize } from "../shared/grindsize.js";
 import { bladeValues, isBlade } from "../shared/blade.js";
 import { roasterNotes, roasterNoteAverage, type RoasterNoteScore } from "../shared/roaster-notes.js";
-import { estimateCaffeineMg, type CaffeineCoffee } from "../shared/caffeine.js";
+import { beverageMl, drankShares, estimateCaffeineMg, type CaffeineCoffee } from "../shared/caffeine.js";
 import { bagBase } from "../shared/coffeejson.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 import express, { type Request, type Response } from "express";
@@ -337,7 +337,7 @@ function recipeKey(r: any) {
 
 const namesOf = (db: DB) => new Map((db.prepare("SELECT id, name FROM users").all() as { id: number; name: string }[]).map((u) => [u.id, u.name]));
 
-type BrewTasting = { rating: number | null; tasteTags: string[]; sliders: Record<string, number>; roasterNoteScore: number | null };
+type BrewTasting = { drankMl: number | null; rating: number | null; tasteTags: string[]; sliders: Record<string, number>; roasterNoteScore: number | null };
 
 /** One outcome per household brew, on the same half-star and five-stop scales as personal answers. */
 function householdOutcome(drinkers: BrewTasting[]) {
@@ -376,8 +376,8 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   // Everyone's own rating on a shared brew (the household sees each other's, like on a shared bag).
   const others = new Map<number, ({ id: number } & BrewTasting)[]>();
   const brewerRating = new Map<number, BrewTasting>();
-  const tasting = (row: { rating: number | null; tasteTags: string; sliders: string; roasterNoteScores: string }): BrewTasting =>
-    ({ rating: row.rating ?? null, tasteTags: parseTags(row.tasteTags), sliders: whole ? parseSliders(row.sliders) : {},
+  const tasting = (row: { rating: number | null; tasteTags: string; sliders: string; roasterNoteScores: string; drankMl: number | null }): BrewTasting =>
+    ({ drankMl: row.drankMl ?? null, rating: row.rating ?? null, tasteTags: parseTags(row.tasteTags), sliders: whole ? parseSliders(row.sliders) : {},
       roasterNoteScore: whole ? roasterNoteAverage(readRoasterNoteScores(row.roasterNoteScores)) : null });
   if (rows.length) {
     if (!whole) {
@@ -385,9 +385,9 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
         WHERE userId=? AND appliedBrewId IN (SELECT value FROM json_each(?)) ORDER BY brewId`).all(uid, ids) as { brewId: number; appliedBrewId: number }[];
       for (const trial of trials) trialSources.set(trial.appliedBrewId, trial.brewId);
     }
-    for (const d of db.prepare("SELECT brewId, userId, rating, tasteTags, sliders, roasterNoteScores FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
+    for (const d of db.prepare("SELECT brewId, userId, rating, tasteTags, sliders, roasterNoteScores, drankMl FROM brew_drinkers WHERE brewId IN (SELECT value FROM json_each(?)) ORDER BY rowid").all(ids) as any[])
       others.set(d.brewId, [...(others.get(d.brewId) ?? []), { id: d.userId, ...tasting(d) }]);
-    for (const r of db.prepare("SELECT id, rating, tasteTags, sliders, roasterNoteScores FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, tasting(r));
+    for (const r of db.prepare("SELECT id, rating, tasteTags, sliders, roasterNoteScores, drankMl FROM brews WHERE id IN (SELECT value FROM json_each(?))").all(ids) as any[]) brewerRating.set(r.id, tasting(r));
     const bagIds = JSON.stringify([...new Set(rows.flatMap((r) => r.inventoryId == null ? [] : [r.inventoryId]))]);
     for (const bag of db.prepare("SELECT id, name, species, variety, processMethod, decaffeination, components, coffeejson FROM inventory_items WHERE id IN (SELECT value FROM json_each(?))").all(bagIds) as any[]) {
       caffeineBags.set(bag.id, caffeineCoffee(bag));
@@ -403,15 +403,19 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
   }
   const caffeineModel = loadVocab().vocab.caffeine;
   return rows.map((b) => {
-    const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { rating: null, tasteTags: [], sliders: {}, roasterNoteScore: null }) }, ...(others.get(b.id) ?? [])];
+    const people = [{ id: b.userId, ...(brewerRating.get(b.id) ?? { drankMl: null, rating: null, tasteTags: [], sliders: {}, roasterNoteScore: null }) }, ...(others.get(b.id) ?? [])];
     // A brew made for others (brewerDrank 0) still lists its brewer first, marked as not having drunk it.
     const drank = b.brewerDrank !== 0 || people.length < 2;
+    // Of the whole brew: each drinker's part (0 for a brewer who had none), and the viewer's (everyone's in the household view).
+    const parts = drankShares((drank ? people : people.slice(1)).map((p) => p.drankMl), beverageMl({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineModel));
+    if (!drank) parts.unshift(0);
+    const at = people.findIndex((p) => p.id === uid);
     return {
-      ...brewRow(b), ...(whole ? householdOutcome(drank ? people : people.slice(1)) : {}),
+      ...brewRow(b), drankMl: whole ? null : people[at]?.drankMl ?? null, drankShare: whole ? parts.reduce((x, y) => x + y, 0) : parts[at] ?? parts[0] ?? 1, ...(whole ? householdOutcome(drank ? people : people.slice(1)) : {}),
       caffeineMg: estimateCaffeineMg({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineBags.get(b.inventoryId) ?? parseJ(b.caffeineCoffee) ?? undefined, caffeineModel),
       ...(b.userId === uid && trialSources.has(b.id) ? { trialFrom: trialSources.get(b.id) } : {}),
       mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
-      drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, ...(i === 0 && !drank ? { drank: false } : {}) })),
+      drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, drankShare: parts[i], ...(i === 0 && !drank ? { drank: false } : {}) })),
       share: whole ? 1 : b.userId === uid && !drank ? 0 : 1 / Math.max(1, people.length - (drank ? 0 : 1)),
     };
   });
@@ -942,7 +946,7 @@ export function brewRouter(db: DB) {
       doseG: d.doseG, waterG: d.waterG, tempC: d.tempC ?? null, grinderId,
       grinderName: preGround ? null : (grinderId && names.get(grinderId)) || d.grinderName || null, grindSecondary: preGround || isBladeId(grinderId) ? null : d.grindSecondary?.trim() || null, preGround: preGround ? 1 : 0,
       ...(preGround ? { grindSetting: null, grindSize: d.grindSize !== undefined ? d.grindSize : bag?.grindSize ?? null, grindTimeSec: null } : bladeValues(d, bladeKind(grinderId))),
-      steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0,
+      steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0, drankMl: drank ? d.drankMl ?? null : null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
       ...targetValues(d), ...drinkValues({ ...d, recipeId }),
@@ -1161,7 +1165,7 @@ export function brewRouter(db: DB) {
             `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
            doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, preGround=@preGround, grindSize=@grindSize, grindTimeSec=@grindTimeSec, steps=@steps, photos=@photos,
            inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, caffeineCoffee=@caffeineSnapshot,
-           tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, aidenProgram=@aidenProgram, brewerDrank=@brewerDrank, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
+           tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, aidenProgram=@aidenProgram, brewerDrank=@brewerDrank, drankMl=@drankMl, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
         ).run({ ...v, id, caffeineSnapshot });
         if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
         if (drinkers) setDrinkers(id, drinkers);
@@ -1234,8 +1238,8 @@ export function brewRouter(db: DB) {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, targetSec, drink, milkG, milkType)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @targetSec, @drink, @milkG, @milkType)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, drankMl, targetSec, drink, milkG, milkType)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @drankMl, @targetSec, @drink, @milkG, @milkType)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
@@ -1264,8 +1268,8 @@ export function brewRouter(db: DB) {
       // Someone else's brew you drank: only your own rating and notes.
       const mine = db.prepare("SELECT * FROM brew_drinkers WHERE brewId=? AND userId=?").get(id, uid) as any;
       if (!mine) return bad(res, "Brew not found", 404);
-      const p = BrewSchema.pick({ rating: true, notes: true, tasteTags: true, sliders: true, roasterNoteScores: true }).safeParse({
-        rating: mine.rating, notes: mine.notes, tasteTags: parseTags(mine.tasteTags), sliders: parseSliders(mine.sliders),
+      const p = BrewSchema.pick({ rating: true, notes: true, tasteTags: true, sliders: true, roasterNoteScores: true, drankMl: true }).safeParse({
+        drankMl: req.body?.drankMl !== undefined ? req.body.drankMl : mine.drankMl, rating: mine.rating, notes: mine.notes, tasteTags: parseTags(mine.tasteTags), sliders: parseSliders(mine.sliders),
         roasterNoteScores: readRoasterNoteScores(mine.roasterNoteScores),
         ...(req.body?.roasterNoteScores !== undefined ? { roasterNoteScores: req.body.roasterNoteScores } : {}),
         ...(req.body?.sliders !== undefined ? { sliders: req.body.sliders } : {}),
@@ -1282,8 +1286,8 @@ export function brewRouter(db: DB) {
           const scores = checkedNoteScores(notes, p.data.roasterNoteScores);
           if (brew.roasterNotes == null && scores.length)
             db.prepare("UPDATE brews SET roasterNotes=? WHERE id=?").run(JSON.stringify(notes), id);
-          db.prepare("UPDATE brew_drinkers SET rating=?, notes=?, tasteTags=?, sliders=?, roasterNoteScores=? WHERE brewId=? AND userId=?")
-            .run(p.data.rating ?? null, p.data.notes ?? null, JSON.stringify(cleanTags(p.data.tasteTags)), JSON.stringify(p.data.sliders ?? {}), JSON.stringify(scores), id, uid);
+          db.prepare("UPDATE brew_drinkers SET rating=?, notes=?, tasteTags=?, sliders=?, roasterNoteScores=?, drankMl=? WHERE brewId=? AND userId=?")
+            .run(p.data.rating ?? null, p.data.notes ?? null, JSON.stringify(cleanTags(p.data.tasteTags)), JSON.stringify(p.data.sliders ?? {}), JSON.stringify(scores), p.data.drankMl ?? null, id, uid);
         })();
         return res.json(one(id, uid));
       } catch (e: any) {
@@ -1468,7 +1472,7 @@ export function brewRouter(db: DB) {
         "Coffee can be bought ground: a bag marked preGround (with its grindSize) has no grinder or grind setting, so leave both null for its brews, never suggest a different grind for it, and mention it when its size doesn't suit the method. For a new bag set preGround only when the person or the page says so.",
         "A grinder marked bladeGrinder has no dial, ranges or burrs: its brews and recipes have grindSize (how coarse it looks) and grindTimeSec (seconds it ran) in place of grindSetting, both optional. Never work a time out from another grinder's setting or from a dose, and never convert to or from one; use the times in its own brews, and advise grinding a little longer (finer) or shorter (coarser), in pulses with a shake between.",
         "Use the person's settings: when they give no ratio, use the snapshot's defaultRatio. For a brew or recipe based on an existing recipe at another dose, with another bag or another grinder, call brew_setup and use its numbers, the same ones Brew setup shows. For what to change to improve a brew (sour, bitter, weak, too fast…), call brew_troubleshoot, base the advice on its rules of thumb and say which brew and words it used. For a water draft, call water_recipes with library: true and use its base and additive ids and units; never invent mineral strengths.",
-        "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew. Treat the limit as their tracking preference.",
+        "For questions about how much caffeine the person has had or their daily limit, use caffeine_intake. For the estimate on a single recorded brew, use get_brew. These values estimate caffeine from logged coffee, including the person's share of a shared brew, or the part of it they said they drank (drankMl). Treat the limit as their tracking preference.",
         "For a newly devised recipe, provide a plausible elapsed start time in seconds for every step, in nondecreasing order, with 0 for the first step; steps at the same time may share a start time. Explain that suggested times are starting points. When transcribing an existing recipe whose timing is unknown, do not invent the missing time: use null and tell the person which step needs a time. Put pre-timer preparation in the notes rather than as a timed step.",
         "Drafts are reviewed by the person before saving. A brew log is dated today unless the person names another day: then set brewedOn to that date (YYYY-MM-DD, not in the future). Draft numbers are always grams and Celsius, whatever units the answer text uses. Bag prices are in the household's currency, ${settings.currency}. When a price is stated in another currency, give the amount exactly as stated with its priceCurrency code: Brewlab converts it at the day's rate, so never convert or estimate a rate yourself. When a price has no currency, take it as ${settings.currency} if the person wrote it, and leave it null if it came from a page. Messages may mention drafts as context; one marked saved is already in Brewlab, so do not propose it again.",
         gearRows.some((g) => g.type === "brewer" && g.profiles === AIDEN_PROFILES)

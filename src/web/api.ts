@@ -250,6 +250,9 @@ export interface Brew {
   drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[]; /** false: the brewer (first) made it for the others. */ drank?: boolean }[];
   /** false: its brewer made it for the others in `drinkers` and didn't drink it. */
   brewerDrank?: boolean;
+  /** How much of the brew you said you drank, in ml (null = all of it, or an even share), and what that comes to (0–1). */
+  drankMl?: number | null;
+  drankShare?: number;
   /** Your share of its coffee (1 ÷ drinkers; 1 in the household's view) — Insights' grams. */
   share?: number;
   /** Taste sliders, 1–5 by slider id (yours, like tasteTags). */
