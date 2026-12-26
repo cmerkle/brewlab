@@ -11,6 +11,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 page.on("dialog", (d) => d.accept());
 const back = () => page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
 try {
+  for (const f of await get("/filters")) await fetch(`${base}/api/filters/${f.id}`, { method: "DELETE" }); // the demo's: start without any
   await page.goto(`${base}/#/brew/gear`);
   await page.getByTestId("gear-tab-filters").click();
   await page.getByTestId("filters-empty").getByRole("button", { name: "Add from the library" }).click();
@@ -21,14 +22,21 @@ try {
   await lib.getByRole("searchbox").fill("deep 27");
   await page.getByTestId("filter-lib-empty").getByRole("button", { name: /Show all/ }).click();
   await lib.locator('[data-lib="cafec-abaca-deep-27"]').waitFor();
+  await lib.getByRole("searchbox").fill("hario v60 white 03");
+  assert.deepEqual(await lib.locator('[data-lib="hario-v60-white"]').getByRole("button").allInnerTexts(), ["+ 03"], "a size search finds that size only");
   await lib.getByRole("searchbox").fill("hario white");
-  await lib.getByRole("button", { name: "Add Hario V60 White 02" }).click();
+  // Saved by the server's answer: loading the list again isn't needed, so a lost connection can't make a second one.
+  await page.route("**/api/filters", (r) => (r.request().method() === "GET" ? r.abort() : r.continue()));
+  await lib.getByRole("button", { name: "Add Hario V60 White 02" }).focus();
+  await page.keyboard.press("Enter");
   await lib.getByRole("button", { name: "Add another Hario V60 White 02" }).waitFor();
   assert.equal(await lib.getByRole("button", { name: "Add Hario V60 White 03" }).count(), 1);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Add another Hario V60 White 02", "the keyboard keeps its place");
   await back();
-  const [f] = await get("/filters");
+  const all = await get("/filters"), [f] = all;
+  assert.equal(all.length, 1);
   const card = page.getByTestId(`filter-${f.id}`);
-  assert.match(await card.innerText(), /White paper[\s\S]*Cone 02[\s\S]*Fits your[\s\S]*Hario V60 02/);
+  assert.match(await card.innerText(), /White paper[\s\S]*Size\s*02[\s\S]*Cone 02[\s\S]*Fits your[\s\S]*Hario V60 02/);
 
   // Edit it, then one of your own.
   await card.getByRole("button", { name: "Edit" }).click();
@@ -45,6 +53,7 @@ try {
   await page.getByTestId("fe-fit-add").click(); // left empty: not saved
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("heading", { name: "Mesh cone" }).waitFor();
+  await page.unroute("**/api/filters");
   const mine = (await get("/filters")).find((x) => x.name === "Mesh cone");
   assert.deepEqual([mine.material, mine.fits], ["metal", ["cone-02"]]);
 
@@ -67,6 +76,12 @@ try {
   await card.getByRole("button", { name: "Edit" }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await card.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Add gear" }).click();
+  assert.match(await page.getByTestId("add-new").innerText(), /filter library/);
+  await page.getByTestId("add-new").click();
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await lib.getByRole("button", { name: "Add Hario V60 White 02" }).waitFor(); // removed: no tick any more
+  await back();
   assert.equal((await get("/filters")).length, 1);
   assert.deepEqual(errors, []);
   console.log("filters: all checks passed");

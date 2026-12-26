@@ -71,8 +71,7 @@ test("add from the library, edit, make your own, delete", async () => {
   assert.equal(a.name, "Hario V60 White 02"); assert.deepEqual(a.fits, ["cone-02"]); assert.equal(a.packSize, null);
   assert.equal((await call("POST", "/filters/from-catalog", { catalogId: "hario-v60-white", size: "02" })).body.name, "Hario V60 White 02 (2)");
   assert.equal((await call("POST", "/filters/from-catalog", { catalogId: "cafec-abaca-deep-27" })).body.packSize, 100);
-  const owned = (await call("GET", "/filters/catalog")).body.filters.find((f) => f.id === "hario-v60-white").sizes;
-  assert.deepEqual(owned.map((s) => s.owned), [false, true, false]);
+  assert.deepEqual([a.catalogId, a.catalogSize], ["hario-v60-white", "02"], "how the library knows you have it");
   const edited = (await call("PUT", `/filters/${a.id}`, { ...a, name: "Tabbed Hario", fits: ["cone-02", "cone-02"], notes: " tab " })).body;
   assert.equal(edited.name, "Tabbed Hario"); assert.deepEqual(edited.fits, ["cone-02"]); assert.equal(edited.notes, "tab"); assert.equal(edited.catalogId, "hario-v60-white");
   assert.match((await call("POST", "/filters", { name: "X", material: "paper", fits: ["square"] })).body.error, /Unknown filter shape/);
@@ -131,4 +130,23 @@ test("filters follow the gear sharing switch, and a removed person's go to the a
   assert.deepEqual(seen(2), ["Sam's"]); assert.deepEqual(seen(1), ["Admin's"]);
   deleteUser(db, 2);
   assert.deepEqual(seen(1), ["Admin's", "Sam's"]);
+});
+
+test("seed files: filters from the library or written out, once however often it runs; a brewer's cleared shapes stay cleared", async () => {
+  const { runSeed, counts } = await import("../dist/server/seed.js");
+  const { markExistingInstallOnboarded } = await import("../dist/server/settings.js");
+  const dir = fs.mkdtempSync(path.join(tmp, "seed-"));
+  const write = (name, x) => fs.writeFileSync(path.join(dir, name), JSON.stringify(x));
+  write("filters.json", { filters: [{ id: 1, library: "hario-v60-white", size: "02" }, { id: 2, name: "My cloth", material: "cloth", fits: ["cone-02"] }] });
+  const d = openDb(path.join(tmp, "seeded.db"));
+  assert.equal(runSeed(d, dir).filters, 2); runSeed(d, dir);
+  assert.equal(counts(d).filters, 2);
+  assert.deepEqual(d.prepare("SELECT name, catalogSize, fits FROM coffee_filters ORDER BY id").all(), [{ name: "Hario V60 White 02", catalogSize: "02", fits: '["cone-02"]' }, { name: "My cloth", catalogSize: null, fits: '["cone-02"]' }]);
+  assert.equal(markExistingInstallOnboarded(d), true, "filters alone are data");
+  write("setup.json", { gear: ["fellow-aiden"] });
+  runSeed(d, dir);
+  const fits = () => d.prepare("SELECT filterFits f FROM gear_items WHERE id='fellow-aiden'").get().f;
+  assert.equal(JSON.parse(fits()).length, 2);
+  for (const own of ["[]", '[{"fit":"cone-01"}]']) { d.prepare("UPDATE gear_items SET filterFits=? WHERE id='fellow-aiden'").run(own); runSeed(d, dir); assert.equal(fits(), own); }
+  for (const bad of [{ id: 3, library: "hario-v60-white", size: "09" }, { id: 3, name: "X", material: "paper", fits: ["square"] }, { id: 3, material: "paper" }]) { write("filters.json", { filters: [bad] }); assert.throws(() => runSeed(d, dir), /filters\.json/); }
 });

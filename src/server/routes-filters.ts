@@ -18,12 +18,8 @@ export function filterRouter(db: DB) {
   const get = (id: number | bigint) => filterRow(db.prepare("SELECT * FROM coffee_filters WHERE id=?").get(id));
   const mine = (req: express.Request) => visibleRow(db, uidOf(req), "filters", Number(req.params.id));
 
-  /** Shapes and library filters, each size with whether you already have it. */
-  r.get("/filters/catalog", (req, res) => {
-    const c = loadFilterCatalog();
-    const owned = new Set(visibleRows(db, uidOf(req), "filters", { where: "catalogId IS NOT NULL", cols: "catalogId, catalogSize" }).map((x: any) => `${x.catalogId} ${x.catalogSize}`));
-    res.json({ shapes: c.shapes, errors: c.errors, filters: c.filters.map((f) => ({ ...f, sizes: f.sizes.map((s) => ({ ...s, owned: owned.has(`${f.id} ${s.label}`) })) })) });
-  });
+  /** Shapes and library filters. */
+  r.get("/filters/catalog", (_req, res) => res.json(loadFilterCatalog()));
 
   r.get("/filters", (req, res) => {
     res.json(visibleRows(db, uidOf(req), "filters", { order: "name COLLATE NOCASE, id" }).map(filterRow));

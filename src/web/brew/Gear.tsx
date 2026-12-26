@@ -7,7 +7,7 @@ import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, getPref, setPref, Info, Menu, useInfo } from "../ui";
+import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo } from "../ui";
 import { FiltersTab, FitFields } from "./Filters";
 import type { FilterFit } from "../../shared/coffeefilter";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
@@ -49,6 +49,16 @@ export function GearTabs({ active }: { active: string }) {
         {t.label}{due(t.id) && <><span className="tab-dot" aria-hidden="true" /><span className="sr-only"> (gear care due)</span></>}</a>)}
     </nav>
   );
+}
+
+/** The title bar's + on Gear: for what the tab holds. (A Brewlab JSON file has no filters.) */
+export function GearAddMenu({ active, onImport }: { active: string; onImport: () => void }) {
+  const { gear } = useData();
+  const what = gearRoute(active, gear).tab === "filter" ? "filter" : "gear";
+  return <Menu label="Add gear" icon="plus" primary items={[
+    { label: `From the ${what} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" }, { label: `New blank ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" },
+    ...(what === "gear" ? [{ label: "Import from Brewlab JSON…", onClick: onImport, testId: "add-import" }] : []),
+  ]} />;
 }
 
 export function Gear({ arg }: { arg: string }) {

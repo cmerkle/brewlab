@@ -44,6 +44,10 @@ All files are optional.
   ```json
   { "water": [{ "id": 1, "library": "lotus-rao-perger" }, { "id": 2, "name": "My soft water", "baseId": "distilled", "volume": 1, "volumeUnit": "L", "additives": [{ "additiveId": "epsom-salt", "name": "Epsom salt", "amount": 0.1, "unit": "g" }] }] }
   ```
+- **`filters.json`**: coffee filters, from the library by id and size or written out (shapes are the ids in `catalog/filter-fits.json`).
+  ```json
+  { "filters": [{ "id": 1, "library": "hario-v60-white", "size": "02" }, { "id": 2, "name": "My cloth filter", "material": "cloth", "fits": ["cone-02"] }] }
+  ```
 - **`assistant-inventory.json`** (bags in the Stash; `tastingNotes` can be a list of tags or text like "peach, jasmine"), **`assistant-recipes.json`** (your own recipes), **`assistant-brews.json`** (the brew log) and **`recommendations-board.json`** (a Discover board). `demo/` has an example of each format except recipes, with fictional data.
   Stash bags, Discover picks and their blend components can include `decaffeination` alongside `processMethod`.
   Use `none`, `decaf` (method unknown), `swiss-water`, `mountain-water`, `ea`, `co2` or `methylene-chloride`.

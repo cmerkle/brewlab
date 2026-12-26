@@ -6,7 +6,11 @@ import { httpUrl } from "../../shared/url";
 import { brewersTaking, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 
-export const useFilterCatalog = (refresh = 0) => useShared<FilterCatalog>("/api/filters/catalog", refresh);
+export const useFilterCatalog = () => useShared<FilterCatalog>("/api/filters/catalog");
+
+/** The list with a saved filter in it, by name like the server's. The server's answer is enough: a save never waits on loading the list again. */
+const withFilter = (list: CoffeeFilter[], f: CoffeeFilter) =>
+  [...list.filter((x) => x.id !== f.id), f].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id);
 
 export function FiltersTab() {
   const { filters, gear, loaded } = useData();
@@ -31,6 +35,7 @@ export function FiltersTab() {
               {f.notes && <p className="small muted gear-description" title={f.notes}>{f.notes}</p>}
               <dl className="rows">
                 <div><dt>Material</dt><dd>{materialWords(f)}</dd></div>
+                {f.size && <div><dt>Size</dt><dd>{f.size}</dd></div>}
                 {f.fits.length > 0 && <div><dt>Shape</dt><dd>{f.fits.map(shape).join(", ")}</dd></div>}
                 {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => g.name).join(", ")}</dd></div>}
                 {f.packSize != null && <div><dt>Pack</dt><dd>{f.packSize}</dd></div>}
@@ -47,32 +52,34 @@ export function FiltersTab() {
   );
 }
 
-/** The library: a line per filter, a button per size. Starts with what fits your brewers. */
+type Size = LibraryFilter["sizes"][number];
+/** The library: a line per filter, a button per size, under the sizes' shapes. Starts with what fits your brewers. */
 function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: () => void }) {
-  const { gear, reload, act } = useData();
-  const [refresh, setRefresh] = useState(0);
-  const cat = useFilterCatalog(refresh);
+  const { gear, filters, setFilters, act } = useData();
+  const cat = useFilterCatalog();
   const [q, setQ] = useState("");
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
-  const fitsMine = (f: LibraryFilter) => f.sizes.some((s) => brewersTaking(s.fits, gear).length > 0);
+  const mine = (s: Size) => brewersTaking(s.fits, gear).length > 0;
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const found = (cat?.filters ?? []).filter((f) => {
-    const text = `${f.name} ${f.brand} ${materialWords(f)} ${f.sizes.map((s) => s.label).join(" ")}`.toLowerCase();
+  // Each size on its own: "v60 03" finds the 03, not the line's other sizes.
+  const found = (cat?.filters ?? []).map((f) => ({ f, sizes: f.sizes.filter((s) => {
+    const text = `${f.name} ${f.brand} ${materialWords(f)} ${s.label}`.toLowerCase();
     return words.every((w) => text.includes(w));
-  });
-  const anyMine = Boolean(cat?.filters.some(fitsMine));
+  }) })).filter((x) => x.sizes.length);
+  const anyMine = Boolean(cat?.filters.some((f) => f.sizes.some(mine)));
   const mineOnly = anyMine && !all;
-  const shown = mineOnly ? found.filter(fitsMine) : found;
-  const groupOf = (f: LibraryFilter) => cat?.shapes.find((s) => s.id === f.sizes[0].fits[0])?.group ?? "Other";
-  const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))].map((g) => [g, shown.filter((f) => groupOf(f) === g)] as const).filter(([, fs]) => fs.length);
+  const shown = mineOnly ? found.map((x) => ({ ...x, sizes: x.sizes.filter(mine) })).filter((x) => x.sizes.length) : found;
+  const groupOf = (s: Size) => cat?.shapes.find((x) => x.id === s.fits[0])?.group;
+  const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))]
+    .map((g) => [g, shown.map((x) => ({ ...x, sizes: x.sizes.filter((s) => groupOf(s) === g) })).filter((x) => x.sizes.length)] as const).filter(([, xs]) => xs.length);
+  const owned = (f: LibraryFilter, s: Size) => filters.some((x) => x.catalogId === f.id && x.catalogSize === s.label);
   const add = async (f: LibraryFilter, size: string) => {
     if (busy) return;
     setBusy(true);
     await act(async () => {
-      await api.post("/api/filters/from-catalog", { catalogId: f.id, size });
-      await reload(["filters"]);
-      setRefresh((n) => n + 1);
+      const saved = await api.post<CoffeeFilter>("/api/filters/from-catalog", { catalogId: f.id, size });
+      setFilters((x) => withFilter(x, saved));
     }, `Added ${f.name}${f.sizes.length > 1 ? ` ${size}` : ""}`);
     setBusy(false);
   };
@@ -88,16 +95,17 @@ function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: (
         {cat && !shown.length && <p className="muted" data-testid="filter-lib-empty">{mineOnly && found.length
           ? <>Nothing for your brewers matches. <button className="link" onClick={() => setAll(true)}>Show all {found.length}</button></>
           : "Nothing in the library matches. Add it as a custom filter."}</p>}
-        {groups.map(([title, fs]) => (
+        {groups.map(([title, xs]) => (
           <section key={title}>
-            <h2 className="group">{title} <span className="muted small">{fs.length}</span></h2>
-            <ul className="lib-list">{fs.map((f) => (
+            <h2 className="group">{title} <span className="muted small">{xs.length}</span></h2>
+            <ul className="lib-list">{xs.map(({ f, sizes }) => (
               <li key={f.id} data-lib={f.id}>
                 <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span></div>
                 <div className="row wrap filter-sizes">
-                  {f.sizes.filter((s) => !mineOnly || brewersTaking(s.fits, gear).length > 0).map((s) => (
-                    <button key={s.label} className="small-btn" disabled={busy} onClick={() => add(f, s.label)} aria-label={`Add ${s.owned ? "another " : ""}${f.name} ${s.label}`}>{s.owned ? "✓" : "+"} {s.label}</button>
-                  ))}
+                  {/* aria-disabled, not disabled: a disabled button would drop the keyboard's place in the list. */}
+                  {sizes.map((s) => { const have = owned(f, s); return (
+                    <button key={s.label} className="small-btn" aria-disabled={busy} onClick={() => add(f, s.label)} aria-label={`Add ${have ? "another " : ""}${f.name} ${s.label}`}>{have ? "✓" : "+"} {s.label}</button>
+                  ); })}
                 </div>
               </li>
             ))}</ul>
@@ -146,7 +154,7 @@ export function FitFields({ id, label, info, values, onChange, methods = false }
 }
 
 export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onClose: () => void }) {
-  const { reload, toast, act } = useData();
+  const { setFilters, toast, act } = useData();
   const used = useUsedValues();
   const [f, setF] = useState({
     name: item?.name ?? "", brand: item?.brand ?? "", material: item?.material ?? "paper", color: item?.color ?? null, size: item?.size ?? "",
@@ -161,9 +169,8 @@ export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onC
     setSaving(true);
     try {
       const body = { ...f, brand: f.brand || null, size: f.size || null, fits: f.fits.map((x) => x.fit).filter(Boolean), notes: f.notes || null, source: f.source.trim() || null };
-      if (item) await api.put(`/api/filters/${item.id}`, body);
-      else await api.post("/api/filters", body);
-      await reload(["filters"]);
+      const saved = item ? await api.put<CoffeeFilter>(`/api/filters/${item.id}`, body) : await api.post<CoffeeFilter>("/api/filters", body);
+      setFilters((x) => withFilter(x, saved));
       toast(`${f.name} saved`);
       onClose();
     } catch (e: any) {
@@ -174,7 +181,7 @@ export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onC
     if (!item || !confirm(`Remove ${item.name}?`)) return;
     const ok = await act(async () => {
       await api.del(`/api/filters/${item.id}`);
-      await reload(["filters"]);
+      setFilters((x) => x.filter((y) => y.id !== item.id));
     }, `${item.name} removed`);
     if (ok) onClose();
   };

@@ -3,6 +3,7 @@ import { currencyCode, DEFAULT_CURRENCY } from "../shared/money.js";
 import { isGrindSize } from "../shared/grindsize.js";
 import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
 import { loadBrewVocab } from "./catalog.js";
+import { FilterSchema, firstError } from "./schemas.js";
 import { readElevation, strictElevation, tidyElevation } from "../shared/elevation.js";
 import { coffeeWithComponents, componentsProblem, tidyComponents } from "../shared/composition.js";
 import { householdSettings } from "./settings.js";
@@ -11,7 +12,7 @@ import path from "node:path";
 import { type DB, nowIso, deriveStatus } from "./db.js";
 import { AUTOMATIC_KINDS, toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
-import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, type OwnedGear, type GearRangeInfo } from "./catalog.js";
+import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, loadFilterCatalog, filterFromCatalog, filterShapes, type OwnedGear, type GearRangeInfo } from "./catalog.js";
 
 /** A blade grinder's size and time on a seed recipe or brew (only when the file has them). */
 function seedBlade(x: { grindSize?: unknown; grindTimeSec?: unknown }) {
@@ -51,6 +52,7 @@ function readSeed<T>(file: string, dir = SEED_DIR): T | null {
 
 export interface SeedReport {
   water: number;
+  filters: number;
   gear: number;
   starterRecipes: number;
   recipes: number;
@@ -83,7 +85,7 @@ function seedComponents(input: unknown, unread: string[] = []) {
 
 export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
   const t = nowIso();
-  const report: SeedReport = { water: 0, gear: 0, starterRecipes: 0, recipes: 0, brews: 0, inventory: 0, editions: 0, picks: 0, tastings: 0, avoids: 0 };
+  const report: SeedReport = { water: 0, filters: 0, gear: 0, starterRecipes: 0, recipes: 0, brews: 0, inventory: 0, editions: 0, picks: 0, tastings: 0, avoids: 0 };
   // This instance's starting setup (seed-data/setup.json): library gear + recipe templates.
   // This install's own values for some gear, used instead of the library's (e.g. what a spec
   // requires): grindRanges apply only when the gear is first installed (later edits are kept);
@@ -96,7 +98,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
     for (const id of setup.gear ?? []) {
       const c = catalogGear(id);
       if (!c) throw new Error(`setup.json lists gear "${id}", which isn't in the gear library`);
-      const existing = db.prepare("SELECT createdAt, grindRanges, rangeInfo FROM gear_items WHERE id=?").get(id) as { createdAt: string; grindRanges: string | null; rangeInfo: string | null } | undefined;
+      const existing = db.prepare("SELECT createdAt, grindRanges, rangeInfo, filterFits FROM gear_items WHERE id=?").get(id) as { createdAt: string; grindRanges: string | null; rangeInfo: string | null; filterFits: string | null } | undefined;
       const row = gearFromCatalog(c);
       // Keep ranges the user has edited; otherwise take the library's. The install's own ranges
       // carry no library source.
@@ -105,6 +107,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         ...row, units: setup.units?.[id] ?? row.units,
         grindRanges: existing?.grindRanges ?? (own ? JSON.stringify(own) : row.grindRanges),
         rangeInfo: existing ? existing.rangeInfo : own ? null : row.rangeInfo,
+        filterFits: existing?.filterFits ?? row.filterFits, // [] = cleared by the person
         builtin: 0, createdAt: existing?.createdAt ?? t, updatedAt: t,
       });
       report.gear++;
@@ -148,6 +151,22 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         createdAt: w.createdAt ?? t, updatedAt: w.updatedAt ?? t,
       });
       report.water++;
+    }
+    // Coffee filters (filters.json): { filters: [{ id, library: "<catalog/filters id>", size } | { id, name, material, fits, … }] }
+    for (const x of readSeed<{ filters: any[] }>("filters.json", dir)?.filters ?? []) {
+      const line = x.library ? loadFilterCatalog().filters.find((f) => f.id === x.library) : null, size = line?.sizes.find((s) => s.label === x.size);
+      if (x.library && !size) throw new Error(`filters.json lists "${x.library}" in size "${x.size ?? ""}", which isn't in the filter library`);
+      const p = line ? null : FilterSchema.safeParse(x);
+      if (p && !p.success) throw new Error(`filters.json: ${firstError(p.error)}`);
+      const odd = p?.data?.fits.find((f) => !filterShapes().some((s) => s.id === f));
+      if (odd) throw new Error(`filters.json: unknown filter shape "${odd}"`);
+      const v = line && size ? { ...filterFromCatalog(line, size), ...(x.name ? { name: x.name } : {}) } : { ...p!.data!, fits: JSON.stringify(p!.data!.fits) };
+      upsert(db, "coffee_filters", {
+        id: x.id, name: v.name, brand: v.brand ?? null, material: v.material, color: v.color ?? null, size: v.size ?? null, fits: v.fits, packSize: v.packSize ?? null,
+        notes: v.notes ?? null, source: v.source ?? null, catalogId: line?.id ?? null, catalogSize: size?.label ?? null, catalogVersion: line?.version ?? null,
+        createdAt: x.createdAt ?? t, updatedAt: x.updatedAt ?? t,
+      });
+      report.filters++;
     }
     const waterName = (id: unknown) => (id == null ? null : ((db.prepare("SELECT name FROM water_recipes WHERE id=?").get(id) as { name: string } | undefined)?.name ?? null));
 
@@ -309,6 +328,7 @@ export function counts(db: DB) {
     avoids: c("SELECT COUNT(*) n FROM avoids"),
     gear: c("SELECT COUNT(*) n FROM gear_items"),
     water: c("SELECT COUNT(*) n FROM water_recipes"),
+    filters: c("SELECT COUNT(*) n FROM coffee_filters"),
   };
 }
 

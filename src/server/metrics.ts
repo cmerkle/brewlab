@@ -351,6 +351,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   /* ---------------- gear, recipes, water ---------------- */
   const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
   add("gear_items", "Gear by type.", "gauge", ["grinder", "brewer", "other"].map((t) => ({ labels: { type: t }, value: count(`SELECT COUNT(*) n FROM gear_items WHERE type='${t}'`) })));
+  one("coffee_filters", "Coffee filters in Gear (how many kinds, not how many are left).", count("SELECT COUNT(*) n FROM coffee_filters"));
   add("recipes", "Recipes: your own and starter ones.", "gauge", [
     { labels: { kind: "own" }, value: count("SELECT COUNT(*) n FROM recipes WHERE starter=0") },
     { labels: { kind: "starter" }, value: count("SELECT COUNT(*) n FROM recipes WHERE starter=1") },

@@ -11,7 +11,7 @@ import { Stash } from "./brew/Stash";
 import { BrewLog } from "./brew/BrewLog";
 import { BrewPage } from "./brew/BrewPage";
 import { ItemsHost, importItems } from "./ItemsTransfer";
-import { Gear, GearTabs, gearEditArg } from "./brew/Gear";
+import { Gear, GearAddMenu, GearTabs, gearEditArg } from "./brew/Gear";
 import { Water } from "./brew/Water";
 import { Insights, InsightsTabs } from "./insights/Insights";
 import { RatioCalculatorPage } from "./brew/RatioCalculator";
@@ -321,7 +321,7 @@ export function App() {
         if (brewPage != null) return null;
         return <IconButton label="Log a brew manually" icon="plus" primary onClick={() => fireAction("log-brew")} />;
       case "gear":
-        return <Menu label="Add gear" icon="plus" primary items={[{ label: "From the gear library…", onClick: () => fireAction("add-gear"), testId: "add-new" }, { label: "New blank gear…", onClick: () => fireAction("add-custom-gear"), testId: "add-blank" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <GearAddMenu active={route.arg} onImport={importItems} />;
       case "water":
         return <Menu label="Add water" icon="plus" primary items={[{ label: "New water recipe…", onClick: () => fireAction("add-water"), testId: "add-new" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       default:

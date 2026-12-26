@@ -52,7 +52,7 @@ export interface CoffeeFilter {
 }
 export interface LibraryFilter {
   id: string; name: string; brand: string; material: FilterMaterial; color?: FilterColor; details?: string; source: string;
-  sizes: { label: string; fits: string[]; packs?: number[]; source?: string; owned: boolean }[];
+  sizes: { label: string; fits: string[]; packs?: number[]; source?: string }[];
 }
 export interface FilterCatalog { shapes: FilterShape[]; filters: LibraryFilter[]; errors: string[] }
 

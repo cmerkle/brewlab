@@ -145,6 +145,7 @@ interface Data {
   filters: CoffeeFilter[];
   /** Gear care: the tasks, and where each stands on your gear (no items while reminders are off). */
   care: CareData;
+  setFilters: React.Dispatch<React.SetStateAction<CoffeeFilter[]>>;
   setCare: (c: CareData) => void;
   /** Read the reminders again (opening Gear, a tapped notification). */
   refreshCare: () => Promise<void>;
@@ -454,7 +455,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [reload, reloadSetup, toast]);
 
   return (
-    <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, filters, care, setCare, refreshCare, reload, toast, act }}>
+    <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, filters, setFilters, care, setCare, refreshCare, reload, toast, act }}>
       {children}
       {/* At the document root, outside what an open dialog makes inert, so it's still announced. */}
       {createPortal(

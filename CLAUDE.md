@@ -688,7 +688,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `filters` = the household's **gear** switch. Shapes are data (`catalog/filter-fits.json`); a filter has `fits`, a brewer `filterFits`
   (`[{fit, methods?}]`; NULL = follow the library, filled by `fillGearFilterFits`; `[]` = none, kept). A mismatch only affects order, never blocks. Library:
   `catalog/filters/<id>.json`, one per product line with `sizes`, every entry sourced from the **maker's own page** (retailer listings disagree). A
-  maker's speed claim is never used in a calculation. `color` is white / natural, not bleached: several makers call their white paper bleach-free.
+  maker's speed claim is never used in a calculation. Saving uses the server's answer (`setFilters`), never a reload that can fail and invite a second tap;
+  whether you have a size comes from your own list. Seed: `filters.json` (`{id, library, size}` or written out); a reseed keeps a brewer's own `filterFits`. `color` is white / natural, not bleached: several makers call their white paper bleach-free.
   `tests/filters.test.mjs`, `tests/e2e/filters.mjs`.
 - **Gear tabs** (`#/brew/gear/<grinders|brewers|filters>`, `GearTabs`/`gearRoute` in Gear.tsx, rendered by App under the title bar like Insights'): one kind at a
   time; plain `#/brew/gear` opens the tab last used on this device (pref `gear.tab`); *Other* shows only while old items of that type exist.

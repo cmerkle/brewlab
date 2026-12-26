@@ -260,7 +260,7 @@ export function markExistingInstallOnboarded(db: DB) {
   const has = db.prepare("SELECT value FROM meta WHERE key='onboarded'").get();
   if (has) return false;
   const n = (t: string) => (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as { n: number }).n;
-  if (n("gear_items") + n("recipes") + n("inventory_items") + n("brews") > 0) {
+  if (n("gear_items") + n("recipes") + n("inventory_items") + n("brews") + n("coffee_filters") > 0) {
     setOnboarded(db, true);
     return true;
   }
