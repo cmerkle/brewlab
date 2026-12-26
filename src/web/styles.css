@@ -1358,7 +1358,7 @@ ol.timeline .ev.brew .ev-dot { border-color: var(--accent-text); background: var
 ol.timeline .ev:is(.roasted, .opened, .finished) .ev-dot { border-color: var(--text); }
 ol.timeline .ev:is(.frozen, .thawed) .ev-dot { border-color: var(--frozen); }
 ol.timeline .ev-text { display: flex; flex-direction: column; min-width: 0; }
-ol.timeline .ev-text > button.link { text-align: left; padding: 0; min-height: 0; }
+ol.timeline .ev-text > button.link { text-align: left; padding: 6px 0; margin-block: -6px; min-height: 0; }
 ol.timeline > li.gap { padding-left: 24px; }
 
 /* ---------- The Brew Log as a journal: month headers, a date block, the notes in full ---------- */
@@ -2051,7 +2051,7 @@ button.link.small, button.link:not(p button, li button), button.th-filter, butto
 button.link.small::before, button.link:not(p button, li button)::before, button.th-filter::before { content: ""; position: absolute; inset: -9px -5px; }
 button.th-sort::before { content: ""; position: absolute; inset: -5px 0; }
 .info-btn::before { content: ""; position: absolute; inset: -6px; }
-[data-testid="coffee-timeline"] li button.link, .brew-open:not(:has(.brew-line)) { padding-block: 6px; margin-block: -6px; }
+.brew-open:not(:has(.brew-line)) { padding-block: 6px; margin-block: -6px; }
 /* Settings rows: a long label wraps beside its control instead of pushing it to a line of its own. */
 .pref-row > :is(label, span):first-child:not(:last-child) { flex: 1 1 8em; min-width: 0; }
 /* Remaining on its own (no freshness to show beside it) takes the row. */
