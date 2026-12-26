@@ -580,3 +580,33 @@ test("a restore keeps a brewer's \"none\" for brew profiles; only gear from an e
     assert.deepEqual(rows, { "chose-none": null, "old-export": "aiden" });
   } finally { server.close(); db.close(); }
 });
+
+test("API: library recipes for an Aiden are saved as it brews them, and amounts it can't take are neither saved with settings nor sent", async () => {
+  const { app } = createApp(openDb(path.join(tmp, "library.db")));
+  const server = await new Promise((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
+  const call = async (method, url, body) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api${url}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    const aiden = (await call("POST", "/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
+    const made = (await call("POST", "/recipes/from-templates", { items: ["aiden-batch", "aiden-single-serve"].map((id) => ({ id, brewerId: aiden.id })) })).body.created;
+    assert.equal(made.length, 2);
+    for (const r of made) {
+      assert.deepEqual(A.aidenProblems(r.aidenProfile.profile), []);
+      assert.equal(A.profileBehind(r, r.aidenProfile), false, "the recipe and its settings say the same");
+    }
+    const listed = (await call("GET", "/setup/templates")).body.find((x) => x.id === "aiden-batch"), batch = made.find((r) => r.name === listed.name);
+    assert.deepEqual([listed.doseG, listed.waterG], [batch.doseG, batch.waterG], "the picker shows the amounts it saves");
+
+    const big = { name: "Too much", brewerId: aiden.id, method: "batch", doseG: 93.8, waterG: 1500, tempC: 94, steps: [] };
+    const profile = A.profileFromRecipe(big);
+    const no = await call("POST", "/recipes", { ...big, aiden: { profile } });
+    assert.equal(no.status, 400); assert.equal(no.body.field, "aiden"); assert.match(no.body.error, /82\.5 g/);
+    // Saved without them (an older client), then given a profile: not sent.
+    const old = (await call("POST", "/recipes", big)).body;
+    await call("PUT", `/recipes/${old.id}/aiden`, { profile, fromRecipe: null });
+    const before = stub.state.requests.length, send = await call("POST", `/aiden/recipes/${old.id}/send`);
+    assert.equal(send.status, 400); assert.match(send.body.error, /82\.5 g/); assert.equal(stub.state.requests.length, before, "nothing goes out");
+  } finally { server.closeAllConnections(); server.close(); }
+});

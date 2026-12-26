@@ -1,5 +1,5 @@
 // First-run setup ("onboarding") and settings.
-import { portableAidenJson } from "./aiden-store.js";
+import { libraryForAiden, portableAidenJson, storeAiden, takesAiden } from "./aiden-store.js";
 import fs from "node:fs";
 import { photosToRestore, restorePhotos, RESTORE_LIMIT } from "./backup-photos.js";
 import express, { type Response } from "express";
@@ -147,7 +147,7 @@ export function setupRouter(db: DB) {
     const existing = new Set((db.prepare("SELECT name, brewerId FROM recipes WHERE userId=?").all(uidOf(req)) as any[]).map((x) => `${x.name}::${x.brewerId}`));
     const only = typeof req.query.brewerId === "string" ? req.query.brewerId : undefined;
     res.json(
-      templatesByBrewer(ownedGear(db, uidOf(req)), only).map(({ template: t, rendered: x }) => ({
+      templatesByBrewer(ownedGear(db, uidOf(req)), only).map(({ template: t, rendered }) => ({ template: t, x: takesAiden(db, uidOf(req), rendered.brewerId) ? libraryForAiden(rendered, getSettings(db, uidOf(req)).aidenWater).recipe : rendered })).map(({ template: t, x }) => ({
         id: t.id, name: x.name, method: x.method, credit: t.credit ?? null, brewerId: x.brewerId, brewerName: x.brewerName,
         grinderName: x.grinderName, grindSetting: x.grindSetting, grindSize: x.grindSize, grinderId: x.grinderId, doseG: x.doseG, waterG: x.waterG, tempC: x.tempC,
         alreadyAdded: existing.has(`${x.name}::${x.brewerId}`),
@@ -169,16 +169,20 @@ export function setupRouter(db: DB) {
       for (const { id, brewerId } of pairs) {
         const tpl = catalogRecipe(id);
         if (!tpl) throw new Error(`Unknown recipe template "${id}"`);
-        const x = renderTemplate(tpl, owned, brewerId);
+        let x = renderTemplate(tpl, owned, brewerId);
         if (!x.compatible) throw new Error(`"${tpl.name}" needs a brewer you don't have`);
         if (db.prepare("SELECT 1 FROM recipes WHERE name=? AND brewerId IS ? AND userId=?").get(x.name, x.brewerId, uidOf(req))) {
           skipped++;
           continue;
         }
+        // A recipe for an Aiden is its settings: saved as the Aiden brews it, like the recipe editor does.
+        const fit = takesAiden(db, uidOf(req), x.brewerId) ? libraryForAiden(x, getSettings(db, uidOf(req)).aidenWater) : null;
+        if (fit) x = fit.recipe;
         const info = db.prepare(
           `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSize, steps, notes, favorite, starter, inventoryId, targetSec, userId, createdAt, updatedAt)
            VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSize, @steps, @notes, 0, 1, NULL, @targetSec, @uid, @t, @t)`,
         ).run({ ...x, steps: JSON.stringify(x.steps), uid: uidOf(req), t });
+        if (fit?.aiden) storeAiden(db, Number(info.lastInsertRowid), fit.aiden);
         created.push(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid)));
       }
     });

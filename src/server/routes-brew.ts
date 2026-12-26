@@ -44,7 +44,7 @@ import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenProblems, BASKET_METHOD, basketOf, basketTemp, maxDose, checkAidenProfile, portableAiden, pulsesLogged, readAidenProfile, recipeFingerprint, sameProfile, shiftProfileTemp, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "../shared/aiden.js";
-import { aidenBehind, aidenOf, CHANGED_ELSEWHERE, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
+import { aidenAmountProblem, aidenBehind, aidenOf, CHANGED_ELSEWHERE, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -719,9 +719,11 @@ export function brewRouter(db: DB) {
    * out = unchanged), checked first and stored in the same transaction, so the recipe is never saved without the
    * profile it came with (an imported brew.link, the assistant's suggestion, the editor's pending profile).
    */
-  const withAiden = (body: any, uid: number, brewerId: string | null, before: any) => {
+  const withAiden = (body: any, uid: number, vals: { brewerId: string | null; doseG: number; waterG: number; method: string | null }, before: any) => {
     if (body?.aiden === undefined) return null;
-    const next = nextAiden(db, uid, brewerId, aidenOf(before), body.aiden);
+    const next = nextAiden(db, uid, vals.brewerId, aidenOf(before), body.aiden);
+    const tooMuch = next.error == null && next.value ? aidenAmountProblem(vals, getSettings(db, uid).aidenWater) : null;
+    if (tooMuch) throw Object.assign(new Error(tooMuch), { field: "aiden" });
     // Marked as the profile's problem (`field: "aiden"`), so an import can save the recipe without it and say why.
     if (next.error != null) throw Object.assign(new Error(next.error), { field: "aiden" });
     return { value: next.value };
@@ -731,7 +733,7 @@ export function brewRouter(db: DB) {
     if (!p.success) return bad(res, firstError(p.error));
     try {
       const vals = recipeValues(p.data, uidOf(req));
-      const aiden = withAiden(req.body, uidOf(req), vals.brewerId, null);
+      const aiden = withAiden(req.body, uidOf(req), vals, null);
       const dup = identicalExists(vals, undefined, aiden?.value);
       if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.`, existing: recipeRow(dup) });
       res.json(db.transaction(() => {
@@ -763,7 +765,7 @@ export function brewRouter(db: DB) {
       const before = db.prepare("SELECT aidenProfile, updatedAt FROM recipes WHERE id=?").get(id) as { aidenProfile: string | null; updatedAt: string };
       // A save of the whole recipe as it was read (Send to Aiden's fitted one): not over changes made since.
       if (typeof req.body?.ifUpdatedAt === "string" && req.body.ifUpdatedAt !== before.updatedAt) return res.status(409).json({ error: CHANGED_ELSEWHERE, changed: true });
-      const aiden = withAiden(req.body, uidOf(req), vals.brewerId, before);
+      const aiden = withAiden(req.body, uidOf(req), vals, before);
       const dup = identicalExists(vals, id, aiden ? aiden.value : aidenOf(before));
       if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.` });
       db.transaction(() => {
