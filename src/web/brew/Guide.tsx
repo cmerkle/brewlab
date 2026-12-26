@@ -6,6 +6,12 @@ import { sizeLabel, sizeRange } from "../../shared/grindsize";
 import { useBrewVocab } from "./Advice";
 import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, fmtDialReference, fmtGrindNumber, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
 
+/** "20–35 clicks": the unit once when both ends have the same one. */
+const rangeWords = (low: string, high: string) => {
+  const unit = /^[\d.,]+( .+)$/.exec(low)?.[1];
+  return `${unit && high.endsWith(unit) ? low.slice(0, -unit.length) : low}–${high}`;
+};
+
 export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const all = useGrinders(), grinders = useDialGrinders(), blades = all.filter(isBlade);
   const words = useBrewVocab();
@@ -51,7 +57,7 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
                       {rec.ok ? (
                         <>
                           <td><strong>{rec.start}</strong></td>
-                          <td>{rec.low === rec.high ? "Single starting point" : `${rec.low} – ${rec.high}`}</td>
+                          <td>{rec.low === rec.high ? "Single starting point" : rangeWords(rec.low, rec.high)}</td>
                         </>
                       ) : !canGrind(g, m) ? (
                         <td colSpan={2} className="muted" title={rec.message}><span aria-label={`can't do ${METHOD_LABELS[m]}`}>—</span></td>

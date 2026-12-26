@@ -127,3 +127,10 @@ test("how much each person drank: said in ml of what the brew came to, else an e
   assert.deepEqual(drankShares([300], null), [1], "an amount means nothing without the brew's");
   assert.equal(caffeineShareMg({ caffeineMg: 600, share: 1, drankShare: 0.25 }), 150);
 });
+
+test("the daily average starts at the first cup ever logged", () => {
+  const cup = (d) => ({ brewedAt: new Date(2026, 11, d, 9).toISOString(), caffeineMg: 300 }), range = periodRange("30d", new Date(2026, 11, 20, 12));
+  assert.equal(dailyCaffeine([cup(20)], range).average, 300);
+  assert.equal(dailyCaffeine([cup(18)], range).average, 100);
+  assert.equal(dailyCaffeine([{ ...cup(1), brewedAt: new Date(2026, 9, 1).toISOString() }, cup(20)], range).average, 10, "brewing for longer than the period: all of it");
+});

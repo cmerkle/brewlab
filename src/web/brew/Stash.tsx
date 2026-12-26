@@ -249,7 +249,7 @@ export function useBagWindow(b: Bag) {
 /** Low-stock estimate at the bag's usual dose, the same as What should I brew's. */
 export function stock(b: Bag, brews: Brew[], lowCups: number): { text: string; tone: "warn" } | null {
   if (b.remainingG == null || b.status === "finished") return null;
-  if (b.remainingG <= 0) return { text: "Empty — mark it finished?", tone: "warn" };
+  if (b.remainingG <= 0) return { text: "Empty: mark finished?", tone: "warn" };
   const left = Math.floor(b.remainingG / usualDose(b.id, brews));
   if (left <= lowCups || left <= 0) return { text: left <= 0 ? "Less than one brew left" : `About ${left} brew${left === 1 ? "" : "s"} left`, tone: "warn" };
   return null;
@@ -403,7 +403,7 @@ export function Remaining({ b, act }: { b: Bag; act: ReturnType<typeof useBagAct
     }}>
       {b.remainingG == null && !act.sizing && <button type="button" className="link small" onClick={act.startSizing}>Add bag size</button>}
       {empty ? (
-        <button type="button" className="link small" onClick={act.startFinishing} data-testid="bag-empty-finish">None left: mark finished?</button>
+        <button type="button" className="link small" onClick={act.startFinishing} data-testid="bag-empty-finish">Empty: mark finished?</button>
       ) : act.canUse && !act.using && (
         <button type="button" className="link small" onClick={act.startUsing} aria-label={`Use coffee from ${b.name}`}>Use some</button>
       )}

@@ -69,15 +69,16 @@ test("older installs and exports are filled once: the library's value, else by k
 
 test("a recipe's steps at a machine: filling it is the screen's own step, the rest is listed", () => {
   const steps = [{ atSec: 0, label: "Fill reservoir to 1200g and start the brewer", targetWaterG: 1200, detail: "Half-batch switch off" }, { atSec: 360, label: "Stir the carafe", targetWaterG: 1200 }];
-  assert.deepEqual(machineSteps(steps, 1200), { before: [], fill: "Half-batch switch off", after: [steps[1]] });
+  assert.deepEqual(machineSteps(steps, 1200), { before: [], fill: "Half-batch switch off", after: [steps[1]], pours: 0 });
   // Anything more than "fill it and start" in its label is kept, and what comes first is listed first.
   const half = { atSec: 0, label: "Set the half-batch switch, then fill with 600 g of water and start", targetWaterG: 600 }, rinse = { atSec: 0, label: "Rinse the filter", targetWaterG: null };
-  assert.deepEqual(machineSteps([rinse, half], 600), { before: [rinse], fill: half.label, after: [] });
+  assert.deepEqual(machineSteps([rinse, half], 600), { before: [rinse], fill: half.label, after: [], pours: 0 });
+  // A recipe written for pouring by hand: the machine pours, so only its other steps are said.
+  const swirl = { atSec: 0, label: "Rinse", targetWaterG: null }, end = { atSec: 200, label: "Swirl", targetWaterG: null };
+  assert.deepEqual(machineSteps([swirl, { atSec: 0, label: "Bloom", targetWaterG: 60 }, { atSec: 40, label: "Pour", targetWaterG: 650 }, end], 650), { before: [swirl], fill: null, after: [end], pours: 2 });
   assert.equal(machineSteps([{ atSec: 0, label: "Pour to 600g", targetWaterG: 600 }], 600).fill, null);
   assert.equal(machineSteps(scaleSteps(steps, 1200, 900), 900).after.length, 1, "at another amount too");
-  const poured = [{ atSec: 0, label: "Bloom", targetWaterG: 60 }, { atSec: 45, label: "Pour", targetWaterG: 300 }];
-  assert.deepEqual(machineSteps(poured, 300), { before: [], fill: null, after: poured }, "nothing written is lost");
-  assert.deepEqual(machineSteps([], 300), { before: [], fill: null, after: [] });
+  assert.deepEqual(machineSteps([], 300), { before: [], fill: null, after: [], pours: 0 });
 });
 
 test("For next time on a drip machine never asks for a pouring technique", async () => {

@@ -136,7 +136,7 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
     try {
       const r = await api.post<{ added: boolean }>(`/api/discover/picks/${p.id}/add-to-inventory`);
       setInv("added");
-      const msg = r.added ? "Added to your Stash as an unopened bag." : "Already in your inventory.";
+      const msg = r.added ? "Added to your Stash as an unopened bag." : "Already in your Stash.";
       setInvMsg(msg);
       toast(msg);
       await reloadData(["bags"]);
@@ -172,10 +172,10 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
       {httpUrl(p.url) && <a className="small" href={httpUrl(p.url)!} target="_blank" rel="noreferrer noopener">Roaster page ↗</a>}
       <div className="row wrap card-actions">
         {inv === "added" ? (
-          <span className="tag in-inv" data-testid="in-inventory">In inventory</span>
+          <span className="tag in-inv" data-testid="in-inventory">In your Stash</span>
         ) : (
           <button className="primary" disabled={inv === "adding"} onClick={add} data-testid="add-to-inventory">
-            {inv === "adding" ? "Adding to inventory…" : "Add to inventory"}
+            {inv === "adding" ? "Adding…" : "Add to Stash"}
           </button>
         )}
         {!compact && (

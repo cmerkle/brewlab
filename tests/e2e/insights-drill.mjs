@@ -74,8 +74,8 @@ try {
   const limit = p.getByTestId("caffeine-limit-settings");
   await caffeineHelp(limit, true);
   await limit.getByLabel("Daily limit").fill("275");
-  await limit.getByRole("button", { name: "Save", exact: true }).click();
-  await waitText(p.getByText("Caffeine limit saved", { exact: true }), "Caffeine limit saved");
+  await limit.getByLabel("Daily limit").blur();
+  await p.waitForFunction(async () => { const s = await (await fetch("/api/settings")).json(); return (s.settings ?? s).dailyCaffeineLimitMg === 275; });
   await p.goto("/#/brew/insights");
   await p.getByRole("button", { name: period }).click();
   assert.equal(await made(p).textContent(), "0");

@@ -164,16 +164,16 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       {(brews.length > 0 || uses.length > 0) && (
         <MetricCards label="Coffee stats" className="coffee-stats" testId="coffee-stats" tiles={[
           { key: "dose", label: "Coffee used", value: String(Math.round(stats.usedG)), unit: "g", sub: plural(stats.cups, "cup"), testId: "coffee-used" },
-          ...(stats.cupsLeft != null ? [{ key: "cup" as const, label: "Cups left", value: String(stats.cupsLeft), sub: `Est. at ${Math.round(stats.usualDose! * 10) / 10} g/cup`, testId: "coffee-cups-left" }] : []),
+          ...(stats.cupsLeft != null ? [{ key: "cup" as const, label: "Cups left", value: String(stats.cupsLeft), sub: `Est. at ${Math.round(stats.serving! * 10) / 10} g/cup`, testId: "coffee-cups-left" }] : []),
           ...(speed ? [{ key: "ratio" as const, label: "Pace", value: speed.perDay.toFixed(1), unit: "g/day", sub: `Empty about ${fmtDate(speed.emptyOn)}`, testId: "coffee-pace" }] : []),
-          ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money.fmt(stats.costPerCup), sub: `At ${Math.round(stats.usualDose! * 10) / 10} g`, testId: "coffee-cost" }] : []),
+          ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money.fmt(stats.costPerCup), sub: `At ${Math.round(stats.serving! * 10) / 10} g`, testId: "coffee-cost" }] : []),
           ...(stats.lastBrewed ? [{ key: "time" as const, label: "Last brewed", value: relativeDayLabel(stats.lastBrewed), sub: fmtDate(stats.lastBrewed), testId: "coffee-last" }] : []),
           ...(stats.usualRecipe ? [{ key: "recipe" as const, label: "Usual recipe", value: stats.usualRecipe.name, sub: `${stats.usualRecipe.n} of ${plural(stats.cups, "cup")}`, testId: "coffee-usual" }] : []),
         ]} />
       )}
 
       <BrewsCard bag={b} brews={brews} dialogs={dialogs} meId={me.user?.id} />
-      <RecipesCard bag={b} recipes={bagRecipes} onBrew={(r) => setBrewing({ ...planFromRecipe(r), inventoryId: b.id })} />
+      <RecipesCard bag={b} canRecommend={canRecommend && b.status !== "finished"} recipes={bagRecipes} onBrew={(r) => setBrewing({ ...planFromRecipe(r), inventoryId: b.id })} />
       <TimelineCard events={timeline} bag={b} brews={brews} onOpen={(x) => dialogs.open(x)} />
 
       {(b.rating != null || b.notes || (b.others?.length ?? 0) > 0) && (
@@ -224,14 +224,14 @@ function BrewsCard({ bag, brews, dialogs, meId }: { bag: Bag; brews: Brew[]; dia
   );
 }
 
-function RecipesCard({ bag, recipes, onBrew }: { bag: Bag; recipes: Recipe[]; onBrew: (r: Recipe) => void }) {
+function RecipesCard({ bag, canRecommend, recipes, onBrew }: { bag: Bag; canRecommend: boolean; recipes: Recipe[]; onBrew: (r: Recipe) => void }) {
   return (
     <section className="card stack tight" data-testid="coffee-recipes">
       <header className="row between">
         <h3 className="eyebrow">Recipes</h3>
         {recipes.length > 0 && <a className="small" href={`#/brew/recipes/bag-${bag.id}`}>In Recipes ›</a>}
       </header>
-      {recipes.length === 0 ? <p className="muted small">No recipes are linked to this coffee. A recipe's Coffee field links it; Recommend a brew… (in ⋯) writes one.</p> : (
+      {recipes.length === 0 ? <p className="muted small">No recipes are linked to this coffee. To link one, open it in <a href="#/brew/recipes">Recipes</a> and set its Coffee.{canRecommend ? " Or let AI write one: Recommend a brew… in the ⋯ menu above." : ""}</p> : (
         <ul className="plain coffee-recipes">
           {recipes.map((r) => (
             <li key={r.id} className="row between">

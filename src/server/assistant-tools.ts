@@ -387,7 +387,10 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           if (day === today) todayMg += mg;
           if (date >= from && date < to) days.set(day, (days.get(day) ?? 0) + mg);
         }
-        const calendarDays = Math.max(1, Math.round((+to - +from) / 86_400_000));
+        // The average starts at the first cup ever logged, as in Insights.
+        const began = cups.filter((cup) => caffeineShareMg(cup) > 0).map((cup) => dayKey(brewDate(cup.brewedAt))).sort()[0];
+        const since = began && began > dayKey(from) && began <= dayKey(end) ? Date.parse(began) : Date.parse(dayKey(from));
+        const calendarDays = Math.max(1, Math.round((Date.parse(dayKey(end)) - since) / 86_400_000) + 1);
         const total = [...days.values()].reduce((sum, mg) => sum + mg, 0);
         const perDay = [...days].sort(([a], [b]) => b.localeCompare(a)).slice(0, 30)
           .map(([date, mg]) => ({ date, estimatedCaffeineMg: Math.round(mg) }));

@@ -387,7 +387,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           {d.taps.length > 0 && <p className="muted small insight-foot" data-testid="cum-grams-uses">Includes {grams(wholeGrams(d.taps.reduce((sum, u) => sum + u.grams, 0)))} taken with Use coffee.</p>}
         </EventChart>
 
-        <EventChart testId="chart-cum-spend" title={sharedStash ? "Household spend on beans" : "Spent on beans"} events={spend.events}
+        <EventChart testId="chart-cum-spend" title={sharedStash ? "Household spend on bags" : "Spent on bags"} events={spend.events}
           range={d.range} unit={unit} format={money} sub={me.signin ? `Purchases in ${stashSubject}` : "By purchase date"}
           onDay={(title, value, bags) => openDrill(title, value, { bags })}>
           {spend.skipped > 0 && <p className="muted small insight-foot">{spend.skipped} bag{spend.skipped === 1 ? " has" : "s have"} no price or purchase date.</p>}

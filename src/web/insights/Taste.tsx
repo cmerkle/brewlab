@@ -718,7 +718,7 @@ function SettingsVsOutcome({ c, kind = "brew" }: { c: Ctx; kind?: SettingKind })
         <div className="taste-panels taste-panels-even">
           {charts.map((s) => (
             <Panel key={s.id} title={s.label === "Grind" ? <>Grind <span className="muted small">{s.unit}</span></> : s.label} testId="taste-scatter"
-              foot={`${s.points.length} cups · ${T.coffeesIn(s.points.map((p) => p.brew))} coffees${s.unit && s.label !== "Grind" ? ` · ${s.unit}` : ""}${s.offDial ? ` · ${s.offDial} off this grinder's dial left out` : ""}`}>
+              foot={`${plural(s.points.length, "cup")} · ${plural(T.coffeesIn(s.points.map((p) => p.brew)), "coffee")}${s.unit && s.label !== "Grind" ? ` · ${s.unit}` : ""}${s.offDial ? ` · ${s.offDial} off this grinder's dial left out` : ""}`}>
               <Scatter mono id={s.id} points={s.points} groups={s.groups} show={s.show} outcome={o.outcome} say={centred ? sayDev : o.say} yAxis={yAxis} onOpen={c.onOpen} />
             </Panel>
           ))}

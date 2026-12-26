@@ -125,7 +125,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`openOnBrew`: `openedDate` = the brew's local day, not before `roastDate`; open or finished bags are left alone).
   **Coffee page** (`#/brew/stash/bag-<id>`, `src/web/brew/Coffee.tsx`; the card's name is a link stretched over the card, its
   buttons above it): header, Freshness and Remaining, Dialing in, stat cards, Brews and Recipes, then Timeline, notes and Details.
-  Stat cards use `bagStats` in coffee.ts (used, cups left at the median dose, pace, cost per cup, last brewed, usual recipe).
+  Stat cards use `bagStats` in coffee.ts (used, cups left and cost per cup at `serving` = the median of dose × your share, so a shared pot isn't one cup, pace, last brewed, usual recipe).
   *Dialing in* (`DialIn.tsx`, logic in `src/shared/dialin.ts`; tabs
   Best / Settings / Compare / Compass / Progress, a per-device pref: *Next cup* (`nextCup` over the cups like the latest = same brewer
   and grinder (`comparableTo`, owner's choice; recipe and water vary): repeat / back to the best (`changesBetween`) / same (the best had the latest's exact settings: brew it again) / adjust = the first change `adviseFromRules` gives, the rest

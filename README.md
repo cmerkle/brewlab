@@ -238,7 +238,7 @@ With sign-in off, `/metrics` is open like the rest of the app: keep Brewlab on y
 | --- | --- |
 | `brewlab_caffeine_estimated_by_day_milligrams` | Logged days in the last 400 local days, plus today |
 | `brewlab_caffeine_estimated_window_milligrams` | Estimated total by window, such as `window="today"` |
-| `brewlab_caffeine_daily_average_window_milligrams` | Average per calendar day in the window |
+| `brewlab_caffeine_daily_average_window_milligrams` | Average per calendar day in the window, from the first cup logged |
 | `brewlab_caffeine_daily_limit_milligrams` | Each account’s configured reference limit |
 
 History metrics carry their time in a label (`brews_by_month_total{month}`, `brews_by_day_total{day}` for the last 400 days, `brews_by_weekday_hour_total{weekday,hour}`, `spent_by_month_total`, `bags_bought_by_month_total`, `coffee_bought_by_month_grams_total`, `coffee_brewed_cost_by_month_total`), so charts show your whole history from the first scrape. Also: `brews_by_ratio_total`, per-method averages (dose, ratio, time, temperature), every bag you've had by roaster / origin / roast level / process with average bag ratings, `bags_by_tasting_note_total`, price per kg, cost per brew, and how long bags last.

@@ -256,7 +256,9 @@ const FILL_WORDS = /^(?:fill|add|pour|put|start|brew|brewing|turn|switch|press|o
  * all the water is "fill it and start", which the screen says itself (`fill`: anything more it says); what comes before the brew starts
  * goes `before`, and the rest are listed `after`.
  */
-export function machineSteps(steps: readonly Step[], water: number | null): { before: Step[]; fill: string | null; after: Step[] } {
+export function machineSteps(all: readonly Step[], water: number | null): { before: Step[]; fill: string | null; after: Step[]; /** Pours written for doing it by hand (2+ rising amounts): left out, the brewer pours. */ pours: number } {
+  const amounts = all.flatMap((s) => (s.targetWaterG != null ? [s.targetWaterG] : [])), pours = new Set(amounts).size > 1 ? amounts.length : 0;
+  const steps = pours ? all.filter((s) => s.targetWaterG == null) : all;
   const at = steps.findIndex((s) => s.targetWaterG != null);
   const fills = at >= 0 && (water == null || steps[at].targetWaterG! >= water - 0.5);
   const prep = (s: Step) => s.targetWaterG == null && !s.atSec;
@@ -267,5 +269,5 @@ export function machineSteps(steps: readonly Step[], water: number | null): { be
   const words = step ? step.label.split(/[^\p{L}\p{N}.,]+/u).map((x) => x.replace(/[.,]+$/, "")).filter(Boolean) : [];
   const says = step && !words.every((x) => FILL_WORDS.test(x)) ? step.label.replace(/[.\s]*$/, "") : null;
   const fill = step ? [says, step.detail].filter(Boolean).join(". ") || null : null;
-  return { before, fill, after: [...lead.filter((s) => !prep(s)), ...steps.slice(fills ? at + 1 : lead.length)] };
+  return { before, fill, pours, after: [...lead.filter((s) => !prep(s)), ...steps.slice(fills ? at + 1 : lead.length)] };
 }

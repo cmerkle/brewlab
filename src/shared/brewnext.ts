@@ -41,6 +41,9 @@ export function usualDose(bagId: number, brews: { inventoryId: number | null; do
   return its.length ? median(its.map((b) => b.doseG)) : all.length ? median(all.slice(0, 20).map((b) => b.doseG)) : 18;
 }
 
+/** One cup of yours from a bag: `usualDose` by your share of each brew, so a pot for two isn't one cup. */
+const serving = (bagId: number, brews: NextBrew[]) => usualDose(bagId, brews.map((b) => ({ inventoryId: b.inventoryId, doseG: b.doseG * (b.share ?? 1) })));
+
 /** Order to reach for bags in: open ones first (they stale fastest), at their peak before past it, resting ones last. */
 function rank(b: NextBag): number {
   const open = b.status === "open";
@@ -105,7 +108,7 @@ export function brewNext(bags: NextBag[], brews: NextBrew[], recipes: NextRecipe
     .slice(0, limit)
     .map(({ b, cups }) => {
       const r = pickRecipe(b, brews, recipes, levelOf, sizes);
-      return { bagId: b.id, recipeId: r?.id ?? null, why: whyBag(b), recipeWhy: r?.why ?? null, cupsLeft: cups };
+      return { bagId: b.id, recipeId: r?.id ?? null, why: whyBag(b), recipeWhy: r?.why ?? null, cupsLeft: b.remainingG == null ? null : Math.floor(b.remainingG / serving(b.id, brews)) };
     });
 }
 

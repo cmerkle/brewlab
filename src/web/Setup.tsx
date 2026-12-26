@@ -134,8 +134,8 @@ function Welcome({ empty, onFresh, onDone }: { empty: boolean; onFresh: () => vo
           <span>A sample setup with fictional coffees. You can run setup later from More → Settings.</span>
         </button>
         <button className="choice" onClick={() => file.current?.click()} disabled={busy}>
-          <strong>Restore a backup</strong>
-          <span>A Brewlab export (More → Settings → Backups → Export all data).</span>
+          <strong>Restore an export</strong>
+          <span>The JSON file from your other Brewlab: Settings → Data → Export all data (JSON).</span>
         </button>
       </div>
       <input ref={file} type="file" accept="application/json,.json" hidden aria-label="Brewlab export file"
@@ -346,11 +346,15 @@ function CurrencyField() {
   const code = settings.currency;
   const all = useMemo(() => currencyCodes().map((c) => ({ c, l: `${c} · ${currencyName(c)}` })), []);
   const opt = (c: string) => <option key={c} value={c}>{all.find((x) => x.c === c)?.l ?? c}</option>;
+  const { me } = useMe();
+  // Bags kept to themselves by others in the household: their prices change too, unseen here.
+  const unseen = settings.sharing?.stash === false && (me.household?.length ?? 0) > 1;
   const priced = bags.filter((b) => b.price != null);
   const pick = (next: string) => {
     if (next === code) return;
     const n = priced.length, was = priced[0]?.price ?? 0;
     if (n && !confirm(`Show prices in ${next}? ${n === 1 ? "The price" : `The ${n} prices`} already saved keep${n === 1 ? "s its" : " their"} number, so ${fmtMoney(was, code, { named: true })} becomes ${fmtMoney(was, next, { named: true })}. Nothing is converted.`)) return;
+    if (!n && unseen && !confirm(`Change the household's currency to ${next}? Prices others have saved keep their number and are shown in ${next}. Nothing is converted.`)) return;
     act(() => saveSettings({ currency: next }), `Prices are now in ${next}`);
   };
   return (

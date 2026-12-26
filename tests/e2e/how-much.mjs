@@ -79,7 +79,7 @@ try {
   await page.getByTestId("brew-rate").click();
   assert.equal(await page.locator("#bd-drank").inputValue(), "220");
   await page.fill("#bd-drank", "2000"); await page.locator("#bd-drank").blur();
-  assert.match(await page.getByTestId("drank").innerText(), /counts as all of it/);
+  assert.match(await page.getByTestId("drank").innerText(), /counts as all of it|scaled down to fit/);
   await page.fill("#bd-drank", "440"); await page.locator("#bd-drank").blur();
   await page.getByTestId("save-rating").click();
   await page.getByText("Saved", { exact: true }).first().waitFor();

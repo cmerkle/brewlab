@@ -7,7 +7,7 @@ import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo } from "../ui";
+import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -153,6 +153,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
   // snapshot travels with the edits, so a reopened editor still compares with the library's own values.
   const [opened] = useState<string>(() => resume?.pristine ?? JSON.stringify({ f, spans, cannot, notes, ranges, info }));
   useReportEdits(onEdit, { f, spans, cannot, notes, ranges, info, pristine: opened });
+  const close = useDiscardGuard({ f, spans, cannot, notes, ranges, info }, onClose, onEdit != null);
   const [saving, setSaving] = useState(false);
   // The copy Save installed: a retry (after a failed edit, or a second tap) saves to it instead of installing again.
   const installed = useRef<GearT | null>(null);
@@ -294,8 +295,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
   };
 
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : "Add gear"} onClose={onClose}
-      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
+    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : "Add gear"} onClose={close}
+      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
       <div className="stack form grouped">
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
             the library's, not the model's. */}
