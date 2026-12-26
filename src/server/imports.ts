@@ -1,3 +1,4 @@
+import { currencyCode, type PriceFrom } from "../shared/money.js";
 import { readDecaffeination, separateDecaffeination, type Decaffeination } from "../shared/decaffeination.js";
 // "Import the details". Both paths only return a DRAFT; nothing is saved.
 // Never invent a field the source does not state — leave it blank.
@@ -26,6 +27,8 @@ export interface BagDraft {
   price?: number;
   /** Currency of price, only when explicitly stated by the source. */
   priceCurrency?: string;
+  /** Set when `price` was converted into the household's currency: what the source said and the rate (rates.ts). */
+  priceFrom?: PriceFrom;
   tastingNotes?: string;
   /** Stated details with no dedicated field (region) → notes. */
   details?: string;
@@ -523,11 +526,12 @@ export async function importLinkWithSearch(url: string, deps = {
     const value = searched[k];
     if ((draft as any)[k] != null || value == null || (typeof value === "string" && !value.trim()) || (typeof value === "number" && !Number.isFinite(value))) continue;
     (draft as any)[k] = typeof value === "string" ? value.trim() : value;
-    if (k === "price") draft.priceCurrency = "USD";
+    if (k === "price") { const c = currencyCode(hit.priceCurrency); if (c) draft.priceCurrency = c; else delete draft.priceCurrency; }
     aiFields.push(k);
   }
   // Web search can identify the currency of an otherwise unattributed matching price.
-  if (!draft.priceCurrency && draft.price != null && hit.price != null && draft.price === hit.price) { draft.priceCurrency = "USD"; aiFields.push("price"); }
+  const hitCurrency = currencyCode(hit.priceCurrency);
+  if (!draft.priceCurrency && hitCurrency && draft.price != null && draft.price === hit.price) { draft.priceCurrency = hitCurrency; if (!aiFields.includes("price")) aiFields.push("price"); }
   if (!aiFields.length) return page;
   const result = finalize(draft, "link+search");
   if (!result.found) return page;
@@ -671,8 +675,9 @@ export async function lookupOnline(known: LookupInput, deps = { search: lookupBa
   // 2. What the search reported from that page fills the gaps.
   const searched = { ...hit, ...separateDecaffeination(hit.processMethod, hit.decaffeination) };
   for (const k of ["name", "roaster", "origin", "processMethod", "decaffeination", "roastLevel", "tastingNotes", "details", "amountG", "price"] as const) put(k, searched[k], "search");
-  if (sources.price === "search") { draft.priceCurrency = "USD"; sources.priceCurrency = "search"; }
-  else if (!draft.priceCurrency && draft.price != null && hit.price != null && draft.price === hit.price) { draft.priceCurrency = "USD"; sources.priceCurrency = "search"; }
+  // The search's currency goes with its own price, or with the page's when the page gave the same amount without one.
+  const hitCurrency = currencyCode(hit.priceCurrency);
+  if (hitCurrency && (sources.price === "search" || (!draft.priceCurrency && draft.price != null && draft.price === hit.price))) { draft.priceCurrency = hitCurrency; sources.priceCurrency = "search"; }
   draft.url = url;
   const n = Object.keys(sources).filter((k) => k !== "priceCurrency").length;
   return {

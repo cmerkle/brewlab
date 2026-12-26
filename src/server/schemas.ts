@@ -3,6 +3,7 @@ import { CATEGORIES, GearCareOwnSchema } from "./catalog.js";
 import { z } from "zod";
 import { httpUrl } from "../shared/url.js";
 import { METHODS, toGrindNumber } from "../shared/grind.js";
+import { currencyCode } from "../shared/money.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
 import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
@@ -23,7 +24,7 @@ export const LIMITS = {
   tempC: { min: 0, max: 100, step: 1 },
   rating: { min: 0.5, max: 5, step: 0.5 },
   amountG: { min: 1, max: 10000, step: 1 },
-  price: { min: 0, max: 10000, step: 0.01 },
+  price: { min: 0, max: 100_000_000, step: 0.01 },
   totalTimeSec: { min: 0, max: 36000, step: 1 },
   targetWaterG: { min: 0, max: 5000, step: 1 },
   atSec: { min: 0, max: 36000, step: 1 },
@@ -44,6 +45,9 @@ const date = z
   .nullable()
   .optional()
   .or(z.literal("").transform(() => null));
+
+/** The currency of a price (ISO 4217); left out = the household's. */
+const currency = z.string().refine((c) => currencyCode(c) != null, "Currency must be a three-letter code like USD or GBP").transform((c) => currencyCode(c)).nullable().optional();
 
 const coffeejsonIndex = z.number().int().nonnegative().optional();
 
@@ -283,6 +287,8 @@ export const RecommendationSchema = z
     tastingNotes: z.string().max(1000).nullable().optional(),
     roastLevel: z.string().max(100).nullable().optional(),
     priceAmount: z.number().nullable().optional(),
+    /** The currency of priceAmount; left out = the household's. */
+    priceCurrency: currency,
     priceText: z.string().max(100).nullable().optional(),
     url: linkUrl,
     ...coffeeExtras,
@@ -381,6 +387,7 @@ export const CandidateSchema = z.object({
   roastLevel: str(100),
   ...coffeeExtras,
   priceAmount: z.number().nullable().optional(),
+  priceCurrency: currency,
   priceText: str(100),
   url: linkUrl,
   whyFit: str(2000),

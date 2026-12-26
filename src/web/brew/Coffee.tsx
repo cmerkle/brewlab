@@ -5,7 +5,7 @@ import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/
 import { DECAFFEINATION_METHODS } from "../../shared/decaffeination";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
-import { useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel } from "../ui";
+import { useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { freshnessAge, REST_STATE_LABELS, type RestState } from "../../shared/stash";
@@ -66,7 +66,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const best = rated.reduce<Brew | null>((m, x) => (!m || x.rating! > m.rating! || (x.rating === m.rating && x.brewedAt > m.brewedAt) ? x : m), null);
   const bestAges = best ? agesAt(b, new Date(best.brewedAt)) : null;
   const stats = useMemo(() => bagStats(b, brews, uses), [b, brews, uses]);
-  const elev = useElevation();
+  const elev = useElevation(), money = useMoney();
   const usedG = stats.usedG;
   const speed = b.status === "open" ? pace(b.remainingG, usedG, now.open) : null;
   const timeline = useMemo(() => bagTimeline(b, [...brews].reverse(), uses), [b, brews, uses]);
@@ -76,7 +76,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   if (b.decaffeination && b.decaffeination !== "none") chips.push(b.decaffeination === "decaf" ? "Decaf" : `Decaf · ${DECAFFEINATION_METHODS[b.decaffeination]}`);
   const facts: [string, React.ReactNode, string?][] = [
     ["Roasted", b.roastDate ? <>{fmtDate(b.roastDate)}<span className="muted"> · {dayLabel(daysSince(b.roastDate) ?? 0).toLowerCase()} ago</span></> : "—", "coffee-roasted"],
-    ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && `$${b.price}`, b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
+    ["Bought", b.purchaseDate || b.price != null ? [b.purchaseDate && fmtDate(b.purchaseDate), b.price != null && money.whole(b.price), b.amountG != null && `${b.amountG} g`].filter(Boolean).join(" · ") : "—"],
     ["Opened", b.openedDate ? <>{fmtDate(b.openedDate)}{now.open != null && !b.finishedDate && <span className="muted"> · open {days(now.open)}</span>}</> : "Not yet", b.openedDate ? "bag-opened" : undefined],
     ...(b.frozenPeriods.length ? [["Frozen", activeFreeze ? `Since ${fmtDate(activeFreeze.from)} · ${durationLabel((at.getTime() - Date.parse(activeFreeze.from)) / 86400000)}` : `${plural(b.frozenPeriods.length, "time")} · ${durationLabel(age.frozenDays)} in all`] as [string, React.ReactNode]] : []),
     ...(b.finishedDate ? [["Finished", fmtDate(b.finishedDate)] as [string, React.ReactNode]] : []),
@@ -163,7 +163,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
           { key: "dose", label: "Coffee used", value: String(Math.round(stats.usedG)), unit: "g", sub: plural(stats.cups, "cup"), testId: "coffee-used" },
           ...(stats.cupsLeft != null ? [{ key: "cup" as const, label: "Cups left", value: String(stats.cupsLeft), sub: `Est. at ${Math.round(stats.usualDose! * 10) / 10} g/cup`, testId: "coffee-cups-left" }] : []),
           ...(speed ? [{ key: "ratio" as const, label: "Pace", value: speed.perDay.toFixed(1), unit: "g/day", sub: `Empty about ${fmtDate(speed.emptyOn)}`, testId: "coffee-pace" }] : []),
-          ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money(stats.costPerCup), sub: `At ${Math.round(stats.usualDose! * 10) / 10} g`, testId: "coffee-cost" }] : []),
+          ...(stats.costPerCup != null ? [{ key: "cost" as const, label: "Cost per cup", value: money.fmt(stats.costPerCup), sub: `At ${Math.round(stats.usualDose! * 10) / 10} g`, testId: "coffee-cost" }] : []),
           ...(stats.lastBrewed ? [{ key: "time" as const, label: "Last brewed", value: relativeDayLabel(stats.lastBrewed), sub: fmtDate(stats.lastBrewed), testId: "coffee-last" }] : []),
           ...(stats.usualRecipe ? [{ key: "recipe" as const, label: "Usual recipe", value: stats.usualRecipe.name, sub: `${stats.usualRecipe.n} of ${plural(stats.cups, "cup")}`, testId: "coffee-usual" }] : []),
         ]} />
@@ -201,8 +201,6 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   );
 }
 
-/** A price the way the bag's price is shown (a dollar sign, two decimals). */
-const money = (n: number) => "$" + n.toFixed(2);
 
 function BrewsCard({ bag, brews, dialogs, meId }: { bag: Bag; brews: Brew[]; dialogs: ReturnType<typeof useBrewDialogs>; meId: number | undefined }) {
   const [all, setAll] = useState(false);

@@ -5,6 +5,7 @@
 // what's already there.
 
 import { versionMatch } from "./variants.js";
+import { fmtMoney } from "./money.js";
 export const ITEMS_FORMAT = "brewlab-items";
 export const ITEMS_VERSION = 1;
 /** Largest file read (characters) and most items per kind. */
@@ -16,7 +17,7 @@ export const ITEM_KINDS: ItemKind[] = ["gear", "waters", "bags", "recipes"];
 export const ITEM_LABELS: Record<ItemKind, string> = { gear: "Gear", waters: "Water recipes", bags: "Coffees (bags)", recipes: "Recipes" };
 
 type Row = Record<string, any>;
-export interface ItemsFile { format: typeof ITEMS_FORMAT; version: number; app?: string; exportedAt?: string; personal?: boolean; gear: Row[]; waters: Row[]; bags: Row[]; recipes: Row[] }
+export interface ItemsFile { format: typeof ITEMS_FORMAT; version: number; app?: string; exportedAt?: string; personal?: boolean; /** What the bags' prices are in (ISO 4217); left out by versions before the currency setting, whose prices were USD. */ currency?: string; gear: Row[]; waters: Row[]; bags: Row[]; recipes: Row[] }
 
 /** What travels for each kind: the fields its editor saves, plus the id (to relink) and, for gear, its library id. */
 export const FIELDS: Record<ItemKind, string[]> = {
@@ -31,8 +32,8 @@ export const PERSONAL_BAG_FIELDS = ["purchaseDate", "openedDate", "finishedDate"
 const pick = (r: Row, keys: string[]) => Object.fromEntries(keys.filter((k) => r[k] !== undefined).map((k) => [k, r[k]]));
 
 /** The file for the items chosen (all of a kind when its pick is "all"). */
-export function buildItemsFile(data: Record<ItemKind, Row[]>, chosen: Record<ItemKind, "all" | Set<number | string>>, opts: { personal: boolean; app?: string; now?: Date }): ItemsFile {
-  const out = { format: ITEMS_FORMAT, version: ITEMS_VERSION, app: opts.app, exportedAt: (opts.now ?? new Date()).toISOString(), personal: opts.personal } as ItemsFile;
+export function buildItemsFile(data: Record<ItemKind, Row[]>, chosen: Record<ItemKind, "all" | Set<number | string>>, opts: { personal: boolean; app?: string; now?: Date; currency?: string }): ItemsFile {
+  const out = { format: ITEMS_FORMAT, version: ITEMS_VERSION, app: opts.app, exportedAt: (opts.now ?? new Date()).toISOString(), personal: opts.personal, ...(opts.personal && opts.currency ? { currency: opts.currency } : {}) } as ItemsFile;
   for (const k of ITEM_KINDS) {
     const c = chosen[k];
     const rows = data[k].filter((r) => c === "all" || c.has(r.id));
@@ -140,16 +141,28 @@ type Call = <T = any>(method: "POST" | "PUT", url: string, body: unknown) => Pro
  * Runs a planned import through the API (`call` is the app's fetch): items you already have are only linked to; new
  * ones (not in `skip`) are saved in order, and each saved item's id is noted so later items link to it. Library gear
  * is installed from the library first (it stays linked), then given the file's fields. One failure doesn't stop the rest.
+ * `currency`: what the file's prices are in and what they become here; with no exchange rate a bag is saved without its price.
  */
-export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, call: Call): Promise<ImportOutcome[]> {
+export async function runImport(plan: PlannedItem[], skip: Set<PlannedItem>, call: Call, currency?: { from: string; to: string }): Promise<ImportOutcome[]> {
   const ids = emptyIdMap();
   for (const p of plan) if (p.existingId != null && p.item.id != null) ids[p.kind].set(String(p.item.id), p.existingId);
   const out: ImportOutcome[] = [];
+  const priced = currency && currency.from !== currency.to ? plan.filter((p) => p.kind === "bags" && p.existingId == null && !skip.has(p) && typeof p.item.price === "number") : [];
+  const converted = new Map<PlannedItem, number | null>();
+  if (priced.length) {
+    const r = await call<{ prices: (number | null)[] }>("POST", "/api/import/prices", { from: currency!.from, amounts: priced.map((p) => p.item.price) }).catch(() => null);
+    priced.forEach((p, i) => converted.set(p, r?.prices[i] ?? null));
+  }
   for (const p of plan) {
     if (p.existingId != null || skip.has(p)) continue;
     let note: string | undefined;
     try {
       const body = bodyFor(p.kind, p.item, ids);
+      if (converted.has(p)) {
+        const to = converted.get(p)!, was = fmtMoney(p.item.price, currency!.from, { named: true });
+        body.price = to;
+        note = to == null ? `saved without its price (${was}; there's no exchange rate for it)` : `price converted from ${was} to ${fmtMoney(to, currency!.to, { named: true })}`;
+      }
       if (p.kind === "recipes" && p.item.aiden && body.brewerId == null) note = "saved without its Aiden settings (the brewer wasn't imported or matched)";
       let saved: { id: number | string };
       if (p.kind === "gear") {

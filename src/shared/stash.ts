@@ -1,5 +1,6 @@
 // Stash sorting, search and filters (pure functions, shared so they can be unit-tested).
 export { varietiesOf } from "./composition.js";
+import { DEFAULT_CURRENCY, fmtMoney } from "./money.js";
 import { elevationMid, inUnit } from "./elevation.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, varietiesOf, type Component } from "./composition.js";
 import { fold, ratingValue, type DateDef, type FacetDef } from "./filters.js";
@@ -92,7 +93,7 @@ function elevationWords(b: SortableBag): string[] {
   return ends.flatMap((m) => [inUnit(m, "m"), inUnit(m, "ft")]).flatMap((n) => [String(n), n.toLocaleString("en-US")]);
 }
 
-export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) => string = (d) => d): boolean {
+export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) => string = (d) => d, currency = DEFAULT_CURRENCY): boolean {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const dates = [b.roastDate, b.purchaseDate, b.openedDate, b.finishedDate].filter(Boolean) as string[];
@@ -103,7 +104,7 @@ export function bagMatches(b: SortableBag, query: string, fmtDate: (d: string) =
     ...dates, ...dates.map(fmtDate), ...monthNames,
     ...elevationWords(b), ...((b as { elevationBands?: string[] }).elevationBands ?? []),
     b.rating != null ? `${b.rating} ${b.rating}★ ${b.rating} stars` : "",
-    b.price != null ? `${b.price} $${b.price}` : "",
+    b.price != null ? `${b.price} ${fmtMoney(b.price, currency, { whole: true })} ${fmtMoney(b.price, currency)}` : "",
   ].filter(Boolean).join(" \u0000 "));
   return words.every((w) => hay.includes(w));
 }

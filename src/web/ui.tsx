@@ -1,3 +1,4 @@
+import { DEFAULT_CURRENCY, currencyCode, currencyDecimals, fmtMoney, priceFromWords, type PriceFrom } from "../shared/money";
 import { DEFAULT_BREW_NEXT, type BrewNextSettings } from "../shared/brewnext";
 import { DEFAULT_AIDEN_WATER, type AidenWater } from "../shared/aidenwater";
 import { DEFAULT_GEAR_CARE, type CareItem, type CareTask, type GearCareSettings } from "../shared/care";
@@ -83,6 +84,8 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 
 export interface Settings {
   dailyCaffeineLimitMg: number;
+  /** The household's currency (ISO 4217): what bag prices are in. */
+  currency: string;
   tempUnit: "C" | "F"; elevationUnit: ElevationUnit; elevationBand: number | null; waterUnit: "g" | "oz"; defaultRatio: number; discoverEnabled: boolean; assistantEnabled: boolean; assistantWebSearch: boolean; assistantKeepDays: number;
   /** Settings → App → Appearance colours (per person; light/dark is per device). */
   appearance: Appearance;
@@ -150,7 +153,7 @@ interface Data {
 }
 const Ctx = createContext<Data | null>(null);
 export const DEFAULT_SETTINGS: Settings = {
-  dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
+  dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG, currency: DEFAULT_CURRENCY,
   tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: DEFAULT_APPEARANCE,
   prefs: emptyPrefs(), palateNotes: "", dismissedSuggestions: [],
@@ -1213,6 +1216,24 @@ export function useTemp() {
     fmt: (c: number | null | undefined) => (c == null ? "" : unit === "F" ? `${Math.round(cToF(c))}°F` : `${Math.round(c * 10) / 10}°C`),
   };
 }
+/** The household's currency and amounts written in it: `fmt` always with its decimals, `whole` without them on a whole amount. */
+export function useMoney() {
+  const code = useData().settings.currency ?? DEFAULT_CURRENCY;
+  return useMemo(() => ({ code, decimals: currencyDecimals(code), fmt: (n: number) => fmtMoney(n, code), whole: (n: number) => fmtMoney(n, code, { whole: true }) }), [code]);
+}
+/**
+ * A price an import or lookup found, as it's told under the form: converted (what the source said, the rate and its day), or left
+ * out because its currency isn't stated or has no rate. Null when it was filled as it is.
+ */
+export function foundPriceNote(d: { price?: unknown; priceCurrency?: unknown; priceFrom?: any } | undefined, code: string): string | null {
+  if (d?.price == null) return null;
+  if (d.priceFrom) return `Price: ${priceFromWords(d.priceFrom as PriceFrom, fmtDate)}. Change it if you paid something else.`;
+  const from = currencyCode(d.priceCurrency);
+  if (from === code) return null;
+  return from ? `The page's price is ${fmtMoney(Number(d.price), from, { named: true })}. There's no exchange rate for it, so it wasn't filled in: enter what you paid.`
+    : `The page's price is ${d.price}, but it doesn't say in which currency, so it wasn't filled in: check the page and enter what you paid.`;
+}
+
 /** The person's elevation unit (settings.elevationUnit) and elevations formatted in it. */
 export function useElevation() {
   const { settings } = useData();

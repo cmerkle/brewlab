@@ -1,3 +1,4 @@
+import { currencyDecimals, fmtMoney } from "../../shared/money";
 import { httpUrl } from "../../shared/url";
 import { splitTags, statedText } from "../../shared/stash";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -6,7 +7,7 @@ import { blendWords, varietySuggestions, type Component } from "../../shared/com
 import { decafWords, separateDecaffeination, type Decaffeination } from "../../shared/decaffeination";
 import { BlendFields, DecaffeinationField, EMPTY_PART, formPart, type FormPart } from "../brew/Stash";
 import { api, ApiError, type Avoid, type Edition, type Pick, type Tasting } from "../api";
-import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu } from "../ui";
+import { useData, useDemo, useVocab, useElevation, ElevationInput, TagInput, ListTextInput, useUsedValues, asSuggestions, Field, ChoiceField, FullScreen, ErrorBox, NumInput, fmtDate, confirmDiscard, CardHead, Info, Menu, useMoney, foundPriceNote } from "../ui";
 import { Taste } from "./Taste";
 
 interface Board {
@@ -115,8 +116,11 @@ const roastText = (v: string | null | undefined) => { const r = stated(v); retur
 const coffeeLine = (c: { species?: string | null; variety?: string | null; producer?: string | null; elevationLow?: number | null; elevationHigh?: number | null; components?: Component[] | null }, fmt: (e: Elevation) => string | null) =>
   [blendWords(c), c.species, c.variety, c.producer, fmt({ elevationLow: c.elevationLow ?? null, elevationHigh: c.elevationHigh ?? null })].filter(Boolean).join(" · ") || null;
 
+/** A listed price in its own currency, which is named when it isn't the household's ("CA$24"). */
+const pickPrice = (n: number, currency: string | null | undefined, home: string) => fmtMoney(n, currency ?? home, { whole: true, named: currency != null && currency !== home });
+
 function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact?: boolean }) {
-  const elev = useElevation();
+  const elev = useElevation(), money = useMoney();
   const { reload: reloadData, toast } = useData();
   const [inv, setInv] = useState(p.inventoryState);
   const [invMsg, setInvMsg] = useState<string | null>(null);
@@ -161,7 +165,7 @@ function PickCard({ p, reload, compact }: { p: Pick; reload: () => void; compact
         {p.kind === "wildcard" && <span className="tag wild">wildcard</span>}
         {p.status !== "new" && <span className={`tag st-${p.status}`}>{p.status}</span>}
       </header>
-      <div className="muted">{[p.roaster, p.origin, stated(p.processMethod), decafWords(p.decaffeination), roastText(p.roastLevel), p.priceAmount != null ? `$${p.priceAmount}` : null].filter(Boolean).join(" · ")}</div>
+      <div className="muted">{[p.roaster, p.origin, stated(p.processMethod), decafWords(p.decaffeination), roastText(p.roastLevel), p.priceAmount != null ? pickPrice(p.priceAmount, p.priceCurrency, money.code) : null].filter(Boolean).join(" · ")}</div>
       {coffeeLine(p, elev.fmt) && <div className="muted small" data-testid="pick-coffee">{coffeeLine(p, elev.fmt)}</div>}
       {p.tastingNotes && <p className="pick-notes">{p.tastingNotes}</p>}
       {!compact && p.whyFit && <p className="small muted"><LinkedText text={p.whyFit} /></p>}
@@ -353,7 +357,7 @@ const EMPTY_CAND = {
   kind: "pick", name: "", roaster: "", origin: "", processMethod: "", tastingNotes: "", roastLevel: "",
   decaffeination: null as Decaffeination | null,
   species: "", variety: "", producer: "", elevationLow: null as number | null, elevationHigh: null as number | null,
-  priceAmount: null as number | null, url: "", whyFit: "",
+  priceAmount: null as number | null, /** Null = the household's. */ priceCurrency: null as string | null, url: "", whyFit: "",
   /** A blend's component cards, as typed (the bag editor's); empty = a single origin. */
   components: [] as FormPart[],
 };
@@ -415,11 +419,11 @@ function Refresh({ board, reload }: { board: Board; reload: () => void }) {
 /** A queued candidate is not yet a ranked pick, but uses the same visual language. */
 function CandidateCard({ candidate: c, reload, onEdit }: { candidate: Record<string, any> & { id: number }; reload: () => void; onEdit: () => void }) {
   const { act } = useData();
-  const elev = useElevation();
+  const elev = useElevation(), money = useMoney();
   return <article className={`card pick ${c.kind}`} data-testid={`candidate-${c.id}`}>
     <header><h3>{c.name}</h3>{c.kind === "wildcard" && <span className="tag wild">wildcard</span>}</header>
     <div className="muted">{c.roaster}{c.origin ? ` · ${c.origin}` : ""}</div>
-    <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div>{decafWords(c.decaffeination) && <div><dt>Decaffeination</dt><dd>{decafWords(c.decaffeination)}</dd></div>}<div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price (USD)</dt><dd>{c.priceAmount != null ? `$${c.priceAmount}` : "—"}</dd></div></dl>
+    <dl className="facts"><div><dt>Process</dt><dd>{c.processMethod || "—"}</dd></div>{decafWords(c.decaffeination) && <div><dt>Decaffeination</dt><dd>{decafWords(c.decaffeination)}</dd></div>}<div><dt>Roast</dt><dd>{c.roastLevel || "—"}</dd></div><div><dt>Price</dt><dd>{c.priceAmount != null ? pickPrice(c.priceAmount, c.priceCurrency, money.code) : "—"}</dd></div></dl>
     {coffeeLine(c as Pick, elev.fmt) && <div className="muted small">{coffeeLine(c as Pick, elev.fmt)}</div>}
     {c.tastingNotes && <p><strong>Notes:</strong> {c.tastingNotes}</p>}
     {c.whyFit && <p className="small"><strong>Why it fits:</strong> <LinkedText text={c.whyFit} /></p>}
@@ -432,6 +436,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
   const vocab = useVocab();
   const used = useUsedValues();
   const { bags } = useData();
+  const money = useMoney();
   const varieties = useMemo(() => varietySuggestions(bags, vocab.varieties), [bags, vocab.varieties]);
   const noteSuggestions = useMemo(() => [...new Set([...bags.flatMap((b) => b.tastingNotes ?? []), ...vocab.tastingNotes])], [bags, vocab.tastingNotes]);
   const [f, setF] = useState(() => {
@@ -473,14 +478,14 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
         // The importer gives elevation as the page's text ("1,900 masl"): read as metres, like the bag editor (only a plain number).
         const e = d?.elevation != null ? readElevation(String(d.elevation)) : null;
         if (e?.elevationLow != null && x.elevationLow === before.elevationLow && x.elevationHigh === before.elevationHigh) { n.elevationLow = e.elevationLow; n.elevationHigh = e.elevationHigh; }
-        if (d?.priceCurrency === "USD" && d.price != null && x.priceAmount === before.priceAmount) n.priceAmount = d.price;
+        if (d?.price != null && d.priceCurrency === money.code && x.priceAmount === before.priceAmount) { n.priceAmount = d.price; n.priceCurrency = money.code; }
         if (x.url === before.url && httpUrl(d?.url ?? requestedLink)) n.url = d?.url ?? requestedLink;
         return n;
       });
       // A candidate has no notes: wording the page used for elevation that isn't a plain number is shown, not lost silently.
       const elevWords = r.found && r.draft?.elevation != null ? readElevation(String(r.draft.elevation)) : null;
       const elevLine = elevWords?.note ? ` The page says the elevation is "${String(r.draft!.elevation).trim()}"${elevWords.elevationLow != null ? ", filled in as a number" : ", which isn't a plain number, so it isn't filled in"}.` : "";
-      setLinkMsg({ ok: r.found, text: r.message + elevLine, aiFields: r.aiFields });
+      setLinkMsg({ ok: r.found, text: r.message + elevLine + (r.found && foundPriceNote(r.draft, money.code) ? ` ${foundPriceNote(r.draft, money.code)}` : ""), aiFields: r.aiFields });
     } catch (e: any) {
       setLinkMsg({ ok: false, text: e.message });
     } finally {
@@ -543,7 +548,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
             suggestions={noteSuggestions} placeholder="e.g. strawberry, then Enter" />
         </div>
         <div className="group">
-          <Field label="Price (USD)" htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={2} /></Field>
+          <Field label={`Price (${f.priceCurrency ?? money.code})`} htmlFor="c-price"><NumInput id="c-price" value={f.priceAmount} onChange={(n) => set("priceAmount", n)} decimals={currencyDecimals(f.priceCurrency ?? money.code)} /></Field>
           {t("url", "Roaster product page")}
         </div>
         <div className="group">

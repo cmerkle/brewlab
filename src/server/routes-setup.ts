@@ -246,6 +246,8 @@ export function setupRouter(db: DB) {
         db.prepare("UPDATE brew_ops SET brewId=0 WHERE brewId NOT IN (SELECT id FROM brews)").run();
         linkGearToCatalog(db); // exports from before the gear library
         fillGearCoffeeJson(db); // … and from before gear had CoffeeJSON ids
+        db.prepare("UPDATE picks SET priceCurrency='USD' WHERE priceAmount IS NOT NULL AND priceCurrency IS NULL").run(); // exports from before the currency setting
+        db.prepare("UPDATE refresh_candidates SET data=json_set(data,'$.priceCurrency','USD') WHERE json_valid(data) AND json_extract(data,'$.priceAmount') IS NOT NULL AND json_extract(data,'$.priceCurrency') IS NULL").run();
         normalizeGrindSettings(db); // exports from before numeric grind settings
         migrateGrindUnits(db); // old library grinder settings and linked records move together
         syncGearWithLibrary(db); // the same as at startup: newer library data such as the burr contact point

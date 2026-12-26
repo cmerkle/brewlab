@@ -12,6 +12,8 @@ import { applyMatchingRules, norm, type Dropped } from "./rules.js";
 import { llmConfig, researchSupported, researchCandidates } from "./llm.js";
 import { getSettings, setSettings } from "./settings.js";
 import { PREF_SECTIONS } from "../shared/prefs.js";
+import { currencyCode, type PriceFrom } from "../shared/money.js";
+import { settlePrice } from "./rates.js";
 import { loadTasteDefaults } from "./catalog.js";
 import { uidOf } from "./auth.js";
 import { visibleRows } from "./sharing.js";
@@ -92,14 +94,14 @@ export function publishEdition(db: DB, uid: number, cands: Candidate[], weekLabe
     const e = db.prepare("INSERT INTO board_editions (weekLabel, seasonNote, createdAt, userId) VALUES (?, ?, ?, ?)").run(weekLabel, seasonNote, nowIso(), uid);
     ordered.forEach((c, i) => {
       db.prepare(
-        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, decaffeination, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, priceAmount, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
-         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @decaffeination, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @priceAmount, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
+        `INSERT INTO picks (editionId, rank, kind, name, roaster, origin, processMethod, decaffeination, tastingNotes, roastLevel, species, variety, producer, elevationLow, elevationHigh, components, priceAmount, priceCurrency, priceText, url, whyFit, brewTip, funkRisk, status, inventoryState, userId)
+         VALUES (@editionId, @rank, @kind, @name, @roaster, @origin, @processMethod, @decaffeination, @tastingNotes, @roastLevel, @species, @variety, @producer, @elevationLow, @elevationHigh, @components, @priceAmount, @priceCurrency, @priceText, @url, @whyFit, @brewTip, @funkRisk, 'new', 'not_added', @uid)`,
       ).run({ uid,
         editionId: e.lastInsertRowid, rank: i + 1, kind: c.kind ?? "pick", name: c.name, roaster: c.roaster, origin: c.origin ?? null,
         ...separateDecaffeination(c.processMethod, c.decaffeination), tastingNotes: c.tastingNotes ?? null, roastLevel: c.roastLevel ?? null,
         species: c.species || null, variety: c.variety || null, producer: c.producer || null, ...tidyElevation(c.elevationLow, c.elevationHigh),
         components: c.components ? JSON.stringify(c.components) : null,
-        priceAmount: c.priceAmount ?? null, priceText: c.priceText ?? null, url: httpUrl(c.url), whyFit: c.whyFit ?? null,
+        priceAmount: c.priceAmount ?? null, priceCurrency: c.priceAmount == null ? null : c.priceCurrency ?? getSettings(db, uid).currency, priceText: c.priceText ?? null, url: httpUrl(c.url), whyFit: c.whyFit ?? null,
         brewTip: c.brewTip ?? null, funkRisk: c.funkRisk ?? null,
       });
     });
@@ -148,7 +150,9 @@ export async function runRefresh(db: DB, uid: number, opts: { candidates?: Candi
         const components = researchComponents(c.components, (what) => omitted.push(what));
         const elevation = strictElevation(c.elevationLow, c.elevationHigh);
         if (!elevation) omitted.push("the elevation");
-        const coffee = { ...c, elevationLow: null, elevationHigh: null, ...elevation, components };
+        // A price without a currency the page states is no price.
+        const priceCurrency = c.priceAmount == null ? null : currencyCode(c.priceCurrency);
+        const coffee = { ...c, priceAmount: priceCurrency ? c.priceAmount : null, priceCurrency, elevationLow: null, elevationHigh: null, ...elevation, components };
         const { dropped, components: cleaned } = coffeeWithComponents(coffee, true);
         if (dropped) omitted.push(dropped);
         if (omitted.length) warnings.push(`${c.name}: left out ${omitted.join(", ")}.`);
@@ -249,14 +253,16 @@ export function discoverRouter(db: DB) {
   });
 
   /** Add to inventory: calls addToInventory directly — same database, plain function call. */
-  r.post("/picks/:id/add-to-inventory", (req, res) => {
+  r.post("/picks/:id/add-to-inventory", async (req, res) => {
     const pick = myPick(req);
     if (!pick) return bad(res, "Pick not found", 404);
     db.prepare("UPDATE picks SET inventoryState='adding' WHERE id=?").run(pick.id);
     try {
+      const listed = { price: pick.priceAmount as number | null, priceCurrency: pick.priceCurrency as string | null };
+      await settlePrice(listed, getSettings(db, uidOf(req)).currency);
       const result = addToInventory(db, uidOf(req), {
         name: pick.name, roaster: pick.roaster, origin: pick.origin, processMethod: statedText(pick.processMethod), decaffeination: pick.decaffeination, tastingNotes: pick.tastingNotes,
-        roastLevel: statedText(pick.roastLevel), priceAmount: pick.priceAmount, priceText: pick.priceText, url: httpUrl(pick.url),
+        roastLevel: statedText(pick.roastLevel), priceAmount: listed.price, priceCurrency: listed.priceCurrency, priceFrom: (listed as { priceFrom?: PriceFrom }).priceFrom, priceText: pick.priceText, url: httpUrl(pick.url),
         species: pick.species, variety: pick.variety, producer: pick.producer, elevationLow: pick.elevationLow, elevationHigh: pick.elevationHigh,
         components: pickRow(pick).components,
       });
@@ -314,17 +320,20 @@ export function discoverRouter(db: DB) {
     res.json({ ok: true });
   });
 
+  /** A typed price is in the household's currency today: written down, so it stays right if the setting changes. */
+  const inCurrency = (c: Candidate, req: express.Request): Candidate => ({ ...c, priceCurrency: c.priceAmount == null ? null : c.priceCurrency ?? getSettings(db, uidOf(req)).currency });
+
   /* Manual research step: queue candidates for the next refresh. */
   r.post("/candidates", (req, res) => {
     const p = CandidateSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
-    const info = db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, ?)").run(JSON.stringify(p.data), nowIso(), uidOf(req));
+    const info = db.prepare("INSERT INTO refresh_candidates (data, createdAt, userId) VALUES (?, ?, ?)").run(JSON.stringify(inCurrency(p.data, req)), nowIso(), uidOf(req));
     res.json({ id: Number(info.lastInsertRowid), ...p.data });
   });
   r.put("/candidates/:id", (req, res) => {
     const p = CandidateSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
-    const result = db.prepare("UPDATE refresh_candidates SET data=? WHERE id=? AND userId=?").run(JSON.stringify(p.data), req.params.id, uidOf(req));
+    const result = db.prepare("UPDATE refresh_candidates SET data=? WHERE id=? AND userId=?").run(JSON.stringify(inCurrency(p.data, req)), req.params.id, uidOf(req));
     if (!result.changes) return bad(res, "Candidate not found", 404);
     res.json({ id: Number(req.params.id), ...p.data });
   });

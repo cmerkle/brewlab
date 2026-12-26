@@ -172,7 +172,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       stash: (() => { const rated = ratedOf(stash.map((b: any) => b.id)); return stash.map((b: any) => bagBrief(b, rated)); })(),
       recipes: visibleRecipes(db, uid, 100).map((r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, method: r.method, ...(r.aidenProfile ? { aidenProfile: true } : {}) })),
       latestBrews: brewLog(db, uid, "", [], 5).map(brewBrief),
-      settings: { defaultRatio: settings.defaultRatio, doseNudge: settings.doseNudge.enabled ? settings.doseNudge : { enabled: false },
+      settings: { currency: settings.currency, defaultRatio: settings.defaultRatio, doseNudge: settings.doseNudge.enabled ? settings.doseNudge : { enabled: false },
         roastNudge: settings.roastNudge.enabled ? { enabled: true, baseline: settings.roastNudge.baseline } : { enabled: false }, timeNudge: settings.timeNudge,
         freshness: { openBagDays: settings.freshness.openDays, ratedWellFrom: settings.freshness.goodRating, widenWindowFromRatings: settings.freshness.fromRatings } },
       counts: { bagsInStash: bagCounts.open ?? 0, finishedBags: bagCounts.done ?? 0, recipes: recipeCount(db, uid), brews: brewCount(db, uid), gear: gearRows.length },
@@ -219,7 +219,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const st = bagStats(b, brews, uses);
         return { label: `bag: ${b.name}`, result: {
           ...bagBrief(b, brews), purchaseDate: b.purchaseDate, finishedDate: b.finishedDate, addedOn: localDayOf(b.createdAt), usedG: b.usedG, usedWithoutBrewG: b.unloggedG,
-          price: b.price, url: httpUrl(b.url), notes: clip(b.notes, 2000), frozenPeriods: b.frozenPeriods, restWindow: b.restWindow, household,
+          price: b.price, ...(b.price != null ? { priceCurrency: settings.currency } : {}), url: httpUrl(b.url), notes: clip(b.notes, 2000), frozenPeriods: b.frozenPeriods, restWindow: b.restWindow, household,
           recipes: allRecipes().filter((r: any) => r.inventoryId === a.id).map((r: any) => ({ id: r.id, name: r.name })),
           stats: { coffeeUsedG: Math.round(st.usedG), cups: st.cups, usualDoseG: st.usualDose, cupsLeft: st.cupsLeft, costPerCup: st.costPerCup == null ? null : Math.round(st.costPerCup * 100) / 100,
             lastBrewedOn: st.lastBrewed ? localDayOf(st.lastBrewed) : null, usualRecipe: st.usualRecipe },
@@ -401,7 +401,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       run: () => {
         const e = db.prepare("SELECT * FROM board_editions WHERE userId=? ORDER BY createdAt DESC, id DESC LIMIT 1").get(uid) as any;
         const picks = e ? (db.prepare("SELECT * FROM picks WHERE editionId=? ORDER BY rank, id").all(e.id) as any[]).map((p) => ({ kind: p.kind, name: p.name, roaster: p.roaster, origin: p.origin,
-          processMethod: p.processMethod, decaffeination: p.decaffeination ?? undefined, roastLevel: p.roastLevel, tastingNotes: p.tastingNotes, price: p.priceAmount ?? p.priceText, url: httpUrl(p.url), whyFit: clip(p.whyFit, 600), brewTip: clip(p.brewTip, 300), status: p.status,
+          processMethod: p.processMethod, decaffeination: p.decaffeination ?? undefined, roastLevel: p.roastLevel, tastingNotes: p.tastingNotes, price: p.priceAmount ?? p.priceText, ...(p.priceAmount != null ? { priceCurrency: p.priceCurrency } : {}), url: httpUrl(p.url), whyFit: clip(p.whyFit, 600), brewTip: clip(p.brewTip, 300), status: p.status,
           ...(blendWords({ components: parseJson(p.components) }) ? { blend: blendWords({ components: parseJson(p.components) }) } : {}) })) : [];
         const t = tasteSummary(db, uid);
         const tried = db.prepare("SELECT name, roaster, origin, processMethod, verdict, notes FROM tastings WHERE userId=? ORDER BY createdAt DESC LIMIT 30").all(uid);

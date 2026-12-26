@@ -263,7 +263,8 @@ export function collect(db: DB, now = new Date()): Family[] {
   add("bags", "Bags by status.", "gauge", ["unopened", "open", "finished"].map((s) => ({ labels: { status: s }, value: bagRows.filter((b) => status(b) === s).length })));
   const active = bagRows.filter((b) => status(b) !== "finished");
   one("stash_remaining_grams", "Coffee left in open and unopened bags (bags with a size).", active.reduce((a, b) => a + Math.max(0, b.remainingG ?? 0), 0));
-  one("spent_total", "Money spent on bags (sum of prices, in your currency).", bagRows.reduce((a, b) => a + (b.price ?? 0), 0), "counter");
+  add("currency_info", "The household's currency, which every price and cost here is in (always 1).", "gauge", [{ labels: { currency: householdSettings(db).currency }, value: 1 }]);
+  one("spent_total", "Money spent on bags (sum of prices, in the household's currency: brewlab_currency_info).", bagRows.reduce((a, b) => a + (b.price ?? 0), 0), "counter");
   const spentBy = new Map<string, number>();
   for (const b of bagRows) if (b.price != null) spentBy.set(b.roaster || NONE, (spentBy.get(b.roaster || NONE) ?? 0) + b.price);
   add("spent_by_roaster_total", "Money spent on bags by roaster.", "counter", [...spentBy].map(([r, v]) => ({ labels: { roaster: r }, value: v })));
@@ -323,7 +324,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   per("bag_size_grams", "A bag's size.", (b) => b.amountG);
   per("bag_used_grams", "Coffee brewed from a bag (logged brews).", (b) => b.usedG);
   per("bag_brews_total", "Brews from a bag.", (b) => brews.filter((x) => x.inventoryId === b.id).length);
-  per("bag_price", "A bag's price (your currency).", (b) => b.price);
+  per("bag_price", "A bag's price (the household's currency).", (b) => b.price);
   per("bag_rating", "A bag's own rating (1–5).", (b) => b.rating);
   per("bag_days_off_roast", "Days since a bag's roast date.", (b) => (b.roastDate ? daysBetween(b.roastDate, today) : null));
   per("bag_days_open", "Days since a bag was opened.", (b) => (b.openedDate ? daysBetween(b.openedDate, today) : null));
@@ -332,7 +333,7 @@ export function collect(db: DB, now = new Date()): Family[] {
   const statsOf = (b: any) => bagStats(b, brewsOf(b.id).map((x: any) => ({ doseG: x.doseG ?? 0, brewedAt: x.brewedAt, recipeName: x.recipeName ?? null })), uses.filter((u) => u.inventoryId === b.id));
   per("bag_used_without_brew_grams", "Coffee used from a bag without logging a brew (Use coffee).", (b) => uses.filter((u) => u.inventoryId === b.id).reduce((a, u) => a + u.grams, 0));
   per("bag_cups_left", "About how many cups are left in a bag, at its usual (median) dose.", (b) => statsOf(b).cupsLeft);
-  per("bag_cost_per_cup", "Cost of a cup from a bag at its usual dose (your currency).", (b) => statsOf(b).costPerCup);
+  per("bag_cost_per_cup", "Cost of a cup from a bag at its usual dose (the household's currency).", (b) => statsOf(b).costPerCup);
   const ratedOf = (id: number) => brewsOf(id).filter((x) => x.rating != null);
   per("bag_brews_rated_total", "Rated brews from a bag.", (b) => ratedOf(b.id).length);
   per("bag_brew_rating_average", "Average rating of a bag's brews.", (b) => { const r = ratedOf(b.id); return r.length ? r.reduce((a, x) => a + x.rating!, 0) / r.length : null; });

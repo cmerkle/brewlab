@@ -71,6 +71,7 @@ export function ItemsTransferCard() {
 
 function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number | string } | null; onClose: () => void }) {
   const all_ = useItemData();
+  const { settings } = useData();
   // One item: offer it and what it links to (a bag: its recipes and what they use), all ticked.
   const offer = useMemo(() => scope ? linkedChoice(all_, scope.kind, scope.id, { links: true, recipes: true }) : null, [scope]); // eslint-disable-line react-hooks/exhaustive-deps
   const data = useMemo(() => offer ? (Object.fromEntries(ITEM_KINDS.map((k) => [k, all_[k].filter((r) => offer[k].has(r.id))])) as typeof all_) : all_, [offer]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -81,7 +82,7 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
   const toggle = (k: ItemKind, id: number | string) => setChosen((c) => { const s = new Set(c[k]); if (s.has(id)) s.delete(id); else s.add(id); return { ...c, [k]: s }; });
   const all = (k: ItemKind, on: boolean) => setChosen((c) => ({ ...c, [k]: new Set(on ? data[k].map((r) => r.id) : []) }));
   const download = () => {
-    const file = buildItemsFile(data, chosen, { personal, app: __APP_VERSION__ });
+    const file = buildItemsFile(data, chosen, { personal, app: __APP_VERSION__, currency: settings.currency });
     const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
     const slug = main ? String(main.name ?? "item").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "item" : `items-${new Date().toLocaleDateString("en-CA")}`;
     const a = Object.assign(document.createElement("a"), { href: url, download: `brewlab-${slug}.json` });
@@ -122,7 +123,7 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
 
 function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }) {
   const have = useItemData();
-  const { reload } = useData();
+  const { reload, settings } = useData();
   const plan = useMemo(() => planImport(file, have), [file]); // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = plan.filter((p) => p.existingId == null);
   const [skip, setSkip] = useState<Set<PlannedItem>>(new Set());
@@ -132,7 +133,7 @@ function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }
 
   const run = async () => {
     setBusy(true);
-    const out = await runImport(plan, skip, (method, url, body) => (method === "POST" ? api.post(url, body) : api.put(url, body)) as any);
+    const out = await runImport(plan, skip, (method, url, body) => (method === "POST" ? api.post(url, body) : api.put(url, body)) as any, { from: file.currency ?? "USD", to: settings.currency });
     await reload(["gear", "water", "bags", "recipes"]);
     setDone(out);
     setBusy(false);

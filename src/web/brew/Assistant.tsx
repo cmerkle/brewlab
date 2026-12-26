@@ -5,7 +5,7 @@ import { DECAFFEINATION_METHODS, type Decaffeination } from "../../shared/decaff
 import { blendWords } from "../../shared/composition";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { api, opId, type Bag, type Gear, type Recipe } from "../api";
-import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp, useElevation } from "../ui";
+import { ErrorBox, FullScreen, confirmDiscard, fmtDate, useData, useTemp, useElevation, useMoney } from "../ui";
 import { localDay } from "../../shared/filters";
 import type { Method } from "../../shared/grind";
 import { hasUnscaledQuantities, scaleSteps, validateBrewPlan, type Step } from "../../shared/brew";
@@ -61,14 +61,14 @@ const hasValue = (v: unknown) => v != null && v !== "" && !(Array.isArray(v) && 
 const only = (d: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.filter((k) => hasValue(d[k])).map((k) => [k, d[k]]));
 
 /** The fields a change summary names, per kind, with how to show each value. */
-const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "usd" | "time" | "yesno" | "text" | "blend" | "elev" | "decaf"][]> = {
+const FIELDS: Record<Kind, [key: string, label: string, unit?: "g" | "temp" | "money" | "time" | "yesno" | "text" | "blend" | "elev" | "decaf"][]> = {
   brews: [["coffee", "Coffee"], ["recipeName", "Recipe"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["grindSetting", "Grind"], ["doseG", "Coffee", "g"], ["waterG", "Water", "g"],
     ["tempC", "Temperature", "temp"], ["totalTimeSec", "Total time", "time"], ["rating", "Rating"], ["tasteTags", "Tasted"], ["processTags", "Went"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
   recipes: [["name", "Name"], ["coffee", "Coffee"], ["brewerName", "Brewer"], ["grinderName", "Grinder"], ["method", "Grind category"], ["roastLevel", "Roast"], ["grindSetting", "Grind"],
     ["doseG", "Coffee", "g"], ["waterG", "Water", "g"], ["tempC", "Temperature", "temp"], ["targetSec", "Target time", "time"], ["drink", "Drink"], ["milkG", "Milk", "g"], ["milkType", "Milk type"], ["notes", "Notes", "text"]],
   gear: [["name", "Name"], ["type", "Type"], ["brand", "Brand"], ["details", "Details", "text"], ["units", "Units"], ["burrs", "Burrs"], ["variants", "Version or sizes"], ["defaultMethod", "Grind category"], ["automatic", "Brews by itself", "yesno"]],
   bags: [["name", "Name"], ["roaster", "Roaster"], ["origin", "Origin"], ["processMethod", "Process"], ["decaffeination", "Decaffeination", "decaf"], ["variety", "Variety"], ["producer", "Producer"], ["elevationLow", "Elevation", "elev"], ["elevationHigh", "Elevation (top of the range)", "elev"], ["species", "Species"], ["components", "Blend", "blend"], ["roastLevel", "Roast"], ["roastDate", "Roasted"], ["purchaseDate", "Bought"],
-    ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "usd"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
+    ["tastingNotes", "Tasting notes"], ["amountG", "Bag size", "g"], ["price", "Price", "money"], ["url", "Link", "text"], ["notes", "Notes", "text"]],
   waters: [["name", "Name"], ["volume", "Volume"], ["volumeUnit", "Volume unit"], ["notes", "Notes", "text"]],
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null) || ((a == null || a === "") && (b == null || b === ""));
@@ -104,7 +104,7 @@ function contextOf(m: Message): string {
 /** `search`: web search is available (provider supports it and the setting is on); `about`: what it was opened from. */
 export function Assistant({ onClose, search = false, about = null }: { onClose: () => void; search?: boolean; about?: AskFocus | null }) {
   const { reload, act, brews, recipes, gear, bags, water, settings } = useData();
-  const temp = useTemp(), elev = useElevation(), brewVocab = useBrewVocab();
+  const temp = useTemp(), elev = useElevation(), money = useMoney(), brewVocab = useBrewVocab();
   // The last conversation continues (kept on this device for `assistantKeepDays`; 0 = only while open).
   const uid = useMe()?.me.user?.id ?? 1;
   const keepDays = settings.assistantKeepDays ?? 7;
@@ -335,7 +335,7 @@ export function Assistant({ onClose, search = false, about = null }: { onClose: 
       if (unit === "elev") return elev.fmt({ elevationLow: v, elevationHigh: null }) ?? "—";
       if (unit === "decaf") return DECAFFEINATION_METHODS[v as Decaffeination] ?? "—";
       if (unit === "yesno") return v ? "yes" : "no";
-      if (unit === "usd") return `$${Number(v).toFixed(2)}`;
+      if (unit === "money") return money.fmt(Number(v));
       if (unit === "time") return `${Math.floor(v / 60)}:${String(Math.round(v % 60)).padStart(2, "0")}`;
       return String(v);
     };

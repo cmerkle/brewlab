@@ -1,6 +1,7 @@
 // First-run setup: welcome → brewers → grinders → preferences → starter recipes → Discover.
 // Every step can be skipped; More → Settings → "Run setup again" brings it back (data is kept).
-import { useMe } from "./Auth";
+import { useMe, useIsAdmin } from "./Auth";
+import { currencyCodes, currencyName, fmtMoney } from "../shared/money";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import { fmtGrind } from "../shared/grind";
@@ -317,6 +318,7 @@ export function PrefsForm() {
   );
   return (
     <div className="stack" data-testid="prefs">
+      <CurrencyField />
       <Seg label="Water" value={settings.waterUnit} options={[{ v: "g", l: "grams" }, { v: "oz", l: "ounces" }]} onPick={(v) => set({ waterUnit: v })} />
       <Seg label="Temperature" value={settings.tempUnit} options={[{ v: "C", l: "°C" }, { v: "F", l: "°F" }]} onPick={(v) => set({ tempUnit: v })} />
       {/* A band size is in the unit it was typed in, so switching the unit goes back to that unit's default. */}
@@ -325,6 +327,39 @@ export function PrefsForm() {
       <Seg label="Default ratio" value={settings.defaultRatio} options={[13, 14, 15, 16, 17].map((r) => ({ v: r, l: `1:${r}` }))} onPick={(v) => set({ defaultRatio: v })} />
       <p className="muted small">The brew timer always reads grams. Each device can still flip g/oz on any water field.</p>
     </div>
+  );
+}
+
+/** Offered first; every other currency follows. */
+const COMMON_CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "NZD", "CHF", "JPY"];
+/**
+ * The household's currency (the admin's to change). It says what prices are in: changing it relabels the prices already
+ * saved and converts none of them, so with prices in the Stash it asks first.
+ */
+function CurrencyField() {
+  const { settings, saveSettings, act, bags } = useData();
+  const admin = useIsAdmin();
+  const code = settings.currency;
+  const all = useMemo(() => currencyCodes().map((c) => ({ c, l: `${c} · ${currencyName(c)}` })), []);
+  const opt = (c: string) => <option key={c} value={c}>{all.find((x) => x.c === c)?.l ?? c}</option>;
+  const priced = bags.filter((b) => b.price != null);
+  const pick = (next: string) => {
+    if (next === code) return;
+    const n = priced.length, was = priced[0]?.price ?? 0;
+    if (n && !confirm(`Show prices in ${next}? ${n === 1 ? "The price" : `The ${n} prices`} already saved keep${n === 1 ? "s its" : " their"} number, so ${fmtMoney(was, code, { named: true })} becomes ${fmtMoney(was, next, { named: true })}. Nothing is converted.`)) return;
+    act(() => saveSettings({ currency: next }), `Prices are now in ${next}`);
+  };
+  return (
+    <>
+      <div className="pref-row">
+        <label htmlFor="pref-currency">Currency</label>
+        {admin ? <select id="pref-currency" className="pref-select" value={code} onChange={(e) => pick(e.target.value)}>
+          <optgroup label="Common">{COMMON_CURRENCIES.map(opt)}</optgroup>
+          <optgroup label="All currencies">{all.filter((x) => !COMMON_CURRENCIES.includes(x.c)).map((x) => opt(x.c))}</optgroup>
+        </select> : <span id="pref-currency">{currencyName(code)} ({code})</span>}
+      </div>
+      <p className="muted small">{admin ? "" : "The household's admin sets this. "}What bag prices and costs are in. A price in another currency, from a roaster's page or the assistant, is converted when it's added.</p>
+    </>
   );
 }
 

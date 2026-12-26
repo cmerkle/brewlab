@@ -2,7 +2,7 @@
 // Coffee, Setup, Taste, Brewing. Everything below the filter row follows the same period and whose brews (both kept
 // across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useData, useBandedBags, usePref } from "../ui";
+import { useData, useBandedBags, usePref, useMoney } from "../ui";
 import { api, type Brew } from "../api";
 import { useBrewDialogs } from "../brew/BrewLog";
 import { useBrewVocab } from "../brew/Advice";
@@ -54,11 +54,8 @@ const SCOPES: Record<Scope, { label: string; hint: string }> = {
   all: { label: "Every bag you've had", hint: "All bags, finished ones included (the period doesn't apply)." },
 };
 
-const money = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
 /** Whole grams; less than one keeps a decimal, so a little coffee never reads as none. */
 const wholeGrams = (g: number) => (g > 0 && g < 1 ? Math.max(0.1, Math.round(g * 10) / 10) : Math.round(g));
-/** Always two decimals: a cup's cost ($1.40, not $1.4). */
-const cents = (n: number) => `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** The charts showing every row ("Show all"), kept until the app reloads: opening a brew and coming back finds them as they were. */
 let shownInFull: string[] = [];
@@ -137,6 +134,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   useEffect(() => { if (tabArg === "gear") history.replaceState(history.state, "", "#/brew/insights/setup"); }, [tabArg]);
   const { brews: myBrews, loaded, settings, setup, gear } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit (Your coffee, What you rate highest)
+  const { fmt: cents, whole: money } = useMoney(); // cents: always with the currency's decimals (a cup's cost)
   const { me } = useMe();
   // Whose brews: yours, or (when the household shares Insights) everyone's or one person's.
   const others = me.signin && settings.sharing.insights ? (me.household ?? []).filter((u) => u.id !== me.user?.id) : [];

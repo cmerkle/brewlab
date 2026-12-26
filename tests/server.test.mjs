@@ -170,7 +170,7 @@ test("lookup: product page beats the search summary; empty stays empty; only fie
   const saved = { ...process.env };
   process.env.LLM_API_KEY = "k"; delete process.env.LLM_PROVIDER; delete process.env.LLM_BASE_URL; // anthropic default → search supported
   try {
-    const search = async () => ({ found: true, url: "https://roaster.example/products/hillside", name: "Hillside", roaster: "Sample Roasters", origin: "Ethiopia (search)", processMethod: "Natural", roastLevel: "", tastingNotes: "blueberry", details: "", amountG: null, price: 25 });
+    const search = async () => ({ found: true, url: "https://roaster.example/products/hillside", name: "Hillside", roaster: "Sample Roasters", origin: "Ethiopia (search)", processMethod: "Natural", roastLevel: "", tastingNotes: "blueberry", details: "", amountG: null, price: 25, priceCurrency: "USD" });
     const fetchPage = async (url) => ({ found: true, source: "link", message: "", fields: ["origin", "price"], draft: { origin: "Ethiopia, Guji", price: 22, url } });
     const r = await lookupOnline({ name: "Hillside", roaster: "Sample Roasters" }, { search, fetchPage });
     assert.equal(r.found, true);

@@ -157,6 +157,7 @@ const Candidate = z.object({
     pct: z.number().nullable().default(null).describe("its share in percent, only when the roaster states it"),
   })).nullable().default(null).describe("for a blend, each component the roaster lists (origin, process, variety …); null for a single origin"),
   priceAmount: z.number().nullable(),
+  priceCurrency: z.string().nullable().default(null).describe("ISO 4217 code of priceAmount's currency (USD, GBP, EUR …), else null"),
   url: z.string(),
   whyFit: z.string(),
 });
@@ -190,7 +191,8 @@ const BagLookup = z.object({
   tastingNotes: z.string(),
   details: z.string().describe("Other stated details: region, producer/farm, variety, altitude — or empty"),
   amountG: z.number().nullable().describe("Bag size in grams as sold on that page (convert oz to g), else null"),
-  price: z.number().nullable().describe("Price in USD for that bag size, else null"),
+  price: z.number().nullable().describe("Price for that bag size exactly as the page states it (never converted), else null"),
+  priceCurrency: z.string().nullable().default(null).describe("ISO 4217 code of that price's currency (USD, GBP, EUR …) when the page makes it clear, else null"),
 });
 export type BagLookupT = z.infer<typeof BagLookup>;
 export interface LookupInput { name?: string; roaster?: string; origin?: string; processMethod?: string; roastLevel?: string; url?: string }
@@ -198,7 +200,7 @@ export interface LookupInput { name?: string; roaster?: string; origin?: string;
 export function lookupPrompt(o: LookupInput): string {
   if (o.url) return [
     `Use web search to find the coffee product at this exact URL: ${o.url}`,
-    "Return that exact product page URL and only details stated on that page: name, roaster, origin, process, decaffeination, roast level, tasting notes, other details, bag size and price.",
+    "Return that exact product page URL and only details stated on that page: name, roaster, origin, process, decaffeination, roast level, tasting notes, other details, bag size and price with its currency.",
     "Do not substitute another product or site. Never guess or use model memory; if the page cannot be found or read using web search, set found=false and leave the fields empty.",
   ].join("\n");
   const known = (["name", "roaster", "origin", "processMethod", "roastLevel"] as const)
@@ -208,7 +210,7 @@ export function lookupPrompt(o: LookupInput): string {
     known,
     "",
     "Use web search to find THIS coffee on the roaster's own website (or the roaster's official shop). Return the product page URL and what that page states:",
-    "origin, process, decaffeination, roast level, tasting notes, other details (region, producer/farm, variety, altitude), bag size and price.",
+    "origin, process, decaffeination, roast level, tasting notes, other details (region, producer/farm, variety, altitude), bag size and price with its currency.",
     "Rules: only use the roaster's own page — not retailers, reviews or roundups. If the roaster has several similar coffees, only match the one the label describes.",
     "Copy what the page says; never guess. Leave a field empty (or null) if the page doesn't state it. If you can't find the coffee on the roaster's site, set found=false and leave everything empty.",
   ].join("\n");
@@ -236,7 +238,7 @@ export function researchPrompt(o: ResearchInput): string {
       JSON.stringify(o.seeds),
     ] : []),
     "",
-    "priceAmount is a USD number, or null if the page does not explicitly state a USD price. Do not convert other currencies.",
+    "priceAmount is the price exactly as the page states it and priceCurrency its ISO 4217 code (USD, GBP, EUR …); both null when the page doesn't make the price and its currency clear. Never convert a price.",
     "seasonNote: one or two sentences on what is happening in coffee this week.",
   ].join("\n");
 }
@@ -348,7 +350,7 @@ const BagDraftOut = z.object({ editId: editId("bag"), name: z.string().max(200).
   components: z.array(z.object({ name: z.string().max(200).nullable(), origin: z.string().max(200).nullable(), processMethod: z.string().max(200).nullable(), variety: z.string().max(200).nullable(), species: z.string().max(100).nullable(), producer: z.string().max(200).nullable(), elevationLow: z.number().min(0).max(5000).nullable().describe("metres"), elevationHigh: z.number().min(0).max(5000).nullable().describe("metres, top of a range"),
     decaffeination: DecaffeinationOut, pct: z.number().min(0).max(100).nullable().describe("this component's share in %, only when stated; never guessed") })).max(10).nullable().default(null)
     .describe("a blend's components (two or more), each with its own origin, process, species, variety, producer and elevation; null for a single-origin coffee (use the bag's own fields)"),
-  roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(10000).nullable(), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
+  roastLevel: z.string().max(200).nullable(), roastDate: z.string().max(10).nullable(), purchaseDate: z.string().max(10).nullable(), tastingNotes: z.array(z.string().max(60)).max(30), amountG: z.number().min(1).max(10000).nullable(), price: z.number().min(0).max(100_000_000).nullable(), priceCurrency: z.string().max(20).nullable().default(null).describe("ISO 4217 code of price when it isn't the household's currency; else null"), url: z.string().max(2000).nullable(), notes: z.string().max(5000).nullable() });
 const WaterDraftOut = z.object({ editId: editId("water recipe"), name: z.string().max(200).nullable(), baseId: z.string().max(100).nullable().describe("a base id from water_recipes' library"), volume: z.number().min(0.01).max(1000).nullable(), volumeUnit: z.enum(VOLUME_UNITS).nullable(),
   additives: z.array(z.object({ additiveId: z.string().max(100).nullable().describe("an additive id from water_recipes' library"), concentrateId: z.number().int().nullable().describe("for a line of one of the person's concentrates: that water's id (a water marked concentrate); else null"), name: z.string().max(200), amount: z.number().min(0).max(100000), unit: z.enum(AMOUNT_UNITS) })).max(20), notes: z.string().max(5000).nullable() });
 export const ACTION_TYPES = ["use_coffee", "set_remaining", "finish_bag", "open_bag", "unopen_bag", "unfinish_bag", "freeze_bag", "thaw_bag"] as const;

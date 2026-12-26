@@ -39,6 +39,8 @@ const base = (type, title, w, h, targets, o = {}) => {
   panels.push(p);
   return p;
 };
+/** Amounts are in the household's currency (brewlab_currency_info), which a dashboard file can't know: plain numbers, no symbol. */
+const MONEY = "none";
 const ACCENT = { mode: "fixed", fixedColor: "#cf7f3e" };
 
 /* ---------- panel kinds ---------- */
@@ -138,8 +140,8 @@ stat("Brews, all time", m("brews_total"));
 stat("Coffee, all time", m("coffee_used_all_grams_total"), { unit: "massg", description: "Brews plus coffee used without a brew (Use coffee), like Insights' Coffee used." });
 stat("Water, all time", m("water_used_grams_total"), { unit: "massg" });
 stat("Coffee in the stash", m("stash_remaining_grams"), { unit: "massg" });
-stat("Spent this year", m("spent_this_year"), { unit: "currencyUSD", decimals: 0 });
-stat("Cost per brew", m("brew_cost_average"), { unit: "currencyUSD", decimals: 2, description: "Dose × the bag's price per gram, for brews from priced bags." });
+stat("Spent this year", m("spent_this_year"), { unit: MONEY, decimals: 0 });
+stat("Cost per brew", m("brew_cost_average"), { unit: MONEY, decimals: 2, description: "Dose × the bag's price per gram, for brews from priced bags." });
 stat("Coffee brewed, all time", m("coffee_used_grams_total"), { unit: "massg", description: "Logged brews only (sum of doses)." });
 stat("Used without a brew", m("coffee_used_without_brew_grams_total"), { unit: "massg", description: "Use coffee taps: coffee used without logging a brew." });
 stat("Brews with scales", m("brews_with_scales_total"), { description: "Brews with at least one How it brewed / Flavour answer." });
@@ -282,8 +284,8 @@ table("Bags in your stash", [
   order: { name: 0, roaster: 1, origin: 2, roast_level: 3, process: 4, status: 5, state: 6 },
   overrides: [
     { matcher: { id: "byName", options: "Left (g)" }, properties: [{ id: "custom.cellOptions", value: { type: "gauge", mode: "basic", valueDisplayMode: "text" } }, { id: "min", value: 0 }, { id: "max", value: 1000 }, { id: "color", value: { mode: "continuous-RdYlGr" } }] },
-    { matcher: { id: "byName", options: "Price" }, properties: [{ id: "unit", value: "currencyUSD" }] },
-    { matcher: { id: "byName", options: "Per cup" }, properties: [{ id: "unit", value: "currencyUSD" }, { id: "decimals", value: 2 }] },
+    { matcher: { id: "byName", options: "Price" }, properties: [{ id: "unit", value: MONEY }] },
+    { matcher: { id: "byName", options: "Per cup" }, properties: [{ id: "unit", value: MONEY }, { id: "decimals", value: 2 }] },
     ...["Cups' rating", "Latest cup"].map((n) => ({ matcher: { id: "byName", options: n }, properties: [{ id: "decimals", value: 1 }, { id: "min", value: 1 }, { id: "max", value: 5 }, { id: "color", value: { mode: "continuous-RdYlGr" } }, { id: "custom.cellOptions", value: { type: "color-text" } }] })),
     { matcher: { id: "byName", options: "Rest window" }, properties: [{ id: "mappings", value: [{ type: "value", options: { resting: { text: "Resting", color: "blue" }, peak: { text: "Peak", color: "green" }, past: { text: "Past peak", color: "orange" } } }] }, { id: "custom.cellOptions", value: { type: "color-text" } }] },
   ] });
@@ -295,19 +297,19 @@ series("Coffee left over time", [{ expr: m("stash_remaining_grams"), legend: "st
 series("Coffee left per bag over time", [{ expr: m("bag_remaining_grams"), legend: "{{name}}" }], { unit: "massg", legendMode: "table", calcs: ["lastNotNull"] });
 
 row("Buying coffee");
-stat("Spent, all time", m("spent_total"), { unit: "currencyUSD", decimals: 0, w: 4 });
-stat("Spent this year", m("spent_this_year"), { unit: "currencyUSD", decimals: 0, w: 4 });
-stat("Average price per kg", m("coffee_price_per_kg_average"), { unit: "currencyUSD", decimals: 2, w: 4 });
-stat("Coffee brewed, at cost", m("coffee_brewed_cost_total"), { unit: "currencyUSD", decimals: 0, w: 4 });
-stat("Average cost per brew", m("brew_cost_average"), { unit: "currencyUSD", decimals: 2, w: 4 });
+stat("Spent, all time", m("spent_total"), { unit: MONEY, decimals: 0, w: 4 });
+stat("Spent this year", m("spent_this_year"), { unit: MONEY, decimals: 0, w: 4 });
+stat("Average price per kg", m("coffee_price_per_kg_average"), { unit: MONEY, decimals: 2, w: 4 });
+stat("Coffee brewed, at cost", m("coffee_brewed_cost_total"), { unit: MONEY, decimals: 0, w: 4 });
+stat("Average cost per brew", m("brew_cost_average"), { unit: MONEY, decimals: 2, w: 4 });
 stat("Bags bought", `sum(${m("bags_bought_by_month_total")})`, { w: 4, description: "Bags with a purchase date." });
-bars("Spent per month", [{ expr: m("spent_by_month_total") }], "month", { unit: "currencyUSD", rename: { Value: "Spent" } });
+bars("Spent per month", [{ expr: m("spent_by_month_total") }], "month", { unit: MONEY, rename: { Value: "Spent" } });
 bars("Bags bought per month", [{ expr: m("bags_bought_by_month_total") }], "month", { rename: { Value: "Bags" } });
 bars("Coffee bought vs brewed per month", [{ expr: m("coffee_bought_by_month_grams_total") }, { expr: m("coffee_used_by_month_grams_total") }], "month",
   { unit: "massg", rename: { "Value #A": "Bought", "Value #B": "Brewed" }, color: { mode: "palette-classic" } });
-bars("Cost of the coffee you brewed per month", [{ expr: m("coffee_brewed_cost_by_month_total") }], "month", { unit: "currencyUSD", rename: { Value: "Cost" } });
-pie("Spent by roaster", m("spent_by_roaster_total"), "roaster", { w: 12, unit: "currencyUSD" });
-series("Spending over time", [{ expr: m("spent_total"), legend: "all time" }, { expr: m("spent_this_year"), legend: "this year" }], { unit: "currencyUSD", interp: "stepAfter" });
+bars("Cost of the coffee you brewed per month", [{ expr: m("coffee_brewed_cost_by_month_total") }], "month", { unit: MONEY, rename: { Value: "Cost" } });
+pie("Spent by roaster", m("spent_by_roaster_total"), "roaster", { w: 12, unit: MONEY });
+series("Spending over time", [{ expr: m("spent_total"), legend: "all time" }, { expr: m("spent_this_year"), legend: "this year" }], { unit: MONEY, interp: "stepAfter" });
 
 row("Discover, backups and the instance");
 stat("Board editions", m("discover_editions"), { w: 4 });

@@ -5,7 +5,7 @@ import { elevationMid, fmtElevation, inUnit, type ElevationUnit } from "../../sh
 import { blendOrSingle, blendWords } from "../../shared/composition";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Bag, Brew } from "../api";
-import { fmtDate, useData, usePref, useVocab } from "../ui";
+import { fmtDate, useData, usePref, useVocab, useMoney } from "../ui";
 import { bagStats, effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, restState, REST_STATE_LABELS } from "../../shared/stash";
 import { groupText, textKey } from "../../shared/filters";
@@ -39,9 +39,10 @@ const active = (col: Col, f: ColFilter | undefined) => !!f && (col.num ? f.min !
 type Row = { bag: Bag; stats: ReturnType<typeof bagStats>; rest: string | null; restKey: number | null; age: number | null; frozen: boolean;
   fresh: { day: number; rest: number; peakEnd: number; text: string } | null;
   /** The person's elevation unit: the Elevation column sorts and filters in it. */
-  elevUnit: ElevationUnit };
+  elevUnit: ElevationUnit;
+  /** An amount in the household's currency. */
+  money: (n: number) => string };
 
-const money = (n: number) => `$${n.toFixed(2)}`;
 const text = (v: string | null | undefined) => ({ v: v?.trim() || null });
 
 /** Every column the table can show, in the order they appear. Coffee is always shown. */
@@ -65,8 +66,8 @@ export const STASH_COLUMNS: Col[] = [
   { id: "opened", date: true, label: "Opened", get: ({ bag }) => ({ v: bag.openedDate, show: bag.openedDate ? fmtDate(bag.openedDate) : null }) },
   { id: "left", label: "Left (g)", num: true, get: ({ bag }) => ({ v: bag.remainingG, show: bag.remainingG == null ? null : <LeftBar left={bag.remainingG} size={bag.amountG} /> }) },
   { id: "size", label: "Size (g)", num: true, get: ({ bag }) => ({ v: bag.amountG }) },
-  { id: "price", label: "Price", num: true, get: ({ bag }) => ({ v: bag.price, show: bag.price != null ? money(bag.price) : null }) },
-  { id: "cupCost", label: "Cost per cup", num: true, get: ({ stats }) => ({ v: stats.costPerCup, show: stats.costPerCup != null ? money(stats.costPerCup) : null }) },
+  { id: "price", label: "Price", num: true, get: ({ bag, money }) => ({ v: bag.price, show: bag.price != null ? money(bag.price) : null }) },
+  { id: "cupCost", label: "Cost per cup", num: true, get: ({ stats, money }) => ({ v: stats.costPerCup, show: stats.costPerCup != null ? money(stats.costPerCup) : null }) },
   { id: "cupsLeft", label: "Cups left", num: true, get: ({ stats }) => ({ v: stats.cupsLeft }) },
   { id: "brews", label: "Brews", num: true, get: ({ stats }) => ({ v: stats.cups }) },
   { id: "lastBrewed", date: true, label: "Last brewed", get: ({ stats }) => ({ v: stats.lastBrewed, show: stats.lastBrewed ? fmtDate(stats.lastBrewed) : null }) },
@@ -91,6 +92,7 @@ export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]
   const [picked, setPicked] = usePref<string[]>("insights.stashColumns", DEFAULT_STASH_COLUMNS);
   const [sort, setSort] = useState<{ id: string; dir: 1 | -1 } | null>(null);
   // Filters per column, remembered on this device; only the shown columns' filters apply.
+  const money = useMoney();
   const [filters, setFilters] = usePref<Record<string, ColFilter>>("insights.stashFilters", {});
   const [editing, setEditing] = useState<string | null>(null);
   // Finished bags (the Stash's Archive) too, remembered on this device.
@@ -110,8 +112,8 @@ export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]
     // Along the bar: resting, then the peak window, then past peak; by day within each.
     const restKey = !done && st && fa.effective != null ? ["resting", "peak", "past"].indexOf(st) * 100000 + fa.effective : null;
     return { bag, stats, rest: !done && st ? REST_STATE_LABELS[st] : null, restKey, age: fa.effective == null ? null : Math.floor(fa.effective), frozen: !!fa.frozen && !done,
-      fresh: note && win ? { day: fa.effective!, rest: win.rest, peakEnd: win.peakEnd, text: note.text } : null, elevUnit: settings.elevationUnit ?? "m" };
-  }), [bags, brews, vocab, settings.restWindows, settings.freshness, settings.elevationUnit, today, archived]);
+      fresh: note && win ? { day: fa.effective!, rest: win.rest, peakEnd: win.peakEnd, text: note.text } : null, elevUnit: settings.elevationUnit ?? "m", money: money.fmt };
+  }), [bags, brews, vocab, settings.restWindows, settings.freshness, settings.elevationUnit, money, today, archived]);
 
   const applied = shown.filter((c) => active(c, filters[c.id]));
   const sorted = useMemo(() => {

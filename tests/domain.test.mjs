@@ -370,8 +370,10 @@ test("link AI search fills gaps only from the requested product and keeps safe f
   assert.equal(request.url, "https://roaster.example/products/morning");
   assert.equal(r.draft.name, "Morning Lot"); assert.equal(r.draft.origin, "Ethiopia");
   assert.equal(r.draft.processMethod, "Washed"); assert.match(r.message, /AI web search/);
-  const price = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, fetchPage: async () => ({ ...page, draft: { ...page.draft, price: 25 } }), search: async () => ({ ...hit, price: 25 }) });
-  assert.equal(price.draft.priceCurrency, "USD");
+  const price = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, fetchPage: async () => ({ ...page, draft: { ...page.draft, price: 25 } }), search: async () => ({ ...hit, price: 25, priceCurrency: "gbp" }) });
+  assert.equal(price.draft.priceCurrency, "GBP");
+  const unsaid = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, fetchPage: async () => ({ ...page, draft: { ...page.draft, price: 25 } }), search: async () => ({ ...hit, price: 25, priceCurrency: null }) });
+  assert.equal(unsaid.draft.priceCurrency, undefined, "no currency stated: none assumed");
   const foreign = await importLinkWithSearch("https://roaster.example/products/morning", { ...deps, fetchPage: async () => ({ ...page, draft: { ...page.draft, price: 25, priceCurrency: "CAD" } }), search: async () => ({ ...hit, price: 25 }) });
   assert.equal(foreign.draft.priceCurrency, "CAD");
   const blocked = { found: false, source: "link", message: "429", rateLimited: true };

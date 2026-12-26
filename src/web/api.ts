@@ -331,6 +331,7 @@ export interface Pick {
   tastingNotes: string | null;
   roastLevel: string | null;
   priceAmount: number | null;
+  priceCurrency: string | null;
   priceText: string | null;
   url: string | null;
   whyFit: string | null;

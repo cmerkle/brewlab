@@ -414,6 +414,8 @@ function migrate(db: DB) {
   for (const c of ["elevationLow", "elevationHigh"]) if (!has("picks", c)) db.exec(`ALTER TABLE picks ADD COLUMN ${c} REAL`);
   // …and a blend's components (JSON, like inventory_items.components).
   if (!has("picks", "components")) db.exec("ALTER TABLE picks ADD COLUMN components TEXT");
+  // A pick's price is in the roaster's currency; every one from before was USD.
+  if (!has("picks", "priceCurrency")) { db.exec("ALTER TABLE picks ADD COLUMN priceCurrency TEXT"); db.exec("UPDATE picks SET priceCurrency='USD' WHERE priceAmount IS NOT NULL"); db.exec("UPDATE refresh_candidates SET data=json_set(data,'$.priceCurrency','USD') WHERE json_valid(data) AND json_extract(data,'$.priceAmount') IS NOT NULL"); }
   if (!has("picks", "decaffeination")) db.exec("ALTER TABLE picks ADD COLUMN decaffeination TEXT");
   if (!has("water_recipes", "concentrate")) db.exec("ALTER TABLE water_recipes ADD COLUMN concentrate INTEGER NOT NULL DEFAULT 0");
   // The roast a recipe was written for (a roast level label, like bags) — Brew setup's roast grind nudge.
@@ -508,7 +510,7 @@ function migrateHousehold(db: DB) {
 }
 
 /** Settings that are the household's (one value for the install), not each person's. */
-export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "backupPhotos", "sharing", "sessions"];
+export const HOUSEHOLD_SETTING_KEYS = ["updateCheck", "metrics", "backupKeep", "backupPhotos", "sharing", "sessions", "currency"];
 
 export const nowIso = () => new Date().toISOString();
 

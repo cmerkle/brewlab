@@ -1,3 +1,4 @@
+import type { PriceFrom } from "../../shared/money";
 import { BrewNextCard } from "./BrewNext";
 import { Photo } from "./BrewPhotos";
 import { ImagePicker } from "./ImagePicker";
@@ -11,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead } from "../ui";
+import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -69,6 +70,7 @@ function StashList({ view }: { view?: string }) {
   const [copying, setCopying] = useState<Bag | null>(null);
   useAction("add-bag", () => setEditing("new"));
   const archive = view === "archive";
+  const money = useMoney();
   const current = bags.filter((b) => b.status !== "finished");
   const finished = bags.filter((b) => b.status === "finished");
   // Each tab keeps its own sort (per device); search applies to whichever tab is showing.
@@ -92,7 +94,7 @@ function StashList({ view }: { view?: string }) {
   const pool: (Bag & FilterableBag)[] = useMemo(() => (archive ? finished : current).map((b) => ({
     ...b, lastBrewed: lastBrewed.get(b.id) ?? null, rest: b.status === "finished" ? null : restState(b.roastDate, b.roastLevel, today, vocab.roastLevels, settings.restWindows, b.frozenPeriods, effectiveWindow(b, brews, vocab.roastLevels, settings.restWindows, settings.freshness)),
   })), [bags, brews, archive, vocab, settings.restWindows, settings.freshness, today, lastBrewed]); // eslint-disable-line react-hooks/exhaustive-deps
-  const matchQ = (b: FilterableBag) => bagMatches(b, q, fmtDate);
+  const matchQ = (b: FilterableBag) => bagMatches(b, q, fmtDate, money.code);
   const shown = sortBags(pool.filter((b) => matchesFilters(b, BAG_FACETS, BAG_DATES, filters) && matchQ(b)), by, sort.dir);
   const filtersOn = Object.values(filters.picked).some((v) => v?.length) || Object.values(filters.dates).some((r) => r?.from || r?.to);
   const filtering = filtersOn || !!q.trim();
@@ -603,7 +605,7 @@ function FinishDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   );
 }
 
-type Draft = Record<string, string | number | undefined> & { decaffeination?: Decaffeination };
+type Draft = Record<string, string | number | undefined> & { decaffeination?: Decaffeination; priceCurrency?: string; priceFrom?: PriceFrom };
 interface ImportRes { found: boolean; message: string; draft?: Draft; fields?: string[]; aiFields?: string[]; rawText?: string; photo?: string; rateLimited?: boolean }
 interface LookupRes { found: boolean; message: string; draft?: Draft; sources?: Record<string, "page" | "search">; url?: string }
 
@@ -698,6 +700,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   const signin = useMe().me.signin;
   const src = bag ?? copyOf ?? (draft ? { ...draft, photo: null, restWindow: draft.restWindow ?? null } : null);
   const { limits, reload, toast } = useData();
+  const money = useMoney();
   // Varieties already in the Stash (archive included), suggested as you type one.
   const [stashBags, setStashBags] = useState<Bag[]>([]);
   useEffect(() => { api.get<Bag[]>("/api/inventory").then(setStashBags).catch(() => {}); }, []);
@@ -764,7 +767,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         if (note && !n.notes.includes(note)) n.notes = [n.notes, note].filter(Boolean).join("\n");
       }
       if (d.amountG != null && unchanged("amountG")) n.amountG = Number(d.amountG);
-      if (d.price != null && d.priceCurrency === "USD" && unchanged("price")) n.price = Number(d.price);
+      if (d.price != null && d.priceCurrency === money.code && unchanged("price")) n.price = Number(d.price);
       if (d.tastingNotes && unchanged("tastingNotes")) n.tastingNotes = [...new Set([...n.tastingNotes, ...splitTags(String(d.tastingNotes))])];
       if (d.details && unchanged("notes")) n.notes = [n.notes, String(d.details)].filter(Boolean).join(" · ");
       return n;
@@ -787,7 +790,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           if (processing.processMethod && !n.processMethod) { n.processMethod = processing.processMethod; filled.push("processMethod"); }
           if (processing.decaffeination && !n.decaffeination) { n.decaffeination = processing.decaffeination; filled.push("decaffeination"); }
           if (d.amountG != null && n.amountG == null) { n.amountG = Number(d.amountG); filled.push("amountG"); }
-          if (d.price != null && d.priceCurrency === "USD" && n.price == null) { n.price = Number(d.price); filled.push("price"); }
+          if (d.price != null && d.priceCurrency === money.code && n.price == null) { n.price = Number(d.price); filled.push("price"); }
           if (d.url && !n.url) { n.url = String(d.url); filled.push("url"); }
           if (d.tastingNotes && !n.tastingNotes.length) { n.tastingNotes = splitTags(String(d.tastingNotes)); filled.push("tastingNotes"); }
           if (d.details && !n.notes.includes(String(d.details))) { n.notes = [n.notes, String(d.details)].filter(Boolean).join(" · "); filled.push("details"); }
@@ -918,8 +921,8 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
             {imp && (
               <div className={imp.found ? "ok-box" : "note"} role="status" data-testid="import-result">
                 {imp.message}
-                {imp.found && imp.fields && <div className="small">Available: {imp.fields.filter((k) => k !== "price" || imp.draft?.priceCurrency === "USD").map((k) => FIELD_LABELS[k] ?? k).join(", ")}</div>}
-                {imp.found && imp.draft?.price != null && imp.draft.priceCurrency !== "USD" && <p className="small">Price wasn't filled because the source didn't confirm a USD price. Check the product page and enter it yourself.</p>}
+                {imp.found && imp.fields && <div className="small">Available: {imp.fields.filter((k) => k !== "price" || imp.draft?.priceCurrency === money.code).map((k) => FIELD_LABELS[k] ?? k).join(", ")}</div>}
+                {imp.found && foundPriceNote(imp.draft, money.code) && <p className="small" data-testid="import-price">{foundPriceNote(imp.draft, money.code)}</p>}
                 {imp.aiFields?.length ? <p className="small">AI web search reported: {imp.aiFields.map((k) => FIELD_LABELS[k] ?? k).join(", ")}. Changes you made while fetching were kept. Verify AI details against the product page{imp.aiFields.includes("price") ? ", including currency and bag size" : ""}.</p> : null}
                 {imp.rawText && <details><summary>Text read from the photo</summary><pre>{imp.rawText}</pre></details>}
               </div>
@@ -934,7 +937,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
                       : "Nothing new — the form already had those details."}
                     {httpUrl(look.url) && <> <a href={httpUrl(look.url)!} target="_blank" rel="noreferrer noopener">Roaster's page ↗</a></>}
                     {look.filled.some((k) => look.sources?.[k] === "search" || (k === "price" && look.sources?.priceCurrency === "search")) && <div className="muted">* from the AI's read of that page — check the details, including the currency and bag size for prices.</div>}
-                    {look.draft?.price != null && look.draft.priceCurrency !== "USD" && <div className="muted">Price wasn't filled because the source didn't confirm a USD price. Check the product page and enter it yourself.</div>}
+                    {foundPriceNote(look.draft, money.code) && <div className="muted" data-testid="lookup-price">{foundPriceNote(look.draft, money.code)}</div>}
                   </div>
                 )}
               </div>
@@ -995,7 +998,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         <div className="group">
           <div className="cols cols-2">
           <Field label="Bag size (g)" htmlFor="bf-amount"><NumInput id="bf-amount" value={f.amountG} onChange={(n) => set("amountG", n)} min={limits?.amountG.min} max={limits?.amountG.max} decimals={0} /></Field>
-          <Field label="Price (USD)" htmlFor="bf-price"><NumInput id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={2} /></Field>
+          <Field label={`Price (${money.code})`} htmlFor="bf-price"><NumInput id="bf-price" value={f.price} onChange={(n) => set("price", n)} min={limits?.price.min} max={limits?.price.max} decimals={money.decimals} /></Field>
           </div>
         {bag && f.amountG != null && (
           <Field label="Coffee left (g)" htmlFor="bf-left"

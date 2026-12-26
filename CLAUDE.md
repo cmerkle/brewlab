@@ -650,6 +650,14 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
   cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
   favourite star; `--accent-soft` + `--accent-text`, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
+- **Currency** (`src/shared/money.ts`, `src/server/rates.ts`; owner's choices 2026-12-25): one household setting, `settings.currency` (ISO 4217, default
+  USD, the admin's; `CurrencyField` in `PrefsForm`). `inventory_items.price` is an amount in it with no currency of its own: changing the setting
+  relabels, never converts (it asks first). Show money only with `useMoney()` / `fmtMoney` (the currency's own decimals), never a `$`. A price from
+  elsewhere carries `priceCurrency`: `settlePrice`/`convertPrice` convert it with the European Central Bank's daily file (fetched only when needed, kept
+  6 h, `RATES_URL` for tests; the request says nothing about the household) and set `priceFrom` {amount, currency, rate, date}, shown by `foundPriceNote`.
+  No currency stated or no rate = the price is left out and said, never guessed; the AI states a price as found and never converts. Discover's
+  picks and candidates keep the roaster's price with `priceCurrency` (rows from before = USD) and convert on Add to inventory. Items files carry
+  `currency` with personal details (missing = USD) and convert through `POST /api/import/prices`. Tests: `tests/money.test.mjs`, e2e `stash-currency.mjs`.
 - **Library recipes** (`templatesByBrewer` in catalog.ts: `compatibleTemplates` per owned brewer, so two V60s each get theirs;
   `GET /api/setup/templates[?brewerId=]`, `POST /api/recipes/from-templates` `{ items: [{id, brewerId}] }` or the older `{ ids }`; never twice
   per name + brewer): one picker, `RecipesStep` (Setup.tsx), in setup's Starter recipes (all ticked), Recipes' + → *From the recipe library…*

@@ -21,6 +21,14 @@
 - Gear editor: a brewer's sizes and baskets, and a grinder's versions, each have their own box, with × to remove and a button to add another, instead of one box with commas. A Fellow Aiden says it brews by itself with its own screen.
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
 
+- **Your own currency.** Settings → Brewing → Units and defaults (and first-run setup) has a Currency for the household. Every price and cost
+  is shown in it: the Stash, coffee pages, Insights, Discover and the assistant. Changing it doesn't convert prices you've already saved, and
+  Brewlab asks first.
+- A price in another currency is converted when a coffee is added from a link, a photo's lookup, the assistant, Discover or a Brewlab JSON file. The form shows
+  the original price and the rate. Rates are the European Central Bank's daily ones, read only when a price needs converting. Without a rate the
+  price is left for you to fill in.
+- Grafana: money panels show plain amounts instead of US dollars, and `brewlab_currency_info` names the currency.
+
 ## 0.25.1
 
 - CoffeeJSON: a step that stirs, waits or presses while the water goes to a target is named for what it is ("Stir", with its target)

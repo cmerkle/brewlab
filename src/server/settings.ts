@@ -14,6 +14,7 @@ import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target.js";
 import { DEFAULT_FRESHNESS } from "../shared/coffee.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
 import { CareIntervalSchema, CareTaskId, loadTasteDefaults } from "./catalog.js";
+import { currencyCode, DEFAULT_CURRENCY } from "../shared/money.js";
 import { DEFAULT_GEAR_CARE } from "../shared/care.js";
 import { DEFAULT_BREW_NEXT } from "../shared/brewnext.js";
 
@@ -33,6 +34,8 @@ const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRec
 const AmountRanges = z.array(z.object({ from: z.number(), to: z.number(), step: z.number() }).refine(validRange, "Each range needs a start, an end and a step.")).min(1).max(10).nullable();
 export const SettingsSchema = z.object({
   dailyCaffeineLimitMg: z.number().int().positive(),
+  /** The household's currency (ISO 4217): what bag prices are in. Changing it never changes an amount. */
+  currency: z.string().refine((c) => currencyCode(c) === c, "isn't a currency code Brewlab knows"),
   tempUnit: z.enum(["C", "F"]),
   /** A coffee's elevation, shown and typed in metres or feet (stored in metres). */
   elevationUnit: z.enum(["m", "ft"]),
@@ -165,7 +168,7 @@ export const DEFAULT_SESSIONS = { minutes: 180 * 1440 } as const satisfies Setti
 export const DEFAULT_SHARING = { gear: true, stash: true, water: true, recipes: "per-recipe", insights: false, ai: false } as const satisfies Settings["sharing"];
 export const DEFAULT_SETTINGS: Settings = {
   dailyCaffeineLimitMg: DEFAULT_CAFFEINE_LIMIT_MG,
-  tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
+  currency: DEFAULT_CURRENCY, tempUnit: "C", elevationUnit: "m", elevationBand: null, waterUnit: "g", defaultRatio: 16, discoverEnabled: true, assistantEnabled: true, assistantWebSearch: true, assistantKeepDays: 7,
   appearance: { ...DEFAULT_APPEARANCE },
   prefs: loadTasteDefaults().prefs, palateNotes: "", dismissedSuggestions: [], updateCheck: false, metrics: false, backupKeep: null, backupPhotos: false,
   restWindows: {},
