@@ -61,7 +61,7 @@ try {
   assert.equal(asked.length, before + 1, "water asks as well");
   answer = true; await cancel(); await gone();
 
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-caffeine`);
   const limit = page.locator("#caffeine-limit");
   await limit.fill("310"); await limit.blur();
   await page.waitForTimeout(500);

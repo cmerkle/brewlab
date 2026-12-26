@@ -528,7 +528,7 @@ try {
   }
 
   // More → Settings → Grind for a different dose: on/off, how much, which methods.
-  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.goto(`${BASE}/#/more/settings/brewing-adjust`);
   const dnCard = p.locator('[data-testid="dose-nudge-settings"]');
   await dnCard.waitFor();
   await dnCard.getByLabel("Per doubling of the dose: grinder", { exact: true }).selectOption(r.grinderId);
@@ -855,7 +855,7 @@ try {
   check(await tcard.getByRole("img", { name: /resting; usually best from about day 14 for a light roast/ }).isVisible() && /strawberry/.test(await tcard.locator('[data-testid="bag-tags"]').innerText()),
     "the card shows the tags and a light roast's rest (day 14); search finds a tag");
   // Your own rest window for light roasts
-  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.goto(`${BASE}/#/more/settings/brewing-stash`);
   const rest = p.locator('[data-testid="rest-settings"]');
   await rest.getByLabel("Light: best from day", { exact: true }).fill("4");
   await rest.getByRole("button", { name: "Save" }).click();
@@ -863,7 +863,7 @@ try {
   await p.goto(`${BASE}/#/brew/stash`);
   await p.getByLabel("Search your stash").fill("strawberry");
   check(await tcard.getByRole("img", { name: /in its peak window for a light roast/ }).isVisible(), "with light roasts resting 4 days, the 5-day-old bag is in its peak window");
-  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.goto(`${BASE}/#/more/settings/brewing-stash`);
   await rest.getByRole("button", { name: "Back to the starting values" }).click();
   await rest.getByRole("button", { name: "Back to the starting values" }).waitFor({ state: "detached" });
   // Discover → Your taste: five tag sections × Preferred / Rather avoid / Do not include.

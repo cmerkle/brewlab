@@ -22,7 +22,7 @@ import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, 
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
 import { effectiveWindow } from "../../shared/coffee";
 import { fmtG } from "../../shared/brew";
-import { FreshnessBar, MetricTile, RangeBar } from "../cards";
+import { FreshnessBar, MetricIcon, MetricTile, RangeBar } from "../cards";
 import { CoffeePage } from "./Coffee";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
 import { RecipeEditor } from "./Recipes";
@@ -152,7 +152,7 @@ function StashList({ view }: { view?: string }) {
       )}
       {archive && finished.length > 0 && !q && <p className="muted small">Finished bags. Their brews and tasting notes are kept.</p>}
       <div className="cards">
-        {shown.map((b) => <BagCard key={b.id} b={b} canRecommend={aiReady} onBrew={() => setPicking(b)} onEdit={() => setEditing(b)} onDuplicate={() => setCopying(b)} />)}
+        {shown.map((b) => <BagCard key={b.id} b={b} photos={shown.some((x) => x.photo)} canRecommend={aiReady} onBrew={() => setPicking(b)} onEdit={() => setEditing(b)} onDuplicate={() => setCopying(b)} />)}
       </div>
       {sheet && <FilterSheet title={archive ? "Filter the archive" : "Filter your stash"} items={pool} facets={BAG_FACETS} dates={BAG_DATES} filters={filters}
         onChange={setFilters} onClose={() => setSheet(false)} query={matchQ} noun={["bag", "bags"]} />}
@@ -418,7 +418,7 @@ export function Remaining({ b, act }: { b: Bag; act: ReturnType<typeof useBagAct
 
 const compactDays = (days: number) => `${days} d`;
 
-function BagCard({ b, canRecommend, onBrew, onEdit, onDuplicate }: { b: Bag; canRecommend: boolean; onBrew: () => void; onEdit: () => void; onDuplicate: () => void }) {
+function BagCard({ b, photos, canRecommend, onBrew, onEdit, onDuplicate }: { b: Bag; /** Some bag in the list has a photo: one without gets a plain tile, so the names line up. */ photos: boolean; canRecommend: boolean; onBrew: () => void; onEdit: () => void; onDuplicate: () => void }) {
   const { brews, settings } = useData();
   const vocab = useVocab();
   const window = useBagWindow(b);
@@ -434,6 +434,7 @@ function BagCard({ b, canRecommend, onBrew, onEdit, onDuplicate }: { b: Bag; can
     <article className={`card bag ${b.status}`} data-testid={`bag-${b.id}`}>
       <header>
         {b.photo && <Photo className="bag-thumb" src={b.photo} fallback={false} alt="" loading="lazy" />}
+        {!b.photo && photos && <span className="bag-thumb none" aria-hidden="true"><MetricIcon name="bag" /></span>}
         <div className="bag-heading">
           <h3><a className="bag-open" href={`#/brew/stash/bag-${b.id}`} data-testid="bag-open">{b.name}</a></h3>
           {b.roaster && <p className="eyebrow">{b.roaster}</p>}

@@ -21,7 +21,7 @@ await page.getByTestId(`gear-${grinder.id}`).waitFor();
 assert.equal(await page.locator(".care-line").count(), 0);
 
 // Settings: on, and a global interval.
-await page.goto(`${BASE}/#/more/settings/brewing`);
+await page.goto(`${BASE}/#/more/settings/brewing-care`);
 const card = page.getByTestId("gear-care-settings");
 await card.getByRole("switch", { name: "Gear care reminders" }).check();
 const grams = card.getByRole("textbox", { name: "Grinders: every grams ground" });
@@ -48,6 +48,8 @@ await page.getByRole("button", { name: "Save", exact: true }).click();
 await page.getByText("Clean the grinder: enter how often, or choose Off.").waitFor();
 await page.locator("#ge-care-grinder-amount").fill("1000");
 await page.getByRole("button", { name: "Save", exact: true }).click();
+await line.waitFor({ state: "detached" }); // nothing due: the folded card doesn't list it
+await page.getByTestId(`gear-${grinder.id}`).getByTestId("gear-toggle").click();
 await line.getByText(/25 of 1,000 g/).waitFor();
 assert.equal(await line.getByText("Due").count(), 0);
 
@@ -66,6 +68,8 @@ const machine = await api("POST", "/api/gear", { name: "Test Machine", type: "br
 await page.getByTestId("gear-tab-brewers").click();
 await page.reload();
 const edit = () => page.getByTestId(`gear-${machine.id}`).getByRole("button", { name: "Edit" }).click();
+const unfold = () => page.getByTestId(`gear-${machine.id}`).getByTestId("gear-toggle").click();
+await unfold();
 await page.getByTestId(`care-${machine.id}-machine`).waitFor();
 await edit();
 await page.locator("#ge-care-machine").selectOption("off");
@@ -107,6 +111,7 @@ assert.deepEqual(await at(), [["machine", true, 0], ["backflush", true, 0]]);
 // A brew logged elsewhere: coming back to the Gear tab shows what it made due.
 await api("PUT", `/api/gear/${machine.id}`, { name: "Test Machine", type: "brewer", category: "espresso-machine", defaultMethod: "espresso", care: { machine: { amount: 3, days: null } } });
 await page.reload();
+await unfold();
 await both.getByText(/of 3 brews/).waitFor();
 assert.equal(await both.getByText("Due", { exact: true }).count(), 0);
 for (let i = 0; i < 3; i++) await api("POST", "/api/brews", { doseG: 18, waterG: 36, brewerId: machine.id });
@@ -116,7 +121,7 @@ await page.evaluate(() => { location.hash = "#/brew/gear"; });
 await both.getByText("Due", { exact: true }).waitFor();
 
 // Off in Settings: gone from the Gear tab, and the gear keeps its own interval for next time.
-await page.goto(`${BASE}/#/more/settings/brewing`);
+await page.goto(`${BASE}/#/more/settings/brewing-care`);
 await card.getByRole("switch", { name: "Gear care reminders" }).uncheck();
 await grams.waitFor({ state: "detached" });
 await page.goto(`${BASE}/#/brew/gear/grinders`);

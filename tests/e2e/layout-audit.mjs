@@ -209,6 +209,8 @@ const PAGES = [
   { name: "Your taste (research prompt open)", hash: "discover/taste", act: async (p) => p.getByRole("button", { name: /Show what the weekly research is told/ }).click() },
   { name: "More", hash: "more" },
   { name: "Settings", hash: "more/settings" },
+  ...["units", "adjust", "timer", "stash", "caffeine", "care"].map((g) => ({ name: `Settings · Brewing ${g}`, hash: `more/settings/brewing-${g}` })),
+  { name: "Gear open", hash: "brew/gear", act: async (p) => { for (const b of await p.getByTestId("gear-toggle").all()) await b.click(); } },
   { name: "Settings · Discover & AI", hash: "more/settings/discover" },
   { name: "Settings · Notifications", hash: "more/settings/notifications", act: async (p) => p.getByTestId("notify-email").waitFor() },
   { name: "Settings · Household", hash: "more/settings/household" },

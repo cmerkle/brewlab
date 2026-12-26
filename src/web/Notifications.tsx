@@ -130,7 +130,7 @@ export function NotificationSettings() {
     <>
       <section className="card stack" data-testid="notify-what">
         <CardHead title="Reminders" info={<>Gear care reminders, sent once each time something comes due. What counts brews or grams is told right after the brew that gets there, whoever made it, or waits for the daily check if you prefer. What counts days is always told at the daily check. If sending fails, it goes out with a later check. The dot on the Gear tab shows either way.</>} />
-        <p className="small">{settings.gearCare.enabled ? <>Gear care is on. <a href="#/more/settings/brewing">Change the intervals</a></> : <>Gear care is off, so there's nothing to send yet. <a href="#/more/settings/brewing">Turn it on in Brewing</a></>}</p>
+        <p className="small">{settings.gearCare.enabled ? <>Gear care is on. <a href="#/more/settings/brewing-care">Change the intervals</a></> : <>Gear care is off, so there's nothing to send yet. <a href="#/more/settings/brewing">Turn it on in Brewing</a></>}</p>
         <Field label="Due by brews or grams" htmlFor="notify-when">
           <select id="notify-when" value={n.when} onChange={(e) => act(() => saveNotify({ when: e.target.value as "due" | "daily" }), "Saved")}>
             <option value="due">As soon as it's due</option>

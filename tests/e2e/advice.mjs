@@ -25,7 +25,7 @@ try {
   check(true, "turned on in Settings → Discover & AI (rules of thumb only)");
 
   const recipe = (await api("GET", "/api/recipes")).find((r) => r.id === 1002);
-  await p.goto(`${BASE}/#/more/settings/brewing`);
+  await p.goto(`${BASE}/#/more/settings/brewing-adjust`);
   await p.getByTestId("dose-nudge-settings").waitFor();
   check(await p.getByRole("heading", { name: "For next time grind", exact: true }).count() === 0, "there is no fixed grind amount for advice");
 

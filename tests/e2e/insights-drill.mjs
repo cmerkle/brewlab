@@ -70,7 +70,7 @@ try {
     await dialog.getByRole("button", { name: "Back", exact: true }).click();
     await dialog.waitFor({ state: "detached" });
   }
-  await p.goto("/#/more/settings/brewing");
+  await p.goto("/#/more/settings/brewing-caffeine");
   const limit = p.getByTestId("caffeine-limit-settings");
   await caffeineHelp(limit, true);
   await limit.getByLabel("Daily limit").fill("275");

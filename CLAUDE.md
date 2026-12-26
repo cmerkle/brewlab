@@ -598,7 +598,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   one frame (`html.repaint`): a layout alone left stale tiles of the old frame on screen. Print (`@media print`, end of styles.css) undoes the shell so the document flows (Safari's Print/PDF only takes the document's own height), hides bars and buttons, and keeps cards whole; `beforeprint`/`afterprint` (ui.tsx) switch to the light colours while printing.
 - **More** (`#/more`, `More` in More.tsx) and the main tabs (owner's choice 2026-12-18): the tabs, in order, are Recipes, Stash, Log,
   Gear, Water, Insights, Discover (when on), Guide, Ratio Calculator (`#/brew/ratio`, the calculator as a page; Brew setup still opens
-  it as a dialog) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing, AI & Discover, Account,
+  it as a dialog) and Settings (`#/more/settings/<tab>`, `Settings`, every preference card in tabs: Brewing (a list of pages), AI & Discover, Account,
   Household, Data, App). On every device `MainNav` (App.tsx) keeps that order and moves the last tabs that don't fit into More, which
   then comes last; when everything fits there's no More tab. Desktop measures a hidden copy of every tab; the touch tab bar gives each
   tab `--tab-min` (styles.css: 60px, 76px from 600px wide, 96px in short landscape), so a phone shows about five and More. The More
@@ -768,6 +768,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `data-dialog-exempt`), and closing restores focus to the opener. `Menu` ("⋯") is an ARIA menu with
   arrow keys; the account menu is a disclosure (plain buttons). `tests/e2e/keyboard.mjs` covers it. Never render a fixed overlay inside `<main>` without a portal; the layout audit
   enforces "dialog directly under body".
+- **Fold cards and Settings pages** (owner's choices 2026-12-26): Gear cards are `GearCard` (`.fold-card`): name and one line, the rest on a tap; care that's due always
+  shows. Settings → Brewing is a list whose groups open their own page (`BREWING_GROUPS`, `#/more/settings/brewing-<id>`, ‹ Settings): a new brewing setting goes in a group, not on the list.
+  Bag photos are 64px on Stash cards; once one bag has a photo, those without get a plain tile. Dialing in's best cup sits on the card itself (no panel inside a card
+  except Next cup). Insights keeps a full chart even for a single value (owner: symmetry).
 - **Styling rules** (owner, 2026-12-26: no drift; `tests/style.test.mjs` fails on most of these, and the fix is to use the token or component, not to widen the test):
   - Before styling anything, find the same thing elsewhere in the app and reuse its class or component. A new look for an existing kind of
     element is the owner's decision. Change a look in its one rule, for every place at once, and delete the rule it replaces: no overrides piled up at the end of styles.css.

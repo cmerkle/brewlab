@@ -35,8 +35,8 @@ try {
   ok(await page.getByTestId("recipe-aiden").count() === 0, "no Send to Aiden without an Aiden in the gear");
   await page.keyboard.press("Escape");
   await page.goto(`${base}/#/more/settings/brewing`);
-  await page.getByTestId("settings-units").waitFor();
-  ok(await page.getByTestId("fellow-account").count() === 0, "no Fellow card in Settings without an Aiden");
+  await page.getByTestId("settings-brewing").waitFor();
+  ok(await page.getByTestId("settings-group-aiden").count() === 0, "no Fellow card in Settings without an Aiden");
 
   // Add the Aiden from the library and a recipe for it.
   const aiden = await request("POST", "gear/from-catalog", { catalogId: "fellow-aiden" });
@@ -118,7 +118,7 @@ try {
   ok(/On Kitchen Aiden: brew\.link\/p\/s2x/.test(await page.getByTestId("recipe-aiden-link").innerText()), "the recipe card says it's on the Aiden, with its brew.link");
 
   // Settings: the account, and import.
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-aiden`);
   await page.reload();
   const fa = page.getByTestId("fellow-account");
   await fa.getByText("Connected as").waitFor();

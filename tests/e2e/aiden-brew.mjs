@@ -392,7 +392,7 @@ try {
   ok(byHand.tempC === 99 && byHand.steps.map((x) => x.label).join() === "Bloom,Pour", "by hand: the log has the program that was entered");
 
   // Cups, and your own amounts.
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-aiden`);
   await page.reload();
   await page.selectOption("#aw-units", "cups");
   await page.locator("#aw-cup").waitFor();

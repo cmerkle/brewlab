@@ -126,7 +126,7 @@ try {
   });
 
   // A tighter margin (Settings → Brewing → Target time) makes the same brew over its target.
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-timer`);
   await page.getByTestId("target-margin-settings").waitFor();
   assert.equal(await page.locator("#target-margin").inputValue(), "10");
   const savedSetting = page.waitForResponse((r) => r.url().endsWith("/api/settings") && r.request().method() === "PUT");
