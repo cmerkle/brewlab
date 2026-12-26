@@ -628,6 +628,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     // A brew logged without the timer goes back to setup (nothing is lost but the log form).
     if (phase === "log" && !startAt && (!resume || notStarted(resume))) { setPhase("setup"); return; }
     if (phase === "machine") return leaveMachine();
+    // The Aiden's screen goes back the same way: its button, the title's and the gesture (owner's choice 2026-12-25).
+    if (phase === "aiden") { setPhase("setup"); return; }
     if (phase === "timer" && startAt && !confirm("Stop this brew? The timer will be discarded.")) return;
     clearActiveBrew();
     onClose();

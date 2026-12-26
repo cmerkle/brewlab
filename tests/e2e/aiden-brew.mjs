@@ -38,6 +38,7 @@ const fits = async (name) => {
 const shows = (sel, value) => page.waitForFunction(([q, v]) => document.querySelector(q)?.value === v, [sel, value], { timeout: 5000 });
 const openBrew = async (id) => {
   await page.goto(`${base}/#/brew/recipes`);
+  await page.evaluate(() => localStorage.removeItem("brewlab.activeBrew")); // an unfinished brew would reopen
   await page.reload();
   const card = page.getByTestId(`recipe-${id}`);
   await card.getByTestId("recipe-brew").click();
@@ -297,6 +298,15 @@ try {
   await page.getByTestId("aiden-sheet").waitFor({ state: "detached" });
   const again = (await recipeOf(cone.id)).aidenProfile.deviceProfileId;
   ok(again !== mine && stub.state.profiles.has(again) && await brew.isVisible(), "removed on the Aiden: Send it again, and back to the steps");
+  // Every way back goes to Brew setup, with the brew as it was, also after a reload.
+  for (const [name, back] of [["the title's Back", () => page.getByRole("button", { name: "Back", exact: true }).first().click()], ["the Back gesture", () => page.goBack()], ["the button below", () => page.getByRole("button", { name: "Back", exact: true }).last().click()], ["the title's Back after a reload", async () => { await page.reload(); await brew.waitFor(); await page.getByRole("button", { name: "Back", exact: true }).first().click(); }]]) {
+    await brew.waitFor();
+    await back();
+    await page.getByTestId("aiden-setup").waitFor();
+    ok(await brew.count() === 0, `${name} returns to Brew setup`);
+    await page.getByRole("button", { name: "Ready to brew" }).click();
+  }
+  await brew.waitFor();
   const lost = await request("POST", "recipes", { ...bagless, id: undefined, aidenProfile: undefined, name: "Lost reply" });
   await openBrew(lost.id);
   stub.state.dropCreateResponse = true;
