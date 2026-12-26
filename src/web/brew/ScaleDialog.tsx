@@ -20,7 +20,7 @@ import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "..
 import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
 import { RatioCalculator, RatioFields, useHeldRatio } from "./RatioCalculator";
-import { MachineBrewScreen } from "./MachineBrew";
+import { MachineBrewScreen, TargetNow } from "./MachineBrew";
 import { WaterSelect } from "./Water";
 import { calendarDateForZone, dayKey } from "../../shared/insights";
 import { caffeineShareMg } from "../../shared/caffeine";
@@ -987,13 +987,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {!startAt && <div className="hint" data-testid="timer-ready"><strong>Start timer</strong> when you start pouring.</div>}
           <div className="timer-clock">
             <div className="clock" data-testid="clock">{fmtTime(elapsed)}</div>
-            {target != null && (() => {
-              const at = againstTarget(elapsed, target, margin), t = fmtTarget(target);
-              const state = !startAt || at.state === "short" ? "before" : at.state === "in" ? "in" : "past";
-              return <div className={`timer-target ${state}`} data-testid="timer-target" aria-live="polite">
-                {state === "in" ? `On target (${t})` : state === "past" ? `Past the target (${t}) by ${at.diff} s` : `Target ${t}`}
-              </div>;
-            })()}
+            {target != null && <TargetNow className="timer-target" testId="timer-target" target={target} at={againstTarget(elapsed, target, margin)} started={Boolean(startAt)} />}
           </div>
           <div className="now-step">
             {!startAt && concurrent.length > 1 && <div className="hint">Review these steps before starting the timer.</div>}

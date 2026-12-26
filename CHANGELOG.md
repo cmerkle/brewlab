@@ -17,6 +17,7 @@
 - The recipe library has two recipes for the Aiden.
 - The ratio's ⓘ explanation opens across the full width under the coffee and water boxes instead of pushing them away. In every form, an ⓘ explanation opens under its row, so the value stays beside its label. On/Off switches line up with their labels.
 - Copy buttons work over plain http on your network (browsers only offer the clipboard there to https pages): the brew.link and settings copies, Status → Copy, API tokens and Suggest to the library.
+- With a screen reader, the brew timer says when you reach the target time and when you're past it, instead of every second after it.
 - After the page reloaded with a dialog open (a phone folding, say), the browser's Back did nothing the first time. It now goes back at once.
 - Gear editor: a brewer's sizes and baskets, and a grinder's versions, each have their own box, with × to remove and a button to add another, instead of one box with commas. A Fellow Aiden says it brews by itself with its own screen.
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
