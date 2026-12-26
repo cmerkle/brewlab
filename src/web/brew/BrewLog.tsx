@@ -23,7 +23,7 @@ import { ScaleDialog, planFromBrew, type BrewPlan } from "./ScaleDialog";
 import { fmtRatio, ratioOf, scaleSteps, RATIO_TOGGLES, type Step } from "../../shared/brew";
 import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
-import { DrankField } from "./Drank";
+import { DrankAmounts, DrankField, pickKeys } from "./Drank";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS } from "../../shared/grind";
 import { AIDEN_PROFILES, BASKETS, BASKET_METHOD, basketOf, type AidenBasket } from "../../shared/aiden";
@@ -524,6 +524,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
     // false: made for the people in `drinkers`, not drunk by you (no rating, scales or tasting notes of yours).
     brewerDrank: brew?.brewerDrank !== false,
+    drinkerMl: Object.fromEntries((brew?.drinkers ?? []).slice(1).map((d) => [d.id, d.drankMl ?? null])) as Record<number, number | null>,
     drankMl: brew?.drankMl ?? draft?.drankMl ?? null as number | null,
     tasteTags: brew?.tasteTags ?? draft?.tasteTags ?? [] as string[],
     processTags: brew?.processTags ?? draft?.processTags ?? [] as string[],
@@ -601,6 +602,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     const body = { ...fields, ...(!brew || JSON.stringify(photos) !== JSON.stringify(savedBrew?.photos ?? []) ? { photos } : {}),
       recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null,
       ...(f.preGround ? { grinderId: null, grinderName: null, grindSetting: null, grindSecondary: null, grindTimeSec: null } : blade ? { grindSecondary: null } : { grindSize: null, grindTimeSec: null }),
+      // Only the amounts changed here, so one that person has since put right in their own log isn't undone.
+      drinkerMl: Object.fromEntries(Object.entries(pickKeys(f.drinkerMl, f.drinkers)).filter(([id, ml]) => ml !== ((savedBrew?.drinkers ?? []).slice(1).find((d) => d.id === Number(id))?.drankMl ?? null))),
       // The drink only where it's asked (a recipe's latte doesn't follow it onto a V60 brew).
       ...(vocab && !drinkShown ? { drink: null, milkG: null, milkType: null } : drinkPayload(drinkValue(f))),
       // A new log from a recipe records the recipe's method, so the server judges the drink as the form did.
@@ -708,9 +711,10 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         )}
         <DrinkFields idPrefix="bl" method={logMethod} shown={drinkShown} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} self={f.brewerDrank} onSelf={(v) => set("brewerDrank", v)} />
+        <DrankAmounts idPrefix="bl" brew={{ waterG: held.water, doseG: held.dose, method: logMethod }} self={f.brewerDrank} mine={f.drankMl} onMine={(v) => set("drankMl", v)}
+          drinkers={f.drinkers} theirs={f.drinkerMl} onTheirs={(v) => set("drinkerMl", v)} />
         </>
         <div className="group">
-        {f.brewerDrank && <DrankField idPrefix="bl" brew={{ waterG: held.water, doseG: held.dose, method: logMethod }} value={f.drankMl} onChange={(v) => set("drankMl", v)} shared={f.drinkers.length > 0} />}
         {f.brewerDrank && <Field label={f.drinkers.length ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>}
         {f.brewerDrank && <>
           <SliderFields idPrefix="bl" value={f.sliders} onChange={(v) => set("sliders", v)} />

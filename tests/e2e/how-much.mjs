@@ -22,7 +22,12 @@ const sharedCup = async () => {
   assert.equal(await page.getByTestId("drank").count(), 0);
   const sam = page.getByTestId("who-drank").getByLabel("Sam");
   await sam.check();
-  assert.match(await page.getByTestId("drank").innerText(), /about 220 ml\. Leave it empty if you shared it evenly/);
+  assert.match(await page.getByTestId("drank").innerText(), /about 220 ml\. Empty means an even share/);
+  await page.fill("#lg-drank-2", "150"); await page.locator("#lg-drank-2").blur();
+  await page.getByTestId("drank-hint").getByText("these come to 150 ml").waitFor();
+  await page.fill("#lg-drank", "150"); await page.locator("#lg-drank").blur();
+  await page.getByTestId("drank-hint").getByText("scaled down to it").waitFor();
+  await page.fill("#lg-drank", ""); await page.locator("#lg-drank").blur();
   await sam.uncheck();
   assert.equal(await page.getByTestId("drank").count(), 0);
   await context.close();

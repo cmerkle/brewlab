@@ -415,7 +415,7 @@ export function decorateBrews(db: DB, rows: any[], uid: number, whole = false) {
       caffeineMg: estimateCaffeineMg({ ...b, method: b.method || brewerMethods.get(b.brewerId) }, caffeineBags.get(b.inventoryId) ?? parseJ(b.caffeineCoffee) ?? undefined, caffeineModel),
       ...(b.userId === uid && trialSources.has(b.id) ? { trialFrom: trialSources.get(b.id) } : {}),
       mine: b.userId === uid, brewedBy: b.userId === uid ? null : names.get(b.userId) ?? null,
-      drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, drankShare: parts[i], ...(i === 0 && !drank ? { drank: false } : {}) })),
+      drinkers: people.map((p, i) => ({ id: p.id, name: names.get(p.id) ?? "?", rating: p.rating, tasteTags: p.tasteTags, drankMl: p.drankMl, drankShare: parts[i], ...(i === 0 && !drank ? { drank: false } : {}) })),
       share: whole ? 1 : b.userId === uid && !drank ? 0 : 1 / Math.max(1, people.length - (drank ? 0 : 1)),
     };
   });
@@ -970,6 +970,10 @@ export function brewRouter(db: DB) {
     db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId NOT IN (SELECT value FROM json_each(?))").run(brewId, JSON.stringify(ids));
     for (const id of ids) db.prepare("INSERT OR IGNORE INTO brew_drinkers (brewId, userId) VALUES (?, ?)").run(brewId, id);
   };
+  /** How much the brewer says others had; for people who drank it (others are ignored). */
+  const setPoured = (brewId: number, ml: Record<string, number | null> | undefined) => {
+    for (const [id, x] of Object.entries(ml ?? {})) db.prepare("UPDATE brew_drinkers SET drankMl=? WHERE brewId=? AND userId=?").run(x, brewId, Number(id));
+  };
   const one = (id: number | bigint, uid: number) => brewLog(db, uid, " AND b.id=?", [id])[0];
   /** Compare the people who rated both brews, preferring the brewer's own ratings when available. */
   const trialRatings = (before: any, after: any): [number | null, number | null] => {
@@ -1169,6 +1173,7 @@ export function brewRouter(db: DB) {
         ).run({ ...v, id, caffeineSnapshot });
         if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
         if (drinkers) setDrinkers(id, drinkers);
+        setPoured(id, p.data.drinkerMl);
         openOnBrew(db, v.inventoryId, v.brewedAt);
         also();
       })();
@@ -1243,6 +1248,7 @@ export function brewRouter(db: DB) {
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
+      setPoured(Number(info.lastInsertRowid), p.data.drinkerMl);
       openOnBrew(db, v.inventoryId, v.brewedAt);
       const followUp = followSuggestion(p.data.suggestionFrom, Number(info.lastInsertRowid), uidOf(req), p.data.techniqueTried === true);
       if (followUp) db.prepare("UPDATE brew_suggestions SET status='applied', appliedBrewId=?, techniqueTried=? WHERE brewId=? AND userId=?")

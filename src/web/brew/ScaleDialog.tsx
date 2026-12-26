@@ -16,7 +16,7 @@ import { api, type Brew, type Recipe } from "../api";
 import { FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
-import { DrankField } from "./Drank";
+import { DrankAmounts, pickKeys } from "./Drank";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
 import { roastLevelOf } from "../../shared/stash";
@@ -118,7 +118,7 @@ export interface ActiveBrew {
   /** Brew setup's own steps (edited for this brew) and the water they were made at. */
   own?: { steps: Step[]; water: number; targetSec?: number | null } | null;
   /** Save to Brew Log as filled in so far. */
-  log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; drankMl?: number | null; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
+  log?: { rating: number | null; notes: string; drinkers: number[]; brewerDrank?: boolean; drankMl?: number | null; drinkerMl?: Record<number, number | null>; tasteTags: string[]; processTags: string[]; sliders: Record<string, number>;
     dose: number | null; water: number | null; time: number | null; tempC: number | null; timeline?: Timeline | null; photos?: string[]; roasterNoteScores?: RoasterNoteScore[] };
   endAt: number | null;
   /** "Next step now" moves (older versions: none). */
@@ -536,6 +536,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const [drinkers, setDrinkers] = useState<number[]>(kept?.drinkers ?? []);
   const [brewerDrank, setBrewerDrank] = useState(kept?.brewerDrank !== false);
   const [drankMl, setDrankMl] = useState<number | null>(kept?.drankMl ?? null);
+  const [drinkerMl, setDrinkerMl] = useState<Record<number, number | null>>(kept?.drinkerMl ?? {});
   const [tasteTags, setTasteTags] = useState<string[]>(kept?.tasteTags ?? []);
   const [processTags, setProcessTags] = useState<string[]>(kept?.processTags ?? []);
   const [roasterNoteScores, setRoasterNoteScores] = useState<RoasterNoteScore[]>(kept?.roasterNoteScores ?? []);
@@ -566,13 +567,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const uid = useMe().me.user?.id ?? 1;
   useEffect(() => {
     if (savedToLog.current || phase === "done") { persisted.current = false; return; }
-    const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, drankMl, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
+    const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
     const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
   }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, ratioPick, tempSet, aidenBasis, grindMigrationMarker, planGrindMigrationMarker, timePct,
-    rating, notes, photos, drinkers, brewerDrank, drankMl, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
+    rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. (`machine`: what to do at a brewer that brews by itself.) */
   const ready = (machine = automatic) => {
@@ -686,7 +687,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         // The steps as brewed; rescaled only when the log's water was changed from what the timer ended with.
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         photos, steps: aiden && !startAt ? aidenSteps() : timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank, drankMl: brewerDrank ? drankMl : null,
+        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank, drankMl: brewerDrank ? drankMl : null, drinkerMl: pickKeys(drinkerMl, drinkers),
         tasteTags, processTags, sliders, roasterNoteScores, timeline, suggestionFrom, techniqueTried, ...drinkPayload(drink), ...(aiden && !cold ? { aidenProgram: aidenRan() } : {}),
       };
       let b: SavedBrew;
@@ -1098,8 +1099,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <label className="check"><input type="checkbox" checked={techniqueTried} onChange={(e) => setTechniqueTried(e.target.checked)} />I tried this technique</label>
           </div>}
           <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} />
+          <DrankAmounts idPrefix="lg" brew={{ waterG: logWater, doseG: logDose, method }} self={brewerDrank} mine={drankMl} onMine={setDrankMl} drinkers={drinkers} theirs={drinkerMl} onTheirs={setDrinkerMl} />
           <div className="group">
-          {brewerDrank && <DrankField idPrefix="lg" brew={{ waterG: logWater, doseG: logDose, method }} value={drankMl} onChange={setDrankMl} shared={drinkers.length > 0} />}
           {brewerDrank && <Field label={drinkers.length ? "Your rating" : "Rating"}><Stars value={rating} onChange={setRating} /></Field>}
           {brewerDrank && <>
             <SliderFields idPrefix="lg" value={sliders} onChange={setSliders} />

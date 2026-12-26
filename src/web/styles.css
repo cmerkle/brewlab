@@ -2038,3 +2038,8 @@ ul.plain.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, mi
   .photo-viewer .photo-viewer-img { max-height: calc(100dvh - 150px); max-width: 62%; margin: 0; flex: none; }
   .photo-viewer > .stack { flex: 1; min-width: 0; }
 }
+
+/* "How much did each drink?": the title line with its ml / oz switch above a row per person. Asked of one person and hidden: no empty card. */
+.drank-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.group.drank-alone:empty { display: none; }
+div.group > p.hint[data-testid="drank-hint"] { padding-top: 8px; padding-bottom: 10px; }

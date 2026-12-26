@@ -373,6 +373,17 @@ test("how much each drank changes their caffeine only: not the coffee used, nor 
   assert.equal((await sam("PUT", `/api/brews/${made.id}`, { rating: 3 })).body.drankMl, 88);
   const alexs = (await admin("GET", "/api/brews")).body.find((b) => b.id === made.id);
   assert.deepEqual([alexs.drankMl, alexs.drankShare, mg(alexs)], [220, 0.25, shared.caffeineMg / 4]);
+  // The brewer may have poured everyone's: they can say it for others, who can still change their own.
+  const poured = (await admin("PUT", `/api/brews/${made.id}`, { drinkerMl: { [samId]: 440, 999: 100 } })).body;
+  assert.deepEqual(poured.drinkers.map((d) => [d.drankMl, d.drankShare]), [[220, 0.25], [440, 0.5]], "someone who didn't drink it is ignored");
+  assert.equal((await sams()).drankMl, 440);
+  assert.equal((await admin("PUT", `/api/brews/${made.id}`, { drinkerMl: { [samId]: 0 } })).status, 400);
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { drankMl: 88, drinkerMl: { 1: 5 } })).body.drankShare, 0.1);
+  assert.equal((await admin("PUT", `/api/brews/${made.id}`, { notes: "Pot" })).body.drinkers[1].drankMl, 88, "an edit that doesn't mention it keeps Sam's");
+  assert.equal((await admin("GET", "/api/brews")).body.find((b) => b.id === made.id).drankMl, 220, "a drinker changes only their own");
+  const fresh = (await admin("POST", "/api/brews", { ...big, drinkers: [samId], drinkerMl: { [samId]: 220 } })).body;
+  assert.deepEqual(fresh.drinkers.map((d) => d.drankShare), [0.5, 0.25]);
+  await admin("DELETE", `/api/brews/${fresh.id}`);
   const notHers = (await admin("PUT", `/api/brews/${made.id}`, { brewerDrank: false })).body;
   assert.deepEqual([notHers.drankMl, notHers.drankShare], [null, 0], "made for Sam: none of it is Alex's");
   assert.equal((await sams()).drankShare, 0.1);

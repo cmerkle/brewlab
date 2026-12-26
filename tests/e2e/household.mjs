@@ -153,10 +153,17 @@ try {
     check(title.y >= card.y + 2, `"Who drank this?" sits inside its card (title top ${Math.round(title.y)}, card top ${Math.round(card.y)})`);
   }
   await who.getByLabel("Sam").check();
+  // Whoever poured can say how much each had.
+  const samId = await p.evaluate(async () => (await (await fetch("/api/auth/me")).json()).household.find((u) => u.name === "Sam").id);
+  await bf.locator("#bl-drank").fill("70"); await bf.locator("#bl-drank-" + samId).fill("140"); await bf.locator("#bl-drank-" + samId).blur();
   await shot("who-drank");
   await p.getByRole("button", { name: "Save brew" }).click();
   await p.locator('[data-testid="brew-people"]').first().waitFor();
   check((await p.locator('[data-testid="brew-people"]').first().textContent()).includes("For you and Sam"), "the log says who it was for");
+  {
+    const drank = await p.evaluate(async () => (await (await fetch("/api/brews")).json())[0].drinkers.map((d) => [d.drankMl, d.drankShare]));
+    check(JSON.stringify(drank) === "[[70,0.25],[140,0.5]]", `each person's amount is saved (${JSON.stringify(drank)})`);
+  }
 
   // Made for Sam only: unticking yourself hides your tasting fields and needs someone else ticked.
   await p.getByRole("button", { name: "Log a brew manually" }).click();

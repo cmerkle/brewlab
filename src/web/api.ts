@@ -247,7 +247,7 @@ export interface Brew {
   /** Who made it, when it isn't you. */
   brewedBy?: string | null;
   /** Who drank it ("Who drank this?"), the brewer first. */
-  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[]; /** false: the brewer (first) made it for the others. */ drank?: boolean }[];
+  drinkers?: { id: number; name: string; rating?: number | null; tasteTags?: string[]; /** false: the brewer (first) made it for the others. */ drank?: boolean; /** What they drank, in ml, when said. */ drankMl?: number | null }[];
   /** false: its brewer made it for the others in `drinkers` and didn't drink it. */
   brewerDrank?: boolean;
   /** How much of the brew you said you drank, in ml (null = all of it, or an even share), and what that comes to (0–1). */
