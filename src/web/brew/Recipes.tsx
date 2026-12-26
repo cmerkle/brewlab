@@ -514,7 +514,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         <Field label="Name" htmlFor="re-name"><input id="re-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Brewer" htmlFor="re-brewer">
             <select id="re-brewer" value={f.brewerId ?? ""} onChange={(e) => set("brewerId", e.target.value || null)}>
-              {(!f.brewerId || brewerMissing) && <option value="">{f.brewerName ?? "— none —"}{brewerMissing ? " (removed)" : ""}</option>}
+              {(!f.brewerId || brewerMissing) && <option value="">{f.brewerName ?? "None"}{brewerMissing ? " (removed)" : ""}</option>}
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
@@ -577,7 +577,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               const toBlade = isBlade(grinders.find((g) => g.id === id));
               setGrindMessage(choice?.warning ?? choice?.message ?? (choice?.converted ? "Estimated from the previous grinder; dial in to taste." : "Enter a setting for this grinder."));
               setF((x) => ({ ...x, grinderId: id, grinderName: choice?.grinderName ?? null, grindSetting: choice?.setting ?? null, grindSize: toBlade ? usualSize(brewVocab, effMethod) : null, grindTimeSec: null, grindSecondary: secondary })); }}>
-              {(!f.grinderId || !grinders.some((g) => g.id === f.grinderId)) && <option value="">{f.grinderName ?? "— none —"}</option>}
+              {(!f.grinderId || !grinders.some((g) => g.id === f.grinderId)) && <option value="">{f.grinderName ?? "None"}</option>}
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </Field>

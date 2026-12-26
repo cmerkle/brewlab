@@ -43,7 +43,7 @@ export function WaterSelect({ id, value, onChange, keptName, label = "Water reci
   return (
     <Field label={label} htmlFor={id}>
       <select id={id} value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
-        <option value="">{missing ? `${keptName} (removed)` : "— none —"}</option>
+        <option value="">{missing ? `${keptName} (removed)` : "None"}</option>
         {water.filter((w) => !w.concentrate || w.id === value).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
       </select>
     </Field>

@@ -45,7 +45,7 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
               <h3>{g.name}</h3>
               <span className="tag">{!custom ? "no ranges" : g.library?.confidence ? `library · ${g.library.confidence}` : "your ranges"}</span>
             </header>
-            {r?.scale && <div className="muted">{r.scale}</div>}
+            {r?.scale && <div className="muted small">{r.scale}</div>}
             <table className="guide">
               <thead><tr><th>Method</th><th>Start</th><th>Range</th></tr></thead>
               <tbody>

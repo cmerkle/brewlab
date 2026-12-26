@@ -6,7 +6,7 @@ import { Field } from "../ui";
  * One Coffee selector for recipes and brews: a Stash bag, or Custom… with a typed name (a coffee that isn't in the
  * Stash). Ids: `<prefix>-bag` (the select) and `<prefix>-coffee` (the custom name, shown only for Custom). Switching
  * back to Custom restores the name typed before. `onChange` gets the bag picked (if any) so a form can fill more from it.
- * `keepName` (a brew): "— none —" unlinks any bag but keeps the coffee name (as Custom; empty it to clear), so the
+ * `keepName` (a brew): "None" unlinks any bag but keeps the coffee name (as Custom; empty it to clear), so the
  * brew isn't left without a coffee.
  */
 export function CoffeeField({ idPrefix, inventoryId, coffee, bags, onChange, keepName }: {
@@ -36,7 +36,7 @@ export function CoffeeField({ idPrefix, inventoryId, coffee, bags, onChange, kee
         const bag = bags.find((b) => b.id === id);
         onChange({ inventoryId: id, coffee: bag?.name ?? "" }, bag);
       }}>
-        <option value="">— none —</option>
+        <option value="">None</option>
         {inventoryId != null && !picked && <option value={inventoryId}>{coffee || "Coffee"} (unavailable)</option>}
         {bags.filter((b) => b.status !== "finished" || b.id === inventoryId).map((b) => <option key={b.id} value={b.id}>{b.name}{b.roaster ? ` — ${b.roaster}` : ""}</option>)}
         <option value="custom">Custom…</option>

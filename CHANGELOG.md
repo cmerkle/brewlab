@@ -57,7 +57,7 @@
   Insights' cost per cup does.
 - Average daily caffeine starts at the first cup you logged, so a new person's isn't thinned out over days before they used Brewlab.
 - Insights: with *Household* chosen, Overview shows the average daily caffeine per person.
-- × buttons, Remove links and card buttons look the same everywhere, and gear is *deleted* like everything else you save.
+- × buttons, Remove links (red), pickers, card titles and card buttons look the same everywhere, and gear is *deleted* like everything else you save.
 - Gear and water editors ask before closing with unsaved changes, and Back from one opened from the library no longer leaves the page.
 - The brew page doesn't draw a freshness bar for a coffee without a roast date.
 - Easier to tap: small links, ⓘ buttons and small switches have a larger touch area. Settings rows keep their control on the right, and the

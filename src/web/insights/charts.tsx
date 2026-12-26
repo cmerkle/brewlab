@@ -90,7 +90,8 @@ export function ChartCard({ title, sub, table, children, wide, action, controls,
         </div>
         <div className="insight-actions">
           {action}
-          <button type="button" className="link small" aria-pressed={asTable} onClick={() => setAsTable((x) => !x)}>{asTable ? "Chart" : "Table"}</button>
+          {/* Nothing charted, nothing to list. */}
+          {(asTable || table.rows.length > 0) && <button type="button" className="link small" aria-pressed={asTable} onClick={() => setAsTable((x) => !x)}>{asTable ? "Chart" : "Table"}</button>}
         </div>
       </header>
       {controls && <div className="chart-controls">{controls}</div>}

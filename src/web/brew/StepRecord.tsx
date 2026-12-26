@@ -1,6 +1,6 @@
 import type { Step } from "../../shared/brew";
 import { actualG, lastPourGroup, type Timeline } from "../../shared/timeline";
-import { Field, NumInput, useData, useInfo, TimeInput } from "../ui";
+import { Field, NumInput, useData, useInfo, TimeInput, fmtTime } from "../ui";
 
 /**
  * "Steps as brewed": each step's start (seconds) and what it was poured to (grams, cumulative), against the plan, for Save to Brew
@@ -31,7 +31,7 @@ export function StepRecordFields({ idPrefix, steps, timeline, onStart, onGrams, 
           <div key={i} className="group step-edit" data-testid={`${idPrefix}-step-${i}`}>
             <div className="step-head step-record-head">
               <strong>{label}</strong>
-              <span className="muted small" data-testid={`${idPrefix}-step-planned-${i}`}>planned {s.plannedSec} s{s.plannedG != null ? ` · ${s.plannedG} g` : ""}{Math.abs(off) >= 0.05 ? ` · ${off > 0 ? "+" : "−"}${Math.round(Math.abs(off) * 10) / 10} g` : ""}</span>
+              <span className="muted small" data-testid={`${idPrefix}-step-planned-${i}`}>planned {fmtTime(s.plannedSec)}{s.plannedG != null ? ` · ${s.plannedG} g` : ""}{Math.abs(off) >= 0.05 ? ` · ${off > 0 ? "+" : "−"}${Math.round(Math.abs(off) * 10) / 10} g` : ""}</span>
             </div>
             {s.plannedG != null ? (
               <div className="cols cols-2">
