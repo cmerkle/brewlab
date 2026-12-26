@@ -97,7 +97,7 @@ export function asAidenRecipe(r: { name: string; doseG: number | null; waterG: n
   // Its own Cold Brew profile decides the temperature.
   if (cold) return { doseG, waterG, tempC: null, method: "coldbrew", steps: scaleSteps(r.steps.filter((s) => !PROGRAM_STEP.test(s.label)), water, waterG), ratio, basket, profile: null, notes };
   const method = BASKET_METHOD[basket];
-  if (r.method && r.method !== method) notes.push(basket === "ss" ? "Grind category: pour-over, the closest to the single-serve basket's cone." : "Grind category: drip coffee maker, for the batch basket.");
+  if (r.method && r.method !== method) notes.push(basket === "ss" ? "Grind category: pour-over, the closest to the single-serve basket's #2 wedge." : "Grind category: drip coffee maker, for the batch basket.");
   // Before the first pour is the person's; what's left is read as the bloom and pulses, at the water it was written for.
   const prep = prepOf({ ...r, doseG: dose, waterG: water }), main = { ...r, doseG: dose, waterG: water, steps: r.steps.filter((s) => !prep.includes(s)) };
   const own = recipeProgram(main, a, fmtTemp), p = own.profile;

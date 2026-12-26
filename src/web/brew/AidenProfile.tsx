@@ -152,7 +152,7 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = 
       </>}
       {over ? <p className="note" role="status" id="sd-aiden-amounts" data-testid="aiden-dose-note">Fellow's limit for the batch basket is {max} g of coffee; more can overflow. Use less to go on.</p>
         : weighed && !cold && doseG != null && Math.abs(doseG - asks) >= 0.05 ? <p className="muted small hint" role="status" data-testid="aiden-weighed">The Aiden will ask for {asks} g. With {doseG} g this brews at 1:{Math.round((waterG / doseG) * 10) / 10}. <button type="button" className="link" onClick={() => onChange(asks, waterG, basket, ratio)}>Use {asks} g</button></p> : null}
-      <p className="muted small hint" data-testid="aiden-basket">{BASKETS[basket]} basket: {basket === "ss" ? "cone filter" : "flat-bottom filter"}{max != null ? `, at most ${max} g of coffee` : ""}.</p>
+      <p className="muted small hint" data-testid="aiden-basket">{BASKETS[basket]} basket: {basket === "ss" ? "#2 wedge filter" : "flat-bottom filter"}{max != null ? `, at most ${max} g of coffee` : ""}.</p>
     </>
   );
 }
@@ -312,7 +312,7 @@ export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, b
       <section className="card">
         <ol className="aiden-do">
           {ground ? <li>Weigh <b>{dose} g</b> of ground coffee.</li> : <li>Grind <b>{dose} g</b>{grind && !blade ? <> at <b>{grind}</b></> : null}{grinderName ? ` on ${grinderName}` : ""}{blade ? <> <b>{blade}</b></> : null}.</li>}
-          {single ? <li>Put a cone filter and the coffee in the green <b>single-serve</b> basket.</li>
+          {single ? <li>Put a #2 wedge filter and the coffee in the green <b>single-serve</b> basket.</li>
             : <li>Put a flat-bottom filter and the coffee in the blue <b>batch</b> basket.</li>}
           <li>Turn the shower head to <b>{single ? "one green dot" : "three blue dots"}</b>.</li>
           <li>Fill the tank with at least {water} ml, and put {single ? `a mug that holds ${water} ml under the basket` : "the carafe in place with its lid on"}.</li>
