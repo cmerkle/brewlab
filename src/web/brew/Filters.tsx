@@ -1,4 +1,5 @@
 // Gear → Filters: your coffee filters, the library's, and their editor. Also the list of shapes a brewer or a filter names.
+import { FoldCard } from "./GearCard";
 import { useRef, useState } from "react";
 import { api, type CoffeeFilter, type FilterCatalog, type LibraryFilter } from "../api";
 import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, NumInput, SearchInput, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
@@ -30,9 +31,9 @@ export function FiltersTab() {
         {filters.map((f) => {
           const takes = brewersTaking(f.fits, gear);
           return (
-            <article key={f.id} className="card" data-testid={`filter-${f.id}`}>
-              <header><h3>{f.name}</h3>{f.brand && <span className="eyebrow">{f.brand}</span>}</header>
-              {f.notes && <p className="small muted gear-description" title={f.notes}>{f.notes}</p>}
+            <FoldCard key={f.id} name={f.name} testId={`filter-${f.id}`} onEdit={() => setEditing(f)}
+              summary={[f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => g.name).join(", ")}` : null].filter(Boolean).join(" · ")}>
+              {f.notes && <p className="small muted">{f.notes}</p>}
               <dl className="rows">
                 <div><dt>Material</dt><dd>{materialWords(f)}</dd></div>
                 {f.size && <div><dt>Size</dt><dd>{f.size}</dd></div>}
@@ -40,9 +41,8 @@ export function FiltersTab() {
                 {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => g.name).join(", ")}</dd></div>}
                 {f.packSize != null && <div><dt>Pack</dt><dd>{f.packSize}</dd></div>}
               </dl>
-              <div className="row card-actions"><button onClick={() => setEditing(f)}>Edit</button>
-                {httpUrl(f.source) && <a className="small" href={httpUrl(f.source)!} target="_blank" rel="noreferrer">Source</a>}</div>
-            </article>
+              {httpUrl(f.source) && <a className="link small" href={httpUrl(f.source)!} target="_blank" rel="noreferrer">Source</a>}
+            </FoldCard>
           );
         })}
       </div>

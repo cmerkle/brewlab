@@ -5,6 +5,7 @@ import type { Gear } from "../api";
 import { Menu, useData } from "../ui";
 import { exportItem } from "../ItemsTransfer";
 import { GearCareLines } from "./GearCare";
+import { useFilterCatalog } from "./Filters";
 
 /**
  * A card that opens: a name and one line about it; a tap anywhere on it shows the rest (owner's choice 2026-12-26: Gear's cards were a
@@ -33,6 +34,7 @@ export function FoldCard({ name, summary, testId, onEdit, menu, always, children
 /** A piece of gear, folded to its name and one line. */
 export function GearCard({ gear: g, onEdit }: { gear: Gear; onEdit: () => void }) {
   const { recipes } = useData();
+  const shapes = useFilterCatalog();
   const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
   const usedWords = used ? `${used} recipe${used > 1 ? "s" : ""}` : null;
   const ranges = Object.keys(g.grindRanges?.methods ?? {}).length;
@@ -60,7 +62,10 @@ export function GearCard({ gear: g, onEdit }: { gear: Gear; onEdit: () => void }
     <FoldCard name={g.name} summary={summary} testId={`gear-${g.id}`} onEdit={onEdit} always={(open) => <GearCareLines gear={g} dueOnly={!open} />}
       menu={<Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} />}>
       {g.details && <p className="small muted">{g.details}</p>}
-      <dl className="rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      <dl className="rows">
+        {rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        {!grinder && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}{!!x.methods?.length && <span className="muted"> · {x.methods.map((m) => METHOD_LABELS[m].replace(/ \([^)]*\)$/, "")).join(", ")}</span>}</div>)}</dd></div>}
+      </dl>
     </FoldCard>
   );
 }
