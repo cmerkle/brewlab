@@ -6,7 +6,7 @@ import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo } from "../ui";
+import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -108,7 +108,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     details: src?.details ?? draft?.details ?? "",
     units: src?.units ?? (draft ? draft.units ?? "" : "clicks"),
     burrs: src?.burrs ?? draft?.burrs ?? "",
-    variants: (src?.variants ?? draft?.variants ?? []).join(", "),
+    variants: (src?.variants ?? draft?.variants ?? []) as string[],
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     profiles: (src?.profiles ?? null) as string | null,
     automatic: (src?.automatic ?? draft?.automatic) === true,
@@ -128,8 +128,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     direction: base?.direction ?? "coarser-up" as "coarser-up" | "finer-up",
     care: careForm(src?.care),
     ...((resume?.f ?? {}) as {}),
-    // A change drafted by the assistant gives them as a list; an editor reopened, as typed.
-    ...(Array.isArray(resume?.f?.variants) ? { variants: (resume.f.variants as string[]).join(", ") } : {}),
+    // Edits kept by a version before 0.26 have them as one text with commas.
+    ...(typeof resume?.f?.variants === "string" ? { variants: resume.f.variants.split(",").map((s: string) => s.trim()).filter(Boolean) as string[] } : {}),
   });
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
@@ -245,7 +245,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
       name: f.name, type: f.type, brand: f.brand || null, details: f.details || null,
       units: f.type === "grinder" ? f.units || null : null, burrs: f.type === "grinder" ? f.burrs || null : null,
       // A grinder's empty list stays unset, so the library can fill it in later, unless you cleared one ([] = none).
-      variants: f.type === "brewer" || (f.type === "grinder" && (f.variants.trim() || src?.variants)) ? f.variants.split(",").map((s) => s.trim()).filter(Boolean) : null,
+      variants: f.type === "brewer" || (f.type === "grinder" && (f.variants.some((v: string) => v.trim()) || src?.variants)) ? f.variants.map((s: string) => s.trim()).filter(Boolean) : null,
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
@@ -329,9 +329,8 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
         {f.type === "grinder" && (
           <>
             <div className="group">
-            <Field label="Version" htmlFor="ge-var" info="Only if the model comes in versions with different dials or burrs, as the maker names them, like Gen 2 (more than one, separated by commas, when they share a dial). A CoffeeJSON recipe for another version then isn't used on this grinder.">
-              <input id="ge-var" placeholder="none" value={f.variants} onChange={(e) => set("variants", e.target.value)} />
-            </Field>
+            <ListFields id="ge-var" label="Version" item="version" values={f.variants} onChange={(v) => set("variants", v)} placeholder="e.g. Gen 2"
+              info="Only if the model comes in versions with different dials or burrs, as the maker names them, like Gen 2 (add more than one when they share a dial). A CoffeeJSON recipe for another version then isn't used on this grinder." />
             <Field label="Adjustment units" htmlFor="ge-units">
               <select id="ge-units" value={f.units} onChange={(e) => set("units", e.target.value)}>
                 <option value="clicks">clicks</option><option value="rotations">rotations</option><option value="">numbered settings</option>
@@ -470,14 +469,14 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
         )}
         {f.type === "brewer" && (
           <div className="group">
-            <Field label="Basket sizes / variants (comma-separated)" htmlFor="ge-var"><input id="ge-var" value={f.variants} onChange={(e) => set("variants", e.target.value)} /></Field>
+            <ListFields id="ge-var" label="Sizes and baskets" item="size or basket" values={f.variants} onChange={(v) => set("variants", v)} placeholder="e.g. 02, Double basket" />
             <Field label="Grind category" htmlFor="ge-dm" info="Which grind range on your grinders this brewer uses. Recipes can still pick another (e.g. a Switch as pour-over).">
               <select id="ge-dm" value={f.defaultMethod ?? ""} onChange={(e) => set("defaultMethod", (e.target.value || null) as Method | null)}>
                 <option value="" disabled>Choose…</option>
                 {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
               </select>
             </Field>
-            {!f.profiles && <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
+            {f.profiles ? <div className="field" data-testid="ge-automatic-fixed"><span className="label">Brews by itself</span><span className="muted">Yes, with its own brew screen</span></div> : <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
               <div className="seg big" role="group" aria-label="Brews by itself" id="ge-automatic">
                 {([true, false] as const).map((v) => <button key={String(v)} type="button" className={f.automatic === v ? "on" : ""} aria-pressed={f.automatic === v} onClick={() => set("automatic", v)}>{v ? "Yes" : "No"}</button>)}
               </div>

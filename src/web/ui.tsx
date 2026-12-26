@@ -729,6 +729,39 @@ export function Field({ label, htmlFor, children, hint, info }: { label: string;
   );
 }
 
+/** A short list with a box per entry, × to remove one and a button to add another (Enter adds one too). Empty boxes are the form's to drop. */
+export function ListFields({ id, label, item, values, onChange, info, placeholder, max = 20 }: {
+  id: string; label: string; /** One entry, lower case: "size". */ item: string; values: string[]; onChange: (v: string[]) => void;
+  info?: React.ReactNode; placeholder?: string; max?: number;
+}) {
+  const { button, panel } = useInfo(label, info);
+  const box = useRef<HTMLDivElement>(null), add = useRef<HTMLButtonElement>(null);
+  const [focusOn, setFocusOn] = useState<number | null>(null);
+  useEffect(() => {
+    if (focusOn == null) return;
+    box.current?.querySelectorAll("input")[focusOn]?.focus();
+    setFocusOn(null);
+  }, [focusOn]);
+  const one = `${item[0].toUpperCase()}${item.slice(1)}`;
+  const more = () => { if (values.length < max) { onChange([...values, ""]); setFocusOn(values.length); } };
+  return (
+    <div className="field list-fields" role="group" aria-labelledby={`${id}-label`} ref={box} data-testid={id}>
+      <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{button}</div>
+      {panel}
+      {values.map((v, i) => (
+        <div className="list-line" key={i}>
+          <input id={`${id}-${i}`} aria-label={`${one} ${i + 1}`} value={v} placeholder={placeholder} maxLength={200} autoComplete="off"
+            onChange={(e) => onChange(values.map((x, j) => (j === i ? e.target.value : x)))}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && v.trim()) { e.preventDefault(); more(); } }} />
+          <button type="button" className="icon-btn" aria-label={`Remove ${v.trim() || `${item} ${i + 1}`}`}
+            onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
+        </div>
+      ))}
+      <button type="button" className="small-btn" ref={add} disabled={values.length >= max} onClick={more} data-testid={`${id}-add`}>+ Add {values.length ? "another " : `${/^[aeiou]/.test(item) ? "an" : "a"} `}{item}</button>
+    </div>
+  );
+}
+
 /** "4", "3.5" — ratings go in half stars. */
 export const fmtRating = (r: number) => (Number.isInteger(r) ? String(r) : r.toFixed(1));
 

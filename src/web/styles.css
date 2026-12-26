@@ -1030,6 +1030,12 @@ div.group > .field:not(:has(> textarea), .slider-fields) > .hint { order: 2; }
 div.group > .field > .stars { margin-left: auto; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* Long inputs stack: label above, the box below. */
+div.group > .field.list-fields { flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: 10px; }
+.list-fields .label { font-size: 1rem; font-weight: 400; color: var(--text); }
+.list-line { display: flex; gap: 8px; align-items: center; }
+.list-line > input { flex: 1; min-width: 0; width: auto; text-align: left; }
+.list-line > .icon-btn { flex: none; min-width: 44px; min-height: 44px; }
+.list-fields > .small-btn { align-self: flex-start; min-height: 40px; }
 div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: 10px; }
 div.group > .field:has(> textarea) > label, div.group > .tag-field > label { min-height: 40px; max-width: none; }
 div.group > .field > textarea { border-radius: 8px; }

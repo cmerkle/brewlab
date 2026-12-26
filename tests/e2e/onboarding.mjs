@@ -487,7 +487,7 @@ try {
       await p.selectOption("#ge-units", lib.units ?? "");
       for (const m of r.unsupported ?? []) await p.getByLabel(`Can do ${LABEL[m]}`).uncheck();
       await p.fill("#ge-burrs", lib.burrs ?? "");
-      await p.fill("#ge-var", (lib.variants ?? []).join(", "));
+      for (const [i, v] of (lib.variants ?? []).entries()) { await p.getByTestId("ge-var-add").click(); await p.fill(`#ge-var-${i}`, v); }
       for (const [m, v] of Object.entries(r.methods)) {
         await p.getByLabel(`${LABEL[m]} low`).fill(numText(v.low));
         await p.getByLabel(`${LABEL[m]} high`).fill(numText(v.high));
@@ -511,7 +511,7 @@ try {
       await p.selectOption("#ge-notation", r.notation ?? "decimal");
       if (r.dialDivisor != null) await p.fill("#ge-divisor", numText(r.dialDivisor));
     } else {
-      await p.fill("#ge-var", (lib.variants ?? []).join(", "));
+      for (const [i, v] of (lib.variants ?? []).entries()) { await p.getByTestId("ge-var-add").click(); await p.fill(`#ge-var-${i}`, v); }
       await p.selectOption("#ge-dm", lib.defaultMethod);
       await p.selectOption("#ge-profiles", lib.profiles ?? "");
     }

@@ -163,9 +163,9 @@ try {
   // A new grinder's draft, and a change opened in the editor, both fill in Version.
   await ask("A new grinder with a version");
   await page.getByRole("button", { name: /^Review gear/ }).last().click();
-  assert.equal(await page.locator("#ge-var").inputValue(), "Gen 2");
+  assert.equal(await page.locator("#ge-var-0").inputValue(), "Gen 2");
   await page.getByRole("button", { name: "Back" }).last().click();
-  await page.locator("#ge-var").waitFor({ state: "detached" });
+  await page.getByTestId("ge-var").waitFor({ state: "detached" });
 
   // Steps with written quantities ("Pour 50 g") need a look in the editor, so there's no one-tap Apply.
   await ask("More water, loose");
