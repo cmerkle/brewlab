@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { dropLeftoverDialogs } from "./ui";
 import "./styles.css";
 
 // iOS Safari only applies :active (the pressed look) when a touch listener exists.
@@ -16,7 +17,7 @@ document.addEventListener("click", (e) => {
   if (hit.closest(".assistant-compose")) return;
   typing.blur();
 }, true);
-createRoot(document.getElementById("root")!).render(<ErrorBoundary activeBrew><App /></ErrorBoundary>);
+void dropLeftoverDialogs().then(() => createRoot(document.getElementById("root")!).render(<ErrorBoundary activeBrew><App /></ErrorBoundary>));
 
 // Service worker: browsers only allow it in a secure context (HTTPS or localhost).
 // Over plain http on the LAN the app still works — it just isn't offline-capable.

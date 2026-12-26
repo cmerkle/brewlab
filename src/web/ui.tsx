@@ -812,6 +812,27 @@ function ensurePopListener() {
   });
 }
 
+/**
+ * A page reloaded with a dialog open (iOS Safari does this when a phone folds) starts on that dialog's history entry, though no
+ * dialog is open yet: the first Back then only reached the leftover entry and seemed to do nothing. Step back to the page's own
+ * entry before the app draws; a dialog that reopens adds its own. Resolves at once when there's nothing left over.
+ */
+export async function dropLeftoverDialogs(): Promise<void> {
+  if (!history.state?.brewlabDialogDepth) return;
+  // Safari: moving through history while the page is still loading leaves it loading for good.
+  if (document.readyState !== "complete") await new Promise((done) => window.addEventListener("load", () => setTimeout(done), { once: true }));
+  while (history.state?.brewlabDialogDepth) {
+    const moved = await new Promise<boolean>((done) => {
+      const end = (ok: boolean) => { window.removeEventListener("popstate", on); clearTimeout(t); done(ok); };
+      const on = () => end(true);
+      const t = setTimeout(() => end(false), 500); // never hold up the app
+      window.addEventListener("popstate", on);
+      history.back();
+    });
+    if (!moved) return;
+  }
+}
+
 /** Swipe right from the left edge → callback. */
 export function useEdgeSwipeBack(onBack: () => void, enabled = true) {
   const ref = useRef(onBack);
