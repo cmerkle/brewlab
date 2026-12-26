@@ -559,6 +559,12 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     setEndAt(null);
     setPhase(machine ? "machine" : "timer");
   };
+  /** Pouring by hand instead of the Aiden: the timer follows the program its screen showed, at the water it was set to. */
+  const pourByHand = () => {
+    const p = aidenRun?.profile ?? program;
+    if (p && water) setOwn({ steps: aidenPours(p, water, aidenBasket).map((s) => ({ ...s, atSec: s.atSec == null ? s.atSec : Math.round(s.atSec / timeScale) })), water });
+    ready(false);
+  };
   /** On to the machine: with the amounts it's set to. `sent`: just now, and exactly what (the recipe may have been changed elsewhere meanwhile). */
   const toAiden = (sent?: Recipe, program?: AidenProfile) => {
     if (!amounts || amounts.blocked) return;
@@ -664,7 +670,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         photos, steps: aiden && !startAt ? aidenSteps() : timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
         totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank,
-        tasteTags, processTags, sliders, roasterNoteScores, timeline, suggestionFrom, techniqueTried, ...drinkPayload(drink), ...(aiden && !cold ? { aidenProgram: aidenRan() } : {}),
+        tasteTags, processTags, sliders, roasterNoteScores, timeline, suggestionFrom, techniqueTried, ...drinkPayload(drink), // Timed by hand (startAt), the Aiden ran nothing.
+        ...(aiden && !cold && !startAt ? { aidenProgram: aidenRan() } : {}),
       };
       let b: SavedBrew;
       try { b = await sendBrew(body, opId, uid); }
@@ -952,7 +959,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
 
       {phase === "aiden" && (
         <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
-          dose={dose ?? 0} water={water ?? 0} grind={fmtGrind(grind, grinder)} grinderName={choice.grinderName} onTimer={() => ready(false)} />
+          dose={dose ?? 0} water={water ?? 0} grind={fmtGrind(grind, grinder)} grinderName={choice.grinderName} onTimer={pourByHand} />
       )}
 
       {phase === "machine" && (
