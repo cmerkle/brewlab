@@ -1,11 +1,19 @@
 {
   "id": "oxo-rapid-brewer",
-  "version": 1,
+  "version": 2,
   "name": "OXO Rapid Brewer",
   "brand": "OXO",
   "type": "brewer",
   "category": "rapid-brewer",
   "details": "Rapid immersion brewer.",
   "variants": null,
-  "defaultMethod": "rapid"
+  "defaultMethod": "rapid",
+  "filterFits": [
+    {
+      "fit": "espresso-58"
+    },
+    {
+      "fit": "aeropress"
+    }
+  ]
 }

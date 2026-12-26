@@ -1,0 +1,17 @@
+{
+  "id": "weber-puck-screen",
+  "version": 1,
+  "name": "Weber Workshops Puck Screen",
+  "brand": "Weber Workshops",
+  "material": "metal",
+  "details": "150 micron steel mesh, 2 mm thick; sits on top of the coffee.",
+  "sizes": [
+    {
+      "label": "58 mm",
+      "fits": [
+        "espresso-58"
+      ]
+    }
+  ],
+  "source": "https://weberworkshops.com/products/puck-screens"
+}

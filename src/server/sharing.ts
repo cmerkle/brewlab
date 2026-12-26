@@ -4,19 +4,21 @@
 import type { DB } from "./db.js";
 import { householdSettings } from "./settings.js";
 
-export type SharedArea = "gear" | "stash" | "water";
-const TABLE: Record<SharedArea, string> = { gear: "gear_items", stash: "inventory_items", water: "water_recipes" };
+export type SharedArea = "gear" | "stash" | "water" | "filters";
+const TABLE: Record<SharedArea, string> = { gear: "gear_items", stash: "inventory_items", water: "water_recipes", filters: "coffee_filters" };
+/** Coffee filters are gear: one switch for both. */
+const switchOf = (area: SharedArea) => (area === "filters" ? "gear" : area);
 
 export const sharingOf = (db: DB) => householdSettings(db).sharing;
 
 /** SQL that limits a table to what this person sees: everything when shared, else their own. */
 export function scope(db: DB, uid: number, area: SharedArea, alias = ""): { sql: string; args: number[] } {
-  return sharingOf(db)[area] ? { sql: "1=1", args: [] } : { sql: `${alias}ownerId=?`, args: [uid] };
+  return sharingOf(db)[switchOf(area)] ? { sql: "1=1", args: [] } : { sql: `${alias}ownerId=?`, args: [uid] };
 }
 
 /** Whether this person may see (and change) one row of a shared area. */
 export const sees = (db: DB, uid: number, area: SharedArea, row: { ownerId?: number } | undefined | null): boolean =>
-  Boolean(row) && (sharingOf(db)[area] || row!.ownerId === uid);
+  Boolean(row) && (sharingOf(db)[switchOf(area)] || row!.ownerId === uid);
 
 /** One row by id, only if this person sees it. */
 export function visibleRow<T = any>(db: DB, uid: number, area: SharedArea, id: unknown): T | undefined {

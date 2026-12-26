@@ -1,0 +1,24 @@
+{
+  "id": "chemex-natural",
+  "version": 1,
+  "name": "Chemex Natural",
+  "brand": "Chemex",
+  "material": "paper",
+  "color": "natural",
+  "details": "Thick bonded paper. Half-moon FP-2N; squares FSU-100.",
+  "sizes": [
+    {
+      "label": "3-cup",
+      "fits": [
+        "chemex-3"
+      ]
+    },
+    {
+      "label": "6-cup and larger",
+      "fits": [
+        "chemex-6"
+      ]
+    }
+  ],
+  "source": "https://chemexcoffeemaker.com/pages/filter-series-support-page"
+}

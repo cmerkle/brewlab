@@ -1,0 +1,19 @@
+{
+  "id": "orea-wave",
+  "version": 1,
+  "name": "Orea Wave",
+  "brand": "Orea",
+  "material": "paper",
+  "sizes": [
+    {
+      "label": "155",
+      "fits": [
+        "wave-155"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://shop.orea.uk/products/o1-filters"
+}

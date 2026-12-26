@@ -2,7 +2,11 @@
 
 ## Unreleased (after 0.26.0): coffee filters
 
-- **Gear is in tabs: Grinders and Brewers.** The page opens on the tab you used last, and + adds the kind you're looking at. With gear care on, a dot marks the tab with something due.
+- **Coffee filters.** Gear → Filters keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library of 37 (Hario, CAFEC,
+  Kalita, Origami, Chemex, AeroPress, Melitta, Fellow, Sibarist and more, each with its maker's page), which starts with what fits your brewers, or add
+  your own. Filters follow the household's Gear sharing and are in exports and restores.
+- Gear editor: a brewer has *Filters it takes*, the shapes that go in it. Brewers from the library get theirs automatically.
+- **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. With gear care on, a dot marks the tab with something due.
 
 ## Unreleased
 

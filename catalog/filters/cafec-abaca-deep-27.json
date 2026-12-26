@@ -1,0 +1,21 @@
+{
+  "id": "cafec-abaca-deep-27",
+  "version": 1,
+  "name": "CAFEC Abaca+ Deep 27",
+  "brand": "CAFEC",
+  "material": "paper",
+  "color": "white",
+  "details": "Only for the Deep 27 dripper; ordinary cone papers don't fit it.",
+  "sizes": [
+    {
+      "label": "Cup 1",
+      "fits": [
+        "deep-27"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://cafec-jp.com/products/filterpaper/"
+}

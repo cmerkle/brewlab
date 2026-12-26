@@ -7,6 +7,7 @@ import { currencyCode } from "../shared/money.js";
 import { GRIND_SIZES } from "../shared/grindsize.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
+import { FILTER_COLORS, FILTER_MATERIALS, MAX_FITS } from "../shared/coffeefilter.js";
 import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
 
 /** The CoffeeJSON element a recipe or bag was opened from and what it opened as (src/shared/coffeejson.ts `Carried`). */
@@ -206,6 +207,19 @@ export const WaterSchema = z.object({
   source: z.string().trim().max(2000).refine((u) => u === "" || /^https?:\/\/\S+$/.test(u), "The source must be a link starting with https://").nullable().optional(),
 });
 
+export const FilterSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(200),
+  brand: str(200),
+  material: z.enum(FILTER_MATERIALS, { error: "Choose a material (paper, cloth, metal or other)" }),
+  color: z.enum(FILTER_COLORS).nullable().optional(),
+  size: str(100),
+  /** Shape ids (catalog/filter-fits.json). */
+  fits: z.array(z.string().max(60)).max(MAX_FITS).default([]),
+  packSize: z.number({ error: "The pack size must be a number" }).int("The pack size must be a whole number").min(1, "The pack size must be at least 1").max(100000, "The pack size must be at most 100000").nullable().optional(),
+  notes: str(2000),
+  source: linkUrl,
+});
+
 /** Elevation in metres (src/shared/elevation.ts). */
 const elev = z.number().min(0).max(MAX_ELEVATION_M, `Elevation must be at most ${MAX_ELEVATION_M} m.`).nullable().optional();
 /** The coffee itself beyond origin/process, on a Discover candidate and pick (carried into the Stash when added). */
@@ -353,6 +367,8 @@ export const GearSchema = z.object({
   automatic: z.boolean().nullable().optional(),
   /** Brew-profile format a brewer takes ("aiden" = Fellow Aiden), or null. */
   profiles: z.enum(Object.keys(PROFILE_FORMATS) as [string, ...string[]]).nullable().optional(),
+  /** The filter shapes a brewer takes ([] = none said). Omit to keep them. */
+  filterFits: z.array(z.object({ fit: z.string().min(1).max(60), methods: z.array(z.enum(METHODS)).max(METHODS.length).optional() })).max(MAX_FITS).nullable().optional(),
   /** The same model's id in CoffeeJSON's gear registry ("hario-v60"), or null. Omit to keep it. */
   coffeejsonId: z.preprocess((x) => (typeof x === "string" ? x.trim().toLowerCase() : x),
     z.union([z.literal(""), z.string().max(100).regex(COFFEEJSON_ID, "The CoffeeJSON id is lowercase words joined by dashes, like hario-v60")]).nullable()).optional(),

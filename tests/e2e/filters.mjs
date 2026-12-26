@@ -1,0 +1,73 @@
+// Gear → Filters: from the library (what fits your brewers first), a filter of your own, and the shapes a brewer takes.
+//   BASE=http://127.0.0.1:3103 node filters.mjs   (an install with demo data)
+import assert from "node:assert/strict";
+import { chromium, devices } from "playwright";
+const base = process.env.BASE ?? "http://127.0.0.1:3103";
+const get = async (u) => (await fetch(`${base}/api${u}`)).json();
+const browser = await chromium.launch();
+const page = await (await browser.newContext(devices["iPhone 13"])).newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("dialog", (d) => d.accept());
+const back = () => page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
+try {
+  await page.goto(`${base}/#/brew/gear`);
+  await page.getByTestId("gear-tab-filters").click();
+  await page.getByTestId("filters-empty").getByRole("button", { name: "Add from the library" }).click();
+  const lib = page.getByTestId("filter-library");
+  await lib.locator("li").first().waitFor();
+  assert.equal(await lib.locator('[data-lib="hario-v60-white"]').getByRole("button").count(), 1, "only the size your brewers take");
+  assert.equal(await lib.locator('[data-lib="cafec-abaca-deep-27"]').count(), 0);
+  await lib.getByRole("searchbox").fill("deep 27");
+  await page.getByTestId("filter-lib-empty").getByRole("button", { name: /Show all/ }).click();
+  await lib.locator('[data-lib="cafec-abaca-deep-27"]').waitFor();
+  await lib.getByRole("searchbox").fill("hario white");
+  await lib.getByRole("button", { name: "Add Hario V60 White 02" }).click();
+  await lib.getByRole("button", { name: "Add another Hario V60 White 02" }).waitFor();
+  assert.equal(await lib.getByRole("button", { name: "Add Hario V60 White 03" }).count(), 1);
+  await back();
+  const [f] = await get("/filters");
+  const card = page.getByTestId(`filter-${f.id}`);
+  assert.match(await card.innerText(), /White paper[\s\S]*Cone 02[\s\S]*Fits your[\s\S]*Hario V60 02/);
+
+  // Edit it, then one of your own.
+  await card.getByRole("button", { name: "Edit" }).click();
+  await page.fill("#fe-name", "Tabbed Hario 02");
+  await page.fill("#fe-pack", "100");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("heading", { name: "Tabbed Hario 02" }).waitFor();
+  await page.getByRole("button", { name: "Add gear" }).click();
+  await page.getByTestId("add-blank").click();
+  await page.fill("#fe-name", "Mesh cone");
+  await page.selectOption("#fe-material", "metal");
+  await page.getByTestId("fe-fit-add").click();
+  await page.selectOption("#fe-fit-0", "cone-02");
+  await page.getByTestId("fe-fit-add").click(); // left empty: not saved
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("heading", { name: "Mesh cone" }).waitFor();
+  const mine = (await get("/filters")).find((x) => x.name === "Mesh cone");
+  assert.deepEqual([mine.material, mine.fits], ["metal", ["cone-02"]]);
+
+  // A brewer's shapes in the gear editor: the filter follows.
+  const v60 = (await get("/gear")).find((g) => g.catalogId === "hario-v60-02" || g.id === "hario-v60-02");
+  await page.getByTestId("gear-tab-brewers").click();
+  await page.getByTestId(`gear-${v60.id}`).getByRole("button", { name: "Edit" }).click();
+  assert.equal(await page.locator("#ge-fits-0").inputValue(), "cone-02");
+  const width = page.viewportSize().width;
+  for (const el of await page.getByTestId("ge-fits").locator("select, button").all()) { const r = await el.boundingBox(); assert.ok(r.x >= 0 && r.x + r.width <= width - 8, `runs off the screen: ${JSON.stringify(r)}`); }
+  await page.selectOption("#ge-fits-0", "cone-03");
+  await page.selectOption("#ge-fits-0-method", "pourover");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.locator("#ge-name").waitFor({ state: "detached" });
+  assert.deepEqual((await get("/gear")).find((g) => g.id === v60.id).filterFits, [{ fit: "cone-03", methods: ["pourover"] }]);
+  await page.getByTestId("gear-tab-filters").click();
+  await card.waitFor();
+  assert.doesNotMatch(await card.innerText(), /Hario V60 02/);
+
+  await card.getByRole("button", { name: "Edit" }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await card.waitFor({ state: "detached" });
+  assert.equal((await get("/filters")).length, 1);
+  assert.deepEqual(errors, []);
+  console.log("filters: all checks passed");
+} finally { await browser.close(); }

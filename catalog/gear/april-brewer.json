@@ -1,11 +1,19 @@
 {
   "id": "april-brewer",
-  "version": 1,
+  "version": 2,
   "name": "April Brewer",
   "brand": "April",
   "type": "brewer",
   "coffeejsonId": "april",
   "category": "flat-bottom-dripper",
   "details": "Flat-bottom dripper.",
-  "defaultMethod": "pourover"
+  "defaultMethod": "pourover",
+  "filterFits": [
+    {
+      "fit": "april-small"
+    },
+    {
+      "fit": "april-large"
+    }
+  ]
 }

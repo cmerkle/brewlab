@@ -1,0 +1,28 @@
+{
+  "id": "fellow-stagg",
+  "version": 1,
+  "name": "Fellow Stagg",
+  "brand": "Fellow",
+  "material": "paper",
+  "sizes": [
+    {
+      "label": "[X]",
+      "fits": [
+        "stagg-x"
+      ],
+      "packs": [
+        45
+      ]
+    },
+    {
+      "label": "[XF]",
+      "fits": [
+        "stagg-xf"
+      ],
+      "packs": [
+        45
+      ]
+    }
+  ],
+  "source": "https://fellowproducts.com/products/stagg-paper-filters"
+}

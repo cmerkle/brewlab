@@ -74,6 +74,12 @@ Bases and additives live in `catalog/water-additives.json`. An additive's `ref` 
 
 A base water can have a `note` that stays visible in the editor, and optional background `info` that opens from the ⓘ next to Base water.
 
+## Coffee filters
+
+`catalog/filters/<id>.json`: one file per product line, with `name`, `brand`, `material` (`paper`, `cloth`, `metal`, `other`), an optional `color` (`white` or `natural`), its `sizes` (`label`, the shapes it `fits`, and the `packs` it's sold in, if the maker says) and an https `source`: the maker's own page. A size with its own page can have its own `source`.
+
+Shapes are listed in `catalog/filter-fits.json`. A brewer's `filterFits` says which shapes it takes, for example `[{ "fit": "cone-02" }]`; add `methods` when a shape is only for some grind categories.
+
 ## Coffee words
 
 `catalog/coffee-vocab.json` holds the bag form's lists: roast levels (with other spellings to match and a rule-of-thumb rest / peak window in days), processes, origins and tasting-note suggestions. Add an origin or process there, not in the code.
@@ -94,6 +100,7 @@ A base water can have a `note` that stays visible in the editor, and optional ba
 - `type` and `category` agree (grinder ↔ `*-grinder`), only grinders have ranges, only brewers have `defaultMethod`, and every brewer has one;
 - methods listed in `rangeInfo.estimated` have a range, come with an `estimateNote`, and aren't all of them;
 - recipe templates only refer to gear that exists;
+- filters cite an https source, and filters and brewers only use shapes that exist;
 - water recipes only use bases and additives that exist, in units their strength can be converted to, cite an https source, and match their stated GH/KH.
 
 ## Before you open a pull request

@@ -9,7 +9,7 @@ import type { RestOverrides, RoastLevelDef } from "../shared/stash";
 import { emptyPrefs, type Prefs } from "../shared/prefs";
 import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest";
 import { DEFAULT_CAFFEINE_LIMIT_MG } from "../shared/caffeine";
-import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe } from "./api";
+import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe, type CoffeeFilter } from "./api";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
 import { clockDigits, digitsToSec, fmtClock, fmtDigits, parseClock } from "../shared/clock";
@@ -141,12 +141,14 @@ interface Data {
   brews: Brew[];
   bags: Bag[];
   water: WaterRecipe[];
+  /** Coffee filters (Gear → Filters). */
+  filters: CoffeeFilter[];
   /** Gear care: the tasks, and where each stands on your gear (no items while reminders are off). */
   care: CareData;
   setCare: (c: CareData) => void;
   /** Read the reminders again (opening Gear, a tapped notification). */
   refreshCare: () => Promise<void>;
-  reload: (what?: ("gear" | "recipes" | "brews" | "bags" | "water")[]) => Promise<void>;
+  reload: (what?: ("gear" | "recipes" | "brews" | "bags" | "water" | "filters")[]) => Promise<void>;
   toast: (msg: string, kind?: "ok" | "err") => void;
   /** Run an action, toasting `ok` on success and the error message on failure. */
   act: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>;
@@ -369,6 +371,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [brews, setBrews] = useState<Brew[]>([]);
   const [bags, setBags] = useState<Bag[]>([]);
   const [water, setWater] = useState<WaterRecipe[]>([]);
+  const [filters, setFilters] = useState<CoffeeFilter[]>([]);
   const [care, setCareState] = useState<CareData>({ tasks: [], items: [] });
   // Only the latest answer counts: a slow refresh doesn't undo a Done or Undo made meanwhile.
   const careTurn = useRef(0);
@@ -398,13 +401,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (patch.gearCare) await refreshCare();
   }, [refreshCare]);
 
-  const reload = useCallback(async (what: ("gear" | "recipes" | "brews" | "bags" | "water")[] = ["gear", "recipes", "brews", "bags", "water"]) => {
+  const reload = useCallback(async (what: ("gear" | "recipes" | "brews" | "bags" | "water" | "filters")[] = ["gear", "recipes", "brews", "bags", "water", "filters"]) => {
     await Promise.all([
       what.includes("gear") && api.get<Gear[]>("/api/gear").then(setGear),
       what.includes("recipes") && api.get<Recipe[]>("/api/recipes").then(setRecipes),
       what.includes("brews") && api.get<Brew[]>("/api/brews").then(setBrews),
       what.includes("bags") && api.get<Bag[]>("/api/inventory").then(setBags),
       what.includes("water") && api.get<WaterRecipe[]>("/api/water").then(setWater),
+      what.includes("filters") && api.get<CoffeeFilter[]>("/api/filters").then(setFilters),
       // Reminders move with brews and gear. A miss here never fails the save that asked for the reload.
       (what.includes("gear") || what.includes("brews")) && refreshCare().catch(() => {}),
     ]);
@@ -450,7 +454,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [reload, reloadSetup, toast]);
 
   return (
-    <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, care, setCare, refreshCare, reload, toast, act }}>
+    <Ctx.Provider value={{ loaded, setup, settings: setup?.settings ?? DEFAULT_SETTINGS, saveSettings, reloadSetup, limits, gear, recipes, brews, bags, water, filters, care, setCare, refreshCare, reload, toast, act }}>
       {children}
       {/* At the document root, outside what an open dialog makes inert, so it's still announced. */}
       {createPortal(

@@ -76,6 +76,26 @@ CREATE TABLE IF NOT EXISTS water_recipes (
   updatedAt TEXT NOT NULL
 );
 
+-- Coffee filters (Gear -> Filters). fits: JSON list of shape ids (catalog/filter-fits.json).
+CREATE TABLE IF NOT EXISTS coffee_filters (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  brand TEXT,
+  material TEXT NOT NULL DEFAULT 'paper',
+  color TEXT,
+  size TEXT,
+  fits TEXT NOT NULL DEFAULT '[]',
+  packSize INTEGER,
+  notes TEXT,
+  source TEXT,
+  catalogId TEXT,
+  catalogSize TEXT,
+  catalogVersion INTEGER,
+  ownerId INTEGER NOT NULL DEFAULT 1,
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS recipes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -349,7 +369,7 @@ CREATE TABLE IF NOT EXISTS discover_state (
 `;
 
 /** Tables the household can share (each row has an ownerId: who added it). */
-export const SHARED_TABLES = ["gear_items", "inventory_items", "water_recipes"] as const;
+export const SHARED_TABLES = ["gear_items", "inventory_items", "water_recipes", "coffee_filters"] as const;
 
 /** Tables whose rows belong to one person (userId; rows from before households are user 1's). */
 export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses"] as const;
@@ -432,6 +452,8 @@ function migrate(db: DB) {
   if (!has("gear_items", "profiles")) db.exec("ALTER TABLE gear_items ADD COLUMN profiles TEXT");
   // Brewers that brew by themselves once started (1 / 0; NULL = not known yet, filled by fillGearAutomatic).
   if (!has("gear_items", "automatic")) db.exec("ALTER TABLE gear_items ADD COLUMN automatic INTEGER");
+  // The filter shapes a brewer takes (JSON; NULL = follow the library, filled by fillGearFilterFits; [] = none said).
+  if (!has("gear_items", "filterFits")) db.exec("ALTER TABLE gear_items ADD COLUMN filterFits TEXT");
   if (!has("recipes", "aidenProfile")) db.exec("ALTER TABLE recipes ADD COLUMN aidenProfile TEXT");
   // Target time: when the brew should finish, in seconds; a brew keeps the target it was brewed to.
   for (const t of ["recipes", "brews"]) if (!has(t, "targetSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN targetSec INTEGER`);

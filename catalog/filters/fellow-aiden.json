@@ -1,0 +1,25 @@
+{
+  "id": "fellow-aiden",
+  "version": 1,
+  "name": "Fellow Aiden",
+  "brand": "Fellow",
+  "material": "paper",
+  "sizes": [
+    {
+      "label": "Single-serve cone",
+      "fits": [
+        "wedge-2"
+      ],
+      "packs": [
+        40
+      ]
+    },
+    {
+      "label": "Batch flat-bottom",
+      "fits": [
+        "basket-8-12"
+      ]
+    }
+  ],
+  "source": "https://fellowproducts.com/products/aiden-coffee-maker-brew-filters"
+}

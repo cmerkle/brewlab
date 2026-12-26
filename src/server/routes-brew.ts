@@ -16,7 +16,7 @@ import { RecipeSchema, BrewSchema, RoasterNoteScoresSchema, InventorySchema, Gea
 import { settingForMethod, validateRanges, METHODS, toGrindNumber, CATEGORY_METHOD, AUTOMATIC_KINDS, type Method } from "../shared/grind.js";
 import { loadWaterCatalog } from "./catalog.js";
 import { unitsFor, CONCENTRATE_UNITS } from "../shared/water.js";
-import { loadCatalog, catalogGear, gearFromCatalog, libraryEntryFor, rangeInfoFromCatalog, loadEstimateRules } from "./catalog.js";
+import { loadCatalog, filterShapes, catalogGear, gearFromCatalog, libraryEntryFor, rangeInfoFromCatalog, loadEstimateRules } from "./catalog.js";
 import { importLinkWithSearch, importFromPhoto, importFromProductText, lookupOnline } from "./imports.js";
 import { sameCoffee } from "./rules.js";
 import { waterNameFor } from "./routes-water.js";
@@ -93,6 +93,7 @@ export function gearRow(r: any) {
     grindRanges: parseJ(r.grindRanges),
     rangeInfo: parseJ(r.rangeInfo) ?? null,
     care: parseJ(r.care) ?? null,
+    filterFits: r.type === "brewer" ? parseJ(r.filterFits) ?? null : null,
     automatic: r.type === "brewer" ? r.automatic === 1 : null,
     builtin: Boolean(r.builtin),
     library: libraryInfo(r),
@@ -457,6 +458,8 @@ export function brewRouter(db: DB) {
     const p = GearSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
     const g = p.data;
+    const oddFit = g.filterFits?.find((x) => !filterShapes().some((s) => s.id === x.fit));
+    if (oddFit) return bad(res, `Unknown filter shape "${oddFit.fit}"`);
     let ranges = g.grindRanges ?? null;
     if (g.type === "grinder" && ranges) {
       const err = validateRanges(ranges.methods ?? {});
@@ -496,6 +499,7 @@ export function brewRouter(db: DB) {
       automatic: g.type === "brewer" ? ((g.automatic ?? AUTOMATIC_KINDS.includes(g.category ?? "")) ? 1 : 0) : null,
       profiles: g.type === "brewer" ? g.profiles ?? null : null,
       coffeejsonId: g.coffeejsonId ?? null,
+      filterFits: g.type === "brewer" && g.filterFits ? j(g.filterFits.map((x) => (x.methods?.length ? x : { fit: x.fit }))) : null,
 
       category: g.category ?? null, updatedAt: t,
       rangeInfo: blade ? null : g.type === "grinder" && g.rangeInfo !== undefined ? j(cleanRangeInfo(g.rangeInfo, ranges)) : undefined,
@@ -516,9 +520,9 @@ export function brewRouter(db: DB) {
       }
       db.prepare(
         `UPDATE gear_items SET name=@name, type=@type, brand=@brand, details=@details, units=@units, burrs=@burrs, espressoCapable=@espressoCapable,
-         variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, automatic=CASE WHEN @keepAutomatic THEN automatic ELSE @automatic END, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, category=COALESCE(@category, category), updatedAt=@updatedAt,
+         variants=CASE WHEN @keepVariants THEN variants ELSE @variants END, grindRanges=@grindRanges, defaultMethod=@defaultMethod, automatic=CASE WHEN @keepAutomatic THEN automatic ELSE @automatic END, profiles=CASE WHEN @keepProfiles THEN profiles ELSE @profiles END, coffeejsonId=CASE WHEN @keepCj THEN coffeejsonId ELSE @coffeejsonId END, filterFits=CASE WHEN @keepFits THEN filterFits ELSE @filterFits END, category=COALESCE(@category, category), updatedAt=@updatedAt,
          care=CASE WHEN @keepCare THEN care ELSE @care END, rangeInfo=CASE WHEN @keepInfo THEN rangeInfo ELSE @rangeInfo END WHERE id=@id`,
-      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
+      ).run({ ...row, rangeInfo: row.rangeInfo ?? null, keepInfo: row.rangeInfo === undefined && g.type === "grinder" ? 1 : 0, keepAutomatic: g.automatic == null && g.type === "brewer" && previous.type === "brewer" ? 1 : 0, keepProfiles: g.profiles === undefined && g.type === "brewer" ? 1 : 0, keepCj: g.coffeejsonId === undefined ? 1 : 0, keepFits: g.filterFits === undefined && g.type === "brewer" ? 1 : 0, keepCare: g.care === undefined ? 1 : 0,
         // A grinder's version is cleared with []: null or nothing is a client from before grinders had one.
         keepVariants: g.type === "grinder" && previous.type === "grinder" && g.variants == null ? 1 : 0, id });
       // Keep recorded names in sync while the link exists.
@@ -531,8 +535,8 @@ export function brewRouter(db: DB) {
       while (db.prepare("SELECT 1 FROM gear_items WHERE id=? UNION ALL SELECT 1 FROM meta WHERE key=?").get(newId, `gear-gone:${newId}`)) newId = `${base}-${n++}`;
       id = newId;
       db.prepare(
-        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, category, care, builtin, ownerId, createdAt, updatedAt)
-         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @category, @care, 0, @ownerId, @createdAt, @updatedAt)`,
+        `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, category, care, builtin, ownerId, createdAt, updatedAt)
+         VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, @category, @care, 0, @ownerId, @createdAt, @updatedAt)`,
       ).run({ ...row, rangeInfo: row.rangeInfo ?? null, id, ownerId: uidOf(req), createdAt: t });
     }
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
@@ -575,8 +579,8 @@ export function brewRouter(db: DB) {
     const same = visibleRows(db, uidOf(req), "gear", { where: "catalogId=?", args: [row.catalogId], cols: "id" }).length;
     const t = nowIso();
     db.prepare(
-      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
-       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
+      `INSERT INTO gear_items (id, name, type, brand, details, units, burrs, espressoCapable, variants, grindRanges, rangeInfo, defaultMethod, automatic, profiles, coffeejsonId, filterFits, builtin, catalogId, catalogVersion, category, ownerId, createdAt, updatedAt)
+       VALUES (@id, @name, @type, @brand, @details, @units, @burrs, @espressoCapable, @variants, @grindRanges, @rangeInfo, @defaultMethod, @automatic, @profiles, @coffeejsonId, @filterFits, 0, @catalogId, @catalogVersion, @category, @ownerId, @t, @t)`,
     ).run({ ...row, id, name: same ? `${row.name} (${same + 1})` : row.name, ownerId: uidOf(req), t });
     res.json(gearRow(db.prepare("SELECT * FROM gear_items WHERE id=?").get(id)));
   });

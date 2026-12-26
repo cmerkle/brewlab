@@ -1,10 +1,18 @@
 {
   "id": "bee-house-dripper",
-  "version": 1,
+  "version": 2,
   "name": "Bee House Dripper",
   "brand": "Bee House",
   "type": "brewer",
   "category": "cone-dripper",
   "details": "Ceramic wedge dripper with two holes; takes Melitta-style filters.",
-  "defaultMethod": "pourover"
+  "defaultMethod": "pourover",
+  "filterFits": [
+    {
+      "fit": "wedge-2"
+    },
+    {
+      "fit": "wedge-4"
+    }
+  ]
 }

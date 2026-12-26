@@ -7,6 +7,7 @@ import type { Decaffeination } from "../shared/decaffeination";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
+import type { FilterColor, FilterFit, FilterMaterial, FilterShape } from "../shared/coffeefilter";
 import type { Hardness, VolumeUnit, WaterAdditive, WaterBase, WaterLine } from "../shared/water";
 import type { Advice, AdviceChange } from "../shared/suggest";
 
@@ -43,6 +44,17 @@ export interface WaterTemplate {
   hardness: Hardness;
 }
 export interface WaterCatalog { bases: WaterBase[]; additives: WaterAdditive[]; recipes: WaterTemplate[]; errors: string[] }
+
+/** A coffee filter in your gear; `fits` are shape ids (catalog/filter-fits.json). */
+export interface CoffeeFilter {
+  id: number; name: string; brand: string | null; material: FilterMaterial; color: FilterColor | null; size: string | null; fits: string[];
+  packSize: number | null; notes: string | null; source: string | null; catalogId: string | null; catalogSize: string | null;
+}
+export interface LibraryFilter {
+  id: string; name: string; brand: string; material: FilterMaterial; color?: FilterColor; details?: string; source: string;
+  sizes: { label: string; fits: string[]; packs?: number[]; source?: string; owned: boolean }[];
+}
+export interface FilterCatalog { shapes: FilterShape[]; filters: LibraryFilter[]; errors: string[] }
 
 export class ApiError extends Error {
   constructor(message: string, public status: number, public body: any) {
@@ -132,6 +144,8 @@ export interface Gear {
   variants: string[] | null;
   grindRanges: GrindRanges | null;
   defaultMethod: Method | null;
+  /** The filter shapes a brewer takes (null = follow the library, [] = none said). */
+  filterFits?: FilterFit[] | null;
   /** The same model's id in CoffeeJSON's gear registry ("" = none, null = follow the library). */
   coffeejsonId?: string | null;
   /** This gear's own care: override and added reminders (src/shared/care.ts); null = follows Settings. */

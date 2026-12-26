@@ -14,6 +14,7 @@ import { AMOUNT_UNITS, VOLUME_UNITS, convertAmount, type WaterAdditive, type Wat
 import { LEANS, type BrewVocab } from "../shared/suggest.js";
 import { GRIND_SIZES } from "../shared/grindsize.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
+import { FILTER_COLORS, FILTER_MATERIALS, MAX_FITS, type FilterFit, type FilterShape } from "../shared/coffeefilter.js";
 import { COFFEEJSON_ID, CJ_ROAST_LEVELS, CJ_PROCESSES } from "../shared/coffeejson.js";
 
 export const CATALOG_DIR = process.env.CATALOG_DIR || path.resolve("catalog");
@@ -44,6 +45,8 @@ export const CATEGORIES = [
   "french-press", "moka-pot", "espresso-machine", "batch-brewer", "cezve", "cold-brew-maker", "siphon", "other",
 ] as const;
 
+const FilterFitSchema = z.object({ fit: z.string().min(1), methods: z.array(z.enum(METHODS)).min(1).optional() });
+
 export const CatalogGear = z.object({
   id: z.string().regex(/^[a-z0-9-]+$/),
   version: z.number().int().positive(),
@@ -60,6 +63,8 @@ export const CatalogGear = z.object({
   automatic: z.boolean().optional(),
   /** Brewers that take brew profiles in a known format (e.g. "aiden"): the app offers to make them from recipes. */
   profiles: z.string().optional(),
+  /** The coffee filter shapes a brewer takes (ids in catalog/filter-fits.json); `methods` when only for some grind categories. */
+  filterFits: z.array(FilterFitSchema).max(MAX_FITS).optional(),
   /** The same model's id in CoffeeJSON's gear registry (coffeejson.org), for opening and sharing CoffeeJSON recipes. A grinder
       only when it's the same grinder with the same dial; a brewer may be its family (the size is CoffeeJSON's variant). */
   coffeejsonId: z.string().regex(COFFEEJSON_ID, "coffeejsonId must be a lowercase registry id like hario-v60").optional(),
@@ -100,6 +105,8 @@ export const CatalogGear = z.object({
   if (g.automatic !== undefined && g.type !== "brewer") issue("automatic is for brewers", ["automatic"]);
   if (g.profiles !== undefined && g.type !== "brewer") issue("profiles is for brewers", ["profiles"]);
   if (g.profiles !== undefined && !PROFILE_FORMATS[g.profiles]) issue(`profiles must be one of: ${Object.keys(PROFILE_FORMATS).join(", ")}`, ["profiles"]);
+  if (g.filterFits && g.type !== "brewer") issue("filterFits is for brewers", ["filterFits"]);
+  for (const x of g.filterFits ?? []) if (!filterShapes().some((s) => s.id === x.fit)) issue(`"${x.fit}" isn't a shape in catalog/filter-fits.json`, ["filterFits"]);
   if (g.type === "brewer" && !g.defaultMethod)
     issue("a brewer needs a grind category (defaultMethod): which grinder range it uses — espresso, pourover, immersion …", ["defaultMethod"]);
   const r = g.grindRanges;
@@ -291,7 +298,7 @@ export const slugify = (s: string) =>
 export interface GearRowForEntry {
   id: string; name: string; type: string; brand: string | null; category: string | null; details: string | null;
   units: string | null; burrs: string | null; variants: string[] | null;
-  defaultMethod: string | null; grindRanges: GrindRanges | null; catalogId: string | null; automatic?: boolean | number | null; profiles?: string | null; coffeejsonId?: string | null;
+  defaultMethod: string | null; grindRanges: GrindRanges | null; catalogId: string | null; automatic?: boolean | number | null; profiles?: string | null; filterFits?: FilterFit[] | null; coffeejsonId?: string | null;
   rangeInfo?: GearRangeInfo | null;
 }
 
@@ -334,7 +341,7 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
   if (base) {
     kind = "update";
     const { grindRanges: _r, rangeInfo: _i, ...rest } = base;
-    entry = clean({ ...rest, version: base.version + 1, coffeejsonId: g.coffeejsonId || base.coffeejsonId,
+    entry = clean({ ...rest, version: base.version + 1, coffeejsonId: g.coffeejsonId || base.coffeejsonId, filterFits: g.filterFits ?? base.filterFits,
       // Your version of a grinder goes along ([] = taken out); null is a copy from before grinders had one.
       variants: g.type === "grinder" && g.variants ? g.variants : base.variants, grindRanges: ranges ?? undefined, rangeInfo });
   } else {
@@ -344,12 +351,12 @@ export function libraryEntryFor(g: GearRowForEntry, info: { confidence?: string;
       id, version: 1, name: g.name, brand: g.brand ?? null, type: g.type, coffeejsonId: g.coffeejsonId || undefined, category: g.category ?? undefined,
       details: g.details, units: g.type === "grinder" ? g.units : undefined, burrs: g.type === "grinder" ? g.burrs : undefined,
       variants: g.variants,
-      defaultMethod: g.type === "brewer" ? g.defaultMethod : undefined, automatic: (g.type === "brewer" && g.automatic) ? true : undefined, profiles: g.type === "brewer" ? g.profiles ?? undefined : undefined,
+      defaultMethod: g.type === "brewer" ? g.defaultMethod : undefined, automatic: (g.type === "brewer" && g.automatic) ? true : undefined, profiles: g.type === "brewer" ? g.profiles ?? undefined : undefined, filterFits: g.type === "brewer" ? g.filterFits ?? undefined : undefined,
       grindRanges: ranges ?? undefined, rangeInfo,
     });
     if (!("brand" in entry)) entry = { ...entry, brand: null };
     // Keep the library's key order (id, version, name, brand, …).
-    entry = Object.fromEntries(["id", "version", "name", "brand", "type", "coffeejsonId", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "grindRanges", "rangeInfo"].filter((k) => k in entry).map((k) => [k, entry[k]]));
+    entry = Object.fromEntries(["id", "version", "name", "brand", "type", "coffeejsonId", "category", "details", "units", "burrs", "variants", "defaultMethod", "automatic", "profiles", "filterFits", "grindRanges", "rangeInfo"].filter((k) => k in entry).map((k) => [k, entry[k]]));
   }
   const id = String(entry.id);
   const issues: string[] = [];
@@ -404,6 +411,7 @@ export function gearFromCatalog(c: CatalogGearT) {
     defaultMethod: c.defaultMethod ?? null,
     automatic: c.type === "brewer" ? (c.automatic ? 1 : 0) : null,
     profiles: c.profiles ?? null,
+    filterFits: c.filterFits ? JSON.stringify(c.filterFits) : null,
     coffeejsonId: c.coffeejsonId ?? null,
     catalogId: c.id,
     catalogVersion: c.version,
@@ -510,6 +518,69 @@ export function waterFromTemplate(t: WaterTemplateT) {
     additives: t.additives.map((l) => ({ additiveId: l.additive, name: c.additives.find((a) => a.id === l.additive)?.name ?? l.additive, amount: l.amount, unit: l.unit })) as WaterLine[],
     notes: [t.notes, t.credit ? `By ${t.credit}.` : null].filter(Boolean).join(" ") || null,
     source: t.source, catalogId: t.id, catalogVersion: t.version,
+  };
+}
+
+/* ---------- coffee filters (catalog/filter-fits.json + catalog/filters/<id>.json) ---------- */
+
+const FilterShapesSchema = z.object({
+  about: z.string().optional(),
+  version: z.number().int().positive(),
+  shapes: z.array(z.object({ id: z.string().regex(/^[a-z0-9-]+$/), label: z.string().min(1), group: z.string().min(1) })).min(1),
+});
+/** One product line; each size is added on its own. Sources are the maker's own page. */
+export const CatalogFilter = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  version: z.number().int().positive(),
+  name: z.string().min(1),
+  brand: z.string().min(1),
+  material: z.enum(FILTER_MATERIALS),
+  color: z.enum(FILTER_COLORS).optional(),
+  details: z.string().max(500).optional(),
+  sizes: z.array(z.object({
+    label: z.string().min(1).max(100), fits: z.array(z.string()).min(1),
+    /** Pack sizes sold. */
+    packs: z.array(z.number().int().positive()).min(1).optional(),
+    /** When this size has its own page. */
+    source: httpsUrl.optional(),
+  })).min(1),
+  source: httpsUrl,
+});
+export type CatalogFilterT = z.infer<typeof CatalogFilter>;
+
+let shapeCache: { shapes: FilterShape[]; errors: string[] } | null = null;
+function readShapes(dir: string): { shapes: FilterShape[]; errors: string[] } {
+  try {
+    const p = FilterShapesSchema.safeParse(JSON.parse(fs.readFileSync(path.join(dir, "filter-fits.json"), "utf8")));
+    if (!p.success) return { shapes: [], errors: p.error.issues.map((i) => `filter-fits.json: ${i.path.join(".")}: ${i.message}`) };
+    const ids = p.data.shapes.map((s) => s.id);
+    return { shapes: p.data.shapes, errors: ids.filter((x, i) => ids.indexOf(x) !== i).map((x) => `filter-fits.json: two shapes have the id "${x}"`) };
+  } catch (e: any) {
+    return { shapes: [], errors: [`filter-fits.json: ${e.message}`] };
+  }
+}
+export const filterShapes = (): FilterShape[] => (shapeCache ??= readShapes(CATALOG_DIR)).shapes;
+
+let filterCache: { shapes: FilterShape[]; filters: CatalogFilterT[]; errors: string[] } | null = null;
+export function loadFilterCatalog(dir = CATALOG_DIR, fresh = false) {
+  if (filterCache && !fresh && dir === CATALOG_DIR) return filterCache;
+  const { shapes, errors } = readShapes(dir);
+  const r = loadDir(path.join(dir, "filters"), CatalogFilter);
+  const all = [...errors, ...r.errors.map((e) => `filters/${e}`)];
+  for (const f of r.items) {
+    const labels = f.sizes.map((s) => s.label);
+    if (new Set(labels).size !== labels.length) all.push(`filters/${f.id}.json: two sizes have the same label`);
+    for (const s of f.sizes) for (const x of s.fits) if (!shapes.some((y) => y.id === x)) all.push(`filters/${f.id}.json: size "${s.label}" fits "${x}", which isn't in filter-fits.json`);
+  }
+  const out = { shapes, filters: r.items, errors: all };
+  if (dir === CATALOG_DIR) filterCache = out;
+  return out;
+}
+/** One size of a library filter as an editable copy's row values. */
+export function filterFromCatalog(f: CatalogFilterT, s: CatalogFilterT["sizes"][number]) {
+  return {
+    name: f.sizes.length > 1 ? `${f.name} ${s.label}` : f.name, brand: f.brand, material: f.material, color: f.color ?? null, size: s.label, fits: JSON.stringify(s.fits),
+    packSize: s.packs?.length === 1 ? s.packs[0] : null, notes: f.details ?? null, source: s.source ?? f.source, catalogId: f.id, catalogSize: s.label, catalogVersion: f.version,
   };
 }
 

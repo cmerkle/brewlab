@@ -1,6 +1,6 @@
 {
   "id": "breville-barista-express",
-  "version": 1,
+  "version": 2,
   "name": "Breville Barista Express",
   "brand": "Breville",
   "type": "brewer",
@@ -12,5 +12,10 @@
     "Single basket",
     "Double basket"
   ],
-  "defaultMethod": "espresso"
+  "defaultMethod": "espresso",
+  "filterFits": [
+    {
+      "fit": "espresso-54"
+    }
+  ]
 }

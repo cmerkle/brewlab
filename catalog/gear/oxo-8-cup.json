@@ -1,11 +1,19 @@
 {
   "id": "oxo-8-cup",
-  "version": 1,
+  "version": 2,
   "name": "OXO Brew 8-Cup",
   "brand": "OXO",
   "type": "brewer",
   "category": "batch-brewer",
   "details": "8-cup drip coffee maker.",
   "defaultMethod": "batch",
-  "automatic": true
+  "automatic": true,
+  "filterFits": [
+    {
+      "fit": "basket-1-4"
+    },
+    {
+      "fit": "basket-8-12"
+    }
+  ]
 }

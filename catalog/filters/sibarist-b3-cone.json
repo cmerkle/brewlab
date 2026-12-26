@@ -1,0 +1,22 @@
+{
+  "id": "sibarist-b3-cone",
+  "version": 1,
+  "name": "Sibarist B3 Cone",
+  "brand": "Sibarist",
+  "material": "paper",
+  "sizes": [
+    {
+      "label": "S",
+      "fits": [
+        "cone-01"
+      ]
+    },
+    {
+      "label": "M",
+      "fits": [
+        "cone-02"
+      ]
+    }
+  ],
+  "source": "https://sibarist.coffee/products/cone"
+}

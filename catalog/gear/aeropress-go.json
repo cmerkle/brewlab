@@ -1,11 +1,16 @@
 {
   "id": "aeropress-go",
-  "version": 1,
+  "version": 2,
   "name": "AeroPress Go",
   "brand": "AeroPress",
   "type": "brewer",
   "coffeejsonId": "aeropress",
   "category": "aeropress",
   "details": "Travel AeroPress that packs into its own mug.",
-  "defaultMethod": "aeropress"
+  "defaultMethod": "aeropress",
+  "filterFits": [
+    {
+      "fit": "aeropress"
+    }
+  ]
 }

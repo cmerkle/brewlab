@@ -1,0 +1,30 @@
+{
+  "id": "cafec-abaca",
+  "version": 1,
+  "name": "CAFEC Abaca",
+  "brand": "CAFEC",
+  "material": "paper",
+  "color": "white",
+  "details": "Abaca (Manila hemp) and wood pulp.",
+  "sizes": [
+    {
+      "label": "Cup 1",
+      "fits": [
+        "cone-01"
+      ],
+      "packs": [
+        100
+      ]
+    },
+    {
+      "label": "Cup 4",
+      "fits": [
+        "cone-02"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://cafec-jp.com/products/filterpaper/"
+}

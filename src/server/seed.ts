@@ -539,6 +539,23 @@ export function fillGearProfiles(db: DB, restored = false, only?: Set<string>): 
   return out;
 }
 
+/**
+ * Library brewers get the filter shapes the library says they take while they have none (NULL), so shapes added to the
+ * library later reach installed brewers too. Clearing them in the gear editor saves [], which stays.
+ */
+export function fillGearFilterFits(db: DB): string[] {
+  const out: string[] = [];
+  db.transaction(() => {
+    for (const g of db.prepare("SELECT id, catalogId FROM gear_items WHERE type='brewer' AND catalogId IS NOT NULL AND filterFits IS NULL").all() as { id: string; catalogId: string }[]) {
+      const v = catalogGear(g.catalogId)?.filterFits;
+      if (!v?.length) continue;
+      db.prepare("UPDATE gear_items SET filterFits=? WHERE id=?").run(JSON.stringify(v), g.id);
+      out.push(g.id);
+    }
+  })();
+  return out;
+}
+
 export function migrateEspressoCapable(db: DB): string[] {
   const rows = db.prepare("SELECT id, espressoCapable, grindRanges FROM gear_items WHERE espressoCapable IS NOT NULL").all() as { id: string; espressoCapable: number; grindRanges: string | null }[];
   const changed: string[] = [];

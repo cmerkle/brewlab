@@ -1,0 +1,22 @@
+{
+  "id": "origami-cone",
+  "version": 1,
+  "name": "Origami Cone",
+  "brand": "Origami",
+  "material": "paper",
+  "sizes": [
+    {
+      "label": "S",
+      "fits": [
+        "cone-01"
+      ]
+    },
+    {
+      "label": "M",
+      "fits": [
+        "cone-02"
+      ]
+    }
+  ],
+  "source": "https://origami-kai.com/en/products/paper-filter-cone-waveset"
+}

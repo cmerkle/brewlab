@@ -8,12 +8,15 @@ import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
 import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, getPref, setPref, Info, Menu, useInfo } from "../ui";
+import { FiltersTab, FitFields } from "./Filters";
+import type { FilterFit } from "../../shared/coffeefilter";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
 const TYPES = [
   { id: "grinder", slug: "grinders", label: "Grinders" },
   { id: "brewer", slug: "brewers", label: "Brewers" },
+  { id: "filter", slug: "filters", label: "Filters" },
   // Retired type: older installs may still hold some; shown only then, so they can be removed.
   { id: "other", slug: "other", label: "Other" },
 ] as const;
@@ -27,6 +30,7 @@ export const gearTabHref = (t: GearSection) => `#/brew/gear/${TYPES.find((x) => 
 function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: string | null } {
   const shown = (t: GearSection | undefined) => (t && (t !== "other" || gear.some((g) => g.type === "other")) ? t : null);
   const named = TYPES.find((t) => t.slug === arg);
+  // Filters are their own table (Filters.tsx), so `filter` is never a gear item's type.
   const item = named || !arg ? undefined : gear.find((g) => g.id === (arg.startsWith("edit_") ? arg.slice(5) : arg));
   const last = TYPES.find((t) => t.id === getPref<string>(GEAR_TAB_PREF, "grinder"));
   return { tab: shown(named?.id) ?? shown(item?.type) ?? shown(last?.id) ?? "grinder", editId: item?.id ?? null };
@@ -58,8 +62,8 @@ export function Gear({ arg }: { arg: string }) {
   const [picking, setPicking] = useState(false);
   const kind: GearTab = tab === "brewer" ? "brewer" : "grinder";
   const [blank, setBlank] = useState<GearTab>(kind);
-  useAction("add-gear", () => setPicking(true));
-  useAction("add-custom-gear", () => { setBlank(kind); setEditing("new"); });
+  useAction("add-gear", () => { if (tab !== "filter") setPicking(true); }); // Filters.tsx has its own
+  useAction("add-custom-gear", () => { if (tab === "filter") return; setBlank(kind); setEditing("new"); });
   // A brewer just added (library or custom): offer the recipe library's recipes for it, if it has any you don't.
   const [offer, setOffer] = useState<{ id: string; name: string } | null>(null);
   const added = async (g: GearT) => {
@@ -91,7 +95,8 @@ export function Gear({ arg }: { arg: string }) {
   };
   return (
     <div className="stack">
-      {TYPES.filter((t) => t.id === tab).map((t) => {
+      {tab === "filter" && <FiltersTab />}
+      {TYPES.filter((t) => t.id === tab && t.id !== "filter").map((t) => {
         const items = gear.filter((g) => g.type === t.id);
         return (
           <section key={t.id}>
@@ -166,6 +171,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     automatic: (src?.automatic ?? draft?.automatic) === true,
     category: (src?.category ?? (draft?.type === "grinder" && draft.blade ? BLADE_GRINDER : "")) as string,
     coffeejsonId: src?.coffeejsonId ?? "",
+    filterFits: (src?.filterFits ?? []) as FilterFit[],
     step: base?.step ?? null as number | null,
     min: base?.min ?? null as number | null,
     max: base?.max ?? null as number | null,
@@ -303,6 +309,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
+      ...(f.type === "brewer" && JSON.stringify(f.filterFits) !== JSON.stringify(src?.filterFits ?? []) ? { filterFits: f.filterFits.filter((x: FilterFit) => x.fit) } : {}),
       ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
       ...(dial
         ? { rangeInfo: {
@@ -536,6 +543,8 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
                 {([true, false] as const).map((v) => <button key={String(v)} type="button" className={f.automatic === v ? "on" : ""} aria-pressed={f.automatic === v} onClick={() => set("automatic", v)}>{v ? "Yes" : "No"}</button>)}
               </div>
             </Field>}
+            <FitFields id="ge-fits" label="Filters it takes" methods values={f.filterFits} onChange={(v) => set("filterFits", v)}
+              info="The shapes of filter that go in it. If a machine has a basket for each kind of brew, choose the grind category each shape is for." />
             <Field label="Brew profiles" htmlFor="ge-profiles" info="For a brewer you can program. Its own settings then replace the standard ones in its recipes, and a recipe can be sent straight to it. For a Fellow Aiden, connect your Fellow account in Settings → Brewing. Leave it at None for any other brewer.">
               <select id="ge-profiles" value={f.profiles ?? ""} onChange={(e) => set("profiles", e.target.value || null)}>
                 <option value="">None</option>

@@ -501,7 +501,7 @@ function SharingCard() {
   );
   return (
     <section className="card stack" data-testid="sharing-card">
-      <CardHead title="Sharing" info={<>Items stay with whoever added them, so you can switch an area back and forth without losing anything.</>} />
+      <CardHead title="Sharing" info={<>Items stay with whoever added them, so you can switch an area back and forth without losing anything. Gear includes coffee filters.</>} />
       {onOff("gear", "Gear", "gear")}
       {onOff("stash", "Stash", "the stash")}
       {onOff("water", "Water", "water recipes")}

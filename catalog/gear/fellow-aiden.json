@@ -1,6 +1,6 @@
 {
   "id": "fellow-aiden",
-  "version": 2,
+  "version": 3,
   "name": "Fellow Aiden",
   "brand": "Fellow",
   "type": "brewer",
@@ -13,5 +13,19 @@
   ],
   "defaultMethod": "batch",
   "automatic": true,
-  "profiles": "aiden"
+  "profiles": "aiden",
+  "filterFits": [
+    {
+      "fit": "wedge-2",
+      "methods": [
+        "pourover"
+      ]
+    },
+    {
+      "fit": "basket-8-12",
+      "methods": [
+        "batch"
+      ]
+    }
+  ]
 }

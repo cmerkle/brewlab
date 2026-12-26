@@ -1,0 +1,212 @@
+// Gear → Filters: your coffee filters, the library's, and their editor. Also the list of shapes a brewer or a filter names.
+import { useRef, useState } from "react";
+import { api, type CoffeeFilter, type FilterCatalog, type LibraryFilter } from "../api";
+import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, NumInput, SearchInput, useAction, useData, useInfo, useShared, useUsedValues } from "../ui";
+import { httpUrl } from "../../shared/url";
+import { brewersTaking, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
+import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
+
+export const useFilterCatalog = (refresh = 0) => useShared<FilterCatalog>("/api/filters/catalog", refresh);
+
+export function FiltersTab() {
+  const { filters, gear, loaded } = useData();
+  const cat = useFilterCatalog();
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<CoffeeFilter | "new" | null>(null);
+  useAction("add-gear", () => setAdding(true));
+  useAction("add-custom-gear", () => setEditing("new"));
+  const shape = (id: string) => cat?.shapes.find((s) => s.id === id)?.label ?? id;
+  return (
+    <section>
+      <h2 className="sr-only">Filters</h2>
+      {loaded && !filters.length && <div className="card" data-testid="filters-empty"><p>No filters yet.</p>
+        <p className="muted small">Add the papers and other filters you brew with.</p>
+        <div className="row wrap"><button className="primary" onClick={() => setAdding(true)}>Add from the library</button></div></div>}
+      <div className="cards gear-cards">
+        {filters.map((f) => {
+          const takes = brewersTaking(f.fits, gear);
+          return (
+            <article key={f.id} className="card" data-testid={`filter-${f.id}`}>
+              <header><h3>{f.name}</h3>{f.brand && <span className="eyebrow">{f.brand}</span>}</header>
+              {f.notes && <p className="small muted gear-description" title={f.notes}>{f.notes}</p>}
+              <dl className="rows">
+                <div><dt>Material</dt><dd>{materialWords(f)}</dd></div>
+                {f.fits.length > 0 && <div><dt>Shape</dt><dd>{f.fits.map(shape).join(", ")}</dd></div>}
+                {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => g.name).join(", ")}</dd></div>}
+                {f.packSize != null && <div><dt>Pack</dt><dd>{f.packSize}</dd></div>}
+              </dl>
+              <div className="row card-actions"><button onClick={() => setEditing(f)}>Edit</button>
+                {httpUrl(f.source) && <a className="small" href={httpUrl(f.source)!} target="_blank" rel="noreferrer">Source</a>}</div>
+            </article>
+          );
+        })}
+      </div>
+      {adding && <FilterLibrary onClose={() => setAdding(false)} onCustom={() => { setAdding(false); setEditing("new"); }} />}
+      {editing && <FilterEditor item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+    </section>
+  );
+}
+
+/** The library: a line per filter, a button per size. Starts with what fits your brewers. */
+function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: () => void }) {
+  const { gear, reload, act } = useData();
+  const [refresh, setRefresh] = useState(0);
+  const cat = useFilterCatalog(refresh);
+  const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const fitsMine = (f: LibraryFilter) => f.sizes.some((s) => brewersTaking(s.fits, gear).length > 0);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = (cat?.filters ?? []).filter((f) => {
+    const text = `${f.name} ${f.brand} ${materialWords(f)} ${f.sizes.map((s) => s.label).join(" ")}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+  const anyMine = Boolean(cat?.filters.some(fitsMine));
+  const mineOnly = anyMine && !all;
+  const shown = mineOnly ? found.filter(fitsMine) : found;
+  const groupOf = (f: LibraryFilter) => cat?.shapes.find((s) => s.id === f.sizes[0].fits[0])?.group ?? "Other";
+  const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))].map((g) => [g, shown.filter((f) => groupOf(f) === g)] as const).filter(([, fs]) => fs.length);
+  const add = async (f: LibraryFilter, size: string) => {
+    if (busy) return;
+    setBusy(true);
+    await act(async () => {
+      await api.post("/api/filters/from-catalog", { catalogId: f.id, size });
+      await reload(["filters"]);
+      setRefresh((n) => n + 1);
+    }, `Added ${f.name}${f.sizes.length > 1 ? ` ${size}` : ""}`);
+    setBusy(false);
+  };
+  return (
+    <FullScreen title="Add filters" onClose={onClose} footer={<button className="block" onClick={onCustom}>Add custom filter</button>}>
+      <div className="stack" data-testid="filter-library">
+        <SearchInput placeholder="Search filters…" label="Search the filter library" value={q} onChange={setQ} />
+        {anyMine && <div className="chip-row" role="group" aria-label="Which filters">
+          <button type="button" className={`chip${mineOnly ? " on" : ""}`} aria-pressed={mineOnly} onClick={() => setAll(false)}>Fits my brewers</button>
+          <button type="button" className={`chip${mineOnly ? "" : " on"}`} aria-pressed={!mineOnly} onClick={() => setAll(true)}>All</button>
+        </div>}
+        {!cat && <p className="muted">Loading…</p>}
+        {cat && !shown.length && <p className="muted" data-testid="filter-lib-empty">{mineOnly && found.length
+          ? <>Nothing for your brewers matches. <button className="link" onClick={() => setAll(true)}>Show all {found.length}</button></>
+          : "Nothing in the library matches. Add it as a custom filter."}</p>}
+        {groups.map(([title, fs]) => (
+          <section key={title}>
+            <h2 className="group">{title} <span className="muted small">{fs.length}</span></h2>
+            <ul className="lib-list">{fs.map((f) => (
+              <li key={f.id} data-lib={f.id}>
+                <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span></div>
+                <div className="row wrap filter-sizes">
+                  {f.sizes.filter((s) => !mineOnly || brewersTaking(s.fits, gear).length > 0).map((s) => (
+                    <button key={s.label} className="small-btn" disabled={busy} onClick={() => add(f, s.label)} aria-label={`Add ${s.owned ? "another " : ""}${f.name} ${s.label}`}>{s.owned ? "✓" : "+"} {s.label}</button>
+                  ))}
+                </div>
+              </li>
+            ))}</ul>
+          </section>
+        ))}
+      </div>
+    </FullScreen>
+  );
+}
+
+/** Rows of filter shapes; with `methods`, each can be for one grind category only (a machine with two baskets). */
+export function FitFields({ id, label, info, values, onChange, methods = false }: {
+  id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void; methods?: boolean;
+}) {
+  const cat = useFilterCatalog();
+  const { button, panel } = useInfo(label, info);
+  const add = useRef<HTMLButtonElement>(null);
+  const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))];
+  const set = (i: number, patch: Partial<FilterFit>) => onChange(values.map((v, j) => (j === i ? { ...v, ...patch } : v)));
+  return (
+    <div className="field list-fields" role="group" aria-labelledby={`${id}-label`} data-testid={id}>
+      <div className="label-info"><span className="label" id={`${id}-label`}>{label}</span>{button}</div>
+      {panel}
+      {values.map((v, i) => {
+        const many = (v.methods?.length ?? 0) > 1;
+        return (
+          <div className="list-line fit-line" key={i}>
+            <select id={`${id}-${i}`} aria-label={`Shape ${i + 1}`} value={v.fit} onChange={(e) => set(i, { fit: e.target.value })}>
+              <option value="">Choose a shape…</option>
+              {v.fit && !cat?.shapes.some((s) => s.id === v.fit) && <option value={v.fit}>{v.fit}</option>}
+              {groups.map((g) => <optgroup key={g} label={g}>{cat!.shapes.filter((s) => s.group === g).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>)}
+            </select>
+            {methods && <select id={`${id}-${i}-method`} aria-label={`Shape ${i + 1} is for`} value={many ? "many" : v.methods?.[0] ?? ""}
+              onChange={(e) => e.target.value !== "many" && set(i, { methods: e.target.value ? [e.target.value as Method] : undefined })}>
+              <option value="">Any grind category</option>
+              {many && <option value="many">{v.methods!.map((m) => METHOD_LABELS[m]).join(", ")}</option>}
+              {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
+            </select>}
+            <button type="button" className="icon-btn" aria-label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
+          </div>
+        );
+      })}
+      <button type="button" className="small-btn" ref={add} disabled={values.length >= MAX_FITS} data-testid={`${id}-add`} onClick={() => onChange([...values, { fit: "" }])}>+ Add {values.length ? "another" : "a"} shape</button>
+    </div>
+  );
+}
+
+export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onClose: () => void }) {
+  const { reload, toast, act } = useData();
+  const used = useUsedValues();
+  const [f, setF] = useState({
+    name: item?.name ?? "", brand: item?.brand ?? "", material: item?.material ?? "paper", color: item?.color ?? null, size: item?.size ?? "",
+    fits: (item?.fits ?? []).map((fit) => ({ fit })) as FilterFit[], packSize: item?.packSize ?? null, notes: item?.notes ?? "", source: item?.source ?? "",
+  });
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (saving) return;
+    setError(null);
+    setSaving(true);
+    try {
+      const body = { ...f, brand: f.brand || null, size: f.size || null, fits: f.fits.map((x) => x.fit).filter(Boolean), notes: f.notes || null, source: f.source.trim() || null };
+      if (item) await api.put(`/api/filters/${item.id}`, body);
+      else await api.post("/api/filters", body);
+      await reload(["filters"]);
+      toast(`${f.name} saved`);
+      onClose();
+    } catch (e: any) {
+      setError(e.message);
+    } finally { setSaving(false); }
+  };
+  const remove = async () => {
+    if (!item || !confirm(`Remove ${item.name}?`)) return;
+    const ok = await act(async () => {
+      await api.del(`/api/filters/${item.id}`);
+      await reload(["filters"]);
+    }, `${item.name} removed`);
+    if (ok) onClose();
+  };
+  return (
+    <FullScreen title={item ? `Edit ${item.name}` : "Add a filter"} onClose={onClose}
+      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={onClose}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
+      <div className="stack form grouped" data-testid="filter-form">
+        <div className="group">
+          <Field label="Name" htmlFor="fe-name"><input id="fe-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
+          <Field label="Brand" htmlFor="fe-brand"><ListTextInput single id="fe-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
+          <Field label="Material" htmlFor="fe-material">
+            <select id="fe-material" value={f.material} onChange={(e) => set("material", e.target.value as typeof f.material)}>
+              {FILTER_MATERIALS.map((m) => <option key={m} value={m}>{MATERIAL_LABELS[m]}</option>)}
+            </select>
+          </Field>
+          <Field label="Color" htmlFor="fe-color">
+            <select id="fe-color" value={f.color ?? ""} onChange={(e) => set("color", (e.target.value || null) as typeof f.color)}>
+              <option value="">—</option>{FILTER_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
+            </select>
+          </Field>
+          <Field label="Size" htmlFor="fe-size"><input id="fe-size" value={f.size} placeholder="e.g. 02" onChange={(e) => set("size", e.target.value)} /></Field>
+          <Field label="Filters in a pack" htmlFor="fe-pack"><NumInput id="fe-pack" value={f.packSize} onChange={(n) => set("packSize", n)} min={1} max={100000} decimals={0} /></Field>
+        </div>
+        <div className="group">
+          <FitFields id="fe-fit" label="Shape" values={f.fits} onChange={(v) => set("fits", v)} info="Matches the filter to the brewers that take this shape." />
+        </div>
+        <div className="group">
+          <Field label="Notes" htmlFor="fe-notes"><textarea id="fe-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+          <Field label="Source (link)" htmlFor="fe-source"><input id="fe-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
+        </div>
+        <ErrorBox error={error} />
+      </div>
+    </FullScreen>
+  );
+}

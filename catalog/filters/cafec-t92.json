@@ -1,0 +1,32 @@
+{
+  "id": "cafec-t92",
+  "version": 1,
+  "name": "CAFEC T-92 Light Roast",
+  "brand": "CAFEC",
+  "material": "paper",
+  "color": "white",
+  "details": "0.15 mm paper, creped on one side; made for light roasts.",
+  "sizes": [
+    {
+      "label": "Cup 1",
+      "fits": [
+        "cone-01"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    },
+    {
+      "label": "Cup 4",
+      "fits": [
+        "cone-02"
+      ],
+      "packs": [
+        40,
+        100
+      ]
+    }
+  ],
+  "source": "https://cafec-jp.com/products/filterpaper/"
+}

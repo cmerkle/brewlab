@@ -1,6 +1,6 @@
 {
   "id": "aeropress",
-  "version": 1,
+  "version": 2,
   "name": "AeroPress",
   "brand": "AeroPress",
   "type": "brewer",
@@ -10,5 +10,10 @@
   "variants": [
     "Flow control cap"
   ],
-  "defaultMethod": "aeropress"
+  "defaultMethod": "aeropress",
+  "filterFits": [
+    {
+      "fit": "aeropress"
+    }
+  ]
 }

@@ -94,6 +94,27 @@ const PAGES = [
   } },
   { name: "Gear", hash: "brew/gear/grinders" },
   { name: "Gear brewers", hash: "brew/gear/brewers" },
+  { name: "Gear filters", hash: "brew/gear/filters", act: async (p) => {
+    await p.evaluate(async () => {
+      const send = (u, b) => fetch(u, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+      const lib = (await (await fetch("/api/filters")).json());
+      if (!lib.length) for (const [catalogId, size] of [["cafec-abaca-plus-wedge", "102"], ["aeropress-steel", "Standard"], ["hario-v60-white", "02"]]) await send("/api/filters/from-catalog", { catalogId, size });
+    });
+    await p.reload();
+    await p.locator('[data-testid^="filter-"]').first().waitFor();
+  } },
+  { name: "dialog: Filter library", hash: "brew/gear/filters", dialog: true, act: async (p) => {
+    await p.getByRole("button", { name: "Add gear" }).click(); await p.getByTestId("add-new").click();
+    await p.locator("[data-testid=filter-library] li").first().waitFor();
+    await p.getByRole("button", { name: "All", exact: true }).click();
+  } },
+  { name: "dialog: Filter editor", hash: "brew/gear/filters", dialog: true, act: async (p) => {
+    await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("fe-fit-add").click();
+  } },
+  { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
+    await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits-add").click();
+    await p.getByTestId("ge-fits").scrollIntoViewIfNeeded();
+  } },
   // Gear care on, with a task long overdue on the first grinder; later pages (Settings, the gear editor) show it too.
   ...["Gear care due", "dialog: Gear care"].map((name) => ({ name, hash: "brew/gear/grinders", dialog: name.startsWith("dialog"), act: async (p) => {
     await p.evaluate(async () => {
@@ -381,7 +402,7 @@ async function navChecks(p, v) {
     const issues = [];
     const tabbar = document.documentElement.classList.contains("tabbar");
     if (tabbar !== touch) issues.push(`wrong layout: ${tabbar ? "tab bar" : "top nav"} on a ${touch ? "touch" : "desktop"} screen`);
-    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear/grinders": ["Add gear"], "#/brew/gear/brewers": ["Add gear"] }[location.hash] ?? [];
+    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear/grinders": ["Add gear"], "#/brew/gear/brewers": ["Add gear"], "#/brew/gear/filters": ["Add gear"] }[location.hash] ?? [];
     for (const label of want)
       if (!document.querySelector(`.head-actions button[aria-label="${label}"]`)) issues.push(`title-bar button "${label}" missing`);
     const nav = document.querySelector(".nav");

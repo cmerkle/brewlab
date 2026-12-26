@@ -1,6 +1,6 @@
 {
   "id": "origami-dripper",
-  "version": 1,
+  "version": 2,
   "name": "Origami Dripper",
   "brand": "Origami",
   "type": "brewer",
@@ -11,5 +11,19 @@
   "variants": [
     "S",
     "M"
+  ],
+  "filterFits": [
+    {
+      "fit": "cone-01"
+    },
+    {
+      "fit": "cone-02"
+    },
+    {
+      "fit": "wave-155"
+    },
+    {
+      "fit": "wave-185"
+    }
   ]
 }

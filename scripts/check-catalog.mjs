@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const { loadCatalog, loadWaterCatalog, loadVocab, loadTasteDefaults, loadBrewVocab, loadGearCare, loadCoffeeJsonGear, CATALOG_DIR } = await import(new URL("../dist/server/catalog.js", import.meta.url));
+const { loadCatalog, loadWaterCatalog, loadVocab, loadTasteDefaults, loadBrewVocab, loadGearCare, loadCoffeeJsonGear, loadFilterCatalog, CATALOG_DIR } = await import(new URL("../dist/server/catalog.js", import.meta.url));
 const { hardness } = await import(new URL("../dist/shared/water.js", import.meta.url));
 const c = loadCatalog(CATALOG_DIR, true);
 const w = loadWaterCatalog(CATALOG_DIR, true);
@@ -12,7 +12,8 @@ const v = loadVocab(CATALOG_DIR, true);
 const td = loadTasteDefaults(CATALOG_DIR, true);
 const bv = loadBrewVocab(CATALOG_DIR, true);
 const gc = loadGearCare(CATALOG_DIR, true);
-const problems = [...(gc.error ? [`gear-care.json: ${gc.error}`] : []), ...c.errors, ...w.errors, ...(v.error ? [`coffee-vocab.json: ${v.error}`] : []), ...(td.error ? [`taste-defaults.json: ${td.error}`] : []), ...(bv.error ? [`brew-vocab.json: ${bv.error}`] : [])];
+const fl = loadFilterCatalog(CATALOG_DIR, true);
+const problems = [...fl.errors, ...(gc.error ? [`gear-care.json: ${gc.error}`] : []), ...c.errors, ...w.errors, ...(v.error ? [`coffee-vocab.json: ${v.error}`] : []), ...(td.error ? [`taste-defaults.json: ${td.error}`] : []), ...(bv.error ? [`brew-vocab.json: ${bv.error}`] : [])];
 const levelIds = v.vocab.roastLevels.map((l) => l.id);
 if (new Set(levelIds).size !== levelIds.length) problems.push("coffee-vocab.json: two roast levels share an id");
 // CoffeeJSON's gear registry (catalog/coffeejson-gear.json): every library coffeejsonId must be one of its current ids.
@@ -55,4 +56,4 @@ if (problems.length) {
   process.exit(1);
 }
 const withRanges = c.gear.filter((g) => g.grindRanges && Object.keys(g.grindRanges.methods).length).length;
-console.log(`✓ Library OK: ${c.gear.length} gear (${withRanges} with sourced grind ranges), ${c.recipes.length} recipe templates, ${w.recipes.length} water recipes (${w.additives.length} additives).`);
+console.log(`✓ Library OK: ${c.gear.length} gear (${withRanges} with sourced grind ranges), ${c.recipes.length} recipe templates, ${w.recipes.length} water recipes (${w.additives.length} additives), ${fl.filters.length} filters.`);

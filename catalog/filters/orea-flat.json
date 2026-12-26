@@ -1,0 +1,20 @@
+{
+  "id": "orea-flat",
+  "version": 1,
+  "name": "Orea Flat",
+  "brand": "Orea",
+  "material": "paper",
+  "details": "A flat sheet, shaped in the dripper.",
+  "sizes": [
+    {
+      "label": "155",
+      "fits": [
+        "wave-155"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://shop.orea.uk/products/o1-filters"
+}
