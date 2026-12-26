@@ -10,7 +10,7 @@ import { bladeWords } from "../../shared/blade";
 import { groundWith, preGroundWords } from "../../shared/grindsize";
 import { useMemo, useState } from "react";
 import type { Brew, Gear } from "../api";
-import { useData, usePref, useTemp, fmtDate, fmtRating, fmtTime } from "../ui";
+import { Switch, useData, usePref, useTemp, fmtDate, fmtRating, fmtTime } from "../ui";
 import { useWidth, DriverList, rateColor } from "../insights/charts";
 import { ratingDrivers } from "../../shared/insights";
 import { programWords, bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePair, changesBetween, outcomesOf, outcomeOf, scatterOf, trendOf, bestGroup, applyFilter, comparableTo, filterOptions, FILTER_KEYS, ANY, type DialBrew, type DialFilter, type Outcome } from "../../shared/dialin";
@@ -841,7 +841,7 @@ function ProgressTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: 
         </div>
       )}
       {steps.some((s) => s.n > 1 && s.changes.length > BRIEF_CHANGES) && (
-        <label className="dial-every-change small"><input type="checkbox" checked={everyChange} onChange={(e) => setEveryChange(e.target.checked)} data-testid="dial-every-change" /> Show every change</label>
+        <label className="dial-every-change small"><Switch small checked={everyChange} onChange={(v) => setEveryChange(v)} data-testid="dial-every-change" /> Show every change</label>
       )}
       <ol className="dial-steps">{[...steps].reverse().slice(0, all ? undefined : 10).map((s) => <StepRow key={s.n} s={s} fmt={fmt} full={everyChange} onOpen={() => dialogs.open(s.brew)} />)}</ol>
       {steps.length > 10 && <button className="link small" onClick={() => setAll(!all)} data-testid="dial-progress-all">{all ? "Show the latest 10" : `Show all ${steps.length} cups`}</button>}

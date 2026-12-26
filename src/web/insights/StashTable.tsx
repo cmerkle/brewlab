@@ -6,7 +6,7 @@ import { elevationMid, fmtElevation, inUnit, type ElevationUnit } from "../../sh
 import { blendOrSingle, blendWords } from "../../shared/composition";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Bag, Brew } from "../api";
-import { fmtDate, useData, usePref, useVocab, useMoney } from "../ui";
+import { Switch, fmtDate, useData, usePref, useVocab, useMoney } from "../ui";
 import { bagStats, effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, restState, REST_STATE_LABELS } from "../../shared/stash";
 import { groupText, textKey } from "../../shared/filters";
@@ -150,7 +150,7 @@ export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]
           {shared && <div className="muted small">Freshness, brew history and ratings use your settings and log.</div>}
         </div>
         <div className="row stash-table-picks">
-        <label className="toggle-row small"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} data-testid="stash-archived" /><span>Archived</span></label>
+        <label className="toggle-row small"><Switch small checked={archived} onChange={(v) => setArchived(v)} data-testid="stash-archived" /><span>Archived</span></label>
         <details className="col-picker" data-testid="stash-columns">
           <summary className="link small">Columns</summary>
           <div className="col-picker-pop" role="group" aria-label="Columns to show">

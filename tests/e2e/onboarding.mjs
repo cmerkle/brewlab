@@ -546,11 +546,11 @@ try {
   }, r.grinderId);
   let dn;
   await dnCard.getByRole("button", { name: /Back to the defaults/ }).click();
-  await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "Off" }).click();
+  await dnCard.getByRole("switch", { name: "Adjust the grind for the dose" }).uncheck();
   await p.waitForTimeout(400);
   dn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.doseNudge;
   check(!dn.enabled && dn.percent === 20 && !dn.methods.includes("immersion") && !(await dosePercent.count()), `defaults restored, then switched off: ${JSON.stringify(dn)}`);
-  await dnCard.getByRole("group", { name: "Adjust the grind for the dose" }).getByRole("button", { name: "On" }).click();
+  await dnCard.getByRole("switch", { name: "Adjust the grind for the dose" }).check();
   await p.waitForTimeout(300);
 
   // More → Settings → Grind for the roast: a shift per roast level, the baseline, on/off.
@@ -576,12 +576,12 @@ try {
   let rn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
   check(rn.shifts.light === -8 && rn.baseline === "medium", `shift and baseline saved: ${JSON.stringify(rn)}`);
   await rnCard.getByRole("button", { name: "Back to the starting values" }).click();
-  await rnCard.getByRole("group", { name: "Adjust the grind for the roast" }).getByRole("button", { name: "Off" }).click();
+  await rnCard.getByRole("switch", { name: "Adjust the grind for the roast" }).uncheck();
   await p.waitForTimeout(400);
   rn = (await (await fetch(`${BASE}/api/setup`)).json()).settings.roastNudge;
   check(!rn.enabled && !Object.keys(rn.shifts).length && rn.baseline === "medium-light" && !(await rnCard.locator("#rn-baseline").count()),
     `starting values restored, then switched off: ${JSON.stringify(rn)}`);
-  await rnCard.getByRole("group", { name: "Adjust the grind for the roast" }).getByRole("button", { name: "On" }).click();
+  await rnCard.getByRole("switch", { name: "Adjust the grind for the roast" }).check();
   await p.waitForTimeout(300);
   await putSettings({ roastNudge: { ...rn0, enabled: true, shifts: { light: -5, dark: 15 } } });
 

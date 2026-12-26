@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
+import { Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -1005,7 +1005,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           {dateF("roastDate", "Roast date")}{dateF("purchaseDate", "Purchase date")}{dateF("openedDate", "Opened date")}{dateF("finishedDate", "Finished date")}
         </div>
         <details><summary>Roaster's freshness recommendation</summary><p className="hint">Optional estimates for this bag; otherwise your roast-level settings apply.</p>
-          <label className="check"><input type="checkbox" checked={f.restWindow != null} onChange={(e) => set("restWindow", e.target.checked ? { rest: 7, peakEnd: 35 } : null)} /> Use a custom window for this bag</label>
+          <label className="check"><Switch checked={f.restWindow != null} onChange={(v) => set("restWindow", v ? { rest: 7, peakEnd: 35 } : null)} /> Use a custom window for this bag</label>
           {f.restWindow && <div className="grid2"><Field label="Best from day" htmlFor="bf-rest"><NumInput id="bf-rest" value={f.restWindow.rest} min={0} max={365} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, rest: n }); }} /></Field><Field label="Best until day" htmlFor="bf-peak"><NumInput id="bf-peak" value={f.restWindow.peakEnd} min={1} max={730} decimals={0} onChange={(n) => { if (n != null) set("restWindow", { ...f.restWindow!, peakEnd: n }); }} /></Field></div>}
         </details>
         <div className="group">

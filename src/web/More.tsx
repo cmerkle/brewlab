@@ -10,7 +10,7 @@ import { BrewAdviceSettings } from "./brew/Advice";
 import { FellowAccountCard } from "./brew/AidenProfile";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Gear } from "./api";
-import { copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
+import { Switch, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, doseGrindMove, roastGrindMove, fmtGrind, fmtGrindMove, rangeFor, safeRecommendedDial, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
@@ -116,7 +116,7 @@ function AssistantSettings() {
   const { act, settings, saveSettings } = useData();
   const [canSearch, setCanSearch] = useState<boolean | null>(null);
   useEffect(() => { api.get<{ researchSupported?: boolean }>("/api/ai").then((a) => setCanSearch(Boolean(a.researchSupported)), () => setCanSearch(null)); }, []);
-  return <section className="card" data-testid="assistant-settings"><CardHead title="Brewlab assistant" info={<>A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</>}><div className="seg big" role="group" aria-label="Brewlab assistant">{[true, false].map((v) => <button key={String(v)} className={settings.assistantEnabled === v ? "on" : ""} aria-pressed={settings.assistantEnabled === v} onClick={() => act(() => saveSettings({ assistantEnabled: v }))}>{v ? "On" : "Off"}</button>)}</div></CardHead>{settings.assistantEnabled && <><CardHead title="Web search" level={3} info={<>Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</>}><div className="seg big" role="group" aria-label="Assistant web search">{[true, false].map((v) => <button key={String(v)} className={settings.assistantWebSearch === v ? "on" : ""} aria-pressed={settings.assistantWebSearch === v} onClick={() => act(() => saveSettings({ assistantWebSearch: v }))}>{v ? "On" : "Off"}</button>)}</div></CardHead><CardHead title="Keep the conversation" level={3} info={<>Opening the assistant continues your last conversation; New conversation starts over. It's kept only on this device and cleared when you sign out.</>}><div className="seg wide" role="group" aria-label="Keep the assistant conversation">{KEEP_CHOICES.map(([v, label]) => <button key={v} className={settings.assistantKeepDays === v ? "on" : ""} aria-pressed={settings.assistantKeepDays === v} onClick={() => act(() => saveSettings({ assistantKeepDays: v }))}>{label}</button>)}</div></CardHead></>}</section>;
+  return <section className="card" data-testid="assistant-settings"><CardHead title="Brewlab assistant" info={<>A chat in the title bar for questions about your coffee and drafts you review before saving. Needs an AI provider (below); the button stays hidden until one is connected.</>}><Switch aria-label="Brewlab assistant" checked={settings.assistantEnabled} onChange={(v) => act(() => saveSettings({ assistantEnabled: v }))} /></CardHead>{settings.assistantEnabled && <><CardHead title="Web search" level={3} info={<>Lets the assistant search the web for what your records don't cover, like a coffee's details on the roaster's site, and list the pages it used. Needs a provider with web search (not OpenAI-compatible). Searches can make replies slower and cost more with your provider.{canSearch === false && settings.assistantWebSearch ? " Your current AI provider doesn't offer web search, so the assistant won't search." : ""}</>}><Switch aria-label="Assistant web search" checked={settings.assistantWebSearch} onChange={(v) => act(() => saveSettings({ assistantWebSearch: v }))} /></CardHead><CardHead title="Keep the conversation" level={3} info={<>Opening the assistant continues your last conversation; New conversation starts over. It's kept only on this device and cleared when you sign out.</>}><div className="seg wide" role="group" aria-label="Keep the assistant conversation">{KEEP_CHOICES.map(([v, label]) => <button key={v} className={settings.assistantKeepDays === v ? "on" : ""} aria-pressed={settings.assistantKeepDays === v} onClick={() => act(() => saveSettings({ assistantKeepDays: v }))}>{label}</button>)}</div></CardHead></>}</section>;
 }
 
 export function Settings({ tab = "" }: { tab?: string }) {
@@ -156,12 +156,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       {t === "discover" && <>
       <section className="card" data-testid="settings-discover">
         <CardHead title="Discover" info={<>The weekly board of coffees to try. Off hides the Discover tab; nothing is deleted.</>}>
-          <div className="seg big" role="group" aria-label="Show Discover">
-            {[true, false].map((v) => (
-              <button key={String(v)} className={settings.discoverEnabled === v ? "on" : ""} aria-pressed={settings.discoverEnabled === v}
-                onClick={() => act(() => saveSettings({ discoverEnabled: v }))}>{v ? "On" : "Off"}</button>
-            ))}
-          </div>
+          <Switch aria-label="Show Discover" checked={settings.discoverEnabled} onChange={(v) => act(() => saveSettings({ discoverEnabled: v }))} />
         </CardHead>
       </section>
       <BrewAdviceSettings demo={Boolean(demo)} />
@@ -260,12 +255,7 @@ function MetricsCard() {
       <CardHead title="Prometheus metrics" info={<>For Grafana or any Prometheus scraper: brews and coffee used (in total, by recent days, and by brewer, grinder, recipe, method, water, coffee, roaster,
         origin, roast level and process), ratings, your stash bag by bag (coffee left, days off roast, rest window), spending, gear, Discover and backups.
         {me.signin ? " Only admins can read them." : " Sign-in is off, so anyone who can open Brewlab can read them."}</>}>
-        <div className="seg big" role="group" aria-label="Prometheus metrics">
-          {[true, false].map((v) => (
-            <button key={String(v)} className={settings.metrics === v ? "on" : ""} aria-pressed={settings.metrics === v}
-              onClick={() => act(() => saveSettings({ metrics: v }), v ? "Metrics on" : "Metrics off")}>{v ? "On" : "Off"}</button>
-          ))}
-        </div>
+        <Switch aria-label="Prometheus metrics" checked={settings.metrics} onChange={(v) => act(() => saveSettings({ metrics: v }), v ? "Metrics on" : "Metrics off")} />
       </CardHead>
       {settings.metrics && (
         <>
@@ -338,14 +328,11 @@ function About() {
       {!demo && admin && <>
       <div className="row label-info">
       <label className="toggle-row">
-        <input type="checkbox" checked={settings.updateCheck} data-testid="update-check"
-          onChange={(e) => {
-            const on = e.target.checked;
-            act(async () => {
+        <Switch checked={settings.updateCheck} data-testid="update-check"
+          onChange={(on) => act(async () => {
               await saveSettings({ updateCheck: on });
               if (on) await checkNow();
-            });
-          }} />
+            })} />
         <span>Check for updates once a day</span>
       </label>
       {checks.button}</div>
@@ -519,11 +506,7 @@ function FreshnessSettingsCard() {
       </div>
       <div className="pref-row">
         <span>Widen the window from your ratings</span>
-        <div className="seg big" role="group" aria-label="Widen the window from your ratings">
-          {[true, false].map((v) => (
-            <button key={String(v)} className={f.fromRatings === v ? "on" : ""} aria-pressed={f.fromRatings === v} onClick={() => save({ fromRatings: v })}>{v ? "On" : "Off"}</button>
-          ))}
-        </div>
+        <Switch aria-label="Widen the window from your ratings" checked={f.fromRatings} onChange={(v) => save({ fromRatings: v })} />
       </div>
       {f.fromRatings && (
         <div className="pref-row">
@@ -640,11 +623,9 @@ function BackupsCard() {
       </div>
       <p className="muted small">Snapshots and standard JSON exports only contain records. Copy the whole data volume to keep photos when they are too large for a JSON export.</p>
       {b && (
-        <label className="row small" data-testid="backup-photos">
-          <input type="checkbox" checked={b.photos} onChange={(e) => {
-            const on = e.target.checked;
-            setB({ ...b, photos: on }); // shown at once; load() puts back what the server has if saving fails
-            act(async () => { try { await api.put("/api/backups/photos", { photos: on }); } finally { await load(); } await reloadSetup(); }, on ? "Photos copied; kept up to date with each backup" : "Saved");
+        <label className="toggle-row small" data-testid="backup-photos">
+          <Switch checked={b.photos} onChange={(on) => { setB({ ...b, photos: on }); // shown at once; load() puts back what the server has if saving fails
+            return act(async () => { try { await api.put("/api/backups/photos", { photos: on }); } finally { await load(); } await reloadSetup(); }, on ? "Photos copied; kept up to date with each backup" : "Saved");
           }} />
           Keep a copy of photos with the backups
         </label>
@@ -811,11 +792,7 @@ function RoastNudgeSettings() {
       <CardHead title="Grind for the roast" info={<><p>When the bag you pick in Brew setup is a different roast from the one the recipe was written for, the grind moves: finer for lighter roasts, coarser for darker ones. Lighter roasts often benefit from more extraction effort; darker roasts tend to extract more readily. You can always type your own number.</p><p>These offsets are estimates, not universal measurements. Processing, density, fines and brewer geometry also affect the best grind; adjust them for your coffee and grinder.</p><p>Set a recipe's own roast in its editor ("Written for a roast"). Bags whose roast isn't one of these levels aren't adjusted.</p></>} sub="A rule of thumb, not a measurement." />
       <div className="pref-row">
         <span>Adjust the grind</span>
-        <div className="seg big" role="group" aria-label="Adjust the grind for the roast">
-          {[true, false].map((v) => (
-            <button key={String(v)} className={cfg.enabled === v ? "on" : ""} aria-pressed={cfg.enabled === v} onClick={() => save({ enabled: v })}>{v ? "On" : "Off"}</button>
-          ))}
-        </div>
+        <Switch aria-label="Adjust the grind for the roast" checked={cfg.enabled} onChange={(v) => save({ enabled: v })} />
       </div>
       {cfg.enabled && (
         <>
@@ -996,11 +973,7 @@ function TimeNudgeSettings() {
       <CardHead title="Timing for a different dose" info={<>A bigger dose takes longer to pour and drain. When you brew more or less coffee than the recipe, Brew setup can stretch or shorten the step times. Brew setup also has the field, so you can change it for one brew.</>} />
       <div className="pref-row">
         <span>Adjust the timing</span>
-        <div className="seg big" role="group" aria-label="Adjust the timing for the dose">
-          {[true, false].map((v) => (
-            <button key={String(v)} className={cfg.enabled === v ? "on" : ""} aria-pressed={cfg.enabled === v} onClick={() => save({ enabled: v })}>{v ? "On" : "Off"}</button>
-          ))}
-        </div>
+        <Switch aria-label="Adjust the timing for the dose" checked={cfg.enabled} onChange={(v) => save({ enabled: v })} />
       </div>
       {cfg.enabled && (
         <>
@@ -1063,11 +1036,7 @@ function DoseNudgeSettings() {
       </>} />
       <div className="pref-row">
         <span>Adjust the grind</span>
-        <div className="seg big" role="group" aria-label="Adjust the grind for the dose">
-          {[true, false].map((v) => (
-            <button key={String(v)} className={cfg.enabled === v ? "on" : ""} aria-pressed={cfg.enabled === v} onClick={() => save({ enabled: v })}>{v ? "On" : "Off"}</button>
-          ))}
-        </div>
+        <Switch aria-label="Adjust the grind for the dose" checked={cfg.enabled} onChange={(v) => save({ enabled: v })} />
       </div>
       {cfg.enabled && (
         <>

@@ -23,7 +23,7 @@ assert.equal(await page.locator(".care-line").count(), 0);
 // Settings: on, and a global interval.
 await page.goto(`${BASE}/#/more/settings/brewing`);
 const card = page.getByTestId("gear-care-settings");
-await card.getByRole("button", { name: "On" }).click();
+await card.getByRole("switch", { name: "Gear care reminders" }).check();
 const grams = card.getByRole("textbox", { name: "Grinders: every grams ground" });
 await grams.fill("20");
 await card.getByRole("button", { name: "Save", exact: true }).click();
@@ -117,7 +117,7 @@ await both.getByText("Due", { exact: true }).waitFor();
 
 // Off in Settings: gone from the Gear tab, and the gear keeps its own interval for next time.
 await page.goto(`${BASE}/#/more/settings/brewing`);
-await card.getByRole("button", { name: "Off" }).click();
+await card.getByRole("switch", { name: "Gear care reminders" }).uncheck();
 await grams.waitFor({ state: "detached" });
 await page.goto(`${BASE}/#/brew/gear/grinders`);
 await page.getByTestId(`gear-${grinder.id}`).waitFor();

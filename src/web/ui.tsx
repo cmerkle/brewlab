@@ -726,6 +726,20 @@ export function CardHead({ title, info, sub, level = 2, titleAction, children }:
   );
 }
 
+/**
+ * Every on/off setting. It moves at once; `onChange` may return the save, and the switch shows the saved value again when that ends
+ * (so a failed save puts it back). `small`: beside small text in a chart's controls. Checkboxes are for picking from a list.
+ */
+export function Switch({ checked, onChange, small, ...rest }: { checked: boolean; onChange: (on: boolean) => unknown; small?: boolean; id?: string; disabled?: boolean; "aria-label"?: string; "data-testid"?: string }) {
+  const [moved, setMoved] = useState<boolean | null>(null);
+  const turn = useRef(0);
+  return <input {...rest} type="checkbox" role="switch" className={small ? "switch small" : "switch"} checked={moved ?? checked} onChange={(e) => {
+    const on = e.target.checked, mine = ++turn.current;
+    setMoved(on);
+    void Promise.resolve(onChange(on)).catch(() => {}).finally(() => { if (turn.current === mine) setMoved(null); });
+  }} />;
+}
+
 /** Just the ⓘ and its panel, for places without a title (after a line of text, beside a control). */
 export function Info({ about, children }: { about: string; children: React.ReactNode }) {
   const { button, panel } = useInfo(about, children);

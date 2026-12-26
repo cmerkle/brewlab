@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
 import { AidenPutBack } from "./AidenProfile";
 import { RecipeEditor } from "./Recipes";
-import { TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo, usePref } from "../ui";
+import { Switch, TagInput, useData, useTemp, useVocab, fmtRating, CardHead, useShared, useInfo, usePref } from "../ui";
 import { G_PER_OZ } from "../../shared/brew";
 import { fmtGrind } from "../../shared/grind";
 import { brewedSteps } from "../../shared/timeline";
@@ -431,7 +431,7 @@ export function BrewAdviceSettings({ demo }: { demo: boolean }) {
         {cfg.enabled && <p>{cfg.when === "off" ? `Something's off when the brew is rated below ${fmtRating(cfg.belowRating)}★, or a tag points to a problem (sour, bitter, stalled, fast drawdown…).` : "You'll get a suggestion after every brew you log. The suggestion may be to keep your settings."}</p>}
         {cfg.enabled && !usesAi && <p>The rules of thumb suggest a coarser grind and cooler water for bitter or harsh brews, a finer grind and hotter water for sour brews or a fast drawdown, and a coarser grind and gentler pours when a brew stalls.</p>}
       </>}>
-        {seg("Brew improvement suggestions", cfg.enabled, [[true, "On"], [false, "Off"]], (v) => save({ enabled: v }))}
+        <Switch aria-label="Brew improvement suggestions" checked={cfg.enabled} onChange={(v) => save({ enabled: v })} />
       </CardHead>
       {cfg.enabled && <>
         <div className="pref-row">

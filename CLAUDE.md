@@ -655,7 +655,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   capitals only for metric-card labels and month/date group headings (section headings and quiet-row labels are sentence case);
   metric cards (`MetricCards`, cards.tsx) sit on a 12-track grid: each card's span per container width keeps rows even (a short row is shared) and a card alone in its row is a strip, label left and number right (owner's choice 2026-12-18; Insights' Overview = a hero group of three with Brews made leading, then six); card tiers plain (`--surface`) / raised (`--surface-2`, nested or selected) / featured (`--card-gradient`: page headers and metric
   cards only), no shadows in dark mode. Selection uses the person's accent (segmented controls, tabs, switches, checkboxes, the
-  favourite star; `--accent-soft` + `--accent-text`, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
+  favourite star; `--sel` behind `--sel-text`, a stronger tint in light mode, contrast held by theme.test.mjs); static text stays neutral; ratings stay gold.
 - **Pre-ground coffee** (`src/shared/grindsize.ts`, `src/web/brew/GrindFields.tsx`; owner's choices 2026-12-25): bags have `preGround` + optional `grindSize`
   (seven sizes = CoffeeJSON's `grind.size`; labels, what each suits and `sizesFor` per method are cited data in `catalog/brew-vocab.json`). Brews
   snapshot both (`brewValues`: from the bag unless sent; grinder, setting and secondary are then null; an older client's edit keeps them, `groundAfter`).
@@ -768,6 +768,18 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `data-dialog-exempt`), and closing restores focus to the opener. `Menu` ("⋯") is an ARIA menu with
   arrow keys; the account menu is a disclosure (plain buttons). `tests/e2e/keyboard.mjs` covers it. Never render a fixed overlay inside `<main>` without a portal; the layout audit
   enforces "dialog directly under body".
+- **Styling rules** (owner, 2026-12-26: no drift; `tests/style.test.mjs` fails on most of these, and the fix is to use the token or component, not to widen the test):
+  - Before styling anything, find the same thing elsewhere in the app and reuse its class or component. A new look for an existing kind of
+    element is the owner's decision. Change a look in its one rule, for every place at once, and delete the rule it replaces: no overrides piled up at the end of styles.css.
+  - **Text sizes** `--fs-*` only; weights 400–700; card titles `--fs-card-title` whatever the heading level. **Corners** `--radius-small` (badges),
+    `-inner` (inside a segmented control), `-control` (fields, thumbnails), `--radius` (panels, menus), `--card-radius`, `--radius-pill` (buttons, chips). **Colours** are tokens, never hex in a component.
+  - **On/off settings** are `<Switch>` at the right of their row (`small` in a chart's controls). Checkboxes pick from a list or add an option to a one-off action (an export).
+    Segmented controls (`.seg`) are for two to five named choices, never On/Off; longer lists are a select.
+  - **What's picked** is `--sel` behind `--sel-text`. Tinted buttons (`--accent-soft`) are actions, so the two never look alike.
+  - **Buttons:** one filled primary per screen or dialog (in its footer), tinted primary on cards, plain for the rest, `link` for small ones, red for Delete and Remove. A tap area is at least 32px, 44px for main actions.
+  - **Words:** sentence case, "None" for an empty choice, m:ss for times, a unit after its number. A settings row is label left, control right, explanation in ⓘ or small muted text under it.
+  - Empty states say what goes there and offer the action; an empty chart has no Table link.
+  - Check a UI change in dark and light, on the phone and unfolded, before calling it done.
 - **Editors ask before dropping edits:** pass the form to `useDiscardGuard` and use what it returns for `onClose` and Cancel.
 - **Removing:** × in a tag or chip takes that tag off, × beside a field or row clears or removes it (two looks, end of styles.css); "Delete" is for a saved item, "Remove" for taking something out of one or off a list, both red. A plain "nothing picked" is "None". Every select has the app's own arrow; a card's title is `--fs-card-title` whatever its heading level.
 - **Back navigation** (always a way back): every dialog uses `FullScreen` — top-left "‹ Back"

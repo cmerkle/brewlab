@@ -4,7 +4,7 @@
 // count cups). The page's period applies as everywhere. The arithmetic is src/shared/taste.ts.
 import { useId, useMemo, useState, type ReactNode } from "react";
 import type { Brew, Bag, Gear } from "../api";
-import { useData, useBandedBags, usePref, useTemp, useElevation, fmtRating, Info } from "../ui";
+import { Switch, useData, useBandedBags, usePref, useTemp, useElevation, fmtRating, Info } from "../ui";
 import { elevationsOf } from "../../shared/composition";
 import { fmtElevation } from "../../shared/elevation";
 import { ChartCard, useWidth, rateColor } from "./charts";
@@ -690,7 +690,7 @@ function SettingsVsOutcome({ c, kind = "brew" }: { c: Ctx; kind?: SettingKind })
       sub={kind === "coffee" ? "Days off roast and elevation against the rating or a scale, a dot per cup" : "Each setting against the rating or a scale, a dot per cup (per cup, whatever the weighting)"}
       controls={<>
         <Pick label="Outcome" value={o.outcome.id} onChange={o.setId} options={o.outcomes.map((x) => ({ id: x.id, label: x.label }))} testId="taste-outcome" />
-        <label className="check small taste-centred"><input type="checkbox" checked={!!centred} onChange={(e) => setCentred(e.target.checked)} data-testid="taste-centred" /> Against each coffee's average</label>
+        <label className="check small taste-centred"><Switch small checked={!!centred} onChange={(v) => setCentred(v)} data-testid="taste-centred" /> Against each coffee's average</label>
       </>}
       table={{ head: ["Setting", "Values", "Cups"], rows: all.map((s) => [settingName(s), `${s.show(Math.min(...s.points.map((p) => p.x)))} – ${s.show(Math.max(...s.points.map((p) => p.x)))}`, s.points.length]) }}>
       <p className="muted small" data-testid="taste-settings-n">

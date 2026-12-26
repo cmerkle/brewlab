@@ -108,6 +108,23 @@ try {
   await lib.getByRole("button", { name: "Add Hario V60 White 02" }).waitFor(); // removed: no tick any more
   await back();
   assert.equal((await get("/filters")).length, 1);
+
+  // Leaving Gear while it offers a new brewer's recipes (a tapped notification) goes where you were going, not back to the brewer's tab.
+  await page.getByRole("button", { name: "Add gear" }).click();
+  await page.getByTestId("add-blank").click();
+  await back();
+  await page.getByTestId("gear-tab-brewers").click();
+  await page.getByRole("button", { name: "Add gear" }).click();
+  await page.getByTestId("add-blank").click();
+  await page.fill("#ge-name", "Test programmable");
+  await page.selectOption("#ge-cat", "batch-brewer");
+  await page.selectOption("#ge-dm", "batch");
+  await page.selectOption("#ge-profiles", "aiden");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("dialog", { name: /Recipes for Test programmable/ }).waitFor();
+  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.getByTestId("dose-nudge-settings").waitFor();
+  assert.equal(new URL(page.url()).hash, "#/more/settings/brewing");
   assert.deepEqual(errors, []);
   console.log("filters: all checks passed");
 } finally { await browser.close(); }

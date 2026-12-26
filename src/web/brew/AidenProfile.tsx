@@ -4,7 +4,7 @@
 // a brewer that takes Aiden profiles (gear `profiles`). Sending goes through Fellow's private service (src/server/fellow.ts).
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Gear, type Recipe } from "../api";
-import { copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, NumInput, TimeInput, CardHead } from "../ui";
+import { Switch, copyText, useData, useDemo, useTemp, cToF, FullScreen, Field, NumInput, TimeInput, CardHead } from "../ui";
 import {
   AIDEN_PROFILES, AIDEN_LIMITS, BASKETS, BASKET_METHOD, basketTemps, bothBaskets, eitherBasket, basketWords, basketOf, maxDose, pulseCount, recipeFingerprint, resizeTemps, recipeFromProfile, sameProfile, aidenProfileText, basketTemp,
   type AidenProfile, type AidenBasket, type RecipeAiden,
@@ -205,9 +205,7 @@ export function AidenProgramFields({ p, onChange, waterG, basket: own, idPrefix 
       <div className="group" data-testid="aiden-program">
         {!each && <Field label="Temperature" htmlFor={`${idPrefix}-temp`}><TempSelect id={`${idPrefix}-temp`} value={basketTemp(p, own)} onChange={(c) => set(all(c))} /></Field>}
         <Field label="Bloom" htmlFor={`${idPrefix}-bloom`}>
-          <div className="seg big" role="group" aria-label="Bloom" id={`${idPrefix}-bloom`}>
-            {[true, false].map((v) => <button key={String(v)} type="button" className={p.bloomEnabled === v ? "on" : ""} aria-pressed={p.bloomEnabled === v} onClick={() => set({ bloomEnabled: v })}>{v ? "On" : "Off"}</button>)}
-          </div>
+          <Switch id={`${idPrefix}-bloom`} checked={p.bloomEnabled} onChange={(v) => set({ bloomEnabled: v })} />
         </Field>
         {p.bloomEnabled && <>
           <Field label="Bloom water" htmlFor={`${idPrefix}-bratio`}>

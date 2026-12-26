@@ -11,7 +11,7 @@ import { AiProvider, AiSettings } from "./AiProvider";
 import { Wordmark } from "./Logo";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear } from "./GearLibrary";
 import { PrefsEditor, ResetPrefs } from "./discover/Taste";
-import { useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen } from "./ui";
+import { Switch, useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen } from "./ui";
 
 interface Template {
   id: string; name: string; method: string; credit: string | null; brewerId: string | null; brewerName: string | null; grinderName: string | null;
@@ -513,11 +513,7 @@ function DiscoverStep({ member = false }: { member?: boolean }) {
       <p>Discover is a weekly board of coffees to try, filtered against what you've tried and what you avoid. It's optional.</p>
       <div className="pref-row">
         <span>Show Discover</span>
-        <div className="seg big" role="group" aria-label="Show Discover">
-          {[true, false].map((v) => (
-            <button key={String(v)} className={on === v ? "on" : ""} aria-pressed={on === v} onClick={() => act(() => saveSettings({ discoverEnabled: v }))}>{v ? "On" : "Off"}</button>
-          ))}
-        </div>
+        <Switch aria-label="Show Discover" checked={on} onChange={(v) => act(() => saveSettings({ discoverEnabled: v }))} />
       </div>
       {on && (
         <>
