@@ -100,6 +100,7 @@ export const DRAFT_NOTE =
 export interface GrinderLike {
   id: string;
   name: string;
+  category?: string | null;
   units?: string | null;
   grindRanges?: GrindRanges | null;
   grindUnitMigrationFactor?: number | null;

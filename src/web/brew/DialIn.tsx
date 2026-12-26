@@ -6,6 +6,7 @@
 //  Compass   cups placed by two chosen taste scales (with clarity as the ring), with For next time;
 //  Progress  the ratings cup by cup, numbered like the list of what changed before each.
 // The logic is src/shared/dialin.ts; scales and rules are data (catalog/brew-vocab.json).
+import { bladeWords } from "../../shared/blade";
 import { groundWith, preGroundWords } from "../../shared/grindsize";
 import { useMemo, useState } from "react";
 import type { Brew, Gear } from "../api";
@@ -86,7 +87,8 @@ function cmpRows(bag: BagLife, gear: Gear[], fmt: Fmt): CmpRow[] {
   const num = (t: string) => parseFloat(t.replace(/[^0-9.\-]/g, ""));
   return [
     { label: "Grinder", get: (x) => x.grinderName },
-    { label: "Grind", get: (x) => preGroundWords(x) ?? (x.grindSetting != null ? fmt.grind(x, x.grindSetting) : null), change: (a, b) => {
+    { label: "Grind", get: (x) => preGroundWords(x) ?? bladeWords(x) ?? (x.grindSetting != null ? fmt.grind(x, x.grindSetting) : null), change: (a, b) => {
+      if (a.grindTimeSec != null && b.grindTimeSec != null && a.grindTimeSec !== b.grindTimeSec) return `${signed(a.grindTimeSec - b.grindTimeSec)} s`;
       if (a.grindSetting == null || b.grindSetting == null || (a.grinderId ?? a.grinderName) !== (b.grinderId ?? b.grinderName)) return null;
       const g = gear.find((x) => x.id === a.grinderId) ?? null;
       const dv = g ? dialToValue(g, a.grindSetting) - dialToValue(g, b.grindSetting) : a.grindSetting - b.grindSetting;
@@ -127,7 +129,7 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
   const tc = b.tempC != null ? fmt.temp(b.tempC) : null;
   const ratio = ratioOf(b);
   const tiles: Metric[] = [
-    ...(b.grindSetting != null ? [{ key: "grind" as const, label: "Grind", ...grindMetric(fmt.grind(b, b.grindSetting)), sub: null }] : b.preGround ? [{ key: "grind" as const, label: "Grind", ...grindMetric(preGroundWords(b)!) }] : []),
+    ...(b.grindSetting != null ? [{ key: "grind" as const, label: "Grind", ...grindMetric(fmt.grind(b, b.grindSetting)), sub: null }] : b.preGround || bladeWords(b) ? [{ key: "grind" as const, label: "Grind", ...grindMetric(preGroundWords(b) ?? bladeWords(b)!) }] : []),
     ...(tc ? [{ key: "temp" as const, label: "Temp", value: tc.replace(/\s*°[CF]$/, ""), unit: tc.match(/°[CF]$/)?.[0] }] : []),
     ...(ratio != null ? [{ key: "ratio" as const, label: "Ratio", value: `1:${ratio}` }] : []),
     { key: "dose", label: "Dose", value: String(Math.round(b.doseG * 10) / 10), unit: "g" },
@@ -167,7 +169,7 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
 const BRIEF_CHANGES = 2;
 function StepRow({ s, fmt, onOpen, landed, full = false }: { s: ReturnType<typeof dialSteps<Brew>>[number]; fmt: Fmt; onOpen: () => void; landed?: string; full?: boolean }) {
   const b = s.brew;
-  const first = [preGroundWords(b) ?? (b.grindSetting != null ? fmt.grind(b, b.grindSetting) : null), b.tempC != null ? fmt.temp(b.tempC) : null, ratioOf(b) != null ? `1:${ratioOf(b)}` : null, `${b.doseG} g`].filter(Boolean).join(", ");
+  const first = [preGroundWords(b) ?? bladeWords(b)?.toLowerCase() ?? (b.grindSetting != null ? fmt.grind(b, b.grindSetting) : null), b.tempC != null ? fmt.temp(b.tempC) : null, ratioOf(b) != null ? `1:${ratioOf(b)}` : null, `${b.doseG} g`].filter(Boolean).join(", ");
   const what = s.n === 1 ? `First cup · ${first}` : s.changes.length ? s.changes.map((c) => c.text).join(" · ") : "Same again";
   const more = full || s.n === 1 ? 0 : Math.max(0, s.changes.length - BRIEF_CHANGES);
   const shownWhat = more ? `${s.changes.slice(0, BRIEF_CHANGES).map((c) => c.text).join(" · ")} · +${more} more` : what;
@@ -217,7 +219,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
     : null;
   const oneText = one ? `${one.text.replace(/[.\s]+$/, "")}${nums ? ` (${nums})` : ""}` : null;
   const held = (skip: string | null) => [
-    preGroundWords(L)?.toLowerCase() ?? (skip !== "grind" && L.grindSetting != null ? fmt.grind(L, L.grindSetting) : null),
+    preGroundWords(L)?.toLowerCase() ?? (skip !== "grind" ? bladeWords(L)?.toLowerCase() : null) ?? (skip !== "grind" && L.grindSetting != null ? fmt.grind(L, L.grindSetting) : null),
     skip !== "temp" && L.tempC != null ? fmt.temp(L.tempC) : null,
     skip !== "dose" && skip !== "water" && ratioOf(L) != null ? `1:${ratioOf(L)}` : null,
     skip !== "dose" ? `${Math.round(L.doseG * 10) / 10} g` : null,
@@ -337,6 +339,8 @@ function FilterBar({ f }: { f: ReturnType<typeof useDialFilter> }) {
 }
 
 export const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+/** The blade grinders these cups were timed on (FILTER_KEYS.grinder). */
+const timedOn = (cups: Brew[]) => [...new Set(cups.filter((b) => !b.preGround && b.grindTimeSec != null).map(FILTER_KEYS.grinder))];
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; filter: ReturnType<typeof useDialFilter>; gear: Gear[]; win: { rest: number; peakEnd: number } | null; fmt: Fmt; dialogs: { open: (b: Brew) => void } }) {
@@ -366,6 +370,11 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
       };
       out.push({ id: `grind-${key}`, label: "Grind", unit: mine[0].grinderName ?? "", x, show, cups: mine, offDial: mine.filter((b) => b.grindSetting != null && !onDial(b.grindSetting, g)).length });
     }
+    // A blade grinder has no dial: its cups by how long it ran.
+    for (const key of timedOn(cups)) {
+      const mine = cups.filter((b) => FILTER_KEYS.grinder(b) === key);
+      out.push({ id: `grind-time-${key}`, label: "Grind time", unit: mine[0].grinderName ?? "", x: (b) => (FILTER_KEYS.grinder(b) === key ? b.grindTimeSec ?? null : null), show: mmss, cups: mine, offDial: 0 });
+    }
     const day = (b: Brew) => { const d = agesAt(bag, new Date(b.brewedAt)).day; return d == null ? null : Math.floor(d); };
     out.push({ id: "temp", label: "Water temperature", unit: "", x: (b) => b.tempC, show: (v) => temp.fmt(v), cups, offDial: 0 });
     out.push({ id: "ratio", label: "Ratio", unit: "water per gram", x: (b) => ratioOf(b), show: (v) => `1:${v}`, cups, offDial: 0 });
@@ -378,7 +387,7 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
   // A setting every cup shared says what was held the same.
   // Held the same: a setting at one value across 2+ cups — and a grind only when every cup used that grinder.
   const grindCharts = charts.filter((c) => c.id.startsWith("grind-")).length;
-  const held = charts.filter((c) => c.s.points.length >= 2 && new Set(c.s.points.map((p) => p.x)).size === 1 && (!c.id.startsWith("grind-") || grindCharts === 1)).map((c) => `${c.label === "Grind" ? `${c.unit} ` : ""}${c.show(c.s.points[0].x)}`);
+  const held = charts.filter((c) => c.s.points.length >= 2 && new Set(c.s.points.map((p) => p.x)).size === 1 && (!c.id.startsWith("grind-") || grindCharts === 1)).map((c) => `${c.label === "Grind" ? `${c.unit} ` : c.label === "Grind time" ? "ground " : ""}${c.show(c.s.points[0].x)}`);
   const withOutcome = cups.filter((b) => outcomeOf(b, outcome.id) != null).length;
 
   const choices = useMemo(() => ratingDrivers(cups, (b) => outcomeOf(b, outcome.id), [
@@ -739,6 +748,10 @@ function ProgressTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: 
       const show = (v: number) => fmtGrind(g ? valueToDial(g, v) : v, g);
       out.push({ id: `grind-${key}`, label: `Grind · ${first.grinderName ?? "grinder"}`, unit: ((t) => t.slice(bare(t).length).trim())(show(g ? dialToValue(g, first.grindSetting!) : first.grindSetting!)), show, tick: (v) => bare(show(v)),
         get: (b) => (FILTER_KEYS.grinder(b) === key && b.grindSetting != null && onDial(b.grindSetting, g) ? (g ? dialToValue(g, b.grindSetting) : b.grindSetting) : null) });
+    }
+    for (const key of timedOn(steps.map((s) => s.brew))) {
+      const name = steps.find((s) => FILTER_KEYS.grinder(s.brew) === key)!.brew.grinderName;
+      out.push({ id: `grind-time-${key}`, label: `Grind time · ${name ?? "grinder"}`, unit: "", show: mmss, tick: mmss, get: (b) => (FILTER_KEYS.grinder(b) === key ? b.grindTimeSec ?? null : null) });
     }
     out.push({ id: "temp", label: "Water temperature", unit: "", get: (b) => b.tempC, show: (v) => temp.fmt(v), tick: (v) => temp.fmt(v).replace(/\s*°[CF]$/, "°") });
     out.push({ id: "ratio", label: "Ratio", unit: "", get: (b) => ratioOf(b), show: (v) => `1:${v}`, tick: (v) => `1:${v}` });

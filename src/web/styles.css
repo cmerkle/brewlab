@@ -1947,6 +1947,8 @@ h3, .card-head h2, .card-head h3, .card > header h3 { font-size: var(--fs-card-t
 .tile-head { font-size: var(--fs-label); font-weight: 500; letter-spacing: .06em; }
 .num-tile .num { font-size: var(--fs-stat); font-weight: 600; }
 .num-tile .num small { font-size: .9rem; font-weight: 500; }
+/* A word (a grind size) instead of a number: small enough not to break inside it. */
+.num-tile .num.words { font-size: 1.05rem; line-height: 1.2; overflow-wrap: break-word; }
 .num-tile.featured .num, .num-featured { font-family: var(--rounded-font); font-size: var(--fs-featured); font-weight: 600; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .tile-recipe .num { font-size: 1.2rem; }
 /* Card tiers. */

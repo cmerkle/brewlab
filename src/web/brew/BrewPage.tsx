@@ -1,3 +1,4 @@
+import { bladeWords } from "../../shared/blade";
 import { drinkWords } from "../../shared/drinks";
 import { RoasterNoteResults } from "./RoasterNotes";
 import { Photo, BrewPhotos } from "./BrewPhotos";
@@ -178,7 +179,7 @@ function BrewGear({ b }: { b: Brew }) {
     ["Brewer", b.brewerName, b.method && b.method !== usual ? METHOD_LABELS[b.method] : null],
     ["Recipe", b.recipeName, null],
     ["Drink", drinkWords(b) || null, null],
-    ...(b.grindSetting == null ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
+    ...(b.grindSetting == null && !bladeWords(b) ? [["Grinder", grinder, null] as [string, string | null, string | null]] : []),
   ];
   const shown = rows.filter(([, v]) => v);
   if (!shown.length) return null;

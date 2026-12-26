@@ -25,6 +25,7 @@ let asking: Promise<Rates | null> | null = null;
 export const forgetRates = () => { kept = null; };
 
 export async function currentRates(fetchImpl: typeof fetch = fetch): Promise<Rates | null> {
+  if (process.env.DEMO === "1") return null; // the online demo never calls out
   if (kept && Date.now() - kept.at < (kept.rates ? KEEP_MS : RETRY_MS)) return kept.rates;
   return (asking ??= (async () => {
     let rates: Rates | null = null;

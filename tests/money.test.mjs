@@ -105,3 +105,11 @@ test("metrics name the currency", async () => {
   const text = await (await fetch(`http://127.0.0.1:${server.address().port}/metrics`)).text();
   assert.match(text, /brewlab_currency_info\{currency="GBP"\} 1/);
 });
+
+test("the online demo never asks for rates", async () => {
+  const { currentRates, forgetRates } = await import("../dist/server/rates.js");
+  forgetRates();
+  process.env.DEMO = "1";
+  try { let asked = 0; assert.equal(await currentRates(async () => { asked++; throw new Error("no"); }), null); assert.equal(asked, 0); }
+  finally { delete process.env.DEMO; forgetRates(); }
+});

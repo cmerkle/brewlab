@@ -169,6 +169,9 @@ export interface Recipe {
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
   grindSecondary?: string | null;
+  /** On a blade grinder: how coarse, and how long it ran in seconds (src/shared/blade.ts). */
+  grindSize?: GrindSize | null;
+  grindTimeSec?: number | null;
   /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */
   drink?: string | null;
   milkG?: number | null;
@@ -220,6 +223,8 @@ export interface Brew {
   /** Bought ground, and its size (then no grinder or setting), as the coffee was when it was brewed. */
   preGround?: boolean;
   grindSize?: GrindSize | null;
+  /** How long a blade grinder ran, in seconds. */
+  grindTimeSec?: number | null;
   grindSetting: number | null;
   grindSecondary?: string | null;
   /** Espresso / moka: what it was made into and the milk in it (src/shared/drinks.ts). */

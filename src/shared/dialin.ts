@@ -1,6 +1,7 @@
 // Dialing in (the coffee page's card): the best cup and its settings, what changed from one cup to the next, and the
 // cups on the compass (the dial-in scales). Pure functions over a coffee's brews; the card is src/web/brew/DialIn.tsx.
 
+import { bladeWords } from "./blade.js";
 import type { Step } from "./brew.js";
 import { groundWith, preGroundWords, PRE_GROUND } from "./grindsize.js";
 import { basketOf, basketWords, pulseCount, pulsesLogged, type AidenProfile } from "./aiden.js";
@@ -18,6 +19,8 @@ export interface DialBrew {
   /** Bought ground, and its size: no grinder or setting. */
   preGround?: boolean;
   grindSize?: string | null;
+  /** How long a blade grinder ran (seconds). */
+  grindTimeSec?: number | null;
   brewerName: string | null;
   recipeName: string | null;
   waterName?: string | null;
@@ -50,7 +53,7 @@ export const ratioOf = (b: Pick<DialBrew, "doseG" | "waterG">): number | null =>
 
 /** What makes two cups "made the same way" (gear, grind, temperature, ratio, dose, recipe, water). */
 export function settingsKey(b: DialBrew): string {
-  return [preGroundWords(b) ?? b.grinderId ?? b.grinderName ?? "", b.grindSetting ?? "", b.tempC ?? "", ratioOf(b) ?? "", b.doseG, b.recipeName ?? "", b.brewerName ?? "", b.waterName ?? "", pulsesOf(b) ?? ""].join("|");
+  return [preGroundWords(b) ?? b.grinderId ?? b.grinderName ?? "", b.grindSetting ?? bladeWords(b) ?? "", b.tempC ?? "", ratioOf(b) ?? "", b.doseG, b.recipeName ?? "", b.brewerName ?? "", b.waterName ?? "", pulsesOf(b) ?? ""].join("|");
 }
 
 /**
@@ -75,7 +78,9 @@ export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: 
   const sameGrinder = !prev.preGround && !cur.preGround && (prev.grinderId ?? prev.grinderName) === (cur.grinderId ?? cur.grinderName);
   // Pre-ground coffee, or another size of it, in place of a grinder.
   if (prev.preGround || cur.preGround) { if (preGroundWords(prev) !== preGroundWords(cur)) out.push({ field: "grinder", text: cur.preGround ? `Grind → ${preGroundWords(cur)!.toLowerCase()}` : `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : ""}` }); }
-  else if (!sameGrinder) out.push({ field: "grinder", text: `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : ""}` });
+  else if (!sameGrinder) out.push({ field: "grinder", text: `Grinder → ${cur.grinderName ?? "none"}${cur.grindSetting != null ? ` at ${fmt.grind(cur, cur.grindSetting)}` : bladeWords(cur) ? ` (${bladeWords(cur)!.toLowerCase()})` : ""}` });
+  // A blade grinder: longer, shorter or another size.
+  else if (bladeWords(prev) != null && bladeWords(cur) != null && bladeWords(prev) !== bladeWords(cur)) out.push({ field: "grind", text: `Grind ${bladeWords(prev)!.toLowerCase()} → ${bladeWords(cur)!.toLowerCase()}` });
   // Grind and temperature count as changed only when they read differently (a dial or °F can show two values alike).
   else if (cur.grindSetting != null && prev.grindSetting != null && fmt.grind(prev, prev.grindSetting) !== fmt.grind(cur, cur.grindSetting))
     out.push({ field: "grind", text: `Grind ${fmt.grind(prev, prev.grindSetting).replace(/\s+[A-Za-z][A-Za-z ]*$/, "")} → ${fmt.grind(cur, cur.grindSetting)}` });

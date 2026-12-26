@@ -1,3 +1,4 @@
+import { isBlade } from "../shared/blade.js";
 // The gear & recipe library ("catalog") — data files under catalog/, not code.
 //   catalog/gear/<id>.json      one entry per model (grinder / brewer / other)
 //   catalog/recipes/<id>.json   recipe templates; grind is a POSITION inside the method's range,
@@ -38,7 +39,7 @@ const GrindRangesSchema = z.object({
 });
 
 export const CATEGORIES = [
-  "hand-grinder", "electric-grinder",
+  "hand-grinder", "electric-grinder", "blade-grinder",
   "cone-dripper", "flat-bottom-dripper", "hybrid-dripper", "immersion-dripper", "aeropress", "rapid-brewer",
   "french-press", "moka-pot", "espresso-machine", "batch-brewer", "cezve", "cold-brew-maker", "siphon", "other",
 ] as const;
@@ -91,8 +92,9 @@ export const CatalogGear = z.object({
   if (est.length && g.grindRanges && Object.keys(g.grindRanges.methods).every((m) => est.includes(m as Method)))
     issue("at least one range must come from the cited source — estimates extrapolate from it", ["rangeInfo", "estimated"]);
   const isGrinderCat = g.category.endsWith("-grinder");
-  if (g.type === "grinder" && !isGrinderCat) issue(`a grinder needs a grinder category (hand-grinder or electric-grinder), not "${g.category}"`, ["category"]);
+  if (g.type === "grinder" && !isGrinderCat) issue(`a grinder needs a grinder category (hand-grinder, electric-grinder or blade-grinder), not "${g.category}"`, ["category"]);
   if (g.type !== "grinder" && isGrinderCat) issue(`category "${g.category}" is for grinders, but type is "${g.type}"`, ["category"]);
+  if (isBlade(g) && (g.grindRanges || g.units || g.burrs)) issue("a blade grinder has no dial or burrs: leave out units, burrs and grindRanges", ["category"]);
   if (g.type !== "grinder" && g.grindRanges) issue("only grinders have grind ranges", ["grindRanges"]);
   if (g.type !== "brewer" && g.defaultMethod) issue("defaultMethod is for brewers", ["defaultMethod"]);
   if (g.automatic !== undefined && g.type !== "brewer") issue("automatic is for brewers", ["automatic"]);
@@ -269,6 +271,8 @@ export function renderTemplate(t: RecipeTemplateT, owned: OwnedGear[], brewerId?
     grinderId: grinder?.id ?? null,
     grinderName: grinder?.name ?? null,
     grindSetting,
+    // A blade grinder: the size this method usually takes; its time is the person's to find.
+    grindSize: isBlade(grinder) ? loadBrewVocab().vocab.sizesFor?.[m]?.[0] ?? null : null,
     steps: t.steps,
     targetSec: t.targetSec ?? null,
     notes: [t.notes, t.credit && !t.notes?.includes(t.credit) ? `Method: ${t.credit}.` : null].filter(Boolean).join(" ") || null,

@@ -2,6 +2,7 @@
 // The words and the rules of thumb are data (catalog/brew-vocab.json); this turns a brew's tags and
 // ratings into at most a couple of concrete changes. The AI path (server, llm.ts) returns the same
 // `Advice` shape, so the app shows and applies both the same way.
+import { isBlade } from "./blade.js";
 import type { Step } from "./brew.js";
 import { aidenRatioTrial } from "./aidenfit.js";
 import { basketOf, pulsesLogged } from "./aiden.js";
@@ -311,7 +312,7 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scal
     case "grind": {
       if (b.ground) return null;
       const word = c.percent < 0 ? "finer" : "coarser";
-      if (b.grinder && b.method && b.grindSetting != null) {
+      if (b.grinder && !isBlade(b.grinder) && b.method && b.grindSetting != null) {
         const factor = b.method === "espresso" ? vocab.limits.espressoGrindFactor ?? 0.25 : 1;
         const amount = trialGrindMove(b.grinder, b.method, b.grindSetting, c.percent * scale * factor);
         const s = amount == null ? null : moveGrind(b.grinder, b.grindSetting, Math.sign(c.percent) * amount);
@@ -319,6 +320,8 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scal
           return { kind: "grind", from: b.grindSetting, to: s.dial, grinderId: b.grinder.id, text: `Grind ${word}`, why };
         return null; // no usable move on this grinder
       }
+      // A blade grinder: the time is the only thing to change, and by how much is judged by eye.
+      if (isBlade(b.grinder)) return { kind: "grind", from: null, to: null, grinderId: b.grinder!.id, text: `Grind a little ${c.percent < 0 ? "longer" : "shorter"} (${word})`, why };
       return { kind: "grind", from: null, to: null, grinderId: b.grinder?.id ?? null, text: `Grind a little ${word}`, why };
     }
     case "temp": {

@@ -610,6 +610,11 @@ function useSettings(cups: Item[], gear: Gear[], bags: Bag[]): Setting[] {
       const m = mine[0].method ? METHOD_LABELS[mine[0].method as Method] ?? mine[0].method : null;
       grinds.push({ id: `grind-${key}`, label: "Grind", unit: [mine[0].grinderName, m].filter(Boolean).join(" · "), x, show, cups: mine, offDial: mine.filter((b) => b.grindSetting != null && !onDial(b.grindSetting, g)).length });
     }
+    // A blade grinder has no dial: how long it ran.
+    for (const key of [...new Set(cups.filter((b) => !b.preGround && b.grindTimeSec != null && (b.grinderId || b.grinderName)).map(gkey))]) {
+      const mine = cups.filter((b) => gkey(b) === key), m = mine[0].method ? METHOD_LABELS[mine[0].method as Method] ?? mine[0].method : null;
+      grinds.push({ id: `grind-time-${key}`, label: "Grind", unit: `${[mine[0].grinderName, m].filter(Boolean).join(" · ")} (grind time)`, x: (b) => (gkey(b) === key ? b.grindTimeSec ?? null : null), show: mmss, cups: mine, offDial: 0 });
+    }
     const day = (b: Item) => { const bag = b.inventoryId != null ? bagById.get(b.inventoryId) : null; const d = bag ? agesAt(bag, new Date(b.brewedAt)).day : null; return d == null ? null : Math.floor(d); };
     out.push({ id: "temp", label: "Water temperature", unit: "", x: (b) => b.tempC ?? null, show: (v) => temp.fmt(v), cups, offDial: 0 });
     out.push({ id: "ratio", label: "Ratio", unit: "water per gram", x: (b) => ratioOf(b), show: (v) => `1:${v}`, cups, offDial: 0 });

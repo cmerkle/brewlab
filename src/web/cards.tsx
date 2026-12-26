@@ -70,7 +70,7 @@ export function MetricTile({ tile: t, children, place }: { tile: Metric; childre
   return (
     <div className={`num-tile tile-${t.key}${t.featured ? " featured" : ""}${place?.lone ?? ""}`} style={place?.style} data-testid={t.testId}>
       <span className="tile-head"><MetricIcon name={t.key} /><span>{t.label}</span>{t.action}</span>
-      <span className="num" data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
+      <span className={`num${/^[A-Z][a-z]+([ -][a-z]+)*$/.test(t.value) ? " words" : ""}`} data-testid={t.valueTestId}>{t.value}{t.unit && <small> {t.unit}</small>}</span>
       {t.bar && <RangeBar {...t.bar} />}
       {t.spark && <Sparkline values={t.spark} />}
       {t.sub && <span className="num-sub">{t.sub}</span>}
@@ -124,6 +124,9 @@ export function MetricCards({ tiles, label, testId, className, max = 6 }: {
 /** Keep the unit small even when the setting has a secondary adjustment to show underneath. */
 export function grindMetric(grind: string, grinder?: string | null) {
   if (grind.startsWith(PRE_GROUND)) return { value: "Ground", unit: undefined, sub: [grind.slice(PRE_GROUND.length + 2), PRE_GROUND.toLowerCase()].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) };
+  // A blade grinder's "Medium, 0:12": the size large, the time under it.
+  const blade = /^([A-Z][a-z]+[a-z -]*), (\d+:\d\d)$/.exec(grind);
+  if (blade) return { value: blade[1], unit: undefined, sub: [blade[2], grinder].filter(Boolean).join(" · ") };
   const [primary, ...secondary] = grind.split(" · ");
   const setting = /^(\d[\d.,]*)(?: (.+))?$/.exec(primary);
   return { value: setting?.[1] ?? primary, unit: setting?.[2], sub: [grinder, ...secondary].filter(Boolean).join(" · ") };

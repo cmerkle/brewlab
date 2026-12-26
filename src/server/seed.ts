@@ -12,6 +12,12 @@ import { AUTOMATIC_KINDS, toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
 import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, type OwnedGear, type GearRangeInfo } from "./catalog.js";
 
+/** A blade grinder's size and time on a seed recipe or brew (only when the file has them). */
+function seedBlade(x: { grindSize?: unknown; grindTimeSec?: unknown }) {
+  if (x.grindSize == null && x.grindTimeSec == null) return {};
+  return { grindSize: isGrindSize(x.grindSize) ? x.grindSize : null, grindTimeSec: typeof x.grindTimeSec === "number" && x.grindTimeSec >= 1 && x.grindTimeSec <= 600 ? Math.round(x.grindTimeSec) : null };
+}
+
 /** A seed recipe's or brew's drink and milk (only when the file has them), like the API: the list's spelling, none for a method that isn't a drink method. */
 function seedDrink(x: { drink?: unknown; milkG?: unknown; milkType?: unknown }, method: string | null) {
   if (x.drink == null && x.milkG == null && x.milkType == null) return {};
@@ -113,7 +119,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       upsert(db, "recipes", {
         id: tpl.legacyId, name: r.name, brewerId: r.brewerId, brewerName: r.brewerName, method: r.method,
         coffee: null, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grinderId: r.grinderId,
-        grinderName: r.grinderName, grindSetting: r.grindSetting, steps: JSON.stringify(r.steps),
+        grinderName: r.grinderName, grindSetting: r.grindSetting, grindSize: r.grindSize, steps: JSON.stringify(r.steps),
         notes: r.notes, favorite: 0, starter: 1, inventoryId: null, targetSec: r.targetSec, createdAt: existing?.createdAt ?? t, updatedAt: t,
       });
       report.starterRecipes++;
@@ -173,7 +179,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         id: r.id, name: r.name, brewerId: r.brewerId ?? null, brewerName: gearName.get(r.brewerId) ?? r.brewerName ?? null,
         method: r.method ?? brewerMethod.get(r.brewerId) ?? null,
         coffee: r.coffee ?? null, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC ?? null, grinderId: r.grinderId ?? null,
-        grinderName: gearName.get(r.grinderId) ?? r.grinderName ?? null, grindSetting: r.grindSetting ?? null, grindSecondary: r.grindSecondary ?? null,
+        grinderName: gearName.get(r.grinderId) ?? r.grinderName ?? null, grindSetting: r.grindSetting ?? null, grindSecondary: r.grindSecondary ?? null, ...seedBlade(r),
         steps: JSON.stringify(r.steps ?? []), notes: r.notes ?? null, favorite: r.favorite ? 1 : 0, starter: 0,
         inventoryId: r.inventoryId ?? null, waterId: r.waterId ?? null, waterName: waterName(r.waterId) ?? r.waterName ?? null,
         createdAt: r.createdAt ?? t, updatedAt: r.updatedAt ?? t,
@@ -189,7 +195,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
         brewerName: gearName.get(x.brewerId) ?? x.brewerName ?? null, method: x.method ?? brewerMethod.get(x.brewerId) ?? null,
         coffee: x.coffee ?? null, doseG: x.doseG ?? null, waterG: x.waterG ?? null, tempC: x.tempC ?? null,
         grinderId: x.grinderId ?? null, grinderName: gearName.get(x.grinderId) ?? x.grinderName ?? null,
-        grindSetting: x.grindSetting ?? null, grindSecondary: x.grindSecondary ?? null, steps: x.steps ? JSON.stringify(x.steps) : null,
+        grindSetting: x.grindSetting ?? null, grindSecondary: x.grindSecondary ?? null, ...seedBlade(x), steps: x.steps ? JSON.stringify(x.steps) : null,
         inventoryId: x.inventoryId ?? null, rating: x.rating ?? null, notes: x.notes ?? null,
         totalTimeSec: x.totalTimeSec ?? null, brewedAt: x.brewedAt ?? t,
         waterId: x.waterId ?? null, waterName: waterName(x.waterId) ?? x.waterName ?? null,

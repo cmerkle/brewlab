@@ -33,7 +33,7 @@ const fits = async (name) => {
 const go = async (hash) => { await page.goto(`${base}/#/${hash}`); await page.reload(); };
 // The last brew's setup would reopen after the reload.
 const setup = async (id) => {
-  await page.goto("about:blank"); await page.goto(`${base}/icon.svg`).catch(() => {});
+  await page.goto("about:blank"); await page.goto(`${base}/favicon.svg`).catch(() => {});
   await page.evaluate(() => localStorage.removeItem("brewlab.activeBrew"));
   await page.goto(`${base}/#/brew/recipes`);
   await page.getByTestId(`recipe-${id}`).getByTestId("recipe-brew").click(); await page.locator("#sd-bag").waitFor();

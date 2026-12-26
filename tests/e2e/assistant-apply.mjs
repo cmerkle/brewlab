@@ -39,6 +39,9 @@ try {
   const myGrinder = await call("POST", "gear", { ...copy, name: "Apply test grinder" });
   made.gear.push(myGrinder.id);
 
+  const blade = await call("POST", "gear", { name: "Apply test blade", type: "grinder", category: "blade-grinder" });
+  made.gear.push(blade.id);
+
   const empty = { brews: [], recipes: [], gear: [], bags: [], waters: [], actions: [] };
   const noBag = { name: null, roaster: null, origin: null, processMethod: null, roastLevel: null, roastDate: null, purchaseDate: null, tastingNotes: [], amountG: null, price: null, url: null, notes: null };
   const noRecipe = { name: null, brewerId: null, grinderId: null, inventoryId: null, method: null, roastLevel: null, doseG: null, waterG: null, tempC: null, grindSetting: null, notes: null, steps: [] };
@@ -54,6 +57,9 @@ try {
     "More water": { ...empty, recipes: [{ ...noRecipe, editId: recipe.id, waterG: 300 }] },
     "Make the latte a pour-over": { ...empty, recipes: [{ ...noRecipe, editId: latteRecipe.id, method: "pourover" }] },
     "More water, loose": { ...empty, recipes: [{ ...noRecipe, editId: loose.id, waterG: 300 }] },
+    "Use the blade grinder": { ...empty, recipes: [{ ...noRecipe, editId: recipe.id, grinderId: blade.id }] },
+    "Grind it 12 seconds": { ...empty, recipes: [{ ...noRecipe, editId: recipe.id, grindTimeSec: 12 }] },
+    "I used the blade grinder": { ...empty, brews: [{ ...noBrew, editId: brew.id, grinderId: blade.id, grindSize: "medium", grindTimeSec: 14 }] },
     "Rate the brew": { ...empty, brews: [{ ...noBrew, editId: brew.id, rating: 4.5 }] },
     "It was an oat latte": { ...empty, brews: [{ ...noBrew, editId: shot.id, drink: "Latte", milkG: 200, milkType: "Oat" }] },
     "Make the pour-over a latte": { ...empty, brews: [{ ...noBrew, editId: brew.id, drink: "Latte", milkG: 200, milkType: null }] },
@@ -158,6 +164,11 @@ try {
     assert.equal(a.baseId, "distilled"); assert.equal(a.baseGh, null, "the custom base's hardness goes with it");
     assert.ok(a.hardness.gh < 5, "distilled water's own hardness");
   });
+  // To a blade grinder: the dial setting goes, with the usual size for the method and no made-up time.
+  const ground = (a) => [a.grinderId, a.grindSetting, a.grindSize, a.grindTimeSec];
+  await applyEach("Use the blade grinder", "Recipe changed", "recipes", recipe.id, ["grinderId", "grinderName", "grindSetting", "grindSize"], (a) => assert.deepEqual(ground(a), [blade.id, null, "medium_fine", null]), [/Grind size: .*→ Medium-fine/]);
+  await applyEach("Grind it 12 seconds", "Recipe changed", "recipes", recipe.id, ["grindTimeSec"], (a) => assert.deepEqual(ground(a), [blade.id, null, "medium_fine", 12]), ["Grind time: — → 0:12"]);
+  await applyEach("I used the blade grinder", "Brew changed", "brews", brew.id, ["grinderId", "grinderName", "grindSetting", "grindSize", "grindTimeSec", "drinkers"], (a) => assert.deepEqual(ground(a), [blade.id, null, "medium", 14]), ["Grind time: — → 0:14"]);
   await applyEach("Describe the grinder", "Gear changed", "gear", myGrinder.id, ["details"], (a) => assert.equal(a.details, "Cleaned monthly"));
   await applyEach("It is the second version", "Gear changed", "gear", myGrinder.id, ["variants"], (a) => assert.deepEqual(a.variants, ["Test Gen 2"]), [/Version or sizes: .*→ Test Gen 2/]);
   // A new grinder's draft, and a change opened in the editor, both fill in Version.

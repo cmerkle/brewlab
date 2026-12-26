@@ -149,7 +149,7 @@ export function setupRouter(db: DB) {
     res.json(
       templatesByBrewer(ownedGear(db, uidOf(req)), only).map(({ template: t, rendered: x }) => ({
         id: t.id, name: x.name, method: x.method, credit: t.credit ?? null, brewerId: x.brewerId, brewerName: x.brewerName,
-        grinderName: x.grinderName, grindSetting: x.grindSetting, grinderId: x.grinderId, doseG: x.doseG, waterG: x.waterG, tempC: x.tempC,
+        grinderName: x.grinderName, grindSetting: x.grindSetting, grindSize: x.grindSize, grinderId: x.grinderId, doseG: x.doseG, waterG: x.waterG, tempC: x.tempC,
         alreadyAdded: existing.has(`${x.name}::${x.brewerId}`),
       })),
     );
@@ -176,8 +176,8 @@ export function setupRouter(db: DB) {
           continue;
         }
         const info = db.prepare(
-          `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, steps, notes, favorite, starter, inventoryId, targetSec, userId, createdAt, updatedAt)
-           VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @steps, @notes, 0, 1, NULL, @targetSec, @uid, @t, @t)`,
+          `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSize, steps, notes, favorite, starter, inventoryId, targetSec, userId, createdAt, updatedAt)
+           VALUES (@name, @brewerId, @brewerName, @method, NULL, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSize, @steps, @notes, 0, 1, NULL, @targetSec, @uid, @t, @t)`,
         ).run({ ...x, steps: JSON.stringify(x.steps), uid: uidOf(req), t });
         created.push(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid)));
       }

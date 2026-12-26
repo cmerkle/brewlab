@@ -1,5 +1,6 @@
 // First-run setup: welcome → brewers → grinders → preferences → starter recipes → Discover.
 // Every step can be skipped; More → Settings → "Run setup again" brings it back (data is kept).
+import { BLADE_GRINDER, bladeWords, isBlade } from "../shared/blade";
 import { useMe, useIsAdmin } from "./Auth";
 import { currencyCodes, currencyName, fmtMoney } from "../shared/money";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -14,7 +15,7 @@ import { useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type S
 
 interface Template {
   id: string; name: string; method: string; credit: string | null; brewerId: string | null; brewerName: string | null; grinderName: string | null;
-  grindSetting: number | null; grinderId: string | null; doseG: number; waterG: number; tempC: number | null; alreadyAdded: boolean;
+  grindSetting: number | null; grindSize?: string | null; grinderId: string | null; doseG: number; waterG: number; tempC: number | null; alreadyAdded: boolean;
 }
 
 export { CATEGORY_LABELS };
@@ -182,7 +183,7 @@ function GearStep({ kind }: { kind: "brewer" | "grinder" }) {
               <div className="lib-main">
                 <strong>{g.name}</strong>
                 {kind === "grinder" && (
-                  <span className="muted small">{g.hasRanges ? `Converts for ${g.methods.length} method${g.methods.length === 1 ? "" : "s"}` : "No grind ranges yet"}</span>
+                  <span className="muted small">{g.hasRanges ? `Converts for ${g.methods.length} method${g.methods.length === 1 ? "" : "s"}` : isBlade(g) ? "No dial: grind by size and time" : "No grind ranges yet"}</span>
                 )}
               </div>
               <button className={on ? "small-btn on" : "small-btn"} aria-pressed={on} onClick={() => toggle(g)} aria-label={on ? `Remove ${g.name}` : `Add ${g.name}`}>
@@ -252,11 +253,12 @@ function CustomGrinder({ onDone }: { onDone: () => void }) {
     setLow(round(v - d));
     setHigh(round(v + d));
   };
-  const valid = low != null && high != null && low <= high;
+  const blade = category === BLADE_GRINDER;
+  const valid = !blade && low != null && high != null && low <= high;
   const save = () =>
     act(async () => {
       await api.post("/api/gear", {
-        name: name.trim(), type: "grinder", category, units,
+        name: name.trim(), type: "grinder", category, units: blade ? null : units,
         grindRanges: valid ? { step, methods: { pourover: { low, high } } } : null,
       });
       await reload(["gear"]);
@@ -271,18 +273,20 @@ function CustomGrinder({ onDone }: { onDone: () => void }) {
           <select id="cg-cat" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="hand-grinder">Hand grinder</option>
             <option value="electric-grinder">Electric grinder</option>
+            <option value="blade-grinder">Blade grinder</option>
           </select>
         </Field>
-        <Field label="Settings are in" htmlFor="cg-units">
+        {!blade && <Field label="Settings are in" htmlFor="cg-units">
           <select id="cg-units" value={units} onChange={(e) => { setUnits(e.target.value); setLow(null); setHigh(null); setV60(null); }}>
             {UNIT_CHOICES.map((u) => <option key={u.label} value={u.value}>{u.label}</option>)}
           </select>
-        </Field>
+        </Field>}
       </div>
-      <Field label="What setting do you use for a V60 / pour-over?" htmlFor="cg-v60" info="Optional — skip it and the grinder still works; you just type settings yourself.">
+      {blade && <p className="hint" data-testid="cg-blade">It has no dial, so your recipes and brews get a grind size and, if you time it, a grind time.</p>}
+      {!blade && <Field label="What setting do you use for a V60 / pour-over?" htmlFor="cg-v60" info="Optional — skip it and the grinder still works; you just type settings yourself.">
         <NumInput id="cg-v60" value={v60} onChange={propose} decimals={2} />
-      </Field>
-      {(low != null || high != null) && (
+      </Field>}
+      {!blade && (low != null || high != null) && (
         <div className="stack" data-testid="calibration">
           <p className="small">Proposed pour-over range — adjust it to match your dial. Conversions use where a setting sits inside this range.</p>
           <div className="grid2">
@@ -295,7 +299,7 @@ function CustomGrinder({ onDone }: { onDone: () => void }) {
       )}
       <div className="row-actions">
         <button className="link" onClick={onDone}>Cancel</button>
-        <button className="primary" disabled={!name.trim() || (low != null && !valid)} onClick={save}>Add grinder</button>
+        <button className="primary" disabled={!name.trim() || (!blade && low != null && !valid)} onClick={save}>Add grinder</button>
       </div>
     </section>
   );
@@ -440,7 +444,7 @@ export function RecipesStep({ onAdded, doneLabel = "Next", brewerId, preselect =
                   <span className="lib-main">
                     <strong>{t.name}</strong>
                     <span className="muted small" data-testid="tpl-detail">
-                      {t.doseG} g : {t.waterG} g{t.tempC != null ? ` · ${temp.fmt(t.tempC)}` : ""} · {t.grinderName ? `${t.grinderName} ${t.grindSetting != null ? fmtGrind(t.grindSetting, gear.find((g) => g.id === t.grinderId)) : "— set the grind yourself"}` : "no grinder"}
+                      {t.doseG} g : {t.waterG} g{t.tempC != null ? ` · ${temp.fmt(t.tempC)}` : ""} · {t.grinderName ? `${t.grinderName} ${t.grindSetting != null ? fmtGrind(t.grindSetting, gear.find((g) => g.id === t.grinderId)) : bladeWords(t)?.toLowerCase() ?? "— set the grind yourself"}` : "no grinder"}
                       {t.alreadyAdded ? " · already in your recipes" : ""}
                     </span>
                   </span>

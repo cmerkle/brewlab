@@ -418,6 +418,9 @@ function migrate(db: DB) {
     if (!has(t, "preGround")) db.exec(`ALTER TABLE ${t} ADD COLUMN preGround INTEGER NOT NULL DEFAULT 0`);
     if (!has(t, "grindSize")) db.exec(`ALTER TABLE ${t} ADD COLUMN grindSize TEXT`);
   }
+  // A blade grinder's grind: a size and how long it ran, in place of a dial setting (src/shared/blade.ts). Brews have the size above.
+  if (!has("recipes", "grindSize")) db.exec("ALTER TABLE recipes ADD COLUMN grindSize TEXT");
+  for (const t of ["recipes", "brews"]) if (!has(t, "grindTimeSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN grindTimeSec INTEGER`);
   if (!has("picks", "components")) db.exec("ALTER TABLE picks ADD COLUMN components TEXT");
   // A pick's price is in the roaster's currency; every one from before was USD.
   if (!has("picks", "priceCurrency")) { db.exec("ALTER TABLE picks ADD COLUMN priceCurrency TEXT"); db.exec("UPDATE picks SET priceCurrency='USD' WHERE priceAmount IS NOT NULL"); db.exec("UPDATE refresh_candidates SET data=json_set(data,'$.priceCurrency','USD') WHERE json_valid(data) AND json_extract(data,'$.priceAmount') IS NOT NULL"); }

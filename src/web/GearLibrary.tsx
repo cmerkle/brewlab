@@ -9,7 +9,7 @@ export interface LibGear {
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
-  "hand-grinder": "Hand grinders", "electric-grinder": "Electric grinders", "cone-dripper": "Cone drippers",
+  "hand-grinder": "Hand grinders", "electric-grinder": "Electric grinders", "blade-grinder": "Blade grinders", "cone-dripper": "Cone drippers",
   "flat-bottom-dripper": "Flat-bottom drippers", "hybrid-dripper": "Hybrid / switch drippers", "immersion-dripper": "Immersion drippers",
   "aeropress": "AeroPress", "rapid-brewer": "Rapid brewers", "french-press": "French presses", "moka-pot": "Moka pots",
   "espresso-machine": "Espresso machines", "batch-brewer": "Drip coffee makers", "cezve": "Cezves (Turkish)",
@@ -17,7 +17,7 @@ export const CATEGORY_LABELS: Record<string, string> = {
 };
 /** Short chip labels for the kind filter. */
 const CHIP_LABELS: Record<string, string> = {
-  "hand-grinder": "Hand", "electric-grinder": "Electric", "cone-dripper": "Cone", "flat-bottom-dripper": "Flat-bottom",
+  "hand-grinder": "Hand", "electric-grinder": "Electric", "blade-grinder": "Blade", "cone-dripper": "Cone", "flat-bottom-dripper": "Flat-bottom",
   "hybrid-dripper": "Hybrid", "immersion-dripper": "Immersion", "aeropress": "AeroPress", "rapid-brewer": "Rapid",
   "french-press": "French press", "moka-pot": "Moka", "espresso-machine": "Espresso", "batch-brewer": "Drip machine",
   "cezve": "Cezve", "cold-brew-maker": "Cold brew", "siphon": "Siphon", "other": "Other",

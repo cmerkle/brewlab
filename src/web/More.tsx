@@ -1,3 +1,4 @@
+import { isBlade } from "../shared/blade";
 import { BrewNextSettingsCard } from "./brew/BrewNext";
 import { NotificationSettings } from "./Notifications";
 import { GearCareSettingsCard, useCareDue } from "./brew/GearCare";
@@ -698,11 +699,11 @@ function GrindPercentageFields({ label, percentages, automatic, save, children }
   children: (example: { grinder: Gear; method: Method; amount: number | null }) => ReactNode;
 }) {
   const { gear } = useData();
-  const grinders = gear.filter((g) => g.type === "grinder");
+  const grinders = gear.filter((g) => g.type === "grinder" && !isBlade(g));
   const [id, setId] = useState("");
   const [method, setMethod] = useState<Method>("pourover");
   const grinder = grinders.find((g) => g.id === id) ?? grinders[0];
-  if (!grinder) return <p className="muted small">Add a grinder in Gear to set its percentage.</p>;
+  if (!grinder) return <p className="muted small">Add a grinder with a dial in Gear to set its percentage.</p>;
   const entered = savedGrindPercentage(percentages, grinder.id, method);
   const auto = automatic(grinder, method);
   return (

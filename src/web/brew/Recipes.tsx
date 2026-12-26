@@ -1,5 +1,7 @@
-import { preGroundWords } from "../../shared/grindsize";
-import { PreGroundNote } from "./GrindFields";
+import { preGroundWords, sizeLabel } from "../../shared/grindsize";
+import { bladeWords, byBlade, isBlade } from "../../shared/blade";
+import { BladeFields, PreGroundNote, bladeValue, usualSize } from "./GrindFields";
+import { useBrewVocab } from "./Advice";
 import { drinkWords } from "../../shared/drinks";
 import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
@@ -33,6 +35,7 @@ const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
   { id: "brewer", label: "Brewer", get: (r) => r.brewerName ?? "Other" },
   { id: "method", label: "Grind category", get: (r) => (r.method ? METHOD_LABELS[r.method] : null) },
   { id: "grinder", label: "Grinder", get: (r) => r.grinderName },
+  { id: "grindSize", label: "Grind size", get: (r) => sizeLabel(r.grindSize) },
   { id: "coffee", label: "Coffee", get: (r) => r.coffee },
   { id: "drink", label: "Drink", get: (r) => r.drink },
   { id: "milk", label: "Milk", get: (r) => r.milkType },
@@ -178,10 +181,9 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
       await reload(["recipes"]);
     }, r.shared ? "No longer shared" : "Shared with the household");
   const prefKey = `grinder.recipe.${r.id}`;
-  const [grinderId, setGrinderIdRaw] = useState<string | null>(() => {
-    const saved = getPref<string | null>(prefKey, null);
-    return saved && gear.some((g) => g.id === saved) ? saved : r.grinderId;
-  });
+  // Only a grinder picked here is remembered; otherwise the recipe's own, also after it's edited.
+  const [picked, setGrinderIdRaw] = useState<string | null>(() => getPref<string | null>(prefKey, null));
+  const grinderId = picked && gear.some((g) => g.id === picked) ? picked : r.grinderId;
   const setGrinderId = (id: string) => {
     setGrinderIdRaw(id);
     setPref(prefKey, id);
@@ -201,7 +203,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
   const choice = grindFor(r, grinderId, grinders, gear);
   // A linked bag bought ground: no grinder or setting (the recipe keeps its own for another coffee).
   const ground = preGroundWords(bag);
-  const grind = ground ?? grindLabel({ grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: choice.setting }, gear, false);
+  const grind = ground ?? grindLabel({ grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: choice.setting, grindSize: choice.grindSize, grindTimeSec: choice.grindTimeSec }, gear, false);
   const chips: { icon: Metric["key"]; label: string; value: string }[] = [
     { icon: "dose", label: espresso ? "Dose → yield" : "Dose → water", value: `${fmtG(r.doseG)} → ${fmtG(r.waterG)} g` },
     { icon: "ratio", label: "Ratio", value: fmtRatio(ratioOf(r.doseG, r.waterG)) },
@@ -335,6 +337,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     grinderName: source?.grinderName ?? null,
     grindSetting: source?.grindSetting ?? null as number | null,
     grindSecondary: source?.grindSecondary ?? "",
+    ...bladeValue(source),
     steps: (source?.steps ?? (initial ? [] : [{ label: "Pour to 320g", targetWaterG: 320, atSec: 0, detail: "" }])) as Step[],
     notes: source?.notes ?? "",
     inventoryId: source?.inventoryId ?? null as number | null,
@@ -352,7 +355,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const [quantityWarning, setQuantityWarning] = useState(false);
   const [grindMessage, setGrindMessage] = useState<string | null>(null);
   // Grinder switches convert from the setting last typed (or the original), so A → B → A gives the original back.
-  const grindOrigin = useRef({ grinderId: f.grinderId, grindSetting: f.grindSetting });
+  const grindOrigin = useRef({ grinderId: f.grinderId, grindSetting: f.grindSetting, ...bladeValue(f) });
   // Separate adjustments belong to their grinder; retain edits when switching away and back.
   const secondaryByGrinder = useRef(new Map<string, string>(f.grinderId ? [[f.grinderId, f.grindSecondary]] : []));
   const initialForm = useRef(JSON.stringify(f));
@@ -415,13 +418,15 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     const clean = initialForm.current === JSON.stringify(f), next = { ...f, method: to, ...(moved != null ? { grindSetting: moved } : {}) };
     setF(next);
     if (clean) initialForm.current = JSON.stringify(next);
-    if (moved != null) grindOrigin.current = { grinderId: f.grinderId, grindSetting: moved };
+    if (moved != null) grindOrigin.current = { grinderId: f.grinderId, grindSetting: moved, ...bladeValue(null) };
     if (f.grindSetting != null) setGrindMessage(moved != null ? `Moved to the same place in the grinder's range for ${METHOD_LABELS[to].toLowerCase()}. A starting point.` : `Check the setting: it was for ${METHOD_LABELS[effMethod].toLowerCase()}.`);
   }, [isAiden, cold]); // eslint-disable-line react-hooks/exhaustive-deps
   // Its coffee was bought ground: no grinder is asked for. An existing setting is kept for another coffee; a new recipe doesn't save the preselected grinder.
   const itsBag = bags.find((b) => b.id === f.inventoryId), ground = Boolean(itsBag?.preGround);
-  const noGrinder = ground && !recipe && f.grindSetting == null ? { grinderId: null, grinderName: null, grindSecondary: "" } : {};
+  const noGrinder = ground && !recipe && f.grindSetting == null ? { grinderId: null, grinderName: null, grindSecondary: "", ...bladeValue(null) } : {};
   const out = fitted ? { ...f, ...noGrinder, doseG: fitted.doseG, waterG: fitted.waterG, tempC: fitted.tempC, steps: fitted.steps, method: cold ? f.method : fitted.method as Method } : { ...f, ...noGrinder };
+  const itsGrinder = grinders.find((g) => g.id === f.grinderId), blade = byBlade(itsGrinder, f);
+  const brewVocab = useBrewVocab();
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
   const grindBasket = useRef<{ method: string; setting: number | null } | null>(null);
@@ -560,26 +565,29 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         </Field>
         {f.targetSec != null && <p className="muted small hint" data-testid="re-target-said">Finish at {fmtTarget(finalTarget.targetSec!)}{timingFactor !== 1 ? " with the timing adjustment" : ""}</p>}
         </div>
-        {ground ? <PreGroundNote size={itsBag!.grindSize} method={effMethod} testId="re-ground"><p className="hint">{itsBag!.name} was bought ground, so there's no grinder to set.{f.grindSetting != null ? " The recipe keeps its grind setting for other coffees." : ""}</p></PreGroundNote>
+        {ground ? <PreGroundNote size={itsBag!.grindSize} method={effMethod} testId="re-ground"><p className="hint">{itsBag!.name} was bought ground, so there's no grinder to set.{f.grindSetting != null || bladeWords(f) ? " The recipe keeps its grind for other coffees." : ""}</p></PreGroundNote>
         : <div className="group">
           <Field label="Grinder" htmlFor="re-grinder">
             <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; if (id === f.grinderId) return;
               if (f.grinderId) secondaryByGrinder.current.set(f.grinderId, f.grindSecondary);
               const secondary = id ? secondaryByGrinder.current.get(id) ?? "" : "";
               const origin = grindOrigin.current;
-              if (id != null && id === origin.grinderId) { setGrindMessage(null); setF((x) => ({ ...x, grinderId: id, grinderName: grinders.find((g) => g.id === id)?.name ?? null, grindSetting: origin.grindSetting, grindSecondary: secondary })); return; }
-              const choice = id ? grindFor({ ...f, grinderId: origin.grinderId, grindSetting: origin.grindSetting }, id, grinders, gear) : null;
+              if (id != null && id === origin.grinderId) { setGrindMessage(null); setF((x) => ({ ...x, grinderId: id, grinderName: grinders.find((g) => g.id === id)?.name ?? null, grindSetting: origin.grindSetting, ...bladeValue(origin), grindSecondary: secondary })); return; }
+              const choice = id ? grindFor({ ...f, ...origin }, id, grinders, gear) : null;
+              const toBlade = isBlade(grinders.find((g) => g.id === id));
               setGrindMessage(choice?.warning ?? choice?.message ?? (choice?.converted ? "Estimated from the previous grinder; dial in to taste." : "Enter a setting for this grinder."));
-              setF((x) => ({ ...x, grinderId: id, grinderName: choice?.grinderName ?? null, grindSetting: choice?.setting ?? null, grindSecondary: secondary })); }}>
+              setF((x) => ({ ...x, grinderId: id, grinderName: choice?.grinderName ?? null, grindSetting: choice?.setting ?? null, grindSize: toBlade ? usualSize(brewVocab, effMethod) : null, grindTimeSec: null, grindSecondary: secondary })); }}>
               {(!f.grinderId || !grinders.some((g) => g.id === f.grinderId)) && <option value="">{f.grinderName ?? "— none —"}</option>}
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </Field>
-          <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="re-grind" hint="Just the number you set on the grinder, e.g. 5.0, 72 or 5.1">
-            <NumInput id="re-grind" value={f.grindSetting} onChange={(n) => { set("grindSetting", n); setGrindMessage(null); grindBasket.current = null; grindOrigin.current = { grinderId: f.grinderId, grindSetting: n }; }} min={0} max={10000} decimals={2} />
-          </Field>
+          {blade ? <BladeFields idPrefix="re" value={bladeValue(f)} grinderId={f.grinderId} method={effMethod} doseG={held.dose} from={recipe && recipe.grinderId === f.grinderId ? recipe : null}
+            onChange={(v) => { setF((x) => ({ ...x, ...v })); setGrindMessage(null); grindOrigin.current = { grinderId: f.grinderId, grindSetting: f.grindSetting, ...v }; }} />
+          : <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="re-grind" hint="Just the number you set on the grinder, e.g. 5.0, 72 or 5.1">
+            <NumInput id="re-grind" value={f.grindSetting} onChange={(n) => { set("grindSetting", n); setGrindMessage(null); grindBasket.current = null; grindOrigin.current = { grinderId: f.grinderId, grindSetting: n, ...bladeValue(null) }; }} min={0} max={10000} decimals={2} />
+          </Field>}
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
-        {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
+        {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>}
         {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : cold && !fitted?.steps.length ? null : <>
         <h3 className="group-title">Steps</h3>

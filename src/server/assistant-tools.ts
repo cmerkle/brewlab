@@ -1,3 +1,5 @@
+import { fmtClock } from "../shared/clock.js";
+import { bladeWords, isBlade, lastBladeUse } from "../shared/blade.js";
 // The assistant's read-only lookups: the model asks for what it needs instead of getting every record
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
 // plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
@@ -79,7 +81,7 @@ const once = <T,>(load: () => T) => { let v: T | undefined; return () => (v ??= 
 export interface Focus {
   kind: "bag" | "recipe" | "brew" | "setup";
   id?: number | string | null;
-  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; aidenBasket?: AidenBasket | null; aidenRatio?: number | null; aidenPulses?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null } | null;
+  setup?: { recipeId?: number | null; bagId?: number | null; grinderId?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; grindSetting?: number | null; aidenBasket?: AidenBasket | null; aidenRatio?: number | null; aidenPulses?: number | null; grindSize?: string | null; grindTimeSec?: number | null; drink?: string | null; milkG?: number | null; milkType?: string | null } | null;
 }
 
 /** Local midnight after a YYYY-MM-DD day: the next calendar day, not +24 h (a daylight-saving day is 23 or 25 hours). */
@@ -145,21 +147,22 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     estimatedCaffeineMg: Math.round(caffeineShareMg(b)),
     estimatedCaffeineFullBrewMg: Math.round(b.caffeineMg),
   };
+  const bladeFields = (x: any) => ({ ...(x.grindSize ? { grindSize: x.grindSize } : {}), ...(x.grindTimeSec != null ? { grindTimeSec: x.grindTimeSec } : {}) });
   const gearBrief = (g: any) => ({ id: g.id, name: g.name, brand: g.brand, type: g.type, units: g.units, defaultMethod: g.defaultMethod, ...(g.variants?.length ? { variants: g.variants } : {}),
     ...(g.type === "brewer" && g.profiles === AIDEN_PROFILES ? { takesAidenProfiles: true } : g.type === "brewer" && g.automatic ? { brewsByItself: true } : {}),
-    ...(g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },
+    ...(isBlade(g) ? { bladeGrinder: true } : g.type === "grinder" ? { dial: { min: g.grindRanges?.min ?? null, max: g.grindRanges?.max ?? null },
       // Grind moves (dose, roast, trials) are a percentage of the distance from here; null = not calibrated, 0 assumed.
       burrContact: g.grindRanges?.contactDial ?? null, methodRanges: g.grindRanges?.methods ?? {}, cannotGrind: g.grindRanges?.unsupported ?? [] } : {}) });
   // brewedOn is the local day, the one the log shows and from/to filter on.
   const brewBrief = (b: any) => ({ id: b.id, brewedAt: b.brewedAt, brewedOn: localDayOf(b.brewedAt), coffee: b.coffee, bagId: b.inventoryId, recipeId: b.recipeId, recipeName: b.recipeName, brewerName: b.brewerName,
-    grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : {}), rating: b.rating, tasteTags: b.tasteTags,
+    grinderName: b.grinderName, method: b.method, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grindSetting: b.grindSetting, ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : bladeFields(b)), rating: b.rating, tasteTags: b.tasteTags,
     ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}), processTags: b.processTags, notes: clip(b.notes, 300), totalTimeSec: b.totalTimeSec,
     ...(b.targetSec != null ? { targetSec: b.targetSec, ...(b.totalTimeSec != null ? { againstTarget: targetWords(b.totalTimeSec, b.targetSec, settings.targetMarginPct) } : {}) } : {}), waterName: b.waterName ?? null, ...(b.brewedBy ? { brewedBy: b.brewedBy } : {}),
     ...(b.drink || b.milkG != null || b.milkType ? { drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null } : {}),
     // Steps that went differently from the plan (over/under-poured, started late/early); get_brew has every step.
     ...(timelineDiffs(b.timeline, b.steps).length ? { offPlan: timelineDiffs(b.timeline, b.steps) } : {}) });
   const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
-    doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, waterName: r.waterName ?? null, favorite: r.favorite,
+    doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, ...bladeFields(r), waterName: r.waterName ?? null, favorite: r.favorite,
     ...(r.drink || r.milkG != null || r.milkType ? { drink: r.drink ?? null, milkG: r.milkG ?? null, milkType: r.milkType ?? null } : {}),
     ...(r.targetSec != null ? { targetSec: r.targetSec } : {}), ...(r.owner ? { owner: r.owner, editable: false } : {}) });
 
@@ -313,6 +316,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       run: (a) => {
         const from = grinder(a.fromGrinderId), to = grinder(a.toGrinderId);
         if (!from || !to) return { label: "grind conversion", result: { error: "Both ids must be grinders in this person's gear." } };
+        if (isBlade(from) || isBlade(to)) return { label: "grind conversion", result: { error: `${isBlade(from) ? from.name : to.name} is a blade grinder: it has no dial, so nothing converts to or from it. Go by grind size.`, ...(loadBrewVocab().vocab.sizesFor?.[a.method as Method]?.length ? { usualSizes: loadBrewVocab().vocab.sizesFor![a.method as Method] } : {}) } };
         const c = convertSetting(a.setting, from, to, a.method as Method);
         return { label: "grind conversion", result: { method: METHOD_LABELS[a.method as Method], from: `${from.name} ${fmtGrind(a.setting, from)}`, ...(c.ok ? { to: c.display, setting: c.value, clamped: c.clamped, ...(c.warning ? { warning: c.warning } : {}) } : { error: c.message }) } };
       },
@@ -466,6 +470,11 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
             const st = strip(`grind on ${mine[0].grinderName ?? "an unnamed grinder"}`, mine, (b) => (b.grindSetting == null || !onDial(b.grindSetting, gr) ? null : gr ? dialToValue(gr, b.grindSetting) : b.grindSetting), (v) => fmtGrind(gr ? valueToDial(gr, v) : v, gr));
             return st && off ? { ...st, leftOut: `${off} cup${off === 1 ? "" : "s"} with a setting that isn't on this grinder's dial` } : st;
           }),
+          // A blade grinder's cups by how long it ran, one per grinder.
+          ...[...new Set(answered.filter((b: any) => !b.preGround && b.grindTimeSec != null).map((b: any) => b.grinderId ?? b.grinderName))].map((id) => {
+            const mine = pool.filter((b: any) => (b.grinderId ?? b.grinderName) === id);
+            return strip(`grind time on ${mine[0].grinderName ?? "a blade grinder"}`, mine, (b) => b.grindTimeSec, (v) => fmtClock(v));
+          }),
           strip("water temperature", pool, (b) => b.tempC, (v) => `${v}°C`),
           strip("ratio", pool, ratioOf, (v) => `1:${v}`),
           strip("dose", pool, (b) => b.doseG, (v) => `${v} g`),
@@ -484,7 +493,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
           bag: bag.name, brews: brews.length, ratedCups: rated.length, averageRating: round1(rated.reduce((t: number, x: any) => t + x.rating, 0) / rated.length),
           latestRating: latest.rating, bestRating: Math.max(...rated.map((x: any) => x.rating)),
           bestCup: { brewId: b.id, rating: b.rating, brewedOn: localDayOf(b.brewedAt), sameSettingsCups: best.same, sameSettingsAvg: Math.round(best.avg * 10) / 10,
-            grinder: groundWith(b), ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : {}), grind: b.grindSetting != null ? fmt.grind(b, b.grindSetting) : null, tempC: b.tempC, ratio: ratioOf(b) != null ? `1:${ratioOf(b)}` : null,
+            grinder: groundWith(b), ...(b.preGround ? { preGround: true, grindSize: b.grindSize ?? null } : {}), grind: b.grindSetting != null ? fmt.grind(b, b.grindSetting) : bladeWords(b), tempC: b.tempC, ratio: ratioOf(b) != null ? `1:${ratioOf(b)}` : null,
             doseG: b.doseG, daysOffRoast: day(b), recipe: b.recipeName, water: b.waterName ?? null, brewer: b.brewerName, ...(scaleWords(b.sliders) ? { scales: scaleWords(b.sliders) } : {}) },
           outcome: scale ? { scale: scale.label, id: scale.id, from1: scale.low, to5: scale.high, middle3: scale.middle ?? null } : "rating (stars)",
           cupsWeighed: { which: useLike ? `same setup as the latest (${latest.brewerName ?? "no brewer"}, ${groundWith(latest) ?? "no grinder"})` : "all cups", withAnAnswer: answered.length, withoutAnAnswer: pool.length - answered.length },
@@ -546,7 +555,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const why: string[] = [];
         const onAiden = brewer?.profiles === AIDEN_PROFILES ? aidenSetup(r, r.method ?? brewer.defaultMethod ?? null, a, why) : null;
         const written = (onAiden?.written ?? r.method ?? brewer?.defaultMethod ?? null) as Method | null, method = (onAiden?.method ?? written) as Method | null;
-        let setting: number | null = r.grindSetting;
+        let setting: number | null = isBlade(target) ? null : r.grindSetting;
         const source = grinder(r.grinderId);
         // No grinder of this person's to read it on (a shared recipe's grinder they can't see): a bare dial number
         // would be someone else's grinder's, so there's no grind.
@@ -560,6 +569,16 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
             setting = c.ok ? c.value : null;
             why.push(c.ok ? `Converted from ${source.name} ${fmtGrind(r.grindSetting, source)}.` : c.message);
           }
+        }
+        // A blade grinder: the recipe's own size and time on it, else the size the method usually takes. Never a time from a dial.
+        const sameBlade = isBlade(target) && target.id === source?.id;
+        const bladeSize = !isBlade(target) ? null : sameBlade ? r.grindSize ?? null : loadBrewVocab().vocab.sizesFor?.[method as Method]?.[0] ?? null;
+        const last = isBlade(target) ? lastBladeUse(brewLog(db, uid) as any[], target.id, method) : null;
+        if (isBlade(target)) {
+          if (!sameBlade) why.push(`${target.name} is a blade grinder with no dial: ${bladeSize ? "the size is what this method usually takes" : "judge the size by eye"}.`);
+        } else if (isBlade(source) && target && setting == null) {
+          const range = method ? rangeFor(target, method) : null;
+          why.push(`The recipe was ground on a blade grinder (${bladeWords(r) ?? "not recorded"}), so there's no setting to convert.${range ? ` ${target.name}'s range for ${METHOD_LABELS[method as Method]}: ${fmtGrind(valueToDial(target, range.low), target)} to ${fmtGrind(valueToDial(target, range.high), target)}.` : ""}`);
         }
         // The Aiden's other basket has its own grind range: the same place in it, which already allows for the size.
         if (method !== written && target && written && method && setting != null) { setting = settingForMethod(setting, target, written, method); why.push(setting == null ? "No grind for the other basket: this grinder has no range for it." : "Grind moved to the same place in the other basket's range: a starting point."); }
@@ -589,7 +608,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const steps = onAiden?.steps ?? scaleStepTimes(water !== r.waterG ? scaleSteps(r.steps as Step[], r.waterG, water) : r.steps, factor);
         const targetSec = scaleTarget(r.targetSec, factor); // the target moves with the steps, like Brew setup's
         return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: onAiden ? onAiden.tempC : r.tempC, ...(onAiden ? { aiden: onAiden.aiden } : {}),
-          grinder: target && !ground ? { id: target.id, name: target.name } : null, ...(ground ? { preGround: true, grindSize: bagRow.grindSize ?? null } : {}), grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
+          grinder: target && !ground ? { id: target.id, name: target.name } : null, ...(ground ? { preGround: true, grindSize: bagRow.grindSize ?? null } : isBlade(target) ? { grindSize: bladeSize, grindTimeSec: sameBlade ? r.grindTimeSec ?? null : null, ...(last ? { lastTimed: { grindTimeSec: last.grindTimeSec, grindSize: last.grindSize ?? null, doseG: last.doseG, method: last.method, rating: last.rating ?? null } } : {}) } : {}), grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
           hasRange: Boolean(!ground && target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, why, steps,
           ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}),
           // The drink it makes, as the recipe has it: Brew setup scales the shot, not the milk.
@@ -622,7 +641,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       const setup = s.recipeId != null ? runTool("brew_setup", { recipeId: s.recipeId, ...(s.doseG != null ? { doseG: s.doseG } : {}), ...(s.waterG != null ? { waterG: s.waterG } : {}), ...(s.bagId != null ? { bagId: s.bagId } : {}), ...(s.grinderId != null ? { grinderId: s.grinderId } : {}),
         ...(s.aidenBasket ? { aidenBasket: s.aidenBasket } : {}), ...(s.aidenRatio != null ? { aidenRatio: s.aidenRatio } : {}), ...(s.aidenPulses != null ? { aidenPulses: s.aidenPulses } : {}), ...(s.aidenRatio != null && s.tempC != null ? { aidenTempC: s.tempC } : {}) }) : null;
       const bag = s.bagId != null ? runTool("get_bag", { id: s.bagId }) : null;
-      return { brewSetup: { onScreen: { doseG: s.doseG ?? null, waterG: s.waterG ?? null, tempC: s.tempC ?? null, grindSetting: s.grindSetting ?? null, grinderId: s.grinderId != null && grinder(s.grinderId) ? s.grinderId : null,
+      return { brewSetup: { onScreen: { doseG: s.doseG ?? null, waterG: s.waterG ?? null, tempC: s.tempC ?? null, grindSetting: s.grindSetting ?? null, ...bladeFields(s), grinderId: s.grinderId != null && grinder(s.grinderId) ? s.grinderId : null,
         ...(s.drink || s.milkG != null || s.milkType ? { drink: s.drink ?? null, milkG: s.milkG ?? null, milkType: s.milkType ?? null } : {}) },
         recipeAsSetUp: setup?.error ? null : setup, bag: bag?.error ? null : bag } };
     }

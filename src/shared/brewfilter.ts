@@ -1,6 +1,7 @@
 // Brew Log search and filters, on the shared facet engine (filters.ts). A brew is filtered together
 // with its Stash bag (`bag`), so roaster, origin, roast level and process come from the bag.
-import { groundWith, preGroundWords } from "./grindsize.js";
+import { bladeWords } from "./blade.js";
+import { groundWith, preGroundWords, sizeLabel } from "./grindsize.js";
 import { METHOD_LABELS, type Method } from "./grind.js";
 import { bagVarieties, blendOrSingle, elevationBandsOf, originsOf, processesOf, speciesOf, type Component } from "./composition.js";
 import { fold, localDay, matchesFilters, ratingValue, type DateDef, type FacetDef, type Filters } from "./filters.js";
@@ -13,6 +14,7 @@ export interface FilterBrew {
   /** Bought ground, and its size (then there's no grinder). */
   preGround?: boolean;
   grindSize?: string | null;
+  grindTimeSec?: number | null;
   grinderName: string | null;
   grindSetting?: number | string | null;
   method: string | null;
@@ -72,6 +74,8 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   { id: "method", label: "Grind category", get: (b) => methodLabel(b.method) },
   { id: "brewer", label: "Brewer", get: (b) => b.brewerName },
   { id: "grinder", label: "Grinder", get: groundWith },
+  // In words: pre-ground coffee, and what came out of a blade grinder.
+  { id: "grindSize", label: "Grind size", get: (b) => sizeLabel(b.grindSize) },
   { id: "water", label: "Water", get: (b) => b.waterName },
   { id: "drink", label: "Drink", get: (b) => b.drink },
   { id: "milk", label: "Milk", get: (b) => b.milkType },
@@ -90,7 +94,7 @@ export function brewMatchesQuery(b: BrewItem, query: string): boolean {
   const hay = fold([
     ...BREW_FACETS.map((f) => f.get(b)).flat(), b.coffee, b.notes, ...(b.bag?.tastingNotes ?? []),
     decafWords(b.bag?.decaffeination), ...(b.bag?.components ?? []).map((part) => decafWords(part.decaffeination)),
-    preGroundWords(b), b.grindSetting != null ? String(b.grindSetting) : "", b.doseG != null ? `${b.doseG}g` : "", b.waterG != null ? `${b.waterG}g` : "",
+    preGroundWords(b), bladeWords(b), b.grindSetting != null ? String(b.grindSetting) : "", b.doseG != null ? `${b.doseG}g` : "", b.waterG != null ? `${b.waterG}g` : "",
     day, month,
   ].filter(Boolean).join(" \u0000 "));
   return words.every((w) => hay.includes(w));

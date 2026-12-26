@@ -17,7 +17,8 @@
 import { versionMatch } from "./variants.js";
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "./decaffeination.js";
-import { GRIND_SIZE_LABELS, isGrindSize } from "./grindsize.js";
+import { GRIND_SIZE_LABELS, isGrindSize, type GrindSize } from "./grindsize.js";
+import { isBlade } from "./blade.js";
 import { M_PER_FT, MAX_ELEVATION_M, tidyElevation } from "./elevation.js";
 import { pruneToSchema, realDate } from "./jsonschema.js";
 import { METHODS, METHOD_LABELS, convertSetting, fmtGrind, rangeFor, toGrindNumber, type GrinderLike, type Method } from "./grind.js";
@@ -221,12 +222,14 @@ export interface RecipeBase {
   targetSec?: number | null;
   /** The drink and milk (milkKey); absent in bases kept before milk drinks (= none). */
   milk?: string;
+  /** A blade grinder's size and time; absent in bases kept before there were any (= none). */
+  grindSize?: string | null; grindTimeSec?: number | null;
   /** Source steps read into the notes instead of into the timer. */
   prepSteps?: number[];
 }
 export function recipeBase(r: {
   name?: string | null; method?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; brewerId?: string | null; brewerName?: string | null;
-  grinderId?: string | null; grinderName?: string | null; grindSetting?: number | null; steps?: Step[] | null; notes?: string | null; targetSec?: number | null;
+  grinderId?: string | null; grinderName?: string | null; grindSetting?: number | null; grindSize?: string | null; grindTimeSec?: number | null; steps?: Step[] | null; notes?: string | null; targetSec?: number | null;
   drink?: string | null; milkG?: number | null; milkType?: string | null;
 }): RecipeBase {
   return {
@@ -235,6 +238,7 @@ export function recipeBase(r: {
     grindSetting: r.grindSetting ?? null,
     steps: JSON.stringify((r.steps ?? []).map((s) => [s.label.trim(), s.detail?.trim() || null, s.targetWaterG ?? null, s.atSec ?? null, ...(s.coffeejsonIndex == null ? [] : [s.coffeejsonIndex])])),
     notes: (r.notes ?? "").trim(), targetSec: r.targetSec ?? null, milk: milkKey(r),
+    ...(r.grindSize ? { grindSize: r.grindSize } : {}), ...(r.grindTimeSec != null ? { grindTimeSec: r.grindTimeSec } : {}),
   };
 }
 /** A RecipeBase milk value back as fields. */
@@ -255,6 +259,8 @@ export interface ImportedRecipe {
     targetSec: number | null;
     /** A `milk` addition: its mass and, when its note names a milk Brewlab knows, the milk. */
     milkG?: number | null; milkType?: string | null; drink?: string | null;
+    /** On your blade grinder: the recipe's size, and its time when it was written for one. */
+    grindSize?: GrindSize | null; grindTimeSec?: number | null;
   };
   /** The sender's grind in words ("Comandante C40, 22 clicks"), if any. */
   statedGrind: string | null;
@@ -479,7 +485,12 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   if (size || microns) notes.push(`Grind size in the recipe: ${[size, microns ? `about ${microns} µm` : null].filter(Boolean).join(", ")}.`);
   const grind = grindOptions(ctx, grinderRef, setting, method, warnings);
   const pick = grind.find((o) => o.how === "same") ?? grind.find((o) => o.setting != null) ?? null;
-  if (!pick && (setting || size || microns)) warnings.push(`Grind: no setting was filled in${setting ? " (Brewlab couldn't work one out for your grinders)" : ""}. Choose one in the editor${size ? ` (the recipe says ${size})` : ""}.`);
+  // A blade grinder has no dial to convert to, but it can go by the recipe's size. Its setting, when the sender had one too, is a time.
+  const blades = ctx.gear.filter((x) => x.type === "grinder" && isBlade(x));
+  const time = /^(\d{1,3}) ?(?:s|secs?|seconds?)$/i.exec(setting ?? ""), bladeTime = time && Number(time[1]) >= 1 && Number(time[1]) <= 600 ? Number(time[1]) : null;
+  const blade = pick ? null : blades.find((x) => bladeTime != null && x.name.toLowerCase() === grinderRef?.label.toLowerCase()) ?? (isGrindSize(g.size) ? blades[0] ?? null : null);
+  const bladeGrind = blade ? { grindSize: isGrindSize(g.size) ? g.size : null, grindTimeSec: blade.name.toLowerCase() === grinderRef?.label.toLowerCase() ? bladeTime : null } : null;
+  if (!pick && !blade && (setting || size || microns)) warnings.push(`Grind: no setting was filled in${setting ? " (Brewlab couldn't work one out for your grinders)" : ""}. Choose one in the editor${size ? ` (the recipe says ${size})` : ""}.`);
 
   // Steps, in order. A step pours when it has a time and a water target, whatever its kind. Prep before anything is
   // timed or poured goes to the notes (Brewlab's timer starts at the first step).
@@ -601,7 +612,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
 
   const draft: ImportedRecipe["draft"] = {
     name, method, brewerId: brewer?.id ?? null, brewerName: brewer?.name ?? brewerRef?.label ?? null, doseG, waterG, tempC,
-    grinderId: pick?.grinderId ?? null, grinderName: pick?.name ?? null, grindSetting: pick?.setting ?? null, steps,
+    grinderId: pick?.grinderId ?? blade?.id ?? null, grinderName: pick?.name ?? blade?.name ?? null, grindSetting: pick?.setting ?? null, ...(bladeGrind ?? {}), steps,
     notes: notes.join("\n\n").slice(0, 5000) || null, coffee: null, inventoryId: null, targetSec: finish,
     ...(milkG != null || milkType || drink ? { milkG, milkType, drink } : {}),
   };
@@ -629,7 +640,7 @@ const variantMatch = (stated: string | null, g: GearRef) => versionMatch(stated 
 
 /** A setting for each of the person's grinders, from the sender's grinder and setting. */
 function grindOptions(ctx: ReadContext, ref: { id: string | null; label: string; variant: string | null } | null, setting: string | null, method: Method | null, warnings: string[]): GrindOption[] {
-  const mine = ctx.gear.filter((g) => g.type === "grinder");
+  const mine = ctx.gear.filter((g) => g.type === "grinder" && !isBlade(g));
   const cjId = ref?.id ?? null, variant = ref?.variant ?? null, shown = text(variant, 40);
   // The same grinder: its id, unless both sides name a variant and they differ (an Ode Gen 2 setting means nothing on a Gen 1).
   const byId = cjId ? mine.filter((g) => g.coffeejsonId && canon(g.coffeejsonId, ctx) === cjId) : [];
@@ -831,6 +842,8 @@ export interface RecipeOut {
   steps: Step[]; notes: string | null; brewerId?: string | null; brewerName?: string | null; grinderId?: string | null; grinderName?: string | null;
   targetSec?: number | null;
   drink?: string | null; milkG?: number | null; milkType?: string | null;
+  /** On a blade grinder: how coarse (the format's `grind.size`) and how long (its `setting`, in words). */
+  grindSize?: string | null; grindTimeSec?: number | null;
 }
 export interface WriteContext {
   /** CoffeeJSON's gear registry, as for reading. */
@@ -885,7 +898,8 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   });
   const grinder = gearObj(gear.grinder, gear.grinderName, ctx);
   const brewer = gearObj(gear.brewer, gear.brewerName, ctx);
-  const setting = r.grindSetting != null ? fmtGrind(r.grindSetting, gear.grinder) : null;
+  const setting = r.grindSetting != null ? fmtGrind(r.grindSetting, gear.grinder) : r.grindTimeSec != null ? `${r.grindTimeSec} s` : null;
+  const grindSize = r.grindSetting == null && isGrindSize(r.grindSize) ? r.grindSize : null;
   const french = gear.brewer?.category === "french-press";
   // The drink's paragraph once (a copy already in the notes isn't repeated); a note of the person's own stays as written.
   const dn = drinkNote(r);
@@ -899,7 +913,7 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
     coffee: { value: r.doseG, unit: "gram" },
     ...(espresso ? { yield: { value: r.waterG, unit: "gram" } } : { water: { value: r.waterG, unit: "gram" } }),
     ...(r.tempC != null ? { water_temp: { value: r.tempC, unit: "celsius" } } : {}),
-    ...(grinder || setting ? { grind: { ...(grinder ? { grinder } : {}), ...(setting ? { setting } : {}) } } : {}),
+    ...(grinder || setting || grindSize ? { grind: { ...(grinder ? { grinder } : {}), ...(setting ? { setting } : {}), ...(grindSize ? { size: grindSize } : {}) } } : {}),
     ...(steps.length ? { steps } : {}),
     ...(r.targetSec != null ? { finish_s: r.targetSec } : lastFinish ? { finish_s: r.steps.at(-1)!.atSec } : {}),
     ...(milkAddition(r) ? { additions: [milkAddition(r)] } : {}),
@@ -1096,10 +1110,11 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
   else if (now.doseG !== was.doseG) overlay(out, fresh, out.water != null || out.yield != null ? ["ratio"] : ["basis", "water", "yield", "ratio"]);
   if (now.tempC !== was.tempC) overlay(out, fresh, ["water_temp"]);
   if (now.brewer !== was.brewer) overlay(out, fresh, ["brewer"]);
-  if (now.grinder !== was.grinder || now.grindSetting !== was.grindSetting) {
-    // Brewlab owns the grinder and setting; the sender's size and microns stay.
+  const sizeChanged = (now.grindSize ?? null) !== (was.grindSize ?? null);
+  if (now.grinder !== was.grinder || now.grindSetting !== was.grindSetting || sizeChanged || (now.grindTimeSec ?? null) !== (was.grindTimeSec ?? null)) {
+    // Brewlab owns the grinder and setting; the sender's microns stay, and their size unless a blade grinder's was changed.
     const g: Obj = isObj(out.grind) ? { ...out.grind } : {};
-    overlay(g, isObj(fresh.grind) ? fresh.grind : {}, ["grinder", "setting"]);
+    overlay(g, isObj(fresh.grind) ? fresh.grind : {}, ["grinder", "setting", ...(sizeChanged ? ["size"] : [])]);
     if (Object.keys(g).length) out.grind = g; else delete out.grind;
   }
   const stepsChanged = now.steps !== was.steps, notesChanged = now.notes !== was.notes;

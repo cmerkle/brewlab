@@ -2,6 +2,7 @@
 // The server reads and writes the format (src/server/routes-coffeejson.ts). Opening shows what's in it: its coffees go to
 // the Stash through the bag editor, its recipes open as unsaved drafts in the recipe editor (linked to the coffee's bag),
 // and nothing is saved until the person saves it.
+import { GRIND_SIZE_LABELS } from "../../shared/grindsize";
 import { useEffect, useRef, useState } from "react";
 import { api, type Bag, type Recipe } from "../api";
 import { copyText, ErrorBox, Field, FullScreen, useData } from "../ui";
@@ -19,6 +20,8 @@ export function importedDraft(x: ImportedRecipe, bag?: { id: number; name: strin
   // The sender's setting is theirs; a converted one is Brewlab's own conversion and is labelled that way.
   const grindLine = pick?.how === "same" ? `Grind: ${x.statedGrind}, as the recipe says.`
     : pick?.how === "converted" ? `Grind: Brewlab's conversion for your ${pick.name} from the recipe's ${x.statedGrind} (not the recipe's own number${pick.note ? `; ${pick.note}` : ""}). Switching grinders converts it again.`
+    // On a blade grinder: the recipe's size (it has no dial to convert a setting to).
+    : x.draft.grindSize ? `Grind: ${GRIND_SIZE_LABELS[x.draft.grindSize].toLowerCase()}, as the recipe says. Your ${x.draft.grinderName} has no dial, so go by how it looks.`
     : null;
   // The bag the import flow resolved (a bag just added from the list wins over the match the reader found), else the reader's.
   const inventoryId = bag?.id ?? x.draft.inventoryId ?? null;

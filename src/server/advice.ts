@@ -2,6 +2,7 @@
 // tasted (everyone who drank it) and how it went (the brewer), with the rules of thumb in
 // catalog/brew-vocab.json or, when the person uses AI, the AI provider. Saved in brew_suggestions.
 import { preGroundWords } from "../shared/grindsize.js";
+import { bladeWords, isBlade } from "../shared/blade.js";
 import { fmtRatio, ratioOf } from "../shared/brew.js";
 import { targetWords } from "../shared/target.js";
 import { drinkWords } from "../shared/drinks.js";
@@ -26,8 +27,8 @@ const parse = (v: unknown) => { try { return JSON.parse(String(v)); } catch { re
 /** The grinder a brew used, as the grind maths needs it. */
 export function grinderOf(db: DB, id: string | null): GrinderLike | null {
   if (!id) return null;
-  const g = db.prepare("SELECT id, name, units, grindRanges FROM gear_items WHERE id=?").get(id) as any;
-  return g ? { id: g.id, name: g.name, units: g.units, grindRanges: parse(g.grindRanges) } : null;
+  const g = db.prepare("SELECT id, name, category, units, grindRanges FROM gear_items WHERE id=?").get(id) as any;
+  return g ? { id: g.id, name: g.name, category: g.category, units: g.units, grindRanges: parse(g.grindRanges) } : null;
 }
 
 /** The method a brew's grind sits in: the brew's own, else its brewer's default, else its recipe's. */
@@ -89,6 +90,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
       && firstTrial?.kind === "grind" && firstTrial.to != null && firstTrial.from != null
       ? [`If testing grind on this poorly rated brew, make a move at least as large as the rules trial (${grind(firstTrial.from)} to ${grind(firstTrial.to)}).`] : []),
     ...(input.programmed ? ["The brewer is a Fellow Aiden, which pours by itself: a bloom, then evenly spaced equal pulses. Nobody pours, stirs or swirls, so never suggest a hand technique. A technique trial may only change the number of pulses after the bloom (1 to 10): give the new number in `to`. Its temperature goes to 99 °C at most."] : []),
+    ...(isBlade(g) ? ["The grinder is a blade grinder: a grind change has no number (to: null). Longer grinding is finer, shorter is coarser. It grinds unevenly, so pulsing and shaking it between pulses, or sifting out the dust, is a fair technique to suggest."] : []),
     ...(input.ground ? ["The coffee was bought ground, so its grind can't change: never suggest another grind. Test temperature, coffee, water or technique instead."] : []),
     ...(input.automatic ? ["The brewer is a drip machine that brews by itself once started. Nobody pours, blooms or swirls, so never suggest a pouring technique. Suggest a temperature only if one is recorded."] : []),
     "Write for the brewer, briefly and concretely.",
@@ -96,7 +98,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     "## The brew",
     `- Recipe: ${b.recipeName ?? "none"}; grind category: ${input.method ?? "unknown"}; brewer: ${b.brewerName ?? "unknown"}`,
     `- Coffee: ${input.doseG ?? "?"} g; water: ${input.waterG ?? "?"} g${input.doseG && input.waterG ? ` (1:${(input.waterG / input.doseG).toFixed(1)})` : ""}; water temperature: ${input.tempC != null ? `${input.tempC} °C` : "not recorded"}`,
-    input.ground ? `- Grind: ${preGroundWords({ preGround: true, grindSize: b.grindSize })}` : `- Grinder: ${g?.name ?? b.grinderName ?? "unknown"}; setting: ${grind(input.grindSetting)}${range ? `; the grinder's range for this category: ${grind(range.low)} to ${grind(range.high)}` : ""}${er?.min != null && er?.max != null ? `; the dial goes from ${grind(er.min)} to ${grind(er.max)}` : ""}${er ? `; ${er.direction === "finer-up" ? "higher numbers are finer" : "higher numbers are coarser"}` : ""}${er?.notation === "thirds" ? "; it moves in thirds of a number" : er?.step ? `; it moves in steps of ${grind(er.step)}` : ""}${er?.safeMin != null || er?.safeMax != null ? `; stay ${[er?.safeMin != null ? `at or above ${grind(er.safeMin)}` : "", er?.safeMax != null ? `at or below ${grind(er.safeMax)}` : ""].filter(Boolean).join(" and ")}` : ""}${g ? `; trials are sized from burr contact, ${contactDial(g) != null ? `at ${grind(contactDial(g)!)}` : "assumed at 0 (not calibrated)"}` : ""}`,
+    input.ground ? `- Grind: ${preGroundWords({ preGround: true, grindSize: b.grindSize })}` : `- Grinder: ${g?.name ?? b.grinderName ?? "unknown"}; ${isBlade(g) ? `a blade grinder, no dial; ground: ${bladeWords(b) ?? "not recorded"}` : `setting: ${grind(input.grindSetting)}`}${range ? `; the grinder's range for this category: ${grind(range.low)} to ${grind(range.high)}` : ""}${er?.min != null && er?.max != null ? `; the dial goes from ${grind(er.min)} to ${grind(er.max)}` : ""}${er ? `; ${er.direction === "finer-up" ? "higher numbers are finer" : "higher numbers are coarser"}` : ""}${er?.notation === "thirds" ? "; it moves in thirds of a number" : er?.step ? `; it moves in steps of ${grind(er.step)}` : ""}${er?.safeMin != null || er?.safeMax != null ? `; stay ${[er?.safeMin != null ? `at or above ${grind(er.safeMin)}` : "", er?.safeMax != null ? `at or below ${grind(er.safeMax)}` : ""].filter(Boolean).join(" and ")}` : ""}${g ? `; trials are sized from burr contact, ${contactDial(g) != null ? `at ${grind(contactDial(g)!)}` : "assumed at 0 (not calibrated)"}` : ""}`,
     `- Water recipe: ${b.waterName ?? "not recorded"}; total time: ${b.totalTimeSec != null ? fmtSec(b.totalTimeSec) : "not recorded"}${b.targetSec != null ? `; target time ${fmtSec(b.targetSec)}${b.totalTimeSec != null ? ` (${targetWords(b.totalTimeSec, b.targetSec, input.targetMarginPct)})` : ""}` : ""}`,
     ...(drinkWords(b) ? [`- Made into: ${drinkWords(b)}. The rating and tasting notes may be of the drink: milk softens bitterness and acidity and hides thinness, so judge the shot (grind, dose, yield, time, temperature) and don't suggest milk changes.`] : []),
     bag ? `- Bag: ${bag.name}${bag.roaster ? ` from ${bag.roaster}` : ""}${bag.origin ? `, ${bag.origin}` : ""}${bag.processMethod ? `, ${bag.processMethod}` : ""}${bag.roastLevel ? `, ${bag.roastLevel} roast` : ""}${days != null ? `, ${days} days off roast` : ""}` : `- Coffee: ${b.coffee ?? "not recorded"}`,
@@ -127,7 +129,7 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
           : !sameTrialPours(latest, earlier, changed.length === 1 && changed[0] === "water", changed.length === 1 && changed[0] === "temp", changed.length === 1 && changed[0] === "dose") ? "the pours differed"
           : changed.length > 1 ? `several variables differed: ${changed.join(", ")}`
           : changed.length === 1 ? `only the recorded ${changed[0]} differed` : "the recorded setup matched";
-        lines.push(`- ${p.brewedAt.slice(0, 10)}: ${p.doseG} g / ${p.waterG} g, ${p.tempC ?? "?"} °C, grind ${p.preGround ? preGroundWords({ preGround: true, grindSize: p.grindSize }) : grind(p.grindSetting == null ? null : Number(p.grindSetting))}, ${p.totalTimeSec != null ? fmtSec(p.totalTimeSec) : "time ?"}; rating ${p.rating ?? "none"}; tasted ${parseTags(p.tasteTags).join(", ") || "—"}; process ${parseTags(p.processTags).join(", ") || "—"}${scales(p.sliders)}; compared with this brew, ${comparison}${a?.changes?.length ? `; suggested then: ${a.changes.map((c) => c.text).join("; ")} (${p.status})` : ""}`);
+        lines.push(`- ${p.brewedAt.slice(0, 10)}: ${p.doseG} g / ${p.waterG} g, ${p.tempC ?? "?"} °C, grind ${p.preGround ? preGroundWords({ preGround: true, grindSize: p.grindSize }) : bladeWords(p) ?? grind(p.grindSetting == null ? null : Number(p.grindSetting))}, ${p.totalTimeSec != null ? fmtSec(p.totalTimeSec) : "time ?"}; rating ${p.rating ?? "none"}; tasted ${parseTags(p.tasteTags).join(", ") || "—"}; process ${parseTags(p.processTags).join(", ") || "—"}${scales(p.sliders)}; compared with this brew, ${comparison}${a?.changes?.length ? `; suggested then: ${a.changes.map((c) => c.text).join("; ")} (${p.status})` : ""}`);
       }
     }
   }
@@ -186,6 +188,12 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
     let from: number | null = null;
     if (c.kind === "grind") {
       if (input.ground) continue;
+      // No dial to give a number for: longer or shorter, in the direction the brew's own answers call for.
+      if (isBlade(input.grinder)) {
+        const rule = reference?.kind === "grind" ? reference : null;
+        if (rule) changes.push({ ...rule, why: c.why || rule.why });
+        continue;
+      }
       from = input.grindSetting;
       const g = input.grinder, m = input.method;
       if (to == null && from != null && g && m) continue;

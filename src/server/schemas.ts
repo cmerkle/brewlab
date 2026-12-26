@@ -50,6 +50,8 @@ const date = z
 /** Bought ready ground (0/1 from the database reads as false/true), and its size. */
 const preGround = z.union([z.boolean(), z.literal(0).transform(() => false), z.literal(1).transform(() => true)]).optional();
 const grindSize = z.enum(GRIND_SIZES).nullable().optional();
+/** How long a blade grinder ran, in seconds. */
+const grindTimeSec = z.number().min(1, "Grind time must be at least 1 second").max(600, "Grind time must be at most 10 minutes").transform((n) => Math.round(n)).nullable().optional();
 
 /** The currency of a price (ISO 4217); left out = the household's. */
 const currency = z.string().refine((c) => currencyCode(c) != null, "Currency must be a three-letter code like USD or GBP").transform((c) => currencyCode(c)).nullable().optional();
@@ -86,6 +88,8 @@ export const RecipeSchema = z.object({
   grinderName: str(200),
   grindSetting: grind,
   grindSecondary: str(100),
+  grindSize,
+  grindTimeSec,
   /** What the shot was made into (espresso / moka: a drink from the list or typed), and the milk in it (grams, kind). */
   drink: str(60),
   milkG: z.number().min(0, "Milk can't be negative").max(2000, "Milk must be at most 2000 g").nullable().optional(),
@@ -141,6 +145,7 @@ export const BrewSchema = z.object({
   /** The coffee was bought ground: no grinder or setting. Left out = the bag's, unless a grinder is given. */
   preGround,
   grindSize,
+  grindTimeSec,
   /** What the shot was made into (espresso / moka: a drink from the list or typed), and the milk in it (grams, kind). */
   drink: str(60),
   milkG: z.number().min(0, "Milk can't be negative").max(2000, "Milk must be at most 2000 g").nullable().optional(),

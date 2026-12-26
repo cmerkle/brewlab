@@ -29,6 +29,8 @@ export interface TrialBrew {
   /** Bought ground (0/1 from the database), and its size. */
   preGround?: boolean | number | null;
   grindSize?: string | null;
+  /** How long a blade grinder ran (seconds). */
+  grindTimeSec?: number | null;
   sliders?: Record<string, number>;
   processTags: string[];
   steps: Step[] | null;
@@ -97,7 +99,7 @@ export function sameTrialSetup(a: TrialBrew, b: TrialBrew) {
     && a.brewerId === b.brewerId && (a.brewerId != null || a.brewerName === b.brewerName)
     && a.grinderId === b.grinderId && (a.grinderId != null || a.grinderName === b.grinderName)
     && (a.grindSecondary ?? "") === (b.grindSecondary ?? "")
-    && Boolean(a.preGround) === Boolean(b.preGround) && (a.grindSize ?? null) === (b.grindSize ?? null)
+    && Boolean(a.preGround) === Boolean(b.preGround) && (a.grindSize ?? null) === (b.grindSize ?? null) && (a.grindTimeSec ?? null) === (b.grindTimeSec ?? null)
     && a.waterId === b.waterId && (a.waterId != null || a.waterName === b.waterName);
 }
 

@@ -659,6 +659,14 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `groundFrom` reads it from a shop's name/options or a label only when clearly said and not also sold as whole beans. The freshness days are for
   whole beans: the coffee page says so, no numbers invented. CoffeeJSON: `form: "ground"`; the size has no place on a coffee (`leftOut`).
   Tests: `tests/preground.test.mjs`, e2e `pre-ground.mjs`.
+- **Blade grinders** (`src/shared/blade.ts`, `BladeFields` in GrindFields.tsx; owner's choices 2026-12-25): a grinder with category `blade-grinder`
+  (`isBlade`) has no units, burrs or ranges (saving drops them; the catalog rule refuses them; the gear editor and setup hide them). Its recipes and brews have
+  `grindSize` (the pre-ground sizes) + `grindTimeSec` (1–600 s, both optional) instead of `grindSetting` (`bladeValues`, `bladeWords`, `byBlade`). On a brew `grindSize`
+  is the bag's when `preGround`, else the blade grinder's. Never work a time out from a dial, a dose or another grinder: to a blade grinder = the method's
+  usual size (`usualSize`), from one = an empty setting with the target's range said; another dose = a note; `lastBladeUse` is the hint. It's left
+  out of the converter, comparison and dose/roast nudges (`useDialGrinders`). Advice for it is words only ("Grind a little longer (finer)", from/to null).
+  Dialing in and Insights chart grind time per blade grinder. CoffeeJSON: `grind.size` + `grind.setting` "12 s", read back only onto your own blade
+  grinder (someone else's time isn't yours). A grinder with saved settings can't be turned into one. Tests: `tests/blade.test.mjs`, e2e `blade-grinder.mjs`.
 - **Currency** (`src/shared/money.ts`, `src/server/rates.ts`; owner's choices 2026-12-25): one household setting, `settings.currency` (ISO 4217, default
   USD, the admin's; `CurrencyField` in `PrefsForm`). `inventory_items.price` is an amount in it with no currency of its own: changing the setting
   relabels, never converts (it asks first). Show money only with `useMoney()` / `fmtMoney` (the currency's own decimals), never a `$`. A price from

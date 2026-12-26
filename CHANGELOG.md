@@ -36,6 +36,13 @@
   Next cup and Recommend a brew don't suggest changing the grind. Filters, Insights, the assistant, links and photos of bags, Brewlab JSON
   and CoffeeJSON know about it too.
 
+- **Blade grinders.** A new kind of grinder, for one without a dial. Recipes and brews on it have a *Grind size* and, if you time it, a *Grind time*
+  in place of a grind setting. Brew setup shows how long you ran it last time. Moving a recipe to or from a blade grinder suggests the usual size or
+  shows the other grinder's range; it never makes up a setting or a time.
+- For a blade grinder, For next time says to grind a little longer or shorter, Dialing in and Insights chart the grind time, and the Grind guide lists the
+  size to look for per brew method. First-run setup, filters, the assistant, Recommend a brew, Brewlab JSON and CoffeeJSON know about it too.
+- A recipe card's grinder follows the recipe when you change its grinder in Edit, instead of staying on the old one until the page reloads.
+
 ## 0.25.1
 
 - CoffeeJSON: a step that stirs, waits or presses while the water goes to a target is named for what it is ("Stir", with its target)

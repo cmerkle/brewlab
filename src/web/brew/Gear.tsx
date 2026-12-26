@@ -1,3 +1,4 @@
+import { BLADE_GRINDER, isBlade } from "../../shared/blade";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { PROFILE_FORMATS } from "../../shared/aiden";
 import { exportItem } from "../ItemsTransfer";
@@ -57,7 +58,8 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
                     <header><h3>{g.name}</h3>{g.brand && <span className="eyebrow">{g.brand}</span>}</header>
                     {g.details && <p className="small muted gear-description" title={g.details}>{g.details}</p>}
                     {(g.type === "grinder" || !!g.variants?.length || used > 0) && <dl className="rows">
-                      {g.type === "grinder" && <>
+                      {isBlade(g) && <div><dt>Grind by</dt><dd>Size and time (no dial)</dd></div>}
+                      {g.type === "grinder" && !isBlade(g) && <>
                         <div><dt>Units</dt><dd>{g.units || "Numbered settings"}</dd></div>
                         {g.burrs && <div><dt>Burrs</dt><dd>{g.burrs}</dd></div>}
                         {g.grindRanges?.unsupported?.length ? <div><dt>Unsupported</dt><dd>{g.grindRanges.unsupported.map((m) => METHOD_LABELS[m]).join(", ")}</dd></div> : null}
@@ -87,7 +89,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
 
 type RangeForm = Partial<Record<Method, { low: number | null; high: number | null }>>;
 
-export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null };
+export type AssistantGearDraft = { name: string | null; type: GearT["type"] | null; brand: string | null; details: string | null; units: string | null; burrs: string | null; variants?: string[] | null; defaultMethod: Method | null; automatic?: boolean | null; /** A blade grinder (no dial). */ blade?: boolean | null };
 /**
  * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
@@ -112,7 +114,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
     profiles: (src?.profiles ?? null) as string | null,
     automatic: (src?.automatic ?? draft?.automatic) === true,
-    category: (src?.category ?? "") as string,
+    category: (src?.category ?? (draft?.type === "grinder" && draft.blade ? BLADE_GRINDER : "")) as string,
     coffeejsonId: src?.coffeejsonId ?? "",
     step: base?.step ?? null as number | null,
     min: base?.min ?? null as number | null,
@@ -205,13 +207,15 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     );
   };
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
+  // A blade grinder has no dial, burrs or ranges: none of that is asked for, or saved.
+  const blade = f.type === "grinder" && f.category === BLADE_GRINDER, dial = f.type === "grinder" && !blade;
 
   const save = async () => {
     if (saving) return;
     setError(null);
     if (f.type === "brewer" && !f.defaultMethod) return setError("Choose a grind category — it says which grind range this brewer uses.");
     let grindRanges: GrindRanges | null = null;
-    if (f.type === "grinder") {
+    if (dial) {
       if (f.secondaryEnabled && !f.secondaryLabel.trim()) return setError("Name the secondary adjustment, such as Micro setting.");
       if (f.safeMin != null && f.safeMax != null && f.safeMin > f.safeMax) return setError("The safe operating minimum must not exceed the maximum.");
       if (f.contactDial != null && ((f.min != null && f.contactDial < f.min) || (f.max != null && f.contactDial > f.max))) return setError("The burr contact point must be on the dial (between the physical min and max).");
@@ -243,14 +247,14 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
     const body = {
       ...(ownCare ? { care: ownCare.care } : {}),
       name: f.name, type: f.type, brand: f.brand || null, details: f.details || null,
-      units: f.type === "grinder" ? f.units || null : null, burrs: f.type === "grinder" ? f.burrs || null : null,
+      units: dial ? f.units || null : null, burrs: dial ? f.burrs || null : null,
       // A grinder's empty list stays unset, so the library can fill it in later, unless you cleared one ([] = none).
       variants: f.type === "brewer" || (f.type === "grinder" && (f.variants.some((v: string) => v.trim()) || src?.variants)) ? f.variants.map((s: string) => s.trim()).filter(Boolean) : null,
       defaultMethod: f.type === "brewer" ? f.defaultMethod : null, automatic: f.type === "brewer" ? f.automatic : null, profiles: f.type === "brewer" ? f.profiles : null, grindRanges,
       category: f.category || null,
       // Unchanged: left as it is (library gear keeps following the library's id until you set one).
       ...(f.coffeejsonId.trim() !== (src?.coffeejsonId ?? "") ? { coffeejsonId: f.coffeejsonId.trim().toLowerCase() } : {}),
-      ...(f.type === "grinder"
+      ...(dial
         ? { rangeInfo: {
             confidence: info.confidence ?? null,
             source: info.source?.trim() || null, note: info.note?.trim() || null,
@@ -316,8 +320,9 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
               .map(([c, l]) => <option key={c} value={c}>{l}</option>)}
           </select>
         </Field>
+        {blade && <p className="hint" data-testid="ge-blade">It has no dial, so your recipes and brews get a grind size and, if you time it, a grind time.</p>}
         <Field label="Brand" htmlFor="ge-brand"><ListTextInput single id="ge-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
-        <Field label="Details" htmlFor="ge-details" info={f.type === "grinder" ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
+        <Field label="Details" htmlFor="ge-details" info={dial ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
           <textarea id="ge-details" rows={2} value={f.details} onChange={(e) => set("details", e.target.value)} />
         </Field>
         <Field label="CoffeeJSON id" htmlFor="ge-coffeejson"
@@ -326,7 +331,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
           <input id="ge-coffeejson" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="none" value={f.coffeejsonId} onChange={(e) => set("coffeejsonId", e.target.value)} />
         </Field>
         </div>
-        {f.type === "grinder" && (
+        {dial && (
           <>
             <div className="group">
             <ListFields id="ge-var" label="Version" item="version" values={f.variants} onChange={(v) => set("variants", v)} placeholder="e.g. Gen 2"
@@ -624,7 +629,7 @@ function LibraryPicker({ onClose, onCustom, onAdded }: { onClose: () => void; on
                 <strong>{g.name}</strong>
                 <span className="muted small">
                   {g.type === "grinder"
-                    ? g.hasRanges ? `Grind ranges for ${g.methods.length} method${g.methods.length === 1 ? "" : "s"}${g.confidence ? ` · ${g.confidence}` : ""}` : "No grind ranges yet — you can add your own"
+                    ? g.hasRanges ? `Grind ranges for ${g.methods.length} method${g.methods.length === 1 ? "" : "s"}${g.confidence ? ` · ${g.confidence}` : ""}` : isBlade(g) ? "No dial: grind by size and time" : "No grind ranges yet — you can add your own"
                     : g.brand ?? ""}
                 </span>
               </div>

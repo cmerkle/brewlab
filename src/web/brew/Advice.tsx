@@ -1,6 +1,7 @@
 // How a brew tasted / went (tag fields) and "For next time" (brew improvement suggestions): the
 // card after a brew and on its Details page, the banner in Brew setup, and the follow-up that
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
+import { bladeWords } from "../../shared/blade";
 import { preGroundWords } from "../../shared/grindsize";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
@@ -350,7 +351,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   const newRecipe: Partial<Recipe> = {
     name: recipe ? `${recipe.name} (adjusted)` : `${brew.coffee ?? brew.brewerName ?? "Brew"} (trial)`,
     brewerId: brew.brewerId, brewerName: brew.brewerName, method: brew.method, coffee: brew.coffee,
-    doseG: brew.doseG, waterG: brew.waterG, tempC: brew.tempC, grindSetting: brew.grindSetting,
+    doseG: brew.doseG, waterG: brew.waterG, tempC: brew.tempC, grindSetting: brew.grindSetting, grindSize: brew.preGround ? null : brew.grindSize, grindTimeSec: brew.grindTimeSec,
     grinderId: brew.grinderId, grinderName: brew.grinderName, grindSecondary: brew.grindSecondary,
     steps: brewedSteps(brew.steps ?? [], brew.timeline),
     notes: [recipe?.notes, ...f.changes.filter((c) => c.kind === "technique").map((c) => c.text)].filter(Boolean).join("\n") || null,
@@ -359,7 +360,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
     drink: brew.drink ?? null, milkG: brew.milkG ?? null, milkType: brew.milkType ?? null,
   };
   if (!f.better) return <TrialDidNotHelp f={f} brew={brew} onDone={onDone} />;
-  const setup = [preGroundWords(brew) ?? fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,
+  const setup = [preGroundWords(brew) ?? bladeWords(brew) ?? fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,
     brew.tempC != null && temp.fmt(brew.tempC), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
   return (
     <section className="card stack" data-testid="follow-up">

@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useData, NumInput, usePref, CardHead } from "../ui";
-import { useGrinders } from "../grindui";
+import { useDialGrinders, useGrinders } from "../grindui";
+import { isBlade } from "../../shared/blade";
+import { sizeLabel, sizeRange } from "../../shared/grindsize";
+import { useBrewVocab } from "./Advice";
 import { METHODS, METHOD_LABELS, recommend, convertSetting, conversionSourceError, fmtDialReference, fmtGrindNumber, valueToDial, effectiveRanges, rangeFor, missingRange, canGrind, NO_DATA_MESSAGE, DRAFT_NOTE, type Method } from "../../shared/grind";
 
 export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
-  const grinders = useGrinders();
+  const all = useGrinders(), grinders = useDialGrinders(), blades = all.filter(isBlade);
+  const words = useBrewVocab();
   const [view, setView] = usePref<"grinders" | "compare">("guide.view", "grinders");
   return (
     <div className="stack">
-      <Converter onEditGrinder={onEditGrinder} />
+      {(grinders.length > 0 || !blades.length) && <Converter onEditGrinder={onEditGrinder} />}
       <CardHead title="Grind guide" info={<>{DRAFT_NOTE} — means the grinder can't do that method.</>} />
       <div><div className="seg big" role="group" aria-label="Grind guide view">
         <button type="button" className={view !== "compare" ? "on" : ""} aria-pressed={view !== "compare"} onClick={() => setView("grinders")}>By grinder</button>
@@ -26,7 +30,7 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
             })}</tr>)}</tbody>
           </table>
         </div>
-      </section> : <p className="hint">Add a grinder in Gear to compare ranges.</p>) : grinders.map((g) => {
+      </section> : <p className="hint">Add a grinder with a dial in Gear to compare ranges.</p>) : grinders.map((g) => {
         const r = effectiveRanges(g);
         const custom = Boolean(g.grindRanges && Object.keys(g.grindRanges.methods ?? {}).length);
         return (
@@ -64,12 +68,25 @@ export function Guide({ onEditGrinder }: { onEditGrinder: (id: string) => void }
           </section>
         );
       })}
+      {view !== "compare" && blades.map((g) => (
+        <section key={g.id} className="card" data-testid={`guide-${g.id}`}>
+          <header><h3>{g.name}</h3><span className="tag">no dial</span></header>
+          <p className="muted small">Go by how it looks. Grind in short pulses and shake it between them; longer is finer.</p>
+          <table className="guide">
+            <thead><tr><th>Method</th><th>Start</th><th>Range</th></tr></thead>
+            <tbody>{METHODS.map((m) => {
+              const sizes = words?.sizesFor?.[m] ?? [];
+              return <tr key={m}><td>{METHOD_LABELS[m]}</td><td><strong>{sizeLabel(sizes[0]) ?? "—"}</strong></td><td>{sizes.length > 1 ? sizeRange(sizes).replace(/^./, (c) => c.toUpperCase()) : "Single starting point"}</td></tr>;
+            })}</tbody>
+          </table>
+        </section>
+      ))}
     </div>
   );
 }
 
 function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
-  const grinders = useGrinders();
+  const grinders = useDialGrinders();
   const { gear } = useData();
   void gear;
   const [method, setMethod] = useState<Method>("pourover");

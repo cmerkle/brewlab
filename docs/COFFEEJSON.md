@@ -180,7 +180,7 @@ Written fresh:
 
 - Gear with a registry id goes as `{ id, label }` with the registry's name (and the size or version as `variant`
   for gear with exactly one), never your own name for it. Anything else goes as `custom` with its name.
-- The grind is your grinder's setting as text ("90 clicks").
+- The grind is your grinder's setting as text ("90 clicks"). A blade grinder has no dial: its `size`, and how long it ran as the setting ("12 s").
 - Brewlab's default step names are left out, and every string is NFC.
 - Output passes the format's runtime and authoring JSON Schemas. A round trip that carries members the authoring
   schema doesn't know passes the runtime schema (`tests/coffeejson.test.mjs`).
