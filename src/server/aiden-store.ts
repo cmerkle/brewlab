@@ -4,7 +4,9 @@
 import crypto from "node:crypto";
 import { type DB, nowIso } from "./db.js";
 import { visibleRow } from "./sharing.js";
-import { AIDEN_PROFILES, aidenProblems, portableAiden, profileBehind, readAidenProfile, sameProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
+import { asAidenRecipe, aidenAmountsFor } from "../shared/aidenfit.js";
+import { type AidenWater } from "../shared/aidenwater.js";
+import { AIDEN_PROFILES, aidenProblems, basketOf, portableAiden, profileBehind, readAidenProfile, sameProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
 
 export const aidenOf = (row: { aidenProfile?: string | null } | undefined): RecipeAiden | null => {
   try { return row?.aidenProfile ? JSON.parse(row.aidenProfile) : null; } catch { return null; }
@@ -26,6 +28,17 @@ export const aidenBehind = (row: any, a: RecipeAiden | null) => {
 /** A brewer you can see that takes Aiden profiles. */
 export const takesAiden = (db: DB, uid: number, brewerId: string | null | undefined) =>
   !!brewerId && visibleRow<{ type: string; profiles: string | null }>(db, uid, "gear", brewerId)?.profiles === AIDEN_PROFILES;
+
+/** Why the Aiden can't brew a recipe's amounts (more coffee than the basket takes, more water than its tank), or null. */
+export function aidenAmountProblem(r: { doseG: number; waterG: number; method?: string | null }, w: AidenWater): string | null {
+  const x = aidenAmountsFor(r.doseG, r.waterG, null, w, basketOf(r.waterG, r.method), r.method === "coldbrew");
+  return x.overTank ? `${r.waterG} ml is more than the Aiden's tank holds.` : x.over ? `${r.doseG} g is more than the batch basket's ${x.max} g limit and can overflow.` : null;
+}
+/** A recipe from the library for a brewer that takes Aiden profiles: as the Aiden brews it, with its settings (none for cold brew: that's the Aiden's own). */
+export function libraryForAiden<T extends { name: string; doseG: number; waterG: number; tempC: number | null; method?: string | null; steps: any[] }>(x: T, w: AidenWater): { recipe: T; aiden: RecipeAiden | null } {
+  const { doseG, waterG, tempC, method, steps, profile } = asAidenRecipe(x, null, w);
+  return { recipe: { ...x, doseG, waterG, tempC, method, steps }, aiden: profile && ({ profile, fromRecipe: null, gen: crypto.randomUUID() } as RecipeAiden) };
+}
 
 export const CHANGED_ELSEWHERE = "This recipe was changed somewhere else meanwhile. Go back and check it, then send it again.";
 export const NOT_AN_AIDEN = "This recipe's brewer isn't a Fellow Aiden. Pick your Aiden as the recipe's brewer first.";

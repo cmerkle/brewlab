@@ -640,11 +640,15 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  // Only the latest link's answer counts: typing another one while it's looked up drops the first.
+  const asked = useRef(0);
   const look = async () => {
+    if (busy) return;
+    const n = ++asked.current, now = () => asked.current === n;
     setBusy(true); setError(null);
-    try { setFound(await api.get(`/api/aiden/shared?link=${encodeURIComponent(link.trim())}`)); }
-    catch (e: any) { setError(e.message); }
-    finally { setBusy(false); }
+    try { const r = await api.get<{ profile: AidenProfile; link: string }>(`/api/aiden/shared?link=${encodeURIComponent(link.trim())}`); if (now()) setFound(r); }
+    catch (e: any) { if (now()) setError(e.message); }
+    finally { if (now()) setBusy(false); }
   };
   if (editing && found) {
     const r = recipeFromProfile(found.profile, dose ?? 20, basket, water ?? undefined);
@@ -664,7 +668,7 @@ export function ImportBrewLink({ onClose }: { onClose: () => void }) {
       <div className="stack form grouped" data-testid="aiden-import">
         <div className="group">
           <Field label="brew.link" htmlFor="ai-link">
-            <input id="ai-link" inputMode="url" placeholder="https://brew.link/p/…" value={link} onChange={(e) => { setLink(e.target.value); setFound(null); }}
+            <input id="ai-link" inputMode="url" placeholder="https://brew.link/p/…" value={link} onChange={(e) => { asked.current++; setBusy(false); setError(null); setLink(e.target.value); setFound(null); }}
               onKeyDown={(e) => { if (e.key === "Enter" && link.trim()) look(); }} autoFocus />
           </Field>
         </div>
