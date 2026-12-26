@@ -7,7 +7,7 @@ import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
+import { Switch, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -343,7 +343,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
               </select>
             </Field>
             <Field label="Burrs" htmlFor="ge-burrs"><ListTextInput single id="ge-burrs" value={f.burrs} suggestions={asSuggestions(used?.burrs)} onChange={(v) => set("burrs", v)} /></Field>
-            <label className="check"><input type="checkbox" checked={f.secondaryEnabled} onChange={(e) => set("secondaryEnabled", e.target.checked)} /> This grinder has a separate secondary adjustment</label>
+            <label className="check"><Switch checked={f.secondaryEnabled} onChange={(v) => set("secondaryEnabled", v)} /> This grinder has a separate secondary adjustment</label>
             {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" info="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
             </div>
             <div className="group-title inline-info">

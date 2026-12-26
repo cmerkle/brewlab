@@ -19,7 +19,7 @@ try {
   // The setting.
   await p.goto(`${BASE}/#/more/settings/discover`);
   const card = p.locator('[data-testid="brew-advice-settings"]');
-  await card.getByRole("group", { name: "Brew improvement suggestions" }).getByRole("button", { name: "On" }).click();
+  await card.getByRole("switch", { name: "Brew improvement suggestions" }).check();
   await card.getByRole("group", { name: "Use AI for suggestions" }).getByRole("button", { name: "Rules of thumb only" }).click();
   await p.waitForFunction(async () => (await (await fetch("/api/setup")).json()).settings.brewAdvice.useAi === false);
   check(true, "turned on in Settings → Discover & AI (rules of thumb only)");

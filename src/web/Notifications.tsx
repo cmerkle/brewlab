@@ -2,7 +2,7 @@
 // The server side is src/server/notify.ts.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import { CardHead, Field, fmtDate, useData, useDemo } from "./ui";
+import { Switch, CardHead, Field, fmtDate, useData, useDemo } from "./ui";
 import { useIsAdmin, useMe } from "./Auth";
 import { EmailCard } from "./Household";
 
@@ -146,9 +146,7 @@ export function NotificationSettings() {
 
       <section className="card stack" data-testid="notify-push">
         <CardHead title="Push on this device" info={<>Shows a notification even while Brewlab is closed. Turn it on separately on each phone or computer. It goes through your browser maker's push service (Apple, Google, Mozilla or Microsoft), encrypted so only your device can read it, and Brewlab's server needs internet access to send it. Signing out turns it off.</>}>
-          {!problem && <div className="seg big" role="group" aria-label="Push on this device">
-            {[true, false].map((v) => <button key={String(v)} disabled={busy} className={Boolean(here) === v ? "on" : ""} aria-pressed={Boolean(here) === v} onClick={() => { if (v !== Boolean(here)) void (v ? turnOn() : turnOff()); }}>{v ? "On" : "Off"}</button>)}
-          </div>}
+          {!problem && <Switch aria-label="Push on this device" disabled={busy} checked={Boolean(here)} onChange={(v) => (v ? turnOn() : turnOff())} />}
         </CardHead>
         {problem && <p className="note small" data-testid="push-problem">{problem}</p>}
         {!problem && !here && Notification.permission === "denied" && <p className="note small" data-testid="push-problem">Notifications are blocked for Brewlab here. Allow them in the device's or browser's settings first.</p>}
@@ -164,10 +162,7 @@ export function NotificationSettings() {
 
       <section className="card stack" data-testid="notify-email">
         <CardHead title="Email" info={<>Sent through your household's mail server to the address on your account.</>}>
-          {s.emailReady && <div className="seg big" role="group" aria-label="Email reminders">
-            {[true, false].map((v) => <button key={String(v)} disabled={busy || (v && !s.email)} className={n.email === v ? "on" : ""} aria-pressed={n.email === v}
-              onClick={() => act(() => saveNotify({ email: v }), v ? "Email reminders on" : "Email reminders off")}>{v ? "On" : "Off"}</button>)}
-          </div>}
+          {s.emailReady && <Switch aria-label="Email reminders" disabled={busy || (!n.email && !s.email)} checked={n.email} onChange={(v) => act(() => saveNotify({ email: v }), v ? "Email reminders on" : "Email reminders off")} />}
         </CardHead>
         {s.emailReady ? <>
           <form className="stack" onSubmit={(e) => { e.preventDefault(); void saveEmail(); }}>

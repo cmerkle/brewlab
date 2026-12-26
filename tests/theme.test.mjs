@@ -28,6 +28,7 @@ test("accents are adjusted until buttons, marks and charts are readable", () => 
     assert.ok(contrast(pal.chart, pal.surface) >= 3, `${where}: chart on a card`);
     assert.ok(contrast(pal.text, pal.accentSoft) >= 4.5, `${where}: text on the card wash`);
     assert.ok(contrast(pal.muted, pal.accentSoft) >= 4.5, `${where}: muted text on the card wash`);
+    assert.ok(contrast(pal.selText, pal.sel) >= 4.5, `${where}: what's picked`);
     assert.ok(contrast(pal.accent, pal.accentSoft) >= 3, `${where}: accent on the card wash`);
     assert.ok(contrast(pal.chart, pal.accentSoft) >= 3, `${where}: chart on the card wash`);
     for (const bg of [pal.surface, pal.surface2, pal.bg, pal.accentSoft]) assert.ok(contrast(pal.accentText, bg) >= 4.5, `${where}: accent text on ${bg}`);

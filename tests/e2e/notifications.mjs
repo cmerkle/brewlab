@@ -35,20 +35,20 @@ const open = async (hash, { push = true, device = "iPhone 13" } = {}) => {
   return { ctx, page };
 };
 const HASH = "#/more/settings/notifications";
-const on = (card) => card.getByRole("button", { name: "On", exact: true });
-const off = (card) => card.getByRole("button", { name: "Off", exact: true });
+const sw = (card) => card.getByRole("switch");
+const turned = (card, want) => card.locator(`[role="switch"]${want ? ":checked" : ":not(:checked)"}`).waitFor();
 
 { // An iPhone in Safari, not on the Home Screen: says what to do, no switch.
   const { ctx, page } = await open(HASH, { push: false });
   await page.getByTestId("push-problem").getByText(/add Brewlab to the Home Screen first/).waitFor();
-  assert.equal(await on(page.getByTestId("notify-push")).count(), 0);
+  assert.equal(await sw(page.getByTestId("notify-push")).count(), 0);
   await page.getByTestId("notify-what").getByText(/Gear care is off/).waitFor();
   await ctx.close();
 }
 const { ctx, page } = await open(HASH);
 const push = page.getByTestId("notify-push"), email = page.getByTestId("notify-email");
 { // On, kept over a reload, the hour, and off again.
-  await on(push).click();
+  await sw(push).check();
   await push.getByRole("button", { name: "Send a test" }).waitFor();
   assert.equal((await api("GET", "/api/notifications")).devices[0].label, "iPhone");
   await page.locator("#notify-hour").selectOption("18");
@@ -56,12 +56,12 @@ const push = page.getByTestId("notify-push"), email = page.getByTestId("notify-e
   await page.locator("#notify-when").selectOption("daily"); // straight after the hour: neither change is lost
   for (let i = 0; i < 50; i++) { const s = (await api("GET", "/api/setup")).settings.notifications; if (s.hour === 18 && s.when === "daily") break; await page.waitForTimeout(100); }
   await page.reload();
-  await push.locator('button[aria-pressed="true"]').getByText("On").waitFor();
+  await turned(push, true);
   assert.equal(await page.locator("#notify-hour").inputValue(), "18");
   assert.equal(await page.locator("#notify-when").inputValue(), "daily");
   // A second device, removed from here: it turns itself off the next time it opens.
   const two = await open(HASH, { device: "Pixel 5" });
-  await on(two.page.getByTestId("notify-push")).click();
+  await sw(two.page.getByTestId("notify-push")).check();
   await two.page.getByTestId("push-devices").getByText("iPhone").waitFor();
   await page.reload();
   await page.getByRole("button", { name: "Remove Chrome on Android" }).click();
@@ -70,7 +70,7 @@ const push = page.getByTestId("notify-push"), email = page.getByTestId("notify-e
   await two.page.waitForFunction(() => !localStorage.getItem("brewlab.push") && !localStorage.getItem("test.sub"));
   await two.ctx.close();
   await shot(page, "push-on");
-  await off(push).click();
+  await sw(push).uncheck();
   await push.getByRole("button", { name: "Send a test" }).waitFor({ state: "detached" });
   assert.deepEqual([(await api("GET", "/api/notifications")).devices.length, await page.evaluate(() => localStorage.getItem("test.sub"))], [0, null]);
 }
@@ -104,20 +104,20 @@ const push = page.getByTestId("notify-push"), email = page.getByTestId("notify-e
   await page.locator("#smtp-from").fill("Brewlab <brewlab@example.test>");
   await card.getByRole("button", { name: "Save" }).click();
   await page.locator("#notify-address").waitFor();
-  assert.equal(await on(email).isDisabled(), true, "no address yet");
+  assert.equal(await sw(email).isDisabled(), true, "no address yet");
   await page.locator("#notify-address").fill("alex@example.test");
   await email.getByRole("button", { name: "Save" }).click();
   await email.getByRole("button", { name: "Send a test" }).click();
   await page.getByText("Sent to alex@example.test.").waitFor();
   assert.equal(sink.messages.length, 1);
-  await on(email).click();
-  await email.locator('button[aria-pressed="true"]').getByText("On").waitFor();
+  await sw(email).check();
+  await turned(email, true);
   await shot(page, "email-on");
   assert.equal((await api("GET", "/api/setup")).settings.notifications.email, true);
   // Without an address there's nowhere to send: the switch goes off with it.
   await page.locator("#notify-address").fill("");
   await email.getByRole("button", { name: "Save" }).click();
-  await email.locator('button[aria-pressed="true"]').getByText("Off").waitFor();
+  await turned(email, false);
   await api("DELETE", "/api/auth/smtp");
   sink.close?.();
 }

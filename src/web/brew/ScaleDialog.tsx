@@ -13,7 +13,7 @@ import { keepForLater, newOpId, sendBrew, type SavedBrew } from "./brewQueue";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
-import { FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
+import { Switch, FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { DrankAmounts, pickKeys } from "./Drank";
@@ -1103,7 +1103,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, logWater); setLogTl(r.timeline); if (r.water !== logWater) setLogWater(r.water); }} />
           )}
           {techniqueTip && <div className="card stack"><p>{techniqueTip}</p>
-            <label className="check"><input type="checkbox" checked={techniqueTried} onChange={(e) => setTechniqueTried(e.target.checked)} />I tried this technique</label>
+            <label className="check"><Switch checked={techniqueTried} onChange={(v) => setTechniqueTried(v)} />I tried this technique</label>
           </div>}
           <WhoDrank value={drinkers} onChange={setDrinkers} self={brewerDrank} onSelf={setBrewerDrank} />
           <DrankAmounts idPrefix="lg" brew={{ waterG: logWater, doseG: logDose, method }} self={brewerDrank} mine={drankMl} onMine={setDrankMl} drinkers={drinkers} theirs={drinkerMl} onTheirs={setDrinkerMl} />

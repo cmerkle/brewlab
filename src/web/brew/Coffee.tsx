@@ -212,7 +212,7 @@ function BrewsCard({ bag, brews, dialogs, meId }: { bag: Bag; brews: Brew[]; dia
     <section className="card stack tight" data-testid="coffee-brews">
       <header className="row between">
         <h3 className="eyebrow">Brews <span className="muted small">{brews.length ? plural(brews.length, "cup") : ""}</span></h3>
-        {brews.length > 0 && <a className="small" href={`#/brew/log/bag-${bag.id}`}>In the Brew Log ›</a>}
+        {brews.length > 0 && <a className="link small" href={`#/brew/log/bag-${bag.id}`}>In the Brew Log ›</a>}
       </header>
       {brews.length === 0 ? <p className="muted small">No brews yet.</p> : (
         <ul className="log">
@@ -229,7 +229,7 @@ function RecipesCard({ bag, canRecommend, recipes, onBrew }: { bag: Bag; canReco
     <section className="card stack tight" data-testid="coffee-recipes">
       <header className="row between">
         <h3 className="eyebrow">Recipes</h3>
-        {recipes.length > 0 && <a className="small" href={`#/brew/recipes/bag-${bag.id}`}>In Recipes ›</a>}
+        {recipes.length > 0 && <a className="link small" href={`#/brew/recipes/bag-${bag.id}`}>In Recipes ›</a>}
       </header>
       {recipes.length === 0 ? <p className="muted small">No recipes are linked to this coffee. To link one, open it in <a href="#/brew/recipes">Recipes</a> and set its Coffee.{canRecommend ? " Or let AI write one: Recommend a brew… in the ⋯ menu above." : ""}</p> : (
         <ul className="plain coffee-recipes">
@@ -239,7 +239,7 @@ function RecipesCard({ bag, canRecommend, recipes, onBrew }: { bag: Bag; canReco
                 <strong>{r.name}</strong>
                 <span className="muted small">{[r.brewerName, `${r.doseG} g / ${r.waterG} g`, fmtRatio(ratioOf(r.doseG, r.waterG))].filter(Boolean).join(" · ")}</span>
               </span>
-              <button className="small-btn" onClick={() => onBrew(r)} aria-label={`Brew ${r.name}`}>Brew</button>
+              <button className="primary small-btn" onClick={() => onBrew(r)} aria-label={`Brew ${r.name}`}>Brew</button>
             </li>
           ))}
         </ul>

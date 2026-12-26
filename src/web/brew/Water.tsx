@@ -4,7 +4,7 @@ import { httpUrl } from "../../shared/url";
 import { exportItem } from "../ItemsTransfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type WaterCatalog, type WaterRecipe, type WaterTemplate } from "../api";
-import { useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
+import { Switch, useData, Field, FullScreen, ErrorBox, NumInput, useAction, Info, useInfo, useShared, Menu, useDiscardGuard } from "../ui";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import {
   AMOUNT_UNITS, CONCENTRATE_UNITS, VOLUME_UNITS, VOLUME_LABELS, hardness, unitsFor, fmtPpm, fmtAmount, fmtVolume,
@@ -256,7 +256,7 @@ export function WaterEditor({ water, onClose, draft, onSaved, resume, onEdit, wa
         <div className="check-info">
           <label htmlFor="wr-concentrate">Concentrate</label>
           {concentrateHelp.button}
-          <input type="checkbox" id="wr-concentrate" checked={f.concentrate} onChange={(e) => set("concentrate", e.target.checked)} />
+          <Switch id="wr-concentrate" checked={f.concentrate} onChange={(v) => set("concentrate", v)} />
           {concentrateHelp.panel}
         </div>
         </div>

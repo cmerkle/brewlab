@@ -24,7 +24,7 @@ export function BrewPage({ id }: { id: number }) {
   const { brews, loaded } = useData();
   const b = brews.find((x) => x.id === id);
   if (!loaded) return <p className="muted">Loading…</p>;
-  if (!b) return <p className="muted card" data-testid="brew-missing">This brew isn't in your log any more. <a href="#/brew/log">Brew Log ›</a></p>;
+  if (!b) return <p className="muted card" data-testid="brew-missing">This brew isn't in your log any more. <a className="link" href="#/brew/log">Brew Log ›</a></p>;
   return <BrewView b={b} />;
 }
 
@@ -152,7 +152,7 @@ function BrewView({ b }: { b: Brew }) {
             that.day != null ? `Day ${Math.floor(that.day)}` : null,
             that.open != null ? `${that.day == null ? "Open" : "open"} ${days(that.open)}` : null,
           ].filter(Boolean).join(" · ")}</p>
-          <a className="small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a>
+          <a className="link small" href={`#/brew/stash/bag-${bag.id}`}>{bag.name} ›</a>
         </section>
       )}
 
