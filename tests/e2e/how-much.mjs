@@ -8,6 +8,25 @@ const pot = await api("POST", "recipes", { name: "Big Pot", method: "batch", dos
 const cup = await api("POST", "recipes", { name: "One Cup", method: "pourover", doseG: 15, waterG: 250, steps: [] });
 const bag = await api("POST", "inventory", { name: "Harbor Lot", roaster: "Example Roasters", amountG: 500 });
 const browser = await chromium.launch();
+/** Two people sharing a small brew: it asks once someone else is ticked, and unticked it doesn't. */
+const sharedCup = async () => {
+  const context = await browser.newContext({ ...devices["iPhone SE"] }), page = await context.newPage();
+  await page.route("**/api/auth/me", async (route) => {
+    const r = await route.fetch(), me = await r.json(), user = me.user ?? { id: 1, name: "Alex" };
+    await route.fulfill({ response: r, json: { ...me, signin: true, user, household: [user, { id: 2, name: "Sam" }] } });
+  });
+  await page.goto(`${base}/#/brew/recipes`);
+  await page.getByTestId(`recipe-${cup.id}`).getByTestId("recipe-brew").click();
+  await page.getByRole("button", { name: "Log brew", exact: true }).click();
+  await page.locator("#lg-dose").waitFor();
+  assert.equal(await page.getByTestId("drank").count(), 0);
+  const sam = page.getByTestId("who-drank").getByLabel("Sam");
+  await sam.check();
+  assert.match(await page.getByTestId("drank").innerText(), /about 220 ml\. Leave it empty if you shared it evenly/);
+  await sam.uncheck();
+  assert.equal(await page.getByTestId("drank").count(), 0);
+  await context.close();
+};
 const page = await (await browser.newContext({ ...devices["iPhone SE"] })).newPage();
 const fromStash = async (name) => {
   await page.goto(`${base}/#/brew/stash`);
@@ -24,6 +43,7 @@ const saved = async () => {
 };
 const last = async () => (await api("GET", "brews"))[0];
 try {
+  await sharedCup();
   await fromStash("One Cup");
   assert.equal(await page.getByTestId("drank").count(), 0, "one cup doesn't ask");
   await saved();

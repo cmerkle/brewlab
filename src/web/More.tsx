@@ -936,7 +936,7 @@ function CaffeineLimitSettings() {
           <span className="muted">g</span>
         </span>
       </div>
-      <p className="hint">Saving a brew with this much water asks how much of it you drank, so a shared pot doesn't all count as your caffeine. Leave it empty to never be asked.</p>
+      <p className="hint">Saving a brew with this much water asks how much of it you drank, so a whole pot doesn't all count as your caffeine. A brew for more than one person always asks. Leave this empty to never be asked.</p>
     </section>
   );
 }

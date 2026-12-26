@@ -30,7 +30,7 @@ export function CaffeineInfo({ forLimit = false }: { forLimit?: boolean }) {
         </section>
         <section className="card stack">
           <h3>Your share and daily totals</h3>
-          <p>A shared brew is split evenly among the people marked in <strong>Who drank this?</strong> For a large brew, set <strong>How much did you drink?</strong> if you had only part of it. Insights adds up each person’s share of logged brews using the server’s configured timezone. Week and month bars show a daily average, including days with no logged brews.</p>
+          <p>A shared brew is split evenly among the people marked in <strong>Who drank this?</strong> For a large or shared brew, set <strong>How much did you drink?</strong> if you had only part of it. Insights adds up each person’s share of logged brews using the server’s configured timezone. Week and month bars show a daily average, including days with no logged brews.</p>
           {!forLimit && <p>The dashed line is the selected person’s daily limit, which they can set in Brewing settings.</p>}
         </section>
         <p className="muted small">Actual caffeine varies with the coffee and how it was brewed. The chart covers coffee logged in Brewlab. Sources: {model.sources.map((url, i) => <span key={url}>{i ? " · " : ""}<a href={url} target="_blank" rel="noreferrer">{new URL(url).hostname}</a></span>)}</p>

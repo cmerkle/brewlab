@@ -34,7 +34,7 @@ const GrindPercentagesSchema = z.record(z.string().min(1).max(100), z.partialRec
 const AmountRanges = z.array(z.object({ from: z.number(), to: z.number(), step: z.number() }).refine(validRange, "Each range needs a start, an end and a step.")).min(1).max(10).nullable();
 export const SettingsSchema = z.object({
   dailyCaffeineLimitMg: z.number().int().positive(),
-  /** Brews with at least this much water (g) ask how much of it you drank; null = never asked. */
+  /** Brews with at least this much water (g) ask how much of it you drank, as does any brew several people drank; null = never asked. */
   largeBrewG: z.number().min(1).max(5000).nullable(),
   /** The household's currency (ISO 4217): what bag prices are in. Changing it never changes an amount. */
   currency: z.string().refine((c) => currencyCode(c) === c, "isn't a currency code Brewlab knows"),

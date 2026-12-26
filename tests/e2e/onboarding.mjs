@@ -79,7 +79,7 @@ try {
   const hoff = p.locator('li[data-template="hoffmann-v60"]');
   await hoff.waitFor();
   const detail = await hoff.innerText();
-  check(/Comandante C40 24 clicks/.test(detail), `Hoffmann's V60 in Comandante clicks: ${detail.replace(/\s+/g, " ")}`);
+  check(/Comandante C40 at 24 clicks/.test(detail), `Hoffmann's V60 in Comandante clicks: ${detail.replace(/\s+/g, " ")}`);
   check(/°F/.test(detail), "temperatures shown in °F");
   check(!(await p.locator('li[data-template="aeropress-default"]').count()), "no recipes for gear they don't have");
   check(await hoff.locator("input").isChecked(), "pre-ticked");
