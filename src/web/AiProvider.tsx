@@ -106,7 +106,7 @@ export function AiProvider({ scope = "household", onChange }: { scope?: "househo
             </Field>
           )}
           <div className="row-actions">
-            {ai.saved && <button className="link" onClick={remove}>Remove</button>}
+            {ai.saved && <button className="link danger" onClick={remove}>Remove</button>}
             <button className="primary" onClick={save}>Save</button>
           </div>
         </>

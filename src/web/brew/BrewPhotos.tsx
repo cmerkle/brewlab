@@ -25,7 +25,7 @@ export function BrewPhotoFields({ id, photos, onChange, onProcessing, disabled }
       {photos.length > 0 && <ul className="plain brew-photos" data-testid="brew-photo-fields">
         {photos.map((photo, i) => <li key={photo} className="stack tight">
           <Photo src={photo} alt={`Brew photo ${i + 1}`} />
-          <button type="button" className="link small" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(photos.filter((p) => p !== photo))} disabled={disabled}>Remove</button>
+          <button type="button" className="link danger small" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(photos.filter((p) => p !== photo))} disabled={disabled}>Remove</button>
         </li>)}
       </ul>}
       {photos.length < MAX_BREW_PHOTOS && <ImagePicker id={id} label={photos.length ? "Add another photo" : "Add photos"}

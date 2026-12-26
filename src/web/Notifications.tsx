@@ -156,7 +156,7 @@ export function NotificationSettings() {
           <h3 className="small">{here ? "Also on" : "On"}</h3>
           <ul className="plain care-history" data-testid="push-devices">
             {others.map((d) => <li key={d.id} className="row"><span className="grow">{d.label} <span className="muted small">since {fmtDate(d.createdAt)}</span></span>
-              <button className="link small" disabled={busy} aria-label={`Remove ${d.label}`} onClick={() => run(async () => setS(await api.del<NotifyState>(`/api/notifications/devices/${d.id}`)), "Removed")}>Remove</button></li>)}
+              <button className="link danger small" disabled={busy} aria-label={`Remove ${d.label}`} onClick={() => run(async () => setS(await api.del<NotifyState>(`/api/notifications/devices/${d.id}`)), "Removed")}>Remove</button></li>)}
           </ul>
         </>}
         {s.devices.length > 0 && <div><button disabled={busy} onClick={() => test("push")}>{s.devices.length > 1 ? `Send a test to all ${s.devices.length} devices` : here ? "Send a test" : `Send a test to ${s.devices[0].label}`}</button></div>}

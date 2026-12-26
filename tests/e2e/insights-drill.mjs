@@ -86,7 +86,7 @@ try {
   const halfMg = Math.round(brew.caffeineMg / 2);
   await waitText(p.getByTestId("caffeine-today"), `${halfMg} / 275\u00a0mg estimated`);
   const average = p.getByTestId("kpi-caffeine");
-  await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 7)} mg`);
+  await waitText(average.locator(".num"), `${halfMg} mg`); // the first cup logged was today, so the average is over one day
   await waitText(average, `Today · ${halfMg} / 275\u00a0mg`); // the card says today's total against the limit too
   await caffeineHelp(average);
   await average.getByTestId("sparkline").waitFor();
@@ -242,6 +242,7 @@ try {
   await who(a, "Household").click();
   await tab(a, "Overview");
   await waitText(a.getByTestId("chart-ratings"), "household brews");
+  await waitText(a.getByTestId("kpi-caffeine"), "Per person");
   assert.equal(await a.getByTestId("chart-caffeine").count(), 0, "there is no household-wide caffeine limit");
   await a.getByTestId("chart-ratings").getByRole("button", { name: /^4★:.*brew/ }).click();
   await details(a).getByRole("button", { name: /Twin Hills/ }).click();

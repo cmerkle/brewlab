@@ -286,17 +286,17 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
   const remove = async () => {
     if (!item) return;
     const n = recipes.filter((r) => r.brewerId === item.id || r.grinderId === item.id).length;
-    if (!confirm(`Remove ${item.name}?${n ? ` ${n} recipe(s) keep working with the recorded name "${item.name}".` : ""}`)) return;
+    if (!confirm(`Delete ${item.name}?${n ? ` ${n} recipe(s) keep working with the recorded name "${item.name}".` : ""}`)) return;
     const ok = await act(async () => {
       await api.del(`/api/gear/${item.id}`);
       await reload(["gear", "recipes", "brews"]);
-    }, `${item.name} removed`);
+    }, `${item.name} deleted`);
     if (ok) onClose();
   };
 
   return (
     <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : "Add gear"} onClose={close}
-      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
+      footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
       <div className="stack form grouped">
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
             the library's, not the model's. */}

@@ -363,6 +363,18 @@ export function dailyCaffeine<T extends { brewedAt: string; caffeineMg?: number 
   return { buckets, average: counted ? total / counted : 0, today: days.at(-1)?.value ?? 0 };
 }
 
+/** The household's caffeine as an average person's: each person who had any in the period on their own, then the mean of them. */
+export function householdCaffeine<T extends { brewedAt: string; userId?: number; caffeineMg?: number | null; drinkers?: { id: number; drank?: boolean; drankShare?: number }[] }>(
+  cups: T[], range: { from: Date; to: Date }, unit: Unit = "day", dateOf = brewDate,
+) {
+  const by = new Map<number, (T & { drankShare?: number })[]>();
+  for (const cup of cups) for (const p of cup.drinkers?.length ? cup.drinkers.filter((x) => x.drank !== false) : [{ id: cup.userId ?? 1, drankShare: 1 }])
+    by.set(p.id, [...(by.get(p.id) ?? []), { ...cup, drankShare: p.drankShare }]);
+  const each = [...by.values()].map((c) => dailyCaffeine(c, range, unit, dateOf)).filter((x) => x.buckets.some((b) => b.value > 0));
+  const mean = (get: (x: (typeof each)[number]) => number) => each.reduce((a, x) => a + get(x), 0) / each.length;
+  return each.length ? { people: each.length, average: mean((x) => x.average), spark: each[0].buckets.map((_, i) => mean((x) => x.buckets[i]?.value ?? 0)) } : null;
+}
+
 /** Running total per day across the range, with the events that contributed that day. */
 export function cumulative<T>(events: InsightEvent<T>[], r: { from: Date; to: Date }) {
   let total = 0;
