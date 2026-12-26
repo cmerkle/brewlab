@@ -16,7 +16,7 @@ import { METHOD_LABELS, type Method } from "../../shared/grind";
 import {
   PERIODS, periodRange, previousRange, inRange, autoUnit, timeline, rankBy, bestRated, weekHours, WEEKDAYS, HOURS,
   ratingCounts, ratioCounts, gramsOf, brewsMade, cupsDrank, eventTimeline, RATIO_BINS, cumulative, gramsEvents, spendEvents, streak, kpis, costPerCup, costTimeline, COFFEE_FIELDS, brewBag, brewDate, byValue, coffeeValues,
-  pct, usesInRange, dailyCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
+  pct, usesInRange, dailyCaffeine, householdCaffeine, dayKey, calendarDateForZone, type InsightUse, type Period, type Unit, type InsightBag, type CoffeeField, type Ranked, type CoffeeUse, type InsightEvent,
 } from "../../shared/insights";
 import { StashTable } from "./StashTable";
 import { ChartCard, ColumnChart, RankChart, Heatmap, LineChart, DriverList, rateColor } from "./charts";
@@ -231,15 +231,19 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const used = useMemo(() => gramsEvents(d.drankInP, d.taps), [d]);
   const spend = useMemo(() => spendEvents(bags), [bags]);
   const usedTl = useMemo(() => eventTimeline(used, d.range, unit), [used, d, unit]);
-  const caffeine = useMemo(() => {
-    if (who === "household" || tab !== "overview") return null;
+  const caffeineRange = useMemo(() => {
     const today = brewDate(caffeineDay);
     const first = p === "all" ? d.drank.reduce((earliest, brew) => {
       const date = caffeineDate(brew.brewedAt);
       return date < earliest ? date : earliest;
     }, today) : null;
-    return dailyCaffeine(d.drank, periodRange(p, today, first), unit, caffeineDate);
-  }, [d.drank, who, tab, p, unit, caffeineDate, caffeineDay]);
+    return periodRange(p, today, first);
+  }, [d.drank, p, caffeineDate, caffeineDay]);
+  const caffeine = useMemo(() => (who === "household" || tab !== "overview" ? null : dailyCaffeine(d.drank, caffeineRange, unit, caffeineDate)),
+    [d.drank, who, tab, caffeineRange, unit, caffeineDate]);
+  // The household: an average person's, with no limit (each has their own).
+  const shared = useMemo(() => (who !== "household" || tab !== "overview" ? null : householdCaffeine(d.drank, caffeineRange, unit, caffeineDate)),
+    [d.drank, who, tab, caffeineRange, unit, caffeineDate]);
   // The same limit the caffeine chart shows (another person's is fetched; none for the household).
   const caffeineLimit = useCaffeineLimit(person?.id, settings.dailyCaffeineLimitMg);
   const costTl = useMemo(() => costTimeline(d.drankInP, d.taps, d.bagMap, d.range, unit), [d, unit]);
@@ -354,6 +358,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
         ...(caffeine ? [{ key: "caffeine" as const, label: "Avg daily caffeine", value: Math.round(caffeine.average).toLocaleString(),
           unit: "mg", featured: true, testId: "kpi-caffeine", action: <CaffeineInfo />, spark: caffeine.buckets.map((b) => b.value),
           sub: caffeineTodayWords(caffeine.today, caffeineLimit) }] : []),
+        ...(shared ? [{ key: "caffeine" as const, label: "Avg daily caffeine", value: Math.round(shared.average).toLocaleString(),
+          unit: "mg", featured: true, testId: "kpi-caffeine", action: <CaffeineInfo />, spark: shared.spark,
+          sub: `Per person · ${shared.people} ${shared.people === 1 ? "person" : "people"}` }] : []),
       ]} />
       <MetricCards label="Overview totals" max={3} tiles={[
         { key: "ratio", label: "Average ratio", value: d.k.avgRatio != null ? `1:${d.k.avgRatio}` : "—" },

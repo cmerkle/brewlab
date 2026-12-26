@@ -99,7 +99,7 @@ try {
   assert.doesNotMatch(await card.innerText(), /Hario V60 02/);
 
   await card.getByRole("button", { name: "Edit" }).click();
-  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   await card.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Add gear" }).click();
   assert.match(await page.getByTestId("add-new").innerText(), /filter library/);

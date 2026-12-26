@@ -90,7 +90,7 @@ function CareDialog({ gear, onClose }: { gear: Gear; onClose: () => void }) {
                   // Two on one day are told apart by their time.
                   const when = i.history.some((x) => x.id !== h.id && fmtDate(x.doneAt) === fmtDate(h.doneAt)) ? `${fmtDate(h.doneAt)}, ${new Date(h.doneAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : fmtDate(h.doneAt);
                   return <li key={h.id} className="row"><span className="grow">Done {when}</span>
-                  <button type="button" className="link small" disabled={busy} aria-label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")}>Remove</button></li>;
+                  <button type="button" className="link danger small" disabled={busy} aria-label={`Remove: ${i.label}, ${when}`} onClick={() => run(() => api.del<CareState>(`/api/care/${h.id}`), "Removed")}>Remove</button></li>;
                 })}
               </ul>}
             </section>
@@ -181,7 +181,7 @@ export function CareFields({ type, category, value, onChange }: Kind & { value: 
           {t ? <div className="care-added inline-info"><strong>{t.label}</strong><TaskInfo task={t} /></div>
             : <Field label="Reminder" htmlFor={`ge-care-${id}-label`}><input id={`ge-care-${id}-label`} value={v.label ?? ""} maxLength={60} placeholder="Replace the gasket" onChange={(e) => set(id, { label: e.target.value })} /></Field>}
           <IntervalFields id={`ge-care-${id}`} unit={unit} value={v} onChange={(p) => set(id, { mode: "own", ...p })} />
-          <button type="button" className="link small care-remove" aria-label={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onClick={() => remove(id)}>Remove</button>
+          <button type="button" className="link danger small care-remove" aria-label={`Remove reminder: ${t?.label ?? (v.label || "New reminder")}`} onClick={() => remove(id)}>Remove</button>
         </div>
       ))}
       <div className="group">

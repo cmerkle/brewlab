@@ -753,7 +753,7 @@ function PictureEditor() {
       <Avatar person={user} size={64} />
       <div className="row wrap">
         <button onClick={() => input.current?.click()}>{user.avatar ? "Change picture" : "Add a picture"}</button>
-        {user.avatar && <button className="link small" onClick={() => act(async () => { await api.del("/api/auth/me/avatar"); await reload(); }, "Picture removed")}>Remove</button>}
+        {user.avatar && <button className="link danger small" onClick={() => act(async () => { await api.del("/api/auth/me/avatar"); await reload(); }, "Picture removed")}>Remove</button>}
       </div>
       <input ref={input} type="file" accept="image/*" hidden data-testid="picture-input" onChange={(e) => { const f = e.target.files?.[0]; if (f) setCropping(f); e.target.value = ""; }} />
       {cropping && <AvatarCrop file={cropping} onCancel={() => setCropping(null)} onSave={upload} />}

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { beverageMl, drankShares, estimateCaffeineMg, caffeineShareMg } from "../dist/shared/caffeine.js";
-import { calendarDateForZone, dailyCaffeine, dayKey, periodRange } from "../dist/shared/insights.js";
+import { calendarDateForZone, dailyCaffeine, householdCaffeine, dayKey, periodRange } from "../dist/shared/insights.js";
 import { separateDecaffeination } from "../dist/shared/decaffeination.js";
 import { openDb } from "../dist/server/db.js";
 import { tidyBags } from "../dist/server/bags.js";
@@ -133,4 +133,16 @@ test("the daily average starts at the first cup ever logged", () => {
   assert.equal(dailyCaffeine([cup(20)], range).average, 300);
   assert.equal(dailyCaffeine([cup(18)], range).average, 100);
   assert.equal(dailyCaffeine([{ ...cup(1), brewedAt: new Date(2026, 9, 1).toISOString() }, cup(20)], range).average, 10, "brewing for longer than the period: all of it");
+});
+
+test("the household's average is per person: each by what they drank, then the mean", () => {
+  const range = periodRange("7d", new Date(2026, 11, 20, 12)), at = (d) => new Date(2026, 11, d, 9).toISOString();
+  const cups = [
+    { brewedAt: at(19), caffeineMg: 300, drinkers: [{ id: 1, drankShare: 2 / 3 }, { id: 2, drankShare: 1 / 3 }] },
+    { brewedAt: at(20), caffeineMg: 100, drinkers: [{ id: 1, drank: false, drankShare: 0 }, { id: 2, drankShare: 1 }] },
+  ];
+  const h = householdCaffeine(cups, range);
+  assert.equal(h.people, 2);
+  assert.equal(Math.round(h.average), 100, "200 mg over two days, and 200 mg over two days");
+  assert.equal(householdCaffeine([], range), null);
 });

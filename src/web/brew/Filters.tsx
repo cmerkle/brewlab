@@ -202,16 +202,16 @@ export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onC
     } finally { setSaving(false); }
   };
   const remove = async () => {
-    if (!item || !confirm(`Remove ${item.name}?`)) return;
+    if (!item || !confirm(`Delete ${item.name}?`)) return;
     const ok = await act(async () => {
       await api.del(`/api/filters/${item.id}`);
       setFilters((x) => x.filter((y) => y.id !== item.id));
-    }, `${item.name} removed`);
+    }, `${item.name} deleted`);
     if (ok) onClose();
   };
   return (
     <FullScreen title={item ? `Edit ${item.name}` : "Add a filter"} onClose={close}
-      footer={<div className="row">{item && <button className="danger" onClick={remove}>Remove</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
+      footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
       <div className="stack form grouped" data-testid="filter-form">
         <div className="group">
           <Field label="Name" htmlFor="fe-name"><input id="fe-name" ref={nameBox} aria-invalid={error != null && !f.name.trim() || undefined} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>

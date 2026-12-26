@@ -404,6 +404,7 @@ try {
   check(!(await p.locator('[data-testid="library-ranges"]').count()), "an untouched library grinder doesn't claim to differ from the library");
   await p.getByLabel("Cold brew low").fill("150");
   check((await p.locator('[data-testid="range-table"] .est-badge').count()) === 3, "typing your own value clears that row's est. badge");
+  p.once("dialog", (d) => d.accept()); // discard that edit
   await p.getByRole("button", { name: "Cancel" }).click();
 
   // Add gear: Brewers / Grinders tabs, kind chips, grinders grouped by brand, search across both tabs.
