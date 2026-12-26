@@ -6,6 +6,16 @@ import { fmtTime, useTemp } from "../ui";
 import { fmtG, machineSteps, type Step } from "../../shared/brew";
 import { againstTarget, fmtTarget } from "../../shared/target";
 
+/** The running time against the target. It changes every second past it, so a screen reader is told only when it gets there and when it's past. */
+export function TargetNow({ target, at, started = true, className, testId }: { target: number; at: ReturnType<typeof againstTarget>; started?: boolean; className: string; testId: string }) {
+  const t = fmtTarget(target), state = !started || at.state === "short" ? "before" : at.state === "in" ? "in" : "past";
+  const said = state === "in" ? `On target (${t})` : state === "past" ? `Past the target (${t})` : "";
+  return <>
+    <div className={`${className} ${state}`} data-testid={testId}>{state === "before" ? `Target ${t}` : state === "past" ? `${said} by ${at.diff} s` : said}</div>
+    <span className="sr-only" role="status" data-testid={`${testId}-said`}>{said}</span>
+  </>;
+}
+
 export function MachineBrewScreen({ brewer, dose, water, grind, grinderName, grindSecondary, tempC, steps, bag, waterName, target, margin, elapsed, stopped, onStart, onStop, onClear, onTimer }: {
   brewer: string; dose: number; water: number; grind: string; grinderName: string | null; grindSecondary: string; tempC: number | null; steps: Step[];
   bag: string | null; waterName: string | null; target: number | null; margin: number;
@@ -41,7 +51,7 @@ export function MachineBrewScreen({ brewer, dose, water, grind, grinderName, gri
           <p className="hint">Optional. Tap it as you start the brewer, and the time goes in the log{target != null ? ` next to the target of ${fmtTarget(target)}` : ""}.</p>
         </> : <>
           <div className="clock" data-testid="machine-clock">{fmtTime(elapsed)}</div>
-          {at && <p className="small muted" data-testid="machine-target" aria-live="polite">{at.state === "in" ? `On target (${fmtTarget(target!)})` : at.state === "short" ? `Target ${fmtTarget(target!)}` : `Past the target (${fmtTarget(target!)}) by ${at.diff} s`}</p>}
+          {target != null && at && <TargetNow className="small muted" testId="machine-target" target={target} at={at} />}
           {stopped ? <button type="button" className="link" onClick={onClear}>Clear the time</button> : <button type="button" onClick={onStop} data-testid="machine-stop">Stop when it's done</button>}
         </>}
       </section>
