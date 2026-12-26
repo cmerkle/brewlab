@@ -45,7 +45,7 @@ try {
   assert.equal(await p.locator("#lg-grind").inputValue(), "54");
   console.log("A version-one active C3 brew converts once and keeps its secondary setting.");
   await p.evaluate(() => localStorage.removeItem("brewlab.activeBrew"));
-  await p.goto(`${base}/#/brew/gear`);
+  await p.goto(`${base}/#/brew/gear/grinders`);
   await p.reload();
   await p.getByTestId("gear-custom").getByRole("button", { name: "Edit" }).click();
   const fits = await p.locator("#ge-unit-factor").evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; });

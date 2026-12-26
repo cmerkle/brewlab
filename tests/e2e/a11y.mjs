@@ -16,7 +16,8 @@ const SCREENS = [
   { name: "Insights", hash: "brew/insights" },
   { name: "Insights taste", hash: "brew/insights/taste" },
   { name: "Insights brewing", hash: "brew/insights/brewing" },
-  { name: "Gear", hash: "brew/gear" },
+  { name: "Gear", hash: "brew/gear/grinders" },
+  { name: "Gear brewers", hash: "brew/gear/brewers" },
   { name: "Water", hash: "brew/water" },
   { name: "Guide", hash: "brew/guide" },
   { name: "Discover", hash: "discover/board" },
@@ -34,7 +35,7 @@ const SCREENS = [
   } })),
   { name: "Freeze bag", hash: "brew/stash", act: async (p) => { await p.getByTestId("bag-1").getByRole("button", { name: /^More actions for/ }).click(); await p.getByRole("menuitem", { name: "Freeze…" }).click(); } },
   { name: "Storage history", hash: "brew/stash", act: async (p) => { await p.getByTestId("bag-1").getByRole("button", { name: /More actions for/ }).click(); await p.getByRole("menuitem", { name: "Storage history" }).click(); } },
-  { name: "Gear editor", hash: "brew/gear", act: (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },
+  { name: "Gear editor", hash: "brew/gear/grinders", act: (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },
 ];
 const results = [];
 for (const theme of ["dark", "light"]) {

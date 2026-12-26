@@ -115,7 +115,7 @@ try {
   await page.getByRole("button", { name: "Cancel" }).click();
 
   // The setting, and the brewer you press by hand.
-  await page.goto(`${base}/#/brew/gear`);
+  await page.goto(`${base}/#/brew/gear/brewers`);
   await page.reload();
   await page.getByTestId(`gear-${drip.id}`).getByRole("button", { name: "Edit", exact: true }).click();
   const auto = page.locator("#ge-automatic");

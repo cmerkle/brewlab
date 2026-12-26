@@ -44,7 +44,7 @@ try {
   const cone = await request("POST", "gear", { name: "Test cone", type: "brewer", category: "cone-dripper", defaultMethod: "pourover" });
 
   // Adding one: no dial, burrs or ranges are asked for.
-  await go("brew/gear");
+  await go("brew/gear/grinders");
   await page.getByRole("button", { name: "Add gear" }).click(); await page.getByTestId("add-blank").click();
   await page.fill("#ge-name", "Test blade");
   ok(await page.getByTestId("range-table").count() === 1, "a grinder has ranges to fill in");

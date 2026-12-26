@@ -242,7 +242,7 @@ try {
   await page.locator("#re-name").waitFor({ state: "detached" });
 
   // The gear editor shows (and keeps) the field.
-  await page.goto(`${base}/#/brew/gear`);
+  await page.goto(`${base}/#/brew/gear/brewers`);
   await page.reload();
   await page.getByTestId(`gear-${aiden.id}`).getByRole("button", { name: "Edit", exact: true }).click();
   const kind = page.locator("#ge-profiles"), field = page.locator(".field", { has: kind });

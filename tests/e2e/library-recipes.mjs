@@ -40,7 +40,7 @@ try {
   const candidates = ["hario-switch-03", "orea-z1", "fellow-aiden", "aeropress-xl"];
   const pick = candidates.map((id) => lib.find((g) => g.id === id)).find((g) => g && !gear.some((x) => x.catalogId === g.id || x.id === g.id));
   assert.ok(pick, "a library brewer with recipes that the demo lacks");
-  await page.goto(`${base}/#/brew/gear`);
+  await page.goto(`${base}/#/brew/gear/brewers`);
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-new").click();
   const libSheet = page.getByTestId("gear-library");

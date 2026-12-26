@@ -11,7 +11,7 @@ import { Stash } from "./brew/Stash";
 import { BrewLog } from "./brew/BrewLog";
 import { BrewPage } from "./brew/BrewPage";
 import { ItemsHost, importItems } from "./ItemsTransfer";
-import { Gear } from "./brew/Gear";
+import { Gear, GearTabs, gearEditArg } from "./brew/Gear";
 import { Water } from "./brew/Water";
 import { Insights, InsightsTabs } from "./insights/Insights";
 import { RatioCalculatorPage } from "./brew/RatioCalculator";
@@ -248,7 +248,7 @@ export function App() {
   const discoverTabs = useRef<HTMLElement>(null);
   useEffect(() => { discoverTabs.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [route.section, route.tab]);
   const go = (section: string, tab: string, arg = "") => (location.hash = `#/${section}/${tab}${arg ? "/" + encodeURIComponent(arg) : ""}`);
-  const editGrinder = (id: string) => go("brew", "gear", id);
+  const editGrinder = (id: string) => go("brew", "gear", gearEditArg(id));
 
   const [online, setOnline] = useState(navigator.onLine);
   const newVersion = useNewVersion();
@@ -362,6 +362,7 @@ export function App() {
       <DemoBar />
       {route.section === "more" && route.tab === "settings" && <SettingsTabs active={route.arg} />}
       {route.section === "brew" && route.tab === "insights" && <InsightsTabs active={route.arg} />}
+      {route.section === "brew" && route.tab === "gear" && <GearTabs active={route.arg} />}
       {route.section === "discover" && (
         <nav className="tabs" aria-label="Discover tabs" ref={discoverTabs}>
           {DISCOVER_TABS.map((t) => (
@@ -375,7 +376,7 @@ export function App() {
         {route.section === "brew" && route.tab === "guide" && <Guide onEditGrinder={editGrinder} />}
         {route.section === "brew" && route.tab === "stash" && <Stash view={route.arg} />}
         {route.section === "brew" && route.tab === "log" && (brewPage != null ? <BrewPage id={brewPage} /> : <BrewLog bagId={bagFilter} />)}
-        {route.section === "brew" && route.tab === "gear" && <Gear editId={route.arg || null} onEditDone={() => route.arg && go("brew", "gear")} />}
+        {route.section === "brew" && route.tab === "gear" && <Gear arg={route.arg} />}
         {route.section === "brew" && route.tab === "water" && <Water />}
         {route.section === "brew" && route.tab === "insights" && <Insights tab={route.arg} />}
         {route.section === "brew" && route.tab === "ratio" && <RatioCalculatorPage />}

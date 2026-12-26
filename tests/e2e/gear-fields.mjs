@@ -13,8 +13,8 @@ const page = await (await browser.newContext({ viewport: { width: 375, height: 6
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const list = page.getByTestId("ge-var"), add = page.getByTestId("ge-var-add"), focused = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.dataset.testid);
-const open = async (id) => {
-  await page.goto(`${base}/#/brew/gear`);
+const open = async (id, tab = "brewers") => {
+  await page.goto(`${base}/#/brew/gear/${tab}`);
   await page.reload();
   await page.getByTestId(`gear-${id}`).getByRole("button", { name: "Edit" }).click();
   await list.waitFor();
@@ -48,7 +48,7 @@ try {
   await save();
   assert.deepEqual(await variants(drip.id), ["Large"]);
 
-  await open(mill.id);
+  await open(mill.id, "grinders");
   await page.getByRole("button", { name: "Remove Gen 1" }).click();
   await page.getByRole("button", { name: "Remove Gen 2" }).click();
   await save();

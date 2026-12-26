@@ -260,6 +260,7 @@ html.tabbar .tabs:not(.small) {
   padding-right: calc(32px + env(safe-area-inset-right));
 }
 .tabs a, .tabs button { flex: 0 0 auto; text-decoration: none; color: var(--muted); padding: 6px 12px; border-radius: 999px; font-weight: 600; font-size: .9rem; white-space: nowrap; }
+.tabs .tab-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent-text); vertical-align: middle; }
 .tabs a.on, .tabs button.on { background: var(--fill-2); color: var(--text); }
 .tabs.small { padding: 0; background: none; border: 0; flex-wrap: wrap; }
 .tabs.small button { border: 0; background: none; }

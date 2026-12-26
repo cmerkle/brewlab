@@ -345,7 +345,7 @@ try {
   // Phase 5: suggest the custom grinder to the library (nothing is sent; a ready-to-submit entry).
   const gear = await (await fetch(`${BASE}/api/gear`)).json();
   const c40 = gear.find((g) => g.name === "Comandante C40");
-  await p.goto(`${BASE}/#/brew/gear`);
+  await p.goto(`${BASE}/#/brew/gear/grinders`);
   await p.locator(`[data-testid="gear-${c40.id}"]`).waitFor();
   check(!(await p.getByRole("heading", { name: /^Other/ }).count()), "Gear page lists only grinders and brewers");
   await p.locator(`[data-testid="gear-${c40.id}"]`).getByRole("button", { name: "Edit" }).click();
@@ -407,7 +407,7 @@ try {
   await p.getByRole("button", { name: "Cancel" }).click();
 
   // Add gear: Brewers / Grinders tabs, kind chips, grinders grouped by brand, search across both tabs.
-  await p.goto(`${BASE}/#/brew/gear`);
+  await p.goto(`${BASE}/#/brew/gear/brewers`);
   await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
   {
     const lib = p.getByTestId("gear-library");
@@ -427,8 +427,7 @@ try {
     await p.getByRole("button", { name: "Back" }).last().click();
     await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
     await lib.locator("li").first().waitFor();
-    check((await p.getByTestId("lib-tab-grinder").getAttribute("aria-selected")) === "true", "the picker reopens on the tab you used last");
-    await p.getByTestId("lib-tab-brewer").click();
+    check((await p.getByTestId("lib-tab-brewer").getAttribute("aria-selected")) === "true", "the picker opens on the Gear tab's kind");
     await p.getByLabel("Search the gear library").fill("comandante");
     await p.getByTestId("lib-empty").waitFor();
     const hint = await p.getByTestId("lib-empty").innerText();

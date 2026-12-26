@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased (after 0.26.0): coffee filters
+
+- **Gear is in tabs: Grinders and Brewers.** The page opens on the tab you used last, and + adds the kind you're looking at. With gear care on, a dot marks the tab with something due.
+
 ## Unreleased
 
 - **Recipes for a Fellow Aiden.** With an Aiden in your gear, a recipe for it is its brew profile. Edit recipe offers only what the Aiden can do: the single-serve or batch basket, the water amounts on its dial for that basket, ratios from 1:14 to 1:20 in half steps, coffee within the basket's limit, the bloom, equal pulses, and one temperature or one for each pour. *Save and send to Aiden* saves it and puts it on your Aiden, with a brew.link to share. Recipes from elsewhere are fitted when you open them, and every change is listed. See docs/AIDEN.md.

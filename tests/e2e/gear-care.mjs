@@ -16,7 +16,7 @@ const grinder = gear.find((g) => g.type === "grinder");
 const line = page.getByTestId(`care-${grinder.id}-grinder`);
 
 // Off by default: nothing on the Gear tab.
-await page.goto(`${BASE}/#/brew/gear`);
+await page.goto(`${BASE}/#/brew/gear/grinders`);
 await page.getByTestId(`gear-${grinder.id}`).waitFor();
 assert.equal(await page.locator(".care-line").count(), 0);
 
@@ -34,7 +34,7 @@ assert.equal((await api("GET", "/api/setup")).settings.gearCare.intervals.grinde
 await api("POST", "/api/brews", { doseG: 25, waterG: 400, grinderId: grinder.id });
 await page.reload();
 await page.getByTestId("care-dot").first().waitFor();
-await page.goto(`${BASE}/#/brew/gear`);
+await page.goto(`${BASE}/#/brew/gear/grinders`);
 await line.getByText("Due").waitFor();
 assert.match(await line.innerText(), /25 of 20 g/);
 
@@ -63,6 +63,7 @@ await page.getByRole("button", { name: "Back" }).first().click();
 // An espresso machine: the global reminder off, a backflush, a descale and one of its own, each on the card.
 assert.deepEqual(await page.locator('[data-testid^="care-setting-"]').count(), 0);
 const machine = await api("POST", "/api/gear", { name: "Test Machine", type: "brewer", category: "espresso-machine", defaultMethod: "espresso" });
+await page.getByTestId("gear-tab-brewers").click();
 await page.reload();
 const edit = () => page.getByTestId(`gear-${machine.id}`).getByRole("button", { name: "Edit" }).click();
 await page.getByTestId(`care-${machine.id}-machine`).waitFor();
@@ -118,7 +119,7 @@ await both.getByText("Due", { exact: true }).waitFor();
 await page.goto(`${BASE}/#/more/settings/brewing`);
 await card.getByRole("button", { name: "Off" }).click();
 await grams.waitFor({ state: "detached" });
-await page.goto(`${BASE}/#/brew/gear`);
+await page.goto(`${BASE}/#/brew/gear/grinders`);
 await page.getByTestId(`gear-${grinder.id}`).waitFor();
 assert.equal(await page.locator(".care-line").count(), 0);
 assert.equal((await api("GET", "/api/gear")).find((g) => g.id === grinder.id).care.grinder.amount, 1000);

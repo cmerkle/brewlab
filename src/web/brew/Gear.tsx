@@ -7,28 +7,78 @@ import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo } from "../ui";
+import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, getPref, setPref, Info, Menu, useInfo } from "../ui";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
 const TYPES = [
-  { id: "grinder", label: "Grinders" },
-  { id: "brewer", label: "Brewers" },
+  { id: "grinder", slug: "grinders", label: "Grinders" },
+  { id: "brewer", slug: "brewers", label: "Brewers" },
   // Retired type: older installs may still hold some; shown only then, so they can be removed.
-  { id: "other", label: "Other" },
+  { id: "other", slug: "other", label: "Other" },
 ] as const;
 
-export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone: () => void }) {
-  const { gear, recipes, settings, refreshCare } = useData();
+/** The Gear page's tabs (`#/brew/gear/<tab>`), and the piece of gear being edited (`…/edit_<id>`; "_" is never in an id). */
+type GearSection = (typeof TYPES)[number]["id"];
+const GEAR_TAB_PREF = "gear.tab";
+export const gearEditArg = (id: string) => `edit_${id}`;
+export const gearTabHref = (t: GearSection) => `#/brew/gear/${TYPES.find((x) => x.id === t)!.slug}`;
+/** What the address says: a tab, or a piece of gear on its own tab (a link from before the tabs has its bare id); else the tab last used on this device. */
+function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: string | null } {
+  const shown = (t: GearSection | undefined) => (t && (t !== "other" || gear.some((g) => g.type === "other")) ? t : null);
+  const named = TYPES.find((t) => t.slug === arg);
+  const item = named || !arg ? undefined : gear.find((g) => g.id === (arg.startsWith("edit_") ? arg.slice(5) : arg));
+  const last = TYPES.find((t) => t.id === getPref<string>(GEAR_TAB_PREF, "grinder"));
+  return { tab: shown(named?.id) ?? shown(item?.type) ?? shown(last?.id) ?? "grinder", editId: item?.id ?? null };
+}
+
+export function GearTabs({ active }: { active: string }) {
+  const { gear, settings, care } = useData();
+  const { tab } = gearRoute(active, gear);
+  const due = (t: GearSection) => settings.gearCare.enabled && care.items.some((i) => i.due && gear.some((g) => g.id === i.gearId && g.type === t));
+  return (
+    <nav className="tabs" aria-label="Gear sections" data-testid="gear-tabs">
+      {/* Views of one page, like Insights' tabs: switching replaces the history entry, so Back leaves Gear. */}
+      {TYPES.filter((t) => t.id !== "other" || gear.some((g) => g.type === "other")).map((t) => <a key={t.id} href={gearTabHref(t.id)} className={tab === t.id ? "on" : ""}
+        aria-current={tab === t.id ? "page" : undefined} data-testid={`gear-tab-${t.slug}`}
+        onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); location.replace(gearTabHref(t.id)); }}>
+        {t.label}{due(t.id) && <><span className="tab-dot" aria-hidden="true" /><span className="sr-only"> (gear care due)</span></>}</a>)}
+    </nav>
+  );
+}
+
+export function Gear({ arg }: { arg: string }) {
+  const { gear, recipes, settings, refreshCare, loaded } = useData();
+  const { tab, editId } = gearRoute(arg, gear);
+  useEffect(() => { if (loaded) setPref(GEAR_TAB_PREF, tab); }, [tab, loaded]);
+  const [land, setLand] = useState<GearSection | null>(null); // the tab to show once the open dialogs are closed
   // Someone else's brew, or a day gone by, may have made something due since the app opened.
   useEffect(() => { if (settings.gearCare.enabled) refreshCare().catch(() => {}); }, [settings.gearCare.enabled, refreshCare]);
   const [editing, setEditing] = useState<GearT | "new" | null>(null);
   const [picking, setPicking] = useState(false);
+  const kind: GearTab = tab === "brewer" ? "brewer" : "grinder";
+  const [blank, setBlank] = useState<GearTab>(kind);
   useAction("add-gear", () => setPicking(true));
-  useAction("add-custom-gear", () => setEditing("new"));
+  useAction("add-custom-gear", () => { setBlank(kind); setEditing("new"); });
   // A brewer just added (library or custom): offer the recipe library's recipes for it, if it has any you don't.
   const [offer, setOffer] = useState<{ id: string; name: string } | null>(null);
-  const added = async (g: GearT) => { if (g.type === "brewer" && (await hasLibraryRecipes(g.id))) setOffer({ id: g.id, name: g.name }); };
+  const added = async (g: GearT) => {
+    setLand(g.type); // the new piece is on its own tab
+    if (g.type === "brewer" && (await hasLibraryRecipes(g.id))) setOffer({ id: g.id, name: g.name });
+  };
+  // Changing the address while a dialog is open would rewrite the dialog's own history entry (Back then goes wrong), so wait for it to go.
+  const busy = Boolean(picking || editing || offer);
+  useEffect(() => {
+    if (!land || busy) return;
+    let timer = 0;
+    const go = () => {
+      if (history.state?.brewlabDialogDepth) { timer = window.setTimeout(go, 20); return; }
+      setLand(null);
+      if (location.hash !== gearTabHref(land)) location.replace(gearTabHref(land));
+    };
+    go();
+    return () => clearTimeout(timer);
+  }, [land, busy]);
   useEffect(() => {
     if (editId) {
       const g = gear.find((x) => x.id === editId);
@@ -37,17 +87,17 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
   }, [editId, gear]);
   const close = () => {
     setEditing(null);
-    onEditDone();
+    if (arg && !TYPES.some((t) => t.slug === arg)) setLand(tab); // opened by a link to this piece: on to its tab
   };
   return (
     <div className="stack">
-      {TYPES.map((t) => {
+      {TYPES.filter((t) => t.id === tab).map((t) => {
         const items = gear.filter((g) => g.type === t.id);
-        if (t.id === "other" && items.length === 0) return null;
         return (
           <section key={t.id}>
-            <h2 className="group eyebrow">{t.label}</h2>
-            {items.length === 0 && <p className="muted">None yet.</p>}
+            <h2 className="sr-only">{t.label}</h2>
+            {loaded && items.length === 0 && <div className="card"><p>No {t.label.toLowerCase()} yet.</p>
+              <div className="row wrap"><button className="primary" onClick={() => setPicking(true)}>Add from the library</button></div></div>}
             <div className="cards gear-cards">
               {items.map((g) => {
                 const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
@@ -80,8 +130,8 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
           </section>
         );
       })}
-      {picking && <LibraryPicker onClose={() => setPicking(false)} onCustom={() => { setPicking(false); setEditing("new"); }} onAdded={(g) => void added(g)} />}
-      {editing && <GearEditor item={editing === "new" ? null : editing} onClose={close} onCreated={(g) => void added(g)} />}
+      {picking && <LibraryPicker start={kind} onClose={() => setPicking(false)} onCustom={(t) => { setPicking(false); setBlank(t); setEditing("new"); }} onAdded={(g) => void added(g)} />}
+      {editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
       {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} />}
     </div>
   );
@@ -94,7 +144,7 @@ export type AssistantGearDraft = { name: string | null; type: GearT["type"] | nu
  * `template`: a library entry (GET /api/catalog/gear/:id) to start from: its specs, cited ranges and their source are
  * filled in, and Save installs it from the library (linked, so library updates still apply), then saves any changes.
  */
-export function GearEditor({ item, template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
+export function GearEditor({ item, startType = "grinder", template, onClose, draft, onSaved, onCreated, resume, onEdit, warnings, aiEdit, changes, onDiscard }: { item: GearT | null; /** A blank one's type (the tab it was added from). */ startType?: "grinder" | "brewer"; template?: GearT; onClose: () => void; draft?: AssistantGearDraft; onSaved?: () => void; /** A new item, once saved. */ onCreated?: (g: GearT) => void } & DraftProps) {
   const rangeHelp = useInfo("grind ranges", item?.library?.hasRanges && !item.library.rangesDiffer && !item.library.unitsDiffer
     ? <p data-testid="library-same">Same as the gear library's entry.</p> : null);
   const { reload, toast, recipes, act, care } = useData();
@@ -105,7 +155,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
   const used = useUsedValues();
   const [f, setF] = useState({
     name: src?.name ?? draft?.name ?? "",
-    type: (src?.type ?? (draft ? draft.type ?? "other" : "grinder")) as GearT["type"],
+    type: (src?.type ?? (draft ? draft.type ?? "other" : startType)) as GearT["type"],
     brand: src?.brand ?? draft?.brand ?? "",
     details: src?.details ?? draft?.details ?? "",
     units: src?.units ?? (draft ? draft.units ?? "" : "clicks"),
@@ -603,10 +653,10 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
 
 
 /** Add gear from the built-in library (an editable copy), or start a custom item. */
-function LibraryPicker({ onClose, onCustom, onAdded }: { onClose: () => void; onCustom: () => void; onAdded?: (g: GearT) => void }) {
+function LibraryPicker({ start, onClose, onCustom, onAdded }: { /** The tab it opens on. */ start: GearTab; onClose: () => void; /** Nothing fits: a blank one of the kind being looked at. */ onCustom: (t: GearTab) => void; onAdded?: (g: GearT) => void }) {
   const { reload, act } = useData();
   const [items, setItems] = useState<LibGear[] | null>(null);
-  const [tab, setTab] = usePref<GearTab>("gearLibraryTab", "brewer");
+  const [tab, setTab] = useState<GearTab>(start);
   const load = () => api.get<{ gear: LibGear[] }>("/api/catalog").then((c) => setItems(c.gear));
   useEffect(() => {
     load().catch(() => setItems([]));
@@ -620,7 +670,7 @@ function LibraryPicker({ onClose, onCustom, onAdded }: { onClose: () => void; on
     }, `Added ${g.name}`);
   return (
     <FullScreen title="Add gear" onClose={onClose}
-      footer={<button className="block" onClick={onCustom}>Add custom gear</button>}>
+      footer={<button className="block" onClick={() => onCustom(tab)}>Add custom gear</button>}>
       <div className="stack" data-testid="gear-library">
         <GearLibraryBrowser items={items} tab={tab} onTab={setTab} emptyHint="Nothing in the library matches — add it as custom gear."
           row={(g) => (

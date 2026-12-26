@@ -92,9 +92,10 @@ const PAGES = [
     await p.reload();
     await p.getByTestId("brew-sliders").getByText("Aroma intensity", { exact: true }).waitFor();
   } },
-  { name: "Gear", hash: "brew/gear" },
+  { name: "Gear", hash: "brew/gear/grinders" },
+  { name: "Gear brewers", hash: "brew/gear/brewers" },
   // Gear care on, with a task long overdue on the first grinder; later pages (Settings, the gear editor) show it too.
-  ...["Gear care due", "dialog: Gear care"].map((name) => ({ name, hash: "brew/gear", dialog: name.startsWith("dialog"), act: async (p) => {
+  ...["Gear care due", "dialog: Gear care"].map((name) => ({ name, hash: "brew/gear/grinders", dialog: name.startsWith("dialog"), act: async (p) => {
     await p.evaluate(async () => {
       const send = (m, u, b) => fetch(u, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
       await send("PUT", "/api/settings", { gearCare: { enabled: true, since: null, intervals: {} } });
@@ -104,7 +105,7 @@ const PAGES = [
     await p.getByTestId("care-ode-gen2-grinder").getByText("Due").waitFor();
     if (name.startsWith("dialog")) { await p.getByTestId("care-ode-gen2").getByRole("button", { name: "Care log" }).click(); await p.getByTestId("care-dialog").waitFor(); }
   } })),
-  { name: "dialog: Gear editor care", hash: "brew/gear", dialog: true, act: async (p) => {
+  { name: "dialog: Gear editor care", hash: "brew/gear/grinders", dialog: true, act: async (p) => {
     await p.getByTestId("gear-ode-gen2").getByRole("button", { name: "Edit" }).click();
     await p.locator("#ge-care-grinder").selectOption("own");
     await p.locator("#ge-care-add").selectOption("own-");
@@ -258,7 +259,7 @@ const PAGES = [
   { name: "Brew log (filtered)", hash: "brew/log", act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); await p.getByTestId("filter-show").click(); await p.getByTestId("active-filters").waitFor(); } },
   { name: "dialog: Filter your stash", hash: "brew/stash", dialog: true, act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").waitFor(); } },
   { name: "Stash (filtered)", hash: "brew/stash", act: async (p) => { await p.getByRole("button", { name: /^Filters/ }).click(); await p.getByTestId("filter-sheet").locator("button.chip").first().click(); await p.getByTestId("filter-show").click(); await p.getByTestId("active-filters").waitFor(); } },
-  { name: "dialog: Gear editor", hash: "brew/gear", dialog: true, act: async (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },
+  { name: "dialog: Gear editor", hash: "brew/gear/grinders", dialog: true, act: async (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },
   // First-run setup (re-run from Settings on the seeded data; finished again afterwards).
   ...[
     ["Welcome", 0], ["Brewers", 1], ["Grinders", 2], ["Preferences", 3], ["Starter recipes", 4], ["Discover", 5],
@@ -278,8 +279,8 @@ const PAGES = [
     await p.fill("#cg-v60", "25");
     await p.locator('[data-testid="calibration"]').waitFor();
   } },
-  { name: "dialog: Suggest to the library", hash: "brew/gear", dialog: true, act: async (p) => { await p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click(); await p.locator('[data-testid="suggest-open"]').click(); await p.locator('[data-testid="suggest-json"]').waitFor(); } },
-  { name: "dialog: Gear library", hash: "brew/gear", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid="gear-library"] li').first().waitFor(); } },
+  { name: "dialog: Suggest to the library", hash: "brew/gear/grinders", dialog: true, act: async (p) => { await p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click(); await p.locator('[data-testid="suggest-open"]').click(); await p.locator('[data-testid="suggest-json"]').waitFor(); } },
+  { name: "dialog: Gear library", hash: "brew/gear/grinders", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid="gear-library"] li').first().waitFor(); } },
   { name: "dialog: Water library", hash: "brew/water", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid^="water-lib-"]').first().waitFor(); } },
   { name: "dialog: Water editor", hash: "brew/water", dialog: true, act: async (p) => { await p.locator('[data-testid="water-1"]').getByRole("button", { name: "Edit" }).click(); await p.locator('[data-testid="water-form"]').waitFor(); await p.getByRole("button", { name: "+ Add an additive" }).click(); await p.selectOption("#wr-add-4", "__custom"); await p.selectOption("#wr-base", "tap"); } },
 ];
@@ -380,7 +381,7 @@ async function navChecks(p, v) {
     const issues = [];
     const tabbar = document.documentElement.classList.contains("tabbar");
     if (tabbar !== touch) issues.push(`wrong layout: ${tabbar ? "tab bar" : "top nav"} on a ${touch ? "touch" : "desktop"} screen`);
-    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear": ["Add gear"] }[location.hash] ?? [];
+    const want = { "#/brew/recipes": ["New recipe"], "#/brew/stash": ["Add a bag"], "#/brew/log": ["Log a brew manually"], "#/brew/gear/grinders": ["Add gear"], "#/brew/gear/brewers": ["Add gear"] }[location.hash] ?? [];
     for (const label of want)
       if (!document.querySelector(`.head-actions button[aria-label="${label}"]`)) issues.push(`title-bar button "${label}" missing`);
     const nav = document.querySelector(".nav");
