@@ -415,6 +415,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **How much did you drink?** (owner's choice 2026-12-26: an amount in ml or oz, any brewer): `drankMl` on `brews` and `brew_drinkers`, each drinker's
   own like `tasteTags`; null = all of it, or an even share. `DrankField` (Drank.tsx) shows from `settings.largeBrewG` grams of water (default 600), and for any
   brew with other drinkers (owner's choice 2026-12-26); null = never. An answer already given always shows. `drankShares` turns it into `drankShare` against `beverageMl` (water less `caffeine.keptWaterPerGram` × dose).
+  The brewer can enter it for everyone (`DrankAmounts`, `drinkerMl` = ml by person id on a brew POST/PUT; the edit form sends only changed ones, so a
+  drinker's own correction isn't undone); a drinker changes only their own.
   Only caffeine uses it (`caffeineShareMg`); `share` (coffee used, cost, cups) is unchanged. `tests/e2e/how-much.mjs`.
 - **For next time** (brew improvement suggestions; `src/shared/suggest.ts` rules, `src/server/advice.ts`,
   `src/web/brew/Advice.tsx`): brews have `tasteTags` (each drinker's own; `brew_drinkers.tasteTags`) and
