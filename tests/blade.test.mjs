@@ -38,7 +38,7 @@ const call = async (method, url, body) => {
 };
 const made = async (url, body) => { const r = await call("POST", url, body); assert.ok(r.status < 300, `${url}: ${JSON.stringify(r.body)}`); return r.body; };
 const { vocab } = loadBrewVocab(undefined, true);
-const { bladeWords, bladeValues, lastBladeUse, isBlade, byBlade } = await import("../dist/shared/blade.js");
+const { bladeHow, bladeWords, bladeValues, lastBladeUse, isBlade, byBlade } = await import("../dist/shared/blade.js");
 const { bracketAdvice } = await import("../dist/shared/brew-trial.js");
 const { recipeElement } = await import("../dist/shared/coffeejson.js");
 const { catalogGear } = await import("../dist/server/catalog.js");
@@ -68,6 +68,8 @@ test("a blade grinder has no dial, burrs or ranges, in the library too", async (
 test("words, and what's saved: a size and time stand in for a dial number", () => {
   assert.equal(bladeWords({ grindSize: "medium_fine", grindTimeSec: 12 }), "Medium-fine, 0:12");
   assert.equal(bladeWords({ grindTimeSec: 75 }), "1:15"); assert.equal(bladeWords({ preGround: true, grindSize: "fine" }), null); assert.equal(bladeWords({}), null);
+  assert.equal(bladeHow({ grindSize: "medium", grindTimeSec: 14 }), "for 14 seconds, to a medium grind"); assert.equal(bladeHow({ grindTimeSec: 61 }), "for 1 minute 1 second");
+  assert.equal(bladeHow({ grindSize: "extra_fine" }), "to an extra fine grind"); assert.equal(bladeHow({ grindTimeSec: 120 }), "for 2 minutes"); assert.equal(bladeHow({}), "");
   assert.deepEqual(bladeValues({ grindSetting: 14, grindSize: "fine" }, false), { grindSetting: 14, grindSize: null, grindTimeSec: null });
   assert.deepEqual(bladeValues({ grindSetting: 14, grindTimeSec: 9 }, true), { grindSetting: null, grindSize: null, grindTimeSec: 9 });
   assert.deepEqual(bladeValues({ grindSetting: 14 }, true), { grindSetting: 14, grindSize: null, grindTimeSec: null }, "an old number stays until it's replaced");

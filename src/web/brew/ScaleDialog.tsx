@@ -1,5 +1,5 @@
 import { preGroundWords, type GrindSize } from "../../shared/grindsize";
-import { bladeWords, byBlade } from "../../shared/blade";
+import { bladeHow, bladeWords, byBlade } from "../../shared/blade";
 import { BladeFields, PreGroundNote, bladeValue, groundValue, usualSize, type BladeValue } from "./GrindFields";
 import { drinkWords } from "../../shared/drinks";
 import { DrinkFields, drinkPayload, drinkValue, type DrinkValue } from "./Drink";
@@ -426,6 +426,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const moveWords = (move: number) => fmtGrindMove(move, grinder) ? `about ${fmtGrindMove(move, grinder)}` : `less than a step ${move > 0 ? "coarser" : "finer"}`;
   const [typedGrind, setTypedGrind] = useState<{ value: number | null } | null>(resume ? { value: resume.grind } : null);
   const grind = blade ? null : typedGrind ? typedGrind.value : suggested;
+  const bladeDo = blade ? bladeHow(bladeNow) : "";
   const grindSaid = blade ? bladeWords(bladeNow)?.toLowerCase() ?? "" : fmtGrind(grind, grinder);
 
   // Timing for a different dose (setting; Brew setup's field can change it for this brew): step times × timeScale.
@@ -971,11 +972,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
 
       {phase === "aiden" && (
         <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
-          dose={dose ?? 0} water={water ?? 0} grind={grindSaid} grinderName={choice.grinderName} ground={ground} onTimer={() => ready(false)} />
+          dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} ground={ground} onTimer={() => ready(false)} />
       )}
 
       {phase === "machine" && (
-        <MachineBrewScreen brewer={plan.brewerName ?? "the brewer"} dose={dose ?? 0} water={water ?? 0} grind={grindSaid} grinderName={choice.grinderName} grindSecondary={grindSecondary} tempC={tempC}
+        <MachineBrewScreen brewer={plan.brewerName ?? "the brewer"} dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} grindSecondary={grindSecondary} tempC={tempC}
           steps={steps} ground={ground} bag={bag?.name ?? null} waterName={waterRec?.name ?? null} target={target} margin={margin} elapsed={startAt ? elapsed : null} stopped={!!endAt}
           onStart={start} onStop={() => { const t = Date.now(); setNow(t); setEndAt(t); }} onClear={() => { setStartAt(null); setEndAt(null); }} onTimer={() => ready(false)} />
       )}
@@ -1032,7 +1033,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <div className="next-step done"><div>Tap <strong>Finish</strong> when drained.</div></div>
           )}
           <ul className="plain timer-summary">
-            {ground ? <li>{preGroundWords({ preGround: true, grindSize })}</li> : <li>Grind {grindSaid || "—"}{grindSecondary && ` · secondary: ${grindSecondary}`}{choice.grinderName && ` on ${choice.grinderName}`}</li>}
+            {ground ? <li>{preGroundWords({ preGround: true, grindSize })}</li> : <li>{bladeDo ? "Grind" : `Grind ${grindSaid || "—"}`}{grindSecondary && ` · secondary: ${grindSecondary}`}{choice.grinderName && ` on ${choice.grinderName}`}{bladeDo && ` ${bladeDo}`}</li>}
             {tempC != null && <li>{temp.fmt(tempC)}</li>}
             <li>{dose} g coffee / {water != null ? fmtG(water) : "—"} g {waterLabel.toLowerCase()}</li>
             {bag && <li>{bag.name}</li>}
