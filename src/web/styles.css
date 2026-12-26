@@ -1042,7 +1042,8 @@ div.group > .field.list-fields { flex-direction: column; align-items: stretch; g
 .list-line.fit-line > .icon-btn { grid-column: 2; grid-row: 1; }
 .filter-sizes { gap: 8px; }
 .filter-sizes > .small-btn { min-height: 44px; }
-ul.lib-list li:has(> .filter-sizes) { flex-direction: column; align-items: stretch; }
+.filter-sizes.one { flex: none; max-width: 45%; }
+ul.lib-list li:has(> .filter-sizes:not(.one)) { flex-direction: column; align-items: stretch; }
 .list-line > .icon-btn { flex: none; min-width: 44px; min-height: 44px; }
 .list-fields > .small-btn { align-self: flex-start; min-height: 40px; }
 div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: 10px; }

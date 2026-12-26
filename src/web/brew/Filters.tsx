@@ -53,14 +53,18 @@ export function FiltersTab() {
 }
 
 type Size = LibraryFilter["sizes"][number];
-/** What tells one from another before it's added: how many come in a pack, and its maker's page (per size where they differ). */
+/** What tells one from another before it's added: which of your brewers takes it, how many come in a pack, and its maker's page (per size where they differ). */
 function LibraryFacts({ filter: f, sizes }: { filter: LibraryFilter; sizes: Size[] }) {
+  const { gear } = useData();
   const by = (get: (s: Size) => string | null | undefined) => sizes.reduce((m, s) => { const k = get(s); return k ? m.set(k, [...(m.get(k) ?? []), s.label]) : m; }, new Map<string, string[]>());
   const packs = by((s) => s.packs?.join(" or ")), pages = by((s) => httpUrl(s.source ?? f.source));
+  const fits = by((s) => brewersTaking(s.fits, gear).map((g) => g.name).join(", "));
   const only = (m: Map<string, string[]>, labels: string[]) => m.size > 1 || labels.length < sizes.length;
   return (
     <div className="row wrap small muted" data-testid="filter-facts">
-      {packs.size > 0 && <span>{[...packs].map(([p, l]) => `${only(packs, l) ? `${l.join(", ")}: p` : "P"}acks of ${p}`).join(" · ")}</span>}
+      {(fits.size > 0 || packs.size > 0) && <span>{[
+        fits.size > 0 && `Fits your ${[...fits].map(([names, l]) => `${names}${only(fits, l) ? ` (${l.join(", ")})` : ""}`).join("; ")}`,
+        ...[...packs].map(([p, l]) => `${only(packs, l) ? `${l.join(", ")}: p` : "P"}acks of ${p}`)].filter(Boolean).join(" · ")}</span>}
       {[...pages].map(([url, l]) => { const which = only(pages, l) ? ` (${l.join(", ")})` : ""; return <a key={url} href={url} target="_blank" rel="noreferrer" aria-label={`Maker's page for ${f.name}${which}`}>Maker's page{which}</a>; })}
     </div>
   );
@@ -113,9 +117,10 @@ function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: (
             <h2 className="group">{title} <span className="muted small">{xs.length}</span></h2>
             <ul className="lib-list">{xs.map(({ f, sizes }) => (
               <li key={f.id} data-lib={f.id}>
-                <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span></div>
-                <LibraryFacts filter={f} sizes={sizes} />
-                <div className="row wrap filter-sizes">
+                {/* One size: its button beside the name. Several: a row of them underneath. */}
+                <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span>
+                  <LibraryFacts filter={f} sizes={sizes} /></div>
+                <div className={`row wrap filter-sizes${sizes.length === 1 ? " one" : ""}`}>
                   {/* aria-disabled, not disabled: a disabled button would drop the keyboard's place in the list. */}
                   {sizes.map((s) => { const have = owned(f, s); return (
                     <button key={s.label} className="small-btn" aria-disabled={busy} onClick={() => add(f, s.label)} aria-label={`Add ${have ? "another " : ""}${f.name} ${s.label}`}>{have ? "✓" : "+"} {s.label}</button>
