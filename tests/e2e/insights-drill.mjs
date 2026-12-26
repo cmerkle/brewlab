@@ -107,7 +107,7 @@ try {
   await chart.getByRole("heading", { name: "Average daily caffeine by month" }).waitFor();
   await sameGrouping();
   assert.equal(await chart.getByRole("button", { name: /earlier days|later days/i }).count(), 0);
-  await waitText(average.locator(".num"), `${Math.round(brew.caffeineMg / 2 / 90)} mg`);
+  await waitText(average.locator(".num"), `${halfMg} mg`);
   await p.getByRole("button", { name: period }).click();
   await p.getByTestId("chart-caffeine").getByTestId("column-reference").waitFor();
   await p.getByTestId("chart-caffeine").getByRole("button", { name: new RegExp(`${halfMg} mg.*Open details`) }).click();
