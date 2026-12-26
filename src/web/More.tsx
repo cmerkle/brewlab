@@ -927,16 +927,16 @@ function CaffeineLimitSettings() {
         </span>
       </form>
       <div className="pref-row">
-        <label htmlFor="large-brew">Ask how much you drank from</label>
+        <label htmlFor="large-brew">Large brews, from</label>
         <span className="row">
           <NumInput id="large-brew" className="short" min={1} max={5000} decimals={0} value={large} onChange={(n) => {
             setLarge(n);
             if (n !== settings.largeBrewG && (n == null || (n >= 1 && n <= 5000))) void act(() => saveSettings({ largeBrewG: n }));
           }} />
-          <span className="muted">g of water</span>
+          <span className="muted">g</span>
         </span>
       </div>
-      <p className="hint">Saving a brew this large asks how much of it you had, so a shared pot doesn't all count as your caffeine. Leave it empty to never be asked.</p>
+      <p className="hint">Saving a brew with this much water asks how much of it you drank, so a shared pot doesn't all count as your caffeine. Leave it empty to never be asked.</p>
     </section>
   );
 }
