@@ -10,7 +10,8 @@ import { BrewAdviceSettings } from "./brew/Advice";
 import { FellowAccountCard } from "./brew/AidenProfile";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Gear } from "./api";
-import { Switch, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
+import { AIDEN_PROFILES } from "../shared/aiden";
+import { Switch, useTemp, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, doseGrindMove, roastGrindMove, fmtGrind, fmtGrindMove, rangeFor, safeRecommendedDial, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
@@ -108,6 +109,36 @@ export function SettingsTabs({ active }: { active: string }) {
   );
 }
 
+/** Settings → Brewing is a short list; each group opens its own page (`#/more/settings/brewing-<id>`; owner's choice 2026-12-26). */
+const BREWING_GROUPS = { units: "Units and defaults", adjust: "Grind and timing", timer: "Brew timer", stash: "Freshness and Stash", caffeine: "Caffeine", aiden: "Fellow Aiden", care: "Gear care" };
+type BrewingGroup = keyof typeof BREWING_GROUPS;
+export const brewingGroup = (arg: string): BrewingGroup | null => { const id = arg.replace(/^brewing-/, ""); return id !== arg && Object.hasOwn(BREWING_GROUPS, id) ? (id as BrewingGroup) : null; };
+export const brewingGroupTitle = (arg: string) => { const g = brewingGroup(arg); return g && BREWING_GROUPS[g]; };
+
+function BrewingGroups() {
+  const { settings: s, gear } = useData();
+  const temp = useTemp();
+  const on = (x: boolean) => (x ? "on" : "off");
+  const now: Record<BrewingGroup, string> = {
+    units: `${s.currency} · ${s.waterUnit === "oz" ? "ounces" : "grams"} · °${temp.unit} · 1:${s.defaultRatio}`,
+    adjust: `Dose ${on(s.doseNudge.enabled)} · roast ${on(s.roastNudge.enabled)} · timing ${on(s.timeNudge.enabled)}`,
+    timer: `On target within ${s.targetMarginPct}% · ${s.pourStepG} g a tap`,
+    stash: `When coffee is at its best · What should I brew? ${on(s.brewNext.enabled)}`,
+    caffeine: s.dailyCaffeineLimitMg ? `${s.dailyCaffeineLimitMg} mg a day` : "No daily limit",
+    aiden: `Your account · amounts in ${s.aidenWater.units === "cups" ? "cups" : "ml"}`,
+    care: `Reminders ${on(s.gearCare.enabled)}`,
+  };
+  const ids = (Object.keys(BREWING_GROUPS) as BrewingGroup[]).filter((id) => id !== "aiden" || gear.some((g) => g.type === "brewer" && g.profiles === AIDEN_PROFILES));
+  return (
+    <section className="card" data-testid="settings-brewing">
+      <ul className="link-list">
+        {ids.map((id) => <li key={id}><a href={`#/more/settings/brewing-${id}`} data-testid={`settings-group-${id}`}>
+          <span className="link-words"><span>{BREWING_GROUPS[id]}</span><span className="small muted">{now[id]}</span></span><span className="muted" aria-hidden="true">›</span></a></li>)}
+      </ul>
+    </section>
+  );
+}
+
 /** More → Settings: everything that isn't a tool, in tabs. */
 /** Settings → AI & Discover: the assistant on/off and its web search (per person). */
 /** How long the assistant's last conversation is kept on the device (days; 0 = only while it's open). */
@@ -125,6 +156,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
   const { me } = useMe();
   const admin = useIsAdmin(); // household-wide settings are the admin's
   const tabs = settingsTabs(me, Boolean(demo));
+  const group = brewingGroup(tab);
   const t = tabs.some((x) => x.id === tab) ? tab : "brewing";
   const [health, setHealth] = useState<Health | null>(null);
   const load = useCallback(() => {
@@ -135,23 +167,14 @@ export function Settings({ tab = "" }: { tab?: string }) {
 
   return (
     <div className="stack" data-testid="settings" data-tab={t}>
-      {t === "brewing" && <>
-      <section className="card" data-testid="settings-units">
-        <h2>Units and defaults</h2>
-        <PrefsForm />
-      </section>
-      <CaffeineLimitSettings />
-      <PourStepSettings />
-      <TargetMarginSettings />
-      <TimeNudgeSettings />
-      <DoseNudgeSettings />
-      <RoastNudgeSettings />
-      <RestSettings />
-      <FreshnessSettingsCard />
-      <FellowAccountCard />
-      <BrewNextSettingsCard />
-      <GearCareSettingsCard />
-      </>}
+      {t === "brewing" && !group && <BrewingGroups />}
+      {group === "units" && <section className="card" data-testid="settings-units"><h2 className="sr-only">Units and defaults</h2><PrefsForm /></section>}
+      {group === "adjust" && <><DoseNudgeSettings /><RoastNudgeSettings /><TimeNudgeSettings /></>}
+      {group === "timer" && <><TargetMarginSettings /><PourStepSettings /></>}
+      {group === "stash" && <><RestSettings /><FreshnessSettingsCard /><BrewNextSettingsCard /></>}
+      {group === "caffeine" && <CaffeineLimitSettings />}
+      {group === "aiden" && <FellowAccountCard />}
+      {group === "care" && <GearCareSettingsCard />}
 
       {t === "discover" && <>
       <section className="card" data-testid="settings-discover">

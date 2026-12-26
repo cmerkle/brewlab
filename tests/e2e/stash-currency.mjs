@@ -19,7 +19,7 @@ try {
 
   // Settings: pick pounds. Prices already saved keep their number, and it asks first.
   await page.request.post(`${base}/api/inventory`, { data: { name: "Priced lot", roaster: "Example Roasters", price: 18, amountG: 250 } });
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-units`);
   const pick = page.locator("#pref-currency");
   await pick.waitFor(); assert.equal(await pick.inputValue(), "USD");
   let said = ""; page.once("dialog", (d) => { said = d.message(); d.dismiss(); });

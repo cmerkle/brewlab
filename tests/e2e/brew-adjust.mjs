@@ -182,8 +182,8 @@ try {
     // The last step's dialog first finishes closing: its history entry going away would interrupt the load.
     await page.waitForFunction(() => !document.querySelector(".fullscreen") && !history.state?.brewlabDialogDepth);
     await page.goto("about:blank");
-    await page.goto(`${base}/#/more/settings/brewing`);
-    assert.match(page.url(), /#\/more\/settings\/brewing$/);
+    await page.goto(`${base}/#/more/settings/brewing-timer`);
+    assert.match(page.url(), /#\/more\/settings\/brewing-timer$/);
     assert.equal(await page.locator(".fullscreen").count(), 0, "no dialog left open");
     await page.getByTestId("pour-step-settings").waitFor();
     await eqv("#pour-step", "2");

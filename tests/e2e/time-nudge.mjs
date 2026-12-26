@@ -30,7 +30,7 @@ try {
 
   // The setting fills the field; a smaller dose shortens the steps.
   await put({ timeNudge: { enabled: true, percent: 20 } });
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-adjust`);
   await page.reload();
   await page.getByTestId("time-nudge-settings").waitFor();
   assert.equal(await page.locator("#tn-percent").inputValue(), "20");

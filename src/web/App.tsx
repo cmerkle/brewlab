@@ -16,7 +16,7 @@ import { Water } from "./brew/Water";
 import { Insights, InsightsTabs } from "./insights/Insights";
 import { RatioCalculatorPage } from "./brew/RatioCalculator";
 import { Discover } from "./discover/Discover";
-import { More, Settings, SettingsTabs } from "./More";
+import { More, Settings, SettingsTabs, brewingGroupTitle } from "./More";
 import { NAV_ICONS as I, Icon } from "./icons";
 import { ResumeScaleDialog, getActiveBrew, resumesUnderPicker, type ActiveBrew } from "./brew/ScaleDialog";
 import { Assistant } from "./brew/Assistant";
@@ -290,8 +290,10 @@ export function App() {
   const nav = <MainNav items={NAV} more={MORE} hidden={inMore} tabbar={tabbar} onFit={setInMore} />;
 
 
+  // Settings → Brewing opens each group as its own page.
+  const settingsGroup = settingsOn ? brewingGroupTitle(route.arg) : null;
   const TITLES: Record<string, string> = { recipes: "Recipes", guide: "Grind guide", stash: "Stash", log: "Brew Log", gear: "Gear", water: "Water", insights: "Insights", ratio: "Ratio calculator" };
-  const title = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? "Coffee" : route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? "Brew" : route.section === "discover" ? "Discover" : route.section === "more" ? (route.tab === "settings" ? "Settings" : "More") : TITLES[route.tab] ?? "Brewlab";
+  const title = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? "Coffee" : route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? "Brew" : route.section === "discover" ? "Discover" : route.section === "more" ? (route.tab === "settings" ? settingsGroup ?? "Settings" : "More") : TITLES[route.tab] ?? "Brewlab";
   // Sub-pages reached from More get a back button (and the left-edge swipe) on touch screens.
   // Settings is always reached from More, so it has one on desktop too.
   // A bag's recipes or brews, opened from its ⋯ menu in the Stash (#/brew/recipes/bag-12): Back returns to the Stash.
@@ -300,10 +302,10 @@ export function App() {
   const coffeePage = route.section === "brew" && route.tab === "stash" && /^bag-\d+$/.test(route.arg) ? Number(route.arg.slice(4)) : null;
   // A brew's page (#/brew/log/brew-40), opened from its Brew Log entry (or a coffee's page).
   const brewPage = route.section === "brew" && route.tab === "log" && /^brew-\d+$/.test(route.arg) ? Number(route.arg.slice(5)) : null;
-  const subPage = bagFilter != null || coffeePage != null || brewPage != null || tabInMore;
+  const subPage = bagFilter != null || coffeePage != null || brewPage != null || settingsGroup != null || tabInMore;
   const goBack = () => {
     if (inAppNavs.current > 0) history.back();
-    else location.replace(brewPage != null ? "#/brew/log" : bagFilter != null || coffeePage != null ? "#/brew/stash" : "#/more"); // opened directly (e.g. relaunch) — don't leave the app
+    else location.replace(settingsGroup ? "#/more/settings/brewing" : brewPage != null ? "#/brew/log" : bagFilter != null || coffeePage != null ? "#/brew/stash" : "#/more"); // opened directly (e.g. relaunch) — don't leave the app
   };
   useEdgeSwipeBack(() => {
     if (!anyDialogOpen()) goBack();
@@ -330,7 +332,7 @@ export function App() {
   };
   const pagebar = (
     <div className="pagebar">
-      {subPage && <BackButton onClick={goBack} label={brewPage != null ? (/^#\/brew\/stash\/bag-\d+/.test(cameFrom.current) ? "Coffee" : "Log") : bagFilter != null || coffeePage != null ? "Stash" : "Back"} />}
+      {subPage && <BackButton onClick={goBack} label={brewPage != null ? (/^#\/brew\/stash\/bag-\d+/.test(cameFrom.current) ? "Coffee" : "Log") : bagFilter != null || coffeePage != null ? "Stash" : settingsGroup ? "Settings" : "Back"} />}
       <h1>{title}</h1>
       <div className="head-actions">{headerActions()}<AssistantButton /><AccountMenu /></div>
     </div>
@@ -360,7 +362,7 @@ export function App() {
         </div>
       )}
       <DemoBar />
-      {route.section === "more" && route.tab === "settings" && <SettingsTabs active={route.arg} />}
+      {settingsOn && !settingsGroup && <SettingsTabs active={route.arg} />}
       {route.section === "brew" && route.tab === "insights" && <InsightsTabs active={route.arg} />}
       {route.section === "discover" && (
         <nav className="tabs" aria-label="Discover tabs" ref={discoverTabs}>

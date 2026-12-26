@@ -85,7 +85,7 @@ try {
   await page.getByText("Saved", { exact: true }).first().waitFor();
   assert.equal((await last()).drankShare, 0.5);
   // Settings: empty = never asked.
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-caffeine`);
   await page.fill("#large-brew", ""); await page.locator("#large-brew").blur();
   await page.waitForFunction(async () => (await (await fetch("/api/settings")).json()).largeBrewG === null);
   await fromStash("Big Pot");

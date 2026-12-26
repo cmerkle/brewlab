@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
 import { Switch, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, useAction, usePref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
+import { GearCard } from "./GearCard";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
@@ -49,33 +50,7 @@ export function Gear({ editId, onEditDone }: { editId: string | null; onEditDone
             <h2 className="group eyebrow">{t.label}</h2>
             {items.length === 0 && <p className="muted">None yet.</p>}
             <div className="cards gear-cards">
-              {items.map((g) => {
-                const used = recipes.filter((r) => r.brewerId === g.id || r.grinderId === g.id).length;
-                const ranges = Object.keys(g.grindRanges?.methods ?? {}).length;
-                const confidence = g.rangeInfo?.confidence ?? g.library?.confidence;
-                return (
-                  <article key={g.id} className="card" data-testid={`gear-${g.id}`}>
-                    <header><h3>{g.name}</h3>{g.brand && <span className="eyebrow">{g.brand}</span>}</header>
-                    {g.details && <p className="small muted gear-description" title={g.details}>{g.details}</p>}
-                    {(g.type === "grinder" || !!g.variants?.length || used > 0) && <dl className="rows">
-                      {isBlade(g) && <div><dt>Grind by</dt><dd>Size and time (no dial)</dd></div>}
-                      {g.type === "grinder" && !isBlade(g) && <>
-                        <div><dt>Units</dt><dd>{g.units || "Numbered settings"}</dd></div>
-                        {g.burrs && <div><dt>Burrs</dt><dd>{g.burrs}</dd></div>}
-                        {g.grindRanges?.unsupported?.length ? <div><dt>Unsupported</dt><dd>{g.grindRanges.unsupported.map((m) => METHOD_LABELS[m]).join(", ")}</dd></div> : null}
-                        <div><dt>Conversion</dt><dd>{ranges
-                          ? `${ranges} ${ranges === 1 ? "range" : "ranges"}${confidence ? ` · ${confidence}` : ""}`
-                          : "No conversion data yet"}</dd></div>
-                      </>}
-                      {!!g.variants?.length && <div><dt>{g.type === "grinder" ? "Version" : "Variants"}</dt><dd>{g.variants.join(", ")}</dd></div>}
-                      {used > 0 && <div><dt>Used by</dt><dd>{used} recipe{used > 1 ? "s" : ""}</dd></div>}
-                    </dl>}
-                    <GearCareLines gear={g} />
-                    <div className="row card-actions"><button onClick={() => setEditing(g)}>Edit</button>
-                      <Menu label={`More actions for ${g.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("gear", g.id), testId: "export-json" }]} /></div>
-                  </article>
-                );
-              })}
+              {items.map((g) => <GearCard key={g.id} gear={g} onEdit={() => setEditing(g)} />)}
             </div>
           </section>
         );
