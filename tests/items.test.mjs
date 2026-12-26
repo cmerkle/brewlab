@@ -110,11 +110,11 @@ test("one item's export: a recipe takes its gear, water (with its concentrate) a
     recipes: [{ id: 20, name: "R", brewerId: "g-b", grinderId: "g-g", waterId: 2, inventoryId: 10 }, { id: 21, name: "S", brewerId: "g-x", inventoryId: 11 }],
   };
   const ids = (c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, [...v].sort()]));
-  assert.deepEqual(ids(linkedChoice(data, "recipes", 20, { links: true })), { gear: ["g-b", "g-g"], waters: [1, 2], bags: [10], recipes: [20] });
-  assert.deepEqual(ids(linkedChoice(data, "recipes", 20, { links: false })), { gear: [], waters: [], bags: [], recipes: [20] });
-  assert.deepEqual(ids(linkedChoice(data, "bags", 10, { links: true, recipes: true })), { gear: ["g-b", "g-g"], waters: [1, 2], bags: [10], recipes: [20] });
-  assert.deepEqual(ids(linkedChoice(data, "waters", 2, { links: true })), { gear: [], waters: [1, 2], bags: [], recipes: [] });
-  assert.deepEqual(ids(linkedChoice(data, "gear", "g-x", { links: true })), { gear: ["g-x"], waters: [], bags: [], recipes: [] });
+  assert.deepEqual(ids(linkedChoice(data, "recipes", 20, { links: true })), { gear: ["g-b", "g-g"], filters: [], waters: [1, 2], bags: [10], recipes: [20] });
+  assert.deepEqual(ids(linkedChoice(data, "recipes", 20, { links: false })), { gear: [], filters: [], waters: [], bags: [], recipes: [20] });
+  assert.deepEqual(ids(linkedChoice(data, "bags", 10, { links: true, recipes: true })), { gear: ["g-b", "g-g"], filters: [], waters: [1, 2], bags: [10], recipes: [20] });
+  assert.deepEqual(ids(linkedChoice(data, "waters", 2, { links: true })), { gear: [], filters: [], waters: [1, 2], bags: [], recipes: [] });
+  assert.deepEqual(ids(linkedChoice(data, "gear", "g-x", { links: true })), { gear: ["g-x"], filters: [], waters: [], bags: [], recipes: [] });
 });
 
 test("a grinder that states another version isn't the one you have: it's added, and its recipe keeps its own setting", async () => {

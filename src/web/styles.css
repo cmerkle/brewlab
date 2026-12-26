@@ -1033,7 +1033,8 @@ div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 
 /* The explanation opens under its row: the value stays beside its label. Stacked fields keep it under the label. */
 div.group > .field:not(:has(> textarea), .slider-fields) > .info-panel, div.group > .switcher > .info-panel { order: 1; }
 div.group > .field:not(:has(> textarea), .slider-fields) > .hint { order: 2; }
-div.group > .field > .stars { margin-left: auto; }
+div.group > .field > .stars, div.group > .field > .link { margin-left: auto; }
+div.group > .field > .icon-btn { flex: none; min-width: 44px; min-height: 44px; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* Long inputs stack: label above, the box below. */
 div.group > .field.list-fields { flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: 10px; }

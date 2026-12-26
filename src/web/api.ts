@@ -7,7 +7,7 @@ import type { Decaffeination } from "../shared/decaffeination";
 import type { Timeline as BrewTimeline } from "../shared/timeline";
 import type { GrindRanges, Method } from "../shared/grind";
 import type { Step } from "../shared/brew";
-import type { FilterColor, FilterFit, FilterMaterial, FilterShape } from "../shared/coffeefilter";
+import type { FilterColor, FilterFit, FilterMaterial, FilterShape, FiltersUsed } from "../shared/coffeefilter";
 import type { Hardness, VolumeUnit, WaterAdditive, WaterBase, WaterLine } from "../shared/water";
 import type { Advice, AdviceChange } from "../shared/suggest";
 
@@ -198,6 +198,8 @@ export interface Recipe {
   /** Default water recipe (name kept if that water is deleted). */
   waterId: number | null;
   waterName: string | null;
+  /** Coffee filters: null = not recorded, [] = none. */
+  filters: FiltersUsed;
   /** The roast it was written for (a roast level label; null = the roast nudge's baseline). */
   roastLevel: string | null;
   /** When the whole brew should finish, in seconds. */
@@ -256,6 +258,8 @@ export interface Brew {
   /** The water recipe this brew used (name kept if that water is deleted). */
   waterId: number | null;
   waterName: string | null;
+  /** Coffee filters: null = not recorded, [] = none. */
+  filters: FiltersUsed;
   /** Households: false = someone else's brew you drank (only your rating and notes are yours). */
   mine?: boolean;
   /** Who made it, when it isn't you. */

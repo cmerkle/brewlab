@@ -1,3 +1,5 @@
+import { filtersWords, type FiltersUsed } from "../../shared/coffeefilter";
+import { FilterSelect, filterNote, useFilterStart } from "./FilterSelect";
 import { preGroundWords, type GrindSize } from "../../shared/grindsize";
 import { bladeHow, bladeWords, byBlade } from "../../shared/blade";
 import { BladeFields, PreGroundNote, bladeValue, groundValue, usualSize, type BladeValue } from "./GrindFields";
@@ -60,6 +62,8 @@ export interface BrewPlan {
   /** The recipe's default water recipe. */
   waterId?: number | null;
   waterName?: string | null;
+  /** Coffee filters: the recipe's, or a re-brewed cup's own. */
+  filters?: FiltersUsed;
   /** Grinder picked on the recipe card's switcher (converted from the original). */
   selectedGrinderId?: string | null;
   /** The roast the recipe was written for (null = the roast nudge's baseline). */
@@ -81,7 +85,7 @@ export const planFromRecipe = (r: Recipe): BrewPlan => ({ ...r, recipeId: r.id }
 export const planFromBrew = (b: Brew): BrewPlan => ({
   recipeId: b.recipeId, name: b.recipeName || "Re-brew", brewerId: b.brewerId, brewerName: b.brewerName, method: b.method,
   coffee: b.coffee, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grinderId: b.grinderId, grinderName: b.grinderName,
-  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, preGround: b.preGround, grindSize: b.grindSize, grindTimeSec: b.grindTimeSec, steps: brewedSteps(b.steps ?? [], b.timeline), replay: true, sourceBrewId: b.id, inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
+  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, preGround: b.preGround, grindSize: b.grindSize, grindTimeSec: b.grindTimeSec, steps: brewedSteps(b.steps ?? [], b.timeline), replay: true, sourceBrewId: b.id, inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName, filters: b.filters,
   targetSec: b.targetSec ?? null, drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null, aidenProgram: b.aidenProgram ?? null,
 });
 
@@ -93,7 +97,7 @@ type TrialUndo = {
   aidenRatio?: number | null; aidenPick?: AidenBasket | null; tempSet?: boolean; aidenBasis?: AidenProfile | null;
   dose: number | null; water: number | null; ratio: number | null; tempC: number | null;
   typedGrind: { value: number | null } | null; bladePick?: BladeValue | null; grindSecondary: string;
-  waterId: number | null; timePct: number | null; own: ActiveBrew["own"]; pulses?: number | null;
+  waterId: number | null; filterPick?: FiltersUsed; timePct: number | null; own: ActiveBrew["own"]; pulses?: number | null;
 };
 
 export interface ActiveBrew {
@@ -110,6 +114,8 @@ export interface ActiveBrew {
   tempC?: number | null;
   inventoryId: number | null;
   waterId?: number | null;
+  /** The coffee filters picked here (left out = still what setup started with). */
+  filterPick?: FiltersUsed;
   /** The screen it was on. Brew setup, the timer before Start and a log without the timer are kept too (`notStarted`), so a
    *  reload (iOS Safari moving between a foldable's screens) brings them back; `startAt` is then when it was saved. */
   phase: "setup" | "timer" | "aiden" | "machine" | "log";
@@ -337,6 +343,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const seen = <T,>(id: T | null | undefined, list: { id: T }[]) => (id != null && list.some((x) => x.id === id) ? id : null);
   const [inventoryId, setInventoryId] = useState<number | null>(resume?.inventoryId ?? seen(plan.inventoryId, bags));
   const [waterId, setWaterId] = useState<number | null>(resume?.waterId !== undefined ? resume.waterId : seen(plan.waterId, waters));
+  const [filterPick, setFilterPick] = useState<FiltersUsed | undefined>(resume?.filterPick);
   const [trialWaterName, setTrialWaterName] = useState(resume?.trialWaterName);
   const keptWater = waterId != null ? null : trialWaterName !== undefined ? trialWaterName
     : seen(plan.waterId, waters) == null ? plan.waterName ?? null : null;
@@ -389,6 +396,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // The basket it brews in decides the grind range, whatever the recipe calls itself (an older 320 ml one can say drip coffee maker).
   const methodFor = (g: number) => aiden && !cold && g ? BASKET_METHOD[basketFor(g)] : planMethod;
   const method = methodFor(aidenWater), otherBasket = method !== planMethod;
+  // The filter follows the basket until one is picked here; what's shown is what's logged.
+  const filterStart = useFilterStart(plan.filters, plan.brewerId, method);
+  const filtersNow = filterPick === undefined ? filterStart.filters : filterPick;
   const [phase, setPhase] = useState<"setup" | "timer" | "aiden" | "machine" | "log" | "done">(resume?.phase ?? (startAtLog ? "log" : startAtTimer && !aiden ? (automatic ? "machine" : "timer") : "setup"));
   // The earlier brew whose "For next time" suggestion this brew applied (Brew setup's Apply).
   const [trialUndo, setTrialUndo] = useState<TrialUndo | null>(resume?.trialUndo ?? null);
@@ -568,11 +578,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   useEffect(() => {
     if (savedToLog.current || phase === "done") { persisted.current = false; return; }
     const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
-    const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
+    const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, filterPick, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
-  }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, ratioPick, tempSet, aidenBasis, grindMigrationMarker, planGrindMigrationMarker, timePct,
+  }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, filterPick, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, ratioPick, tempSet, aidenBasis, grindMigrationMarker, planGrindMigrationMarker, timePct,
     rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. (`machine`: what to do at a brewer that brews by itself.) */
@@ -693,7 +703,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         // The steps as brewed; rescaled only when the log's water was changed from what the timer ended with.
         // The steps as planned when there's a record (the water's difference is the last pour's); else rescaled to a changed water.
         photos, steps: aiden && !startAt ? aidenSteps() : timeline || !logWater || (startAt && logWater === timerWater) ? steps : scaleStepTimes(scaleSteps(baseSteps, baseW, logWater), timeScale), inventoryId, rating, notes: notes || null,
-        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, drinkers, brewerDrank, drankMl: brewerDrank ? drankMl : null, drinkerMl: pickKeys(drinkerMl, drinkers),
+        totalTimeSec: logTime, targetSec: target, waterId, waterName: waterId == null ? keptWater : undefined, filters: filtersNow, drinkers, brewerDrank, drankMl: brewerDrank ? drankMl : null, drinkerMl: pickKeys(drinkerMl, drinkers),
         tasteTags, processTags, sliders, roasterNoteScores, timeline, suggestionFrom, techniqueTried, ...drinkPayload(drink), // Timed by hand (startAt), the Aiden ran nothing.
         ...(aiden && !cold && !startAt ? { aidenProgram: aidenRan() } : {}),
       };
@@ -736,7 +746,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     return {
       dose: to("dose", source.doseG), water: trialWater,
       tempC: to("temp", source.tempC), grind: to("grind", source.grindSetting), blade: bladeValue(source), secondary: source.grindSecondary ?? "",
-      waterId: seen(source.waterId, waters), waterName: source.waterName ?? null,
+      waterId: seen(source.waterId, waters), waterName: source.waterName ?? null, filters: source.filters,
       own: { steps: trialWater === source.waterG ? brewed : scaleSteps(brewed, source.waterG, trialWater), water: trialWater, targetSec: source.targetSec ?? null },
     };
   };
@@ -754,6 +764,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       ...(ground || source.preGround ? [] : [["Grind", grindSaid, blade ? bladeWords(trial.blade)?.toLowerCase() ?? "" : fmtGrind(trial.grind, grinder)],
         ["Secondary grind", grindSecondary || "—", trial.secondary || "—"]]),
       ["Water recipe", waterRec?.name ?? keptWater ?? "—", trial.waterName ?? "—"],
+      ...(trial.filters == null ? [] : [["Filter", filtersWords(filtersNow) ?? "—", filtersWords(trial.filters)!]]),
       ["Target time", times(target), times(trial.own.targetSec)],
     ].flatMap(([label, before, after]) => before !== after ? [`${label}: ${before} → ${after}`] : []);
     const to = trialPulses(source, changes);
@@ -765,7 +776,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   };
   const applySuggestion = (sg: Suggestion, changes: AdviceChange[], source: Brew) => {
     const trial = trialSetup(source, changes);
-    setTrialUndo({ dose, water, ratio: held.ratio, tempC, typedGrind, bladePick, grindSecondary, waterId, timePct, own, pulses, aidenRatio: ratioPick, aidenPick, tempSet, aidenBasis });
+    setTrialUndo({ dose, water, ratio: held.ratio, tempC, typedGrind, bladePick, grindSecondary, waterId, filterPick, timePct, own, pulses, aidenRatio: ratioPick, aidenPick, tempSet, aidenBasis });
     setAidenBasis(source.aidenProgram ?? null);
     setPulses(trialPulses(source, changes));
     if (aiden && trial.dose && trial.water) {
@@ -779,6 +790,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     if (!ground && !source.preGround) { setTypedGrind({ value: trial.grind }); setBladePick(blade ? trial.blade : null); setGrindSecondary(trial.secondary); }
     setWaterId(trial.waterId);
     setTrialWaterName(trial.waterName);
+    // A trial changes one thing: the paper stays the earlier cup's.
+    if (trial.filters != null) setFilterPick(trial.filters);
     setTimePct(null);
     setOwn(trial.own);
     setSuggestionFrom(sg.brewId);
@@ -793,6 +806,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     setBladePick(trialUndo.bladePick ?? null);
     setGrindSecondary(trialUndo.grindSecondary);
     setWaterId(trialUndo.waterId);
+    setFilterPick(trialUndo.filterPick);
     setTrialWaterName(undefined);
     setTimePct(trialUndo.timePct);
     setOwn(trialUndo.own ?? null);
@@ -806,6 +820,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   };
   const waterPicker = (id: string) => (
     <WaterSelect id={id} value={waterId} onChange={(id) => { setWaterId(id); setTrialWaterName(undefined); }} keptName={keptWater} />
+  );
+  const filterPicker = (id: string) => (
+    <FilterSelect id={id} value={filtersNow} onChange={setFilterPick} brewerId={plan.brewerId} method={method} note={filterNote(filtersNow, filterStart, plan.filters)} />
   );
   const bagPicker = (id: string) => (
     <Field label="Coffee from your Stash" htmlFor={id}>
@@ -912,6 +929,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
           {bagPicker("sd-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
+          {filterPicker("sd-filter")}
           </div>
           <DrinkFields idPrefix="sd" method={method} value={drink} onChange={setDrink} />
           {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
@@ -983,12 +1001,12 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
 
       {phase === "aiden" && (
         <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
-          dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} ground={ground} onTimer={pourByHand} />
+          dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} ground={ground} filter={filtersWords(filtersNow)} onTimer={pourByHand} />
       )}
 
       {phase === "machine" && (
         <MachineBrewScreen brewer={plan.brewerName ?? "the brewer"} dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} grindSecondary={grindSecondary} tempC={tempC}
-          steps={steps} ground={ground} bag={bag?.name ?? null} waterName={waterRec?.name ?? null} target={target} margin={margin} elapsed={startAt ? elapsed : null} stopped={!!endAt}
+          steps={steps} ground={ground} bag={bag?.name ?? null} waterName={waterRec?.name ?? null} filter={filtersNow?.length === 0 ? "" : filtersWords(filtersNow)} target={target} margin={margin} elapsed={startAt ? elapsed : null} stopped={!!endAt}
           onStart={start} onStop={() => { const t = Date.now(); setNow(t); setEndAt(t); }} onClear={() => { setStartAt(null); setEndAt(null); }} onTimer={() => ready(false)} />
       )}
 
@@ -1049,6 +1067,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <li>{dose} g coffee / {water != null ? fmtG(water) : "—"} g {waterLabel.toLowerCase()}</li>
             {bag && <li>{bag.name}</li>}
             {waterRec && <li>{waterRec.name}</li>}
+            {filtersNow && <li data-testid="timer-filter">{filtersWords(filtersNow)}</li>}
             {drinkWords(drinkPayload(drink)) && <li data-testid="timer-drink">{drinkWords(drinkPayload(drink))}</li>}
           </ul>
           <StepList steps={steps} active={currentIdx} times={times} poured={pours} follow />
@@ -1095,6 +1114,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </div>
           {bagPicker("lg-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
+          {filterPicker("lg-filter")}
           </div>
           <DrinkFields idPrefix="lg" method={method} value={drink} onChange={setDrink} />
           {shownTl && logTl && (

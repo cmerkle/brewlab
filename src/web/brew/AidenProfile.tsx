@@ -279,7 +279,8 @@ export function AidenSetupCard({ recipe, theirs, cold, basket: k, program, onIt,
 }
 
 /** What to do at the machine, instead of the timer: the Aiden pours by itself. */
-export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, blade = "", ground = false, grinderName, onTimer, onResend }: {
+export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, blade = "", ground = false, grinderName, filter = null, onTimer, onResend }: {
+  /** The coffee filter(s) picked, in words. */ filter?: string | null;
   run: AidenRun | null; cold: boolean; basket: AidenBasket;
   name: string; dose: number; water: number; grind: string; /** On a blade grinder: bladeHow. */ blade?: string; grinderName: string | null; /** Bought ground: weigh it, don't grind it. */ ground?: boolean; onTimer: () => void;
   /** Send it again (removed on the Aiden since). */ onResend?: () => void;
@@ -310,8 +311,8 @@ export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, b
       <section className="card">
         <ol className="aiden-do">
           {ground ? <li>Weigh <b>{dose} g</b> of ground coffee.</li> : <li>Grind <b>{dose} g</b>{grind && !blade ? <> at <b>{grind}</b></> : null}{grinderName ? ` on ${grinderName}` : ""}{blade ? <> <b>{blade}</b></> : null}.</li>}
-          {single ? <li>Put a #2 wedge filter and the coffee in the green <b>single-serve</b> basket.</li>
-            : <li>Put a flat-bottom filter and the coffee in the blue <b>batch</b> basket.</li>}
+          {single ? <li>Put {filter ? <b>{filter}</b> : "a #2 wedge filter"} and the coffee in the green <b>single-serve</b> basket.</li>
+            : <li>Put {filter ? <b>{filter}</b> : "a flat-bottom filter"} and the coffee in the blue <b>batch</b> basket.</li>}
           <li>Turn the shower head to <b>{single ? "one green dot" : "three blue dots"}</b>.</li>
           <li>Fill the tank with at least {water} ml, and put {single ? `a mug that holds ${water} ml under the basket` : "the carafe in place with its lid on"}.</li>
           <li>On {run?.deviceName ?? "the Aiden"}, open <b>Guided Brew</b>. Set the quantity to <b>{label}</b> and {cold ? <>choose <b>Cold Brew</b></>

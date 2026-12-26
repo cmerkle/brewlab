@@ -3,6 +3,8 @@ import { bladeWords, byBlade, isBlade } from "../../shared/blade";
 import { BladeFields, PreGroundNote, bladeValue, usualSize } from "./GrindFields";
 import { useBrewVocab } from "./Advice";
 import { drinkWords } from "../../shared/drinks";
+import { filterNames, filtersWords, type FiltersUsed } from "../../shared/coffeefilter";
+import { FilterSelect } from "./FilterSelect";
 import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
 import { CoffeeField } from "./CoffeeField";
@@ -37,6 +39,7 @@ const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
   { id: "grinder", label: "Grinder", get: (r) => r.grinderName },
   { id: "grindSize", label: "Grind size", get: (r) => sizeLabel(r.grindSize) },
   { id: "coffee", label: "Coffee", get: (r) => r.coffee },
+  { id: "filter", label: "Coffee filter", get: (r) => filterNames(r.filters) },
   { id: "drink", label: "Drink", get: (r) => r.drink },
   { id: "milk", label: "Milk", get: (r) => r.milkType },
   { id: "owner", label: "From", get: (r) => (r.mine === false ? r.owner ?? "Someone" : "You") },
@@ -61,7 +64,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
 
   const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
-    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName, r.drink, r.milkType].some((x) => x?.toLowerCase().includes(needle));
+    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName, r.drink, r.milkType, ...(filterNames(r.filters) ?? [])].some((x) => x?.toLowerCase().includes(needle));
   };
   const visible = recipes.filter((r) => (bagId == null || r.inventoryId === bagId) && matchesFilters(r, RECIPE_FACETS, [], filters) && matchesQuery(r));
   const theirs = (r: Recipe) => r.mine === false;
@@ -267,12 +270,13 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
             { key: "grind", label: "Grind", ...grindMetric(ground ?? grindLabel(r, gear, false), grinder) },
             ...(r.targetSec != null ? [{ key: "time" as const, label: "Target time", value: fmtTarget(r.targetSec), valueTestId: "recipe-target" }] : []),
           ]} />
-          {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName) && <dl className="rows">
+          {(r.brewerName || method || r.roastLevel || r.coffee || bag || r.waterName || r.filters) && <dl className="rows">
             {r.brewerName && <div><dt>Brewer</dt><dd>{r.brewerName}{!r.brewerId ? " (removed from gear)" : ""}</dd></div>}
             {method && <div><dt>Grind category</dt><dd>{METHOD_LABELS[method]}</dd></div>}
             {r.roastLevel && <div><dt>Roast</dt><dd>{r.roastLevel}</dd></div>}
             {(r.coffee || bag) && <div><dt>Coffee</dt><dd>{bag ? `${bag.name} (from Stash)` : r.coffee}</dd></div>}
             {r.waterName && <div data-testid="recipe-water"><dt>Water</dt><dd>{r.waterName}{r.waterId == null ? " (removed)" : ""}</dd></div>}
+            {r.filters && <div data-testid="recipe-filter"><dt>Filter</dt><dd>{filtersWords(r.filters)}</dd></div>}
           </dl>}
           {!ground && <GrinderSwitcher recipe={r} value={grinderId} onChange={setGrinderId} idPrefix={`rc${r.id}`} onEditGrinder={onEditGrinder} />}
           {r.steps.length > 0 && <section className="stack tight">
@@ -343,6 +347,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     inventoryId: source?.inventoryId ?? null as number | null,
     waterId: source?.waterId ?? null as number | null,
     waterName: source?.waterName ?? null as string | null,
+    filters: source?.filters ?? null as FiltersUsed,
     roastLevel: source?.roastLevel ?? null as string | null,
     targetSec: source?.targetSec ?? null as number | null,
     ...drinkValue(source),
@@ -550,6 +555,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           </button>
         )}
         <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} label="Water recipe (default)" />
+        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={effMethod} whenNone />
         </div>
         <div className="group">
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />

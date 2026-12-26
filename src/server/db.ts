@@ -517,6 +517,8 @@ function migrate(db: DB) {
   for (const t of ["recipes", "brews"]) {
     if (!has(t, "waterId")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterId INTEGER REFERENCES water_recipes(id) ON DELETE SET NULL`);
     if (!has(t, "waterName")) db.exec(`ALTER TABLE ${t} ADD COLUMN waterName TEXT`);
+    // Coffee filters, JSON [{id, name, n, place}]: NULL = not recorded, [] = brewed without one.
+    if (!has(t, "filters")) db.exec(`ALTER TABLE ${t} ADD COLUMN filters TEXT`);
   }
 }
 

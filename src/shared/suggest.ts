@@ -35,6 +35,10 @@ export interface BrewVocab {
   sliders: SliderDef[];
   /** Milk drinks (src/shared/drinks.ts). */
   drinkMethods?: Method[];
+  /** Where the coffee filter field asks for a place, isn't shown, or waits behind a button (src/shared/coffeefilter.ts). */
+  filterPlaceMethods?: Method[];
+  filterNoMethods?: Method[];
+  filterBuiltInMethods?: Method[];
   drinks?: DrinkWord[];
   milkTypes?: MilkWord[];
   /** Grind sizes in words and the ones each method takes (src/shared/grindsize.ts). */

@@ -50,6 +50,8 @@ try {
   const all = await get("/filters"), [f] = all;
   assert.equal(all.length, 1);
   const card = page.getByTestId(`filter-${f.id}`);
+  assert.match(await card.innerText(), /White paper · fits Hario V60 02/, "folded: one line about it");
+  await card.getByTestId("gear-toggle").click();
   assert.match(await card.innerText(), /White paper[\s\S]*Size\s*02[\s\S]*Cone 02[\s\S]*Fits your[\s\S]*Hario V60 02/);
 
   // Edit it, then one of your own.
@@ -80,10 +82,12 @@ try {
   // A brewer's shapes in the gear editor: the filter follows.
   const v60 = (await get("/gear")).find((g) => g.catalogId === "hario-v60-02" || g.id === "hario-v60-02");
   await page.getByTestId("gear-tab-brewers").click();
+  await page.getByTestId(`gear-${v60.id}`).getByTestId("gear-toggle").click();
   assert.match(await page.getByTestId(`gear-${v60.id}`).getByTestId("takes-filters").innerText(), /Cone 02/);
   await page.getByTestId("gear-tab-filters").click();
   const aiden = await (await fetch(`${base}/api/gear/from-catalog`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: "fellow-aiden" }) })).json();
   await page.reload(); await page.getByTestId("gear-tab-brewers").click();
+  await page.getByTestId(`gear-${aiden.id}`).getByTestId("gear-toggle").click();
   assert.match(await page.getByTestId(`gear-${aiden.id}`).getByTestId("takes-filters").innerText(), /Wedge #2 \(102\) · Pour-over\n+Basket, 8–12 cups · Drip coffee maker/);
   await page.getByTestId(`gear-${v60.id}`).getByRole("button", { name: "Edit" }).click();
   assert.equal(await page.locator("#ge-fits-0").inputValue(), "cone-02");
@@ -122,9 +126,9 @@ try {
   await page.selectOption("#ge-profiles", "aiden");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("dialog", { name: /Recipes for Test programmable/ }).waitFor();
-  await page.goto(`${base}/#/more/settings/brewing`);
+  await page.goto(`${base}/#/more/settings/brewing-adjust`);
   await page.getByTestId("dose-nudge-settings").waitFor();
-  assert.equal(new URL(page.url()).hash, "#/more/settings/brewing");
+  assert.equal(new URL(page.url()).hash, "#/more/settings/brewing-adjust");
   assert.deepEqual(errors, []);
   console.log("filters: all checks passed");
 } finally { await browser.close(); }

@@ -732,6 +732,10 @@ const BrewVocabSchema = z.object({
     lowLeans: z.array(z.enum(LEANS)).max(3).optional(), highLeans: z.array(z.enum(LEANS)).max(3).optional(), retired: z.boolean().optional(), named: z.boolean().optional(),
   }).refine((d) => d.kind !== "dialIn" || d.target != null, "a dialIn scale needs a target")).max(10)
     .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "slider ids must be unique").default([]),
+  filtersAbout: z.string().optional(),
+  filterPlaceMethods: z.array(z.enum(METHODS)).optional(),
+  filterNoMethods: z.array(z.enum(METHODS)).optional(),
+  filterBuiltInMethods: z.array(z.enum(METHODS)).optional(),
   drinksAbout: z.string().optional(),
   drinkMethods: z.array(z.enum(METHODS)).optional(),
   drinks: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional(), milk: z.boolean().optional(),

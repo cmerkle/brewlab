@@ -27,3 +27,85 @@ export const brewersTaking = <G extends { type: string; filterFits?: FilterFit[]
 /** "White paper", "Metal". */
 export const materialWords = (f: { material: FilterMaterial; color?: FilterColor | null }) =>
   f.color ? `${f.color === "white" ? "White" : "Natural"} ${MATERIAL_LABELS[f.material].toLowerCase()}` : MATERIAL_LABELS[f.material];
+
+/* ---------- What a recipe asks for and a brew used ---------- */
+
+export const FILTER_PLACES = ["bottom", "top"] as const;
+export type FilterPlace = (typeof FILTER_PLACES)[number];
+/** One filter in a brew: `n` of the same, and where it sits (asked only for vocab `filterPlaceMethods`). The name stays when the filter is deleted. */
+export interface UsedFilter { id: number | null; name: string; n: number; place: FilterPlace | null }
+/** null = not recorded; [] = brewed without one; else the filters used. Never treat null as "none". */
+export type FiltersUsed = UsedFilter[] | null;
+export const MAX_USED = 3;
+export const NO_FILTER = "No filter";
+
+const nameKey = (name: string) => name.trim().toLowerCase();
+/** The same filter in the same place twice is one line with a count. */
+export function tidyFilters(list: readonly UsedFilter[]): UsedFilter[] {
+  const out: UsedFilter[] = [];
+  for (const f of list) {
+    if (!f.name.trim()) continue;
+    const same = out.find((x) => nameKey(x.name) === nameKey(f.name) && x.place === f.place);
+    if (same) same.n = Math.min(9, same.n + f.n); else out.push({ id: f.id ?? null, name: f.name.trim(), n: Math.max(1, Math.min(9, Math.round(f.n) || 1)), place: f.place ?? null });
+  }
+  return out.slice(0, MAX_USED);
+}
+/** The stored column (JSON text) or an already parsed list; anything else counts as not recorded. */
+export function readFilters(raw: unknown): FiltersUsed {
+  let v = raw;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch { return null; } }
+  if (!Array.isArray(v)) return null;
+  return tidyFilters(v.filter((x) => x && typeof x.name === "string").map((x) => ({
+    id: Number.isInteger(x.id) ? x.id : null, name: x.name, n: Number(x.n) || 1, place: (FILTER_PLACES as readonly unknown[]).includes(x.place) ? x.place : null })));
+}
+/** Each filter's name once ("No filter" for a brew without one); null when not recorded. Facets and groups read this. */
+export const filterNames = (raw: unknown): string[] | null => {
+  const l = readFilters(raw);
+  return l && (l.length ? [...new Set(l.map((f) => f.name))] : [NO_FILTER]);
+};
+/** "Hario V60 02", "2 × Paper disc (bottom), Puck screen (top)", "No filter"; null when not recorded. */
+export const filtersWords = (raw: unknown): string | null => {
+  const l = readFilters(raw);
+  return l && (l.map((f) => `${f.n > 1 ? `${f.n} × ` : ""}${f.name}${f.place ? ` (${f.place})` : ""}`).join(", ") || NO_FILTER);
+};
+/** Equal for the same filters in any order; null when not recorded. By name: a rename reaches every brew, and a deleted filter keeps its name. */
+export const filtersKey = (raw: unknown): string | null => {
+  const l = readFilters(raw);
+  return l && JSON.stringify(l.map((f) => `${nameKey(f.name)}|${f.n}|${f.place ?? ""}`).sort());
+};
+/** Whether two brews used the same filters as far as both say: one that isn't recorded counts as the same, so earlier brews stay comparable. */
+export const sameFilters = (a: unknown, b: unknown): boolean => {
+  const x = filtersKey(a), y = filtersKey(b);
+  return x == null || y == null || x === y;
+};
+
+/** The words that decide how the filter field behaves (catalog/brew-vocab.json). */
+export interface FilterVocab { filterPlaceMethods?: Method[]; filterNoMethods?: Method[]; filterBuiltInMethods?: Method[] }
+export const asksPlace = (method: string | null | undefined, v: FilterVocab | null | undefined) => (v?.filterPlaceMethods ?? []).includes(method as Method);
+/** hidden: brewed without one (Turkish). quiet: the brewer usually has its own filter, so the field waits behind "Add a filter". */
+export function filterField(method: string | null | undefined, brewer: { filterFits?: FilterFit[] | null } | null | undefined, v: FilterVocab | null | undefined): "hidden" | "quiet" | "shown" {
+  if ((v?.filterNoMethods ?? []).includes(method as Method)) return "hidden";
+  return (v?.filterBuiltInMethods ?? []).includes(method as Method) && !brewer?.filterFits?.length ? "quiet" : "shown";
+}
+
+export interface FilterStart { filters: FiltersUsed; why: "recipe" | "last" | "only" | null }
+/**
+ * What Brew setup starts with: the recipe's (or the re-brewed cup's), else the last used with this brewer and grind category, else the only
+ * one of yours that fits. A filter you no longer have (or can't see) is never filled in.
+ */
+export function startFilters(o: {
+  plan: FiltersUsed | undefined; brews: readonly { brewerId: string | null; method?: string | null; brewedAt: string; filters?: FiltersUsed }[];
+  mine: readonly { id: number; name: string; fits: string[] }[]; brewer: { id: string; filterFits?: FilterFit[] | null } | null; method: Method | null; vocab: FilterVocab | null | undefined;
+}): FilterStart {
+  const usable = (l: FiltersUsed | undefined): l is UsedFilter[] => l != null && l.every((f) => f.id != null && o.mine.some((m) => m.id === f.id));
+  const here = (l: UsedFilter[]) => tidyFilters(l.map((f) => ({ ...f, place: asksPlace(o.method, o.vocab) ? f.place : null })));
+  const field = filterField(o.method, o.brewer, o.vocab);
+  if (field === "hidden") return { filters: null, why: null };
+  if (usable(o.plan)) return { filters: here(o.plan), why: "recipe" };
+  if (!o.brewer) return { filters: null, why: null };
+  const last = o.brews.filter((b) => b.brewerId === o.brewer!.id && (b.method ?? null) === o.method && b.filters != null)
+    .reduce<{ brewedAt: string; filters?: FiltersUsed } | null>((m, b) => (!m || b.brewedAt > m.brewedAt ? b : m), null);
+  if (usable(last?.filters)) return { filters: here(last!.filters!), why: "last" };
+  const fit = field === "shown" && !(o.vocab?.filterBuiltInMethods ?? []).includes(o.method as Method) ? o.mine.filter((f) => filterFitsBrewer(f.fits, o.brewer!, o.method) === true) : [];
+  return fit.length === 1 ? { filters: [{ id: fit[0].id, name: fit[0].name, n: 1, place: null }], why: "only" } : { filters: null, why: null };
+}

@@ -41,6 +41,8 @@ import { settlePrice, convertPrice, currentRates } from "./rates.js";
 import { aidenWaterText, basketAt, fitAidenWater } from "../shared/aidenwater.js";
 import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
+import { filterValues } from "./routes-filters.js";
+import { filtersKey, readFilters } from "../shared/coffeefilter.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenProblems, BASKET_METHOD, basketOf, basketTemp, maxDose, checkAidenProfile, portableAiden, pulsesLogged, readAidenProfile, recipeFingerprint, sameProfile, shiftProfileTemp, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "../shared/aiden.js";
@@ -155,7 +157,7 @@ function caffeineCoffee(bag: { name?: string; species?: string | null; variety?:
 
 export function recipeRow(r0: any) {
   const r = dropCarried(r0);
-  return { ...r, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared), aidenProfile: parseJ(r.aidenProfile) ?? null };
+  return { ...r, filters: readFilters(r.filters), grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps) ?? [], favorite: Boolean(r.favorite), starter: Boolean(r.starter), shared: Boolean(r.shared), aidenProfile: parseJ(r.aidenProfile) ?? null };
 }
 
 export { recipeScope } from "./sharing.js";
@@ -189,7 +191,7 @@ export function brewRow(r: any) {
   const roasterNoteScores = readRoasterNoteScores(r.roasterNoteScores);
   const { caffeineCoffee: _snapshot, ...publicRow } = r;
   return { ...publicRow, roasterNotes: r.roasterNotes == null ? null : parseTags(r.roasterNotes),
-    roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), preGround: r.preGround === 1, photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null, aidenProgram: parseJ(r.aidenProgram) ?? null };
+    roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), preGround: r.preGround === 1, photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), filters: readFilters(r.filters), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null, aidenProgram: parseJ(r.aidenProgram) ?? null };
 }
 
 /**
@@ -330,7 +332,7 @@ function recipeKey(r: any) {
     r.userId ?? null, (r.name ?? "").trim().toLowerCase(), r.brewerId ?? null, r.method ?? null, r.coffee ?? null, Number(r.doseG), Number(r.waterG),
     r.tempC == null ? null : Number(r.tempC), r.grinderId ?? null, r.grindSetting ?? null, r.grindSecondary ?? null, JSON.parse(steps || "[]"),
     r.notes ?? null, r.inventoryId ?? null, r.waterId ?? null, r.roastLevel ?? null, r.targetSec ?? null,
-    r.drink ?? null, r.milkG ?? null, r.milkType ?? null, r.grindSize ?? null, r.grindTimeSec ?? null,
+    r.drink ?? null, r.milkG ?? null, r.milkType ?? null, r.grindSize ?? null, r.grindTimeSec ?? null, filtersKey(r.filters),
   ]);
 }
 
@@ -705,7 +707,7 @@ export function brewRouter(db: DB) {
       grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, ...bladeValues(d, bladeKind(d.grinderId)), grindSecondary: isBladeId(d.grinderId) ? null : d.grindSecondary?.trim() || null,
       steps: JSON.stringify(d.steps ?? []), notes: d.notes ?? null, favorite: d.favorite ? 1 : 0, inventoryId,
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), roastLevel: normalizeRoastLevel(d.roastLevel), userId,
-      ...targetValues(d), ...drinkValues(d),
+      filters: filterValues(db, userId, d.filters, d.method ?? null), ...targetValues(d), ...drinkValues(d),
     };
   };
   /** `aiden`: its Aiden settings. Two recipes that differ only in them (the other basket's pulses, say) brew differently. */
@@ -720,8 +722,8 @@ export function brewRouter(db: DB) {
     const t = nowIso();
     const info = db
       .prepare(
-        `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, grindSize, grindTimeSec, steps, notes, favorite, starter, inventoryId, waterId, waterName, roastLevel, targetSec, drink, milkG, milkType, userId, createdAt, updatedAt)
-         VALUES (@name, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @grindSize, @grindTimeSec, @steps, @notes, @favorite, 0, @inventoryId, @waterId, @waterName, @roastLevel, @targetSec, @drink, @milkG, @milkType, @userId, @t, @t)`,
+        `INSERT INTO recipes (name, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, grindSize, grindTimeSec, steps, notes, favorite, starter, inventoryId, waterId, waterName, filters, roastLevel, targetSec, drink, milkG, milkType, userId, createdAt, updatedAt)
+         VALUES (@name, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @grindSize, @grindTimeSec, @steps, @notes, @favorite, 0, @inventoryId, @waterId, @waterName, @filters, @roastLevel, @targetSec, @drink, @milkG, @milkType, @userId, @t, @t)`,
       )
       .run({ ...vals, t });
     return recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(info.lastInsertRowid));
@@ -763,10 +765,11 @@ export function brewRouter(db: DB) {
   r.put("/recipes/:id", (req, res) => {
     const id = Number(req.params.id);
     if (!db.prepare("SELECT 1 FROM recipes WHERE id=? AND userId=?").get(id, uidOf(req))) return bad(res, "Recipe not found", 404);
-    const existing = db.prepare("SELECT grinderId, grindSecondary, grindSize, grindTimeSec, targetSec, drink, milkG, milkType FROM recipes WHERE id=?").get(id) as { grinderId: string | null; grindSize: string | null; grindTimeSec: number | null; grindSecondary: string | null; targetSec: number | null; drink: string | null; milkG: number | null; milkType: string | null };
+    const existing = db.prepare("SELECT grinderId, grindSecondary, grindSize, grindTimeSec, targetSec, drink, milkG, milkType, filters FROM recipes WHERE id=?").get(id) as { grinderId: string | null; grindSize: string | null; grindTimeSec: number | null; grindSecondary: string | null; filters: string | null; targetSec: number | null; drink: string | null; milkG: number | null; milkType: string | null };
     // An older client (or an items file) that doesn't send the target time or the drink keeps the recipe's.
     const keepTarget = {
       ...(req.body?.targetSec === undefined ? { targetSec: existing.targetSec } : {}),
+      ...(req.body?.filters === undefined ? { filters: readFilters(existing.filters) } : {}),
       ...Object.fromEntries((["drink", "milkG", "milkType"] as const).filter((k) => req.body?.[k] === undefined).map((k) => [k, existing[k]])),
       // …and, on the same grinder, a blade grinder's size and time.
       ...((req.body?.grinderId ?? null) === existing.grinderId ? Object.fromEntries((["grindSize", "grindTimeSec"] as const).filter((k) => req.body?.[k] === undefined).map((k) => [k, existing[k]])) : {}),
@@ -787,7 +790,7 @@ export function brewRouter(db: DB) {
       db.prepare(
         `UPDATE recipes SET name=@name, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee, doseG=@doseG, waterG=@waterG,
          tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, grindSize=@grindSize, grindTimeSec=@grindTimeSec, steps=@steps, notes=@notes,
-         favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, roastLevel=@roastLevel, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType, updatedAt=@t WHERE id=@id`,
+         favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, filters=@filters, roastLevel=@roastLevel, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType, updatedAt=@t WHERE id=@id`,
       ).run({ ...vals, id, t: nowIso() });
       if (aiden) storeAiden(db, id, aiden.value);
       else {
@@ -829,7 +832,7 @@ export function brewRouter(db: DB) {
       grindSetting: src.grindSetting, grindSecondary: src.grindSecondary ?? null, grindSize: src.grindSize ?? null, grindTimeSec: src.grindTimeSec ?? null, steps: src.steps, notes: src.notes, favorite: 0,
       // Their bag or water, when it isn't shared with you: the copy keeps the names, not the links.
       inventoryId: src.inventoryId != null && visibleRow(db, uidOf(req), "stash", src.inventoryId) ? src.inventoryId : null,
-      waterId: src.waterId != null && visibleRow(db, uidOf(req), "water", src.waterId) ? src.waterId : null, waterName: src.waterName ?? null, roastLevel: src.roastLevel ?? null,
+      waterId: src.waterId != null && visibleRow(db, uidOf(req), "water", src.waterId) ? src.waterId : null, waterName: src.waterName ?? null, filters: filterValues(db, uidOf(req), readFilters(src.filters), src.method), roastLevel: src.roastLevel ?? null,
       targetSec: src.targetSec ?? null, drink: src.drink ?? null, milkG: src.milkG ?? null, milkType: src.milkType ?? null, userId: uidOf(req),
     };
     if (fromOther) vals.name = src.name; // "(Copy)" only when it's a second one of your own
@@ -953,7 +956,7 @@ export function brewRouter(db: DB) {
       steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0, drankMl: drank ? d.drankMl ?? null : null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
-      ...targetValues(d), ...drinkValues({ ...d, recipeId }),
+      filters: filterValues(db, userId, d.filters, d.method ?? null), ...targetValues(d), ...drinkValues({ ...d, recipeId }),
       // A bag's notes as brewed, an empty list included (so notes added to the bag later aren't offered on this brew); null = an
       // older brew from before the snapshot, left as it is unless there are notes to keep.
       roasterNotes: notes.length || (inventoryId != null && !legacyNotes) ? JSON.stringify(notes) : null, roasterNoteScores: JSON.stringify(drank ? checkedNoteScores(notes, d.roasterNoteScores) : []),
@@ -1172,7 +1175,7 @@ export function brewRouter(db: DB) {
         db.prepare(
             `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
            doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, preGround=@preGround, grindSize=@grindSize, grindTimeSec=@grindTimeSec, steps=@steps, photos=@photos,
-           inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, caffeineCoffee=@caffeineSnapshot,
+           inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, filters=@filters, caffeineCoffee=@caffeineSnapshot,
            tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, aidenProgram=@aidenProgram, brewerDrank=@brewerDrank, drankMl=@drankMl, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
         ).run({ ...v, id, caffeineSnapshot });
         if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
@@ -1247,8 +1250,8 @@ export function brewRouter(db: DB) {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, drankMl, targetSec, drink, milkG, milkType)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @drankMl, @targetSec, @drink, @milkG, @milkType)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, preGround, grindSize, grindTimeSec, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, filters, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, drankMl, targetSec, drink, milkG, milkType)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @preGround, @grindSize, @grindTimeSec, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @filters, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @drankMl, @targetSec, @drink, @milkG, @milkType)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);

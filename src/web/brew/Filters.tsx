@@ -1,8 +1,9 @@
 // Gear → Filters: your coffee filters, the library's, and their editor. Also the list of shapes a brewer or a filter names.
+import { exportItem } from "../ItemsTransfer";
 import { FoldCard } from "./GearCard";
 import { useRef, useState } from "react";
 import { api, type CoffeeFilter, type FilterCatalog, type LibraryFilter } from "../api";
-import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, NumInput, SearchInput, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
+import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
 import { httpUrl } from "../../shared/url";
 import { brewersTaking, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
@@ -32,6 +33,7 @@ export function FiltersTab() {
           const takes = brewersTaking(f.fits, gear);
           return (
             <FoldCard key={f.id} name={f.name} testId={`filter-${f.id}`} onEdit={() => setEditing(f)}
+              menu={<Menu label={`More actions for ${f.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }]} />}
               summary={[f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => g.name).join(", ")}` : null].filter(Boolean).join(" · ")}>
               {f.notes && <p className="small muted">{f.notes}</p>}
               <dl className="rows">
@@ -71,7 +73,7 @@ function LibraryFacts({ filter: f, sizes }: { filter: LibraryFilter; sizes: Size
 }
 
 /** The library: a line per filter, a button per size, under the sizes' shapes. Starts with what fits your brewers. */
-function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: () => void }) {
+export function FilterLibrary({ onClose, onCustom, onAdded }: { onClose: () => void; onCustom: () => void; /** Picking one for a brew or recipe: given what was added. */ onAdded?: (f: CoffeeFilter) => void }) {
   const { gear, filters, setFilters, act } = useData();
   const cat = useFilterCatalog();
   const [q, setQ] = useState("");
@@ -99,6 +101,7 @@ function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: (
     await act(async () => {
       const saved = await api.post<CoffeeFilter>("/api/filters/from-catalog", { catalogId: f.id, size });
       setFilters((x) => withFilter(x, saved));
+      onAdded?.(saved);
     }, `Added ${again ? "another " : ""}${name}`);
     setBusy(false);
   };
@@ -174,8 +177,8 @@ export function FitFields({ id, label, info, values, onChange, methods = false }
   );
 }
 
-export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onClose: () => void }) {
-  const { setFilters, toast, act } = useData();
+export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void }) {
+  const { setFilters, reload, toast, act } = useData();
   const used = useUsedValues();
   const [f, setF] = useState({
     name: item?.name ?? "", brand: item?.brand ?? "", material: item?.material ?? "paper", color: item?.color ?? null, size: item?.size ?? "",
@@ -195,17 +198,20 @@ export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onC
       const body = { ...f, brand: f.brand || null, size: f.size || null, fits: f.fits.map((x) => x.fit).filter(Boolean), notes: f.notes || null, source: f.source.trim() || null };
       const saved = item ? await api.put<CoffeeFilter>(`/api/filters/${item.id}`, body) : await api.post<CoffeeFilter>("/api/filters", body);
       setFilters((x) => withFilter(x, saved));
+      // Its name is on the recipes and brews that use it.
+      if (item && saved.name !== item.name) await reload(["recipes", "brews"]);
       toast(`${f.name} saved`);
-      onClose();
+      if (onSaved) onSaved(saved); else onClose();
     } catch (e: any) {
       setError(e.message);
     } finally { setSaving(false); }
   };
   const remove = async () => {
-    if (!item || !confirm(`Delete ${item.name}?`)) return;
+    if (!item || !confirm(`Delete ${item.name}? Recipes and brews that used it keep its name.`)) return;
     const ok = await act(async () => {
       await api.del(`/api/filters/${item.id}`);
       setFilters((x) => x.filter((y) => y.id !== item.id));
+      await reload(["recipes", "brews"]);
     }, `${item.name} deleted`);
     if (ok) onClose();
   };
@@ -223,7 +229,7 @@ export function FilterEditor({ item, onClose }: { item: CoffeeFilter | null; onC
           </Field>
           <Field label="Color" htmlFor="fe-color">
             <select id="fe-color" value={f.color ?? ""} onChange={(e) => set("color", (e.target.value || null) as typeof f.color)}>
-              <option value="">—</option>{FILTER_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
+              <option value="">None</option>{FILTER_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
             </select>
           </Field>
           <Field label="Size" htmlFor="fe-size"><input id="fe-size" value={f.size} placeholder="e.g. 02" onChange={(e) => set("size", e.target.value)} /></Field>

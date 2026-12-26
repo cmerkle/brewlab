@@ -14,6 +14,7 @@
 // - Unknown units, roast levels and enums count as absent; unknown members ride along: an opened recipe or coffee
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
+import { filtersWords, type FiltersUsed, type UsedFilter } from "./coffeefilter.js";
 import { versionMatch } from "./variants.js";
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "./decaffeination.js";
@@ -224,13 +225,15 @@ export interface RecipeBase {
   milk?: string;
   /** A blade grinder's size and time; absent in bases kept before there were any (= none). */
   grindSize?: string | null; grindTimeSec?: number | null;
+  /** The filters (filterBase); absent when none is recorded, and in bases kept before filters. */
+  filter?: string;
   /** Source steps read into the notes instead of into the timer. */
   prepSteps?: number[];
 }
 export function recipeBase(r: {
   name?: string | null; method?: string | null; doseG?: number | null; waterG?: number | null; tempC?: number | null; brewerId?: string | null; brewerName?: string | null;
   grinderId?: string | null; grinderName?: string | null; grindSetting?: number | null; grindSize?: string | null; grindTimeSec?: number | null; steps?: Step[] | null; notes?: string | null; targetSec?: number | null;
-  drink?: string | null; milkG?: number | null; milkType?: string | null;
+  drink?: string | null; milkG?: number | null; milkType?: string | null; filters?: FiltersUsed;
 }): RecipeBase {
   return {
     name: (r.name ?? "").trim(), method: r.method ?? null, doseG: r.doseG ?? null, waterG: r.waterG ?? null, tempC: r.tempC ?? null,
@@ -239,8 +242,11 @@ export function recipeBase(r: {
     steps: JSON.stringify((r.steps ?? []).map((s) => [s.label.trim(), s.detail?.trim() || null, s.targetWaterG ?? null, s.atSec ?? null, ...(s.coffeejsonIndex == null ? [] : [s.coffeejsonIndex])])),
     notes: (r.notes ?? "").trim(), targetSec: r.targetSec ?? null, milk: milkKey(r),
     ...(r.grindSize ? { grindSize: r.grindSize } : {}), ...(r.grindTimeSec != null ? { grindTimeSec: r.grindTimeSec } : {}),
+    ...(r.filters?.length ? { filter: filterBase(r.filters) } : {}),
   };
 }
+/** What a recipe's filters are compared by: names, counts and places, never ids. */
+const filterBase = (l: FiltersUsed) => JSON.stringify((l ?? []).map((f) => [f.name, f.n, f.place]));
 /** A RecipeBase milk value back as fields. */
 const milkOf = (key: string) => { const [drink, milkG, milkType] = JSON.parse(key) as [string | null, number | null, string | null]; return { drink, milkG, milkType }; };
 /** The drink and milk as a RecipeBase value ("" when none, which a base kept before milk drinks also reads as). */
@@ -259,6 +265,8 @@ export interface ImportedRecipe {
     targetSec: number | null;
     /** A `milk` addition: its mass and, when its note names a milk Brewlab knows, the milk. */
     milkG?: number | null; milkType?: string | null; drink?: string | null;
+    /** The filter the recipe names: yours by that exact name, else its name only. */
+    filters?: FiltersUsed;
     /** On your blade grinder: the recipe's size, and its time when it was written for one. */
     grindSize?: GrindSize | null; grindTimeSec?: number | null;
   };
@@ -347,6 +355,8 @@ export interface ReadContext {
   /** The person's own today (their device's local day), to tell a future roast date; else the latest day anywhere (UTC+14). */
   today?: string | null;
   vocab?: CjVocab;
+  /** The person's coffee filters, to link one named exactly the same. */
+  filters?: { id: number; name: string }[];
   /** The milks Brewlab knows (catalog/brew-vocab.json milkTypes), to read a milk addition's note. */
   milkTypes?: string[];
   drinks?: string[];
@@ -570,7 +580,11 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     basket ? `basket: ${basket.label}` : null].filter(Boolean);
   if (shot.length) notes.push(`Shot: ${shot.join(", ")}.`);
   if (windowSaid) notes.push(`Brew time in the recipe: ${windowSaid}.`);
-  if (isObj(r.filter)) {
+  let filters: FiltersUsed = null;
+  if (isObj(r.filter) && text(r.filter.label, 100)) {
+    const label = text(r.filter.label, 100)!, own = ctx.filters?.find((f) => f.name.trim().toLowerCase() === label.toLowerCase());
+    filters = [{ id: own?.id ?? null, name: own?.name ?? label, n: 1, place: null }];
+  } else if (isObj(r.filter)) {
     const f = r.filter;
     const what = [text(f.label, 100), typeof f.material === "string" ? `${f.material} filter` : null].filter(Boolean).join(", ");
     if (what) notes.push(`Filter: ${what}.`);
@@ -614,7 +628,7 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     name, method, brewerId: brewer?.id ?? null, brewerName: brewer?.name ?? brewerRef?.label ?? null, doseG, waterG, tempC,
     grinderId: pick?.grinderId ?? blade?.id ?? null, grinderName: pick?.name ?? blade?.name ?? null, grindSetting: pick?.setting ?? null, ...(bladeGrind ?? {}), steps,
     notes: notes.join("\n\n").slice(0, 5000) || null, coffee: null, inventoryId: null, targetSec: finish,
-    ...(milkG != null || milkType || drink ? { milkG, milkType, drink } : {}),
+    ...(milkG != null || milkType || drink ? { milkG, milkType, drink } : {}), ...(filters ? { filters } : {}),
   };
   return { draft, statedGrind, grind, warnings, recommended: r.recommended === true, bean: null, carried: keep(r, { ...recipeBase(draft), prepSteps }) };
 }
@@ -842,6 +856,8 @@ export interface RecipeOut {
   steps: Step[]; notes: string | null; brewerId?: string | null; brewerName?: string | null; grinderId?: string | null; grinderName?: string | null;
   targetSec?: number | null;
   drink?: string | null; milkG?: number | null; milkType?: string | null;
+  /** The filters; the first goes out as the format's `filter`, `material` from your gear (unknown = other). */
+  filters?: (UsedFilter & { material?: string | null })[] | null;
   /** On a blade grinder: how coarse (the format's `grind.size`) and how long (its `setting`, in words). */
   grindSize?: string | null; grindTimeSec?: number | null;
 }
@@ -904,7 +920,8 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
   // The drink's paragraph once (a copy already in the notes isn't repeated); a note of the person's own stays as written.
   const dn = drinkNote(r);
   const own = r.notes?.replace(OPENED_LINE, "").trim() ?? "";
-  const notes = [dn ? own.split("\n\n").filter((p) => p.trim() !== dn).join("\n\n").trim() : own, dn].filter(Boolean).join("\n\n");
+  const fn = filtersNote(r.filters);
+  const notes = [own.split("\n\n").filter((p) => p.trim() !== dn && p.trim() !== fn).join("\n\n").trim(), dn, fn].filter(Boolean).join("\n\n");
   return {
     title: r.name,
     ...(method ? { method: french && method === "immersion" ? "french_press" : TO_METHOD[method] } : {}),
@@ -917,9 +934,13 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
     ...(steps.length ? { steps } : {}),
     ...(r.targetSec != null ? { finish_s: r.targetSec } : lastFinish ? { finish_s: r.steps.at(-1)!.atSec } : {}),
     ...(milkAddition(r) ? { additions: [milkAddition(r)] } : {}),
+    ...(r.filters?.length ? { filter: { material: r.filters[0].material ?? "other", label: r.filters[0].name } } : {}),
     ...(notes ? { notes } : {}),
   };
 }
+/** More than one filter, or where one sits: a paragraph of the notes, as the format has a single `filter`. */
+const filtersNote = (l: readonly UsedFilter[] | null | undefined) => (l?.length && filtersWords(l) !== l[0].name ? `Filters: ${filtersWords(l)}.` : null);
+const filterOf = (key: string | undefined): UsedFilter[] => (key ? (JSON.parse(key) as [string, number, UsedFilter["place"]][]).map(([name, n, place]) => ({ id: null, name, n, place })) : []);
 /** Paragraphs reading writes from an element's structured members (see readRecipe). */
 const GENERATED_BLOCK = /^(?:(?:Iced\. )?Add: .+\.|Shot: .+\.|Brew time in the recipe: .+\.|Filter: .+\.|Recipe by .+\.|Based on \S+)$/s;
 /** A drink without milk, which no addition carries: its own paragraph of the notes (the format has no drink). */
@@ -1150,6 +1171,13 @@ export function recipeElement(r: RecipeOut, gear: GearIn, ctx: WriteContext, car
     // A drink without milk rides in the notes: its paragraph follows the drink, the rest of the sender's notes stay.
     if (!notesChanged) {
       const kept = [withoutBlock(typeof out.notes === "string" ? out.notes : "", drinkNote(wasM)), drinkNote(nowM)].filter(Boolean).join("\n\n");
+      if (kept) out.notes = kept; else delete out.notes;
+    }
+  }
+  if ((now.filter ?? "") !== (was.filter ?? "")) {
+    overlay(out, fresh, ["filter"]);
+    if (!notesChanged) {
+      const kept = [withoutBlock(typeof out.notes === "string" ? out.notes : "", filtersNote(filterOf(was.filter))), filtersNote(r.filters)].filter(Boolean).join("\n\n");
       if (kept) out.notes = kept; else delete out.notes;
     }
   }

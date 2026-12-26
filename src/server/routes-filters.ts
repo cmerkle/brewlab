@@ -5,13 +5,31 @@ import { uidOf } from "./auth.js";
 import { visibleRow, visibleRows } from "./sharing.js";
 import { type DB, nowIso } from "./db.js";
 import { FilterSchema, firstError } from "./schemas.js";
-import { loadFilterCatalog, filterFromCatalog } from "./catalog.js";
+import { loadBrewVocab, loadFilterCatalog, filterFromCatalog } from "./catalog.js";
+import { asksPlace, readFilters, tidyFilters, type FilterPlace } from "../shared/coffeefilter.js";
 
 const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
 const fitsOf = (v: unknown): string[] => {
   try { const x = JSON.parse(String(v ?? "[]")); return Array.isArray(x) ? x : []; } catch { return []; }
 };
 export const filterRow = (r: any) => ({ ...r, fits: fitsOf(r.fits) });
+
+/** A recipe's or brew's filters as saved: linked ones by their name now, the rest by the name they came with; a place only where the method asks. */
+export function filterValues(db: DB, uid: number, raw: { id?: number | null; name?: string | null; n?: number; place?: FilterPlace | null }[] | null | undefined, method: string | null): string | null {
+  if (raw == null) return null;
+  const vocab = loadBrewVocab().vocab;
+  return JSON.stringify(tidyFilters(raw.map((f) => {
+    const own = f.id != null ? visibleRow(db, uid, "filters", f.id) as { id: number; name: string } | undefined : undefined;
+    return { id: own?.id ?? null, name: own?.name ?? f.name ?? "", n: f.n ?? 1, place: method == null || asksPlace(method, vocab) ? f.place ?? null : null };
+  })));
+}
+/** Renamed (or, without `name`, deleted) filter `id`: every recipe and brew that used it follows; a deleted one leaves its name. */
+function relink(db: DB, id: number, name?: string) {
+  for (const t of ["recipes", "brews"] as const) {
+    const rows = db.prepare(`SELECT id, filters FROM ${t} WHERE filters IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(${t}.filters) f WHERE json_extract(f.value, '$.id')=?)`).all(id) as { id: number; filters: string }[];
+    for (const r of rows) db.prepare(`UPDATE ${t} SET filters=? WHERE id=?`).run(JSON.stringify(readFilters(r.filters)!.map((f) => (f.id !== id ? f : name == null ? { ...f, id: null } : { ...f, name }))), r.id);
+  }
+}
 
 export function filterRouter(db: DB) {
   const r = express.Router();
@@ -66,14 +84,17 @@ export function filterRouter(db: DB) {
     if (!was) return bad(res, "Filter not found", 404);
     const v = values(req.body);
     if (!v.row) return bad(res, v.error);
+    db.transaction(() => {
     db.prepare(`UPDATE coffee_filters SET ${Object.keys(v.row).map((k) => `${k}=@${k}`).join(", ")}, updatedAt=@t WHERE id=@id`).run({ ...v.row, t: nowIso(), id: was.id });
+    if (v.row.name !== was.name) relink(db, was.id, v.row.name);
+    })();
     res.json(get(was.id));
   });
 
   r.delete("/filters/:id", (req, res) => {
     const was = mine(req);
     if (!was) return bad(res, "Filter not found", 404);
-    db.prepare("DELETE FROM coffee_filters WHERE id=?").run(was.id);
+    db.transaction(() => { relink(db, was.id); db.prepare("DELETE FROM coffee_filters WHERE id=?").run(was.id); })();
     res.json({ ok: true });
   });
 

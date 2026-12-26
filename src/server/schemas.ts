@@ -7,7 +7,7 @@ import { currencyCode } from "../shared/money.js";
 import { GRIND_SIZES } from "../shared/grindsize.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
-import { FILTER_COLORS, FILTER_MATERIALS, MAX_FITS } from "../shared/coffeefilter.js";
+import { FILTER_COLORS, FILTER_MATERIALS, MAX_FITS, FILTER_PLACES, MAX_USED } from "../shared/coffeefilter.js";
 import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
 
 /** The CoffeeJSON element a recipe or bag was opened from and what it opened as (src/shared/coffeejson.ts `Carried`). */
@@ -76,6 +76,10 @@ const grind = z.preprocess(
   z.number({ error: "Grind setting must be a number" }).min(0, "Grind setting can't be negative").max(10000, "Grind setting must be at most 10000").nullable(),
 ).optional();
 
+const usedFilters = z.array(z.object({
+  id: z.number().int().nullable().optional(), name: str(200), n: z.number().int().min(1).max(9, "At most 9 of one filter").default(1), place: z.enum(FILTER_PLACES).nullable().optional(),
+})).max(MAX_USED, `At most ${MAX_USED} filters in a brew`).nullable().optional();
+
 export const RecipeSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   brewerId: str(100),
@@ -99,6 +103,8 @@ export const RecipeSchema = z.object({
   notes: str(5000),
   favorite: z.boolean().optional(),
   inventoryId: z.number().int().nullable().optional(),
+  /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
+  filters: usedFilters,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** The roast the recipe was written for (a roast level; null = the roast nudge's baseline). */
@@ -164,6 +170,8 @@ export const BrewSchema = z.object({
     const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00` : s);
     return Number.isFinite(t) ? new Date(t).toISOString() : s;
   }).optional(),
+  /** Coffee filters: null = not recorded, [] = none used. Left out = kept. */
+  filters: usedFilters,
   waterId: z.number().int().nullable().optional(),
   waterName: str(200),
   /** How it tasted (your own) and how it went (the brewer's): tags, like a bag's tasting notes. */

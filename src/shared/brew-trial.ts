@@ -1,4 +1,5 @@
 // A bracket is evidence from two comparable brews that differed in one measured setting.
+import { sameFilters, type FiltersUsed } from "./coffeefilter.js";
 import { dialToValue, effectiveRanges, safeRecommendedDial, type GrinderLike } from "./grind.js";
 import { stepLabelWithoutTarget, type Step } from "./brew.js";
 import { brewedSteps, STEP_LATE_SEC, type Timeline } from "./timeline.js";
@@ -21,6 +22,8 @@ export interface TrialBrew {
   method: string | null;
   waterId?: number | null;
   waterName?: string | null;
+  /** Coffee filters: null = not recorded. */
+  filters?: FiltersUsed;
   brewerDrank?: boolean;
   doseG: number;
   waterG: number;
@@ -100,7 +103,9 @@ export function sameTrialSetup(a: TrialBrew, b: TrialBrew) {
     && a.grinderId === b.grinderId && (a.grinderId != null || a.grinderName === b.grinderName)
     && (a.grindSecondary ?? "") === (b.grindSecondary ?? "")
     && Boolean(a.preGround) === Boolean(b.preGround) && (a.grindSize ?? null) === (b.grindSize ?? null) && (a.grindTimeSec ?? null) === (b.grindTimeSec ?? null)
-    && a.waterId === b.waterId && (a.waterId != null || a.waterName === b.waterName);
+    && a.waterId === b.waterId && (a.waterId != null || a.waterName === b.waterName)
+    // Another paper drains differently: never credit the grind for it.
+    && sameFilters(a.filters, b.filters);
 }
 
 export const trialTechniqueChanged = (b: TrialBrew, vocab: BrewVocab) => b.processTags.some((tag) => vocab.process.some((word) =>

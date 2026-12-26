@@ -2,6 +2,7 @@ import { AIDEN_PROFILES, BASKETS, basketOf } from "../../shared/aiden";
 import { useDrankUnit } from "./Drank";
 import { bladeWords } from "../../shared/blade";
 import { drinkWords } from "../../shared/drinks";
+import { filtersWords } from "../../shared/coffeefilter";
 import { RoasterNoteResults } from "./RoasterNotes";
 import { Photo, BrewPhotos } from "./BrewPhotos";
 // A brew's page (#/brew/log/brew-<id>): everything recorded about one brew, read-only. Your rating, tags and notes
@@ -184,6 +185,7 @@ function BrewGear({ b }: { b: Brew }) {
   const rows: [string, string | null, string | null][] = [
     ["Brewer", b.brewerName, basket ?? (b.method && b.method !== usual ? METHOD_LABELS[b.method] : null)],
     ["Recipe", b.recipeName, null],
+    ["Filter", filtersWords(b.filters), null],
     ["Drink", drinkWords(b) || null, null],
     // Shared: beside each name under Who drank it.
     ["You drank", (b.drinkers?.length ?? 0) < 2 && b.drankMl != null ? drank.exact(b.drankMl) : null, null],

@@ -355,7 +355,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
     grinderId: brew.grinderId, grinderName: brew.grinderName, grindSecondary: brew.grindSecondary,
     steps: brewedSteps(brew.steps ?? [], brew.timeline),
     notes: [recipe?.notes, ...f.changes.filter((c) => c.kind === "technique").map((c) => c.text)].filter(Boolean).join("\n") || null,
-    inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, targetSec: brew.targetSec,
+    inventoryId: brew.inventoryId, roastLevel, waterId: brew.waterId, waterName: brew.waterName, filters: brew.filters, targetSec: brew.targetSec,
     // What the shot was made into, as Re-brew carries it.
     drink: brew.drink ?? null, milkG: brew.milkG ?? null, milkType: brew.milkType ?? null,
   };

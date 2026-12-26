@@ -1,5 +1,6 @@
 // Brew Log search and filters, on the shared facet engine (filters.ts). A brew is filtered together
 // with its Stash bag (`bag`), so roaster, origin, roast level and process come from the bag.
+import { filterNames, type FiltersUsed } from "./coffeefilter.js";
 import { bladeWords } from "./blade.js";
 import { groundWith, preGroundWords, sizeLabel } from "./grindsize.js";
 import { METHOD_LABELS, type Method } from "./grind.js";
@@ -20,6 +21,8 @@ export interface FilterBrew {
   method: string | null;
   coffee: string | null;
   waterName?: string | null;
+  /** Coffee filters used (src/shared/coffeefilter.ts). */
+  filters?: FiltersUsed;
   rating: number | null;
   notes: string | null;
   doseG: number | null;
@@ -77,6 +80,7 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   // In words: pre-ground coffee, and what came out of a blade grinder.
   { id: "grindSize", label: "Grind size", get: (b) => sizeLabel(b.grindSize) },
   { id: "water", label: "Water", get: (b) => b.waterName },
+  { id: "filter", label: "Coffee filter", get: (b) => filterNames(b.filters) },
   { id: "drink", label: "Drink", get: (b) => b.drink },
   { id: "milk", label: "Milk", get: (b) => b.milkType },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },

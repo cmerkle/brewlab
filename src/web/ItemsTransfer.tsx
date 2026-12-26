@@ -52,8 +52,8 @@ export function ItemsHost() {
 type Chosen = Record<ItemKind, Set<number | string>>;
 
 function useItemData() {
-  const { recipes, bags, gear, water } = useData();
-  return useMemo(() => ({ gear: gear as any[], waters: water as any[], bags: bags as any[], recipes: recipes as any[] }), [recipes, bags, gear, water]);
+  const { recipes, bags, gear, water, filters } = useData();
+  return useMemo(() => ({ gear: gear as any[], filters: filters as any[], waters: water as any[], bags: bags as any[], recipes: recipes as any[] }), [recipes, bags, gear, water, filters]);
 }
 const nameOf = (k: ItemKind, r: any) => (k === "bags" && r.roaster ? `${r.name} · ${r.roaster}` : r.name);
 
@@ -134,7 +134,7 @@ function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }
   const run = async () => {
     setBusy(true);
     const out = await runImport(plan, skip, (method, url, body) => (method === "POST" ? api.post(url, body) : api.put(url, body)) as any, { from: file.currency ?? "USD", to: settings.currency });
-    await reload(["gear", "water", "bags", "recipes"]);
+    await reload(["gear", "filters", "water", "bags", "recipes"]);
     setDone(out);
     setBusy(false);
   };
