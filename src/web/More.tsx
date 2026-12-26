@@ -228,10 +228,10 @@ export function Settings({ tab = "" }: { tab?: string }) {
         <section className="card" data-testid="status">
           <h2>Status</h2>
           <dl className="facts">
-            <div><dt>LLM</dt><dd>{health.llm ? `${health.llmProvider.provider} · ${health.llmProvider.model}` : "off"}</dd></div>
+            <div><dt>AI provider</dt><dd>{health.llm ? `${health.llmProvider.provider} · ${health.llmProvider.model}` : "off"}</dd></div>
             <div><dt>Weekly research</dt><dd>{health.llmProvider.researchSupported ? "automatic" : "manual"}</dd></div>
             <div><dt>Photo OCR</dt><dd>{health.ocr ? "available" : "unavailable"}</dd></div>
-            <div><dt>Time zone</dt><dd>{health.tz ?? "—"}</dd></div>
+            {health.tz && <div><dt>Time zone</dt><dd>{health.tz}</dd></div>}
           </dl>
           {health.llmProvider.problem && <div className="note">{health.llmProvider.problem}</div>}
           <p className="small muted">
