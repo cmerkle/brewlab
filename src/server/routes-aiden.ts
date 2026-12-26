@@ -5,8 +5,8 @@ import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
 import { uidOf } from "./auth.js";
 import { recipeRow } from "./routes-brew.js";
-import { aidenOf, storeAiden, nextAiden, takesAiden, NOT_AN_AIDEN } from "./aiden-store.js";
-import { aidenProblems, brewLinkId, type RecipeAiden } from "../shared/aiden.js";
+import { aidenOf, storeAiden, nextAiden, takesAiden, aidenBehind, CHANGED_ELSEWHERE, NOT_AN_AIDEN } from "./aiden-store.js";
+import { aidenProblems, brewLinkId, readAidenProfile, sameProfile, type RecipeAiden } from "../shared/aiden.js";
 import { FellowError, fellowAccount, setFellowAccount, fellowDevices, sendProfile, sharedProfile } from "./fellow.js";
 
 export function aidenRouter(db: DB) {
@@ -26,6 +26,7 @@ export function aidenRouter(db: DB) {
   r.put("/recipes/:id/aiden", (req, res) => {
     const row = ownRecipe(req);
     if (!row) return bad(res, "Recipe not found", 404);
+    if (typeof req.body?.ifUpdatedAt === "string" && req.body.ifUpdatedAt !== row.updatedAt) return res.status(409).json({ error: CHANGED_ELSEWHERE, changed: true });
     const next = nextAiden(db, uidOf(req), row.brewerId, aidenOf(row), req.body?.profile === null ? null : req.body);
     if (next.error != null) return bad(res, next.error);
     store(row.id, next.value);
@@ -86,6 +87,9 @@ export function aidenRouter(db: DB) {
     if (row.method === "coldbrew") return bad(res, "Cold brew uses the Aiden's own Cold Brew profile (in Guided Brew). Brewlab only sends hot ones.");
     const problems = aidenProblems(a.profile);
     if (problems.length) return bad(res, problems[0]);
+    // Changed in another tab or on another device since it was looked at there: nothing is sent that nobody has seen.
+    const expect = req.body?.expect == null ? null : readAidenProfile(req.body.expect).profile;
+    if (aidenBehind(row, a) || (expect && !sameProfile(expect, a.profile))) return res.status(409).json({ error: CHANGED_ELSEWHERE, changed: true });
     if (sending.has(uid)) return bad(res, "Already sending a recipe. Wait for it to finish.", 429);
     if (a.createPending && req.body?.retryCreate !== true) {
       return res.status(409).json({ error: checkCreate(a.createPending), recipe: recipeOut(row.id) });
@@ -99,10 +103,10 @@ export function aidenRouter(db: DB) {
     const sentAs = JSON.stringify(a.profile);
     /** The recipe's profile now, with `patch` on it; null (and nothing stored) when the recipe or its profile is gone, or was made again. */
     const update = (patch: Partial<RecipeAiden>): RecipeAiden | null => {
-      const now = aidenOf(ownRecipe(req));
+      const row = ownRecipe(req), now = aidenOf(row);
       if (!now?.profile || now.gen !== a.gen) return null;
       const { stale: _s, ...rest } = now;
-      const next = { ...rest, ...patch, ...(JSON.stringify(now.profile) !== sentAs ? { stale: true } : {}) } as RecipeAiden;
+      const next = { ...rest, ...patch, ...(JSON.stringify(now.profile) !== sentAs || aidenBehind(row, now) ? { stale: true } : {}) } as RecipeAiden;
       store(row.id, next);
       return next;
     };
@@ -127,7 +131,8 @@ export function aidenRouter(db: DB) {
         const gone = !ownRecipe(req);
         return res.status(409).json({ error: `${gone ? "The recipe was deleted" : "Its Aiden settings were removed or replaced"} while it was being sent, so Brewlab kept it that way. It's on ${out.deviceName} as "${a.profile.title}" (${out.link}); remove it there in Fellow's app if you don't want it.` });
       }
-      res.json({ recipe: recipeOut(row.id), deviceName: out.deviceName });
+      // `sent`: what the Aiden has now, whatever the recipe became meanwhile. This brew runs that.
+      res.json({ recipe: recipeOut(row.id), deviceName: out.deviceName, sent: JSON.parse(sentAs) });
     } catch (e) {
       if (pending) return res.status(409).json({ error: checkCreate(pending), recipe: ownRecipe(req) ? recipeOut(row.id) : null });
       if (savedOn && e instanceof FellowError) return res.status(e.status).json({ error: e.message, recipe: ownRecipe(req) ? recipeOut(row.id) : null });

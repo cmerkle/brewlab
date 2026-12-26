@@ -49,12 +49,14 @@ list first, and the recipe is saved as sent.
 | Most coffee | not stated by Fellow | 82.5 g (110 g for cold brew) |
 | Grind category in Brewlab | Pour-over | Drip coffee maker |
 
-At 1:16 the batch limit is about 1300 ml. The limits come from Fellow's get-to-know-you guide.
+The strongest batch ratio depends on the water: 1:15 at 1200 ml, 1:16 at 1300 ml, 1:18.5 at 1500 ml. A recipe with more coffee than that keeps its water
+and gets the strongest ratio that fits. The limits come from Fellow's get-to-know-you guide.
 
 **450 ml** can go in either basket. Fellow's guide suggests the single-serve one, and doesn't say which basket's pulses the Aiden uses if you
 brew it as a batch, so a 450 ml batch gets the same pulses for both.
 
 **Cold brew** is one of the Aiden's own profiles (in Guided Brew). Pick *Cold brew* in the recipe; Brewlab logs it but has nothing to send.
+There is no temperature to set for it; if you measure one, type it in the log.
 
 **Another brewer:** change the recipe's brewer and it's an ordinary recipe again. What's on your Aiden stays there, and its brew.link keeps working.
 Change it back and Brewlab updates the same one.
@@ -87,6 +89,9 @@ Aiden**. Without a Fellow account you can go straight on, and the settings to en
 timer's place, step by step at the machine. Tap **Log brew** when it's done; the log gets the temperature and pours it brewed with.
 *Use the pour timer instead* is there if you want it.
 
+**Re-brew** repeats a cup as it was: its ratio, basket, temperature and pulses, even if the recipe has changed since. Brews logged before
+Brewlab kept those settings are worked out from their pours. Log a brew asks which basket it was when both take the water (450 ml).
+
 If it was removed on the Aiden, tap **Send it again** there.
 
 **Amounts.** Brew setup is set like the machine: the basket, a water amount on its dial and a ratio, and the coffee is filled in. You can
@@ -100,7 +105,7 @@ takes, sending and starting are off until you use less; you can still log the br
 **Ratio, temperature and trials.** The Aiden brews at the ratio and temperature it was sent. Pick another ratio or type another temperature in Brew setup, or apply a suggestion (also for
 fewer pulses), and the main button sends the recipe changed for that brew. The temperature is the first pulse's, and the bloom and
 other pulses move with it. The recipe keeps its own settings: next time, Brew setup offers to put the usual ones back. *Save to
-recipe* after a better trial keeps it.
+recipe* after a better trial puts the change in the recipe's settings; if your Aiden has others by then, the recipe asks to be sent again.
 
 **The other basket.** Brew setup has the same basket switch, for this brew only. The grind then moves to that basket's range. The note by
 the grind setting has a starting point; check it before you grind.
@@ -137,6 +142,7 @@ With an AI provider connected, the Brewlab assistant can write recipes for your 
 - Kept in `/data/secrets.json` (readable only by the app, outside the database), the same place as an AI key. It is
   never in an export, a snapshot or any API answer; the app only shows which email is connected.
 - It's tried before it's saved, so a typo is caught at once.
+- An export has your recipes' settings, but not which Aiden they're on. After restoring one, send a recipe again before you brew it.
 - With sign-in on, each person connects their own account; removing a person removes theirs.
 - **Disconnect** forgets it. Profiles already on your Aiden and their links stay.
 - The online demo can't reach Fellow, so it has no brew.links (saving recipes and *Copy settings* work).

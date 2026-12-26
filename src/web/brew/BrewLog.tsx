@@ -23,7 +23,7 @@ import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS } from "../../shared/grind";
-import { AIDEN_PROFILES, BASKET_METHOD, basketOf } from "../../shared/aiden";
+import { AIDEN_PROFILES, BASKETS, BASKET_METHOD, basketOf, type AidenBasket } from "../../shared/aiden";
 import { basketAt } from "../../shared/aidenwater";
 import { WaterSelect } from "./Water";
 import { dayKey } from "../../shared/insights";
@@ -509,6 +509,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     waterId: brew?.waterId ?? null as number | null,
     waterName: brew?.waterName ?? null as string | null,
     // The other people it was for ("Who drank this?").
+    // The Aiden basket picked here (none: the brew's own, or its recipe's).
+    aidenBasket: null as AidenBasket | null,
     drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
     // false: made for the people in `drinkers`, not drunk by you (no rating, scales or tasting notes of yours).
     brewerDrank: brew?.brewerDrank !== false,
@@ -530,6 +532,11 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   // On an Aiden the method says which basket: the recipe's (or the brew's own), unless only the other one takes this much water.
   const aidenMethod = knownBrewer?.profiles === AIDEN_PROFILES && logMethod !== "coldbrew" && held.water != null && (!brew || held.water !== brew.waterG)
     ? BASKET_METHOD[basketAt(held.water, basketOf(held.water, brew?.method ?? pickedRecipe?.method), settings.aidenWater)] : null;
+  // An amount both baskets take (450 ml): which one it was is asked, as nothing else in the log says it.
+  const onAiden = knownBrewer?.profiles === AIDEN_PROFILES && logMethod !== "coldbrew";
+  const eitherOne = onAiden && held.water != null && (["ss", "batch"] as const).every((k) => basketAt(held.water!, k, settings.aidenWater) === k);
+  const itsMethod = eitherOne && f.aidenBasket ? BASKET_METHOD[f.aidenBasket] : aidenMethod;
+  const itsBasket = eitherOne ? basketOf(held.water!, itsMethod ?? logMethod) : null;
   const drinkShown = logMethod ? Boolean(vocab && asksDrink(logMethod, vocab)) : Boolean(f.drink || f.milkG != null || f.milkType);
   const waterLabel = gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "yield" : "water";
   // "Steps as brewed": an edit keeps the brew's record (or offers its steps to correct); a new log takes its recipe's steps, scaled
@@ -578,13 +585,13 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     // Another day: noon local time, so it stays on that day in every time zone view of the log.
     const moved = (brew ? brewedOn !== localDay(savedBrew?.brewedAt ?? brew.brewedAt) : brewedOn < today);
     const [y, m, d] = brewedOn.split("-").map(Number);
-    const { photos, ...fields } = form;
+    const { photos, aidenBasket: _basket, ...fields } = form;
     const body = { ...fields, ...(!brew || JSON.stringify(photos) !== JSON.stringify(savedBrew?.photos ?? []) ? { photos } : {}),
       recipeName: f.recipeName || null, coffee: f.coffee || null, notes: f.notes || null,
       // The drink only where it's asked (a recipe's latte doesn't follow it onto a V60 brew).
       ...(vocab && !drinkShown ? { drink: null, milkG: null, milkType: null } : drinkPayload(drinkValue(f))),
       // A new log from a recipe records the recipe's method, so the server judges the drink as the form did.
-      ...(aidenMethod ? { method: aidenMethod } : !brew && pickedRecipe?.method ? { method: pickedRecipe.method } : {}),
+      ...(itsMethod ? { method: itsMethod } : !brew && pickedRecipe?.method ? { method: pickedRecipe.method } : {}),
       // A new brew keeps its recipe's target time; an edit keeps the brew's own (the server merges it).
       ...(!brew && recipeOf?.targetSec != null ? { targetSec: recipeOf.targetSec } : {}),
       ...(moved ? { brewedAt: (brewedOn === today ? new Date() : new Date(y, m - 1, d, 12)).toISOString() } : {}) };
@@ -650,6 +657,11 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         </div>
         <div className="group">
           <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />
+        {itsBasket && <Field label="Basket" htmlFor="bl-basket" info="Both of the Aiden's baskets take this much water. It says which grind range the brew counts under.">
+          <div className="seg big tall" role="group" aria-label="Basket" id="bl-basket">
+            {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={itsBasket === k ? "on" : ""} aria-pressed={itsBasket === k} data-testid={`bl-basket-${k}`} onClick={() => set("aidenBasket", k)}>{BASKETS[k]}</button>)}
+          </div>
+        </Field>}
         <div className="cols cols-2">
         <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
         <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>

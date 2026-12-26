@@ -1,6 +1,6 @@
 // Fellow Aiden profiles: the recipe ↔ profile round trip, the limits, and the API against a stand-in for
 // Fellow's service (tests/fixtures/fellow-stub.mjs) — never the real one.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,6 +8,7 @@ import path from "node:path";
 import { startFellowStub } from "./fixtures/fellow-stub.mjs";
 
 const stub = await startFellowStub();
+after(() => stub.close());
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-aiden-"));
 process.env.DATA_DIR = tmp;
 process.env.SEED_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-noseed-"));
@@ -371,7 +372,7 @@ test("API: gear marks the Aiden, a recipe's profile goes to the Aiden as a brew.
     }
     assert.equal((await late).status, 409);
     assert.equal(secrets().fellowUsers, undefined);
-  } finally { server.close(); db.close(); await stub.close(); }
+  } finally { server.close(); db.close(); }
 });
 
 test("items files: gear says it takes Aiden profiles; a recipe's profile travels as settings only, and only with its brewer", async () => {
@@ -481,7 +482,86 @@ test("API: a profile changed for one brew keeps the usual one, a kept trial make
     assert.equal(same.followUp, null, "the same two pulses: not tried, whatever was ticked");
     const pulsed = (await log(one, { rating: 5, suggestionFrom: trial.id, brewedAt: "2026-01-05T08:00:00.000Z" })).body;
     assert.deepEqual(pulsed.followUp?.changes.map((c) => c.pulses), [1]);
+
+    // The settings that ran are kept with the brew, without anything about the machine; a corrected temperature moves them.
+    const ran = (await log(one, { rating: 4, aidenProgram: { ...one, deviceId: "d" }, brewedAt: "2026-01-06T08:00:00.000Z" })).body;
+    assert.deepEqual(ran.aidenProgram, one);
+    assert.equal((await call("PUT", `/api/brews/${ran.id}`, { rating: 5 })).body.aidenProgram.ssPulsesNumber, 1, "an edit that doesn't send them keeps them");
+    assert.equal(A.basketTemp((await call("PUT", `/api/brews/${ran.id}`, { tempC: 90 })).body.aidenProgram, "ss"), 90);
+    assert.equal((await log(one, { aidenProgram: { ratio: 99 } })).body.aidenProgram, null, "never a reason to refuse a brew");
+
+    // Kept after the usual settings were put back: the recipe gets the pulses, and has to be sent.
+    db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ ...(await now()).aidenProfile, deviceId: "d", deviceName: "Kitchen", deviceProfileId: "p1", link: "https://brew.link/p/ab12" }), recipe.id);
+    assert.equal((await call("POST", `/api/brews/${pulsed.id}/follow-up/keep`, { edits: [{ field: "pulses", from: 2, to: 1 }] })).status, 200);
+    r = await now();
+    assert.deepEqual([r.aidenProfile.profile.ssPulsesNumber, r.steps.length - 1, r.aidenProfile.stale, r.notes], [1, 1, true, recipe.notes]);
+    assert.equal(A.profileBehind(r, r.aidenProfile), false);
+
+    // An older app saves the recipe without its settings: what's on the Aiden isn't the recipe any more.
+    const { aidenProfile, ...old } = r;
+    db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ ...aidenProfile, stale: undefined }), recipe.id);
+    assert.equal((await call("PUT", `/api/recipes/${recipe.id}`, { ...old, notes: "Only a note" })).body.aidenProfile.stale, undefined);
+    assert.equal((await call("PUT", `/api/recipes/${recipe.id}`, { ...old, tempC: 90 })).body.aidenProfile.stale, true);
+    // … and a save made from an older reading of the recipe never replaces a newer one.
+    const seen = (await now()).updatedAt;
+    await new Promise((ok) => setTimeout(ok, 5));
+    await call("PUT", `/api/recipes/${recipe.id}`, { ...old, notes: "Newer" });
+    for (const url of [`/api/recipes/${recipe.id}`, `/api/recipes/${recipe.id}/aiden`]) {
+      const late = await call("PUT", url, { ...old, ifUpdatedAt: seen, profile: aidenProfile.profile, fromRecipe: null });
+      assert.deepEqual([late.status, late.body.changed], [409, true], url);
+    }
+    assert.equal((await now()).notes, "Newer");
+
+    // The same numbers with other settings for the other basket is another recipe; its links and device don't count.
+    const twin = { ...singleServe, name: "Twin", brewerId: aiden.id, method: "pourover" }, tp = A.profileFromRecipe(twin);
+    assert.equal((await call("POST", "/api/recipes", { ...twin, aiden: { profile: tp } })).status, 200);
+    assert.equal((await call("POST", "/api/recipes", { ...twin, aiden: { profile: tp, link: "https://brew.link/p/zz99" } })).status, 409);
+    assert.equal((await call("POST", "/api/recipes", { ...twin, aiden: { profile: A.programFor(tp, "batch", { pulses: 5 }) } })).status, 200);
+
+    // Exports: the settings, never which Aiden; a restored recipe has to be sent again (older exports too).
+    db.prepare("UPDATE recipes SET aidenProfile=? WHERE id=?").run(JSON.stringify({ profile: hot, oneOff: usual, link: "https://brew.link/p/ab12", deviceId: "secret-device", deviceName: "Kitchen Aiden", deviceProfileId: "p1" }), recipe.id);
+    for (const url of ["/api/export", "/api/export/mine"]) {
+      const text = JSON.stringify((await call("GET", url)).body);
+      assert.doesNotMatch(text, /secret-device|Kitchen Aiden|deviceProfileId/, url);
+    }
+    const ex = (await call("GET", "/api/export")).body;
+    ex.recipes = ex.recipes.map((x) => (x.id === recipe.id ? { ...x, aidenProfile: (db.prepare("SELECT aidenProfile FROM recipes WHERE id=?").get(recipe.id)).aidenProfile } : x));
+    const db2 = openDb(path.join(dir, "r.db")), s2 = await new Promise((ok) => { const s = createApp(db2).app.listen(0, "127.0.0.1", () => ok(s)); });
+    try {
+      const res = await fetch(`http://127.0.0.1:${s2.address().port}/api/setup/restore`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(ex) });
+      assert.equal(res.status, 200, await res.clone().text());
+      const back = JSON.parse(db2.prepare("SELECT aidenProfile FROM recipes WHERE id=?").get(recipe.id).aidenProfile);
+      assert.deepEqual([back.profile, back.oneOff, back.deviceId, back.deviceProfileId, back.link], [usual, undefined, undefined, undefined, null]);
+    } finally { s2.close(); db2.close(); }
   } finally { server.close(); db.close(); }
+});
+
+test("API: a recipe changed while it's being sent: the brew runs what was sent, and the recipe says it changed", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brewlab-aiden-race-"));
+  const db = openDb(path.join(dir, "t.db"));
+  const server = await new Promise((r) => { const s = createApp(db).app.listen(0, "127.0.0.1", () => r(s)); });
+  const call = async (method, url, body) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    const aiden = (await call("POST", "/api/gear/from-catalog", { catalogId: "fellow-aiden" })).body;
+    assert.equal((await call("PUT", "/api/aiden/account", { email: "pat@example.com", password: "correct horse" })).status, 200);
+    const p = A.profileFromRecipe({ ...singleServe, name: "Race" }), other = A.programFor(p, "ss", { tempC: 90 });
+    const recipe = (await call("POST", "/api/recipes", { ...singleServe, name: "Race", brewerId: aiden.id, method: "pourover", aiden: { profile: p } })).body, url = `/api/recipes/${recipe.id}`;
+    let go;
+    stub.state.holdShare = new Promise((ok) => { go = ok; });
+    const sending = call("POST", `/api/aiden${url.slice(4)}/send`, { expect: p });
+    for (let i = 0; i < 200 && !stub.state.requests.at(-1)?.path.endsWith("/share"); i++) await new Promise((ok) => setTimeout(ok, 10));
+    await call("PUT", `${url}/aiden`, { profile: other, fromRecipe: null });
+    go(); stub.state.holdShare = null;
+    const out = await sending;
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    assert.deepEqual([out.body.sent, out.body.recipe.aidenProfile.profile, out.body.recipe.aidenProfile.stale], [p, other, true]);
+    // Changed since it was looked at: refused before anything goes out.
+    const before = stub.state.requests.length, late = await call("POST", `/api/aiden${url.slice(4)}/send`, { expect: p });
+    assert.deepEqual([late.status, late.body.changed, stub.state.requests.length], [409, true, before]);
+  } finally { stub.state.holdShare = null; server.close(); db.close(); }
 });
 
 test("a restore keeps a brewer's \"none\" for brew profiles; only gear from an export without the field is filled from the library", async () => {

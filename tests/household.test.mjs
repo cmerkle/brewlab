@@ -281,6 +281,9 @@ test("sharing: the admin chooses what the household shares", async () => {
   const theirs = async () => (await admin("GET", "/api/recipes")).body.find((r) => r.id === mine.id).aidenProfile;
   const link = "https://brew.link/p/ab12", kept = { profile: { title: "Cup" }, link, deviceId: "d", deviceName: "Kitchen", deviceProfileId: "p1", oneOff: { title: "Usual" } };
   asStored(kept);
+  assert.deepEqual(await theirs(), { profile: { title: "Usual" }, link: null }, "set for one brew: the recipe's own settings, and no link to the other ones");
+  delete kept.oneOff;
+  asStored(kept);
   assert.deepEqual(await theirs(), { profile: { title: "Cup" }, link });
   for (const more of [{ stale: true }, { linkPending: true }]) { asStored({ ...kept, ...more }); assert.deepEqual(await theirs(), { profile: { title: "Cup" }, link: null }); }
   db.prepare("UPDATE recipes SET aidenProfile=NULL WHERE id=?").run(mine.id);

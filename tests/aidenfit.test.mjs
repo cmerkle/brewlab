@@ -3,26 +3,30 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as A from "../dist/shared/aiden.js";
-import { aidenAmountsFor, aidenRatioTrial, aidenRatios, asAidenRecipe, largestBatch, ratioRan, withProgram } from "../dist/shared/aidenfit.js";
+import { aidenAmountsFor, aidenRatioTrial, aidenRatios, asAidenRecipe, ratioRan, withProgram } from "../dist/shared/aidenfit.js";
 import { DEFAULT_AIDEN_WATER as W, aidenAmounts, aidenWaterText, basketAt, basketRanges } from "../dist/shared/aidenwater.js";
 import { adviseFromRules } from "../dist/shared/suggest.js";
-import { sameTrialPours } from "../dist/shared/brew-trial.js";
+import { keptProgram, recipeEditsFromTrial, sameTrialPours } from "../dist/shared/brew-trial.js";
+import { changesBetween, settingsKey } from "../dist/shared/dialin.js";
 import { settingForMethod } from "../dist/shared/grind.js";
 
 const pours = (list) => list.map(([atSec, targetWaterG], i) => ({ atSec, label: i ? `Pulse ${i}` : "Bloom", targetWaterG }));
 const batch = { name: "Big", method: "batch", doseG: 62.5, waterG: 1000, tempC: 94, steps: pours([[0, 125], [45, 417], [90, 708], [135, 1000]]) };
 
-test("the basket and its coffee limit follow the water", () => {
+test("the coffee limit is the basket's, whatever the water", () => {
   assert.deepEqual([450, 451].map(A.basketFor), ["ss", "batch"]);
-  assert.deepEqual([A.maxDose(300), A.maxDose(1000), A.maxDose(1000, true)], [null, 82.5, 110]);
-  assert.equal(largestBatch(16, W).g, 1300, "1:16 fits up to 1300 g (81.3 g)");
-  assert.equal(largestBatch(18.5, W).g, 1500);
+  assert.deepEqual([A.maxDose("ss"), A.maxDose("batch"), A.maxDose("batch", true)], [null, 82.5, 110]);
+  assert.deepEqual([aidenAmountsFor(90, 450, "dose", W, "batch").blocked, aidenAmountsFor(90, 450, "dose", W, "ss").over], [true, false], "450 ml is in both baskets");
+  for (const [g, r] of [[1200, "15"], [1300, "16"], [1400, "17"], [1500, "18.5"]]) {
+    assert.equal(aidenRatios(g, "batch")[0], Number(r));
+    assert.match(A.aidenBrewText(), new RegExp(`1:${r.replace(".", "\\.")} or weaker at ${g} g`), "the AI is told the ratios that fit");
+  }
 });
 
 /** Everything the Aiden asks of a recipe: its dial, half-step ratios, the basket's coffee, its limits, and steps that are its program. */
 const brewable = (r, w = W) => {
   assert.ok(aidenAmounts(w, r.basket).some((a) => a.g === r.waterG), `${r.waterG} g is on the dial`);
-  assert.ok(A.maxDose(r.waterG) == null || r.doseG <= A.maxDose(r.waterG), `${r.doseG} g fits the basket`);
+  assert.ok(A.maxDose(r.basket) == null || r.doseG <= A.maxDose(r.basket), `${r.doseG} g fits the basket`);
   assert.deepEqual(A.aidenProblems(r.profile), []);
   assert.ok(Math.abs(r.waterG / r.doseG - r.profile.ratio) <= (r.profile.ratio * 0.051) / r.doseG + 1e-9, `${r.doseG} g / ${r.waterG} g is 1:${r.profile.ratio}`);
   assert.equal(r.method, A.BASKET_METHOD[r.basket]);
@@ -35,11 +39,11 @@ test("a recipe for the Aiden is always one it can brew, and says what had to cha
   for (const id of ["aiden-batch", "aiden-single-serve"]) assert.deepEqual(asAidenRecipe(JSON.parse(fs.readFileSync(new URL(`../catalog/recipes/${id}.json`, import.meta.url))), null, W).notes, [], id);
   const cases = {
     "640 g": [{ ...batch, doseG: 40, waterG: 640 }, /640 g → 650 g/, [40.6, 650]],
-    "a full tank at 1:16": [{ ...batch, doseG: 93.8, waterG: 1500 }, /82\.5 g/, [81.3, 1300]],
+    "a full tank at 1:16": [{ ...batch, doseG: 93.8, waterG: 1500 }, /82\.5 g.*1:18\.5.*same water/, [81.1, 1500]],
     "far too much coffee": [{ ...batch, doseG: 100, waterG: 600 }, /1:6 → 1:14/, [42.9, 600]],
     "ratio, uneven pours, a stir, too hot": [{ name: "Hand", method: "pourover", doseG: 18, waterG: 300, tempC: 100, steps: [...pours([[0, 50], [40, 120], [95, 300]]), { atSec: 100, label: "Stir", targetWaterG: null }] }, /1:16\.5.*Stir|Stir/, [18.2, 300]],
     "no amounts": [{ ...batch, doseG: null, waterG: null }, null, [18.8, 300]],
-    "more than the tank": [{ ...batch, doseG: 125, waterG: 2000 }, /1500 g/, [81.3, 1300]],
+    "more than the tank": [{ ...batch, doseG: 125, waterG: 2000 }, /1500 g/, [81.1, 1500]],
   };
   for (const [name, [r, says, amounts]] of Object.entries(cases)) {
     const fit = asAidenRecipe(r, null, W);
@@ -50,9 +54,9 @@ test("a recipe for the Aiden is always one it can brew, and says what had to cha
     const a = { profile: fit.profile, fromRecipe: A.recipeFingerprint({ ...r, ...fit }) }, again = asAidenRecipe({ ...r, ...fit }, a, W);
     assert.deepEqual([again.notes, again.profile, again.steps], [[], fit.profile, fit.steps], `${name}: nothing more to change`);
   }
-  for (const g of aidenAmounts(W).map((x) => x.g)) for (const ratio of aidenRatios(g)) brewable(asAidenRecipe({ ...batch, waterG: g, doseG: Math.round((g / ratio) * 10) / 10 }, null, W));
-  assert.equal(aidenRatios(1500)[0], 18.5, "a full tank starts at 1:18.5");
-  assert.equal(aidenRatios(300).length, 13);
+  for (const g of aidenAmounts(W).map((x) => x.g)) for (const ratio of aidenRatios(g, A.basketFor(g))) brewable(asAidenRecipe({ ...batch, waterG: g, doseG: Math.round((g / ratio) * 10) / 10 }, null, W));
+  assert.equal(aidenRatios(1500, "batch")[0], 18.5, "a full tank starts at 1:18.5");
+  assert.equal(aidenRatios(300, "ss").length, 13);
 });
 
 test("the recipe is the profile: its name, ratio, temperature and steps are the program's", () => {
@@ -65,6 +69,7 @@ test("the recipe is the profile: its name, ratio, temperature and steps are the 
   const cold = asAidenRecipe({ ...batch, method: "coldbrew", doseG: 130, waterG: 1490 }, null, W);
   assert.deepEqual([cold.profile, cold.method], [null, "coldbrew"]);
   assert.ok(cold.doseG <= 110);
+  assert.deepEqual([cold.waterG, cold.tempC, cold.steps], [1500, null, []], "its own profile decides the temperature, and hot pours aren't its steps");
 });
 
 test("changed outside the editor: a new temperature or dose keeps the program; new pours make a new one", () => {
@@ -133,17 +138,17 @@ test("uneven pours are said and made even", () => {
 
 test("a brew's amounts: the dial, the locks, the basket and the tank", () => {
   const at = (...a) => { const { g, dose, blocked, choose, over } = aidenAmountsFor(...a); return { g, dose, blocked, choose, over }; };
-  assert.deepEqual(at(40, 640, "ratio", W), { g: 650, dose: 40.6, blocked: false, choose: false, over: false });
-  assert.deepEqual(at(40, 640, "dose", W), { g: 650, dose: 40, blocked: false, choose: false, over: false }, "locked coffee stays");
-  assert.equal(at(20, 315, "water", W).blocked, true, "locked water is the person's to change");
-  assert.equal(at(20, 320, "water", W).blocked, false);
-  assert.equal(at(93.8, 1500, "ratio", W).over, true);
-  assert.equal(at(120, 1500, "ratio", W, true).over, true, "cold brew: 110 g");
-  assert.equal(at(100, 1500, "ratio", W, true).over, false);
+  assert.deepEqual(at(40, 640, "ratio", W, "batch"), { g: 650, dose: 40.6, blocked: false, choose: false, over: false });
+  assert.deepEqual(at(40, 640, "dose", W, "batch"), { g: 650, dose: 40, blocked: false, choose: false, over: false }, "locked coffee stays");
+  assert.equal(at(20, 315, "water", W, "ss").blocked, true, "locked water is the person's to change");
+  assert.equal(at(20, 320, "water", W, "ss").blocked, false);
+  assert.equal(at(93.8, 1500, "ratio", W, "batch").over, true);
+  assert.equal(at(120, 1500, "ratio", W, "batch", true).over, true, "cold brew: 110 g");
+  assert.equal(at(100, 1500, "ratio", W, "batch", true).over, false);
   const big = { ...W, ml: [{ from: 500, to: 2000, step: 100 }] };
   assert.equal(aidenAmounts(big).at(-1).g, 1500, "nothing above the tank, whatever the list says");
   assert.equal(aidenAmounts({ ...W, units: "cups", mlPerCup: 200 }).at(-1).g, 1500);
-  assert.equal(at(100, 1800, "ratio", big, true).g, 1500);
+  assert.equal(at(100, 1800, "ratio", big, "batch", true).g, 1500);
 });
 
 test("one program per brew: its basket's first pulse is the temperature, pulses change the count, the rest stays", () => {
@@ -160,12 +165,12 @@ test("one program per brew: its basket's first pulse is the temperature, pulses 
 });
 
 test("trials the Aiden can run, and count afterwards", () => {
-  assert.deepEqual(aidenRatioTrial({ kind: "water", to: 337 }, 20, 320), { kind: "dose", to: 18.8 }, "1:17, by the coffee: the water stays on the dial");
-  assert.deepEqual(aidenRatioTrial({ kind: "dose", to: 20.2 }, 20, 320), { kind: "dose", to: 20.6 }, "at least one half step");
-  assert.equal(aidenRatioTrial({ kind: "dose", to: 85 }, 81.3, 1300), null, "more than the basket takes");
-  assert.equal(aidenRatioTrial({ kind: "water", to: 330 }, 16, 320), null, "already its weakest ratio");
-  assert.deepEqual(aidenRatioTrial({ kind: "dose", to: 95 }, 90, 1000, true), { kind: "dose", to: 95 }, "cold brew has no ratio of its own");
-  assert.equal(aidenRatioTrial({ kind: "dose", to: 115 }, 105, 1000, true), null);
+  assert.deepEqual(aidenRatioTrial({ kind: "water", to: 337 }, 20, 320, "ss"), { kind: "dose", to: 18.8 }, "1:17, by the coffee: the water stays on the dial");
+  assert.deepEqual(aidenRatioTrial({ kind: "dose", to: 20.2 }, 20, 320, "ss"), { kind: "dose", to: 20.6 }, "at least one half step");
+  assert.equal(aidenRatioTrial({ kind: "dose", to: 85 }, 81.3, 1300, "batch"), null, "more than the basket takes");
+  assert.equal(aidenRatioTrial({ kind: "water", to: 330 }, 16, 320, "ss"), null, "already its weakest ratio");
+  assert.deepEqual(aidenRatioTrial({ kind: "dose", to: 95 }, 90, 1000, "batch", true), { kind: "dose", to: 95 }, "cold brew has no ratio of its own");
+  assert.equal(aidenRatioTrial({ kind: "dose", to: 115 }, 105, 1000, "batch", true), null);
   const p = { ...A.aidenFromRecipe(batch).profile, batchPulseTemperatures: [94, 93, 92] };
   const brew = (q, id) => ({ id, waterG: 1000, tempC: A.basketTemp(q, "batch"), steps: A.aidenPours(q, 1000), timeline: null });
   const hotter = brew(A.programFor(p, "batch", { tempC: 96 }), 2);
@@ -192,4 +197,43 @@ test("the other basket's grind is the same place in its own range", () => {
   const g = { id: "g", name: "G", grindRanges: { min: 0, max: 100, step: 1, methods: { pourover: { low: 40, high: 60 }, batch: { low: 60, high: 90 } } } };
   assert.equal(settingForMethod(50, g, "pourover", "batch"), 75);
   assert.equal(settingForMethod(50, { ...g, grindRanges: { ...g.grindRanges, methods: { pourover: { low: 40, high: 60 } } } }, "pourover", "batch"), null);
+});
+
+test("pours that end before the water are said", () => {
+  const r = { ...batch, method: "pourover", doseG: 20, waterG: 320, steps: pours([[0, 60], [45, 170], [90, 280]]) };
+  assert.match(asAidenRecipe(r, null, W).notes.join(" "), /pours end at 280 g; the Aiden pours all 320 g/);
+  assert.doesNotMatch(asAidenRecipe({ ...r, steps: pours([[0, 60], [45, 190], [90, 320]]) }, null, W).notes.join(" "), /pours end/);
+});
+
+test("a temperature trial at the Aiden's ceiling still compares: phases by their temperature, not their words", () => {
+  const p = { ...A.aidenFromRecipe(batch).profile, bloomTemperature: 97, batchPulseTemperatures: [97, 96, 96] };
+  const brew = (q, id) => ({ id, waterG: 1000, tempC: A.basketTemp(q, "batch"), steps: A.aidenPours(q, 1000), timeline: null });
+  const top = A.programFor(p, "batch", { tempC: 99 }), flat = { ...top, bloomTemperature: 99, batchPulseTemperatures: [99, 99, 99] };
+  assert.equal(sameTrialPours(brew(flat, 2), brew({ ...p, batchPulseTemperatures: [97, 97, 97] }, 1), false, true), true);
+  assert.equal(sameTrialPours(brew(flat, 2), brew(p, 1), false, true), true, "one temperature is written once, a ramp on each step");
+  assert.equal(sameTrialPours(brew(p, 2), brew({ ...p, batchPulseTemperatures: [97, 90, 90] }, 1), false), false);
+});
+
+test("Save to recipe on an Aiden: the change goes into its settings, and the steps and temperature follow", () => {
+  const made = asAidenRecipe({ ...batch, name: "Kept" }, null, W), recipe = { ...batch, name: "Kept", ...made, grindSetting: null, notes: "Mine", aidenProfile: { profile: made.profile, link: null } };
+  const pulses = recipeEditsFromTrial(recipe, { doseG: 62.5, waterG: 1000 }, [{ kind: "technique", from: null, to: null, pulses: 2, text: "Set the Aiden to 2 pulses", why: "" }], null);
+  assert.deepEqual(pulses, { edits: [{ field: "pulses", from: 3, to: 2 }], skipped: [] }, "a setting, not a note");
+  const kept = keptProgram(recipe, recipe.aidenProfile, recipe, pulses.edits);
+  assert.deepEqual([A.pulseCount(kept.profile, "batch"), kept.steps.length - 1, kept.steps.at(-1).targetWaterG], [2, 2, 1000]);
+  const temp = keptProgram(recipe, recipe.aidenProfile, recipe, [{ field: "tempC", from: 94, to: 96 }]);
+  assert.deepEqual([temp.tempC, A.basketTemp(temp.profile, "batch")], [96, 96]);
+  // The ratio it was set to, not the one weighed out.
+  const dose = recipeEditsFromTrial(recipe, { doseG: 60, waterG: 1000, aidenProgram: { ...made.profile, ratio: 17 } }, [{ kind: "dose", from: 62.5, to: 58.8, text: "Less", why: "" }], null).edits;
+  assert.deepEqual(dose, [{ field: "doseG", from: 62.5, to: 58.8 }]);
+  assert.equal(keptProgram(recipe, recipe.aidenProfile, { ...recipe, doseG: 58.8 }, dose).profile.ratio, 17);
+});
+
+test("two cups that differ only in the Aiden's pulses differ", () => {
+  const p = A.aidenFromRecipe(batch).profile, q = A.programFor(p, "batch", { pulses: 2 }), fmt = { grind: (b, n) => String(n), temp: (c) => `${c} °C` };
+  const cup = (id, x, stored) => ({ id, brewedAt: `2026-01-0${id}T08:00:00Z`, rating: 4, doseG: 62.5, waterG: 1000, method: "batch", tempC: 94, grinderId: null, grinderName: null, grindSetting: null, brewerName: "Aiden", recipeName: "Big", steps: A.aidenPours(x, 1000), aidenProgram: stored ? x : null });
+  for (const stored of [true, false]) assert.match(changesBetween(cup(1, p, stored), cup(2, q, stored), fmt).map((c) => c.text).join(), /^Pulses 3 → 2$/, `stored: ${stored}`);
+  assert.deepEqual(changesBetween(cup(1, p, true), cup(2, p, false), fmt), [], "an older log says the same");
+  assert.notEqual(settingsKey(cup(1, p, true)), settingsKey(cup(2, q, true)));
+  assert.equal(settingsKey(cup(1, p, true)), settingsKey(cup(2, p, false)));
+  assert.equal(changesBetween({ ...cup(1, p), steps: [] }, cup(2, p), fmt).length, 0, "a cup with no pours recorded isn't called different");
 });

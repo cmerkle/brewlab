@@ -4,7 +4,7 @@
 // `Advice` shape, so the app shows and applies both the same way.
 import type { Step } from "./brew.js";
 import { aidenRatioTrial } from "./aidenfit.js";
-import { pulsesLogged } from "./aiden.js";
+import { basketOf, pulsesLogged } from "./aiden.js";
 import type { AidenWater } from "./aidenwater.js";
 import type { DrinkWord, MilkWord } from "./drinks.js";
 import { againstTarget, targetWords } from "./target.js";
@@ -267,7 +267,7 @@ export function fitBracketToAiden(advice: Advice | null, input: AdviceInput): Ad
   const c = advice?.changes[0];
   if (!c || (c.kind !== "water" && c.kind !== "dose") || c.to == null || !input.aidenWater || !input.doseG || !input.waterG) return advice;
   // Only a half-step ratio between the two brews: without one there is nothing to split.
-  const fits = aidenRatioTrial({ kind: c.kind, to: c.to }, input.doseG, input.waterG, input.method === "coldbrew"), ratio = fits && input.waterG / fits.to;
+  const fits = aidenRatioTrial({ kind: c.kind, to: c.to }, input.doseG, input.waterG, basketOf(input.waterG, input.method), input.method === "coldbrew"), ratio = fits && input.waterG / fits.to;
   const now = input.waterG / input.doseG, half = Math.abs((c.kind === "water" ? c.to / input.doseG : input.waterG / c.to) - now);
   return fits && Math.abs(ratio! - now) < 2 * half - 0.05 ? { ...advice!, changes: [doseChange(input, fits.to, c.why)] } : null;
 }
@@ -323,7 +323,7 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scal
       if (b.doseG == null) return { kind: "dose", from: null, to: null, text: `Use a little ${word} coffee`, why };
       const to = round1(b.doseG * (1 + c.percent * scale / 100));
       if (b.aidenWater && b.waterG) {
-        const fits = aidenRatioTrial({ kind: "dose", to }, b.doseG, b.waterG, b.method === "coldbrew"); // one of the Aiden's half-step ratios
+        const fits = aidenRatioTrial({ kind: "dose", to }, b.doseG, b.waterG, basketOf(b.waterG, b.method), b.method === "coldbrew"); // one of the Aiden's half-step ratios
         return fits && doseChange(b, fits.to, why);
       }
       return to === b.doseG ? null : doseChange(b, to, why);
@@ -334,7 +334,7 @@ function make(c: LeanChange, b: AdviceInput, vocab: BrewVocab, why: string, scal
       if (b.waterG == null) return { kind: "water", from: null, to: null, text: `Use ${word} ${amount} at the same dose`, why };
       const to = round1(b.waterG * (1 + c.percent * scale / 100));
       if (b.aidenWater && b.doseG) {
-        const fits = aidenRatioTrial({ kind: "water", to }, b.doseG, b.waterG, b.method === "coldbrew");
+        const fits = aidenRatioTrial({ kind: "water", to }, b.doseG, b.waterG, basketOf(b.waterG, b.method), b.method === "coldbrew");
         return fits && doseChange(b, fits.to, `${why} The Aiden has set water amounts, so the coffee changes.`);
       }
       const ratio = b.doseG ? ` for 1:${round1(to / b.doseG)}` : "";

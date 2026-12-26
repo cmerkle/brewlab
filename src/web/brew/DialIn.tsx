@@ -11,7 +11,7 @@ import type { Brew, Gear } from "../api";
 import { useData, usePref, useTemp, fmtDate, fmtRating, fmtTime } from "../ui";
 import { useWidth, DriverList, rateColor } from "../insights/charts";
 import { ratingDrivers } from "../../shared/insights";
-import { bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePair, changesBetween, outcomesOf, outcomeOf, scatterOf, trendOf, bestGroup, applyFilter, comparableTo, filterOptions, FILTER_KEYS, ANY, type DialBrew, type DialFilter, type Outcome } from "../../shared/dialin";
+import { programWords, bestCup, dialSteps, compassPoints, ratioOf, onDial, nextCup, comparePair, changesBetween, outcomesOf, outcomeOf, scatterOf, trendOf, bestGroup, applyFilter, comparableTo, filterOptions, FILTER_KEYS, ANY, type DialBrew, type DialFilter, type Outcome } from "../../shared/dialin";
 import { agesAt, type BagLife } from "../../shared/coffee";
 import { dialToValue, valueToDial, fmtGrind } from "../../shared/grind";
 import { adviseFromRules, fitBracketToAiden, stepWord, type AdviceInput, type SliderDef } from "../../shared/suggest";
@@ -107,6 +107,7 @@ function cmpRows(bag: BagLife, gear: Gear[], fmt: Fmt): CmpRow[] {
     { label: "Dose", get: (x) => `${Math.round(x.doseG * 10) / 10} g`, change: (a, b) => (Math.abs(a.doseG - b.doseG) < 0.05 ? null : `${signed(a.doseG - b.doseG, 1)} g`) },
     // Steps that went differently from the plan (`timelineDiffs`); "as planned" for a recorded brew that didn't.
     { label: "Steps", get: (x) => (timelineDiffs(x.timeline, x.steps).join(" · ") || (x.timeline ? "as planned" : null)) },
+    { label: "Aiden pours", get: programWords },
     { label: "Brew time", get: (x) => (x.totalTimeSec != null ? mmss(x.totalTimeSec) : null), change: (a, b) => (a.totalTimeSec == null || b.totalTimeSec == null || a.totalTimeSec === b.totalTimeSec ? null : `${signed(a.totalTimeSec - b.totalTimeSec)} s`) },
     { label: "Off roast", get: (x) => { const d = day(x); return d == null ? null : `day ${d}`; }, change: (a, b) => { const da = day(a), db = day(b); return da == null || db == null || da === db ? null : `${signed(da - db)} day${Math.abs(da - db) === 1 ? "" : "s"}`; } },
     { label: "Recipe", get: (x) => x.recipeName },
@@ -265,7 +266,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
         {next.comparable ? `From ${next.pool} cups with the same brewer and grinder as your latest.` : `From all ${next.pool} rated cups.`}
         {one && next.kind !== "repeat" && next.kind !== "same" ? " The change is a rule of thumb from For next time, not a measurement." : ""}
       </p>
-      {next.multi.length > 0 && <p className="dial-next-warn small" data-testid="dial-next-multi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4ZM12 10v4.5M12 17.5h.01" /></svg> Your latest cup changed {next.multi.length} things at once ({next.multi.map((c) => c.field === "temp" ? "temperature" : c.field === "water" ? "water recipe" : c.field).join(", ")}), so it's hard to tell which one made the difference.</p>}
+      {next.multi.length > 0 && <p className="dial-next-warn small" data-testid="dial-next-multi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4ZM12 10v4.5M12 17.5h.01" /></svg> Your latest cup changed {next.multi.length} things at once ({next.multi.map((c) => c.field === "temp" ? "temperature" : c.field === "water" ? "water recipe" : c.field === "program" ? "the Aiden's pours" : c.field).join(", ")}), so it's hard to tell which one made the difference.</p>}
       <div className="row wrap">
         {t && t.id !== bestId && <button className="primary" onClick={() => dialogs.rebrew(t)} data-testid="dial-next-brew">Brew it this way</button>}
         {next.kind === "adjust" && <button onClick={() => dialogs.rebrew(L)} data-testid="dial-next-brew">Start from your latest</button>}

@@ -124,15 +124,15 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     const asked = a.waterG ?? (a.doseG != null ? a.doseG * at.ratio : at.waterG), pick = a.aidenBasket ?? at.basket;
     const dial = (!cold && a.aidenBasket && fitAidenWater(asked, w, a.aidenBasket)) || fitAidenWater(asked, w), waterG = dial?.nearest.g ?? asked, label = dial?.nearest.label ?? `${waterG} ml`;
     if (Math.abs(waterG - asked) >= 0.05) why.push(`The nearest water amount the Aiden can be set to is ${label}.`);
-    const basket = basketAt(waterG, pick, w), can = aidenRatios(waterG), max = maxDose(waterG, cold);
+    const basket = basketAt(waterG, pick, w), can = aidenRatios(waterG, basket), max = maxDose(basket, cold);
     if (cold) {
       const doseG = a.doseG ?? coffeeFor(waterG, at.ratio);
-      return { written: "coldbrew", method: "coldbrew", doseG, waterG, tempC: r.tempC, steps: at.steps, aiden: { water: label, maxCoffeeG: max, tooMuchCoffee: max != null && doseG > max, note: "Cold brew uses the Aiden's own Cold Brew profile: nothing is sent." } };
+      return { written: "coldbrew", method: "coldbrew", doseG, waterG, tempC: null, steps: at.steps, aiden: { water: label, maxCoffeeG: max, tooMuchCoffee: max != null && doseG > max, note: "Cold brew uses the Aiden's own Cold Brew profile: nothing is sent." } };
     }
     const want = a.aidenRatio ?? at.ratio, ratio = can.reduce((b, x) => (Math.abs(x - want) < Math.abs(b - want) ? x : b), can[0]);
     if (ratio !== want) why.push(`Set to 1:${ratio}: the closest ratio the Aiden takes with this much water.`);
     const asks = coffeeFor(waterG, ratio), doseG = a.doseG ?? asks;
-    const tempC = a.aidenTempC != null && a.aidenTempC !== at.tempC ? Math.round(Math.min(99, Math.max(50, a.aidenTempC)) * 2) / 2 : null;
+    const tempC = a.aidenTempC != null ? Math.round(Math.min(99, Math.max(50, a.aidenTempC)) * 2) / 2 : null;
     const p = programFor(at.profile!, basket, { ratio, tempC, pulses: a.aidenPulses ?? null }), program = eitherBasket(waterG, basket) ? bothBaskets(p, basket) : p;
     const saved = r.aidenProfile, there = !!saved?.deviceProfileId && !saved.stale && !saved.createPending && sameProfile(saved.profile, program);
     return { written: at.method, method: BASKET_METHOD[basket], doseG, waterG, tempC: basketTemp(program, basket), steps: aidenPours(program, waterG, basket), aiden: {

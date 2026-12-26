@@ -218,6 +218,16 @@ const PAGES = [
     await p.locator('[data-testid="advice-card"]').waitFor();
   } },
   { name: "dialog: Brew setup (last time's suggestion)", hash: "brew/recipes", dialog: true, act: async (p) => {
+    // "For next time" above makes the suggestion; run on its own (PAGE_ONLY), this makes one.
+    if (await p.evaluate(async () => {
+      const call = (method, url, body) => fetch(`/api/${url}`, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }).then((r) => r.json());
+      if (await call("GET", "recipes/1001/suggestion")) return false;
+      const r = (await call("GET", "recipes")).find((x) => x.id === 1001);
+      await call("PUT", "settings", { brewAdvice: { enabled: true, when: "off", belowRating: 4, useAi: false } });
+      const b = await call("POST", "brews", { recipeId: r.id, brewerId: r.brewerId, grinderId: r.grinderId, grindSetting: r.grindSetting, doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, steps: r.steps, rating: 3, tasteTags: ["sour"], processTags: ["fast drawdown"] });
+      await call("POST", `brews/${b.id}/suggestion`, {});
+      return true;
+    })) await p.reload();
     await p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click();
     await p.locator('[data-testid="next-time"]').waitFor();
   } },

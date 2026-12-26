@@ -41,13 +41,22 @@ export function basketRanges(w: AidenWater): Record<AidenBasket, AmountRange[]> 
   const own = splitRanges(w[w.units] ?? usual.ss, max), old = w[w.units] ? own.high : [];
   return { ss: own.low.length ? own.low : usual.ss, batch: w[BATCH_KEY[w.units]] ?? (old.length ? old : usual.batch) };
 }
+/** Why these settings can't be used: a basket left without a single amount it can brew (such as cups of 500 ml). */
+export function aidenWaterProblem(w: AidenWater): string | null {
+  const per = w.units === "ml" ? 1 : w.mlPerCup ?? AIDEN_ML_PER_CUP, by = basketRanges(w);
+  for (const [k, max, name] of [["ss", AIDEN_LIMITS.singleServeMaxG, "single-serve"], ["batch", AIDEN_TANK_ML, "batch"]] as const)
+    if (!expand(by[k]).some((n) => n * per <= max)) return `That leaves the ${name} basket no amount it can brew (it takes up to ${max} ml).`;
+  return null;
+}
 /** Every amount the dial offers, for one basket or both: its water in grams (1 ml = 1 g) and what the Aiden's screen shows. */
 export function aidenAmounts(w: AidenWater, basket?: AidenBasket): { g: number; label: string }[] {
   const per = w.mlPerCup ?? AIDEN_ML_PER_CUP, by = basketRanges(w);
   const of = (k: AidenBasket) => expand(by[k]).map((n) => (w.units === "ml" ? { g: n, label: `${n} ml` } : { g: round(n * per), label: `${cupsWords(n)} (${round(n * per)} ml)` }))
     .filter((a) => a.g <= (k === "ss" ? AIDEN_LIMITS.singleServeMaxG : AIDEN_TANK_ML));
-  if (basket) return of(basket);
-  return [...new Map([...of("ss"), ...of("batch")].map((a) => [a.g, a])).values()].sort((a, b) => a.g - b.g);
+  // Settings that leave a basket nothing (saved before they were checked): the defaults, so a brew always has an amount.
+  const some = (k: AidenBasket) => { const list = of(k); return list.length ? list : expand(AIDEN_ML[k]).map((n) => ({ g: n, label: `${n} ml` })); };
+  if (basket) return some(basket);
+  return [...new Map([...some("ss"), ...some("batch")].map((a) => [a.g, a])).values()].sort((a, b) => a.g - b.g);
 }
 /** The basket a brew uses: the one picked, while the dial has the water for it, else the other (300 ml isn't a batch, 900 ml isn't a single). */
 export function basketAt(waterG: number, pick: AidenBasket, w: AidenWater): AidenBasket {

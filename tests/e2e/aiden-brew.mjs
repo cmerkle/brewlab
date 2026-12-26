@@ -166,9 +166,7 @@ try {
   // A full tank at 1:16 is more coffee than the batch basket takes.
   const full = await request("POST", "recipes", { name: "Full tank", brewerId: aiden.id, method: "batch", doseG: 93.8, waterG: 1500, tempC: 94, steps: [{ atSec: 0, label: "Bloom", targetWaterG: 188 }, { atSec: 45, label: "Pulse", targetWaterG: 1500 }] });
   await openBrew(full.id);
-  ok(await page.inputValue("#sd-water") === "1300" && await page.inputValue("#sd-dose") === "81.3" && await page.getByTestId("aiden-water-note").count() === 1, "it starts from the largest batch that fits");
-  await page.selectOption("#sd-water", "1500");
-  ok(await page.inputValue("#sd-ratio") === "18.5" && await page.inputValue("#sd-dose") === "81.1" && await page.getByTestId("aiden-water-note").count() === 0, "a full tank: the strongest ratio the basket holds");
+  ok(await page.inputValue("#sd-water") === "1500" && await page.inputValue("#sd-ratio") === "18.5" && await page.inputValue("#sd-dose") === "81.1" && await page.getByTestId("aiden-water-note").count() === 1, "a full tank keeps its water, at the strongest ratio the basket holds");
   await page.fill("#sd-dose", "93.8");
   await page.locator("#sd-dose").blur();
   ok(await page.getByTestId("aiden-setup-send").isDisabled() && await page.getByTestId("aiden-skip").count() === 0 && await page.getByTestId("log-without-timer").isEnabled(), "too much coffee can't be sent or brewed, only logged");
@@ -198,9 +196,9 @@ try {
   // The first send carries the temperature typed for this brew; the usual profile is kept and comes back next time.
   const recipeOf = async (id) => (await request("GET", "recipes")).find((r) => r.id === id);
   const setTemp = async (n) => { await page.fill("#sd-temp", String(n)); await page.locator("#sd-temp").blur(); };
-  const f = (c) => Math.round((c * 9 / 5 + 32) * 10) / 10, unit = /°F/.test(await page.locator("label[for=sd-temp]").innerText()) ? f : (c) => c;
   const cone = await request("POST", "recipes", { name: "Cone", brewerId: aiden.id, method: "pourover", doseG: 28.1, waterG: 450, tempC: 94, steps: [{ atSec: 0, label: "Bloom", targetWaterG: 56 }, { atSec: 40, label: "Pulse 1", targetWaterG: 253 }, { atSec: 70, label: "Pulse 2", targetWaterG: 450 }] });
   await openBrew(cone.id);
+  const f = (c) => Math.round((c * 9 / 5 + 32) * 10) / 10, unit = /°F/.test(await page.locator("label[for=sd-temp]").innerText()) ? f : (c) => c;
   await setTemp(unit(97));
   ok(/Sending changes this recipe on your Aiden.*offers to put it back/.test(await page.getByTestId("aiden-temp-note").innerText()), "the card says it's changed for this brew before it's sent");
   await page.getByTestId("aiden-temp-note").scrollIntoViewIfNeeded();
@@ -365,7 +363,7 @@ try {
   await openBrew(full.id);
   await page.getByTestId("aiden-card-send").waitFor();
   await page.getByRole("button", { name: "Ready to brew" }).click();
-  ok(/Ratio 1:16/.test(await page.getByTestId("aiden-by-hand").innerText()), "no account: the profile's settings to enter by hand");
+  ok(/Ratio 1:18\.5/.test(await page.getByTestId("aiden-by-hand").innerText()), "no account: the profile's settings to enter by hand");
   await fits("aiden-by-hand");
   // By hand, from a recipe the Aiden can't follow: the log has the settings listed, not the recipe's swirl and 100 °C.
   const swirl = await request("POST", "recipes", { name: "Swirl", brewerId: aiden.id, method: "pourover", doseG: 20, waterG: 320, tempC: 100, steps: [{ atSec: 0, label: "Bloom and swirl", targetWaterG: 60 }, { atSec: 95, label: "Swirl again", targetWaterG: null }, { atSec: 120, label: "Pour", targetWaterG: 320 }] });

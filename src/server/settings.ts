@@ -1,5 +1,5 @@
 // Per-instance preferences and first-run ("onboarding") state.
-import { DEFAULT_AIDEN_WATER, validRange } from "../shared/aidenwater.js";
+import { aidenWaterProblem, DEFAULT_AIDEN_WATER, validRange } from "../shared/aidenwater.js";
 import fs from "node:fs";
 import { PRESET_IDS, HEX, DEFAULT_APPEARANCE } from "../shared/theme.js";
 import path from "node:path";
@@ -74,7 +74,8 @@ export const SettingsSchema = z.object({
   /** Brew timer: grams per tap of a step's − / + (what you actually poured). */
   pourStepG: z.number().min(0.1).max(50),
   /** The water amounts a Fellow Aiden can be set to, and whether its screen is in ml or cups (src/shared/aidenwater.ts; null = the defaults). */
-  aidenWater: z.object({ units: z.enum(["ml", "cups"]), ml: AmountRanges, cups: AmountRanges, mlPerCup: z.number().min(50).max(500).nullable(), mlBatch: AmountRanges.optional(), cupsBatch: AmountRanges.optional() }),
+  aidenWater: z.object({ units: z.enum(["ml", "cups"]), ml: AmountRanges, cups: AmountRanges, mlPerCup: z.number().min(50).max(500).nullable(), mlBatch: AmountRanges.optional(), cupsBatch: AmountRanges.optional() })
+    .superRefine((w, ctx) => { const problem = aidenWaterProblem(w); if (problem) ctx.addIssue({ code: "custom", message: problem }); }),
   /** % of a recipe's target time, either side, that still counts as on target (`againstTarget`). */
   targetMarginPct: z.number().min(0).max(50),
   /**

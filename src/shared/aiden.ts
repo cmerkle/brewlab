@@ -218,6 +218,8 @@ export function aidenFromRecipe(r: ProfileSource, fmtTemp: (c: number) => string
   // The Aiden splits the water after the bloom equally, whatever the recipe pours.
   const grams = pulses.map((s, i) => s.targetWaterG! - ((i ? pulses[i - 1] : bloom)?.targetWaterG ?? 0)), each = grams.reduce((a, g) => a + g, 0) / (grams.length || 1);
   if (grams.some((g) => Math.abs(g - each) > Math.max(5, each * 0.1))) notes.push(`The pours are ${grams.map((g) => `${Math.round(g)} g`).join(", ")}; the Aiden makes its pulses equal, about ${Math.round(each)} g each.`);
+  const last = (pulses.at(-1) ?? bloom)?.targetWaterG;
+  if (last != null && Math.abs(last - r.waterG) > Math.max(2, r.waterG * 0.005)) notes.push(`The pours end at ${Math.round(last)} g; the Aiden pours all ${Math.round(r.waterG * 10) / 10} g.`);
   const first = bloom ?? pulses[0];
   if (first?.atSec != null && first.atSec > 0) notes.push(`The first pour is at ${fmtClock(first.atSec)}; the Aiden starts its ${bloom ? "bloom" : "first pulse"} straight away.`);
   const count = pulses.length || 2;
@@ -296,8 +298,8 @@ export const bothBaskets = (p: AidenProfile, from: AidenBasket): AidenProfile =>
 };
 /** The grind category closest to a basket: Fellow's settings for the cone are its pour-over ones, well finer than for a batch. */
 export const BASKET_METHOD: Record<AidenBasket, "pourover" | "batch"> = { ss: "pourover", batch: "batch" };
-/** The most coffee Fellow allows in the batch basket (more can overflow); it states none for the single-serve one. */
-export const maxDose = (waterG: number, cold = false): number | null => basketFor(waterG) === "ss" ? null : cold ? AIDEN_LIMITS.batchMaxColdDoseG : AIDEN_LIMITS.batchMaxDoseG;
+/** The most coffee Fellow allows in the batch basket, whatever the water (more can overflow); it states none for the single-serve one. */
+export const maxDose = (basket: AidenBasket, cold = false): number | null => basket === "ss" ? null : cold ? AIDEN_LIMITS.batchMaxColdDoseG : AIDEN_LIMITS.batchMaxDoseG;
 
 /** The temperatures a basket's brew runs at: the bloom's (when on), then each pulse's. */
 export const basketTemps = (p: AidenProfile, k: AidenBasket): number[] =>
@@ -368,6 +370,13 @@ export const AIDEN_START: AidenProfile = {
   ssPulsesEnabled: true, ssPulsesNumber: 3, ssPulsesInterval: 23, ssPulseTemperatures: [96, 96, 96],
   batchPulsesEnabled: true, batchPulsesNumber: 1, batchPulsesInterval: 23, batchPulseTemperatures: [96],
 };
+/**
+ * A recipe's Aiden settings without what belongs to one Aiden and Fellow account (its ids, its name, whether it was sent), for exports and
+ * restores: elsewhere, or on a new install, the recipe has to be sent again. A link stays only when it gives the recipe's own settings.
+ */
+export function portableAiden(a: RecipeAiden): RecipeAiden {
+  return { profile: usualProfile(a), link: a.stale || a.linkPending || a.oneOff ? null : a.link ?? null, fromRecipe: a.fromRecipe ?? null, ...(a.gen ? { gen: a.gen } : {}) };
+}
 /** The Aiden's half-step ratio nearest to one. */
 export const aidenRatio = (ratio: number) => snap(ratio, AIDEN_LIMITS.ratio);
 
@@ -399,10 +408,13 @@ export function aidenLimitsText(): string {
     `for the single-serve basket (ss…) and the batch basket (batch…) separately: pulses on/off, ${r(L.pulses)} pulses, ${r(L.interval, " s")} apart, and one temperature per pulse`;
 }
 
+/** The strongest half-step ratio the batch basket takes with this much water. */
+const strongestBatch = (g: number) => Math.max(AIDEN_LIMITS.ratio.min, Math.ceil((g / AIDEN_LIMITS.batchMaxDoseG) * 2 - 1e-9) / 2);
+const batchRatiosText = () => [1200, 1300, 1400, 1500].map((g) => `1:${strongestBatch(g)} or weaker at ${g} g`).join(", ");
 /** How the Aiden brews, for AI prompts (Fellow's get-to-know-you guide and grind guidance). */
 export const aidenBrewText = () =>
   `The Aiden has two baskets, and the recipe's grind category says which it uses: pourover for the single-serve basket (cone filter, up to ${AIDEN_LIMITS.singleServeMaxG} g of water, clearly finer than a batch), ` +
-  `batch for the batch basket (flat-bottom filter, from ${AIDEN_LIMITS.singleServeMaxG} g, coarser for the largest batches). At exactly ${AIDEN_LIMITS.singleServeMaxG} g use the single-serve basket unless a batch is asked for, and then give both baskets the same pulses. The batch basket takes at most ${AIDEN_LIMITS.batchMaxDoseG} g of coffee, so above about 1300 g of water use a ratio of 1:16.5 to 1:18.5 or brew less. ` +
+  `batch for the batch basket (flat-bottom filter, from ${AIDEN_LIMITS.singleServeMaxG} g, coarser for the largest batches). At exactly ${AIDEN_LIMITS.singleServeMaxG} g use the single-serve basket unless a batch is asked for, and then give both baskets the same pulses. The batch basket takes at most ${AIDEN_LIMITS.batchMaxDoseG} g of coffee, so the strongest ratio depends on the water: ${batchRatiosText()}. ` +
   `The ratio goes in half steps. Fellow's own defaults are 96 °C, 1:16, a 2× bloom for 30 s, then 3 pulses 23 s apart for single serve and 1 for a batch: a reference, not a rule. ` +
   `Nobody pours, stirs or swirls: write no hand technique, only a bloom step and evenly spaced pulse steps that share the rest of the water equally.`;
 

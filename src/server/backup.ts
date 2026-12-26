@@ -1,5 +1,6 @@
 // Backups: consistent SQLite snapshots (online backup API, safe while the app runs)
 // into /data/backups with rotation, plus a full JSON export of every table.
+import { portableAidenJson } from "./aiden-store.js";
 import express from "express";
 import Database from "better-sqlite3";
 import fs from "node:fs";
@@ -122,6 +123,8 @@ export function exportAll(db: DB) {
   // admin has set new ones (sign-in starts off).
   out.users = db.prepare("SELECT id, name, username, role, createdAt, updatedAt FROM users ORDER BY id").all();
   for (const t of TABLES) out[t] = db.prepare(`SELECT * FROM ${t}`).all();
+  // Which Aiden a recipe is on belongs to this install and that person's Fellow account: elsewhere it has to be sent again.
+  out.recipes = (out.recipes as { aidenProfile?: string | null }[]).map((r) => ({ ...r, aidenProfile: portableAidenJson(r.aidenProfile) }));
   return out;
 }
 

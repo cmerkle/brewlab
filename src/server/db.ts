@@ -463,6 +463,8 @@ function migrate(db: DB) {
   if (!has("brews", "processTags")) db.exec("ALTER TABLE brews ADD COLUMN processTags TEXT NOT NULL DEFAULT '[]'");
   if (!has("brews", "caffeineCoffee")) db.exec("ALTER TABLE brews ADD COLUMN caffeineCoffee TEXT");
   if (!has("brews", "photos")) db.exec("ALTER TABLE brews ADD COLUMN photos TEXT NOT NULL DEFAULT '[]'");
+  // The settings a Fellow Aiden ran for a brew (JSON AidenProfile, nothing about the machine or account), for brewing it again as it was.
+  if (!has("brews", "aidenProgram")) db.exec("ALTER TABLE brews ADD COLUMN aidenProgram TEXT");
   if (!has("brews", "timeline")) db.exec("ALTER TABLE brews ADD COLUMN timeline TEXT");
   if (!has("brew_drinkers", "tasteTags")) db.exec("ALTER TABLE brew_drinkers ADD COLUMN tasteTags TEXT NOT NULL DEFAULT '[]'");
   // Taste sliders (catalog/brew-vocab.json "sliders"): { acidity: 3, … }, 1–5, each drinker's own like tasteTags.

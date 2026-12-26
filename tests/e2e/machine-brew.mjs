@@ -61,10 +61,26 @@ try {
   const plain = await saveBrew();
   ok(plain.recipeId === recipe.id && plain.waterG === 900 && plain.totalTimeSec == null && plain.timeline == null && plain.tempC == null, "saved with no time and no pour record");
 
+  // Every way back goes to Brew setup, with the brew as it was.
+  for (const [name, back] of [["the title's Back", () => page.getByRole("button", { name: "Back", exact: true }).first().click()], ["the Back gesture", () => page.goBack()], ["the button below", () => page.getByRole("button", { name: "Back", exact: true }).last().click()]]) {
+    await openBrew(recipe.id);
+    await page.fill("#sd-water", "900");
+    await page.locator("#sd-water").blur();
+    await page.getByRole("button", { name: "Ready to brew" }).click();
+    await screen.waitFor();
+    await back();
+    await page.locator("#sd-water").waitFor();
+    ok(await page.inputValue("#sd-water") === "900", `${name} returns to Brew setup`);
+  }
+
   // With one: it counts up, survives a reload, stops, and goes in the log.
   await openBrew(recipe.id);
   await page.getByRole("button", { name: "Ready to brew" }).click();
+  await page.setViewportSize({ width: 678, height: 466 });
   await page.getByTestId("machine-start").click();
+  await page.waitForTimeout(300);
+  ok(await page.evaluate(() => { const b = document.querySelector('[data-testid="machine-stop"]').getBoundingClientRect(), f = document.querySelector('[data-testid="machine-log"]').getBoundingClientRect(); return b.top >= 0 && b.bottom <= f.top + 1; }), "on its side, the clock and Stop come into view as it starts");
+  await page.setViewportSize({ width: 466, height: 678 });
   await page.waitForTimeout(2200);
   await page.reload();
   await screen.waitFor();

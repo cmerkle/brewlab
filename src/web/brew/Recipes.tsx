@@ -402,6 +402,18 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     const at = asAidenRecipe({ ...f, doseG: held.dose, waterG: held.water, method: cold ? "coldbrew" : f.method }, aidenBase.profile && { profile: aidenBase.profile }, settings.aidenWater);
     return cold || !aidenBase.profile ? at : { ...at, ...withProgram({ name: f.name, doseG: at.doseG, waterG: at.waterG, tempC: null, steps: f.steps }, prog ?? aidenBase.profile, at.basket) };
   })();
+  // Its basket has a grind range of its own: a recipe that says another one (an older 320 ml "drip coffee maker", a V60's) has its setting
+  // moved to the same place there as it opens. A plain open isn't an edit.
+  useEffect(() => {
+    if (!fitted?.profile || fitted.method === effMethod) return;
+    const g = grinders.find((x) => x.id === f.grinderId), to = fitted.method as Method;
+    const moved = f.grindSetting == null ? null : g ? settingForMethod(f.grindSetting, g, effMethod, to) : null;
+    const clean = initialForm.current === JSON.stringify(f), next = { ...f, method: to, ...(moved != null ? { grindSetting: moved } : {}) };
+    setF(next);
+    if (clean) initialForm.current = JSON.stringify(next);
+    if (moved != null) grindOrigin.current = { grinderId: f.grinderId, grindSetting: moved };
+    if (f.grindSetting != null) setGrindMessage(moved != null ? `Moved to the same place in the grinder's range for ${METHOD_LABELS[to].toLowerCase()}. A starting point.` : `Check the setting: it was for ${METHOD_LABELS[effMethod].toLowerCase()}.`);
+  }, [isAiden, cold]); // eslint-disable-line react-hooks/exhaustive-deps
   const out = fitted ? { ...f, doseG: fitted.doseG, waterG: fitted.waterG, tempC: fitted.tempC, steps: fitted.steps, method: cold ? f.method : fitted.method as Method } : f;
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
@@ -442,7 +454,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     // differ from the saved ones (an unrelated change to an older recipe with loose steps still saves).
     const stepsOf = (steps: Step[] | undefined) => JSON.stringify((steps ?? []).map((x) => ({ ...x, detail: x.detail || null })));
     const aiSteps = !isAiden && aiEdit && recipe != null && stepsOf(f.steps) !== stepsOf(recipe.steps);
-    if (draft || initial || aiSteps) { const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
+    if ((draft || initial || aiSteps) && !(cold && !out.steps.length)) { const problem = validateBrewPlan(out.name, out.doseG, out.waterG, finalSteps); if (problem) { showPlanError(problem); return; } }
     setSaving(true);
     try {
       const body = { ...out, ...finalTarget, coffee: f.coffee || null, notes: f.notes || null,
@@ -535,7 +547,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           {timingFactor !== 1 && <div className="hint" role="status">Step times will be {Math.round(Math.abs(timingFactor - 1) * 100)}% {timingFactor > 1 ? "longer" : "shorter"} when saved or brewed. {hasTimeText(f.steps) && "Times written in instructions do not change; review them before brewing."}</div>}
           {timingTooLong && <div className="note" role="alert">Adjusted step times exceed the supported limit. Reduce the timing percentage before saving or brewing.</div>}
         </>}
-        {!fitted?.profile && <Field label={`Water temperature (${temp.label})`} htmlFor="re-temp"><TempInput id="re-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
+        {!fitted?.profile && !cold && <Field label={`Water temperature (${temp.label})`} htmlFor="re-temp"><TempInput id="re-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
         <Field label="Target time" htmlFor="re-target" info="When the whole brew should finish, as m:ss: an espresso shot about 0:30, a V60 about 3:15. Brew setup and the timer show it, and the log compares the time with it (a few seconds either side counts as on target: Settings → Brewing).">
           <TimeInput id="re-target" value={f.targetSec} onChange={(n) => set("targetSec", n)} min={1} max={limits?.totalTimeSec.max} />
         </Field>
@@ -561,7 +573,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
         {(grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>
-        {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : <>
+        {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : cold && !fitted?.steps.length ? null : <>
         <h3 className="group-title">Steps</h3>
         {selfBrews && <p className="hint" data-testid="re-automatic">{brewerName} brews by itself, so there are no pours to time. The first step fills it; add only what you do yourself, like stirring the carafe.</p>}
         {draft && !f.steps.some((s) => s.targetWaterG != null && s.targetWaterG > 0) && <div className="note" role="status">No water targets were provided. Review the instructions and add targets if this brew needs timed pours.</div>}

@@ -2,20 +2,16 @@
 // `asAidenRecipe` makes a recipe from elsewhere one of those and says what changed; nothing is saved until the person does.
 import { scaleSteps, type Step } from "./brew.js";
 import { AIDEN_LIMITS, aidenRatio, aidenSteps, aidenTitle, basketOf, basketTemp, basketTemps, BASKET_METHOD, bothBaskets, eitherBasket, maxDose, pulsesLogged, recipeFromProfile, recipeProgram, type AidenBasket, type AidenProfile, type ProfileSource, type RecipeAiden } from "./aiden.js";
-import { AIDEN_TANK_ML, aidenAmounts, basketAt, coffeeFor, fitAidenWater, type AidenWater } from "./aidenwater.js";
-
-/** The largest amount on the dial whose coffee, at this ratio, the batch basket takes. */
-export const largestBatch = (ratio: number, w: AidenWater, cold = false) =>
-  [...aidenAmounts(w)].reverse().find((a) => { const max = maxDose(a.g, cold); return max == null || coffeeFor(a.g, ratio) <= max; }) ?? null;
+import { AIDEN_TANK_ML, basketAt, coffeeFor, fitAidenWater, type AidenWater } from "./aidenwater.js";
 
 /**
  * What a brew's amounts become on the Aiden's dial, and whether it can go ahead. The ratio holds, or the coffee when that's locked;
- * locked water that isn't on the dial is for the person to change (`choose`). `over`: more coffee than the basket takes.
+ * locked water that isn't on the dial is for the person to change (`choose`). `over`: more coffee than the basket it's brewed in takes.
  */
-export function aidenAmountsFor(dose: number, water: number, lock: "ratio" | "dose" | "water" | null, w: AidenWater, cold = false) {
+export function aidenAmountsFor(dose: number, water: number, lock: "ratio" | "dose" | "water" | null, w: AidenWater, basket: AidenBasket, cold = false) {
   const fit = fitAidenWater(water, w), exact = !fit || fit.exact;
   const g = fit?.nearest.g ?? water, d = exact || lock === "dose" ? dose : coffeeFor(g, water / dose);
-  const max = maxDose(g, cold), over = max != null && d > max, choose = !exact && lock === "water", overTank = g > AIDEN_TANK_ML;
+  const max = maxDose(basket, cold), over = max != null && d > max, choose = !exact && lock === "water", overTank = g > AIDEN_TANK_ML;
   return { fit, exact, g, dose: d, label: fit?.nearest.label ?? `${g} ml`, max, over, choose, overTank, blocked: over || choose || overTank };
 }
 
@@ -23,13 +19,13 @@ export function aidenAmountsFor(dose: number, water: number, lock: "ratio" | "do
  * A "For next time" change of coffee or water, as one the Aiden can brew: the same water, with the coffee of another of its half-step
  * ratios (at least one step, the way that was asked). Null when it has none, or the basket can't take the coffee.
  */
-export function aidenRatioTrial(c: { kind: "dose" | "water"; to: number }, dose: number, water: number, cold = false): { kind: "dose"; to: number } | null {
+export function aidenRatioTrial(c: { kind: "dose" | "water"; to: number }, dose: number, water: number, basket: AidenBasket, cold = false): { kind: "dose"; to: number } | null {
   const now = water / dose, want = c.kind === "water" ? c.to / dose : water / c.to, up = want > now;
   if (cold) { // its own Cold Brew profile has no ratio to keep to, only a limit
-    const to = coffeeFor(water, want), max = maxDose(water, true);
+    const to = coffeeFor(water, want), max = maxDose(basket, true);
     return Math.abs(to - dose) < 0.05 || (max != null && to > max) ? null : { kind: "dose", to };
   }
-  const [r] = aidenRatios(water).filter((x) => (up ? x > now + 0.1 : x < now - 0.1)).sort((x, y) => Math.abs(x - want) - Math.abs(y - want));
+  const [r] = aidenRatios(water, basket).filter((x) => (up ? x > now + 0.1 : x < now - 0.1)).sort((x, y) => Math.abs(x - want) - Math.abs(y - want));
   return r == null || Math.abs(want - now) < 1e-6 ? null : { kind: "dose", to: coffeeFor(water, r) };
 }
 
@@ -57,12 +53,14 @@ export function ratioRan(b: { doseG: number; waterG: number; steps: readonly Ste
 }
 
 /** The ratios this water can be brewed at: the Aiden's half steps, without those that need more coffee than the basket takes. */
-export const aidenRatios = (waterG: number): number[] => {
-  const { min, max, step } = AIDEN_LIMITS.ratio, most = maxDose(waterG), out: number[] = [];
+export const aidenRatios = (waterG: number, basket: AidenBasket): number[] => {
+  const { min, max, step } = AIDEN_LIMITS.ratio, most = maxDose(basket), out: number[] = [];
   for (let r = min; r <= max; r += step) if (most == null || coffeeFor(waterG, r) <= most) out.push(r);
   return out;
 };
 
+/** A step the Aiden's hot program wrote (recipeFromProfile): it says nothing about a cold brew. */
+const PROGRAM_STEP = /^(?:Bloom|Pour|Pulse(?: \d+)?)(?: to [\d.]+g)?$/;
 /** What a recipe's steps say to do before the first pour (rinse, preheat): the person's, not the Aiden's, so they're kept. */
 const prepOf = (r: ProfileSource) => {
   const first = r.steps.findIndex((s) => (s.targetWaterG ?? 0) > 0);
@@ -76,26 +74,28 @@ export function withProgram(r: ProfileSource, p: AidenProfile, basket = basketOf
 }
 
 /**
- * A recipe as one the Aiden can brew: water on its dial, a ratio in its half steps, no more coffee than the basket takes, and its
+ * A recipe as one the Aiden can brew: water on its dial, a ratio in its half steps, no more coffee than the basket takes (a weaker ratio rather than less water; owner's choice 2026-12-25), and its
  * bloom and pulses instead of the pours. `notes` says what that changed (none: it already was one). `a`: the program saved with it.
  */
 export function asAidenRecipe(r: { name: string; doseG: number | null; waterG: number | null; tempC: number | null; steps: Step[]; method?: string | null }, a: RecipeAiden | null | undefined, w: AidenWater, fmtTemp: (c: number) => string = (c) => `${c}°C`): AidenRecipe {
   const cold = r.method === "coldbrew", notes: string[] = [], one = (n: number) => Math.round(n * 10) / 10;
   const water = r.waterG && r.waterG > 0 ? r.waterG : r.doseG ? r.doseG * 16 : 300, dose = r.doseG && r.doseG > 0 ? r.doseG : water / 16;
   const asked = water / dose, was = basketAt(water, basketOf(water, r.method), w);
-  let waterG = fitAidenWater(water, w)?.nearest.g ?? water;
+  const waterG = fitAidenWater(water, w)?.nearest.g ?? water;
   if (Math.abs(waterG - water) >= 0.05) notes.push(`Water ${one(water)} g → ${waterG} g, the nearest amount on the Aiden's dial.`);
   // Rounding to grams alone moves the ratio a little: 650 g with 40.6 g is 1:16.
-  const ratio = cold ? asked : aidenRatio(asked);
+  let ratio = cold ? asked : aidenRatio(asked);
   const isRatio = Math.abs(ratio - asked) <= (asked * 0.051) / dose + 1e-9;
   if (!cold && !isRatio) notes.push(`Ratio 1:${one(asked)} → 1:${ratio} (the Aiden takes 1:${AIDEN_LIMITS.ratio.min}–1:${AIDEN_LIMITS.ratio.max} in halves).`);
-  const max = maxDose(waterG, cold);
-  if (max != null && coffeeFor(waterG, ratio) > max) {
-    const less = largestBatch(ratio, w, cold);
-    if (less) { notes.push(`${coffeeFor(waterG, ratio)} g of coffee is more than the batch basket's ${max} g, so it's a smaller batch: ${less.g} g of water.`); waterG = less.g; }
+  const basket = basketAt(waterG, was, w), max = maxDose(basket, cold), needs = coffeeFor(waterG, ratio);
+  const over = max != null && needs > max;
+  if (over) {
+    ratio = cold ? waterG / max : aidenRatios(waterG, basket)[0] ?? AIDEN_LIMITS.ratio.max;
+    notes.push(`${needs} g of coffee is more than the batch basket's ${max} g, so it's ${cold ? `${max} g` : `1:${ratio} with ${coffeeFor(waterG, ratio)} g`} and the same water.`);
   }
-  const doseG = Math.abs(waterG - water) < 0.05 && (cold || isRatio) ? one(dose) : coffeeFor(waterG, ratio), basket = basketAt(waterG, was, w);
-  if (cold) return { doseG, waterG, tempC: r.tempC, method: "coldbrew", steps: scaleSteps(r.steps, water, waterG), ratio, basket, profile: null, notes };
+  const doseG = !over && Math.abs(waterG - water) < 0.05 && (cold || isRatio) ? one(dose) : coffeeFor(waterG, ratio);
+  // Its own Cold Brew profile decides the temperature.
+  if (cold) return { doseG, waterG, tempC: null, method: "coldbrew", steps: scaleSteps(r.steps.filter((s) => !PROGRAM_STEP.test(s.label)), water, waterG), ratio, basket, profile: null, notes };
   const method = BASKET_METHOD[basket];
   if (r.method && r.method !== method) notes.push(basket === "ss" ? "Grind category: pour-over, the closest to the single-serve basket's cone." : "Grind category: drip coffee maker, for the batch basket.");
   // Before the first pour is the person's; what's left is read as the bloom and pulses, at the water it was written for.

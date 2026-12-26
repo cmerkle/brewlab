@@ -2,7 +2,8 @@
 import { dialToValue, effectiveRanges, safeRecommendedDial, type GrinderLike } from "./grind.js";
 import { stepLabelWithoutTarget, type Step } from "./brew.js";
 import { brewedSteps, STEP_LATE_SEC, type Timeline } from "./timeline.js";
-import { pulsesLogged } from "./aiden.js";
+import { basketOf, programFor, pulseCount, pulsesLogged, recipeProgram, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "./aiden.js";
+import { aidenRatios, withProgram } from "./aidenfit.js";
 import type { Advice, AdviceChange, AdviceInput, BrewVocab } from "./suggest.js";
 
 export interface TrialBrew {
@@ -39,14 +40,13 @@ export function changedTrialFields(a: TrialBrew, b: TrialBrew) {
   return (Object.keys(trialFields) as (keyof typeof trialFields)[]).filter((kind) => a[trialFields[kind]] !== b[trialFields[kind]]);
 }
 
-const TEMP = /(\d+(?:\.\d+)?)\s*°C/g;
-/** The same words, or only their temperatures moved, by as much as the brews' own did (a program's phases move together). */
-function sameDetail(a: string, b: string, movedBy: number | null) {
-  if (a === b) return true;
-  if (movedBy == null || a.replace(TEMP, "") !== b.replace(TEMP, "")) return false;
-  const temps = (s: string) => [...s.matchAll(TEMP)].map((m) => Number(m[1])), tb = temps(b);
+/** A programmed phase's temperature: its step says it when the phases differ, else it's the brew's. */
+const phaseTemp = (s: Step, brew: TrialBrew) => { const m = /(\d+(?:\.\d+)?)\s*°C/.exec(s.detail ?? ""); return m ? Number(m[1]) : brew.tempC; };
+/** Two phases at one temperature, or moved by as much as the brews' own (a program's phases move together). */
+function samePhase(a: number | null, b: number | null, movedBy: number) {
+  if (a == null || b == null) return a === b;
   // A phase stopped by the brewer's limits (50–99 °C) moves less.
-  return temps(a).every((t, i) => Math.abs(t - tb[i] - movedBy) <= 0.5 || (movedBy > 0 ? t >= 99 || tb[i] <= 50 : t <= 50 || tb[i] >= 99));
+  return Math.abs(a - b - movedBy) <= 0.5 && (movedBy !== 0 || Math.abs(a - b) <= 0.25) || (movedBy > 0 ? a >= 99 || b <= 50 : movedBy < 0 && (a <= 50 || b >= 99));
 }
 
 /**
@@ -62,7 +62,8 @@ function bloomMove(a: TrialBrew, b: TrialBrew): number {
 /** `movesTemp`: the trial is of the temperature, so step temperatures may differ by the same amount. `movesDose`: of the coffee (bloomMove). */
 export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean, movesTemp = false, movesDose = false) {
   const slack = 1 + (movesDose ? bloomMove(a, b) : 0);
-  const movedBy = movesTemp && a.tempC != null && b.tempC != null ? a.tempC - b.tempC : null;
+  const movedBy = movesTemp && a.tempC != null && b.tempC != null ? a.tempC - b.tempC : 0;
+  const programmed = pulsesLogged(a.steps) != null && pulsesLogged(b.steps) != null;
   const planA = a.steps ?? [], planB = b.steps ?? [];
   const as = brewedSteps(planA, a.timeline), bs = brewedSteps(planB, b.timeline);
   if (as.length !== bs.length) return false;
@@ -71,7 +72,7 @@ export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean, 
     const t = bs[i];
     const sameLabel = s.label === t.label || (scaleWater &&
       stepLabelWithoutTarget(planA[i]) === stepLabelWithoutTarget(planB[i]));
-    if (!sameLabel || !sameDetail(s.detail ?? "", t.detail ?? "", movedBy)) return false;
+    if (!sameLabel || !(programmed ? samePhase(phaseTemp(planA[i], a), phaseTemp(planB[i], b), movedBy) : (s.detail ?? "") === (t.detail ?? ""))) return false;
     if (s.targetWaterG == null || t.targetWaterG == null) {
       return s.targetWaterG == null && t.targetWaterG == null && Math.abs((s.atSec ?? 0) - (t.atSec ?? 0)) <= STEP_LATE_SEC;
     }
@@ -138,12 +139,24 @@ export function bracketAdvice(latest: TrialBrew, older: readonly TrialBrew[], gr
   return closest?.advice ?? null;
 }
 
+const closestRatio = (list: number[], to: number) => list.reduce<number | null>((b, r) => (b == null || Math.abs(r - to) < Math.abs(b - to) ? r : b), null);
+
+/** A recipe's Aiden settings with the edits of a kept trial, and the temperature and steps they make (`next` = the recipe with its other edits). */
+export function keptProgram(recipe: ProfileSource, a: RecipeAiden, next: ProfileSource, edits: readonly TrialRecipeEdit[]) {
+  const basket = basketOf(recipe.waterG, recipe.method), to = (f: "tempC" | "pulses") => (edits.find((e) => e.field === f)?.to as number | undefined) ?? null;
+  const p = programFor(recipeProgram(recipe, a).profile, basket, { tempC: to("tempC"), pulses: to("pulses") });
+  return withProgram(next, p, basket);
+}
+
 /** The recipe fields "Save to recipe" may change. */
 export interface TrialRecipe {
   grinderId: string | null; grindSetting: number | null; tempC: number | null; doseG: number; waterG: number; steps: Step[]; notes?: string | null;
+  method?: string | null;
+  /** Its settings on a Fellow Aiden: they are the recipe, so a trial's change goes into them. */ aidenProfile?: RecipeAiden | null;
 }
 export type TrialRecipeEdit =
   | { field: "grindSetting" | "tempC" | "doseG" | "waterG"; from: number | null; to: number }
+  | { field: "pulses"; from: number; to: number }
   | { field: "notes"; from: string | null; to: string };
 
 /**
@@ -155,12 +168,20 @@ export type TrialRecipeEdit =
  * - A technique trial is added to the recipe's notes.
  * `skipped` names tested changes that couldn't be carried over.
  */
-export function recipeEditsFromTrial(recipe: TrialRecipe, brew: { doseG: number; waterG: number }, changes: readonly AdviceChange[],
+export function recipeEditsFromTrial(recipe: TrialRecipe, brew: { doseG: number; waterG: number; aidenProgram?: AidenProfile | null }, changes: readonly AdviceChange[],
   grinder: GrinderLike | null): { edits: TrialRecipeEdit[]; skipped: AdviceChange["kind"][] } {
   const edits: TrialRecipeEdit[] = [], skipped: AdviceChange["kind"][] = [];
   const round1 = (n: number) => Math.round(n * 10) / 10;
-  const ratio = brew.doseG > 0 ? brew.waterG / brew.doseG : null;
+  const aiden = recipe.aidenProfile && recipe.method !== "coldbrew" ? recipe.aidenProfile : null, basket = basketOf(recipe.waterG, recipe.method);
+  // On an Aiden, the ratio it was set to (the coffee weighed can be another amount), when this basket takes it.
+  const ratio = aiden ? closestRatio(aidenRatios(recipe.waterG, basket), brew.aidenProgram?.ratio ?? brew.waterG / brew.doseG)
+    : brew.doseG > 0 ? brew.waterG / brew.doseG : null;
   for (const c of changes) {
+    if (aiden && c.pulses != null) {
+      const from = pulseCount(usualProfile(aiden), basket);
+      if (from !== c.pulses) edits.push({ field: "pulses", from, to: c.pulses });
+      continue;
+    }
     if (c.kind === "technique") {
       const notes = recipe.notes?.trim() ?? "";
       if (!notes.includes(c.text)) edits.push({ field: "notes", from: recipe.notes ?? null, to: notes ? `${notes}\n${c.text}` : c.text });

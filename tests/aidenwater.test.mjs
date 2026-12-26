@@ -34,4 +34,10 @@ test("your own amounts: read from text and checked on save", () => {
   const S = SettingsSchema.shape.aidenWater;
   assert.ok(S.safeParse(DEFAULT_SETTINGS.aidenWater).success);
   assert.ok(!S.safeParse({ ...ml, ml: [{ from: 1, to: 5000, step: 0 }] }).success && !S.safeParse({ ...ml, units: "oz" }).success);
+  // Cups so big that a basket is left without an amount.
+  const big = { ...cups, mlPerCup: 500 };
+  assert.match(W.aidenWaterProblem(big), /single-serve basket no amount/);
+  assert.ok(!S.safeParse(big).success);
+  assert.equal(W.aidenWaterProblem(cups), null);
+  assert.ok(W.aidenAmounts(big, "ss").length && W.fitAidenWater(320, big).nearest.g <= 450, "saved before that was checked: the defaults, never a full tank");
 });

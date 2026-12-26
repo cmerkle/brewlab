@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import { type DB, nowIso } from "./db.js";
 import { visibleRow } from "./sharing.js";
-import { AIDEN_PROFILES, aidenProblems, readAidenProfile, sameProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
+import { AIDEN_PROFILES, aidenProblems, portableAiden, profileBehind, readAidenProfile, sameProfile, brewLinkId, brewLinkUrl, type RecipeAiden } from "../shared/aiden.js";
 
 export const aidenOf = (row: { aidenProfile?: string | null } | undefined): RecipeAiden | null => {
   try { return row?.aidenProfile ? JSON.parse(row.aidenProfile) : null; } catch { return null; }
@@ -12,10 +12,22 @@ export const aidenOf = (row: { aidenProfile?: string | null } | undefined): Reci
 export const storeAiden = (db: DB, id: number, a: RecipeAiden | null) =>
   db.prepare("UPDATE recipes SET aidenProfile=?, updatedAt=? WHERE id=?").run(a ? JSON.stringify(a) : null, nowIso(), id);
 
+/** A stored profile as it goes into an export, or comes in from one (portableAiden). */
+export const portableAidenJson = (raw: string | null | undefined): string | null => {
+  const a = aidenOf({ aidenProfile: raw });
+  return a?.profile ? JSON.stringify(portableAiden(a)) : null;
+};
+/** The recipe was changed without its Aiden settings (an older client's save), so what's stored isn't what it says any more. */
+export const aidenBehind = (row: any, a: RecipeAiden | null) => {
+  let steps: any[] = [];
+  try { steps = JSON.parse(row.steps ?? "[]"); } catch { /* none */ }
+  return !!a && profileBehind({ ...row, steps }, a);
+};
 /** A brewer you can see that takes Aiden profiles. */
 export const takesAiden = (db: DB, uid: number, brewerId: string | null | undefined) =>
   !!brewerId && visibleRow<{ type: string; profiles: string | null }>(db, uid, "gear", brewerId)?.profiles === AIDEN_PROFILES;
 
+export const CHANGED_ELSEWHERE = "This recipe was changed somewhere else meanwhile. Go back and check it, then send it again.";
 export const NOT_AN_AIDEN = "This recipe's brewer isn't a Fellow Aiden. Pick your Aiden as the recipe's brewer first.";
 
 /**

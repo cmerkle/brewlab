@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import path from "node:path";
 import { type DB, nowIso, todayLocal, localDayOf, deriveStatus, UPLOAD_DIR } from "./db.js";
 import { RecipeSchema, BrewSchema, RoasterNoteScoresSchema, InventorySchema, GearSchema, RecommendationSchema, TastingSchema, LIMITS, firstError } from "./schemas.js";
-import { validateRanges, METHODS, toGrindNumber, CATEGORY_METHOD, AUTOMATIC_KINDS, type Method } from "../shared/grind.js";
+import { settingForMethod, validateRanges, METHODS, toGrindNumber, CATEGORY_METHOD, AUTOMATIC_KINDS, type Method } from "../shared/grind.js";
 import { loadWaterCatalog } from "./catalog.js";
 import { unitsFor, CONCENTRATE_UNITS } from "../shared/water.js";
 import { loadCatalog, catalogGear, gearFromCatalog, libraryEntryFor, rangeInfoFromCatalog, loadEstimateRules } from "./catalog.js";
@@ -34,13 +34,13 @@ import { imageKind, uidOf } from "./auth.js";
 import { BREW_PHOTO_PATH, MAX_BREW_PHOTOS } from "../shared/brew-photos.js";
 import { visibleRow, visibleRows, sharingOf, recipeScope } from "./sharing.js";
 import { getSettings } from "./settings.js";
-import { aidenWaterText, fitAidenWater } from "../shared/aidenwater.js";
+import { aidenWaterText, basketAt, fitAidenWater } from "../shared/aidenwater.js";
 import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
-import { changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
+import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
-import { AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenRatio, basketOf, basketTemp, maxDose, checkAidenProfile, pulseCount, pulsesLogged, recipeFingerprint, usualProfile } from "../shared/aiden.js";
-import { aidenOf, nextAiden, storeAiden } from "./aiden-store.js";
+import { AIDEN_LIMITS, AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenProblems, BASKET_METHOD, basketOf, basketTemp, maxDose, checkAidenProfile, portableAiden, pulsesLogged, readAidenProfile, recipeFingerprint, sameProfile, shiftProfileTemp, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "../shared/aiden.js";
+import { aidenBehind, aidenOf, CHANGED_ELSEWHERE, nextAiden, portableAidenJson, storeAiden } from "./aiden-store.js";
 
 const j = (v: unknown) => (v == null ? null : JSON.stringify(v));
 const parseJ = (v: unknown) => {
@@ -157,10 +157,11 @@ export { recipeScope } from "./sharing.js";
 const withOwner = (uid: number) => (r: any) => {
   const row = recipeRow(r);
   // Someone else's recipe: its brew.link is shareable, which Aiden it's saved on isn't yours to know. A link made before the profile
-  // last changed gives other settings than the ones shown, so it's left out until there's a new one.
+  // last changed, or for one brew only, gives other settings than the ones shown, so it's left out until there's a new one.
   if (r.userId !== uid && row.aidenProfile) {
     const a = row.aidenProfile;
-    row.aidenProfile = { profile: a.profile, link: a.stale || a.linkPending ? null : a.link ?? null };
+    const { profile, link } = portableAiden(a);
+    row.aidenProfile = { profile, link };
   }
   return { ...row, mine: r.userId === uid, owner: r.userId === uid ? null : r.ownerName ?? null };
 };
@@ -183,7 +184,7 @@ export function brewRow(r: any) {
   const roasterNoteScores = readRoasterNoteScores(r.roasterNoteScores);
   const { caffeineCoffee: _snapshot, ...publicRow } = r;
   return { ...publicRow, roasterNotes: r.roasterNotes == null ? null : parseTags(r.roasterNotes),
-    roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null };
+    roasterNoteScores, roasterNoteScore: roasterNoteAverage(roasterNoteScores), photos: brewPhotos(r.photos), brewerDrank: r.brewerDrank !== 0, grindSetting: grindNum(r.grindSetting), steps: parseJ(r.steps), tasteTags: parseTags(r.tasteTags), processTags: parseTags(r.processTags), sliders: parseSliders(r.sliders), timeline: parseJ(r.timeline) ?? null, aidenProgram: parseJ(r.aidenProgram) ?? null };
 }
 
 /**
@@ -683,10 +684,12 @@ export function brewRouter(db: DB) {
       ...targetValues(d), ...drinkValues(d),
     };
   };
-  const identicalExists = (vals: any, exceptId?: number) => {
+  /** `aiden`: its Aiden settings. Two recipes that differ only in them (the other basket's pulses, say) brew differently. */
+  const identicalExists = (vals: any, exceptId?: number, aiden: RecipeAiden | null = null) => {
     const k = recipeKey(vals);
+    const usual = (a: RecipeAiden) => ({ ...usualProfile(a), title: "" });
     return (db.prepare("SELECT * FROM recipes WHERE lower(name)=lower(?) AND userId=?").all(vals.name, vals.userId) as any[]).find(
-      (x) => x.id !== exceptId && recipeKey(x) === k,
+      (x) => { const a = aidenOf(x); return x.id !== exceptId && recipeKey(x) === k && (!a || !aiden || sameProfile(usual(a), usual(aiden))); },
     );
   };
   const insertRecipe = (vals: any) => {
@@ -717,9 +720,9 @@ export function brewRouter(db: DB) {
     if (!p.success) return bad(res, firstError(p.error));
     try {
       const vals = recipeValues(p.data, uidOf(req));
-      const dup = identicalExists(vals);
-      if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.`, existing: recipeRow(dup) });
       const aiden = withAiden(req.body, uidOf(req), vals.brewerId, null);
+      const dup = identicalExists(vals, undefined, aiden?.value);
+      if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.`, existing: recipeRow(dup) });
       res.json(db.transaction(() => {
         const row = insertRecipe(vals);
         if (aiden?.value) storeAiden(db, row.id, aiden.value);
@@ -744,9 +747,12 @@ export function brewRouter(db: DB) {
     if (!p.success) return bad(res, firstError(p.error));
     try {
       const vals = recipeValues(p.data, uidOf(req));
-      const dup = identicalExists(vals, id);
+      const before = db.prepare("SELECT aidenProfile, updatedAt FROM recipes WHERE id=?").get(id) as { aidenProfile: string | null; updatedAt: string };
+      // A save of the whole recipe as it was read (Send to Aiden's fitted one): not over changes made since.
+      if (typeof req.body?.ifUpdatedAt === "string" && req.body.ifUpdatedAt !== before.updatedAt) return res.status(409).json({ error: CHANGED_ELSEWHERE, changed: true });
+      const aiden = withAiden(req.body, uidOf(req), vals.brewerId, before);
+      const dup = identicalExists(vals, id, aiden ? aiden.value : aidenOf(before));
       if (dup) return res.status(409).json({ error: `An identical recipe "${dup.name}" is already saved.` });
-      const aiden = withAiden(req.body, uidOf(req), vals.brewerId, db.prepare("SELECT aidenProfile FROM recipes WHERE id=?").get(id));
       db.transaction(() => {
       db.prepare(
         `UPDATE recipes SET name=@name, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee, doseG=@doseG, waterG=@waterG,
@@ -754,6 +760,11 @@ export function brewRouter(db: DB) {
          favorite=@favorite, inventoryId=@inventoryId, waterId=@waterId, waterName=@waterName, roastLevel=@roastLevel, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType, updatedAt=@t WHERE id=@id`,
       ).run({ ...vals, id, t: nowIso() });
       if (aiden) storeAiden(db, id, aiden.value);
+      else {
+        // Saved without its Aiden settings (an older client): what's on the Aiden, and its link, are the recipe from before.
+        const row = db.prepare("SELECT * FROM recipes WHERE id=?").get(id) as any, a = aidenOf(row);
+        if (a && !a.stale && aidenBehind(row, a)) storeAiden(db, id, { ...a, stale: true });
+      }
       if (p.data.coffeejson !== undefined) db.prepare("UPDATE recipes SET coffeejson=? WHERE id=?").run(p.data.coffeejson ? JSON.stringify(p.data.coffeejson) : null, id);
       })();
       res.json(recipeRow(db.prepare("SELECT * FROM recipes WHERE id=?").get(id)));
@@ -824,7 +835,7 @@ export function brewRouter(db: DB) {
       kind: "brewlab-personal-export",
       exportedAt: nowIso(),
       person: me,
-      recipes: (db.prepare("SELECT * FROM recipes WHERE userId=? ORDER BY name").all(uid) as any[]).map(recipeRow),
+      recipes: (db.prepare("SELECT * FROM recipes WHERE userId=? ORDER BY name").all(uid) as any[]).map((r) => recipeRow({ ...r, aidenProfile: portableAidenJson(r.aidenProfile) })),
       brews: brewLog(db, uid),
       coffeeUses: db.prepare("SELECT inventoryId, coffee, grams, usedAt FROM coffee_uses WHERE userId=? ORDER BY usedAt DESC").all(uid),
       bagRatings: db.prepare(`SELECT i.name, i.roaster, i.origin, i.purchaseDate, n.rating, n.notes FROM bag_notes n JOIN inventory_items i ON i.id=n.bagId
@@ -866,6 +877,14 @@ export function brewRouter(db: DB) {
     }
     res.json(db.prepare(`${q} WHERE userId=? ORDER BY usedAt DESC`).all(uid));
   });
+  /** The settings the Aiden ran, when there are some it takes: a brew is never refused for them. A corrected temperature moves them. */
+  const ranProgram = (d: z.infer<typeof BrewSchema>, brewerId: string | null): string | null => {
+    if (d.aidenProgram == null || d.method === "coldbrew" || (brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(brewerId) as { profiles: string | null } | undefined)?.profiles !== AIDEN_PROFILES)) return null;
+    const { profile } = readAidenProfile(d.aidenProgram);
+    if (!profile || aidenProblems(profile).length) return null;
+    const basket = basketOf(d.waterG, d.method), t = d.tempC;
+    return JSON.stringify(t != null && t >= AIDEN_LIMITS.temperature.min && t <= AIDEN_LIMITS.temperature.max && Math.abs(t - basketTemp(profile, basket)) > 0.25 ? shiftProfileTemp(profile, t, basket) : profile);
+  };
   const brewValues = (d: z.infer<typeof BrewSchema>, userId: number, keptRoasterNotes?: string[], legacyNotes = false) => {
     const names = gearNames();
     let coffee = d.coffee ?? null;
@@ -905,6 +924,7 @@ export function brewRouter(db: DB) {
       // older brew from before the snapshot, left as it is unless there are notes to keep.
       roasterNotes: notes.length || (inventoryId != null && !legacyNotes) ? JSON.stringify(notes) : null, roasterNoteScores: JSON.stringify(drank ? checkedNoteScores(notes, d.roasterNoteScores) : []),
       tasteTags: JSON.stringify(drank ? cleanTags(d.tasteTags) : []), processTags: JSON.stringify(cleanTags(d.processTags)), sliders: JSON.stringify(drank ? d.sliders ?? {} : {}), timeline: d.timeline ? JSON.stringify(d.timeline) : null,
+      aidenProgram: ranProgram(d, brewerId),
     };
   };
   const NOBODY_DRANK = "Tick who drank it: a brew you didn't drink was made for someone in the household.";
@@ -984,25 +1004,25 @@ export function brewRouter(db: DB) {
       if (!f || !f.better) return { status: 409, error: "This trial has already been saved or isn't one to keep." };
       const rec = f.recipeId == null ? null : db.prepare("SELECT * FROM recipes WHERE id=? AND userId=?").get(f.recipeId, uid) as any;
       if (!rec) return { status: 404, error: "Recipe not found" };
-      const brew = db.prepare("SELECT doseG, waterG FROM brews WHERE id=?").get(id) as { doseG: number; waterG: number };
-      const recipe = recipeRow(rec); // numbers as the client has them (grind settings are stored as text)
+      const brew = brewRow(db.prepare("SELECT doseG, waterG, aidenProgram FROM brews WHERE id=?").get(id)) as { doseG: number; waterG: number; aidenProgram: AidenProfile | null };
+      const recipe = recipeRow(rec) as TrialRecipe & ProfileSource; // numbers as the client has them (grind settings are stored as text)
       const { edits } = recipeEditsFromTrial(recipe, brew, f.changes, grinderOf(db, rec.grinderId));
       if (!edits.length) return { status: 409, error: "The recipe already has this change." };
       if (JSON.stringify(edits) !== JSON.stringify(shown)) return { status: 409, error: "The recipe changed since this was shown. Check the changes again.", edits };
       const next: any = { ...recipe };
       for (const e of edits) {
+        if (e.field === "pulses") continue; // in the Aiden's settings and steps, below
         if (e.field === "waterG") { next.steps = scaleSteps(recipe.steps, recipe.waterG, e.to); next.waterG = e.to; }
         else next[e.field] = e.to;
       }
+      // On an Aiden the recipe is its settings: the change goes into those, and its temperature and steps follow from them.
+      const a = aidenOf(rec), kept = a && rec.method !== "coldbrew" ? keptProgram(recipe, a, next, edits) : null;
+      if (kept) Object.assign(next, { tempC: kept.tempC, steps: kept.steps });
       db.prepare("UPDATE recipes SET grindSetting=@grindSetting, tempC=@tempC, doseG=@doseG, waterG=@waterG, steps=@steps, notes=@notes, updatedAt=@updatedAt WHERE id=@id")
         .run({ id: rec.id, grindSetting: next.grindSetting, tempC: next.tempC, doseG: next.doseG, waterG: next.waterG, steps: JSON.stringify(next.steps), notes: next.notes ?? null, updatedAt: nowIso() });
       db.prepare("UPDATE brew_suggestions SET status='kept' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);
-      // The Aiden's profile as tried is now the recipe's own, unless it was already put back.
-      const a = aidenOf(rec), k = basketOf(recipe.waterG, recipe.method);
-      if (a?.oneOff && f.changes.every((c) => c.kind === "temp" ? c.to != null && Math.abs(basketTemp(a.profile, k) - c.to) <= 0.25 : c.kind === "dose" || c.kind === "water" ? a.profile.ratio === aidenRatio(next.waterG / next.doseG) : c.pulses != null && pulseCount(a.profile, k) === c.pulses)) {
-        const same = a.fromRecipe === recipeFingerprint(recipe);
-        storeAiden(db, rec.id, { ...a, oneOff: undefined, ...(same ? { fromRecipe: recipeFingerprint(next) } : {}) });
-      }
+      // Tried as it now is: it's on the Aiden already. Else (put back meanwhile, or other changes) it has to be sent.
+      if (a && kept) storeAiden(db, rec.id, { ...a, profile: kept.profile, oneOff: undefined, fromRecipe: recipeFingerprint(next), ...(!sameProfile(kept.profile, a.profile) && (a.link || a.deviceProfileId) ? { stale: true } : {}) });
       return { status: 200, edits };
     })();
     if (result.status !== 200) return res.status(result.status).json({ error: result.error, ...(result.edits ? { edits: result.edits } : {}) });
@@ -1101,7 +1121,7 @@ export function brewRouter(db: DB) {
             `UPDATE brews SET recipeId=@recipeId, recipeName=@recipeName, brewerId=@brewerId, brewerName=@brewerName, method=@method, coffee=@coffee,
            doseG=@doseG, waterG=@waterG, tempC=@tempC, grinderId=@grinderId, grinderName=@grinderName, grindSetting=@grindSetting, grindSecondary=@grindSecondary, steps=@steps, photos=@photos,
            inventoryId=@inventoryId, rating=@rating, notes=@notes, totalTimeSec=@totalTimeSec, brewedAt=@brewedAt, waterId=@waterId, waterName=@waterName, caffeineCoffee=@caffeineSnapshot,
-           tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, brewerDrank=@brewerDrank, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
+           tasteTags=@tasteTags, processTags=@processTags, sliders=@sliders, roasterNotes=@roasterNotes, roasterNoteScores=@roasterNoteScores, timeline=@timeline, aidenProgram=@aidenProgram, brewerDrank=@brewerDrank, targetSec=@targetSec, drink=@drink, milkG=@milkG, milkType=@milkType WHERE id=@id`,
         ).run({ ...v, id, caffeineSnapshot });
         if (bagChanged) db.prepare("UPDATE brew_drinkers SET roasterNoteScores='[]' WHERE brewId=?").run(id);
         if (drinkers) setDrinkers(id, drinkers);
@@ -1174,8 +1194,8 @@ export function brewRouter(db: DB) {
       const v = brewValues(p.data, uidOf(req));
       const info = db
         .prepare(
-          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, brewerDrank, targetSec, drink, milkG, milkType)
-           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @brewerDrank, @targetSec, @drink, @milkG, @milkType)`,
+          `INSERT INTO brews (recipeId, recipeName, brewerId, brewerName, method, coffee, doseG, waterG, tempC, grinderId, grinderName, grindSetting, grindSecondary, steps, photos, inventoryId, rating, notes, totalTimeSec, brewedAt, waterId, waterName, userId, tasteTags, processTags, sliders, roasterNotes, roasterNoteScores, timeline, aidenProgram, brewerDrank, targetSec, drink, milkG, milkType)
+           VALUES (@recipeId, @recipeName, @brewerId, @brewerName, @method, @coffee, @doseG, @waterG, @tempC, @grinderId, @grinderName, @grindSetting, @grindSecondary, @steps, @photos, @inventoryId, @rating, @notes, @totalTimeSec, @brewedAt, @waterId, @waterName, @userId, @tasteTags, @processTags, @sliders, @roasterNotes, @roasterNoteScores, @timeline, @aidenProgram, @brewerDrank, @targetSec, @drink, @milkG, @milkType)`,
         )
         .run(v);
       setDrinkers(Number(info.lastInsertRowid), drinkers);
@@ -1326,6 +1346,12 @@ export function brewRouter(db: DB) {
       if (controller.signal.aborted) return;
       const brewer = brewers.find((g: any) => g.id === out.brewerId), grinder = grinders.find((g: any) => g.id === out.grinderId);
       if (!brewer || !grinder || !canGrind(grinder, out.method)) return bad(res, "The AI returned an unsupported gear or method choice. Try again.", 502);
+      // On an Aiden the water decides the basket, and that the grind category: its grind moves to the same place in that one's range.
+      if (brewer.profiles === AIDEN_PROFILES && out.method !== "coldbrew") {
+        const to = BASKET_METHOD[basketAt(out.waterG, basketOf(out.waterG, out.method), getSettings(db, uid).aidenWater)];
+        if (!canGrind(grinder, to)) return bad(res, "The AI returned an unsupported gear or method choice. Try again.", 502);
+        if (to !== out.method) { out.grindSetting = out.grindSetting == null ? null : settingForMethod(out.grindSetting, grinder, out.method, to); out.method = to; }
+      }
       const ranges = grinder.grindRanges, linear = out.grindSetting == null ? null : dialToValue(grinder, out.grindSetting);
       if (linear != null && ((ranges?.min != null && linear < ranges.min) || (ranges?.max != null && linear > ranges.max) || (ranges?.safeMin != null && linear < ranges.safeMin) || (ranges?.safeMax != null && linear > ranges.safeMax))) return bad(res, "The AI returned a grind outside the grinder's limits. Try again.", 502);
       if (!grinder.grindRanges?.secondaryLabel) out.grindSecondary = null;
@@ -1507,8 +1533,8 @@ export function brewRouter(db: DB) {
       links(d, was);
       const aidenFit = d.waterG != null && gearRows.some((g) => g.id === (d.brewerId ?? was?.brewerId) && g.type === "brewer" && g.profiles === AIDEN_PROFILES) ? fitAidenWater(d.waterG, getSettings(db, uid).aidenWater) : null;
       if (aidenFit && !aidenFit.exact) warn(`The Aiden can't be set to ${d.waterG} g of water; the recipe's editor uses the nearest it can, ${aidenFit.nearest.label}.`);
-      const most = aidenFit && d.method !== "coldbrew" ? maxDose(aidenFit.nearest.g) : null;
-      if (most != null && (d.doseG ?? was?.doseG ?? 0) > most) warn(`The Aiden's batch basket takes at most ${most} g of coffee (more can overflow), and this recipe uses ${d.doseG ?? was?.doseG} g. Its editor makes it a smaller batch.`);
+      const most = aidenFit && (d.method ?? was?.method) !== "coldbrew" ? maxDose(basketAt(aidenFit.nearest.g, basketOf(aidenFit.nearest.g, d.method ?? was?.method), getSettings(db, uid).aidenWater)) : null;
+      if (most != null && (d.doseG ?? was?.doseG ?? 0) > most) warn(`The Aiden's batch basket takes at most ${most} g of coffee (more can overflow), and this recipe uses ${d.doseG ?? was?.doseG} g. Its editor uses a weaker ratio.`);
       // An Aiden profile only for a recipe on a brewer that takes them, and only one the Aiden accepts (nothing is moved to fit).
       if (d.aidenProfile != null) {
         const brewer = gearRows.find((g) => g.id === (d.brewerId ?? was?.brewerId) && g.type === "brewer");

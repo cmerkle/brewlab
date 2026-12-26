@@ -330,9 +330,9 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   const mine = recipe != null && recipe.mine !== false;
   const { edits, skipped } = recipe ? recipeEditsFromTrial(recipe, brew, f.changes, recipeGrinder) : { edits: [], skipped: [] };
   const done = (status: string) => api.put(`/api/brews/${f.fromBrewId}/suggestion`, { status });
-  const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: brew.method === "espresso" ? "Yield" : "Water", notes: "Notes" } as const;
+  const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: brew.method === "espresso" ? "Yield" : "Water", pulses: "Pulses", notes: "Notes" } as const;
   const show = (e: TrialRecipeEdit, n: number | string | null) => n == null || n === "" ? "—" : e.field === "notes" ? String(n).split("\n").at(-1)
-    : e.field === "grindSetting" ? fmtGrind(Number(n), recipeGrinder) : e.field === "tempC" ? temp.fmt(Number(n))
+    : e.field === "pulses" ? String(n) : e.field === "grindSetting" ? fmtGrind(Number(n), recipeGrinder) : e.field === "tempC" ? temp.fmt(Number(n))
     : waterUnit === "oz" ? `${(Number(n) / G_PER_OZ).toFixed(1)} oz (${n} g)` : `${n} g`;
   // The server applies the change and marks the trial kept together; a repeat or a recipe changed since changes nothing.
   const saveToRecipe = () => act(async () => {
@@ -367,7 +367,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
       {recipe && edits.length > 0 && <ul className="advice-changes small" data-testid="follow-up-edits">
         {edits.map((e) => <li key={e.field}>{label[e.field]}: {show(e, e.from)} → <strong>{show(e, e.to)}</strong></li>)}
       </ul>}
-      {recipe && edits.length > 0 && <p className="muted small">Only {edits.length === 1 ? "this field changes" : "these fields change"}{edits.some((e) => e.field === "waterG") ? " (the pour steps scale with the water)" : ""}; the rest of {recipe.name} stays as it is.</p>}
+      {recipe && edits.length > 0 && <p className="muted small">Only {edits.length === 1 ? "this field changes" : "these fields change"}{edits.some((e) => e.field === "waterG") ? " (the pour steps scale with the water)" : recipe.aidenProfile ? " (the recipe's pours follow)" : ""}; the rest of {recipe.name} stays as it is.</p>}
       {recipe && !edits.length && !skipped.length && <p className="muted small">{recipe.name} already has this change.</p>}
       {skipped.includes("grind") && <p className="muted small">The grind change was on another grinder than the recipe's (or the recipe has no grind), so it isn't saved to the recipe.</p>}
       {!recipe && <p className="muted small">This brew has no recipe of yours; you can keep the whole setup as a new recipe.</p>}

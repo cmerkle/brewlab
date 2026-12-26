@@ -1,5 +1,6 @@
 // "At the machine": what to do at a brewer that brews by itself once started (gear `automatic`, a drip coffee maker), in place of the
 // step timer. Its time only counts up, and is optional: a slow or fast brew says something about the grind.
+import { useEffect, useRef } from "react";
 import { MetricCards } from "../cards";
 import { fmtTime, useTemp } from "../ui";
 import { fmtG, machineSteps, type Step } from "../../shared/brew";
@@ -12,7 +13,10 @@ export function MachineBrewScreen({ brewer, dose, water, grind, grinderName, gri
   onStart: () => void; onStop: () => void; onClear: () => void; onTimer: () => void;
 }) {
   const temp = useTemp();
-  const { fill, after } = machineSteps(steps, water);
+  // Started: its clock and Stop come into view (they can be below the fold on a phone on its side).
+  const time = useRef<HTMLElement>(null), timing = elapsed != null;
+  useEffect(() => { if (timing) time.current?.scrollIntoView({ block: "nearest" }); }, [timing]);
+  const { before, fill, after } = machineSteps(steps, water);
   const at = elapsed != null && target != null ? againstTarget(elapsed, target, margin) : null;
   return (
     <div className="stack" data-testid="machine-brew">
@@ -22,6 +26,7 @@ export function MachineBrewScreen({ brewer, dose, water, grind, grinderName, gri
       ]} />
       <section className="card">
         <ol className="aiden-do">
+          {before.map((s, i) => <li key={`before-${i}`} data-testid="machine-before">{s.label}{s.detail ? <span className="muted"> · {s.detail}</span> : null}</li>)}
           <li>Grind <b>{fmtG(dose)} g</b>{bag ? <> of {bag}</> : null}{grind ? <> at <b>{grind}</b></> : null}{grindSecondary ? ` (secondary: ${grindSecondary})` : ""}{grinderName ? ` on ${grinderName}` : ""}.</li>
           <li>Put the filter and the coffee in the basket, and the carafe in place.</li>
           <li>Fill the brewer with <b>{fmtG(water)} g</b> of water{waterName ? ` (${waterName})` : ""}.{fill && <span className="muted"> {fill}</span>}</li>
@@ -30,7 +35,7 @@ export function MachineBrewScreen({ brewer, dose, water, grind, grinderName, gri
           {after.map((s, i) => <li key={i} data-testid="machine-step">{s.label}{s.detail ? <span className="muted"> · {s.detail}</span> : null}{s.atSec ? <span className="muted"> · about {fmtTime(s.atSec)} in</span> : null}</li>)}
         </ol>
       </section>
-      <section className="card machine-time">
+      <section className="card machine-time" ref={time}>
         {elapsed == null ? <>
           <button type="button" onClick={onStart} data-testid="machine-start">Start timing</button>
           <p className="hint">Optional. Tap it as you start the brewer, and the time goes in the log{target != null ? ` next to the target of ${fmtTarget(target)}` : ""}.</p>

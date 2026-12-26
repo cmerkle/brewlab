@@ -1,6 +1,9 @@
 // Dialing in (the coffee page's card): the best cup and its settings, what changed from one cup to the next, and the
 // cups on the compass (the dial-in scales). Pure functions over a coffee's brews; the card is src/web/brew/DialIn.tsx.
 
+import type { Step } from "./brew.js";
+import { basketOf, basketWords, pulseCount, pulsesLogged, type AidenProfile } from "./aiden.js";
+
 export interface DialBrew {
   id: number;
   brewedAt: string;
@@ -19,14 +22,31 @@ export interface DialBrew {
   brewerId?: string | null;
   waterId?: number | null;
   totalTimeSec?: number | null;
+  steps?: readonly Step[] | null;
+  method?: string | null;
+  aidenProgram?: AidenProfile | null;
 }
+
+/** How an Aiden poured a cup, in words ("bloom, then 2 pulses"); null for a cup it didn't make. */
+export function programWords(b: Pick<DialBrew, "steps" | "aidenProgram" | "waterG" | "method">): string | null {
+  if (b.aidenProgram) return basketWords(b.aidenProgram, basketOf(b.waterG, b.method)).replace(/^./, (c) => c.toLowerCase());
+  const n = pulsesLogged(b.steps);
+  return n == null ? null : `${b.steps![0].label === "Bloom" ? "bloom, then " : ""}${n === 1 ? "one pour" : `${n} pulses`}`;
+}
+const pulsesOf = (c: DialBrew) => (c.aidenProgram ? pulseCount(c.aidenProgram, basketOf(c.waterG, c.method)) : pulsesLogged(c.steps));
+/** Whether two cups were poured differently by the Aiden, as far as both say: by their programs, else their number of pulses. */
+const programDiffers = (a: DialBrew, b: DialBrew) => {
+  if (a.aidenProgram && b.aidenProgram) return programWords(a) !== programWords(b);
+  const [x, y] = [a, b].map(pulsesOf);
+  return x != null && y != null && x !== y;
+};
 
 /** The ratio as written (1:16, 1:15.5), to a tenth. */
 export const ratioOf = (b: Pick<DialBrew, "doseG" | "waterG">): number | null => (b.doseG > 0 ? Math.round((b.waterG / b.doseG) * 10) / 10 : null);
 
 /** What makes two cups "made the same way" (gear, grind, temperature, ratio, dose, recipe, water). */
 export function settingsKey(b: DialBrew): string {
-  return [b.grinderId ?? b.grinderName ?? "", b.grindSetting ?? "", b.tempC ?? "", ratioOf(b) ?? "", b.doseG, b.recipeName ?? "", b.brewerName ?? "", b.waterName ?? ""].join("|");
+  return [b.grinderId ?? b.grinderName ?? "", b.grindSetting ?? "", b.tempC ?? "", ratioOf(b) ?? "", b.doseG, b.recipeName ?? "", b.brewerName ?? "", b.waterName ?? "", pulsesOf(b) ?? ""].join("|");
 }
 
 /**
@@ -41,7 +61,7 @@ export function bestCup<T extends DialBrew>(brews: T[]): { brew: T; same: number
   return { brew, same: twins.length, avg: twins.reduce((a, b) => a + b.rating!, 0) / twins.length };
 }
 
-export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose" | "recipe" | "brewer" | "water"; text: string }
+export interface Change { field: "grinder" | "grind" | "temp" | "ratio" | "dose" | "recipe" | "brewer" | "water" | "program"; text: string }
 /**
  * What changed from one cup to the next, in words ("Grind 24 → 25 clicks"). `grind` formats a setting on the cup's
  * grinder and `temp` a temperature (the person's units). A different grinder is one change (its setting isn't comparable).
@@ -57,6 +77,10 @@ export function changesBetween(prev: DialBrew, cur: DialBrew, fmt: { grind: (b: 
   const ra = ratioOf(prev), rb = ratioOf(cur);
   if (ra != null && rb != null && Math.abs(ra - rb) >= 0.25) out.push({ field: "ratio", text: `Ratio 1:${ra} → 1:${rb}` });
   if (Math.abs(prev.doseG - cur.doseG) >= 0.5) out.push({ field: "dose", text: `Dose ${round1(prev.doseG)} → ${round1(cur.doseG)} g` });
+  if (programDiffers(prev, cur)) {
+    const [a, b] = [pulsesOf(prev), pulsesOf(cur)];
+    out.push({ field: "program", text: a !== b ? `Pulses ${a} → ${b}` : `Aiden pours: ${programWords(prev)} → ${programWords(cur)}` });
+  }
   if ((prev.recipeName ?? "") !== (cur.recipeName ?? "")) out.push({ field: "recipe", text: `Recipe → ${cur.recipeName ?? "none"}` });
   if ((prev.brewerName ?? "") !== (cur.brewerName ?? "")) out.push({ field: "brewer", text: `Brewer → ${cur.brewerName ?? "none"}` });
   if ((prev.waterName ?? "") !== (cur.waterName ?? "")) out.push({ field: "water", text: `Water recipe → ${cur.waterName ?? "none"}` });

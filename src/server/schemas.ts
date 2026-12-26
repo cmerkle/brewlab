@@ -154,6 +154,8 @@ export const BrewSchema = z.object({
   sliders: z.record(z.string().regex(/^[a-z0-9-]{1,30}$/), z.number().int().min(1).max(5)).refine((o) => Object.keys(o).length <= 10, "Too many sliders").optional(),
   roasterNoteScores: RoasterNoteScoresSchema.optional(),
   timeline: TimelineSchema.nullable().optional(),
+  /** The settings an Aiden ran (checked where it's saved: brewValues). */
+  aidenProgram: z.unknown().optional(),
   /** This brew followed the suggestion made for that earlier brew (its id). */
   suggestionFrom: z.number().int().nullable().optional(),
   techniqueTried: z.boolean().optional(),

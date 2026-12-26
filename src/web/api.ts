@@ -1,4 +1,4 @@
-import type { RecipeAiden } from "../shared/aiden";
+import type { AidenProfile, RecipeAiden } from "../shared/aiden";
 import type { RoasterNoteScore } from "../shared/roaster-notes";
 import type { Component } from "../shared/composition";
 import type { GearCare } from "../shared/care";
@@ -190,6 +190,8 @@ export interface Recipe {
   owner?: string | null;
   /** Shared with the household (when the admin allows sharing recipe by recipe). */
   shared?: boolean;
+  /** When it was last changed: sent back so a save never writes over someone else's change. */
+  updatedAt?: string;
   /** Its Fellow Aiden profile and brew.link, when it has one (src/shared/aiden.ts). */
   aidenProfile?: RecipeAiden | null;
 }
@@ -253,6 +255,8 @@ export interface Brew {
   processTags: string[];
   /** When each step actually started, from the timer (null for brews logged by hand or before). */
   timeline: BrewTimeline | null;
+  /** The settings a Fellow Aiden ran, its ratio included (null: another brewer, or logged without them). */
+  aidenProgram?: AidenProfile | null;
 }
 export type { BrewTimeline };
 

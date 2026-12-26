@@ -1,4 +1,5 @@
 // First-run setup ("onboarding") and settings.
+import { portableAidenJson } from "./aiden-store.js";
 import fs from "node:fs";
 import { photosToRestore, restorePhotos, RESTORE_LIMIT } from "./backup-photos.js";
 import express, { type Response } from "express";
@@ -233,7 +234,9 @@ export function setupRouter(db: DB) {
           if (!rows.length) continue;
           const cols = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name));
           if (table === "user_settings" || table === "discover_state") db.prepare(`DELETE FROM ${table}`).run();
-          for (const row of rows) {
+          for (const row0 of rows) {
+            // An older export can say which Aiden a recipe is on: that was another install's.
+            const row = table === "recipes" && row0?.aidenProfile ? { ...row0, aidenProfile: portableAidenJson(row0.aidenProfile) } : row0;
             const keys = Object.keys(row).filter((k) => cols.has(k));
             db.prepare(`INSERT INTO ${table} (${keys.join(",")}) VALUES (${keys.map((k) => "@" + k).join(",")})`).run(Object.fromEntries(keys.map((k) => [k, row[k]])));
           }
