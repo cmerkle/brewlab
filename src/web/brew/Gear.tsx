@@ -134,7 +134,7 @@ export function Gear({ arg }: { arg: string }) {
                           : "No conversion data yet"}</dd></div>
                       </>}
                       {!!g.variants?.length && <div><dt>{g.type === "grinder" ? "Version" : "Variants"}</dt><dd>{g.variants.join(", ")}</dd></div>}
-                      {g.type === "brewer" && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x) => `${shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}${x.methods?.length ? ` (${x.methods.map((m) => METHOD_LABELS[m]).join(", ")})` : ""}`).join(", ")}</dd></div>}
+                      {g.type === "brewer" && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x, i) => <div key={i}>{shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}{!!x.methods?.length && <span className="muted"> · {x.methods.map((m) => METHOD_LABELS[m].replace(/ \([^)]*\)$/, "")).join(", ")}</span>}</div>)}</dd></div>}
                       {used > 0 && <div><dt>Used by</dt><dd>{used} recipe{used > 1 ? "s" : ""}</dd></div>}
                     </dl>}
                     <GearCareLines gear={g} />
