@@ -53,6 +53,19 @@ export function FiltersTab() {
 }
 
 type Size = LibraryFilter["sizes"][number];
+/** What tells one from another before it's added: how many come in a pack, and its maker's page (per size where they differ). */
+function LibraryFacts({ filter: f, sizes }: { filter: LibraryFilter; sizes: Size[] }) {
+  const by = (get: (s: Size) => string | null | undefined) => sizes.reduce((m, s) => { const k = get(s); return k ? m.set(k, [...(m.get(k) ?? []), s.label]) : m; }, new Map<string, string[]>());
+  const packs = by((s) => s.packs?.join(" or ")), pages = by((s) => httpUrl(s.source ?? f.source));
+  const only = (m: Map<string, string[]>, labels: string[]) => m.size > 1 || labels.length < sizes.length;
+  return (
+    <div className="row wrap small muted" data-testid="filter-facts">
+      {packs.size > 0 && <span>{[...packs].map(([p, l]) => `${only(packs, l) ? `${l.join(", ")}: p` : "P"}acks of ${p}`).join(" · ")}</span>}
+      {[...pages].map(([url, l]) => { const which = only(pages, l) ? ` (${l.join(", ")})` : ""; return <a key={url} href={url} target="_blank" rel="noreferrer" aria-label={`Maker's page for ${f.name}${which}`}>Maker's page{which}</a>; })}
+    </div>
+  );
+}
+
 /** The library: a line per filter, a button per size, under the sizes' shapes. Starts with what fits your brewers. */
 function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: () => void }) {
   const { gear, filters, setFilters, act } = useData();
@@ -101,6 +114,7 @@ function FilterLibrary({ onClose, onCustom }: { onClose: () => void; onCustom: (
             <ul className="lib-list">{xs.map(({ f, sizes }) => (
               <li key={f.id} data-lib={f.id}>
                 <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span></div>
+                <LibraryFacts filter={f} sizes={sizes} />
                 <div className="row wrap filter-sizes">
                   {/* aria-disabled, not disabled: a disabled button would drop the keyboard's place in the list. */}
                   {sizes.map((s) => { const have = owned(f, s); return (

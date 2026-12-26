@@ -24,6 +24,12 @@ try {
   await lib.locator('[data-lib="cafec-abaca-deep-27"]').waitFor();
   await lib.getByRole("searchbox").fill("hario v60 white 03");
   assert.deepEqual(await lib.locator('[data-lib="hario-v60-white"]').getByRole("button").allInnerTexts(), ["+ 03"], "a size search finds that size only");
+  const facts = (id) => lib.locator(`[data-lib="${id}"]`).getByTestId("filter-facts");
+  assert.match(await facts("hario-v60-white").innerText(), /^Packs of 40 or 100\s*Maker's page$/);
+  assert.match(await facts("hario-v60-white").getByRole("link").getAttribute("href"), /^https:/);
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await lib.getByRole("searchbox").fill("aeropress paper");
+  assert.match(await facts("aeropress-paper").innerText(), /Standard: packs of 350 · XL: packs of 200[\s\S]*Maker's page \(Standard\)[\s\S]*Maker's page \(XL\)/);
   await lib.getByRole("searchbox").fill("hario white");
   // Saved by the server's answer: loading the list again isn't needed, so a lost connection can't make a second one.
   await page.route("**/api/filters", (r) => (r.request().method() === "GET" ? r.abort() : r.continue()));
@@ -60,6 +66,7 @@ try {
   // A brewer's shapes in the gear editor: the filter follows.
   const v60 = (await get("/gear")).find((g) => g.catalogId === "hario-v60-02" || g.id === "hario-v60-02");
   await page.getByTestId("gear-tab-brewers").click();
+  assert.match(await page.getByTestId(`gear-${v60.id}`).getByTestId("takes-filters").innerText(), /Cone 02/);
   await page.getByTestId(`gear-${v60.id}`).getByRole("button", { name: "Edit" }).click();
   assert.equal(await page.locator("#ge-fits-0").inputValue(), "cone-02");
   const width = page.viewportSize().width;

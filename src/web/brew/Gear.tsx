@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
 import { ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo } from "../ui";
-import { FiltersTab, FitFields } from "./Filters";
+import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import type { FilterFit } from "../../shared/coffeefilter";
 import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
@@ -64,6 +64,7 @@ export function GearAddMenu({ active, onImport }: { active: string; onImport: ()
 export function Gear({ arg }: { arg: string }) {
   const { gear, recipes, settings, refreshCare, loaded } = useData();
   const { tab, editId } = gearRoute(arg, gear);
+  const shapes = useFilterCatalog();
   useEffect(() => { if (loaded) setPref(GEAR_TAB_PREF, tab); }, [tab, loaded]);
   const [land, setLand] = useState<GearSection | null>(null); // the tab to show once the open dialogs are closed
   // Someone else's brew, or a day gone by, may have made something due since the app opened.
@@ -122,7 +123,7 @@ export function Gear({ arg }: { arg: string }) {
                   <article key={g.id} className="card" data-testid={`gear-${g.id}`}>
                     <header><h3>{g.name}</h3>{g.brand && <span className="eyebrow">{g.brand}</span>}</header>
                     {g.details && <p className="small muted gear-description" title={g.details}>{g.details}</p>}
-                    {(g.type === "grinder" || !!g.variants?.length || used > 0) && <dl className="rows">
+                    {(g.type === "grinder" || !!g.variants?.length || !!g.filterFits?.length || used > 0) && <dl className="rows">
                       {isBlade(g) && <div><dt>Grind by</dt><dd>Size and time (no dial)</dd></div>}
                       {g.type === "grinder" && !isBlade(g) && <>
                         <div><dt>Units</dt><dd>{g.units || "Numbered settings"}</dd></div>
@@ -133,6 +134,7 @@ export function Gear({ arg }: { arg: string }) {
                           : "No conversion data yet"}</dd></div>
                       </>}
                       {!!g.variants?.length && <div><dt>{g.type === "grinder" ? "Version" : "Variants"}</dt><dd>{g.variants.join(", ")}</dd></div>}
+                      {g.type === "brewer" && !!g.filterFits?.length && <div data-testid="takes-filters"><dt>Filters</dt><dd>{g.filterFits.map((x) => `${shapes?.shapes.find((s) => s.id === x.fit)?.label ?? x.fit}${x.methods?.length ? ` (${x.methods.map((m) => METHOD_LABELS[m]).join(", ")})` : ""}`).join(", ")}</dd></div>}
                       {used > 0 && <div><dt>Used by</dt><dd>{used} recipe{used > 1 ? "s" : ""}</dd></div>}
                     </dl>}
                     <GearCareLines gear={g} />
