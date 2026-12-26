@@ -381,7 +381,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const runNow = (): AidenRun | null => !program ? null
     : aidenSaved && onAiden(aidenSaved) && (onIt || fellow?.connected !== false) ? { profile: aidenSaved.profile, ready: true, deviceName: aidenSaved.deviceName ?? null }
     : { profile: program, ready: false, deviceName: aidenSaved?.deviceName ?? null };
-  const [aidenRun, setAidenRun] = useState<AidenRun | null>(() => resume?.aidenRun ?? (startAtLog ? runNow() : null));
+  /** Logged straight from setup: what setup shows, whatever is on the Aiden ("Brew with what's on it" is the way to log that). */
+  const asSetUp = (): AidenRun | null => program && { profile: program, ready: onIt, deviceName: aidenSaved?.deviceName ?? null };
+  const [aidenRun, setAidenRun] = useState<AidenRun | null>(() => resume?.aidenRun ?? (startAtLog ? asSetUp() : null));
   // The basket it brews in decides the grind range, whatever the recipe calls itself (an older 320 ml one can say drip coffee maker).
   const methodFor = (g: number) => aiden && !cold && g ? BASKET_METHOD[basketFor(g)] : planMethod;
   const method = methodFor(aidenWater), otherBasket = method !== planMethod;
@@ -628,9 +630,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     setEndAt(null);
     setLogDose(dose);
     setLogWater(water);
-    // The program the Aiden ran: the one it was sent to the machine with, or, straight from setup, what it has now. Its own Cold Brew
+    // The program the Aiden ran: the one it was sent to the machine with, or, straight from setup, the one setup shows. Its own Cold Brew
     // doesn't say its temperature: one you measured can be added in the log.
-    const run = phase === "aiden" ? aidenRun ?? runNow() : runNow();
+    const run = phase === "aiden" ? aidenRun ?? runNow() : asSetUp();
     if (aiden) setAidenRun(run);
     setLogTemp(!aiden ? tempC : run ? basketTemp(run.profile, aidenBasket) : null);
     setLogTime(timed);

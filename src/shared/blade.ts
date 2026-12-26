@@ -15,10 +15,11 @@ export const bladeWords = (b: BladeGrind | null | undefined): string | null =>
 /**
  * The size and time to save with a brew or recipe. They stand in for a dial number, so a setting on a grinder that has one wins; on a
  * blade grinder they win. An old number on a grinder since changed to a blade one stays until a size or time replaces it.
+ * `blade`: false = a grinder known to have a dial (it has neither); null = no grinder linked (one that's since been removed keeps them).
  */
-export function bladeValues(d: BladeGrind & { grindSetting?: number | null }, blade: boolean): { grindSetting: number | null; grindSize: string | null; grindTimeSec: number | null } {
+export function bladeValues(d: BladeGrind & { grindSetting?: number | null }, blade: boolean | null): { grindSetting: number | null; grindSize: string | null; grindTimeSec: number | null } {
   const setting = d.grindSetting ?? null, size = d.grindSize ?? null, time = d.grindTimeSec ?? null;
-  const words = (size != null || time != null) && (blade || setting == null);
+  const words = (size != null || time != null) && (blade || (blade == null && setting == null));
   return words ? { grindSetting: null, grindSize: size, grindTimeSec: time } : { grindSetting: setting, grindSize: null, grindTimeSec: null };
 }
 

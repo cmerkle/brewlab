@@ -5,7 +5,8 @@ import express, { type Response } from "express";
 import { type DB, nowIso } from "./db.js";
 import { uidOf } from "./auth.js";
 import { recipeRow } from "./routes-brew.js";
-import { aidenOf, storeAiden, nextAiden, takesAiden, aidenBehind, CHANGED_ELSEWHERE, NOT_AN_AIDEN } from "./aiden-store.js";
+import { getSettings } from "./settings.js";
+import { aidenAmountProblem, aidenOf, storeAiden, nextAiden, takesAiden, aidenBehind, CHANGED_ELSEWHERE, NOT_AN_AIDEN } from "./aiden-store.js";
 import { aidenProblems, brewLinkId, readAidenProfile, sameProfile, type RecipeAiden } from "../shared/aiden.js";
 import { FellowError, fellowAccount, setFellowAccount, fellowDevices, sendProfile, sharedProfile } from "./fellow.js";
 
@@ -87,6 +88,8 @@ export function aidenRouter(db: DB) {
     if (row.method === "coldbrew") return bad(res, "Cold brew uses the Aiden's own Cold Brew profile (in Guided Brew). Brewlab only sends hot ones.");
     const problems = aidenProblems(a.profile);
     if (problems.length) return bad(res, problems[0]);
+    const tooMuch = aidenAmountProblem(row, getSettings(db, uid).aidenWater);
+    if (tooMuch) return bad(res, `${tooMuch} Change the recipe first.`);
     // Changed in another tab or on another device since it was looked at there: nothing is sent that nobody has seen.
     const expect = req.body?.expect == null ? null : readAidenProfile(req.body.expect).profile;
     if (aidenBehind(row, a) || (expect && !sameProfile(expect, a.profile))) return res.status(409).json({ error: CHANGED_ELSEWHERE, changed: true });

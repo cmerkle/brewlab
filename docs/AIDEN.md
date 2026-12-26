@@ -124,7 +124,7 @@ Fellow doesn't publish these: they come from its cup sizes, a retailer's video a
 
 **Import a brew.link** asks for the link, shows what it brews, and asks which basket the recipe is for and how much
 water you brew (the coffee follows from the profile's ratio). **Make a recipe** opens
-the recipe editor with its settings; save it and its link is saved with it. Importing works without a Fellow account. Brewlab takes hot brew profiles; a link to a kind it doesn't
+the recipe editor with its settings; save it, and the link is kept with it as long as the settings are still the ones the link brews. Importing works without a Fellow account. Brewlab takes hot brew profiles; a link to a kind it doesn't
 know (such as a cold brew profile) is refused with a reason rather than guessed.
 
 ## With the assistant

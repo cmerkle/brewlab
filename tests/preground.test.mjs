@@ -155,3 +155,18 @@ test("Recommend a brew needs no grinder for it", async () => {
     assert.equal((await call("POST", `/api/inventory/${whole.id}/recommend-brew`, { brewers: [espresso.id], notes: "" })).status, 400, "whole beans still need one");
   } finally { ai.close(); for (const k of ["LLM_PROVIDER", "LLM_MODEL", "LLM_BASE_URL"]) delete process.env[k]; }
 });
+
+test("an older client's brew of a pre-ground bag is pre-ground, whatever grinder it sends; a page that offers whole beans too says neither", async () => {
+  const base = { brewerId: brewer.id, doseG: 18, waterG: 300 };
+  const old = await made("/api/brews", { ...base, inventoryId: fine.id, grinderId: grinder.id, grindSetting: 12 });
+  assert.deepEqual([old.preGround, old.grindSize, old.grinderId, old.grindSetting], [true, "fine", null, null]);
+  const own = await made("/api/brews", { ...base, inventoryId: fine.id, preGround: false, grinderId: grinder.id, grindSetting: 12 });
+  assert.deepEqual([own.preGround, own.grindSetting], [false, 12], "said outright: it was ground at home");
+  const w = await made("/api/brews", { ...base, inventoryId: whole.id, grinderId: grinder.id, grindSetting: 14 });
+  const moved = (await call("PUT", `/api/brews/${w.id}`, { inventoryId: fine.id, grinderId: grinder.id, grindSetting: 14 })).body;
+  assert.deepEqual([moved.preGround, moved.grinderId], [true, null]);
+  const { extractFromHtml } = await import("../dist/server/imports.js");
+  const page = (description) => extractFromHtml(`<html><head><script type="application/ld+json">${JSON.stringify({ "@type": "Product", name: "Example Ground Coffee", description })}</script></head><body><main>Origin: Kenya</main></body></html>`, "https://example.com/x").draft;
+  assert.equal(page("Choose whole bean or ground for filter.").preGround, undefined);
+  assert.equal(page("A smooth cup.").preGround, true);
+});

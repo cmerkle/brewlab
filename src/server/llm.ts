@@ -136,12 +136,14 @@ const LabelDraft = z.object({
   grindSize: GrindSizeOut,
   roastDate: z.string().describe("YYYY-MM-DD if a roast date is printed, else empty"),
   amountG: z.number().nullable().describe("Bag size in grams if printed (convert oz to g), else null"),
+  price: z.number().nullable().default(null).describe("The price if one is printed or on a price sticker, exactly as written, else null"),
+  priceCurrency: z.string().nullable().default(null).describe("ISO 4217 code of that price's currency when the label makes it clear, else null"),
 });
 export type LabelDraftT = z.infer<typeof LabelDraft>;
 
 const LABEL_PROMPT =
   "This is a photo of a coffee bag label. Read only what is actually printed on it. " +
-  "Return the coffee name, roaster, origin, process, decaffeination, roast level, roast date, bag size, and whether it is whole bean or already ground. " +
+  "Return the coffee name, roaster, origin, process, decaffeination, roast level, roast date, bag size, price, and whether it is whole bean or already ground. " +
   "Leave any field empty (or null) if it is not printed or not legible — never guess.";
 
 const Candidate = z.object({

@@ -218,6 +218,14 @@ export function getSettings(db: DB, userId: number): Settings {
 
 /** The household-wide settings alone (no one person's). */
 export const householdSettings = (db: DB) => getSettings(db, 0);
+/** The household's settings the data can't be read right without: what prices are in, and what each person's things are shared with. */
+export const portableHousehold = (db: DB) => { const { currency, sharing } = householdSettings(db); return { currency, sharing }; };
+/** They come back with a restore, each only if it's valid (an export from before 0.26 has none). */
+export function restoreHousehold(db: DB, x: unknown): void {
+  const h = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const currency = SettingsSchema.shape.currency.safeParse(h.currency), sharing = SettingsSchema.shape.sharing.safeParse(h.sharing);
+  setSettings(db, 1, { ...(currency.success ? { currency: currency.data } : {}), ...(sharing.success ? { sharing: sharing.data } : {}) });
+}
 
 /** Household keys in a patch (only the admin may change them). */
 export const householdKeysIn = (patch: unknown) =>

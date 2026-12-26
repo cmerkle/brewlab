@@ -190,3 +190,20 @@ test("Recommend a brew: a size for it, never a setting or a time", async () => {
     assert.ok(a.body.recipes.every((x) => x.warnings.length));
   } finally { ai.close(); for (const k of ["LLM_PROVIDER", "LLM_MODEL", "LLM_BASE_URL"]) delete process.env[k]; }
 });
+
+test("a size and time aren't kept for a grinder with a dial, but history from a grinder changed since is; a used grinder can't become a blade one", async () => {
+  const r = await made("/api/recipes", { ...base, name: "No dial set", grinderId: burr.id, grindSize: "coarse", grindTimeSec: 20 });
+  assert.deepEqual(picked(r), [null, null, null]);
+  const b = await made("/api/brews", { ...base, grinderId: burr.id, grindSize: "coarse", grindTimeSec: 20 });
+  assert.deepEqual(picked(b), [null, null, null]);
+
+  const was = await made("/api/gear", { name: "Was blade", type: "grinder", category: "blade-grinder" });
+  const cup = await made("/api/brews", { ...base, grinderId: was.id, grindSize: "medium", grindTimeSec: 9 });
+  assert.equal((await call("PUT", `/api/gear/${was.id}`, { name: "Was blade", type: "grinder", category: "hand-grinder" })).status, 200);
+  assert.deepEqual(picked((await call("PUT", `/api/brews/${cup.id}`, { rating: 4 })).body), [null, "medium", 9], "rating it changes nothing about the grind");
+
+  const numbered = await made("/api/gear", { name: "Numbered", type: "grinder", category: "hand-grinder" });
+  await made("/api/recipes", { ...base, name: "On seven", grinderId: numbered.id, grindSetting: 7 });
+  const no = await call("PUT", `/api/gear/${numbered.id}`, { name: "Numbered", type: "grinder", category: "blade-grinder" });
+  assert.equal(no.status, 400); assert.match(no.body.error, /saved grind settings/);
+});

@@ -138,6 +138,36 @@ try {
   await page.getByTestId("aiden-send").click();
   await page.getByTestId("aiden-error").waitFor();
   ok(/changed somewhere else/.test(await page.getByTestId("aiden-error").innerText()) && (await recipeNow(big.id)).notes === "From the other phone" && stub.state.profiles.size === sent, "a recipe changed elsewhere isn't written over or sent");
+  // On the Aiden already, changed in setup and logged from there: the log has what setup shows, not what the Aiden still has.
+  /** Out of an open brew by its Back buttons (a reload would go back to it). */
+  const closeBrew = async () => { for (let i = 0; i < 4 && await page.getByRole("dialog").count(); i++) { await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).first().click(); await page.waitForTimeout(300); } };
+  const sentPot = await make({ name: "Sent pot" });
+  await closeBrew();
+  await setup(sentPot.id);
+  await page.getByTestId("aiden-setup-send").click();
+  await page.getByTestId("aiden-brew").waitFor();
+  await closeBrew();
+  await setup(sentPot.id);
+  await page.selectOption("#sd-ratio", "18");
+  await page.fill("#sd-temp", "91");
+  await page.getByTestId("log-without-timer").click();
+  const direct = await saveLog();
+  ok(direct.aidenProgram?.ratio === 18 && direct.tempC === 91, `Log brew keeps setup's settings (1:${direct.aidenProgram?.ratio}, ${direct.tempC}°C)`);
+
+  // A brew.link looked up slowly, then another one typed: the first answer is dropped.
+  await go("brew/recipes");
+  let release; const held = new Promise((r) => { release = r; });
+  await page.route("**/api/aiden/shared?*", async (r) => { const first = r.request().url().includes("aa11"); if (first) await held; await r.fulfill({ json: { profile: { ...direct.aidenProgram, title: first ? "First" : "Second" }, link: "https://brew.link/p/x" } }).catch(() => {}); });
+  await page.getByRole("button", { name: "New recipe" }).click();
+  await page.getByTestId("add-brewlink").click();
+  await page.fill("#ai-link", "aa11");
+  await page.getByRole("button", { name: "Look it up" }).click();
+  await page.fill("#ai-link", "bb22");
+  release();
+  await page.waitForTimeout(300);
+  ok(await page.getByTestId("aiden-import-found").count() === 0, "an answer for an earlier link isn't shown for another");
+  await page.locator("#ai-link").press("Enter");
+  ok(/Second/.test(await page.getByTestId("aiden-import-found").innerText()), "the link in the box is the one looked up");
   ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.join("; ")}` : ""}`);
   console.log(`${passed} passed, 0 failed`);
 } finally { await browser.close(); await stub.close(); }

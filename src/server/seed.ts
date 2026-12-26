@@ -1,4 +1,5 @@
 // Idempotent seed import: upsert by id. Safe to re-run.
+import { currencyCode, DEFAULT_CURRENCY } from "../shared/money.js";
 import { isGrindSize } from "../shared/grindsize.js";
 import { asksDrink, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
 import { loadBrewVocab } from "./catalog.js";
@@ -216,7 +217,9 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
             id: p.id, editionId: e.id, rank: p.rank ?? null, kind: p.kind ?? "pick", name: p.name, roaster: p.roaster ?? null,
             origin: p.origin ?? null, processMethod: p.processMethod ?? null, decaffeination: p.decaffeination ?? null, tastingNotes: p.tastingNotes ?? null,
             roastLevel: p.roastLevel ?? null, species: p.species ?? null, variety: p.variety ?? null, producer: p.producer ?? null,
-            ...tidyElevation(p.elevationLow, p.elevationHigh), components: j(p.components), priceAmount: p.priceAmount ?? null, priceText: p.priceText ?? null,
+            ...tidyElevation(p.elevationLow, p.elevationHigh), components: j(p.components), priceAmount: p.priceAmount ?? null,
+            // Seed files from before prices had a currency were in USD.
+            priceCurrency: p.priceAmount == null ? null : currencyCode(p.priceCurrency) ?? DEFAULT_CURRENCY, priceText: p.priceText ?? null,
             url: p.url ?? null, whyFit: p.whyFit ?? null, brewTip: p.brewTip ?? null, funkRisk: p.funkRisk ?? null,
             status: p.status ?? "new", inventoryState: p.inventoryState ?? "not_added",
           });

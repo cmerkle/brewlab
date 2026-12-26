@@ -8,7 +8,7 @@ import path from "node:path";
 import { type DB, DATA_DIR, UPLOAD_DIR, nowIso } from "./db.js";
 import { isAdmin } from "./auth.js";
 import { exportPhotos, RESTORE_LIMIT } from "./backup-photos.js";
-import { householdSettings, setSettings } from "./settings.js";
+import { householdSettings, portableHousehold, setSettings } from "./settings.js";
 
 export const BACKUP_DIR = process.env.BACKUP_DIR || path.join(DATA_DIR, "backups");
 export const BACKUP_KEEP = Math.max(1, Number(process.env.BACKUP_KEEP || 14));
@@ -122,6 +122,7 @@ export function exportAll(db: DB) {
   // The household's people without their passwords: after a restore they sign in again once the
   // admin has set new ones (sign-in starts off).
   out.users = db.prepare("SELECT id, name, username, role, createdAt, updatedAt FROM users ORDER BY id").all();
+  out.household = portableHousehold(db);
   for (const t of TABLES) out[t] = db.prepare(`SELECT * FROM ${t}`).all();
   // Which Aiden a recipe is on belongs to this install and that person's Fellow account: elsewhere it has to be sent again.
   out.recipes = (out.recipes as { aidenProfile?: string | null }[]).map((r) => ({ ...r, aidenProfile: portableAidenJson(r.aidenProfile) }));
