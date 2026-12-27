@@ -190,15 +190,9 @@ try {
   check(true, "editing a brew can remove an individual photo");
   await p.getByRole("button", { name: "Close", exact: true }).click();
   await p.goto(`${BASE}/#/brew/log/brew-${manual.id}`);
-  const partialRadar = p.getByTestId("flavour-radar");
-  await partialRadar.waitFor();
-  check(await partialRadar.locator(".radar-point").count() === 3 && await partialRadar.locator(".radar-profile").count() === 1
-    && await partialRadar.locator(".radar-segment").count() === 0,
-  "three rated flavour axes form one connected radar shape");
+  await p.getByTestId("brew-page-cup").getByRole("listitem").filter({ hasText: /^Acidity/ }).first().waitFor();
+  check(await p.locator("[data-testid=flavour-radar]").count() === 0, "the scales say each answer once, with no second chart of them");
   await api("PUT", `/api/brews/${manual.id}`, { sliders: { acidity: 4, body: 2 }, roasterNoteScores: [] });
-  await p.reload();
-  await p.getByTestId("flavour-radar").waitFor({ state: "detached" });
-  check(await p.getByTestId("flavour-radar").count() === 0, "the radar is hidden when fewer than three scales are rated");
   await api("PUT", `/api/brews/${manual.id}`, { roasterNoteScores: manual.roasterNoteScores });
 
   // Put things back.
@@ -231,13 +225,6 @@ try {
   const aroma = p.getByTestId("brew-sliders").getByRole("listitem").filter({ hasText: "Aroma intensity: leaning pronounced" });
   check(await aroma.getByText("Aroma intensity", { exact: true }).isVisible()
     && await aroma.locator(".dots i:nth-child(4).on").count() === 1, "the saved five-dot aroma scale has a visible name");
-  const radar = p.getByRole("img", { name: /Flavour profile\. Acidity: 5 of 5/ });
-  check(await radar.locator(".radar-profile").count() === 1 && await radar.locator(".radar-point").count() === 8,
-    "the brew page shows all eight scored axes in the flavour radar");
-  const profile = await radar.locator("title").textContent() ?? "";
-  check(/Roaster notes tasted: 4\.5 of 5\. Extraction balance: 3 of 5\. Strength: 5 of 5/.test(profile),
-    "the radar uses the note average, maps a bit bitter to 3/5 balance, and keeps the strength score");
-  check(profile.includes("Aroma intensity: 4 of 5"), "the radar includes the aroma score");
   check(await savedNote.locator(".dots i").count() === 5 && await savedNote.locator(".dots i:nth-child(5).on").count() === 1,
     "the brew page marks the saved roaster note intensity on the five-dot scale");
   const viewport = p.viewportSize();
@@ -259,27 +246,11 @@ try {
     && getComputedStyle(row.querySelector(".dots i"), "::after").width === "8px"
     && getComputedStyle(row.querySelector(".dots i.on"), "::after").width === "12px"),
     "a line connects the dots and the selected dot is larger");
-  const overflowingLabels = await radar.evaluate((chart) => {
-    const { left, right } = chart.getBoundingClientRect();
-    const { x: minX, y: minY, width, height } = chart.viewBox.baseVal;
-    const outsideChart = [...chart.querySelectorAll("text")].flatMap((label) => {
-      const { x, y, width: labelWidth, height: labelHeight } = label.getBBox();
-      return x >= minX && y >= minY && x + labelWidth <= minX + width && y + labelHeight <= minY + height
-        ? [] : [`${label.textContent} (${x}, ${y}, ${labelWidth}, ${labelHeight})`];
-    });
-    return left >= 0 && right <= window.innerWidth ? outsideChart : [...outsideChart, "chart exceeds the viewport"];
-  });
-  check(!overflowingLabels.length, `the radar and its labels fit a narrow screen${overflowingLabels.length ? `: ${overflowingLabels.join(", ")}` : ""}`);
   await p.setViewportSize({ width: 375, height: viewport.height });
   const phoneTrackWidth = await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth);
   check(await aroma.evaluate(centeredScale) && phoneTrackWidth > 120 && phoneTrackWidth > narrowTrackWidth,
     "the centered track widens when the phone has room for its endpoints");
   await p.setViewportSize({ width: 1024, height: 626 });
-  check(await p.getByTestId("brew-page-cup").evaluate((card) => {
-    const chart = card.querySelector(".flavour-radar").getBoundingClientRect();
-    const scales = card.querySelector(".cup-scales").getBoundingClientRect();
-    return chart.right < scales.left && chart.width > 320 && Math.abs(chart.top - scales.top) < 2;
-  }), "the larger radar sits to the left of the scales on a wide screen");
   check(await scales.getByRole("listitem").filter({ hasText: /^Sour or bitter:/ }).evaluate(centeredScale), "the dots stay centered on a wide screen");
   check(await aroma.locator(".dots").evaluate((dots) => dots.offsetWidth) > 200, "tasting tracks expand to fill the wider column");
   await p.setViewportSize(viewport);

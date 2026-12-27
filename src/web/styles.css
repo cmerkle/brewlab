@@ -583,6 +583,7 @@ button.pour-btn:disabled { opacity: .4; }
 :root:not([data-theme="dark"]) .menu-pop { background: #ffffff; }
 .menu-pop button { border: 0; border-radius: 0; text-align: left; background: none; color: var(--text); font-weight: 400; font-size: var(--fs-body); padding: 11px 16px; min-height: 44px; }
 .menu-pop button + button { border-top: .5px solid var(--line); }
+.menu-pop button.starts-part { border-top: 6px solid var(--bg); }
 .menu-pop button.danger { color: var(--danger); }
 .menu-pop button:hover, .menu-pop button:focus-visible { background: var(--fill); outline: none; }
 a.button { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--fill); color: var(--tint); text-decoration: none; font-weight: 600; font-size: var(--fs-control); }
@@ -904,6 +905,9 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .data-table th, .data-table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
 .data-table th { color: var(--muted); font-weight: 600; font-size: var(--fs-small); }
 .data-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* A card breaks long words anywhere; a table keeps them whole and scrolls sideways, its first column staying put. */
+.data-table th, .data-table td { overflow-wrap: normal; }
+.insight-body .data-table :is(th, td):first-child { position: sticky; left: 0; background: var(--surface); }
 .insight-section-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; justify-content: space-between; margin-top: 8px; }
 .insight-section-head .insight-section { margin: 0; }
 .insight-section-head .pill-select { flex: 0 1 280px; }
@@ -1035,6 +1039,9 @@ div.group > .field:not(:has(> textarea), .slider-fields) > .hint { order: 2; }
 div.group > .field > .stars, div.group > .field > .link { margin-left: auto; }
 div.group > .field > .filter-more { order: 3; flex: 1 0 100%; min-height: 36px; padding-top: 0; text-align: right; justify-content: flex-end; }
 div.group > .field > .label-row { flex: 1 1 auto; }
+/* A row that only says something: the label, then its value at the right. */
+div.group > .field.static-row { justify-content: space-between; }
+.static-row > .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
 /* Long inputs stack: label above, the box below. */
 div.group > .field.list-fields { flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: 10px; }
 .list-fields .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
@@ -1734,21 +1741,10 @@ a.taste-cup { text-decoration: none; }
 h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
-.cup-profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); align-items: start; gap: 16px; }
 .cup-scales { min-width: 0; }
 .scale-group-title { margin: 0; }
 .cup-scales .scale-group-title { text-align: start; }
 .cup-scales .slider-dots, .cup-scales .scale-group-title { width: calc(100% - clamp(8px, 5%, 32px)); margin-inline: auto; }
-.flavour-radar { display: block; width: min(100%, 420px); height: auto; margin-inline: auto; }
-.flavour-radar .radar-grid { stroke: var(--line); fill: none; }
-.flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }
-.flavour-radar .radar-profile,
-.flavour-radar .radar-segment { stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.flavour-radar .radar-point { fill: var(--chart-1); stroke: var(--surface); stroke-width: 1.5; }
-.flavour-radar .radar-label { fill: var(--text); font-size: 13px; font-weight: 600; }
-.flavour-radar .radar-label.unrated,
-.flavour-radar .radar-value { fill: var(--muted); }
-.flavour-radar .radar-value { font-size: 11px; font-weight: 500; }
 /* Metric cards: a 12-track grid; MetricCards gives each card its span per container width (--sp-s / --sp-m / --sp-w), sharing a
    short row evenly so a row never ends ragged. A card alone in its row (.lone-*) is a strip: label left, number right. */
 .metric-cards { container-type: inline-size; min-width: 0; }

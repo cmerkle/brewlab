@@ -485,8 +485,11 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           </select>
         </div>
       </div>
+      {/* Nothing to chart: say so once, not on every card. */}
+      {!d.coffeeItems.some((x) => x.bag) && <section className="card" data-testid="coffee-empty"><p className="muted">
+        {!fromBrews ? "No bags in the Stash yet." : <>{d.coffeeItems.length ? `The ${d.coffeeItems.length === 1 ? "brew" : `${d.coffeeItems.length} brews`} in this period ${d.coffeeItems.length === 1 ? "wasn't" : "weren't"} from a Stash bag.` : "No coffee in this period."} Choose a longer one, or count the bags in {sharedStash ? "the" : "your"} stash instead.</>}</p></section>}
       <div className="insights-grid">
-        {COFFEE_FIELDS.map((f, i) => {
+        {d.coffeeItems.some((x) => x.bag) && COFFEE_FIELDS.map((f, i) => {
           const byGrams = scope === "grams";
           // A blend counts under each of its components' origins, processes and species, so the subtitle counts each brew or bag once.
           const items = byValue(d.coffeeItems, f.field);
@@ -530,7 +533,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           );
         })}
 
-        <ChartCard wide testId="chart-best" showAll={bestShow} title={bestTitle} sub={`Each group's rating against the overall average${recipePick && bestBy !== "recipe" ? ` for ${recipePick}` : ""}${bestOverall != null ? `, ${bestOverall.toFixed(1)}★ across ${bestPool.length} rated brews` : ""}. Paler: fewer than 3 cups.`}
+        {d.drankInP.length > 0 && <ChartCard wide testId="chart-best" showAll={bestShow} title={bestTitle} sub={`Each group's rating against the overall average${recipePick && bestBy !== "recipe" ? ` for ${recipePick}` : ""}${bestOverall != null ? `, ${bestOverall.toFixed(1)}★ across ${bestPool.length} rated brews` : ""}. Paler: fewer than 3 cups.`}
           controls={
             <div className="row wrap chart-picks">
               <select className="pill-select small-select" aria-label="Rate by" value={bestBy} onChange={(e) => setBestBy(e.target.value as BestBy)}>
@@ -549,9 +552,9 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
             ? <DriverList rows={best.map((b) => ({ label: b.label, avg: b.avgRating!, diff: b.avgRating! - bestOverall, n: b.rated,
                 open: brewMark(bestTitle, b.label, b.items.map((x) => ({ ...x.brew, bag: x.bag })), cupNoun) }))} overall={bestOverall} few={3} />
             : <p className="muted small">{bestBy === "water" ? "Rate a few brews made with a water recipe and this fills in." : bestBy === "coffee" || bestBy === "recipe" || bestBy === "brewer" || bestBy === "grinder" ? "Rate a few brews and this fills in." : "Rate a few brews from Stash bags and this fills in."}</p>}
-        </ChartCard>
+        </ChartCard>}
 
-        <CoffeeSettings brews={d.drankInP} onDrill={(x) => setDrill({ ...x, period: periodLabel })} onOpen={dialogs.open} />
+        {d.drankInP.length > 0 && <CoffeeSettings brews={d.drankInP} onDrill={(x) => setDrill({ ...x, period: periodLabel })} onOpen={dialogs.open} />}
         <StashTable bags={bags} brews={myBrews} shared={sharedStash} />
       </div>
       </>}

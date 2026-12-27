@@ -14,7 +14,7 @@ export function GrindSizeSelect({ id, value, onChange, label = "Grind size", inf
   const vocab = useBrewVocab();
   return <Field label={label} htmlFor={id} info={info}>
     <select id={id} value={value ?? ""} onChange={(e) => onChange((e.target.value || null) as GrindSize | null)}>
-      <option value="">—</option>
+      <option value="">Not set</option>
       {GRIND_SIZES.map((s) => <option key={s} value={s}>{sizeOption(s, vocab)}</option>)}
     </select>
   </Field>;

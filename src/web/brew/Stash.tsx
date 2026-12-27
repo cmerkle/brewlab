@@ -335,20 +335,27 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     }).finally(() => setUsingBusy(false));
   };
 
+  // Three sections: using it, the bag itself, then files and deleting.
   const menu = [
-    ...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []),
-    { label: "Recipes", onClick: () => showOn("recipes") }, { label: "Brews", onClick: () => showOn("log") },
-    ...(page ? [] : [{ label: "Edit", onClick: onEdit }]),
-    ...(!page && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
-    ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []),
-    { label: "Duplicate", onClick: onDuplicate },
-    ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []),
-    { label: "Storage history", onClick: () => setStorage("history") },
-    { label: "Export Brewlab JSON…", onClick: () => exportItem("bags", b.id), testId: "export-json" },
-    { label: "Share as CoffeeJSON…", onClick: () => setSharingCj(true), testId: "bag-coffeejson" },
-    ...(b.status !== "finished" && canRecommend ? [{ label: "Recommend a brew…", onClick: () => setRecommending(true) }] : []),
-    ...(canAsk ? [{ label: "Ask the assistant…", onClick: () => askAssistant({ kind: "bag", id: b.id, label: b.name }) }] : []),
-    { label: "Delete", onClick: del, danger: true },
+    ...[
+      ...(canUse ? [{ label: "Use coffee…", onClick: startUsing }] : []),
+      ...(b.status !== "finished" && canRecommend ? [{ label: "Recommend a brew…", onClick: () => setRecommending(true) }] : []),
+      ...(canAsk ? [{ label: "Ask the assistant…", onClick: () => askAssistant({ kind: "bag", id: b.id, label: b.name }) }] : []),
+      { label: "Recipes", onClick: () => showOn("recipes") }, { label: "Brews", onClick: () => showOn("log") },
+    ].map((x) => ({ ...x, part: 1 })),
+    ...[
+      ...(page ? [] : [{ label: "Edit", onClick: onEdit }]),
+      { label: "Duplicate", onClick: onDuplicate },
+      ...(!page && b.status !== "finished" ? [{ label: "Mark finished", onClick: () => setFinishing(true) }] : []),
+      ...(b.status === "open" ? [{ label: "Mark unopened", onClick: markUnopened }] : []),
+      ...(b.status !== "finished" && !age.frozen ? [{ label: "Freeze…", onClick: () => setStorage("freeze") }] : []),
+      { label: "Storage history", onClick: () => setStorage("history") },
+    ].map((x) => ({ ...x, part: 2 })),
+    ...[
+      { label: "Export Brewlab JSON…", onClick: () => exportItem("bags", b.id), testId: "export-json" },
+      { label: "Share as CoffeeJSON…", onClick: () => setSharingCj(true), testId: "bag-coffeejson" },
+      { label: "Delete", onClick: del, danger: true },
+    ].map((x) => ({ ...x, part: 3 })),
   ];
   const buttons = (
     <>
@@ -550,11 +557,11 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
   };
   const title = mode === "freeze" ? `Freeze ${bag.name}` : mode === "thaw" ? `Thaw ${bag.name}` : "Storage history";
   return <FullScreen title={title} onClose={onClose} footer={mode === "history" ? undefined : <div className="row"><button disabled={busy} onClick={onClose}>Cancel</button><button className="primary grow" disabled={busy} onClick={quickSave}>{mode === "freeze" ? "Freeze" : "Thaw"}</button></div>}>
-    <div className="stack form" data-testid="storage-dialog">
+    <div className={mode === "history" ? "stack form" : "stack grouped"} data-testid="storage-dialog">
       {mode !== "history" ? <>
         <p>{mode === "freeze" ? "Freezing pauses the estimated freshness clock until you thaw the beans. This assumes sealed freezer storage." : "Thawing resumes the estimated freshness clock from where it paused."}</p>
         {!bag.roastDate && <p className="hint">The roast date is unknown, so Brewlab can't estimate freshness until you add it to the bag.</p>}
-        <Field label={mode === "freeze" ? "Frozen on" : "Thawed on"} htmlFor="storage-when"><input id="storage-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Field>
+        <div className="group"><Field label={mode === "freeze" ? "Frozen on" : "Thawed on"} htmlFor="storage-when"><input id="storage-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Field></div>
       </> : <>
         <dl className="facts"><div><dt>Since roast</dt><dd>{bag.roastDate ? dayLabel(daysSince(bag.roastDate)!) : "Unknown"}</dd></div><div><dt>Effective age</dt><dd>{age.effective == null ? "Unknown" : durationLabel(age.effective)}</dd></div><div><dt>Total frozen</dt><dd>{periods.length ? durationLabel(age.frozenDays) : "None"}</dd></div><div><dt>Since opened</dt><dd>{bag.openedDate ? dayLabel(daysSince(bag.openedDate)!) : "—"}</dd></div></dl>
         {!periods.length && editing == null && <p className="muted">No frozen storage periods yet.</p>}
@@ -600,8 +607,9 @@ function FinishDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   return (
     <FullScreen title={`Finish ${bag.name}`} onClose={onClose}
       footer={<div className="row"><button disabled={busy} onClick={() => finish(false)}>Finish without logging</button><button className="primary grow" disabled={busy || !verdict} onClick={() => finish(true)}>Finish &amp; log</button></div>}>
-      <div className="stack form">
+      <div className="stack grouped">
         <p>How was it? Logging a verdict adds it to the Discover tasting log, so the weekly board won't suggest it again and learns what you like.</p>
+        <div className="group">
         <Field label="Verdict" htmlFor="fin-verdict">
           <select id="fin-verdict" value={verdict} onChange={(e) => setVerdict(e.target.value)}>
             <option value="">Choose…</option>
@@ -609,6 +617,7 @@ function FinishDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
           </select>
         </Field>
         <Field label="Notes" htmlFor="fin-notes"><textarea id="fin-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What stood out?" /></Field>
+        </div>
         <ErrorBox error={error} />
       </div>
     </FullScreen>
@@ -637,7 +646,7 @@ export function DecaffeinationField({ id, value, onChange, label = "Decaffeinati
 }) {
   return <Field label={label} htmlFor={id}>
     <select id={id} value={value ?? ""} onChange={(event) => onChange((event.target.value || null) as Decaffeination | null)}>
-      <option value="">—</option>
+      <option value="">Not set</option>
       {Object.entries(DECAFFEINATION_METHODS).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
     </select>
   </Field>;
@@ -975,7 +984,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           {text("name", "Name")}{text("roaster", "Roaster")}
           <Field label="Roast level" htmlFor="bf-roastLevel">
             <select id="bf-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}>
-              <option value="">—</option>
+              <option value="">Not set</option>
               {vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}
               {f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel} (as entered)</option>}
             </select>

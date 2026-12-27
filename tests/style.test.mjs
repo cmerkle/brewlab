@@ -44,6 +44,7 @@ test("what's picked uses --sel and --sel-text", () => {
 test("on/off settings are switches, and an empty choice says None", () => {
   none(tsx.filter((l) => (/\? "On" : "Off"/.test(l.text) && /<button|<\/button>/.test(l.text)) || /\[(true|false), "(On|Off)"\]/.test(l.text)), "use <Switch>");
   none(tsx.filter((l) => /— ?none/i.test(l.text)), 'an empty choice is "None"');
+  none(tsx.filter((l) => /<option value="">—</.test(l.text)), 'an empty choice is "None" or "Not set"');
   none(tsx.filter((l) => /role="switch"/.test(l.text) && !l.at.startsWith("ui.tsx")), "use <Switch>");
 });
 

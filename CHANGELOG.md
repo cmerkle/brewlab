@@ -72,6 +72,12 @@
 - Gear cards are short: tap one for its details. Settings → Brewing is a list of pages, bag photos in the Stash are larger, and Dialing in has fewer boxes.
 - On/off settings are switches everywhere, and what's selected stands out more in the light theme.
 - × buttons, Remove links (red), pickers, card titles and card buttons look the same everywhere, and gear is *deleted* like everything else you save.
+- Brew setup, Save to Brew Log, Log a brew, Edit brew and the recipe editor ask for the same things in the same order, under the same names: grinder and grind,
+  coffee and water recipe, amounts, temperature and time, then the drink.
+- The brew timer has one Back button. It goes to Brew setup, and asks first once the timer runs.
+- A bag's ⋯ menu is in three parts, the + on Water also has *Make your own…*, and Insights → Coffee says once when a period has no coffee.
+- Tables in Insights keep their headings whole on a phone and scroll sideways.
+- A brew's page shows its scale answers once, without the radar chart of the same answers.
 - Gear and water editors ask before closing with unsaved changes, and Back from one opened from the library no longer leaves the page.
 - The brew page doesn't draw a freshness bar for a coffee without a roast date.
 - Easier to tap: small links, ⓘ buttons and small switches have a larger touch area. Settings rows keep their control on the right, and the

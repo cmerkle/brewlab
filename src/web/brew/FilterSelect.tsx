@@ -23,7 +23,7 @@ export function filterNote(value: FiltersUsed, start: FilterStart, recipe: Filte
 }
 
 /**
- * Not recorded, No filter, or up to three of yours (what fits the brewer first; the rest still selectable). Nothing for a method brewed
+ * Not set, No filter, or up to three of yours (what fits the brewer first; the rest still selectable). Nothing for a method brewed
  * without one; behind "Add a filter" where the brewer usually has its own (catalog/brew-vocab.json). `whenNone`: also offered while you
  * have no filters yet.
  */
@@ -76,7 +76,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
                   const f = filters.find((x) => x.id === Number(v));
                   if (f) picked(i, f);
                 }}>
-                  <option value="">{first ? "Not recorded" : "Choose a filter…"}</option>
+                  <option value="">{first ? "Not set" : "Choose a filter…"}</option>
                   {first && <option value={NONE}>No filter</option>}
                   {line && !linked && <option value={KEPT}>{line.name} (not in your filters)</option>}
                   {fits.length > 0 && rest.length > 0 ? <><optgroup label={`Fits ${brewer!.name}`}>{options(fits)}</optgroup><optgroup label="Other filters">{options(rest)}</optgroup></> : options(filters)}
@@ -87,7 +87,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
             </Field>
             {place && line && <Field label="Where" htmlFor={`${boxId}-place`}>
               <select id={`${boxId}-place`} value={line.place ?? ""} aria-label={`Where ${line.name} is`} onChange={(e) => put(i, { ...line, place: (e.target.value || null) as FilterPlace | null })}>
-                <option value="">Not recorded</option><option value="bottom">Under the coffee</option><option value="top">On top</option>
+                <option value="">Not set</option><option value="bottom">Under the coffee</option><option value="top">On top</option>
               </select>
               {i === rows - 1 && more}
             </Field>}

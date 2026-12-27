@@ -605,15 +605,18 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   page lists the tabs in More (`inMore`), in order, plus who's signed in. A tab in More (Discover included) gets ‹ Back. It follows app history, with More as the fallback for a direct visit. The tab bar keeps its last measured fit while the keyboard hides it.
 - **Title-bar actions** are rendered by App.tsx from the route (`headerActions()`), never
   registered by pages. "+" on Recipes, Stash, Gear and Water is a menu (`Menu icon="plus"`): New … (testid `add-new`;
-  Gear also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water")`, and
+  Gear and Water also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water")`, and
   Import from Brewlab JSON… (`add-import`); the Brew Log's + logs a brew directly. Pages handle actions with `useAction(...)`.
   Tests find buttons by aria-label.
 - **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it (also when a phone drops the selection: the first digit typed at a dropped caret starts a new time and Backspace clears it; paste, autofill and full replacements use the whole value, and composition updates the value on commit). Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
 - A short list of texts is `ListFields` (ui.tsx: a box per entry, ×, *+ Add*; owner's choice 2026-12-25), never one box with commas.
 - **Grouped forms** (iOS inset grouped lists): Brew setup, Save to Brew Log, Log a brew / Edit brew, Edit bag, the recipe, gear and water editors are a
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
-  stack), except numbers edited together (coffee/water/ratio, dose/water/time, a step's water/time, bag size/price), which
-  share a row as `.cols` columns with the label above, all done in styles.css, so a field keeps its id and label. Put a new field of those forms in the right group. The groups are the same everywhere (owner's choice 2026-12-26): what it is (name or date, recipe, brewer, filter; where no brewer is picked, the filter leads the grinder's group) · grinder, grind category, grind setting · coffee, roast, water recipe · amounts, ratio, temperature, time · drink. Brew setup and Save to Brew Log start with the amounts and have the grinder after the coffee, since the suggested grind follows from both.
+  stack), except numbers edited together (coffee/water/ratio, coffee/water, a step's water/time, bag size/price), which
+  share a row as `.cols` columns with the label above, all done in styles.css, so a field keeps its id and label. Put a new field of those forms in the right group. The groups and their
+  order are the same in every brew form (owner's choice 2026-12-26), Brew setup and Save to Brew Log included: what it is (name or date, recipe, brewer, filter; where the brewer isn't asked, the filter leads the grinder group) · grinder, grind category,
+  grind setting · coffee, roast, water recipe · amounts, ratio, temperature, time · drink · steps · who drank it, rating, notes, photos. Fields keep one name across them
+  ("Coffee", "Water recipe", "Water temperature"). Pre-ground swaps the grinder group for its note. A form that leaves a group out keeps the rest in this order; `tests/form-order.test.mjs` holds it.
 - **Brew timer steps move, the clock doesn't:** step start times are `stepTimes(steps, shifts)` (`src/shared/brew.ts`). *Next
   step now* (`nextStepNow`) adds a shift from the next step on, so later steps keep their durations; *Wait* (`waitFor`)
   holds that step past its time (`timerState` → `holding`) until Next step now. The clock is always wall time; shifts
@@ -790,7 +793,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     Segmented controls (`.seg`) are for two to five named choices, never On/Off; longer lists are a select.
   - **What's picked** is `--sel` behind `--sel-text`. Tinted buttons (`--accent-soft`) are actions, so the two never look alike.
   - **Buttons:** one filled primary per screen or dialog (in its footer), tinted primary on cards, plain for the rest, `link` for small ones, red for Delete and Remove. A tap area is at least 32px, 44px for main actions.
-  - **Words:** sentence case, "None" for an empty choice, m:ss for times, a unit after its number. A settings row is label left, control right, explanation in ⓘ or small muted text under it.
+  - **Words:** sentence case, "None" for an empty choice of an item (a grinder, a water), "Not set" for a fact not given (roast, process, grind size), never "—", m:ss for times, a unit after its number. A settings row is label left, control right, explanation in ⓘ or small muted text under it.
   - Empty states say what goes there and offer the action; an empty chart has no Table link.
   - Check a UI change in dark and light, on the phone and unfolded, before calling it done.
 - **Editors ask before dropping edits:** pass the form to `useDiscardGuard` and use what it returns for `onClose` and Cancel.
