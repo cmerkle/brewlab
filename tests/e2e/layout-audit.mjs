@@ -116,7 +116,7 @@ const PAGES = [
     await p.getByTestId(id).click();
   } })),
   { name: "dialog: Filter editor", hash: "brew/gear/filters", dialog: true, act: async (p) => {
-    await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("fe-fit-add").click(); await p.locator("#fe-counting").check().catch(() => {});
+    await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.locator("#fe-counting").check().catch(() => {});
   } },
   { name: "dialog: Brewer editor filters", hash: "brew/gear/brewers", dialog: true, act: async (p) => {
     await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("ge-fits-add").click();

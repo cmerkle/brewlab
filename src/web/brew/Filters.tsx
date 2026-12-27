@@ -94,15 +94,16 @@ export function FilterLibrary({ onClose, onCustom, onAdded }: { onClose: () => v
 export const libraryFits = (cat: FilterCatalog | null, gear: Gear[]) => Boolean(cat?.filters.some((f) => f.sizes.some((s) => brewersTaking(s.fits, gear).length > 0)));
 
 /**
- * The library: a line per filter, a button per size, under the sizes' shapes. Starts with what fits your brewers; `setup` lists only that,
- * and a second tap takes one off again.
+ * The library: a line per filter, a button per size, under the sizes' shapes. Starts with what fits your brewers; `setup` lists only that
+ * (`brewer`: only what fits that one), and a second tap takes one off again.
  */
-export function FilterLibraryList({ onAdded, setup = false }: { onAdded?: (f: CoffeeFilter) => void; setup?: boolean }) {
-  const { gear, filters, setFilters, act } = useData();
+export function FilterLibraryList({ onAdded, setup = false, brewer }: { onAdded?: (f: CoffeeFilter) => void; setup?: boolean; brewer?: Gear }) {
+  const { gear: allGear, filters, setFilters, act } = useData();
   const cat = useFilterCatalog();
   const [q, setQ] = useState("");
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
+  const gear = brewer ? [brewer] : allGear;
   const mine = (s: Size) => brewersTaking(s.fits, gear).length > 0;
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   // Each size on its own: "v60 03" finds the 03, not the line's other sizes.
@@ -169,14 +170,22 @@ export function FilterLibraryList({ onAdded, setup = false }: { onAdded?: (f: Co
   );
 }
 
-/** Rows of filter shapes; with `methods`, each can be for one grind category only (a machine with two baskets). */
+function ShapeOptions({ cat, value, none }: { cat: FilterCatalog | null; value: string; none: string }) {
+  const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))];
+  return <>
+    <option value="">{none}</option>
+    {value && !cat?.shapes.some((s) => s.id === value) && <option value={value}>{value}</option>}
+    {groups.map((g) => <optgroup key={g} label={g}>{cat!.shapes.filter((s) => s.group === g).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>)}
+  </>;
+}
+
+/** Rows of filter shapes a brewer takes; with `methods`, each can be for one grind category only (a machine with two baskets). */
 export function FitFields({ id, label, info, values, onChange, methods = false }: {
   id: string; label: string; info?: React.ReactNode; values: FilterFit[]; onChange: (v: FilterFit[]) => void; methods?: boolean;
 }) {
   const cat = useFilterCatalog();
   const { button, panel } = useInfo(label, info);
   const add = useRef<HTMLButtonElement>(null);
-  const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))];
   const set = (i: number, patch: Partial<FilterFit>) => onChange(values.map((v, j) => (j === i ? { ...v, ...patch } : v)));
   return (
     <div className="field list-fields" role="group" aria-labelledby={`${id}-label`} data-testid={id}>
@@ -187,9 +196,7 @@ export function FitFields({ id, label, info, values, onChange, methods = false }
         return (
           <div className="list-line fit-line" key={i}>
             <select id={`${id}-${i}`} aria-label={`Shape ${i + 1}`} value={v.fit} onChange={(e) => set(i, { fit: e.target.value })}>
-              <option value="">Choose a shape…</option>
-              {v.fit && !cat?.shapes.some((s) => s.id === v.fit) && <option value={v.fit}>{v.fit}</option>}
-              {groups.map((g) => <optgroup key={g} label={g}>{cat!.shapes.filter((s) => s.group === g).map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>)}
+              <ShapeOptions cat={cat} value={v.fit} none="Choose a shape…" />
             </select>
             {methods && <select id={`${id}-${i}-method`} aria-label={`Shape ${i + 1} is for`} value={many ? "many" : v.methods?.[0] ?? ""}
               onChange={(e) => e.target.value !== "many" && set(i, { methods: e.target.value ? [e.target.value as Method] : undefined })}>
@@ -209,10 +216,11 @@ export function FitFields({ id, label, info, values, onChange, methods = false }
 export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void }) {
   const { setFilters, reload, toast, act } = useData();
   const used = useUsedValues();
+  const cat = useFilterCatalog();
   const [shownLeft] = useState(item?.left == null ? null : Math.max(0, item.left));
   const [f, setF] = useState({
     name: item?.name ?? "", brand: item?.brand ?? "", material: item?.material ?? "paper", color: item?.color ?? null, size: item?.size ?? "",
-    fits: (item?.fits ?? []).map((fit) => ({ fit })) as FilterFit[], packSize: item?.packSize ?? null, notes: item?.notes ?? "", source: item?.source ?? "",
+    shape: item?.fits[0] ?? "", packSize: item?.packSize ?? null, notes: item?.notes ?? "", source: item?.source ?? "",
     counting: shownLeft != null, count: shownLeft,
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -224,13 +232,13 @@ export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | 
     if (saving) return;
     setError(null);
     if (!f.name.trim()) { setError("Give the filter a name."); nameBox.current?.focus(); return; }
-    const { counting, count, ...rest } = f, counted = counting && countable(f);
+    const { counting, count, shape, ...rest } = f, counted = counting && countable(f);
     if (counted && count == null) { setError("Enter how many you have."); document.getElementById("fe-count")?.focus(); return; }
     setSaving(true);
     try {
       // The count goes along only when it was changed: brews logged while this was open still come off it.
       const now = counted ? count : null;
-      const body = { ...rest, ...(now !== shownLeft ? { count: now } : {}), brand: f.brand || null, size: f.size || null, fits: f.fits.map((x) => x.fit).filter(Boolean), notes: f.notes || null, source: f.source.trim() || null };
+      const body = { ...rest, ...(now !== shownLeft ? { count: now } : {}), brand: f.brand || null, size: f.size || null, fits: shape ? [shape] : [], notes: f.notes || null, source: f.source.trim() || null };
       const saved = item ? await api.put<CoffeeFilter>(`/api/filters/${item.id}`, body) : await api.post<CoffeeFilter>("/api/filters", body);
       setFilters((x) => withFilter(x, saved));
       // Its name is on the recipes and brews that use it.
@@ -267,11 +275,11 @@ export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | 
               <option value="">None</option>{FILTER_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
             </select>
           </Field>
+          <Field label="Shape" htmlFor="fe-shape" info="Matches the filter to the brewers that take this shape. One shape can fit several brewers.">
+            <select id="fe-shape" value={f.shape} onChange={(e) => set("shape", e.target.value)}><ShapeOptions cat={cat} value={f.shape} none="Not set" /></select>
+          </Field>
           <Field label="Size" htmlFor="fe-size"><input id="fe-size" value={f.size} placeholder="e.g. 02" onChange={(e) => set("size", e.target.value)} /></Field>
           <Field label="Filters in a pack" htmlFor="fe-pack"><NumInput id="fe-pack" value={f.packSize} onChange={(n) => set("packSize", n)} min={1} max={100000} decimals={0} /></Field>
-        </div>
-        <div className="group">
-          <FitFields id="fe-fit" label="Shape" values={f.fits} onChange={(v) => set("fits", v)} info="Matches the filter to the brewers that take this shape." />
         </div>
         <div className="group">
           <Field label="Notes" htmlFor="fe-notes"><textarea id="fe-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>

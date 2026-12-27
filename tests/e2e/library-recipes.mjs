@@ -53,6 +53,22 @@ try {
   assert.equal(await offer.locator('input[type="checkbox"]:checked').count(), offered, "the brewer's recipes are ticked");
   await offer.locator(".setup-nav .primary", { hasText: `Add ${offered} recipe` }).click();
   await offer.waitFor({ state: "detached" });
+  // Then the filters that fit it, in the same dialog: none of the demo's does.
+  const papers = page.getByTestId("brewer-filters");
+  await papers.getByTestId("filter-library").locator("li").first().waitFor();
+  assert.equal(await page.getByRole("dialog").last().locator("h2").first().textContent(), `Filters for ${pick.name}`);
+  await papers.getByRole("button", { name: "Not now" }).waitFor();
+  const shapes = pick.filterFits?.map((x) => x.fit) ?? (await get("/api/gear")).find((g) => g.catalogId === pick.id || g.id === pick.id).filterFits.map((x) => x.fit);
+  const owned = (await get("/api/filters")).length;
+  await papers.locator(".filter-sizes button").first().click();
+  await papers.getByRole("button", { name: /^Remove / }).first().waitFor();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brewer-filters.png` });
+  await papers.getByRole("button", { name: "Done" }).click();
+  await papers.waitFor({ state: "detached" });
+  const own = await get("/api/filters");
+  assert.equal(own.length, owned + 1);
+  assert.ok(own.some((f) => shapes.includes(f.fits[0]) && f.catalogId), "one that fits it");
+  await libSheet.waitFor();
   const g1 = (await get("/api/gear")).find((g) => g.catalogId === pick.id || g.id === pick.id);
   assert.equal((await get("/api/recipes")).filter((r) => r.brewerId === g1.id).length, offered);
   ok(`adding ${pick.name} offers its ${offered} library recipe(s), ticked, and adds them for it`);
@@ -62,6 +78,8 @@ try {
   await offer.locator("li[data-template]").first().waitFor();
   await offer.locator(".setup-nav .primary", { hasText: `Add ${offered} recipe` }).click();
   await offer.waitFor({ state: "detached" });
+  await page.waitForTimeout(400);
+  assert.equal(await papers.count(), 0, "a filter of yours fits it already: not offered again");
   const copies = (await get("/api/gear")).filter((g) => g.catalogId === pick.id || g.id === pick.id);
   assert.equal(copies.length, 2);
   const second = copies.find((g) => g.id !== g1.id);

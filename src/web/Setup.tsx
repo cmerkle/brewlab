@@ -4,7 +4,8 @@ import { BLADE_GRINDER, bladeWords, isBlade } from "../shared/blade";
 import { useMe, useIsAdmin } from "./Auth";
 import { currencyCodes, currencyName, fmtMoney } from "../shared/money";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "./api";
+import { api, type CoffeeFilter, type FilterCatalog, type Gear } from "./api";
+import { filterFitsBrewer } from "../shared/coffeefilter";
 import { fmtGrind } from "../shared/grind";
 import { DEFAULT_BAND } from "../shared/elevation";
 import { AiProvider, AiSettings } from "./AiProvider";
@@ -482,12 +483,35 @@ export function RecipesStep({ onAdded, doneLabel = "Next", brewerId, preselect =
   );
 }
 
-/** Recipes' + → From the recipe library (nothing ticked), or the offer after adding a brewer (its recipes ticked). */
-export function LibraryRecipes({ brewer, onClose }: { brewer?: { id: string; name: string }; onClose: () => void }) {
+export interface BrewerOffer { id: string; name: string; recipes: boolean; filters: boolean }
+/** What the libraries have for a brewer just added: recipes not in your list yet, and filters when none of yours fits it. */
+export async function brewerOffer(g: Gear, filters: CoffeeFilter[]): Promise<BrewerOffer | null> {
+  const cat = await api.get<FilterCatalog>("/api/filters/catalog").catch(() => null);
+  const o = { id: g.id, name: g.name, recipes: await hasLibraryRecipes(g.id), filters: libraryFits(cat, [g]) && !filters.some((f) => filterFitsBrewer(f.fits, g)) };
+  return o.recipes || o.filters ? o : null;
+}
+
+/** Recipes' + → From the recipe library (nothing ticked), or the offer after adding a brewer: its recipes (ticked), then filters that fit it. One dialog, so Back leaves both. */
+export function LibraryRecipes({ brewer, onClose }: { brewer?: BrewerOffer; onClose: () => void }) {
+  const { gear, filters } = useData();
+  const [onFilters, setOnFilters] = useState(brewer ? !brewer.recipes : false);
+  const [had] = useState(() => new Set(filters.map((f) => f.id)));
+  const g = brewer && gear.find((x) => x.id === brewer.id);
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (onFilters && brewer?.recipes) { top.current?.scrollIntoView(); top.current?.focus(); } }, [onFilters]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (brewer && onFilters) return (
+    <FullScreen title={`Filters for ${brewer.name}`} onClose={onClose}>
+      <div className="stack" data-testid="brewer-filters" ref={top} tabIndex={-1}>
+        <p className="hint">Which filters do you use with it? You can add others in Gear later.</p>
+        {g && <FilterLibraryList setup brewer={g} />}
+        <div className="setup-nav"><button className="primary block" onClick={onClose}>{filters.some((f) => !had.has(f.id)) ? "Done" : "Not now"}</button></div>
+      </div>
+    </FullScreen>
+  );
   return (
     <FullScreen title={brewer ? `Recipes for ${brewer.name}` : "Recipes from the library"} onClose={onClose}>
       <div className="stack" data-testid="library-recipes">
-        <RecipesStep brewerId={brewer?.id} preselect={!!brewer} doneLabel={brewer ? "Not now" : "Close"} onAdded={onClose}
+        <RecipesStep brewerId={brewer?.id} preselect={!!brewer} doneLabel={brewer ? "Not now" : "Close"} onAdded={brewer?.filters ? () => setOnFilters(true) : onClose}
           hint={brewer ? `The recipe library has recipes for your ${brewer.name}, with grind settings already in your grinder's units. Untick any you don't want.` : undefined} />
       </div>
     </FullScreen>

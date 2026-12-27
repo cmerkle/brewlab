@@ -1052,6 +1052,8 @@ div.group > .field.list-fields { flex-direction: column; align-items: stretch; g
 .list-line.fit-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .grouped .list-line.fit-line > select { grid-column: 1; width: 100%; min-width: 0; max-width: 100%; }
 .list-line.fit-line > .row-x { grid-column: 2; grid-row: 1; }
+/* White or Natural is at the end of the name: it wraps instead of being cut off. */
+[data-testid="filter-library"] .lib-main > strong { white-space: normal; overflow: visible; }
 .filter-sizes { gap: 8px; }
 .filter-sizes > .small-btn { min-height: 44px; }
 .filter-sizes.one { flex: none; max-width: 45%; }

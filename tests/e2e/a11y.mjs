@@ -20,7 +20,7 @@ const SCREENS = [
   { name: "Gear brewers", hash: "brew/gear/brewers" },
   { name: "Gear filters", hash: "brew/gear/filters" },
   { name: "Gear filter library", hash: "brew/gear/filters", act: async (p) => { await p.getByRole("button", { name: "Add gear" }).click(); await p.getByTestId("add-new").click(); await p.locator("[data-testid=filter-library] li").first().waitFor(); } },
-  { name: "Gear filter editor", hash: "brew/gear/filters", act: async (p) => { await p.getByRole("button", { name: "Add gear" }).click(); await p.getByTestId("add-blank").click(); await p.getByTestId("fe-fit-add").click(); } },
+  { name: "Gear filter editor", hash: "brew/gear/filters", act: async (p) => { await p.getByRole("button", { name: "Add gear" }).click(); await p.getByTestId("add-blank").click(); await p.locator("#fe-shape").waitFor(); } },
   { name: "Water", hash: "brew/water" },
   { name: "Guide", hash: "brew/guide" },
   { name: "Discover", hash: "discover/board" },

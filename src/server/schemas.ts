@@ -231,8 +231,8 @@ export const FilterSchema = z.object({
   material: z.enum(FILTER_MATERIALS, { error: "Choose a material (paper, cloth, metal or other)" }),
   color: z.enum(FILTER_COLORS).nullable().optional(),
   size: str(100),
-  /** Shape ids (catalog/filter-fits.json). */
-  fits: z.array(z.string().max(60)).max(MAX_FITS).default([]),
+  /** Its shape (an id in catalog/filter-fits.json). A filter has one; the brewers that take it list it. */
+  fits: z.array(z.string().max(60)).max(1, "A filter has one shape").default([]),
   packSize: z.number({ error: "The pack size must be a number" }).int("The pack size must be a whole number").min(1, "The pack size must be at least 1").max(100000, "The pack size must be at most 100000").nullable().optional(),
   notes: str(2000),
   source: linkUrl,

@@ -542,7 +542,7 @@ export const CatalogFilter = z.object({
   color: z.enum(FILTER_COLORS).optional(),
   details: z.string().max(500).optional(),
   sizes: z.array(z.object({
-    label: z.string().min(1).max(100), fits: z.array(z.string()).min(1),
+    label: z.string().min(1).max(100), fits: z.array(z.string()).length(1, "a filter has one shape; list it on every brewer that takes it"),
     /** Pack sizes sold. */
     packs: z.array(z.number().int().positive()).min(1).optional(),
     /** When this size has its own page. */

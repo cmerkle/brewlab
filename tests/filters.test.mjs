@@ -72,7 +72,7 @@ test("add from the library, edit, make your own, delete", async () => {
   assert.equal((await call("POST", "/filters/from-catalog", { catalogId: "hario-v60-white", size: "02" })).body.name, "Hario V60 White 02 (2)");
   assert.equal((await call("POST", "/filters/from-catalog", { catalogId: "cafec-abaca-deep-27" })).body.packSize, 100);
   assert.deepEqual([a.catalogId, a.catalogSize], ["hario-v60-white", "02"], "how the library knows you have it");
-  const edited = (await call("PUT", `/filters/${a.id}`, { ...a, name: "Tabbed Hario", fits: ["cone-02", "cone-02"], notes: " tab " })).body;
+  const edited = (await call("PUT", `/filters/${a.id}`, { ...a, name: "Tabbed Hario", fits: ["cone-02"], notes: " tab " })).body;
   assert.equal(edited.name, "Tabbed Hario"); assert.deepEqual(edited.fits, ["cone-02"]); assert.equal(edited.notes, "tab"); assert.equal(edited.catalogId, "hario-v60-white");
   assert.match((await call("POST", "/filters", { name: "X", material: "paper", fits: ["square"] })).body.error, /Unknown filter shape/);
   assert.match((await call("POST", "/filters", { name: "", material: "paper" })).body.error, /Name is required/);

@@ -698,7 +698,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `tests/e2e/library-recipes.mjs`.
 - **Coffee filters** (branch `filters`, for 0.27.0; plan phases 1–4 built): own table `coffee_filters`
   (`routes-filters.ts`, `Filters.tsx`, shared helpers in `src/shared/coffeefilter.ts`; `filters.ts`/`brewfilter.ts` are the *search* filters), sharing area
-  `filters` = the household's **gear** switch. Shapes are data (`catalog/filter-fits.json`); a filter has `fits`, a brewer `filterFits`
+  `filters` = the household's **gear** switch. Shapes are data (`catalog/filter-fits.json`); a filter has one (`fits` holds at most one; owner: a filter is one shape however many brewers take it), a brewer `filterFits`
   (`[{fit, methods?}]`; NULL = follow the library, filled by `fillGearFilterFits`; `[]` = none, kept). A mismatch only affects order, never blocks. Library:
   `catalog/filters/<id>.json`, one per product line with `sizes`, every entry sourced from the **maker's own page** (retailer listings disagree). A
   maker's speed claim is never used in a calculation. Saving uses the server's answer (`setFilters`), never a reload that can fail and invite a second tap;
@@ -721,7 +721,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   card and Brew setup's filter note say so. Any reload of the brews refreshes the filters too. The count isn't in Brewlab JSON.
   **Set on past brews…** (`POST /filters/:id/past-brews` `{ids, undo}`; the ids picked in the browser): only your own brews, only where nothing is recorded; what's
   left doesn't move; Undo clears only what still has exactly what was set. **Setup's Filters step** (after Brewers) shows only when the library has some for
-  the brewers added, and lists only those (`FilterLibraryList setup`). It's the only place that teaches filters (owner's choice). `tests/filter-stock.test.mjs`, `tests/e2e/filter-stock.mjs`.
+  the brewers added, and lists only those (`FilterLibraryList setup`). Adding a brewer in Gear offers its recipes, then in the same dialog the
+  filters that fit it, when none of yours does (`brewerOffer`/`LibraryRecipes`; owner's choice 2026-12-26). Nothing else teaches filters. `tests/filter-stock.test.mjs`, `tests/e2e/filter-stock.mjs`.
 - **Gear tabs** (`#/brew/gear/<grinders|brewers|filters>`, `GearTabs`/`gearRoute` in Gear.tsx, rendered by App under the title bar like Insights'): one kind at a
   time; plain `#/brew/gear` opens the tab last used on this device (pref `gear.tab`); *Other* shows only while old items of that type exist.
   `…/edit_<id>` (`gearEditArg`) opens a piece of gear's editor on its tab; a bare id (links from before the tabs) still does. The tab only changes

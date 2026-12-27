@@ -3,7 +3,7 @@ import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./Ai
 import { PROFILE_FORMATS } from "../../shared/aiden";
 import { exportItem } from "../ItemsTransfer";
 import { CareFields, GearCareLines, careForm, careFromForm } from "./GearCare";
-import { LibraryRecipes, hasLibraryRecipes } from "../Setup";
+import { LibraryRecipes, brewerOffer, type BrewerOffer } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
@@ -63,7 +63,7 @@ export function GearAddMenu({ active, onImport }: { active: string; onImport: ()
 }
 
 export function Gear({ arg }: { arg: string }) {
-  const { gear, recipes, settings, refreshCare, loaded } = useData();
+  const { gear, filters, recipes, settings, refreshCare, loaded } = useData();
   const { tab, editId } = gearRoute(arg, gear);
   const shapes = useFilterCatalog();
   useEffect(() => { if (loaded) setPref(GEAR_TAB_PREF, tab); }, [tab, loaded]);
@@ -76,11 +76,11 @@ export function Gear({ arg }: { arg: string }) {
   const [blank, setBlank] = useState<GearTab>(kind);
   useAction("add-gear", () => { if (tab !== "filter") setPicking(true); }); // Filters.tsx has its own
   useAction("add-custom-gear", () => { if (tab === "filter") return; setBlank(kind); setEditing("new"); });
-  // A brewer just added (library or custom): offer the recipe library's recipes for it, if it has any you don't.
-  const [offer, setOffer] = useState<{ id: string; name: string } | null>(null);
+  // A brewer just added (library or custom): offer the library's recipes and filters for it.
+  const [offer, setOffer] = useState<BrewerOffer | null>(null);
   const added = async (g: GearT) => {
     setLand(g.type); // the new piece is on its own tab
-    if (g.type === "brewer" && (await hasLibraryRecipes(g.id))) setOffer({ id: g.id, name: g.name });
+    if (g.type === "brewer") setOffer(await brewerOffer(g, filters));
   };
   // Changing the address while a dialog is open would rewrite the dialog's own history entry (Back then goes wrong), so wait for it to go.
   const busy = Boolean(picking || editing || offer);

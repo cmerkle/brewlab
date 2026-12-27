@@ -12,7 +12,7 @@
 - **Know how many filters are left.** Turn on *Count what's left* in a filter's editor and enter how many you have: every brew takes off as many as it used, and editing or deleting a brew keeps the number right.
   Its card and Brew setup say when you're running low (10 or fewer, in Settings → Brewing → Gear care).
 - **Set a filter on past brews.** Pick the brewer, grind category and dates, see how many brews match, and undo it if it was wrong. Brews that already have a filter aren't changed.
-- First-run setup has a Filters step when your brewers take filters from the library.
+- First-run setup has a Filters step when your brewers take filters from the library, and adding a brewer in Gear offers the filters that fit it.
 - Gear editor: a brewer has *Filters it takes*, the shapes that go in it. Brewers from the library get theirs automatically.
 - **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. With gear care on, a dot marks the tab with something due.
 

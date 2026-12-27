@@ -70,9 +70,7 @@ try {
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.equal(await page.inputValue("#fe-name"), "Mesh cone", "unsaved edits are asked about"); answer = true;
   await page.selectOption("#fe-material", "metal");
-  await page.getByTestId("fe-fit-add").click();
-  await page.selectOption("#fe-fit-0", "cone-02");
-  await page.getByTestId("fe-fit-add").click(); // left empty: not saved
+  await page.selectOption("#fe-shape", "cone-02");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByRole("heading", { name: "Mesh cone" }).waitFor();
   await page.unroute("**/api/filters");
