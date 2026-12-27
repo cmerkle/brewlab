@@ -99,6 +99,7 @@
 - Costs have a price tag icon instead of a dollar sign. The log writes a grind as "Ode Gen 2 at 5".
 - **A lighter, more even look.** Pickers and search boxes have fully rounded ends, cards share the same spacing, and icons are drawn in one style. Stash cards are shorter: the status sits
   beside the name, with the roaster, origin, process and roast on one line.
+- The coffee page's Freshness card is down to the bar and three short lines. What the days and the peak window rest on is behind its ⓘ.
 - The tabs in Insights, Settings and Discover stay on one row and scroll sideways in a narrow browser window too, instead of wrapping. The mouse wheel scrolls them.
 
 ## 0.25.1

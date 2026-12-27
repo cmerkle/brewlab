@@ -14,6 +14,12 @@ try {
     assert.ok(Math.abs(a.top - b.top) < 1 && b.left >= a.right, `${width}px: side by side`);
     assert.ok(Math.abs(a.height - b.height) < 1, `${width}px: the same height`); assert.ok(b.right <= box.right + 1 && b.right >= box.right - 1, `${width}px: they fill the row`);
     if (process.env.SHOTS && width === 466) { await pair.evaluate((e) => e.scrollIntoView({ block: "center" })); await page.screenshot({ path: `${process.env.SHOTS}/pair.png` }); }
+    // The card is short: what the days rest on is behind its ⓘ.
+    const card = page.getByTestId("coffee-freshness");
+    assert.ok(await card.locator("p:visible").count() <= 3, "three lines under the bar at most");
+    await card.getByRole("button", { name: "More info" }).click();
+    assert.match(await card.locator(".info-panel").innerText(), /Days are counted from the roast date/);
+    if (process.env.SHOTS && width === 466) await page.screenshot({ path: `${process.env.SHOTS}/pair-info.png` });
     await page.close();
   }
   console.log("Coffee page: Freshness and Remaining side by side at every width.");

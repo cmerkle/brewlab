@@ -6,7 +6,7 @@ import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/
 import { DECAFFEINATION_METHODS } from "../../shared/decaffeination";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
-import { Glyph, useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
+import { useInfo, Glyph, useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { freshnessAge, REST_STATE_LABELS, type RestState } from "../../shared/stash";
@@ -68,6 +68,17 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const bestAges = best ? agesAt(b, new Date(best.brewedAt)) : null;
   const stats = useMemo(() => bagStats(b, brews, uses), [b, brews, uses]);
   const elev = useElevation(), money = useMoney();
+  // The card keeps to the facts; what they rest on is behind its ⓘ.
+  const freshInfo = useInfo("Freshness", win && <>
+    <p>Days are counted from the roast date{b.frozenPeriods.length ? ", without the time it was frozen" : ""}. {win.own ? "The peak window is the one set for this bag (Edit bag)." : `At its best on days ${win.rest}–${win.peakEnd}${win.levelLabel ? `, for a ${win.levelLabel.toLowerCase()} roast` : ""}.`}</p>
+    {(win.earlier || win.later) && (
+      <p data-testid="coffee-rated-window">
+        That's wider than usual{win.base ? ` (${win.base.rest}–${win.base.peakEnd})` : ""} because you rated {[win.earlier && `a cup ${fmtRating(win.earlier.rating)}★ on day ${Math.floor(win.earlier.day)}`, win.later && `a cup ${fmtRating(win.later.rating)}★ on day ${Math.floor(win.later.day)}`].filter(Boolean).join(" and ")}.
+      </p>
+    )}
+    {left != null && <p>An open bag is best finished within {settings.freshness.openDays} days, as a rule of thumb.</p>}
+    {b.preGround && <p data-testid="coffee-ground-fresh">These days are for whole beans. Ground coffee goes stale much sooner after opening.</p>}
+  </>);
   const usedG = stats.usedG;
   const speed = b.status === "open" ? pace(b.remainingG, usedG, now.open) : null;
   const timeline = useMemo(() => bagTimeline(b, [...brews].reverse(), uses), [b, brews, uses]);
@@ -131,28 +142,17 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
       <div className="coffee-condition">
         {b.roastDate && win && now.day != null && (
           <section className="card stack tight" data-testid="coffee-freshness">
-            <header className="row between">
-              <h3 className="eyebrow">Freshness</h3>
-              {state && <span className="tag">{age.frozen ? "Clock paused" : REST_STATE_LABELS[state]}</span>}
+            <header className="card-head">
+              <span className="card-title"><h3 className="eyebrow">Freshness</h3>{freshInfo.button}</span>
             </header>
             <FreshnessBar day={now.day} rest={win.rest} peakEnd={win.peakEnd} testId="fresh-bar"
               label={`${b.finishedDate ? "Finished on" : "Today is"} day ${Math.floor(now.day)} off roast. Resting until day ${win.rest}, at its best until day ${win.peakEnd}.`} />
-            <p className="muted small">
-              {[`Day ${Math.floor(now.day)} of aging`, age.frozenDays >= 1 ? `${days(age.frozenDays)} frozen` : null, now.open != null && left == null ? `open ${days(now.open)}` : null].filter(Boolean).join(" · ")}
+            <p className="muted small" data-testid="coffee-age">
+              {[`Day ${wholeDay}`, age.frozen ? "clock paused" : state === "peak" ? "peak" : state && REST_STATE_LABELS[state].toLowerCase(), age.frozenDays >= 1 ? `${days(age.frozenDays)} frozen` : null].filter(Boolean).join(" · ")}
             </p>
-            {left != null && (
-              <p className="muted small" data-testid="coffee-open-rule">{left >= 1 ? `Open ${days(now.open!)}: finish within ${days(left)}.` : `Open ${days(now.open!)}: past the ${settings.freshness.openDays}-day rule of thumb for an open bag.`}</p>
-            )}
-            {b.preGround && <p className="muted small" data-testid="coffee-ground-fresh">These days are for whole beans. Ground coffee goes stale much sooner after opening.</p>}
-            {win.own && <p className="muted small">Custom peak window (Edit bag).</p>}
-            {(win.earlier || win.later) && (
-              <p className="muted small" data-testid="coffee-rated-window">
-                From your ratings: {[win.earlier && `a ${fmtRating(win.earlier.rating)}★ cup on day ${Math.floor(win.earlier.day)}`, win.later && `a ${fmtRating(win.later.rating)}★ cup on day ${Math.floor(win.later.day)}`].filter(Boolean).join(" and ")}, so this bag's window is widened to days {win.rest}–{win.peakEnd}{win.base && win.levelLabel ? ` (a ${win.levelLabel.toLowerCase()} roast's is ${win.base.rest}–${win.base.peakEnd})` : ""}. Brewlab's estimate.
-              </p>
-            )}
-            {best && bestAges?.day != null && (
-              <p className="small" data-testid="coffee-best">Best cup: {fmtRating(best.rating!)}★ on day {Math.floor(bestAges.day)}{bestAges.open != null ? `, ${days(bestAges.open)} open` : ""} ({fmtDate(best.brewedAt)}).</p>
-            )}
+            {now.open != null && <p className="muted small" data-testid="coffee-open-rule">Open {days(now.open)}{left == null ? "" : left >= 1 ? ` · use within ${left}` : " · use soon"}</p>}
+            {best && bestAges?.day != null && <p className="small" data-testid="coffee-best">Best cup: {fmtRating(best.rating!)}★ on day {Math.floor(bestAges.day)}</p>}
+            {freshInfo.panel}
           </section>
         )}
         <Remaining b={b} act={actions} />

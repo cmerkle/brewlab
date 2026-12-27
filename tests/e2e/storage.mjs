@@ -38,7 +38,7 @@ try {
   await card.locator(".status.frozen").waitFor();
   await card.getByTestId("bag-open").click();
   const profile = page.getByTestId(`coffee-${bag.id}`);
-  await profile.getByText("Clock paused", { exact: true }).waitFor();
+  await profile.getByText(/^Day \d+ · clock paused/).waitFor();
   await profile.getByText(/^Since Jan 11, 2025 · /).waitFor();
   await page.getByRole("button", { name: "Back to Stash" }).click();
   await card.getByRole("button", { name: "Thaw…" }).click();

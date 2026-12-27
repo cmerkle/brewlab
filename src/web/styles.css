@@ -1380,6 +1380,7 @@ div.group > .field > .row-actions > button.link { min-height: 44px; }
 .fresh-scale > span { white-space: nowrap; }
 .coffee-condition { display: flex; flex-wrap: wrap; gap: var(--gap-cards); align-items: stretch; }
 .coffee-condition > * { flex: 1 1 calc((100% - var(--gap-cards)) / 2); min-width: 0; max-width: calc((100% - var(--gap-cards)) / 2); }
+.coffee-condition .card-title > .info-btn { margin-block: -8px; } /* its tap area doesn't make the heading taller */
 .coffee-condition .num-tile > .link { align-self: flex-start; text-align: left; }
 .coffee-details { width: 100%; }
 .coffee-recipes > li { gap: 12px; padding: 8px 0; border-top: .5px solid var(--line); }
