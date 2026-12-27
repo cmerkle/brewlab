@@ -106,7 +106,7 @@ function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenB
   };
   return (
     <Field label="Basket" htmlFor={`${idPrefix}-basket`}>
-      <div className="seg big tall" role="group" aria-label="Basket" id={`${idPrefix}-basket`}>
+      <div className="seg big" role="group" aria-label="Basket" id={`${idPrefix}-basket`}>
         {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={basket === k ? "on" : ""} aria-pressed={basket === k} data-testid={`${idPrefix}-basket-${k}`} onClick={() => pick(k)}>{BASKETS[k]}</button>)}
       </div>
     </Field>
