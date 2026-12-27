@@ -29,7 +29,7 @@ try {
   assert.deepEqual([g.category, g.units, g.grindRanges], ["blade-grinder", null, null]);
   while (await p.locator('[data-testid="setup"]').getAttribute("data-step") !== "Starter recipes") { const at = await p.locator('[data-testid="setup"]').getAttribute("data-step"); await next(); await p.waitForFunction((s) => document.querySelector('[data-testid="setup"]')?.getAttribute("data-step") !== s, at); }
   const row = p.locator('li[data-template="hoffmann-v60"]'); await row.waitFor();
-  assert.match(await row.innerText(), /Kitchen blade medium-fine/); assert.doesNotMatch(await row.innerText(), /set the grind yourself/);
+  assert.match(await row.innerText(), /Kitchen blade, medium-fine/); assert.doesNotMatch(await row.innerText(), /set the grind yourself/);
   await p.locator(".setup-nav").getByRole("button", { name: /^Add \d+ recipes?$/ }).click(); await step("Discover");
   const recipes = await get("recipes");
   assert.ok(recipes.length); assert.ok(recipes.every((r) => r.grinderId === g.id && r.grindSetting === null && r.grindSize && r.grindTimeSec === null), JSON.stringify(recipes.map((r) => [r.grindSetting, r.grindSize, r.grindTimeSec])));
