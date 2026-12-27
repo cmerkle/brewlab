@@ -181,8 +181,8 @@ test("what failed right after a brew goes out with the next hourly check, before
   pushAnswer = 503;
   await call("POST", "/api/brews", { doseG: 18, waterG: 36, brewerId: g.id });
   await notifyAfterBrew(db, ["nothing"]);
-  const noon = new Date(); noon.setHours(12, 0, 0, 0);
-  const soon = new Date(Date.now() + 60_000); if (soon.getHours() >= 23) soon.setTime(noon.getTime());
+  // Run at 23:00 or later, the next check before the daily hour is past midnight (never one in the past).
+  const soon = new Date(Date.now() + 60_000); if (soon.getHours() >= 23) soon.setHours(24, 30, 0, 0);
   await notifyDue(db, soon);
   assert.equal(pushes.length, n);
   pushAnswer = null;
