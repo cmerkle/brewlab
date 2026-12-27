@@ -312,6 +312,11 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
     return null;
   };
   const scope = isDialog ? document.querySelector('[role="dialog"]') : document.body;
+  // 00. an on/off switch keeps its own size, whatever row it's in
+  for (const el of scope.querySelectorAll("input.switch")) {
+    const r = el.getBoundingClientRect(), small = el.classList.contains("small");
+    if (r.height && (Math.abs(r.width - (small ? 40 : 51)) > 1 || Math.abs(r.height - (small ? 24 : 31)) > 1)) issues.push(`on/off switch stretched to ${Math.round(r.width)}×${Math.round(r.height)} (${el.id || el.getAttribute("aria-label") || "no name"})`);
+  }
   // 0. a segmented switch that hides part of a button (its overflow is clipped, so the checks below miss it)
   for (const seg of document.querySelectorAll(".seg")) {
     const s = seg.getBoundingClientRect();
