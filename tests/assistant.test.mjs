@@ -95,6 +95,19 @@ test("assistant respects household visibility and only proposes reviewed drafts"
   reply.recipeDraft = { ...reply.recipeDraft, method: "espresso", grindSetting: 5 };
   cleared = await member("POST", "/api/assistant", message);
   assert.equal(cleared.body.recipes[0].grindSetting, null); assert.match(notes(cleared.body), /can't grind/);
+  // For coffee bought ground: no grinder or setting. Naming a grinder for such a recipe makes it whole beans again.
+  const kept = reply.recipeDraft;
+  reply.recipeDraft = { ...kept, method: "pourover", preGround: true, grindSize: "medium" };
+  const forGround = (await member("POST", "/api/assistant", message)).body.recipes[0];
+  assert.deepEqual([forGround.preGround, forGround.grindSize, forGround.grinderId, forGround.grindSetting], [true, "medium", null, null]);
+  const groundRecipe = (await member("POST", "/api/recipes", { name: "Ground cone", method: "pourover", doseG: 18, waterG: 300, steps: [], preGround: true, grindSize: "fine" })).body;
+  const none = { ...kept, editId: groundRecipe.id, inventoryId: null, method: null, grinderId: null, grindSetting: null };
+  reply.recipeDraft = { ...none, grindSize: "coarse" };
+  assert.equal((await member("POST", "/api/assistant", message)).body.recipes[0].grindSize, "coarse", "its size alone can change");
+  reply.recipeDraft = { ...none, grinderId: ranged.id, grindSetting: 15 };
+  const whole = (await member("POST", "/api/assistant", message)).body.recipes[0];
+  assert.deepEqual([whole.preGround, whole.grinderId, whole.grindSetting], [false, ranged.id, 15]);
+  reply.recipeDraft = kept;
   reply.recipeDraft = { ...reply.recipeDraft, method: "pourover", grindSetting: 15 };
   assert.equal((await member("POST", "/api/assistant", message)).body.recipes[0].grindSetting, 15, "a grind inside the method's range is kept");
   reply = { answer: "Review the gear.", sources: [], draft: null, recipeDraft: null, bagDraft: null, gearDraft: { name: "Test mill", type: "grinder", brand: null, details: null, units: "clicks", burrs: null, defaultMethod: null } };
