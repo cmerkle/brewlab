@@ -245,5 +245,8 @@ test("Insights' Drinks: the drink, else what the method makes; an espresso witho
   assert.equal(drinkKind({ drink: null }, null, v), null);
   assert.equal(drinkKind({}, "pourover", v), "Filter coffee");
   assert.equal(drinkKind({}, "coldbrew", v), "Cold brew");
-  for (const m of METHODS) assert.ok(v.drinkMethods.includes(m) !== Boolean(v.methodDrinks[m]), `${m} asks for a drink or has a name`);
+  assert.equal(drinkKind({}, "moka", v), "Moka coffee");
+  assert.equal(drinkKind({ drink: "Latte" }, "moka", v), "Latte");
+  assert.equal(drinkKind({ milkG: 120 }, "moka", v), null, "some milk drink, not black moka");
+  for (const m of METHODS) assert.equal(Boolean(v.methodDrinks[m]), m !== "espresso", m);
 });
