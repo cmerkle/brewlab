@@ -197,7 +197,7 @@ When you log a brew, mark **How it brewed** on the scales, then add **Tasting no
 
 When a linked Stash bag lists the roaster’s tasting notes, each drinker can score them from **1 (not detected)** to **5 (dominant)**. Skip any note you didn’t assess. The brew keeps the note names with its ratings. **Insights → Taste → Roaster notes tasted** averages the scores you entered, with one result per cup or household brew. The combined scale also appears throughout Taste and as an **Outcome** on the Coffee and Brewing tabs. Charts that use five stops group each score at its nearest stop.
 
-Turn on **Brew improvement suggestions** in Settings → AI & Discover (off by default) and, after a brew, Brewlab suggests one trial at a time, such as a change to grind, temperature, ratio, or pouring technique. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
+Turn on **Brew improvement suggestions** in Settings → Brewing → Brew suggestions (off by default) and, after a brew, Brewlab suggests one trial at a time, such as a change to grind, temperature, ratio, or pouring technique. By default it only speaks up when something's off (rated below 4★, or a tag that points to a problem); you can ask on any brew's Details page too.
 
 You can return to a logged brew after tasting it, add your rating, tags and notes, and save without leaving the Details & rating or Edit brew screen. Request a suggestion there after saving; if you make more changes, save them first so the suggestion uses the latest details.
 

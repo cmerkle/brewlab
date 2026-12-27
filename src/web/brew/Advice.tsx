@@ -415,7 +415,7 @@ function TrialDidNotHelp({ f, brew, onDone }: { f: FollowUp; brew: Brew; onDone:
   );
 }
 
-/** Settings → AI & Discover: Brew improvement suggestions (per person, off by default). */
+/** Settings → Brewing → Brew suggestions: Brew improvement suggestions (per person, off by default). */
 export function BrewAdviceSettings({ demo }: { demo: boolean }) {
   const { settings, saveSettings, act } = useData();
   const cfg = settings.brewAdvice;

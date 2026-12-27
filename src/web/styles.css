@@ -250,7 +250,8 @@ html.tabbar .nav svg { width: 24px; height: 24px; }
 /* Desktop: the nav takes the room the brand leaves; MainNav moves tabs into More when it's short. */
 html:not(.tabbar) .nav { position: relative; flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
 .nav-ruler { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; display: flex; gap: inherit; pointer-events: none; }
-html.tabbar .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
+html.tabbar .toasts, body:has(.fs-foot) .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
+body:has(.setup-nav) .toasts { bottom: calc(112px + env(safe-area-inset-bottom)); } /* above Next and Skip */
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); background: var(--bg); scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 /* Phones: the row scrolls sideways; fade the right edge so a cut-off tab reads as "more this way". */
@@ -557,7 +558,7 @@ button.pour-btn:disabled { opacity: .4; }
 
 /* ---------- toasts ---------- */
 .toasts { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 100; display: flex; flex-direction: column; gap: 6px; width: min(92vw, 420px); pointer-events: none; }
-.toast { background: var(--text); color: var(--bg); padding: 12px 16px; border-radius: var(--radius); font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,.25); }
+.toast { background: var(--text); color: var(--bg); padding: 12px 16px; border-radius: var(--radius); font-weight: 600; box-shadow: 0 8px 28px rgba(0,0,0,.25); pointer-events: auto; } /* a tap puts it away, never reaching what it covers */
 .toast.err { background: var(--danger); color: #fff; }
 
 
@@ -1208,7 +1209,7 @@ img.avatar { background: var(--line); }
 /* Desktop: a tab row (Settings, Discover) lines up with the page content, not the window edge. */
 html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; margin-right: auto; width: 100%; box-sizing: border-box; padding-left: 16px; padding-right: 16px; }
 /* A switch never runs past its row; on the narrowest screens (Duo Split View) its buttons tighten up. */
-.pref-row > .seg { max-width: 100%; }
+.pref-row > .seg { max-width: 100%; margin-left: auto; } /* right, also when it wraps under its label */
 @media (max-width: 400px) { .pref-row > .seg.big button { padding: 0 8px; } }
 /* Profile picture crop: the photo moves under a round window; outside the circle is dimmed. */
 .crop-frame { position: relative; width: min(320px, 100%, 55dvh); aspect-ratio: 1; margin: 0 auto; overflow: hidden; border-radius: var(--radius); background: #000;
@@ -1275,7 +1276,13 @@ html:not(.tabbar) .shell > nav.tabs { max-width: 1100px; margin-left: auto; marg
 .accent-swatch.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
 .accent-swatch.custom { display: inline-block; background: conic-gradient(#ff453a, #ff9f0a, #ffd60a, #34c759, #30b0c7, #0a84ff, #bf5af2, #ff375f, #ff453a); }
 .accent-swatch.custom input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer; padding: 0; border: 0; }
-.converter > .tabs { gap: 6px; }
+div.group.converter > .card-head { padding-top: 16px; padding-bottom: 12px; }
+div.group.converter > .tabs { gap: 6px; padding: 0 16px 16px; }
+div.group.converter > .tabs::before { display: none; } /* the title and its choices belong together */
+div.group.converter > .conv { padding: 2px 0 6px 16px; gap: 0; }
+div.group.converter > .conv li { min-height: 44px; align-items: center; padding: 8px 16px 8px 0; }
+div.group.converter > .conv li:first-child { border-top: 0; }
+div.group.converter > :is(.muted, .note) { padding-top: 10px; padding-bottom: 14px; }
 .converter > .tabs button:not(.on) { background: var(--fill); }
 
 /* Stars share a row with their label in grouped forms: a little smaller so they fit beside it. */
@@ -1499,7 +1506,8 @@ table.plain-table th { text-align: left; font-weight: 600; color: var(--muted); 
 table.plain-table td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line); }
 .brew-page h2 a { color: inherit; text-decoration: none; }
 span.block { display: block; }
-.group details > label.check { justify-content: space-between; padding: 4px 0; }
+.group details > label.check { flex-direction: row-reverse; justify-content: space-between; gap: 12px; padding: 4px 0; } /* name left, box right, like the row above them */
+div.group > details:last-child { padding-bottom: 8px; }
 /* A notes box in a .stack-sm panel (the gear editor's "How the estimates were worked out") takes the full width. */
 .stack-sm > .field:has(> textarea) { align-self: stretch; }
 

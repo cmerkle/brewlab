@@ -17,12 +17,12 @@ try {
   const before = (await api("GET", "/api/setup")).settings.brewAdvice;
   check(before.enabled === false && before.when === "off", "suggestions are off by default, 'only when something's off'");
   // The setting.
-  await p.goto(`${BASE}/#/more/settings/discover`);
+  await p.goto(`${BASE}/#/more/settings/brewing-advice`);
   const card = p.locator('[data-testid="brew-advice-settings"]');
   await card.getByRole("switch", { name: "Brew improvement suggestions" }).check();
   await card.getByRole("group", { name: "Use AI for suggestions" }).getByRole("button", { name: "Rules of thumb only" }).click();
   await p.waitForFunction(async () => (await (await fetch("/api/setup")).json()).settings.brewAdvice.useAi === false);
-  check(true, "turned on in Settings → Discover & AI (rules of thumb only)");
+  check(true, "turned on in Settings → Brewing (rules of thumb only)");
 
   const recipe = (await api("GET", "/api/recipes")).find((r) => r.id === 1002);
   await p.goto(`${BASE}/#/more/settings/brewing-adjust`);

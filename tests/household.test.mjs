@@ -369,6 +369,16 @@ test("who drank this: one brew in each drinker's log, each with their own rating
   assert.ok((await admin("GET", "/api/brews")).body.some((b) => b.id === made.body.id), "still Alex's");
 });
 
+test("a late retry of the brewer's save doesn't undo what a drinker said since", async () => {
+  const samId = (await sam("GET", "/api/auth/me")).body.user.id, body = { opId: "drinker-late-0001", doseG: 60, waterG: 1000, method: "batch", drinkers: [samId], drinkerMl: { [samId]: 60 } };
+  const made = (await admin("POST", "/api/brews", body)).body;
+  assert.equal((await sam("PUT", `/api/brews/${made.id}`, { drankMl: 85 })).status, 200);
+  assert.equal((await admin("POST", "/api/brews", body)).status, 200, "the very same save again just answers");
+  assert.equal((await admin("POST", "/api/brews", { ...body, notes: "Added offline" })).status, 409);
+  assert.equal((await sam("GET", "/api/brews")).body.find((b) => b.id === made.id).drankMl, 85);
+  await admin("DELETE", `/api/brews/${made.id}`);
+});
+
 test("how much each drank changes their caffeine only: not the coffee used, nor each other's answer", async () => {
   const samId = (await sam("GET", "/api/auth/me")).body.user.id;
   const big = { doseG: 60, waterG: 1000, method: "batch", coffee: "Big Pot" };

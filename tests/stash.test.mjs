@@ -288,6 +288,7 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     assert.equal(first.body.remainingG, 279.5);
     assert.equal(again.status, 200); assert.equal(again.body.remainingG, 279.5, "the retry takes nothing more");
     assert.equal((await call("POST", `/api/inventory/${bag.id}/use`, { grams: 10, opId: "x" })).status, 400, "a malformed id");
+    assert.equal((await call("POST", `/api/inventory/${bag.id}/use`, { grams: 0.04 })).status, 400, "nothing, once it's rounded as it's kept");
     const otherBag = (await call("POST", "/api/inventory", { name: "Other use test", amountG: 250 })).body;
     const reused = await call("POST", `/api/inventory/${otherBag.id}/use`, { grams: 10, opId: op });
     assert.equal(reused.status, 409, "an id already used for another bag is refused, not a server error");

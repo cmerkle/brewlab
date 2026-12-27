@@ -13,7 +13,7 @@ import { Wordmark } from "./Logo";
 import { FilterLibraryList, libraryFits, useFilterCatalog } from "./brew/Filters";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear } from "./GearLibrary";
 import { PrefsEditor, ResetPrefs } from "./discover/Taste";
-import { Switch, useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen } from "./ui";
+import { Switch, useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen, SCREEN_CHANGED } from "./ui";
 
 interface Template {
   id: string; name: string; method: string; credit: string | null; brewerId: string | null; brewerName: string | null; grinderName: string | null;
@@ -43,6 +43,7 @@ export function Setup({ member = false }: { member?: boolean } = {}) {
   const mainRef = useRef<HTMLElement>(null);
   const goto = (n: number) => {
     setName(STEPS[n]);
+    window.dispatchEvent(new Event(SCREEN_CHANGED));
     window.scrollTo(0, 0);
     mainRef.current?.scrollTo(0, 0);
   };
@@ -60,7 +61,7 @@ export function Setup({ member = false }: { member?: boolean } = {}) {
       <header className="top">
         <div className="pagebar">
           {step > 0 && <BackButton onClick={() => goto(step - 1)} />}
-          <h1>{step === 0 ? (member ? `Welcome, ${me.user?.name ?? ""}` : "Welcome to Brewlab") : name}</h1>
+          <h1>{step === 0 ? (member ? `Welcome, ${me.user?.name ?? ""}` : "Welcome") : name}</h1>
           <div className="head-actions">
             {step > 0 && <span className="muted small" aria-label={`Step ${step} of ${STEPS.length - 1}`}>{step}/{STEPS.length - 1}</span>}
           </div>
@@ -72,7 +73,7 @@ export function Setup({ member = false }: { member?: boolean } = {}) {
           {name === "Brewers" && <GearStep kind="brewer" />}
           {name === "Filters" && <FiltersStep />}
           {name === "Grinders" && <GearStep kind="grinder" />}
-          {name === "Preferences" && <PrefsForm />}
+          {name === "Preferences" && <section className="card" aria-label="Preferences"><PrefsForm /></section>}
           {name === "Starter recipes" && <RecipesStep onAdded={next} />}
           {name === "Discover" && <DiscoverStep member={member} />}
           {step > 0 && name !== "Starter recipes" && (

@@ -172,7 +172,7 @@ function planForBag(r: Recipe, bag: Bag, gear: { id: string }[]): BrewPlan {
   return { ...planFromRecipe(r), inventoryId: bag.id, selectedGrinderId: gear.some((g) => g.id === saved) ? saved : r.grinderId };
 }
 
-function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => void; resume?: ActiveBrew }) {
+export function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => void; resume?: ActiveBrew }) {
   const { recipes, brews, gear } = useData();
   // Ground to a size that doesn't suit a recipe's method: listed last, and it says so (still yours to pick).
   const words = useBrewVocab();
@@ -196,7 +196,7 @@ function BagRecipePicker({ bag, onClose, resume }: { bag: Bag; onClose: () => vo
   return (
     <>
       <FullScreen title="Choose a recipe" onClose={onClose}>
-        <div className="stack">
+        <div className="stack grouped">
           {ownRecipes.length > 0 && <SearchInput label="Search recipes" placeholder="Search recipes" value={query} onChange={setQuery} />}
           {ownRecipes.length === 0 && <p className="card muted">Add a recipe in Recipes to brew this coffee.</p>}
           {ownRecipes.length > 0 && shown.length === 0 && <p className="card muted">No recipes match.</p>}
