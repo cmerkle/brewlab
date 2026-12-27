@@ -44,6 +44,8 @@ try {
   assert.equal(await page.locator("#fe-count").count(), 0);
   await page.locator("#fe-counting").check();
   assert.equal(await page.locator("#fe-count").inputValue(), "100");
+  const sw = await page.locator("#fe-counting").boundingBox();
+  assert.ok(Math.abs(sw.width - 51) < 1 && Math.abs(sw.height - 31) < 1, `a switch, not a bar: ${sw.width}×${sw.height}`);
   await page.fill("#fe-count", "");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText("Enter how many you have.").waitFor();
