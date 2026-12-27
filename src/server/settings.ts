@@ -10,6 +10,7 @@ import { DEFAULT_CAFFEINE_LIMIT_MG, DEFAULT_LARGE_BREW_G } from "../shared/caffe
 
 import { METHODS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE } from "../shared/grind.js";
 import { DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G } from "../shared/brew.js";
+import { DEFAULT_FILTER_LOW } from "../shared/coffeefilter.js";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target.js";
 import { DEFAULT_FRESHNESS } from "../shared/coffee.js";
 import { PREF_SECTIONS, PREF_LISTS, newTag, type Prefs, type PrefSection, type PrefTag } from "../shared/prefs.js";
@@ -78,6 +79,8 @@ export const SettingsSchema = z.object({
   }),
   /** Brew timer: grams per tap of a step's − / + (what you actually poured). */
   pourStepG: z.number().min(0.1).max(50),
+  /** Coffee filters you count: say so when this many or fewer are left (0 = only when they're gone). */
+  filterLow: z.number().int().min(0).max(1000),
   /** The water amounts a Fellow Aiden can be set to, and whether its screen is in ml or cups (src/shared/aidenwater.ts; null = the defaults). */
   aidenWater: z.object({ units: z.enum(["ml", "cups"]), ml: AmountRanges, cups: AmountRanges, mlPerCup: z.number().min(50).max(500).nullable(), mlBatch: AmountRanges.optional(), cupsBatch: AmountRanges.optional() })
     .superRefine((w, ctx) => { const problem = aidenWaterProblem(w); if (problem) ctx.addIssue({ code: "custom", message: problem }); }),
@@ -181,6 +184,7 @@ export const DEFAULT_SETTINGS: Settings = {
   roastNudge: { ...DEFAULT_ROAST_NUDGE, shifts: {}, methods: [...DEFAULT_ROAST_NUDGE.methods] },
   timeNudge: { ...DEFAULT_TIME_NUDGE },
   pourStepG: DEFAULT_POUR_STEP_G,
+  filterLow: DEFAULT_FILTER_LOW,
   targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
   aidenWater: { ...DEFAULT_AIDEN_WATER },
   brewAdvice: { ...DEFAULT_BREW_ADVICE },

@@ -108,6 +108,13 @@ const PAGES = [
     await p.locator("[data-testid=filter-library] li").first().waitFor();
     await p.getByRole("button", { name: "All", exact: true }).click();
   } },
+  ...[["count", "filter-count"], ["add a pack", "filter-add-pack"], ["past brews", "filter-past"]].map(([what, id]) => ({ name: `dialog: Filter ${what}`, hash: "brew/gear/filters", dialog: true, act: async (p) => {
+    await p.evaluate(async () => { const f = (await (await fetch("/api/filters")).json()).find((x) => x.material === "paper"); await fetch(`/api/filters/${f.id}/stock`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ count: 4 }) }); });
+    await p.reload();
+    await p.getByTestId("filter-low").first().waitFor();
+    await p.locator("article", { has: p.getByTestId("filter-low") }).first().getByRole("button", { name: /^More actions/ }).click();
+    await p.getByTestId(id).click();
+  } })),
   { name: "dialog: Filter editor", hash: "brew/gear/filters", dialog: true, act: async (p) => {
     await p.locator("article").first().getByRole("button", { name: "Edit" }).click(); await p.getByTestId("fe-fit-add").click();
   } },

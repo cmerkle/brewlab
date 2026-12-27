@@ -28,6 +28,15 @@ export const brewersTaking = <G extends { type: string; filterFits?: FilterFit[]
 export const materialWords = (f: { material: FilterMaterial; color?: FilterColor | null }) =>
   f.color ? `${f.color === "white" ? "White" : "Natural"} ${MATERIAL_LABELS[f.material].toLowerCase()}` : MATERIAL_LABELS[f.material];
 
+/* ---------- How many are left ---------- */
+
+export const DEFAULT_FILTER_LOW = 10;
+/** Reusable ones (metal, cloth) aren't used up. */
+export const countable = (f: { material: string }) => f.material !== "metal" && f.material !== "cloth";
+export const isLow = (f: { left?: number | null }, low: number) => f.left != null && f.left <= low;
+/** "42 left"; below zero more were logged than there were, so the count is off. */
+export const leftWords = (left: number) => (left > 0 ? `${left} left` : left === 0 ? "None left" : "Count may be off");
+
 /* ---------- What a recipe asks for and a brew used ---------- */
 
 export const FILTER_PLACES = ["bottom", "top"] as const;

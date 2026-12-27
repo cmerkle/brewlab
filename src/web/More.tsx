@@ -174,7 +174,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       {group === "stash" && <><RestSettings /><FreshnessSettingsCard /><BrewNextSettingsCard /></>}
       {group === "caffeine" && <CaffeineLimitSettings />}
       {group === "aiden" && <FellowAccountCard />}
-      {group === "care" && <GearCareSettingsCard />}
+      {group === "care" && <><GearCareSettingsCard /><FilterLowSettings /></>}
 
       {t === "discover" && <>
       <section className="card" data-testid="settings-discover">
@@ -903,6 +903,26 @@ function PourStepSettings() {
           <NumInput id="pour-step" className="short" value={v} min={0.1} max={50} decimals={1}
             onChange={(n) => { setV(n); if (n != null && n >= 0.1 && n <= 50 && n !== settings.pourStepG) void act(() => saveSettings({ pourStepG: n })); }} />
           <span className="muted">g</span>
+        </span>
+      </div>
+    </section>
+  );
+}
+
+/** Coffee filters you count (Gear → Filters): when they're running low. */
+function FilterLowSettings() {
+  const { settings, saveSettings, act } = useData();
+  const [v, setV] = useState<number | null>(settings.filterLow);
+  useEffect(() => setV(settings.filterLow), [settings.filterLow]);
+  return (
+    <section className="card stack" data-testid="filter-low-settings">
+      <CardHead title="Coffee filters" info="For filters you count (a filter's ⋯ menu in Gear). Its card and Brew setup say when you're running low." />
+      <div className="pref-row">
+        <label htmlFor="filter-low">Running low at</label>
+        <span className="row">
+          <NumInput id="filter-low" className="short" value={v} min={0} max={1000} decimals={0}
+            onChange={(n) => { setV(n); if (n != null && n >= 0 && n <= 1000 && n !== settings.filterLow) void act(() => saveSettings({ filterLow: n })); }} />
+          <span className="muted">left</span>
         </span>
       </div>
     </section>

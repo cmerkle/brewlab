@@ -1,7 +1,7 @@
 // The coffee filter field: one component in the recipe editor, Brew setup, Save to Brew Log and Log a brew / Edit brew.
 import { Fragment, useState } from "react";
 import type { CoffeeFilter } from "../api";
-import { asksPlace, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterPlace, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
+import { isLow, leftWords, asksPlace, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterPlace, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
 import type { Method } from "../../shared/grind";
 import { Field, useData } from "../ui";
 import { useBrewVocab } from "./Advice";
@@ -15,11 +15,12 @@ export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string |
   const vocab = useBrewVocab();
   return startFilters({ plan, brews: brews.filter((b) => b.mine !== false), mine: filters, brewer: gear.find((g) => g.id === brewerId) ?? null, method, vocab });
 }
-/** Under the field in Brew setup: where the filter came from, and that it isn't the recipe's. */
-export function filterNote(value: FiltersUsed, start: FilterStart, recipe: FiltersUsed | undefined): string | null {
+/** Under the field in Brew setup: where the filter came from, that it isn't the recipe's, and when it's running out (`low`). */
+export function filterNote(value: FiltersUsed, start: FilterStart, recipe: FiltersUsed | undefined, low?: { filters: CoffeeFilter[]; at: number }): string | null {
   const asked = recipe != null && filtersKey(recipe) !== filtersKey(value) ? `The recipe uses ${recipe.length ? filtersWords(recipe) : "no filter"}.` : null;
   const from = start.filters != null && filtersKey(start.filters) === filtersKey(value) ? (start.why === "last" ? "Same as last time." : start.why === "only" ? "The only one of yours that fits." : null) : null;
-  return [from, asked].filter(Boolean).join(" ") || null;
+  const out = (low && value ? low.filters.filter((f) => value.some((x) => x.id === f.id) && isLow(f, low.at)) : []).map((f) => `${value!.length > 1 ? `${f.name}: ` : ""}${leftWords(f.left!)}.`);
+  return [from, asked, ...out].filter(Boolean).join(" ") || null;
 }
 
 /**

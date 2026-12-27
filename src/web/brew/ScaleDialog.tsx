@@ -298,7 +298,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   onEditGrinder?: (id: string) => void;
   resume?: ActiveBrew;
 }) {
-  const { limits, gear, bags, brews, recipes, water: waters, reload, toast, settings, setup } = useData();
+  const { limits, gear, bags, brews, recipes, water: waters, filters: allFilters, reload, toast, settings, setup } = useData();
   const caffeineNow = (b: Brew) => caffeineToday(b, brews, setup?.timeZone, settings.dailyCaffeineLimitMg);
   const vocab = useVocab(), brewVocab = useBrewVocab();
   const temp = useTemp();
@@ -832,7 +832,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     <WaterSelect id={id} value={waterId} onChange={(id) => { setWaterId(id); setTrialWaterName(undefined); }} keptName={keptWater} />
   );
   const filterPicker = (id: string) => (
-    <FilterSelect id={id} value={filtersNow} onChange={setFilterPick} brewerId={plan.brewerId} method={method} note={filterNote(filtersNow, filterStart, plan.filters)} />
+    <FilterSelect id={id} value={filtersNow} onChange={setFilterPick} brewerId={plan.brewerId} method={method} note={filterNote(filtersNow, filterStart, plan.filters, { filters: allFilters, at: settings.filterLow })} />
   );
   // Another coffee says for itself whether it's ground.
   const pickBag = (id: number | null) => { setInventoryId(id); setGroundPick(null); setRoasterNoteScores([]); };

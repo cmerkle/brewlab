@@ -11,6 +11,7 @@ import { DEFAULT_BREW_ADVICE, type BrewAdviceSettings } from "../shared/suggest"
 import { api, type Bag, type Brew, type Gear, type Limits, type Recipe, type WaterRecipe, type CoffeeFilter } from "./api";
 import { DEFAULT_CAFFEINE_LIMIT_MG, DEFAULT_LARGE_BREW_G } from "../shared/caffeine";
 import { G_PER_OZ, DEFAULT_TIME_NUDGE, DEFAULT_POUR_STEP_G, type TimeNudge } from "../shared/brew";
+import { DEFAULT_FILTER_LOW } from "../shared/coffeefilter";
 import { DEFAULT_TARGET_MARGIN_PCT } from "../shared/target";
 import { clockDigits, digitsToSec, fmtClock, fmtDigits, parseClock } from "../shared/clock";
 export { fmtClock, parseClock };
@@ -100,6 +101,7 @@ export interface Settings {
   timeNudge: TimeNudge;
   /** Brew timer: grams per tap of a step's − / +. */
   pourStepG: number;
+  filterLow: number;
   /** % of a recipe's target time, either side, that still counts as on target. */
   targetMarginPct: number;
   /** The water amounts a Fellow Aiden can be set to (src/shared/aidenwater.ts). */
@@ -164,7 +166,7 @@ export const DEFAULT_SETTINGS: Settings = {
   doseNudge: DEFAULT_DOSE_NUDGE,
   roastNudge: DEFAULT_ROAST_NUDGE,
   timeNudge: DEFAULT_TIME_NUDGE,
-  pourStepG: DEFAULT_POUR_STEP_G,
+  pourStepG: DEFAULT_POUR_STEP_G, filterLow: DEFAULT_FILTER_LOW,
   targetMarginPct: DEFAULT_TARGET_MARGIN_PCT,
   aidenWater: DEFAULT_AIDEN_WATER,
   updateCheck: false,
@@ -413,6 +415,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       what.includes("filters") && api.get<CoffeeFilter[]>("/api/filters").then(setFilters),
       // Reminders move with brews and gear. A miss here never fails the save that asked for the reload.
       (what.includes("gear") || what.includes("brews")) && refreshCare().catch(() => {}),
+      // How many filters are left moves with the brews too.
+      what.includes("brews") && !what.includes("filters") && api.get<CoffeeFilter[]>("/api/filters").then(setFilters, () => {}),
     ]);
   }, [refreshCare]);
   // Days pass and others brew while the app stays open: look again when it comes back to the front.

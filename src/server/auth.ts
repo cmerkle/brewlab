@@ -11,6 +11,7 @@ import { type DB, nowIso, PERSONAL_TABLES, SHARED_TABLES, UPLOAD_DIR } from "./d
 import { setOwnKey } from "./llm.js";
 import { setFellowAccount } from "./fellow.js";
 import { householdSettings } from "./settings.js";
+import { keepFilterUse } from "./routes-filters.js";
 import { smtpOn, smtpView, saveSmtp, sendMail, appLink, isEmail, emailTemplate } from "./mail.js";
 import { oidcOn, ldapOn, ssoConfig, ssoView, saveSso, oidcStart, oidcFinish, forgetOidcFlows, oidcLogoutUrl, oidcBackchannel, ldapSignIn, ldapTest, personFor, linkPerson, SsoRefused } from "./sso.js";
 
@@ -268,6 +269,7 @@ export function deleteUser(db: DB, id: number, heir = 1) {
     for (const t of SHARED_TABLES) db.prepare(`UPDATE ${t} SET ownerId=? WHERE ownerId=?`).run(heir, id);
     for (const b of db.prepare("SELECT inventoryId, SUM(doseG) g FROM brews WHERE userId=? AND inventoryId IS NOT NULL GROUP BY inventoryId").all(id) as any[])
       db.prepare("UPDATE inventory_items SET unloggedG=COALESCE(unloggedG,0)+? WHERE id=?").run(b.g ?? 0, b.inventoryId);
+    keepFilterUse(db, id);
     for (const t of PERSONAL_TABLES) db.prepare(`DELETE FROM ${t} WHERE userId=?`).run(id);
     removeAvatar(db.prepare("SELECT avatar FROM users WHERE id=?").get(id) as any);
     setOwnKey(id, null); // their own AI key, if any

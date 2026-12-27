@@ -49,6 +49,8 @@ export interface WaterCatalog { bases: WaterBase[]; additives: WaterAdditive[]; 
 export interface CoffeeFilter {
   id: number; name: string; brand: string | null; material: FilterMaterial; color: FilterColor | null; size: string | null; fits: string[];
   packSize: number | null; notes: string | null; source: string | null; catalogId: string | null; catalogSize: string | null;
+  /** How many are left, worked out from the brews since they were counted; null = not counted. */
+  left?: number | null;
 }
 export interface LibraryFilter {
   id: string; name: string; brand: string; material: FilterMaterial; color?: FilterColor; details?: string; source: string;

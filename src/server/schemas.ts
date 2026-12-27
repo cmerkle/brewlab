@@ -235,6 +235,12 @@ export const FilterSchema = z.object({
   source: linkUrl,
 });
 
+const filterCount = (least: number) => z.number({ error: "Enter how many" }).int("Enter a whole number").min(least, `Enter at least ${least}`).max(100000, "Enter at most 100000");
+/** How many of a filter are left (routes-filters.ts). */
+export const FilterCountSchema = z.object({ count: filterCount(0).nullable() });
+export const FilterPackSchema = z.object({ add: filterCount(1), left: z.number({ error: "Say how many were left" }).int() });
+export const PastBrewsSchema = z.object({ ids: z.array(z.number().int()).min(1, "Choose some brews").max(20000), undo: z.boolean().default(false) });
+
 /** Elevation in metres (src/shared/elevation.ts). */
 const elev = z.number().min(0).max(MAX_ELEVATION_M, `Elevation must be at most ${MAX_ELEVATION_M} m.`).nullable().optional();
 /** The coffee itself beyond origin/process, on a Discover candidate and pick (carried into the Stash when added). */

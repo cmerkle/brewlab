@@ -2,23 +2,25 @@
 import { exportItem } from "../ItemsTransfer";
 import { FoldCard } from "./GearCard";
 import { useRef, useState } from "react";
-import { api, type CoffeeFilter, type FilterCatalog, type LibraryFilter } from "../api";
+import { api, type CoffeeFilter, type FilterCatalog, type Gear, type LibraryFilter } from "../api";
 import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
 import { httpUrl } from "../../shared/url";
-import { brewersTaking, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
+import { FilterCount, PastBrews } from "./FilterStock";
+import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 
 export const useFilterCatalog = () => useShared<FilterCatalog>("/api/filters/catalog");
 
 /** The list with a saved filter in it, by name like the server's. The server's answer is enough: a save never waits on loading the list again. */
-const withFilter = (list: CoffeeFilter[], f: CoffeeFilter) =>
+export const withFilter = (list: CoffeeFilter[], f: CoffeeFilter) =>
   [...list.filter((x) => x.id !== f.id), f].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.id - b.id);
 
 export function FiltersTab() {
-  const { filters, gear, loaded } = useData();
+  const { filters, gear, loaded, brews, settings } = useData();
   const cat = useFilterCatalog();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<CoffeeFilter | "new" | null>(null);
+  const [stock, setStock] = useState<{ filter: CoffeeFilter; what: "count" | "add" | "past" } | null>(null);
   useAction("add-gear", () => setAdding(true));
   useAction("add-custom-gear", () => setEditing("new"));
   const shape = (id: string) => cat?.shapes.find((s) => s.id === id)?.label ?? id;
@@ -30,17 +32,24 @@ export function FiltersTab() {
         <div className="row wrap"><button className="primary" onClick={() => setAdding(true)}>Add from the library</button></div></div>}
       <div className="cards gear-cards">
         {filters.map((f) => {
-          const takes = brewersTaking(f.fits, gear);
+          const takes = brewersTaking(f.fits, gear), low = isLow(f, settings.filterLow);
+          const used = brews.filter((b) => b.mine !== false && b.filters?.some((x) => x.id === f.id)).length;
           return (
             <FoldCard key={f.id} name={f.name} testId={`filter-${f.id}`} onEdit={() => setEditing(f)}
-              menu={<Menu label={`More actions for ${f.name}`} items={[{ label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }]} />}
-              summary={[f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => g.name).join(", ")}` : null].filter(Boolean).join(" · ")}>
+              menu={<Menu label={`More actions for ${f.name}`} items={[
+                ...(f.left != null ? [{ label: "Add a pack…", onClick: () => setStock({ filter: f, what: "add" }), testId: "filter-add-pack" }] : []),
+                ...(countable(f) ? [{ label: f.left != null ? "Correct the count…" : "Count what's left…", onClick: () => setStock({ filter: f, what: "count" }), testId: "filter-count" }] : []),
+                { label: "Set on past brews…", onClick: () => setStock({ filter: f, what: "past" }), testId: "filter-past" },
+                { label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }]} />}
+              always={() => low && <p className="note small" data-testid="filter-low">{f.left! > 0 ? `Running low: ${leftWords(f.left!)}` : leftWords(f.left!)}</p>}
+              summary={[f.left != null && !low ? leftWords(f.left) : null, f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => g.name).join(", ")}` : null].filter(Boolean).join(" · ")}>
               {f.notes && <p className="small muted">{f.notes}</p>}
               <dl className="rows">
                 <div><dt>Material</dt><dd>{materialWords(f)}</dd></div>
                 {f.size && <div><dt>Size</dt><dd>{f.size}</dd></div>}
                 {f.fits.length > 0 && <div><dt>Shape</dt><dd>{f.fits.map(shape).join(", ")}</dd></div>}
                 {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => g.name).join(", ")}</dd></div>}
+                {used > 0 && <div><dt>Used in</dt><dd>{used} brew{used === 1 ? "" : "s"}</dd></div>}
                 {f.packSize != null && <div><dt>Pack</dt><dd>{f.packSize}</dd></div>}
               </dl>
               {httpUrl(f.source) && <a className="link small" href={httpUrl(f.source)!} target="_blank" rel="noreferrer">Source</a>}
@@ -50,6 +59,8 @@ export function FiltersTab() {
       </div>
       {adding && <FilterLibrary onClose={() => setAdding(false)} onCustom={() => { setAdding(false); setEditing("new"); }} />}
       {editing && <FilterEditor item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {stock && (stock.what === "past" ? <PastBrews filter={stock.filter} onClose={() => setStock(null)} />
+        : <FilterCount filter={filters.find((f) => f.id === stock.filter.id) ?? stock.filter} add={stock.what === "add"} onClose={() => setStock(null)} />)}
     </section>
   );
 }
@@ -72,8 +83,22 @@ function LibraryFacts({ filter: f, sizes }: { filter: LibraryFilter; sizes: Size
   );
 }
 
-/** The library: a line per filter, a button per size, under the sizes' shapes. Starts with what fits your brewers. */
 export function FilterLibrary({ onClose, onCustom, onAdded }: { onClose: () => void; onCustom: () => void; /** Picking one for a brew or recipe: given what was added. */ onAdded?: (f: CoffeeFilter) => void }) {
+  return (
+    <FullScreen title="Add filters" onClose={onClose} footer={<button className="block" onClick={onCustom}>Add custom filter</button>}>
+      <FilterLibraryList onAdded={onAdded} />
+    </FullScreen>
+  );
+}
+
+/** Whether the library has anything for these brewers (first-run setup's Filters step). */
+export const libraryFits = (cat: FilterCatalog | null, gear: Gear[]) => Boolean(cat?.filters.some((f) => f.sizes.some((s) => brewersTaking(s.fits, gear).length > 0)));
+
+/**
+ * The library: a line per filter, a button per size, under the sizes' shapes. Starts with what fits your brewers; `setup` lists only that,
+ * and a second tap takes one off again.
+ */
+export function FilterLibraryList({ onAdded, setup = false }: { onAdded?: (f: CoffeeFilter) => void; setup?: boolean }) {
   const { gear, filters, setFilters, act } = useData();
   const cat = useFilterCatalog();
   const [q, setQ] = useState("");
@@ -87,7 +112,7 @@ export function FilterLibrary({ onClose, onCustom, onAdded }: { onClose: () => v
     return words.every((w) => text.includes(w));
   }) })).filter((x) => x.sizes.length);
   const anyMine = Boolean(cat?.filters.some((f) => f.sizes.some(mine)));
-  const mineOnly = anyMine && !all;
+  const mineOnly = setup || (anyMine && !all);
   const shown = mineOnly ? found.map((x) => ({ ...x, sizes: x.sizes.filter(mine) })).filter((x) => x.sizes.length) : found;
   const groupOf = (s: Size) => cat?.shapes.find((x) => x.id === s.fits[0])?.group;
   const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))]
@@ -96,6 +121,13 @@ export function FilterLibrary({ onClose, onCustom, onAdded }: { onClose: () => v
   const add = async (f: LibraryFilter, size: string, again: boolean) => {
     if (busy) return;
     const name = `${f.name}${f.sizes.length > 1 ? ` ${size}` : ""}`;
+    if (again && setup) {
+      const own = filters.find((x) => x.catalogId === f.id && x.catalogSize === size)!;
+      if (!confirm(`Remove ${own.name} from your filters?`)) return;
+      setBusy(true);
+      await act(async () => { await api.del(`/api/filters/${own.id}`); setFilters((x) => x.filter((y) => y.id !== own.id)); });
+      return setBusy(false);
+    }
     if (again && !confirm(`${name} is already in your filters. Add another? Name them apart in Edit (with and without a tab, say).`)) return;
     setBusy(true);
     await act(async () => {
@@ -106,37 +138,35 @@ export function FilterLibrary({ onClose, onCustom, onAdded }: { onClose: () => v
     setBusy(false);
   };
   return (
-    <FullScreen title="Add filters" onClose={onClose} footer={<button className="block" onClick={onCustom}>Add custom filter</button>}>
-      <div className="stack" data-testid="filter-library">
-        <SearchInput placeholder="Search filters…" label="Search the filter library" value={q} onChange={setQ} />
-        {anyMine && <div className="chip-row" role="group" aria-label="Which filters">
-          <button type="button" className={`chip${mineOnly ? " on" : ""}`} aria-pressed={mineOnly} onClick={() => setAll(false)}>Fits my brewers</button>
-          <button type="button" className={`chip${mineOnly ? "" : " on"}`} aria-pressed={!mineOnly} onClick={() => setAll(true)}>All</button>
-        </div>}
-        {!cat && <p className="muted">Loading…</p>}
-        {cat && !shown.length && <p className="muted" data-testid="filter-lib-empty">{mineOnly && found.length
-          ? <>Nothing for your brewers matches. <button className="link" onClick={() => setAll(true)}>Show all {found.length}</button></>
-          : "Nothing in the library matches. Add it as a custom filter."}</p>}
-        {groups.map(([title, xs]) => (
-          <section key={title}>
-            <h2 className="group">{title} <span className="muted small">{xs.length}</span></h2>
-            <ul className="lib-list">{xs.map(({ f, sizes }) => (
-              <li key={f.id} data-lib={f.id}>
-                {/* One size: its button beside the name. Several: a row of them underneath. */}
-                <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span>
-                  <LibraryFacts filter={f} sizes={sizes} /></div>
-                <div className={`row wrap filter-sizes${sizes.length === 1 ? " one" : ""}`}>
-                  {/* aria-disabled, not disabled: a disabled button would drop the keyboard's place in the list. */}
-                  {sizes.map((s) => { const have = owned(f, s); return (
-                    <button key={s.label} className="small-btn" aria-disabled={busy} onClick={() => add(f, s.label, have)} aria-label={`Add ${have ? "another " : ""}${f.name} ${s.label}`}>{have ? `✓ ${s.label} added` : `+ ${s.label}`}</button>
-                  ); })}
-                </div>
-              </li>
-            ))}</ul>
-          </section>
-        ))}
-      </div>
-    </FullScreen>
+    <div className="stack" data-testid="filter-library">
+      <SearchInput placeholder="Search filters…" label="Search the filter library" value={q} onChange={setQ} />
+      {anyMine && !setup && <div className="chip-row" role="group" aria-label="Which filters">
+        <button type="button" className={`chip${mineOnly ? " on" : ""}`} aria-pressed={mineOnly} onClick={() => setAll(false)}>Fits my brewers</button>
+        <button type="button" className={`chip${mineOnly ? "" : " on"}`} aria-pressed={!mineOnly} onClick={() => setAll(true)}>All</button>
+      </div>}
+      {!cat && <p className="muted">Loading…</p>}
+      {cat && !shown.length && <p className="muted" data-testid="filter-lib-empty">{mineOnly && !setup && found.length
+        ? <>Nothing for your brewers matches. <button className="link" onClick={() => setAll(true)}>Show all {found.length}</button></>
+        : setup ? "Nothing for your brewers matches. You can add your own in Gear later." : "Nothing in the library matches. Add it as a custom filter."}</p>}
+      {groups.map(([title, xs]) => (
+        <section key={title}>
+          <h2 className="group">{title} <span className="muted small">{xs.length}</span></h2>
+          <ul className="lib-list">{xs.map(({ f, sizes }) => (
+            <li key={f.id} data-lib={f.id}>
+              {/* One size: its button beside the name. Several: a row of them underneath. */}
+              <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span>
+                <LibraryFacts filter={f} sizes={sizes} /></div>
+              <div className={`row wrap filter-sizes${sizes.length === 1 ? " one" : ""}`}>
+                {/* aria-disabled, not disabled: a disabled button would drop the keyboard's place in the list. */}
+                {sizes.map((s) => { const have = owned(f, s); return (
+                  <button key={s.label} className="small-btn" aria-disabled={busy} onClick={() => add(f, s.label, have)} aria-pressed={setup ? have : undefined} aria-label={`${have && setup ? "Remove" : have ? "Add another" : "Add"} ${f.name} ${s.label}`}>{have ? `✓ ${s.label} added` : `+ ${s.label}`}</button>
+                ); })}
+              </div>
+            </li>
+          ))}</ul>
+        </section>
+      ))}
+    </div>
   );
 }
 

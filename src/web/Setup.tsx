@@ -9,6 +9,7 @@ import { fmtGrind } from "../shared/grind";
 import { DEFAULT_BAND } from "../shared/elevation";
 import { AiProvider, AiSettings } from "./AiProvider";
 import { Wordmark } from "./Logo";
+import { FilterLibraryList, libraryFits, useFilterCatalog } from "./brew/Filters";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear } from "./GearLibrary";
 import { PrefsEditor, ResetPrefs } from "./discover/Taste";
 import { Switch, useData, BackButton, NumInput, Field, useEdgeSwipeBack, useTemp, type Settings, CardHead, FullScreen } from "./ui";
@@ -21,7 +22,8 @@ interface Template {
 export { CATEGORY_LABELS };
 const BREWER_CATEGORIES = Object.keys(CATEGORY_LABELS).filter((c) => !c.endsWith("grinder") && c !== "other");
 
-const HOUSEHOLD_STEPS = ["Welcome", "Brewers", "Grinders", "Preferences", "Starter recipes", "Discover"] as const;
+/** Filters only shows when the library has some for the brewers just added. */
+const HOUSEHOLD_STEPS = ["Welcome", "Brewers", "Filters", "Grinders", "Preferences", "Starter recipes", "Discover"] as const;
 /** Someone new in the household: the gear is already set up, so just their own preferences. */
 const MEMBER_STEPS = ["Welcome", "Preferences", "Starter recipes", "Discover"] as const;
 
@@ -30,13 +32,16 @@ const MEMBER_STEPS = ["Welcome", "Preferences", "Starter recipes", "Discover"] a
  * household that's already set up (their units, starter recipes for the household's gear, Discover).
  */
 export function Setup({ member = false }: { member?: boolean } = {}) {
-  const { setup, reloadSetup, reload, act } = useData();
+  const { setup, reloadSetup, reload, act, gear } = useData();
   const { me, reload: reloadMe } = useMe();
-  const STEPS: readonly string[] = member ? MEMBER_STEPS : HOUSEHOLD_STEPS;
-  const [step, setStep] = useState(0);
+  const cat = useFilterCatalog();
+  // By name, not number: the list grows by a step when a brewer that takes filters is added.
+  const [name, setName] = useState("Welcome");
+  const STEPS: readonly string[] = member ? MEMBER_STEPS : HOUSEHOLD_STEPS.filter((s) => s !== "Filters" || name === s || libraryFits(cat, gear));
+  const step = STEPS.indexOf(name);
   const mainRef = useRef<HTMLElement>(null);
   const goto = (n: number) => {
-    setStep(n);
+    setName(STEPS[n]);
     window.scrollTo(0, 0);
     mainRef.current?.scrollTo(0, 0);
   };
@@ -46,7 +51,6 @@ export function Setup({ member = false }: { member?: boolean } = {}) {
       await Promise.all([reloadSetup(), reload(), reloadMe()]);
       location.hash = "#/brew/recipes";
     });
-  const name = STEPS[step];
   useEdgeSwipeBack(() => step > 0 && goto(step - 1), step > 0);
   const next = () => (step < STEPS.length - 1 ? goto(step + 1) : finish());
 
@@ -65,6 +69,7 @@ export function Setup({ member = false }: { member?: boolean } = {}) {
         <div className="stack setup-body">
           {step === 0 && (member ? <MemberWelcome onStart={next} onSkip={finish} /> : <Welcome empty={setup?.empty ?? true} onFresh={next} onDone={finish} />)}
           {name === "Brewers" && <GearStep kind="brewer" />}
+          {name === "Filters" && <FiltersStep />}
           {name === "Grinders" && <GearStep kind="grinder" />}
           {name === "Preferences" && <PrefsForm />}
           {name === "Starter recipes" && <RecipesStep onAdded={next} />}
@@ -197,6 +202,17 @@ function GearStep({ kind }: { kind: "brewer" | "grinder" }) {
       ) : (
         <button className="block" onClick={() => setCustom(true)}>{kind === "brewer" ? "Not listed? Add your own brewer" : "Not listed? Add your own grinder"}</button>
       )}
+    </>
+  );
+}
+
+function FiltersStep() {
+  const { filters } = useData();
+  return (
+    <>
+      <p className="hint">Which filters do you use? These fit your brewers. Different papers brew at different speeds, so Brewlab keeps track of which one made each cup.</p>
+      {filters.length > 0 && <p className="small" data-testid="setup-filters"><strong>Yours:</strong> {filters.map((f) => f.name).join(", ")}</p>}
+      <FilterLibraryList setup />
     </>
   );
 }

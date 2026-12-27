@@ -51,10 +51,22 @@ try {
   check(true, "V60 02 added from the library");
   await next();
 
+  // Filters — only those that fit the brewers just added; a second tap takes one off again
+  check((await step()) === "Filters", "step: filters, after a brewer that takes them");
+  await p.getByRole("button", { name: "Add Hario V60 White 02" }).click();
+  await p.getByRole("button", { name: "Remove Hario V60 White 02" }).waitFor();
+  const offered = await p.getByTestId("filter-library").innerText();
+  check(!/Chemex|Kalita/.test(offered) && !(await p.getByRole("group", { name: "Which filters" }).count()), "only filters that fit the V60 are offered");
+  p.once("dialog", (d) => d.accept());
+  await p.getByRole("button", { name: "Remove Hario V60 White 02" }).click();
+  await p.getByRole("button", { name: "Add Hario V60 White 02" }).click();
+  await p.getByTestId("setup-filters").getByText(/Hario V60/).waitFor();
+  await next();
+
   // Grinders — back works, then a custom grinder with the calibration helper
   check((await step()) === "Grinders", "step: grinders");
   await p.getByRole("button", { name: "Back" }).click();
-  check((await step()) === "Brewers", "Back returns to the previous step");
+  check((await step()) === "Filters", "Back returns to the previous step");
   await next();
   await p.getByRole("button", { name: /add your own grinder/i }).click();
   await p.fill("#cg-name", "Comandante C40");
