@@ -699,7 +699,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `tests/e2e/library-recipes.mjs`.
 - **Cards side by side fill their row** (owner's choice 2026-12-27): every two-column card list stretches its cards; where cards open in place (Gear, Recipes) they keep
   their own height while one is open. A donut sits in the middle of its card, except next to a card showing every row.
-- **Coffee filters** (for 0.27.0): own table `coffee_filters`
+- **Coffee filters**: own table `coffee_filters`
   (`routes-filters.ts`, `Filters.tsx`, shared helpers in `src/shared/coffeefilter.ts`; `filters.ts`/`brewfilter.ts` are the *search* filters), sharing area
   `filters` = the household's **gear** switch. Shapes are data (`catalog/filter-fits.json`); a filter has one (`fits` holds at most one; owner: a filter is one shape however many brewers take it), a brewer `filterFits`
   (`[{fit, methods?}]`; NULL = follow the library, filled by `fillGearFilterFits`; `[]` = none, kept). A mismatch only affects order, never blocks. Library:

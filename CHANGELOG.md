@@ -1,6 +1,25 @@
 # Changelog
 
-## Unreleased (after 0.26.0): coffee filters
+## 0.26.0
+
+### Fellow Aiden and drip coffee makers
+
+- **Recipes for a Fellow Aiden.** With an Aiden in your gear, a recipe for it is its brew profile. Edit recipe offers only what the Aiden can do: the single-serve or batch basket, the water amounts on its dial for that basket, ratios from 1:14 to 1:20 in half steps, coffee within the basket's limit, the bloom, equal pulses, and one temperature or one for each pour. *Save and send to Aiden* saves it and puts it on your Aiden, with a brew.link to share. Recipes from elsewhere are fitted when you open them, and every change is listed. See docs/AIDEN.md.
+- Brewing on an Aiden: Brew setup sends the recipe if it isn't on your Aiden, and a screen with what to do at the machine (grind, basket, filter, shower head, water) takes the timer's place. The log records the temperature and pours the Aiden used.
+- A temperature or number of pulses changed for one brew is sent for that brew only; next time, Brew setup offers to put the recipe's own back. For next time suggests changes the Aiden can make.
+- Brew setup for an Aiden is set like the machine: basket, water and ratio from what it offers, with the coffee filled in. Type over the coffee if you weigh out another amount: the Aiden keeps its settings, and the log has what you used. Another ratio is sent for that brew. Settings → Brewing → Fellow Aiden has precise ml or cups, and each basket's amounts.
+- **Drip coffee makers have their own brew screen.** Brewing on one shows what to do at the machine (grind, fill, start, and anything the recipe adds) instead of the pour timer, with an optional time that counts up. Back returns to Brew setup. It's the *Brews by itself* setting on a brewer: on for drip coffee makers, including ones you already have, and yours to change.
+- Re-brew and the coffee page's *Brew it this way* repeat what an Aiden really ran for that cup: its ratio, basket, temperature and pulses, whatever the recipe says now. Comparing cups shows when the pulses differ.
+- An export leaves out which Aiden your recipes are on, so a restored recipe is sent again before you brew it.
+- *Import a brew.link* turns a link into a recipe, for the basket and water you choose.
+- Connect your Fellow account in Settings → Brewing → Fellow Aiden. It's kept in the private secrets file, never in the database, exports or backups. This uses Fellow's unofficial app service. Without an account, the settings are listed to enter by hand.
+- The Brewlab assistant and Recommend a brew know the Aiden's amounts and limits. The assistant sets up a brew on it the way Brew setup does
+  (basket, water, ratio, coffee, pulses), and can say in a gear draft that a brewer brews by itself.
+- The coffee page's *Next cup* gives advice an Aiden or a drip machine can follow, and Log a brew records the basket the water goes in.
+- The recipe library has two recipes for the Aiden.
+- Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
+
+### Coffee filters
 
 - **Coffee filters.** Gear → Filters keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library of 45, with papers and puck screens for 40 to 58 mm espresso baskets and cloths for siphons (Hario, CAFEC,
   Kalita, Origami, Chemex, AeroPress, Melitta, Fellow, Sibarist and more, each with its product page), which starts with what fits your brewers, or add
@@ -22,32 +41,8 @@
 - Prometheus metrics and the Grafana dashboard show brews and ratings by coffee filter, and how many are left. The demo's V60 brews use two papers.
 - First-run setup has a Filters step when your brewers take filters from the library, and adding a brewer in Gear offers the filters that fit it.
 - Gear editor: a brewer has *Filters it takes*, the shapes that go in it. Brewers from the library get theirs automatically.
-- **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. Its library lists only that kind, and the editor no longer asks whether it's a grinder or a brewer. With gear care on, a dot marks the tab with something due.
 
-## Unreleased
-
-- **Recipes for a Fellow Aiden.** With an Aiden in your gear, a recipe for it is its brew profile. Edit recipe offers only what the Aiden can do: the single-serve or batch basket, the water amounts on its dial for that basket, ratios from 1:14 to 1:20 in half steps, coffee within the basket's limit, the bloom, equal pulses, and one temperature or one for each pour. *Save and send to Aiden* saves it and puts it on your Aiden, with a brew.link to share. Recipes from elsewhere are fitted when you open them, and every change is listed. See docs/AIDEN.md.
-- Brewing on an Aiden: Brew setup sends the recipe if it isn't on your Aiden, and a screen with what to do at the machine (grind, basket, filter, shower head, water) takes the timer's place. The log records the temperature and pours the Aiden used.
-- A temperature or number of pulses changed for one brew is sent for that brew only; next time, Brew setup offers to put the recipe's own back. For next time suggests changes the Aiden can make.
-- Brew setup for an Aiden is set like the machine: basket, water and ratio from what it offers, with the coffee filled in. Type over the coffee if you weigh out another amount: the Aiden keeps its settings, and the log has what you used. Another ratio is sent for that brew. Settings → Brewing → Fellow Aiden has precise ml or cups, and each basket's amounts.
-- **Drip coffee makers have their own brew screen.** Brewing on one shows what to do at the machine (grind, fill, start, and anything the recipe adds) instead of the pour timer, with an optional time that counts up. Back returns to Brew setup. It's the *Brews by itself* setting on a brewer: on for drip coffee makers, including ones you already have, and yours to change.
-- Re-brew and the coffee page's *Brew it this way* repeat what an Aiden really ran for that cup: its ratio, basket, temperature and pulses, whatever the recipe says now. Comparing cups shows when the pulses differ.
-- An export leaves out which Aiden your recipes are on, so a restored recipe is sent again before you brew it.
-- *Import a brew.link* turns a link into a recipe, for the basket and water you choose.
-- Connect your Fellow account in Settings → Brewing → Fellow Aiden. It's kept in the private secrets file, never in the database, exports or backups. This uses Fellow's unofficial app service. Without an account, the settings are listed to enter by hand.
-- The Brewlab assistant and Recommend a brew know the Aiden's amounts and limits. The assistant sets up a brew on it the way Brew setup does
-  (basket, water, ratio, coffee, pulses), and can say in a gear draft that a brewer brews by itself.
-- The coffee page's *Next cup* gives advice an Aiden or a drip machine can follow, and Log a brew records the basket the water goes in.
-- The recipe library has two recipes for the Aiden.
-- The ratio's ⓘ explanation opens across the full width under the coffee and water boxes instead of pushing them away. In every form, an ⓘ explanation opens under its row, so the value stays beside its label. On/Off switches line up with their labels.
-- Copy buttons work over plain http on your network (browsers only offer the clipboard there to https pages): the brew.link and settings copies, Status → Copy, API tokens and Suggest to the library.
-- With a screen reader, the brew timer says when you reach the target time and when you're past it, instead of every second after it.
-- After the page reloaded with a dialog open (a phone folding, say), the browser's Back did nothing the first time. It now goes back at once.
-- Gear editor: a brewer's sizes and baskets, and a grinder's versions, each have their own box, with × to remove and a button to add another, instead of one box with commas. A Fellow Aiden says it brews by itself with its own screen.
-- Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
-
-- Insights → Setup: *Drinks* counts filter coffee, cold brew, moka and Turkish coffee next to the espresso drinks. An espresso with no drink set counts as an Espresso, here and in the filters. Donuts sit in the middle of their cards, and Gear and Recipes cards side by side are the same height. The card shows once you've made two kinds.
-- Insights: long names in a donut's list wrap instead of being cut off.
+### Currency
 
 - **Your own currency.** Settings → Brewing → Units and defaults (and first-run setup) has a Currency for the household. Every price and cost
   is shown in it: the Stash, coffee pages, Insights, Discover and the assistant. Changing it doesn't convert prices you've already saved, and
@@ -60,6 +55,8 @@
 - Product links: a price written with a decimal comma ("24,50") is read right, and a price never takes the currency of another price on the page.
 - Grafana: money panels show plain amounts instead of US dollars, and `brewlab_currency_info` names the currency.
 
+### Pre-ground coffee and blade grinders
+
 - **Pre-ground coffee.** A bag can be whole beans or pre-ground, with an optional grind size from extra fine to extra coarse. Brewing a pre-ground
   bag leaves out the grinder and grind setting, and warns when the size doesn't suit the brewer (fine coffee in a pour-over, say). The recipe
   keeps its own setting for other coffees. The brew records that it was pre-ground, and how coarsely.
@@ -67,7 +64,6 @@
 - For pre-ground coffee, the recipe picker lists recipes that suit its size first, What should I brew? leaves out the ones that don't, and For next time,
   Next cup and Recommend a brew don't suggest changing the grind. Filters, Insights, the assistant, links and photos of bags, Brewlab JSON
   and CoffeeJSON know about it too.
-
 - **Blade grinders.** A new kind of grinder, for one without a dial. Recipes and brews on it have a *Grind size* and, if you time it, a *Grind time*
   in place of a grind setting. Brew setup shows how long you ran it last time. Moving a recipe to or from a blade grinder suggests the usual size or
   shows the other grinder's range; it never makes up a setting or a time.
@@ -75,10 +71,16 @@
   size to look for per brew method. First-run setup, filters, the assistant, Recommend a brew, Brewlab JSON and CoffeeJSON know about it too.
 - A recipe card's grinder follows the recipe when you change its grinder in Edit, instead of staying on the old one until the page reloads.
 
+### How much you drank
+
 - **How much did you drink?** Saving a large brew asks for the amount you had, in ml or oz, so a whole pot doesn't all count as your caffeine. Leave it empty
   if you drank it all, or shared it evenly. When several people drank it, whoever made it can enter how much each had (*Split evenly* fills it in), and each can change
   their own in the brew's details. The coffee used and its cost don't change.
   It's asked from 600 g of water, and for any brew several people drank; Settings → Brewing → Daily caffeine limit changes that or turns it off.
+
+### Look and feel, and everything else
+
+- **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. Its library lists only that kind, and the editor no longer asks whether it's a grinder or a brewer. With gear care on, a dot marks the tab with something due.
 - After saving a brew started from a Stash card, you're back on the Stash instead of on *Choose a recipe*.
 - First-run setup: the main button's text is readable again.
 - Messages like "Recipe saved" show one at a time, go when you move on, and no longer cover setup's Next button.
@@ -123,6 +125,14 @@
 - An empty bag has a *Mark finished* button, and finishing one is a single button: saying how it was is optional.
 - For an Aiden, the basket is right under the brewer in the recipe editor, Brew setup and Log a brew.
 - Insights shows one place to start until you've logged a brew.
+- The ratio's ⓘ explanation opens across the full width under the coffee and water boxes instead of pushing them away. In every form, an ⓘ explanation opens under its row, so the value stays beside its label. On/Off switches line up with their labels.
+- Copy buttons work over plain http on your network (browsers only offer the clipboard there to https pages): the brew.link and settings copies, Status → Copy, API tokens and Suggest to the library.
+- With a screen reader, the brew timer says when you reach the target time and when you're past it, instead of every second after it.
+- After the page reloaded with a dialog open (a phone folding, say), the browser's Back did nothing the first time. It now goes back at once.
+- Gear editor: a brewer's sizes and baskets, and a grinder's versions, each have their own box, with × to remove and a button to add another, instead of one box with commas. A Fellow Aiden says it brews by itself with its own screen.
+- Insights → Setup: *Drinks* counts filter coffee, cold brew, moka and Turkish coffee next to the espresso drinks, once you've made two kinds. An espresso with no drink set counts as an Espresso, here and in the filters.
+- Insights: long names in a donut's list wrap instead of being cut off.
+- Donuts sit in the middle of their cards, and Gear and Recipes cards side by side are the same height.
 
 ## 0.25.1
 
