@@ -57,7 +57,8 @@ try {
   await setup(two.id);
   const field = page.getByTestId("sd-basket-batch");
   const height = (await field.boundingBox()).height;
-  ok(height >= 43.9, `the basket's buttons are full size (${height})`);
+  const beans = (await page.locator("#sd-ground button").first().boundingBox()).height;
+  ok(Math.abs(height - beans) < 1, `the basket's buttons are the size of the other switches (${height}, ${beans})`);
   await field.click();
   await page.selectOption("#sd-water", "600");
   ok(await tempIs(90), "the other basket has its own temperature");
