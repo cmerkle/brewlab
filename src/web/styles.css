@@ -866,6 +866,10 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .tip strong { font-size: var(--fs-control); }
 .tip.wrap { white-space: normal; width: max-content; max-width: min(300px, calc(100% - 8px)); }
 .donut-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+/* In the middle of a card stretched to its neighbour's height, except next to a card showing every row (it would drop far down). */
+.insight-body:not(:has(+ .show-all)) > .donut-wrap, .insight-body:has(> .donut-wrap):has(+ .show-all) { margin-top: auto; }
+.insight-body:not(:has(+ .show-all)) > .donut-wrap, .insight-body:has(> .donut-wrap) + .show-all { margin-bottom: auto; }
+.insight-card:has(.donut-wrap.long) + .insight-card :is(.donut-wrap, .insight-body), .insight-card:has(+ .insight-card .donut-wrap.long) :is(.donut-wrap, .insight-body) { margin-top: 0 !important; }
 .donut-wrap.long { align-items: flex-start; } /* every row shown: the ring stays at the top, not halfway down the list */
 .donut:focus { outline: none; }
 .donut { width: 150px; height: 150px; flex: 0 0 auto; margin: 0 auto; overflow: visible; }
@@ -1841,8 +1845,12 @@ ul.rows > li > :last-child { min-width: 0; text-align: right; white-space: norma
 .recipe .switcher > select { min-width: 0; text-overflow: ellipsis; }
 .recipe .switcher > .grind-out { grid-column: 1 / -1; text-align: right; }
 /* A card that opens (gear): name and one line, the rest on a tap anywhere on it. */
-.gear-cards { align-items: start; }
-.gear-cards > .card { align-self: start; }
+/* Cards side by side are the same height; while one is open the others keep their own, or the one beside it would be a tall empty card. */
+.gear-cards > .card, .recipe-rows > .card { align-self: stretch; }
+:is(.gear-cards, .recipe-rows):has(> .card.open) > .card { align-self: start; }
+.gear-cards > .fold-card { display: flex; flex-direction: column; }
+.gear-cards:not(:has(> .card.open)) > .fold-card > header { flex: 1; }
+.gear-cards:not(:has(> .card.open)) .fold-title { align-self: start; }
 .card.fold-card { position: relative; }
 .card.fold-card > header { flex-wrap: nowrap; align-items: center; }
 .fold-title { flex: 1; min-width: 0; display: grid; gap: 2px; }

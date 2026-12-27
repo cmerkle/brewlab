@@ -470,8 +470,8 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
               ? <path key={i} {...common} fillRule="evenodd" d={`M ${C - R} ${C} a ${R} ${R} 0 1 0 ${R * 2} 0 a ${R} ${R} 0 1 0 ${-R * 2} 0 M ${C - r0} ${C} a ${r0} ${r0} 0 1 0 ${r0 * 2} 0 a ${r0} ${r0} 0 1 0 ${-r0 * 2} 0 Z`} />
               : <path key={i} {...common} d={arc(a0, a1)} />;
           })}
-          <text x={C} y={h ? C - 4 : C + 1} textAnchor="middle" className="donut-mid">{h ? h.percent : total}</text>
-          {h && <text x={C} y={C + 13} textAnchor="middle" className="donut-mid-sub">{h.row.figure}</text>}
+          <text x={C} y={h ? C - 3 : C + 6} textAnchor="middle" className="donut-mid">{h ? h.percent : total}</text>
+          {h && <text x={C} y={C + 14} textAnchor="middle" className="donut-mid-sub">{h.row.figure}</text>}
         </svg>
         <ol className="donut-legend">
           {slices.map((s) => (

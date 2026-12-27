@@ -697,6 +697,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`add-library`, nothing ticked) and after adding a brewer on the Gear page (`LibraryRecipes brewer`, `hasLibraryRecipes`; library add or a
   new custom brewer via `GearEditor onCreated`; ticked, Not now when none). Its Next/Add row (`.setup-nav`) is sticky at the bottom.
   `tests/e2e/library-recipes.mjs`.
+- **Cards side by side fill their row** (owner's choice 2026-12-27): every two-column card list stretches its cards; where cards open in place (Gear, Recipes) they keep
+  their own height while one is open. A donut sits in the middle of its card, except next to a card showing every row.
 - **Gear library browser** (`src/web/GearLibrary.tsx`, used by Gear → Add gear and setup's Brewers / Grinders steps):
   Brewers / Grinders tabs (last tab is a per-device pref), one search over both (the empty state offers the other tab),
   kind chips, brewers grouped by kind and grinders by brand. `CATEGORY_LABELS` lives there.
