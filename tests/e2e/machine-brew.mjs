@@ -123,8 +123,8 @@ try {
   await page.reload();
   await page.getByTestId(`gear-${drip.id}`).getByRole("button", { name: "Edit", exact: true }).click();
   const auto = page.locator("#ge-automatic");
-  ok(await auto.getByRole("button", { name: "Yes" }).getAttribute("aria-pressed") === "true", "the gear editor says it brews by itself");
-  await auto.getByRole("button", { name: "No" }).click();
+  ok(await auto.isChecked(), "the gear editor says it brews by itself");
+  await auto.click();
   await auto.scrollIntoViewIfNeeded();
   await fits("gear-automatic");
   await page.getByRole("button", { name: "Save", exact: true }).click();

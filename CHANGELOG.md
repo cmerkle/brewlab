@@ -89,6 +89,13 @@
   so is what others in the household took. Grams from before dates were kept show as one line, so it adds up to the coffee page's number.
 - The coffee page's Freshness card is down to the bar and two short lines. The peak window, how long an open bag has left and your best cup are behind its ⓘ.
 - The tabs in Insights, Settings and Discover stay on one row and scroll sideways in a narrow browser window too, instead of wrapping. The mouse wheel scrolls them.
+- Back goes where it says: a brew opened from an Insights list returns to that list, the browser's Back steps through first-run setup, and Forward no longer lands on an empty page.
+- A recipe you're editing survives a page reload (a phone folding), a finished brew asks before it's discarded, and the same brew open in two windows can't replace what the first one saved.
+- With sign-in on, an open app picks up changes to what the household shares.
+- Brewing a logged cup again fits its pours to the water that was logged.
+- The bag form starts with the coffee; filling it in from a photo or link is one line that opens. The Brew Log's filters start with the date. The water library is a list like the gear library.
+- Insights: bars with a share are drawn against the whole, the caffeine limit's label is off the bars, and Compare two pairs its pickers.
+- Empty stars and scale stops are easier to see, long recipe names wrap, and an empty Stash or Brew Log says how to start.
 
 ## 0.25.1
 

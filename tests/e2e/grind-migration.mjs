@@ -17,6 +17,7 @@ assert.equal(response.status, 200, await response.text());
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices["iPhone 13"] });
 const p = await ctx.newPage();
+p.on("dialog", (d) => d.accept()); // leaving a form with something in it asks
 try {
   await p.goto(base);
   await p.evaluate(() => localStorage.setItem("brewlab.activeBrew", JSON.stringify({
@@ -51,7 +52,6 @@ try {
   const fits = await p.locator("#ge-unit-factor").evaluate((el) => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; });
   assert.ok(fits, "manual conversion field should fit the mobile viewport");
   await p.locator("#ge-unit-factor").fill("90");
-  p.once("dialog", (dialog) => dialog.accept());
   const converted = p.waitForResponse((r) => r.url().endsWith("/api/gear/custom/convert-to-clicks") && r.request().method() === "POST");
   await p.getByRole("button", { name: "Convert saved settings to clicks…" }).click();
   assert.equal((await converted).status(), 200);

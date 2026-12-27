@@ -1219,7 +1219,7 @@ export function brewRouter(db: DB) {
     if (opId != null && (typeof opId !== "string" || !/^[\w-]{8,64}$/.test(opId))) return bad(res, "Invalid operation id.");
     // A retry of a save already made (the reply was lost, or a brew kept on the phone while offline): the same brew, not a second
     // one. Edits made to the form since then go onto that brew, unless it was edited in the log after it was saved.
-    const { opId: _op, forUser: _for, repair, ...content } = req.body ?? {};
+    const { opId: _op, forUser: _for, repair, firstTry, ...content } = req.body ?? {};
     const hash = crypto.createHash("sha256").update(JSON.stringify(content)).digest("hex");
     const op = opId ? db.prepare("SELECT userId, brewId, hash, edited FROM brew_ops WHERE opId=?").get(opId) as { userId: number; brewId: number; hash: string; edited: number } | undefined : undefined;
     if (op && op.userId !== uid) return bad(res, "That operation id was already used.", 409);
@@ -1229,6 +1229,8 @@ export function brewRouter(db: DB) {
       if (!ex) return bad(res, "This brew was already saved, then deleted.", 410);
       const changed = op.hash !== hash;
       if (changed) {
+        // The same brew open in two windows: the second one has never been sent, so this isn't a retry and would replace what the first saved.
+        if (firstTry === true) return bad(res, "This brew was already saved from another window. Edit it in the Brew Log to change it.", 409);
         if (op.edited) return bad(res, "This brew is already in your log and was edited there since. Make any other changes there.", 409);
         const e = editBrew(ex, body, uid, () => db.prepare("UPDATE brew_ops SET hash=? WHERE opId=?").run(hash, opId));
         if (e) return bad(res, e.error, e.status);

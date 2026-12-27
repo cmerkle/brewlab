@@ -173,8 +173,10 @@ try {
   await details(p).getByRole("button", { name: /Twin Hills/ }).click();
   await p.getByTestId(`brew-page-${brew.id}`).waitFor();
   await p.goBack();
+  await dialog.getByRole("heading", { name: "Origins: Ethiopia" }).waitFor(); // Back returns to the list it was opened from
+  await p.goBack();
+  await dialog.waitFor({ state: "detached" });
   await origins.locator(".donut").waitFor();
-  assert.equal(await p.getByRole("dialog").count(), 0, "Back returns directly to Insights");
 
   await choose("Bars");
   await origins.getByRole("button", { name: originMark }).tap();

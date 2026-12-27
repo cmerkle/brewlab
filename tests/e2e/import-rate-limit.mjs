@@ -23,6 +23,7 @@ try {
   assert.equal(await page.locator("#c-url").inputValue(), link);
   await page.goto(`${base}/#/brew/stash`);
   await page.getByRole("button", { name: "Add a bag" }).click().then(() => page.getByTestId("add-new").click());
+  await page.getByTestId("bag-import").click();
   await page.locator("#bf-link").fill(link);
   await checkRow();
   await page.getByRole("button", { name: "Fetch", exact: true }).click();

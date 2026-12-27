@@ -103,7 +103,7 @@ Missing gear, or have a source for a grind range? Add it to your own Brewlab, th
 
 ## CoffeeJSON coffees and recipes
 
-[CoffeeJSON](https://coffeejson.org) is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens a link, a QR code (scanned live with the camera, or from a photo) or a `.json`/`.coffeejson` file from the + menu on Recipes or the Stash → *Import from CoffeeJSON…*.
+[CoffeeJSON](https://coffeejson.org) is an open format for coffees and brew recipes that roasters, apps and sites use. Brewlab opens a link, a QR code (scanned live with the camera, or from a photo) or a `.json`/`.coffeejson` file from the + menu on Recipes or the Stash → *Import CoffeeJSON…*.
 
 - **Recipes** open unsaved in the recipe editor, matched to your gear. You get the recipe's own setting when you have the same grinder, Brewlab's conversion when it knows the recipe's grinder (labelled as Brewlab's), and an empty setting (with the size the recipe gives, like "medium-fine") when it can't tell.
 - **Coffees** (a roaster's bag) go to your Stash through the bag editor, and their recipes open linked to the bag.
@@ -290,7 +290,7 @@ Under **Settings → Data → Backups** you can *Back up now*, download or delet
 docker compose cp brewlab:/data ./brewlab-data-copy
 ```
 
-**Moving some items, not everything:** an item's ⋯ menu → *Export Brewlab JSON…* saves it (with the gear, water and coffee it uses) as a Brewlab JSON file, and the + on the Recipes, Stash, Gear and Water pages → *Import from Brewlab JSON…* adds such a file next to what's already there. *Settings → Data → Move items between Brewlabs* exports any or all of them at once. Items you already have are skipped, and links between items in the file are kept. The file keeps everything Brewlab knows about an item: grind category, grind ranges, water recipes and their concentrates. Personal bag details are only included when you tick them.
+**Moving some items, not everything:** an item's ⋯ menu → *Export Brewlab JSON…* saves it (with the gear, water and coffee it uses) as a Brewlab JSON file, and the + on the Recipes, Stash, Gear and Water pages → *Import Brewlab JSON…* adds such a file next to what's already there. *Settings → Data → Move items between Brewlabs* exports any or all of them at once. Items you already have are skipped, and links between items in the file are kept. The file keeps everything Brewlab knows about an item: grind category, grind ranges, water recipes and their concentrates. Personal bag details are only included when you tick them.
 
 To restore a snapshot: stop the app, copy it over `/data/brewlab.db` (delete any `brewlab.db-wal` / `-shm` beside it), make sure it's owned by the app user (uid 1000), and start again:
 

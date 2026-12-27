@@ -43,6 +43,7 @@
   --corr-neg: #017ca8;
   /* numbers on the answer-spread shades, stops 1–5 (palette() distInk) */
   --dist-ink-1: #241a13; --dist-ink-2: #241a13; --dist-ink-3: #241a13; --dist-ink-4: #241a13; --dist-ink-5: #ffffff;
+  --control-line: color-mix(in srgb, var(--muted) 80%, var(--surface)); /* the outline of something to tap that isn't picked: 3:1 on cards */
   --chart-track: #efe7de;
   color-scheme: light;
 }
@@ -468,7 +469,7 @@ button.icon { border: 0; background: none; font-size: var(--fs-section); padding
 .stars .rstar.on > span { color: var(--rating); }
 /* Input: bigger stars, each split into two tap zones (left = half, right = whole). */
 .stars.input { gap: 0; }
-.stars.input .rstar { position: relative; display: inline-grid; place-items: center; width: 38px; height: 42px; font-size: var(--fs-glyph); color: var(--line); }
+.stars.input .rstar { position: relative; display: inline-grid; place-items: center; width: 38px; height: 42px; font-size: var(--fs-glyph); color: var(--control-line); }
 .stars.input .rstar > span { line-height: 1; pointer-events: none; }
 .stars.input .rstar button { position: absolute; top: 0; bottom: 0; width: 50%; min-height: 0; height: auto; padding: 0; border: 0; border-radius: 0; background: none; }
 .stars.input .rstar button.lh { left: 0; }
@@ -569,7 +570,7 @@ button.pour-btn:disabled { opacity: .4; }
 .row-main > span { display: block; width: 100%; max-width: 100%; }
 .recipe .row-main:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .row-main, button.choice:not(.primary) { color: var(--text); }
-.row-title { font-weight: 700; font-size: var(--fs-body); letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-title { font-weight: 700; font-size: var(--fs-body); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .row-body { border-top: 1px solid var(--line); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
 .star { border: 0; background: none; color: var(--muted); opacity: .55; padding: 6px; min-height: 0; display: inline-grid; place-items: center; }
 .star.on { opacity: 1; }
@@ -697,7 +698,7 @@ details.card summary { cursor: pointer; font-weight: 600; }
 ul.lib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 ul.lib-list li { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--surface); border: 0; border-radius: var(--card-radius); }
 .lib-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.lib-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-main strong { overflow-wrap: anywhere; }
 
 /* ---------- first-run setup & settings ---------- */
 .setup-body { max-width: 640px; margin: 0 auto; width: 100%; }
@@ -847,7 +848,8 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .chart { position: relative; width: 100%; min-width: 0; }
 .chart svg { display: block; overflow: visible; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
-.chart .column-reference { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; }
+.chart .column-reference { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .column-reference.under { stroke: var(--surface); stroke-width: 4; stroke-dasharray: none; }
 .chart .axis { stroke: var(--muted); stroke-opacity: .5; stroke-width: 1; }
 .chart .tick { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .taste-plot-ends { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-label); overflow-wrap: anywhere; }
@@ -884,7 +886,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .barlist-line { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-secondary); }
 .barlist-name { min-width: 0; overflow-wrap: anywhere; }
 .barlist-fig { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.barlist-track { height: 10px; }
+.barlist-track { height: 10px; background: var(--chart-track); border-radius: 0 4px 4px 0; overflow: hidden; }
 .barlist-sub { font-size: var(--fs-small); margin-top: -1px; }
 .barlist-track span { display: block; height: 100%; background: var(--chart-1); border-radius: 0 4px 4px 0; }
 .heatmap { --hm-cell: 22px; display: grid; gap: 3px; align-items: stretch; font-size: var(--fs-label); }
@@ -985,7 +987,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
    pickers as plain text with a chevron). Long inputs (notes, tags) stack inside their row. */
 .fullscreen:has(.fs-body .grouped) { background: var(--bg); }
 .fullscreen:has(.fs-body .grouped) .fs-head, .fullscreen:has(.fs-body .grouped) .fs-foot { background: var(--bar); }
-.fs-body > .grouped { max-width: 680px; }
+.fs-body > .grouped, .fullscreen:has(.fs-body > .grouped) .fs-foot > * { max-width: 680px; }
 .stack.grouped { gap: 16px; }
 div.group { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--card-radius); min-width: 0; }
 div.group:empty { display: none; }
@@ -1068,7 +1070,7 @@ div.group > .tag-field .tag-chips { margin-top: 2px; }
 div.group > .toggles { padding-top: 8px; padding-bottom: 10px; }
 div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; font-size: var(--fs-secondary); border-radius: 0; background: none; }
 .grouped > .who-drank { background: var(--surface); border-radius: var(--card-radius); padding: 8px 16px 10px; }
-.grouped > section.import { background: var(--surface); border-radius: var(--card-radius); padding: 14px 16px; }
+.grouped > .import-fold > section.import { background: none; padding: 0; }
 /* A block that isn't rows (the gear editor's range table, estimates) sits on a card of its own. */
 .grouped > .image-picker, .grouped > .photo-row { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
 .fs-body > .ratio-calculator { width: 100%; max-width: 540px; }
@@ -1443,8 +1445,8 @@ div.group > .slider-fields { flex-direction: column; align-items: stretch; gap: 
 .scale-end:first-child { text-align: right; }
 .scale-stops { display: inline-flex; align-items: center; gap: 6px; position: relative; }
 .scale-stops::before { content: ""; position: absolute; left: 14px; right: 14px; top: 50%; border-top: 2px solid var(--fill); z-index: 0; }
-button.scale-stop { position: relative; z-index: 1; width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 50%; background: var(--surface); border: 2px solid var(--fill); }
-button.scale-stop.target { border-style: dashed; border-color: var(--muted); }
+button.scale-stop { position: relative; z-index: 1; width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border-radius: 50%; background: var(--surface); border: 2px solid var(--control-line); }
+button.scale-stop.target { border-style: dashed; border-color: var(--text); }
 button.scale-stop.on { background: var(--chart-1); border: 2px solid var(--chart-1); }
 button.scale-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .scale-middle { text-align: center; margin-top: -2px; max-width: 420px; width: 100%; margin-left: auto; margin-right: auto; }
@@ -1487,6 +1489,11 @@ table.plain-table td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line)
 span.block { display: block; }
 .group details > label.check { flex-direction: row-reverse; justify-content: space-between; gap: 12px; padding: 4px 0; } /* name left, box right, like the row above them */
 div.group > details:last-child { padding-bottom: 8px; }
+@media (pointer: coarse) { .mouse-only { display: none; } }
+/* The bag form's import: one quiet line until it's wanted. */
+details.import-fold { background: var(--surface); border-radius: var(--card-radius); padding: 0 16px; }
+details.import-fold > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--accent-text); }
+details.import-fold[open] { padding-bottom: 14px; }
 /* A notes box in a .stack-sm panel (the gear editor's "How the estimates were worked out") takes the full width. */
 .stack-sm > .field:has(> textarea) { align-self: stretch; }
 
@@ -1665,6 +1672,9 @@ button.tp-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: 
 .taste-ref line { stroke: var(--muted); stroke-width: 1.25; stroke-dasharray: 4 3; }
 .taste-ref text { font-size: 10px; fill: var(--muted); }
 .tick.taste-count { font-size: 9.5px; }
+.chart-controls:has(> [data-testid="taste-pair"]) { flex-direction: column; align-items: stretch; }
+.taste-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.taste-pair .taste-pick, .taste-pair select { min-width: 0; width: 100%; }
 .taste-compare-heads { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .taste-compare-heads .stat-tile { background: var(--surface-2); border-radius: var(--radius-control); padding: 8px 10px; min-width: 0; }
 .taste-compare-heads .stat-label { display: flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }

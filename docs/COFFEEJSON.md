@@ -16,7 +16,7 @@ the recipe's own number, and microns are never applied to a dial.
 
 ## Opening
 
-*Import from CoffeeJSON…* in the + menu on Recipes and on the Stash (also on an empty Recipes page) opens the
+*Import CoffeeJSON…* in the + menu on Recipes and on the Stash (also on an empty Recipes page) opens the
 same sheet. It takes a link, a QR code or a `.json` / `.coffeejson` file, and the
 server decodes it (`POST /api/coffeejson/read {text, langs}`).
 

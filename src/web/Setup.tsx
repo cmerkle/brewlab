@@ -33,17 +33,39 @@ export function Setup({ member = false }: { member?: boolean } = {}) {
   const { setup, reloadSetup, reload, act } = useData();
   const { me, reload: reloadMe } = useMe();
   const STEPS: readonly string[] = member ? MEMBER_STEPS : HOUSEHOLD_STEPS;
-  const [step, setStep] = useState(0);
+  // Each step is a history entry, so the browser's Back goes to the one before, and a reload stays on it.
+  const at = () => { const n = history.state?.brewlabSetup; return typeof n === "number" && n > 0 && n < STEPS.length ? n : 0; };
+  const [step, setStep] = useState(at);
   const mainRef = useRef<HTMLElement>(null);
-  const goto = (n: number) => {
+  const show = (n: number) => {
     setStep(n);
     window.dispatchEvent(new Event(SCREEN_CHANGED));
     window.scrollTo(0, 0);
     mainRef.current?.scrollTo(0, 0);
   };
+  const goto = (n: number) => {
+    if (n === step - 1) return history.back(); // the entry this step added
+    history.pushState({ brewlabSetup: n }, "");
+    show(n);
+  };
+  const shown = useRef(step);
+  shown.current = step;
+  useEffect(() => {
+    // A dialog's own entry (it carries no step) and the way back out of one change nothing here.
+    const on = () => { if (!history.state?.brewlabDialogDepth && at() !== shown.current) show(at()); };
+    window.addEventListener("popstate", on);
+    return () => window.removeEventListener("popstate", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Setup is over: Back from the app doesn't walk through its steps. */
+  const leaveSteps = async () => {
+    const n = at();
+    if (!n) return;
+    await new Promise<void>((done) => { const t = setTimeout(done, 500); window.addEventListener("popstate", () => { clearTimeout(t); done(); }, { once: true }); shown.current = 0; history.go(-n); });
+  };
   const finish = () =>
     act(async () => {
       await api.post(member ? "/api/auth/me/welcomed" : "/api/setup/complete");
+      await leaveSteps();
       await Promise.all([reloadSetup(), reload(), reloadMe()]);
       location.hash = "#/brew/recipes";
     });

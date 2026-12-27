@@ -13,7 +13,7 @@ import { keepForLater, newOpId, sendBrew, type SavedBrew } from "./brewQueue";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
-import { Switch, FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
+import { SCREEN_CHANGED, Switch, FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
 import { fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { DrankAmounts, pickKeys } from "./Drank";
@@ -77,11 +77,16 @@ export interface BrewPlan {
   aidenProgram?: AidenProfile | null;
 }
 
+/** A saved brew whose pours go past its water (they were written for a bigger recipe, or by another app): the same pours for the water it says. */
+const fitSteps = (steps: Step[], waterG: number): Step[] => {
+  const last = Math.max(0, ...steps.map((s) => s.targetWaterG ?? 0));
+  return waterG > 0 && last > waterG + 1 ? scaleSteps(steps, last, waterG) : steps;
+};
 export const planFromRecipe = (r: Recipe): BrewPlan => ({ ...r, recipeId: r.id });
 export const planFromBrew = (b: Brew): BrewPlan => ({
   recipeId: b.recipeId, name: b.recipeName || "Re-brew", brewerId: b.brewerId, brewerName: b.brewerName, method: b.method,
   coffee: b.coffee, doseG: b.doseG, waterG: b.waterG, tempC: b.tempC, grinderId: b.grinderId, grinderName: b.grinderName,
-  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, preGround: b.preGround, grindSize: b.grindSize, grindTimeSec: b.grindTimeSec, steps: brewedSteps(b.steps ?? [], b.timeline), replay: true, sourceBrewId: b.id, inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
+  grindSetting: b.grindSetting, grindSecondary: b.grindSecondary, preGround: b.preGround, grindSize: b.grindSize, grindTimeSec: b.grindTimeSec, steps: fitSteps(brewedSteps(b.steps ?? [], b.timeline), b.waterG), replay: true, sourceBrewId: b.id, inventoryId: b.inventoryId, waterId: b.waterId, waterName: b.waterName,
   targetSec: b.targetSec ?? null, drink: b.drink ?? null, milkG: b.milkG ?? null, milkType: b.milkType ?? null, aidenProgram: b.aidenProgram ?? null,
 });
 
@@ -393,6 +398,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const methodFor = (g: number) => aiden && !cold && g ? BASKET_METHOD[basketFor(g)] : planMethod;
   const method = methodFor(aidenWater), otherBasket = method !== planMethod;
   const [phase, setPhase] = useState<"setup" | "timer" | "aiden" | "machine" | "log" | "done">(resume?.phase ?? (startAtLog ? "log" : startAtTimer && !aiden ? (automatic ? "machine" : "timer") : "setup"));
+  useEffect(() => { window.dispatchEvent(new Event(SCREEN_CHANGED)); }, [phase]); // another screen: messages about the last one go
   // The earlier brew whose "For next time" suggestion this brew applied (Brew setup's Apply).
   const [trialUndo, setTrialUndo] = useState<TrialUndo | null>(resume?.trialUndo ?? null);
   const [suggestionFrom, setSuggestionFrom] = useState<number | null>(resume?.suggestionFrom ?? null);
@@ -509,6 +515,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const cur = steps[currentIdx];
   const concurrent = steps.map((step, i) => ({ step, i, time: times[i] })).filter((item, i) => i <= currentIdx && item.time === times[currentIdx]);
   const next = steps[currentIdx + 1];
+  // The next step says its grams only if it pours: one that keeps the water so far ("Press") has nothing to add.
+  const nextPours = next?.targetWaterG != null && next.targetWaterG !== Math.max(0, ...steps.slice(0, currentIdx + 1).map((s) => s.targetWaterG ?? 0));
   const stepStart = times[currentIdx] ?? 0;
   const nextAt = times[currentIdx + 1] ?? 0;
   const stepProgress = next ? Math.min(1, Math.max(0, (elapsed - stepStart) / Math.max(1, nextAt - stepStart))) : 1;
@@ -654,6 +662,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     if (startAt && !confirm("Go back? The time will be discarded.")) return;
     setPhase("setup"); setStartAt(null); setEndAt(null);
   };
+  /** Leaving the log form for good: a timed brew, or anything typed, is only here. */
+  const mayDiscard = () => !(startAt || notes.trim() || rating != null) || confirm("Discard this brew? It hasn't been saved.");
   const close = () => {
     // A brew logged without the timer goes back to setup (nothing is lost but the log form).
     if (phase === "log" && !startAt && (!resume || notStarted(resume))) { setPhase("setup"); return; }
@@ -666,6 +676,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
       setPhase("setup"); setStartAt(null); clearActiveBrew();
       return;
     }
+    if (phase === "log" && !mayDiscard()) return;
     clearActiveBrew();
     onClose(savedToLog.current);
   };
@@ -702,7 +713,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
         ...(aiden && !cold && !startAt ? { aidenProgram: aidenRan() } : {}),
       };
       let b: SavedBrew;
-      try { b = await sendBrew(body, opId, uid); }
+      try { b = await sendBrew(firstSave == null ? { ...body, firstTry: true } : body, opId, uid); }
       catch (e) {
         const kept = keepForLater(e, uid, opId, body);
         if (!kept) throw e;
@@ -883,7 +894,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           <button className="primary block" onClick={() => onClose(true)} data-testid="advice-done">Done</button>
         ) : (
           <div className="row">
-            <button onClick={() => { clearActiveBrew(); onClose(); }}>Discard</button>
+            <button onClick={() => { if (!mayDiscard()) return; clearActiveBrew(); onClose(); }}>Discard</button>
             <button className="primary grow" disabled={saving || uploadingPhoto || (!brewerDrank && !drinkers.length)} onClick={save}>{saving ? "Saving…" : "Save brew"}</button>
           </div>
         )
@@ -1032,12 +1043,12 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               {holding ? (
                 <>
                   <div className="next-count" data-testid="wait-count">+{fmtTime(elapsed - nextAt)}</div>
-                  <div>Waiting — tap <strong>Next step now</strong> for <strong>{next.label}</strong>{next.targetWaterG != null ? ` → ${fmtG(next.targetWaterG)} g` : ""}</div>
+                  <div>Waiting — tap <strong>Next step now</strong> for <strong>{next.label}</strong>{nextPours ? ` → ${fmtG(next.targetWaterG!)} g` : ""}</div>
                 </>
               ) : (
                 <>
                   <div className="next-count">{fmtTime(nextAt - elapsed)}</div>
-                  <div>{waitFor != null ? "then wait for " : "until "}<strong>{next.label}</strong>{next.targetWaterG != null ? ` → ${fmtG(next.targetWaterG)} g` : ""}</div>
+                  <div>{waitFor != null ? "then wait for " : "until "}<strong>{next.label}</strong>{nextPours ? ` → ${fmtG(next.targetWaterG!)} g` : ""}</div>
                 </>
               )}
               {running && (

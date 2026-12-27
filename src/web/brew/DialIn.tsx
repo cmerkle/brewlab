@@ -47,11 +47,11 @@ export function DialIn({ bag, brews, win, dialogs }: {
   return (
     <section className="card dial-in" data-testid="coffee-dial-in">
       <div className="card-head"><h3>Dialing in</h3></div>
-      <DialSummary rated={rated} />
       <div className="seg dial-tabs" role="tablist" aria-label="Dialing in view">
         {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "on" : ""} onClick={() => setTab(t.id)} data-testid={`dial-tab-${t.id}`}>{t.label}</button>)}
       </div>
       <div role="tabpanel" aria-label={TABS.find((t) => t.id === tab)!.label}>
+        {tab === "best" && <DialSummary rated={rated} />}
         {tab === "best" && <BestTab bag={bag} brews={brews} fmt={fmt} gear={gear} dialogs={dialogs} onAll={() => setTab("progress")} />}
         {tab === "settings" && <SettingsTab bag={bag} filter={filter} gear={gear} win={win} fmt={fmt} dialogs={dialogs} />}
         {tab === "compare" && <CompareTab bag={bag} brews={brews} gear={gear} fmt={fmt} dialogs={dialogs} />}

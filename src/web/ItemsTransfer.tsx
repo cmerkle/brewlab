@@ -94,7 +94,7 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
     <FullScreen title={main ? `Export ${main.name}` : "Export items"} onClose={onClose}
       footer={<div className="row"><button onClick={onClose}>Cancel</button><button className="primary grow" disabled={!total} onClick={download} data-testid="items-download">Download {total} item{total === 1 ? "" : "s"}</button></div>}>
       <div className="stack grouped" data-testid="items-export-sheet">
-        <p className="muted small">{main ? "A Brewlab JSON file, to import into another Brewlab (+ → Import from Brewlab JSON). What it uses goes along, so its links still work there; untick what you don't want." : "A recipe keeps its links to the gear, water and coffee exported with it."} Photos aren't included.</p>
+        <p className="muted small">{main ? "A Brewlab JSON file, to import into another Brewlab (+ → Import Brewlab JSON). What it uses goes along, so its links still work there; untick what you don't want." : "A recipe keeps its links to the gear, water and coffee exported with it."} Photos aren't included.</p>
         {ITEM_KINDS.map((k) => data[k].length > 0 && (
           <div className="group" key={k}>
             <label className="check">

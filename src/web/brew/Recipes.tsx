@@ -15,6 +15,7 @@ import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
+import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Brew, type Recipe } from "../api";
 import { useData, useDemo, NumInput, WaterInput, Field, FullScreen, ErrorBox, getPref, setPref, useAction, SearchInput, Glyph, useTemp, TempInput, useVocab, confirmDiscard, fmtRating, relativeDayLabel, fmtTime, Menu, AutoTextarea, TimeInput } from "../ui";
@@ -50,6 +51,16 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
   const [q, setQ] = useState("");
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
   const [editing, setEditing] = useState<Recipe | "new" | null>(null);
+  // An editor that was open when the page reloaded (a phone folding) comes back with what was typed.
+  const [reopened, setReopened] = useState<Reopen | null>(null);
+  const looked = useRef(false);
+  useEffect(() => {
+    if (looked.current || !loaded) return;
+    looked.current = true;
+    const r = reopenFor(["recipe-form"]), was = r?.id == null ? null : recipes.find((x) => x.id === r.id && x.mine !== false);
+    if (!r || (r.id != null && !was)) return;
+    setReopened(r); setEditing(was ?? "new");
+  }, [loaded, recipes]);
   useAction("new-recipe", () => setEditing("new"));
   // CoffeeJSON: open what someone sent (its recipes open as unsaved drafts in the editor; its coffees can go to the Stash).
   const [importing, setImporting] = useState(false);
@@ -130,7 +141,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
         </section>
       ))}
       {brewing && <ScaleDialog plan={brewing} onClose={() => setBrewing(null)} onEditGrinder={(id) => { setBrewing(null); onEditGrinder(id); }} />}
-      {editing && <RecipeEditor recipe={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && <RecipeEditor recipe={editing === "new" ? null : editing} keep resume={reopened?.state} onClose={() => { setEditing(null); setReopened(null); }} />}
       {brewLink && <ImportBrewLink onClose={() => setBrewLink(false)} />}
       {importing && <CoffeeJsonFlow onClose={() => setImporting(false)} onEditGrinder={(id) => { setImporting(false); onEditGrinder(id); }} />}
       {library && <LibraryRecipes onClose={() => setLibrary(false)} />}
@@ -153,7 +164,7 @@ function NoRecipes({ onNew, onImport }: { onNew: () => void; onImport: () => voi
       <div className="row wrap">
         <button className="primary" onClick={() => setStarters(true)} data-testid="add-starters">Add starter recipes…</button>
         <button onClick={onNew}>New recipe</button>
-        <button onClick={onImport} data-testid="cj-import-open-empty">Import from CoffeeJSON…</button>
+        <button onClick={onImport} data-testid="cj-import-open-empty">Import CoffeeJSON…</button>
       </div>
       {starters && (
         <FullScreen title="Starter recipes" onClose={() => setStarters(false)}>
@@ -311,7 +322,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
 
 /* ------------------------------ Editor ------------------------------ */
 
-export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, sourceNote, carried, aidenDraft, aidenLink, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; /** Where an unsaved `initial` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
+export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, sourceNote, carried, aidenDraft, aidenLink, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs, keep = false }: { /** Comes back after a reload (its page reopens it with `resume`). */ keep?: boolean;  recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; /** Where an unsaved `initial` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
   /** The CoffeeJSON element an opened recipe came from: saved with it, so sharing it sends what came in. */ carried?: unknown; /** Its settings for the Aiden (the assistant's, a brew.link's). */ aidenDraft?: AidenProfile | null; /** The brew.link they came from. */ aidenLink?: string | null } & DraftProps) {
   const source = draft ?? recipe ?? initial;
   const { gear, bags, limits, reload, toast, settings, recipes: allRecipes } = useData();
@@ -363,7 +374,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const grindOrigin = useRef({ grinderId: f.grinderId, grindSetting: f.grindSetting, ...bladeValue(f) });
   // Separate adjustments belong to their grinder; retain edits when switching away and back.
   const secondaryByGrinder = useRef(new Map<string, string>(f.grinderId ? [[f.grinderId, f.grindSecondary]] : []));
-  const initialForm = useRef(JSON.stringify(f));
+  const initialForm = useRef<string>(keep && resume?.initial ? resume.initial : JSON.stringify(f));
   const savedTiming = useRef(timePct);
   // An AI recommendation that was never saved is lost on close, so ask even when it's untouched.
   const unsavedDraft = draft != null && savedId == null;
@@ -441,6 +452,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const itsGrinder = grinders.find((g) => g.id === f.grinderId), blade = byBlade(itsGrinder, f);
   const brewVocab = useBrewVocab();
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
+  useKeepForReload(keep ? "recipe-form" : null, recipe?.id ?? null, { f, base: base.current, aiden: prog, initial: initialForm.current });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
   const grindBasket = useRef<{ method: string; setting: number | null } | null>(null);
   const setAidenAmounts = (doseG: number | null, waterG: number, basket: AidenBasket) => {

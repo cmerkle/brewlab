@@ -21,6 +21,7 @@ const withoutGrinder = await blank.json();
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ ...devices["iPhone 13"] });
 const page = await ctx.newPage();
+page.on("dialog", (d) => d.accept()); // leaving a form with something in it asks
 try {
   await page.goto(`${base}/#/brew/recipes`);
   const blankCard = page.getByTestId(`recipe-${withoutGrinder.id}`);

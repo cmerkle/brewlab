@@ -221,8 +221,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Bag and candidate forms submit both elevation bounds for API validation. Bag seeds preserve a lone component's valid pair together
   and keep invalid component ranges in notes. *Add to inventory* (`addToInventory`) puts them on the bag.
 - **CoffeeJSON** (docs/COFFEEJSON.md; `src/shared/coffeejson.ts` read/write, `src/server/routes-coffeejson.ts`, `src/web/brew/CoffeeJson.tsx`):
-  opened from the + menu on Recipes and the Stash (*Import from CoffeeJSON…*, `add-coffeejson` → `fireAction("open-coffeejson")`, next to
-  Import from Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.4 written) and ask before departing from it; the one deliberate departure is grind conversion
+  opened from the + menu on Recipes and the Stash (*Import CoffeeJSON…*, `add-coffeejson` → `fireAction("open-coffeejson")`, next to
+  Import Brewlab JSON; also the empty Recipes card), never from inside the blank editors; follow the format's spec (1.x read, 1.4 written) and ask before departing from it; the one deliberate departure is grind conversion
   (owner's decision: the format defines none; Brewlab converts, always showing the sender's setting as written and labelling the result as
   Brewlab's conversion; microns never applied to a dial). `POST /api/coffeejson/read {text, langs, today}` (the device day must be a calendar date, else the server day is used) (links decoded per the format's
   transport rules, never fetched; the format's failure `kind`s; a damaged entry is skipped, said and doesn't count, the rest is read; MAJOR.MINOR gate, major 1) → `{ beans, recipes,
@@ -605,9 +605,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   tab `--tab-min` (styles.css: 60px, 76px from 600px wide, 96px in short landscape), so a phone shows about five and More. The More
   page lists the tabs in More (`inMore`), in order, plus who's signed in. A tab in More (Discover included) gets ‹ Back. It follows app history, with More as the fallback for a direct visit. The tab bar keeps its last measured fit while the keyboard hides it.
 - **Title-bar actions** are rendered by App.tsx from the route (`headerActions()`), never
-  registered by pages. "+" on Recipes, Stash, Gear and Water is a menu (`Menu icon="plus"`): New … (testid `add-new`;
-  Gear and Water also `add-blank`) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water")`, and
-  Import from Brewlab JSON… (`add-import`); the Brew Log's + logs a brew directly. Pages handle actions with `useAction(...)`.
+  registered by pages. "+" on Recipes, Stash, Gear and Water is a menu (`Menu icon="plus"`), always in this order: New …, … library…, imports (testids `add-new`, and
+  on Gear and Water `add-new` is the library and `add-blank` the new one) → `fireAction("new-recipe" | "add-bag" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water")`, and
+  Import Brewlab JSON… (`add-import`); the Brew Log's + logs a brew directly. Pages handle actions with `useAction(...)`.
   Tests find buttons by aria-label.
 - **Time fields are m:ss** (`TimeInput` in ui.tsx, `clockDigits`/`fmtDigits`/`digitsToSec`/`fmtClock` in `src/shared/clock.ts`; owner's choices 2026-12-16): shown as m:ss (h:mm:ss from an hour) and typed as digits on the number pad that fill from the right like a microwave (3 → 0:03, 315 → 3:15; a pasted 3:15 works); seconds or minutes past 59 carry over (90 → 1:30 once the field is left); a tap selects the value so typing replaces it (also when a phone drops the selection: the first digit typed at a dropped caret starts a new time and Backspace clears it; paste, autofill and full replacements use the whole value, and composition updates the value on commit). Only the UI: values and the API stay whole seconds. A new seconds field uses `TimeInput`, not `NumInput`.
 - A short list of texts is `ListFields` (ui.tsx: a box per entry, ×, *+ Add*; owner's choice 2026-12-25), never one box with commas.
@@ -795,7 +795,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (aria-label "Back"), a history entry, and the left-edge swipe (`useEdgeSwipeBack`; it only counts if the screen kept its size since the touch began: a fold
   or rotation moves a resting thumb's coordinates, which closed Brew setup on an iPhone Duo). After a reload, `dropLeftoverDialogs` (main.tsx, before the first render) steps off the old dialogs' history entries. Never put the only exit at the
   top-right (Dynamic Island). The swipe only counts if the screen kept its size since the touch began (a fold or rotation moves a resting
-  thumb's coordinates; it closed Brew setup on an iPhone Duo). Nested dialogs render as overlays. Pages reached from a bag or brew label the Back button with their parent.
+  thumb's coordinates; it closed Brew setup on an iPhone Duo). Nested dialogs render as overlays. A page reached from another names it (`backLabel` in App.tsx, from `brewlabFrom` on the history entry). Forward onto a closed dialog's entry steps back.
+  A brew or bag opened from an Insights list comes back to that list (`drillLeft`). A message (`toast`) goes with its screen: one from before the last tap is cleared by a new page or `SCREEN_CHANGED`.
+  Leaving Save to Brew Log asks once it's timed or something is typed; the same brew saved from a second window is refused (`firstTry` in the body, 409).
 - WebKit runs: `docker run --rm --network host -v <e2e>:/e2e -w /e2e -e BROWSER=webkit -e BASE=…
   mcr.microsoft.com/playwright:v1.55.1-jammy node …`. Linux WebKit can't synthesize Touch events
   and emulated-viewport resizes go stale — harness limits, not app bugs.
@@ -847,7 +849,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   one (`defaultMethod`; library rule; kinds suggest one via `CATEGORY_METHOD`).
 - `recipes.method` / `gear_items.defaultMethod`: conversion needs to know which method range a
   setting sits in (e.g. a Switch as pour-over vs immersion).
-- **First-run setup** (`src/web/Setup.tsx`, `src/server/routes-setup.ts`): shown while
+- **First-run setup** (`src/web/Setup.tsx`, `src/server/routes-setup.ts`; each step is a history entry, `brewlabSetup`): shown while
   `meta.onboarded` isn't "1"; installs with data are marked onboarded at startup. Preferences in
   the `settings` table (`src/server/settings.ts`): tempUnit (DB always °C — use
   `useTemp`/`TempInput`), waterUnit (instance default; per-device g/oz pref wins), defaultRatio,

@@ -11,7 +11,8 @@ try {
   const open = async () => {
     await page.goto(`${base}/#/brew/stash`); await page.reload();
     await page.getByRole("button", { name: "Add a bag" }).click(); await page.getByTestId("add-new").click();
-    await page.locator("#bf-link").fill("https://roaster.example/products/morning");
+    await page.getByTestId("bag-import").click();
+  await page.locator("#bf-link").fill("https://roaster.example/products/morning");
   };
   const fetchIt = () => page.getByRole("button", { name: "Fetch", exact: true }).click();
   const price = () => page.locator("#bf-price").inputValue();
