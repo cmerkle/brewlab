@@ -105,6 +105,26 @@ try {
   const grams = [...steps.matchAll(/(\d+) g/g)].map((m) => Number(m[1]));
   assert.equal(Math.max(...grams), half, steps);
   assert.ok(new Set(grams).size > 2, `the pours keep their shares: ${steps}`);
+
+  // An empty bag offers Mark finished as its main button; finishing needs no verdict, and one that's given is logged.
+  const empties = [];
+  for (const name of ["Example empty one", "Example empty two"]) { const b = await post("inventory", { name, roaster: "Example", amountG: 20, openedDate: "2026-01-02" }); await post(`inventory/${b.id}/use`, { grams: 20 }); empties.push(b); }
+  await page.goto(`${base}/#/brew/stash`); await page.reload();
+  const card = page.getByTestId(`bag-${empties[0].id}`);
+  await card.getByTestId("bag-empty-finish").click();
+  assert.equal(await page.locator("#fin-notes").count(), 0);
+  await page.getByRole("button", { name: "Finish bag" }).click();
+  await card.waitFor({ state: "detached" });
+  await page.goto(`${base}/#/brew/stash/bag-${empties[1].id}`);
+  await page.getByTestId("coffee-finish").click();
+  await page.locator("#fin-verdict").selectOption({ index: 1 });
+  await page.locator("#fin-notes").fill("Example notes");
+  await page.getByRole("button", { name: "Finish bag" }).click();
+  await page.locator(".fullscreen").waitFor({ state: "detached" });
+  const [one, two] = await Promise.all(empties.map(async (b) => (await get("inventory")).find((x) => x.id === b.id)));
+  assert.ok(one.finishedDate && two.finishedDate);
+  const logged = JSON.stringify(await get("discover/tastings").catch(() => get("tastings")));
+  assert.ok(!logged.includes("Example empty one") && logged.includes("Example empty two"));
   assert.deepEqual(errors, []);
   console.log("flow: OK");
 } finally { await browser.close(); }

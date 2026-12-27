@@ -96,6 +96,9 @@
 - The bag form starts with the coffee; filling it in from a photo or link is one line that opens. The Brew Log's filters start with the date. The water library is a list like the gear library.
 - Insights: bars with a share are drawn against the whole, the caffeine limit's label is off the bars, and Compare two pairs its pickers.
 - Empty stars and scale stops are easier to see, long recipe names wrap, and an empty Stash or Brew Log says how to start.
+- An empty bag has a *Mark finished* button, and finishing one is a single button: saying how it was is optional.
+- For an Aiden, the basket is right under the brewer in the recipe editor, Brew setup and Log a brew.
+- Insights shows one place to start until you've logged a brew.
 
 ## 0.25.1
 

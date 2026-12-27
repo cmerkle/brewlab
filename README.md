@@ -350,7 +350,7 @@ Before tagging a release, rehearse the update on an older install: `scripts/upgr
 
 ## Contributing and bug reports
 
-Gear and grind ranges are the most useful contributions, and they're plain JSON: see [CONTRIBUTING.md](CONTRIBUTING.md). Found a bug? **Settings → App → About → Report a bug** opens a GitHub issue with your version and device filled in. Security problems: see [SECURITY.md](SECURITY.md).
+Gear and grind ranges are the most useful contributions, and they're plain JSON: see [CONTRIBUTING.md](CONTRIBUTING.md). Found a bug? **Settings → App → About → Report a bug** opens a GitHub issue with your version and device filled in. Security problems: see [SECURITY.md](SECURITY.md). Ideas for later releases are in [ROADMAP.md](ROADMAP.md).
 
 ## License
 

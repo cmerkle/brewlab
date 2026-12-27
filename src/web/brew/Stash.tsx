@@ -253,7 +253,7 @@ export function useBagWindow(b: Bag) {
 /** Low-stock estimate at the bag's usual dose, the same as What should I brew's. */
 export function stock(b: Bag, brews: Brew[], lowCups: number): { text: string; tone: "warn" } | null {
   if (b.remainingG == null || b.status === "finished") return null;
-  if (b.remainingG <= 0) return { text: "Empty: mark finished?", tone: "warn" };
+  if (b.remainingG <= 0) return null; // the card and the coffee's page offer Mark finished
   const left = Math.floor(b.remainingG / usualDose(b.id, brews));
   if (left <= lowCups || left <= 0) return { text: left <= 0 ? "Less than one brew left" : `About ${left} brew${left === 1 ? "" : "s"} left`, tone: "warn" };
   return null;
@@ -367,7 +367,7 @@ export function useBagActions(b: Bag, { canRecommend, onEdit, onDuplicate, page 
     <>
       {b.status !== "finished" && age.frozen && <button className={page ? undefined : "primary"} onClick={() => setStorage("thaw")}>Thaw…</button>}
       {b.status === "unopened" && <button onClick={markOpened}>Mark opened</button>}
-      {page && b.status !== "finished" && <button onClick={() => setFinishing(true)}>Mark finished</button>}
+      {page && b.status !== "finished" && <button className={b.remainingG != null && b.remainingG <= 0 ? "primary" : undefined} data-testid="coffee-finish" onClick={() => setFinishing(true)}>Mark finished</button>}
       {b.status === "finished" && <button className={page ? undefined : "primary"} onClick={unfinish}>Back to stash</button>}
     </>
   );
@@ -416,9 +416,7 @@ export function Remaining({ b, act }: { b: Bag; act: ReturnType<typeof useBagAct
       sub: b.amountG != null ? `of ${b.amountG} g` : undefined,
     }}>
       {b.remainingG == null && !act.sizing && <button type="button" className="link small" onClick={act.startSizing}>Add bag size</button>}
-      {empty ? (
-        <button type="button" className="link small" onClick={act.startFinishing} data-testid="bag-empty-finish">Empty: mark finished?</button>
-      ) : act.canUse && !act.using && (
+      {!empty && act.canUse && !act.using && (
         <button type="button" className="link small" onClick={act.startUsing} aria-label={`Use coffee from ${b.name}`}>Use some</button>
       )}
       {b.unloggedG !== 0 && b.remainingG != null && (
@@ -470,7 +468,7 @@ function BagCard({ b, photos, canRecommend, onBrew, onEdit, onDuplicate }: { b: 
         ) : (
           <span data-testid="bag-remaining">{!actions.sizing && <button type="button" className="link" onClick={actions.startSizing}>Add bag size</button>}</span>
         )}
-        {low && (empty ? <button type="button" className="link small" onClick={actions.startFinishing} data-testid="bag-low">{low.text}</button> : <span data-testid="bag-low">{low.text}</span>)}
+        {low && <span data-testid="bag-low">{low.text}</span>}
       </div>
       </div>
       {b.tastingNotes.length > 0 && (
@@ -483,7 +481,8 @@ function BagCard({ b, photos, canRecommend, onBrew, onEdit, onDuplicate }: { b: 
       <div className="row wrap card-actions">
         {/* A finished or frozen bag leads with what brings it back to use (Back to stash / Thaw…; owner's choice 2026-12-18), Brew after it. */}
         {restore && actions.buttons}
-        <button type="button" className={restore ? undefined : "primary"} onClick={onBrew}>Brew</button>
+        {empty && !restore && <button type="button" className="primary" onClick={actions.startFinishing} data-testid="bag-empty-finish">Mark finished</button>}
+        <button type="button" className={restore || empty ? undefined : "primary"} onClick={onBrew}>Brew</button>
         {!restore && actions.buttons}
       </div>
       {actions.dialogs}
@@ -663,7 +662,8 @@ function FinishDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const finish = async (withVerdict: boolean) => {
+  const finish = async () => {
+    const withVerdict = verdict !== "";
     setError(null);
     setBusy(true);
     try {
@@ -679,17 +679,16 @@ function FinishDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   };
   return (
     <FullScreen title={`Finish ${bag.name}`} onClose={onClose}
-      footer={<div className="row"><button disabled={busy} onClick={() => finish(false)}>Finish without logging</button><button className="primary grow" disabled={busy || !verdict} onClick={() => finish(true)}>Finish &amp; log</button></div>}>
+      footer={<div className="row"><button onClick={onClose}>Cancel</button><button className="primary grow" disabled={busy} onClick={finish}>Finish bag</button></div>}>
       <div className="stack grouped">
-        <p>How was it? Logging a verdict adds it to the Discover tasting log, so the weekly board won't suggest it again and learns what you like.</p>
         <div className="group">
-        <Field label="Verdict" htmlFor="fin-verdict">
+        <Field label="How was it?" htmlFor="fin-verdict" info="Optional. Your answer goes in Discover's tasting log, so the weekly board learns what you like and won't suggest this coffee again.">
           <select id="fin-verdict" value={verdict} onChange={(e) => setVerdict(e.target.value)}>
-            <option value="">Choose…</option>
+            <option value="">Skip</option>
             {VERDICTS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
           </select>
         </Field>
-        <Field label="Notes" htmlFor="fin-notes"><textarea id="fin-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What stood out?" /></Field>
+        {verdict && <Field label="Notes" htmlFor="fin-notes"><textarea id="fin-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What stood out?" /></Field>}
         </div>
         <ErrorBox error={error} />
       </div>

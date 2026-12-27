@@ -9,7 +9,7 @@ import { CoffeeField } from "./CoffeeField";
 import { AIDEN_START, BASKETS, BASKET_METHOD, recipeFingerprint, type AidenBasket, sameProfile, type AidenProfile } from "../../shared/aiden";
 import { asAidenRecipe, withProgram } from "../../shared/aidenfit";
 import { httpUrl } from "../../shared/url";
-import { AidenAmountFields, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
+import { AidenAmountFields, AidenBasketPick, AidenFitNotes, AidenProgramFields, AidenSendSheet, aidenCold, ImportBrewLink, onAiden, useAidenBrewers, takesAidenProfile } from "./AidenProfile";
 import { CoffeeJsonFlow, ShareCoffeeJson } from "./CoffeeJson";
 import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
@@ -557,6 +557,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               {([false, true] as const).map((v) => <button key={String(v)} type="button" className={cold === v ? "on" : ""} aria-pressed={cold === v} onClick={() => set("method", v ? "coldbrew" : null)}>{v ? "Cold brew" : "Hot"}</button>)}
             </div>
           </Field> : null}
+          {fitted && !cold && <AidenBasketPick recipe={fitted} onChange={setAidenAmounts} idPrefix="re" />}
         </div>
         {sendNow && <AidenSendSheet auto recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
         <div className="group">

@@ -92,7 +92,7 @@ export const aidenCold = (method: string | null | undefined) => method === "cold
  * Which basket, picked before the water (owner's choice 2026-12-25). `onPick` gets the basket and an amount on its dial: the same water
  * when it's there, else the nearest. Switching straight back gives back the water it was.
  */
-export function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenBasket; waterG: number; onPick: (k: AidenBasket, waterG: number) => void; idPrefix: string }) {
+function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket: AidenBasket; waterG: number; onPick: (k: AidenBasket, waterG: number) => void; idPrefix: string }) {
   const { settings } = useData();
   const moved = useRef<{ from: number; to: number } | null>(null);
   // Another amount picked since: there's nothing to go back to.
@@ -113,8 +113,19 @@ export function AidenBasketField({ basket, waterG, onPick, idPrefix }: { basket:
   );
 }
 
+/** An amount of water in a basket: the ratio it had, or the strongest the basket takes when that would be too much coffee, and the coffee for it. */
+const amountsIn = (g: number, k: AidenBasket, ratio: number) => {
+  const can = aidenRatios(g, k), r = can.includes(ratio) ? ratio : can[0];
+  return { doseG: coffeeFor(g, r), ratio: r };
+};
+
+/** The basket, right under the brewer (it's the Aiden's dripper; owner's choice 2026-12-27): the filter under it and the water further down follow. */
+export function AidenBasketPick({ recipe, onChange, idPrefix }: { recipe: Pick<AidenRecipe, "waterG" | "ratio" | "basket">; onChange: (doseG: number | null, waterG: number, basket: AidenBasket, ratio: number) => void; idPrefix: string }) {
+  return <AidenBasketField basket={recipe.basket} waterG={recipe.waterG} idPrefix={idPrefix} onPick={(k, g) => { const a = amountsIn(g, k, recipe.ratio); onChange(a.doseG, g, k, a.ratio); }} />;
+}
+
 /**
- * Coffee and water for an Aiden, set like the machine is: the basket, an amount on its dial and a half-step ratio; the coffee follows.
+ * Coffee and water for an Aiden, set like the machine is: an amount on its dial for the basket picked above and a half-step ratio; the coffee follows.
  * In Brew setup (`weighed`; owner's choice 2026-12-25) you can type the coffee you really use: the water and ratio stay, as they're what
  * the Aiden is set to, until either is picked again.
  */
@@ -123,10 +134,11 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = 
   const { settings, limits } = useData();
   const { waterG, doseG, ratio, basket } = recipe, all = aidenAmounts(settings.aidenWater, cold ? undefined : basket), max = maxDose(basket, cold), ratios = aidenRatios(waterG, basket);
   // More water at this ratio can be too much coffee: then the strongest ratio the basket takes.
-  const setWater = (g: number, k = basket) => {
+  const setWater = (g: number) => {
+    const k = basket;
     if (cold) { const most = maxDose(basketAt(g, basketOf(g), settings.aidenWater), true), d = doseG && coffeeFor(g, waterG / doseG); return onChange(d && most != null ? Math.min(most, d) : d, g, k, ratio); }
-    const can = aidenRatios(g, k), r = can.includes(ratio) ? ratio : can[0];
-    onChange(coffeeFor(g, r), g, k, r);
+    const a = amountsIn(g, k, ratio);
+    onChange(a.doseG, g, k, a.ratio);
   };
   const asks = coffeeFor(waterG, ratio), over = max != null && doseG != null && doseG > max;
   const typed = <Field label="Coffee (g)" htmlFor={`${idPrefix}-dose`} info={cold ? undefined : "Worked out from the water and the ratio. Type over it if you weigh out another amount: the Aiden keeps its settings."}>
@@ -134,7 +146,6 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = 
   </Field>;
   return (
     <>
-      {!cold && <AidenBasketField basket={basket} waterG={waterG} onPick={(k, g) => setWater(g, k)} idPrefix={idPrefix} />}
       <Field label="Water" htmlFor={`${idPrefix}-water`} info={`The amounts your Aiden can be set to (Settings → Brewing → Fellow Aiden)${cold ? "" : `, with the ${BASKETS[basket].toLowerCase()} basket`}.`}>
         <select id={`${idPrefix}-water`} value={waterG} onChange={(e) => setWater(Number(e.target.value))}>
           {all.map((a) => <option key={a.g} value={a.g}>{a.label}</option>)}
