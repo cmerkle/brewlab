@@ -1735,7 +1735,8 @@ button.bd-row.few { opacity: .5; }
 ul.taste-cups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 /* A plain list row: the divider sits on the item, square (the base button's round corners would curl it up at the ends). */
 ul.taste-cups > li + li { border-top: 1px solid var(--line); }
-.taste-cup { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 8px; min-height: 44px; background: none; border: 0;
+/* Its text lines up with what's above the list; the tap area and hover reach 8px past it. */
+.taste-cup { display: flex; width: calc(100% + 16px); margin: 0 -8px; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 8px; min-height: 44px; background: none; border: 0;
   border-radius: var(--radius-control); color: inherit; font: inherit; font-weight: 400; text-align: left; cursor: pointer; }
 @media (hover: hover) { .taste-cup:hover { background: var(--fill); } }
 a.taste-cup { text-decoration: none; }
