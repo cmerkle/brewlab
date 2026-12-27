@@ -15,6 +15,8 @@ export type Drill = {
   title: string; sub?: string; period?: string; noun?: "brew" | "cup"; testId?: string;
   cups?: Cup[]; bags?: InsightBag[]; uses?: InsightUse[]; coverage?: string; coffeeGrams?: boolean;
   caffeine?: boolean;
+  /** A filter's: what it was used together with, a line each. */
+  together?: string[];
   chart?: ReactNode; scales?: SliderDef[];
 };
 
@@ -50,6 +52,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
             })}
           </p>
         ) : null}
+        {d.together && <div className="small" data-testid="drill-together">{d.together.map((l) => <div key={l}>{l}</div>)}</div>}
         {d.coverage && <p className="muted small">{d.coverage}</p>}
         {d.uses?.length ? <p className="muted small">{plural(d.uses.length, "Use coffee tap")} · {d.uses.reduce((sum, u) => sum + u.grams, 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} g</p> : null}
         {d.chart}

@@ -39,6 +39,15 @@ try {
   assert.match(await card.innerText(), /12 brews · a brew with two counts under each/);
   assert.match(await card.innerText(), /7 brews[\s\S]*6 brews/);
   await shot(card, "setup");
+  // Bars even when the tab shows donuts; both of a pair can be in every brew. A tap says what it was used with.
+  await page.getByRole("group", { name: "What you brew with as" }).getByRole("button", { name: "Donut" }).click();
+  await page.getByTestId("chart-brewers").locator(".donut").waitFor();
+  assert.deepEqual([await card.locator(".donut").count(), await card.locator(".barlist").count()], [0, 1]);
+  assert.match(await card.innerText(), /58%[\s\S]*50%/, "7 and 6 of 12 brews");
+  await card.getByRole("button", { name: /^Example Abaca 02/ }).click();
+  assert.equal(await page.getByTestId("drill-together").innerText(), "With Example Tabbed 02: 1 brew\nOn its own: 5 brews");
+  if (shots) await page.screenshot({ path: `${shots}/drill.png` });
+  await page.getByRole("dialog").getByRole("button", { name: "Back" }).click(); await page.getByTestId("insights-drill").waitFor({ state: "detached" });
   await go("brew/insights/coffee");
   const best = page.getByTestId("chart-best");
   await best.getByLabel("Rate by").selectOption("filter");

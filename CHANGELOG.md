@@ -46,6 +46,9 @@
 - Gear editor: a brewer's sizes and baskets, and a grinder's versions, each have their own box, with × to remove and a button to add another, instead of one box with commas. A Fellow Aiden says it brews by itself with its own screen.
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
 
+- Insights → Setup: *Drinks* counts filter coffee, cold brew and Turkish coffee next to the espresso drinks. It shows once you've made two kinds.
+- Insights: long names in a donut's list wrap instead of being cut off.
+
 - **Your own currency.** Settings → Brewing → Units and defaults (and first-run setup) has a Currency for the household. Every price and cost
   is shown in it: the Stash, coffee pages, Insights, Discover and the assistant. Changing it doesn't convert prices you've already saved, and
   Brewlab asks first.

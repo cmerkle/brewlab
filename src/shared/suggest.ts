@@ -36,6 +36,7 @@ export interface BrewVocab {
   sliders: SliderDef[];
   /** Milk drinks (src/shared/drinks.ts). */
   drinkMethods?: Method[];
+  methodDrinks?: Partial<Record<Method, string>>;
   /** Where the coffee filter field asks for a place, isn't shown, or waits behind a button (src/shared/coffeefilter.ts). */
   filterPlaceMethods?: Method[];
   filterNoMethods?: Method[];

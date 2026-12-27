@@ -387,8 +387,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Also: recipe search and the Recipes Drink / Milk filters; the assistant's search_brews (`drink`, `milk`) and search_recipes; Apply is
   withheld (`needsReview`) for a drink on a method that isn't a drink method, and for a method/brewer change that would clear a saved
   drink (the chat says so); Recommend a brew may suggest a drink (`BrewRecipeOut`, the
-  prompt lists the drinks with their typical milk; `drinkValues` applied); Insights → Setup's Drinks and Milks cards (among drink-method
-  brews / milk drinks, shown once one is recorded; a brew with a recorded drink counts even when its brewer isn't visible to the viewer); the Grafana "Milk drinks" row (`none` left out); the timer's summary (`timer-drink`);
+  prompt lists the drinks with their typical milk; `drinkValues` applied); Insights → Setup's Drinks card (every brew: its drink, else what its method makes, `drinkKind` over the
+  vocab's `methodDrinks`: filter coffee, cold brew, Turkish; an espresso without a drink = not recorded; hidden under two kinds; owner 2026-12-27) and Milks card (among milk drinks, shown once one is recorded; a brew with a recorded drink counts even when its brewer isn't visible to the viewer); the Grafana "Milk drinks" row (`none` left out); the timer's summary (`timer-drink`);
   seed files (`seedDrink`). The demo history (`demo/history.mjs`) adds a Bambino, a flat white recipe and espresso drinks; six milk drinks
   get the drawn cup photos in `demo/photos` (`PHOTOS`): the online demo links them in the template and serves exactly those files
   read-only before `blocked()` (only the files `PHOTOS` lists), `screenshot-data.mjs` uploads them through `/api/brew-photos`.
@@ -727,7 +727,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   filters that fit it, when none of yours does (`brewerOffer`/`LibraryRecipes`; owner's choice 2026-12-26). Nothing else teaches filters. `tests/filter-stock.test.mjs`, `tests/e2e/filter-stock.mjs`.
   **What a filter does to the time** (`src/shared/filtertime.ts`): only cups `alike` are compared (same recipe, brewer, grinder and method, grind within one dial step, dose within 10%),
   medians, `MIN_TIMED` 3 a side (`FILTER_FINDING.cups` 5 for What stands out), and under `TIME_DIFF` counts as the same. `drawdownSec` = *Last pour to finish*, the last pour's **start** → finish, from timer
-  records only (never `entered`). Insights: Setup's Filters card, What you rate highest, Taste's groups (a brew with two counts under each) and Brewing's *Filters and brew time* (`FilterTimes.tsx`; one grind
+  records only (never `entered`). Insights: Setup's Filters card (always bars, shares of the brews, a tap says what it was used with; owner, 2026-12-27), What you rate highest, Taste's groups (a brew with two counts under each) and Brewing's *Filters and brew time* (`FilterTimes.tsx`; one grind
   category, *Same recipe only* on by default; there two filters in one cup are their own row, as its time says nothing about either). Brew setup's note adds `filterTimeLine`: said, never a setting changed.
   **A `filter` change** (`AdviceChange.filters`/`fromFilters`, `filterTrial`): only for a brew *noted* slow or clogged, after a coarser grind was tried on that coffee (or it was bought ground), to a filter that is yours, fits, isn't used up and ran clearly
   faster in your own brews; it comes before technique, and the AI may suggest only that one. `usedFilter` matches by id (renames). A filter trial is the one case where `sameTrialSetup` lets filters differ (`movesFilter`).
