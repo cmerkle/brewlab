@@ -133,6 +133,8 @@ try {
     steps: [{ atSec: 0, label: "Bloom", targetWaterG: 45 }, { atSec: 40, label: "Pour", targetWaterG: 120 }, { atSec: 110, label: "Pour", targetWaterG: 255 }, { atSec: 120, label: "Swirl", targetWaterG: null }] });
   await page.reload();
   await edit(hand.id);
+  const bloom = await page.locator("input.switch[id$='-bloom']").boundingBox();
+  ok(Math.abs(bloom.width - 51) < 1 && Math.abs(bloom.height - 31) < 1, `the Bloom switch is a switch, not a bar (${Math.round(bloom.width)}×${Math.round(bloom.height)})`);
   ok(/255 g → 260 g[\s\S]*pour-over[\s\S]*Swirl/.test(await page.getByTestId("aiden-fit").innerText()), "the editor lists what changed to fit the Aiden");
   await page.getByTestId("aiden-fit").scrollIntoViewIfNeeded();
   await fits("editor-misfit");
