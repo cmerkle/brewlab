@@ -1007,7 +1007,7 @@ div.group > .field > input { max-width: 260px; }
 /* A box sits --box-inset from the card's edge on every side, with the corner that follows the card's (22 - 8 = 14px: --radius). */
 div.group { --box-inset: 8px; }
 div.group > .field > :is(input:not(.switch), .with-suffix, .date-clear, .list-entry, .elev-range, .seg) { margin-right: calc(var(--box-inset) - 16px); }
-div.group > .field > textarea, div.group > .field > .list-line, div.group > .tag-field > :has(> input) { width: auto; margin-left: calc(var(--box-inset) - 16px); margin-right: calc(var(--box-inset) - 16px); }
+div.group > .field > textarea, div.group > .field > .list-line, div.group > .tag-field > :has(> input) { width: calc(100% + 32px - 2 * var(--box-inset)); max-width: none; margin-left: calc(var(--box-inset) - 16px); margin-right: calc(var(--box-inset) - 16px); }
 div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: auto; }
 /* Elevation: low – high (optional) and the unit, together where a value goes. */
 .elev-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -1152,6 +1152,8 @@ input[type="checkbox"].switch.small:checked::after { transform: translateX(16px)
 div.group > .field > .switch { flex: none; width: 51px; min-width: 51px; margin-left: auto; align-self: center; min-height: 0; padding: 0; border-radius: var(--radius-pill); }
 @media (prefers-reduced-motion: reduce) { input[type="checkbox"].switch, input[type="checkbox"].switch::after { transition: none; } }
 div.group > button.link { padding-left: 16px; padding-right: 16px; }
+/* Already a full-height row: its ::before is the hairline, not the wider tap area text links get. */
+div.group > button.link::before { inset: 0 0 auto 16px; }
 /* Pickers in columns look like the number boxes beside them. */
 div.group > .cols select { -webkit-appearance: none; appearance: none; background: var(--fill) var(--chevron) no-repeat right 12px center / 11px 7px; padding-right: 30px; min-height: 40px; }
 /* Text (names, links) gets two thirds of a row; numbers keep their compact box. */
