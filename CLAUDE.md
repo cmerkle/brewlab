@@ -613,7 +613,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Grouped forms** (iOS inset grouped lists): Brew setup, Save to Brew Log, Log a brew / Edit brew, Edit bag, the recipe, gear and water editors are a
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
   stack), except numbers edited together (coffee/water/ratio, dose/water/time, a step's water/time, bag size/price), which
-  share a row as `.cols` columns with the label above, all done in styles.css, so a field keeps its id and label. Put a new field of those forms in the right group. The groups are the same everywhere (owner's choice 2026-12-26): what it is (name or date, recipe, brewer) · coffee, roast, water recipe · amounts, ratio, temperature, time · grinder, grind category, grind setting · drink.
+  share a row as `.cols` columns with the label above, all done in styles.css, so a field keeps its id and label. Put a new field of those forms in the right group. The groups are the same everywhere (owner's choice 2026-12-26): what it is (name or date, recipe, brewer) · grinder, grind category, grind setting · coffee, roast, water recipe · amounts, ratio, temperature, time · drink. Brew setup and Save to Brew Log start with the amounts and have the grinder after the coffee, since the suggested grind follows from both.
 - **Brew timer steps move, the clock doesn't:** step start times are `stepTimes(steps, shifts)` (`src/shared/brew.ts`). *Next
   step now* (`nextStepNow`) adds a shift from the next step on, so later steps keep their durations; *Wait* (`waitFor`)
   holds that step past its time (`timerState` → `holding`) until Next step now. The clock is always wall time; shifts
