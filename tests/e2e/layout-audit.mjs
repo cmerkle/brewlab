@@ -224,6 +224,18 @@ const PAGES = [
   { name: "Settings · Your data", hash: "more/settings/data" },
   { name: "Settings · App", hash: "more/settings/app" },
   { name: "dialog: Brew setup", hash: "brew/recipes", dialog: true, act: async (p) => p.locator('[data-testid="recipe-1001"] [data-testid="recipe-brew"]').click() },
+  { name: "dialog: Brew setup, two filters", hash: "brew/recipes", dialog: true, act: async (p) => {
+    const id = await p.evaluate(async () => {
+      const call = async (m, u, b) => (await fetch(u, { method: m, headers: { "content-type": "application/json" }, body: b && JSON.stringify(b) })).json();
+      const all = await call("GET", "/api/recipes"), have = all.find((r) => r.name === "Example shot"); if (have) return have.id;
+      const { id: _id, ...r } = all.find((x) => x.id === 1001);
+      const add = (catalogId, size) => call("POST", "/api/filters/from-catalog", { catalogId, size });
+      const a = await add("normcore-espresso-paper", "58 mm"), b = await add("normcore-puck-screen", "58.5 mm");
+      return (await call("POST", "/api/recipes", { ...r, name: "Example shot", method: "espresso", filters: [{ id: a.id, n: 1, place: "bottom" }, { id: b.id, n: 1, place: "top" }] })).id;
+    });
+    await p.reload();
+    await p.locator(`[data-testid="recipe-${id}"] [data-testid="recipe-brew"]`).click(); await p.locator("#sd-filter-2").waitFor();
+  } },
   { name: "dialog: Brew setup, a latte", hash: "brew/recipes", dialog: true, act: async (p) => {
     const id = await p.evaluate(async () => {
       const have = (await (await fetch("/api/recipes")).json()).find((r) => r.name === "Audit Latte");

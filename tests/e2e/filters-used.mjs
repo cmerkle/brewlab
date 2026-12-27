@@ -98,6 +98,30 @@ try {
   await page.getByRole("button", { name: "Log a brew manually" }).click();
   await page.selectOption("#bl-recipe", String(recipe.id));
   assert.equal(await picked("#bl-filter"), "Renamed Mesh");
+  await page.getByRole("button", { name: "Back" }).first().click(); await gone();
+
+  // Espresso: each filter is a block with where it goes. Tapping the chosen place clears it; × takes the block away.
+  const { id: _id, ...plain } = recipe;
+  const shot = await send("POST", "/recipes", { ...plain, name: "Example shot", method: "espresso", filters: [{ id: paper.id, n: 1, place: "bottom" }] });
+  await go("brew/recipes");
+  await page.getByTestId(`recipe-${shot.id}`).getByTestId("recipe-brew").click();
+  const where = (name) => page.getByRole("group", { name: `Where ${name} is` });
+  const on = (name) => where(name).locator('[aria-pressed="true"]').allInnerTexts();
+  await where(paper.name).waitFor();
+  assert.deepEqual(await on(paper.name), ["Under the coffee"]);
+  await page.getByTestId("sd-filter-more").click();
+  await page.selectOption("#sd-filter-2", String(mesh.id));
+  await where("Renamed Mesh").getByRole("button", { name: "On top" }).click();
+  assert.deepEqual([await on(paper.name), await on("Renamed Mesh")], [["Under the coffee"], ["On top"]]);
+  await where(paper.name).getByRole("button", { name: "Under the coffee" }).click();
+  assert.deepEqual(await on(paper.name), []);
+  await page.getByRole("button", { name: "Remove first filter" }).click();
+  await page.locator("#sd-filter-2").waitFor({ state: "detached" });
+  assert.deepEqual([await picked("#sd-filter"), await on("Renamed Mesh")], ["Renamed Mesh", ["On top"]]);
+  await page.getByRole("button", { name: "Log brew", exact: true }).click();
+  await page.locator("#lg-filter").waitFor();
+  await page.getByRole("button", { name: /^Save/ }).last().click(); await gone();
+  assert.deepEqual((await latest()).filters, [{ id: mesh.id, name: "Renamed Mesh", n: 1, place: "top" }]);
   assert.deepEqual(errors, []);
   console.log("filters-used OK");
 } finally { await browser.close(); }

@@ -834,13 +834,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   );
   // Another coffee says for itself whether it's ground.
   const pickBag = (id: number | null) => { setInventoryId(id); setGroundPick(null); setRoasterNoteScores([]); };
-  /** The first group, as in every brew form: what's brewed, on what. */
+  /** The first groups, as in every brew form: what's brewed, on what; then the filters. */
   const headGroup = (idPrefix: string) => (
-    <div className="group" data-testid={`${idPrefix}-head`}>
+    <><div className="group" data-testid={`${idPrefix}-head`}>
       <div className="field static-row"><span className="label">Recipe</span><span className="muted">{plan.name}</span></div>
       <div className="field static-row"><span className="label">Brewer</span><span className="muted">{plan.brewerName ?? "None"}</span></div>
-      {filterPicker(`${idPrefix}-filter`)}
     </div>
+    {filterPicker(`${idPrefix}-filter`)}</>
   );
   /** The coffee's group: the coffee, how it comes, and the water. */
   const coffeeGroup = (idPrefix: string) => (

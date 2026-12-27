@@ -1,5 +1,5 @@
 // The coffee filter field: one component in the recipe editor, Brew setup, Save to Brew Log and Log a brew / Edit brew.
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import type { CoffeeFilter } from "../api";
 import { isLow, leftWords, asksPlace, filterField, filterFitsBrewer, filtersKey, filtersWords, MAX_USED, startFilters, tidyFilters, type FiltersUsed, type FilterPlace, type FilterStart, type UsedFilter } from "../../shared/coffeefilter";
 import type { Method } from "../../shared/grind";
@@ -8,6 +8,8 @@ import { useBrewVocab } from "./Advice";
 import { FilterEditor, FilterLibrary } from "./Filters";
 
 const NEW = "new", NONE = "none", KEPT = "kept";
+const ORDER = ["First filter", "Second filter", "Third filter"];
+const PLACES: [FilterPlace, string][] = [["bottom", "Under the coffee"], ["top", "On top"]];
 
 /** What a brew starts with (`startFilters`, over your own brews), for a brewer and grind category. */
 export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null): FilterStart {
@@ -24,7 +26,7 @@ export function filterNote(value: FiltersUsed, start: FilterStart, recipe: Filte
 }
 
 /**
- * Not set, No filter, or up to three of yours (what fits the brewer first; the rest still selectable). Nothing for a method brewed
+ * A card of its own, under the recipe and brewer (owner, 2026-12-27). Not set, No filter, or up to three of yours (what fits the brewer first; the rest still selectable). Nothing for a method brewed
  * without one; behind "Add a filter" where the brewer usually has its own (catalog/brew-vocab.json). `whenNone`: also offered while you
  * have no filters yet.
  */
@@ -45,7 +47,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
     : <FilterLibrary onClose={() => setAdding(null)} onCustom={() => setAdding({ ...adding, own: true })} onAdded={(f) => { picked(adding.line, f); setAdding(null); }} />);
   if (value == null && !opened && (field === "quiet" || !filters.length))
     return <>
-      <div className="field"><span className="label">Filter</span><button type="button" className="link" data-testid={`${id}-add`} onClick={() => { setOpened(true); if (!filters.length) setAdding({ line: 0, own: false }); }}>Add a filter</button></div>
+      <div className="group"><div className="field"><span className="label">Filter</span><button type="button" className="link" data-testid={`${id}-add`} onClick={() => { setOpened(true); if (!filters.length) setAdding({ line: 0, own: false }); }}>Add a filter</button></div></div>
       {add}
     </>;
 
@@ -53,48 +55,62 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
   // Two of the same filter are one saved line with a count, and two lines here.
   const lines: UsedFilter[] = (value ?? []).flatMap((f) => Array.from({ length: f.n }, () => ({ ...f, n: 1 }))).slice(0, MAX_USED);
   const save = (l: UsedFilter[]) => onChange(l.length ? tidyFilters(l) : null);
+  // The row turns into a block (or back), so what had the focus may be gone.
+  const refocus = (box: string) => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) document.getElementById(box)?.focus(); });
   const put = (i: number, f: UsedFilter) => { setExtra(false); save(i < lines.length ? lines.map((x, j) => (j === i ? f : x)) : [...lines, f]); };
   function picked(i: number, f: CoffeeFilter) { put(i, { id: f.id, name: f.name, n: 1, place: place ? lines[i]?.place ?? null : null }); }
-  const drop = (i: number) => { if (i >= lines.length) setExtra(false); else save(lines.filter((_, j) => j !== i)); document.getElementById(id)?.focus(); };
+  const drop = (i: number) => { if (i >= lines.length) setExtra(false); else save(lines.filter((_, j) => j !== i)); refocus(id); };
   const fits = filters.filter((f) => brewer && filterFitsBrewer(f.fits, brewer, method) === true), rest = filters.filter((f) => !fits.includes(f));
   const options = (l: CoffeeFilter[]) => l.map((f) => <option key={f.id} value={f.id}>{f.name}</option>);
   const rows = Math.max(1, lines.length + (extra ? 1 : 0));
-  const more = lines.length > 0 && !extra && lines.length < MAX_USED
-    ? <button type="button" className="link small filter-more" data-testid={`${id}-more`} onClick={() => setExtra(true)}>Use a {lines.length === 1 ? "second" : "third"} filter</button> : null;
+  const more = lines.length > 0 && !extra && lines.length < MAX_USED;
+  // One filter with nothing to say about where it goes is a plain row; else each filter is a block: its name, × and where it goes under it.
+  const list = rows > 1 || (place && lines.length > 0);
+  const hint = note ? <span data-testid={`${id}-note`}>{note}</span> : null;
+  const picker = (i: number) => {
+    const line = lines[i], linked = line?.id != null && filters.some((f) => f.id === line.id), first = i === 0;
+    return (
+      <select id={first ? id : `${id}-${i + 1}`} aria-label={list ? (rows > 1 ? ORDER[i] : "Filter") : undefined} value={linked ? line!.id! : line ? KEPT : first && value != null ? NONE : ""} onChange={(e) => {
+        const v = e.target.value;
+        if (v === NEW) return setAdding({ line: i, own: false });
+        if (v === "") return first ? (setExtra(false), setOpened(true), onChange(null)) : undefined;
+        if (v === NONE) { setExtra(false); return onChange([]); }
+        const f = filters.find((x) => x.id === Number(v));
+        if (f) { picked(i, f); refocus(first ? id : `${id}-${i + 1}`); }
+      }}>
+        <option value="">{first ? "Not set" : "Choose a filter…"}</option>
+        {first && <option value={NONE}>No filter</option>}
+        {line && !linked && <option value={KEPT}>{line.name} (not in your filters)</option>}
+        {fits.length > 0 && rest.length > 0 ? <><optgroup label={`Fits ${brewer!.name}`}>{options(fits)}</optgroup><optgroup label="Other filters">{options(rest)}</optgroup></> : options(filters)}
+        <option value={NEW}>Add a filter…</option>
+      </select>
+    );
+  };
   return (
     <>
-      {Array.from({ length: rows }, (_, i) => {
-        const line = lines[i], linked = line?.id != null && filters.some((f) => f.id === line.id), first = i === 0, boxId = first ? id : `${id}-${i + 1}`;
-        const label = first ? "Filter" : i === 1 ? "Second filter" : "Third filter";
-        return (
-          <Fragment key={i}>
-            <Field label={label} htmlFor={boxId} hint={i === rows - 1 && note ? <span data-testid={`${id}-note`}>{note}</span> : undefined}>
-                <select id={boxId} value={linked ? line!.id! : line ? KEPT : first && value != null ? NONE : ""} onChange={(e) => {
-                  const v = e.target.value;
-                  if (v === NEW) return setAdding({ line: i, own: false });
-                  if (v === "") return first ? (setExtra(false), setOpened(true), onChange(null)) : undefined;
-                  if (v === NONE) { setExtra(false); return onChange([]); }
-                  const f = filters.find((x) => x.id === Number(v));
-                  if (f) picked(i, f);
-                }}>
-                  <option value="">{first ? "Not set" : "Choose a filter…"}</option>
-                  {first && <option value={NONE}>No filter</option>}
-                  {line && !linked && <option value={KEPT}>{line.name} (not in your filters)</option>}
-                  {fits.length > 0 && rest.length > 0 ? <><optgroup label={`Fits ${brewer!.name}`}>{options(fits)}</optgroup><optgroup label="Other filters">{options(rest)}</optgroup></> : options(filters)}
-                  <option value={NEW}>Add a filter…</option>
-                </select>
-                {!first && <button type="button" className="row-x" aria-label={`Remove ${label.toLowerCase()}`} onClick={() => drop(i)}>×</button>}
-                {i === rows - 1 && !(place && line) && more}
-            </Field>
-            {place && line && <Field label="Where" htmlFor={`${boxId}-place`}>
-              <select id={`${boxId}-place`} value={line.place ?? ""} aria-label={`Where ${line.name} is`} onChange={(e) => put(i, { ...line, place: (e.target.value || null) as FilterPlace | null })}>
-                <option value="">Not set</option><option value="bottom">Under the coffee</option><option value="top">On top</option>
-              </select>
-              {i === rows - 1 && more}
-            </Field>}
-          </Fragment>
-        );
-      })}
+      <div className="group">
+        {!list ? <Field label="Filter" htmlFor={id} hint={hint ?? undefined}>
+          {picker(0)}
+          {more && <button type="button" className="link small filter-more" data-testid={`${id}-more`} onClick={() => setExtra(true)}>Use a second filter</button>}
+        </Field> : <div className="field list-fields filter-list" role="group" aria-labelledby={`${id}-label`}>
+          <span className="label" id={`${id}-label`}>{rows > 1 ? "Filters" : "Filter"}</span>
+          {Array.from({ length: rows }, (_, i) => {
+            const line = lines[i];
+            return (
+              <div className="list-line fit-line" key={i}>
+                {picker(i)}
+                <button type="button" className="row-x" aria-label={`Remove ${rows > 1 ? ORDER[i].toLowerCase() : "filter"}`} onClick={() => drop(i)}>×</button>
+                {place && line && <div className="seg big" role="group" aria-label={`Where ${line.name} is`} id={`${id}-${i + 1}-place`}>
+                  {/* Tapping the chosen one again clears it: where it goes doesn't have to be recorded. */}
+                  {PLACES.map(([p, label]) => <button key={p} type="button" className={line.place === p ? "on" : ""} aria-pressed={line.place === p} onClick={() => put(i, { ...line, place: line.place === p ? null : p })}>{label}</button>)}
+                </div>}
+              </div>
+            );
+          })}
+          {more && <button type="button" className="small-btn" data-testid={`${id}-more`} onClick={() => setExtra(true)}>+ Add another filter</button>}
+          {hint && <div className="hint">{hint}</div>}
+        </div>}
+      </div>
       {add}
     </>
   );

@@ -1066,6 +1066,12 @@ div.group > .field.list-fields { flex-direction: column; align-items: stretch; g
 .list-line.fit-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .grouped .list-line.fit-line > select { grid-column: 1; width: 100%; min-width: 0; max-width: 100%; }
 .list-line.fit-line > .row-x { grid-column: 2; grid-row: 1; }
+.list-line.fit-line > .seg { grid-column: 1; width: 100%; }
+.list-line.fit-line > .seg > button { flex: 1 1 auto; white-space: nowrap; }
+div.group > .filter-list { padding-top: 12px; }
+div.group > .filter-list:last-child:has(> .small-btn:last-child) { padding-bottom: 16px; }
+/* A line only between filters: what's said about one stays with it. */
+.filter-list > .list-line + .list-line { border-top: .5px solid var(--line); padding-top: 12px; margin-top: 4px; }
 /* White or Natural is at the end of the name: it wraps instead of being cut off. */
 .library .lib-main > strong { white-space: normal; overflow: visible; }
 [data-testid="filter-library"] .lib-main > a { align-self: flex-start; }

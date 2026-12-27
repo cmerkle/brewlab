@@ -545,13 +545,13 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
-          <FilterSelect id="re-filter" value={f.filters} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={effMethod} whenNone />
           {isAiden ? <Field label="Brew" htmlFor="re-aiden-kind" hint={cold ? "Uses the Aiden's own Cold Brew profile (in Guided Brew), so there's nothing to send." : undefined}>
             <div className="seg big" role="group" aria-label="Brew" id="re-aiden-kind">
               {([false, true] as const).map((v) => <button key={String(v)} type="button" className={cold === v ? "on" : ""} aria-pressed={cold === v} onClick={() => set("method", v ? "coldbrew" : null)}>{v ? "Cold brew" : "Hot"}</button>)}
             </div>
           </Field> : null}
         </div>
+        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={effMethod} whenNone />
         {sendNow && <AidenSendSheet auto recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
         <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {

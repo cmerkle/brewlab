@@ -708,7 +708,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   **On recipes and brews** (`filters` JSON, `UsedFilter[]` ≤ `MAX_USED`; owner-approved plan 2026-12-26): three states, NULL = not recorded, `[]` = No filter,
   a list = `{id, name, n, place}` (`place` top/bottom only for `filterPlaceMethods`). `filterValues` (routes-filters.ts) names them server-side; renaming a filter
   updates every recipe and brew with it in the same transaction, deleting keeps the name with a null id. A PUT without `filters` keeps what's there.
-  One field, `FilterSelect` (recipe editor, Brew setup, Save to Brew Log, Log a brew / Edit brew); which methods ask, offer it quietly or never is data
+  One field, `FilterSelect`, a card of its own right after the recipe and brewer (owner, 2026-12-27; each filter is a block with its × and where it goes; one filter
+  without a place is a plain row) (recipe editor, Brew setup, Save to Brew Log, Log a brew / Edit brew); which methods ask, offer it quietly or never is data
   (`filterNoMethods`, `filterBuiltInMethods` in brew-vocab.json). `startFilters`: the recipe's → last on that brewer and grind category → the only one that fits → nothing; never a guess.
   Comparisons go by name (`sameFilters`): an unrecorded filter counts as the same, a recorded different one is a change, so Same setup, Next cup, trials and
   `bracketAdvice` never credit the grind with another paper's effect. **No automatic grind change per filter.** Facet `filter` ("Coffee filter").
