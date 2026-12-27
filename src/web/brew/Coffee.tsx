@@ -76,7 +76,8 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
         That's wider than usual{win.base ? ` (${win.base.rest}–${win.base.peakEnd})` : ""} because you rated {[win.earlier && `a cup ${fmtRating(win.earlier.rating)}★ on day ${Math.floor(win.earlier.day)}`, win.later && `a cup ${fmtRating(win.later.rating)}★ on day ${Math.floor(win.later.day)}`].filter(Boolean).join(" and ")}.
       </p>
     )}
-    {left != null && <p>An open bag is best finished within {settings.freshness.openDays} days, as a rule of thumb.</p>}
+    {left != null && <p data-testid="coffee-open-left">An open bag is best finished within {settings.freshness.openDays} days, as a rule of thumb{left >= 1 ? `: ${days(left)} to go` : ". This one is past that, so use it soon"}.</p>}
+    {best && bestAges?.day != null && <p data-testid="coffee-best">Your best cup: {fmtRating(best.rating!)}★ on day {Math.floor(bestAges.day)}.</p>}
     {b.preGround && <p data-testid="coffee-ground-fresh">These days are for whole beans. Ground coffee goes stale much sooner after opening.</p>}
   </>);
   const usedG = stats.usedG;
@@ -145,13 +146,12 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
             <header className="card-head">
               <span className="card-title"><h3 className="eyebrow">Freshness</h3>{freshInfo.button}</span>
             </header>
-            <FreshnessBar day={now.day} rest={win.rest} peakEnd={win.peakEnd} testId="fresh-bar"
+            <FreshnessBar day={now.day} rest={win.rest} peakEnd={win.peakEnd} testId="fresh-bar" compact
               label={`${b.finishedDate ? "Finished on" : "Today is"} day ${Math.floor(now.day)} off roast. Resting until day ${win.rest}, at its best until day ${win.peakEnd}.`} />
             <p className="muted small" data-testid="coffee-age">
               {[`Day ${wholeDay}`, age.frozen ? "clock paused" : state === "peak" ? "peak" : state && REST_STATE_LABELS[state].toLowerCase(), age.frozenDays >= 1 ? `${days(age.frozenDays)} frozen` : null].filter(Boolean).join(" · ")}
             </p>
-            {now.open != null && <p className="muted small" data-testid="coffee-open-rule">Open {days(now.open)}{left == null ? "" : left >= 1 ? ` · use within ${left}` : " · use soon"}</p>}
-            {best && bestAges?.day != null && <p className="small" data-testid="coffee-best">Best cup: {fmtRating(best.rating!)}★ on day {Math.floor(bestAges.day)}</p>}
+            {now.open != null && <p className="muted small" data-testid="coffee-open-rule">Open {days(now.open)}</p>}
             {freshInfo.panel}
           </section>
         )}
