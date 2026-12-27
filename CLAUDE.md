@@ -697,6 +697,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`add-library`, nothing ticked) and after adding a brewer on the Gear page (`LibraryRecipes brewer`, `hasLibraryRecipes`; library add or a
   new custom brewer via `GearEditor onCreated`; ticked, Not now when none). Its Next/Add row (`.setup-nav`) is sticky at the bottom.
   `tests/e2e/library-recipes.mjs`.
+- **Cards side by side fill their row** (owner's choice 2026-12-27): every two-column card list stretches its cards; where cards open in place (Gear, Recipes) they keep
+  their own height while one is open. A donut sits in the middle of its card, except next to a card showing every row.
 - **Coffee filters** (for 0.27.0): own table `coffee_filters`
   (`routes-filters.ts`, `Filters.tsx`, shared helpers in `src/shared/coffeefilter.ts`; `filters.ts`/`brewfilter.ts` are the *search* filters), sharing area
   `filters` = the household's **gear** switch. Shapes are data (`catalog/filter-fits.json`); a filter has one (`fits` holds at most one; owner: a filter is one shape however many brewers take it), a brewer `filterFits`
