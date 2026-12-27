@@ -162,8 +162,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `amountG` − logged brew doses − `unloggedG` (set by "edit what's left",
   `POST /api/inventory/:id/remaining`; can be negative; kept when the bag size changes). *Use coffee* (`POST /api/inventory/:id/use` `{ grams, opId? }`: an `opId` already applied (`use_ops`, pruned after a day) answers without taking more (one used for another bag is a 409); a finished bag is a 409; both buttons disable while it runs; bag ⋯ menu and "Use some" by Remaining) adds grams to `unloggedG` and opens an unopened bag like `openOnBrew`; each use is also kept dated in `coffee_uses`
   (personal: `userId`, bag + name, grams, `usedAt`; a deleted bag keeps them with the name; `GET /api/coffee-uses`, `?who=` like `/brews`;
-  *Usage history* (`UsageDialog`, bag ⋯ menu or a "Used N g" in the coffee page's timeline) changes or removes your own via `PUT`/`DELETE /api/coffee-uses/:id`, which move `unloggedG` by the difference)
-  so Insights can count it. "Edit what's left" is a correction and isn't recorded there. Sorting and
+  *Usage history* (`UsageDialog`, bag ⋯ menu or a "Used N g" in the coffee page's timeline) changes or removes your own via `PUT`/`DELETE /api/coffee-uses/:id`, which move `unloggedG` by the difference; it reads `GET /api/inventory/:id/usage`: everyone's uses of the bag (names only with `sharing.insights`; own ones editable), dated corrections and `undatedG` (no entry), always adding up to `unloggedG`)
+  so Insights can count it. "Edit what's left" is a correction: dated in `bag_corrections` (grams less, signed; undone via `DELETE /api/bag-corrections/:id`), never counted as coffee used. Sorting and
   search are client-side (`src/shared/stash.ts`: `BAG_SORTS`, `sortBags` with missing values last; *Last brewed*
   reads `lastBrewed`, which the Stash fills from the viewer's brews,
   `bagMatches` = every word must match); each tab's sort is a per-device pref.

@@ -273,7 +273,7 @@ CREATE TABLE IF NOT EXISTS password_tokens (
 
 -- Each "Use coffee" (grams taken from a bag without logging a brew), dated, so Insights can count it as coffee
 -- used. The bag's remaining still comes from inventory_items.unloggedG; this is the dated record of the
--- taps only ("edit what's left" is a correction and isn't recorded). A deleted bag keeps its uses (name kept).
+-- taps only ("edit what's left" is a correction: bag_corrections). A deleted bag keeps its uses (name kept).
 CREATE TABLE IF NOT EXISTS coffee_uses (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   userId INTEGER NOT NULL DEFAULT 1,
@@ -283,6 +283,17 @@ CREATE TABLE IF NOT EXISTS coffee_uses (
   usedAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS coffee_uses_user ON coffee_uses(userId, usedAt);
+
+-- Each "edit what's left", dated, for the bag's Usage history: grams = how much less it left (negative = more).
+-- Never coffee used: Insights, metrics and the assistant's stats read coffee_uses only. Goes with its bag.
+CREATE TABLE IF NOT EXISTS bag_corrections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  userId INTEGER NOT NULL DEFAULT 1,
+  inventoryId INTEGER NOT NULL REFERENCES inventory_items(id) ON DELETE CASCADE,
+  grams REAL NOT NULL,
+  correctedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS bag_corrections_bag ON bag_corrections(inventoryId);
 
 -- "Use coffee" requests already applied, by the client's operation id, so a retry or a second tap
 -- doesn't take the grams twice. Old rows are pruned (a day is plenty for a retry).
@@ -352,7 +363,7 @@ CREATE TABLE IF NOT EXISTS discover_state (
 export const SHARED_TABLES = ["gear_items", "inventory_items", "water_recipes"] as const;
 
 /** Tables whose rows belong to one person (userId; rows from before households are user 1's). */
-export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses"] as const;
+export const PERSONAL_TABLES = ["recipes", "brews", "board_editions", "picks", "tastings", "avoids", "refresh_candidates", "coffee_uses", "bag_corrections"] as const;
 
 export function openDb(file = DB_PATH): DB {
   fs.mkdirSync(path.dirname(file), { recursive: true });

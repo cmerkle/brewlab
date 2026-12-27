@@ -1835,7 +1835,11 @@ export function brewRouter(db: DB) {
     if (typeof left !== "number" || !Number.isFinite(left) || left < 0 || left > ex.amountG)
       return bad(res, `What's left must be between 0 and the bag size (${ex.amountG} g).`);
     const used = (db.prepare("SELECT COALESCE(SUM(doseG),0) s FROM brews WHERE inventoryId=?").get(id) as { s: number }).s;
-    db.prepare("UPDATE inventory_items SET unloggedG=?, updatedAt=? WHERE id=?").run(Math.round((ex.amountG - used - left) * 10) / 10, nowIso(), id);
+    const unlogged = Math.round((ex.amountG - used - left) * 10) / 10, by = Math.round((unlogged - (ex.unloggedG ?? 0)) * 10) / 10, now = nowIso();
+    db.transaction(() => {
+      db.prepare("UPDATE inventory_items SET unloggedG=?, updatedAt=? WHERE id=?").run(unlogged, now, id);
+      if (by) db.prepare("INSERT INTO bag_corrections (userId, inventoryId, grams, correctedAt) VALUES (?,?,?,?)").run(uidOf(req), id, by, now);
+    })();
     res.json(inventoryRow(db, db.prepare("SELECT * FROM inventory_items WHERE id=?").get(id), uidOf(req)));
   });
   /**
@@ -1878,6 +1882,35 @@ export function brewRouter(db: DB) {
   const moveUnlogged = (bagId: number | null, by: number) => {
     if (bagId != null && by) db.prepare("UPDATE inventory_items SET unloggedG=ROUND(COALESCE(unloggedG,0)+?, 1), updatedAt=? WHERE id=?").run(by, nowIso(), bagId);
   };
+  /**
+   * A bag's usage history: everyone's uses and corrections of what's left, newest first, and the grams with no entry
+   * (from before dates were kept, or a removed person's), so it adds up to the bag's unlogged grams. Others' names only
+   * where the household shares its brew logs.
+   */
+  r.get("/inventory/:id/usage", (req, res) => {
+    const id = Number(req.params.id), uid = uidOf(req);
+    const bag = visibleRow(db, uid, "stash", id);
+    if (!bag) return bad(res, "Bag not found", 404);
+    const rows = db.prepare(`SELECT x.*, u.name FROM (
+        SELECT id, 'use' kind, userId, grams, usedAt at FROM coffee_uses WHERE inventoryId=@id
+        UNION ALL SELECT id, 'correction', userId, grams, correctedAt FROM bag_corrections WHERE inventoryId=@id
+      ) x LEFT JOIN users u ON u.id=x.userId ORDER BY x.at DESC, x.id DESC`).all({ id }) as { id: number; kind: "use" | "correction"; userId: number; grams: number; at: string; name: string | null }[];
+    const named = sharingOf(db).insights, unloggedG = bag.unloggedG ?? 0;
+    res.json({
+      entries: rows.map(({ userId, name, ...e }) => ({ ...e, mine: userId === uid, by: userId === uid ? null : named ? name : null })),
+      unloggedG, undatedG: Math.round((unloggedG - rows.reduce((a, e) => a + e.grams, 0)) * 10) / 10 || 0,
+    });
+  });
+  /** Undo your own correction: what's left goes back by it. */
+  r.delete("/bag-corrections/:id", (req, res) => {
+    const c = db.prepare("SELECT * FROM bag_corrections WHERE id=? AND userId=?").get(Number(req.params.id), uidOf(req)) as { id: number; inventoryId: number; grams: number } | undefined;
+    if (!c) return bad(res, "That correction wasn't found.", 404);
+    db.transaction(() => {
+      db.prepare("DELETE FROM bag_corrections WHERE id=?").run(c.id);
+      moveUnlogged(c.inventoryId, -c.grams);
+    })();
+    res.json({ ok: true });
+  });
   r.put("/coffee-uses/:id", (req, res) => {
     const use = ownUse(req);
     if (!use) return bad(res, "That use wasn't found.", 404);

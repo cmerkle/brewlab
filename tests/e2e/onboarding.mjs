@@ -789,7 +789,7 @@ try {
   await arcCard.getByTestId("bag-open").click();
   const profile = p.getByTestId(`coffee-${arcBag.id}`);
   await profile.getByTestId("bag-unlogged").waitFor();
-  check(/180 g/.test(await profile.getByTestId("bag-remaining").innerText()) && /Includes 70 g used without a logged brew/.test(await profile.getByTestId("bag-unlogged").innerText()),
+  check(/180 g/.test(await profile.getByTestId("bag-remaining").innerText()) && /^70 g without a brew$/.test(await profile.getByTestId("bag-unlogged").innerText()),
     "coffee left is edited in the bag editor; the coffee page says how much was used without a brew");
   await p.getByRole("button", { name: "Back to Stash" }).click();
   // Sort and search the Stash

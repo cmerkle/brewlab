@@ -418,9 +418,7 @@ export function Remaining({ b, act }: { b: Bag; act: ReturnType<typeof useBagAct
         <button type="button" className="link small" onClick={act.startUsing} aria-label={`Use coffee from ${b.name}`}>Use some</button>
       )}
       {b.unloggedG !== 0 && b.remainingG != null && (
-        <p className="muted small" data-testid="bag-unlogged">
-          {b.unloggedG > 0 ? `Includes ${b.unloggedG} g used without a logged brew.` : `${-b.unloggedG} g more than the logged brews leave.`}
-        </p>
+        <button type="button" className="link small" data-testid="bag-unlogged" title="Usage history" onClick={act.showUsage}>{b.unloggedG > 0 ? `${b.unloggedG} g without a brew` : `${-b.unloggedG} g more than the brews leave`}</button>
       )}
     </MetricTile>
   );
@@ -587,18 +585,20 @@ function StorageDialog({ bag, mode, onClose }: { bag: Bag; mode: "freeze" | "tha
   }
 }
 
-interface CoffeeUse { id: number; inventoryId: number | null; grams: number; usedAt: string }
-/** Your Use coffee entries for a bag (grams taken without logging a brew): change or remove one; what's left follows. */
+interface UsageEntry { id: number; kind: "use" | "correction"; grams: number; at: string; mine: boolean; by: string | null }
+/**
+ * Everything that took coffee from a bag without a brew: uses, corrections of what's left, and the grams with no entry, adding up to
+ * the coffee page's number. Your own uses can be changed, your own entries removed; what's left follows.
+ */
 function UsageDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
   const { reload, toast, limits } = useData();
-  const { me } = useMe();
-  const [uses, setUses] = useState<CoffeeUse[] | null>(null);
+  const [usage, setUsage] = useState<{ entries: UsageEntry[]; unloggedG: number; undatedG: number } | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [grams, setGrams] = useState<number | null>(null);
   const [when, setWhen] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = async () => setUses((await api.get<CoffeeUse[]>("/api/coffee-uses")).filter((u) => u.inventoryId === bag.id));
+  const load = async () => setUsage(await api.get(`/api/inventory/${bag.id}/usage`));
   useEffect(() => { load().catch((e) => setError(e.message)); }, [bag.id]);
   const change = async (run: () => Promise<unknown>, done: string) => {
     setError(null);
@@ -611,35 +611,42 @@ function UsageDialog({ bag, onClose }: { bag: Bag; onClose: () => void }) {
     } catch (e: any) { setError(e.message); }
     finally { setBusy(false); }
   };
-  const save = (u: CoffeeUse) => {
-    const usedAt = when === localDateTime(u.usedAt) ? u.usedAt : storageTimestamp(when);
+  const save = (u: UsageEntry) => {
+    const usedAt = when === localDateTime(u.at) ? u.at : storageTimestamp(when);
     if (!usedAt) return setError("Enter a valid date and time.");
     void change(() => api.put(`/api/coffee-uses/${u.id}`, { grams, usedAt }), "Use saved");
   };
-  const remove = (u: CoffeeUse) => {
-    if (confirm(`Remove this use of ${u.grams} g? It goes back to what's left in the bag.`)) void change(() => api.del(`/api/coffee-uses/${u.id}`), "Use removed");
+  const remove = (u: UsageEntry) => {
+    const use = u.kind === "use";
+    if (confirm(use ? `Remove this use of ${u.grams} g? It goes back to what's left in the bag.` : `Undo this correction? What's left goes ${u.grams > 0 ? "up" : "down"} by ${Math.abs(u.grams)} g.`))
+      void change(() => api.del(`/api/${use ? "coffee-uses" : "bag-corrections"}/${u.id}`), use ? "Use removed" : "Correction undone");
   };
-  const total = Math.round((uses ?? []).reduce((a, u) => a + u.grams, 0) * 10) / 10;
+  const words = (u: UsageEntry) => (u.kind === "use" ? `${u.grams} g` : `Corrected · ${Math.abs(u.grams)} g ${u.grams > 0 ? "less" : "more"}`);
+  const said = (u: UsageEntry) => `${u.kind === "use" ? `the use of ${u.grams} g` : `the correction of ${Math.abs(u.grams)} g`} on ${fmtDate(u.at)}`;
   return <FullScreen title="Usage history" onClose={onClose}>
     <div className="stack form" data-testid="usage-dialog">
-      <p className="muted">Coffee {me.signin ? "you took" : "taken"} without logging a brew. Changes here also change what's left in the bag.</p>
-      {uses && uses.length > 0 && <dl className="facts"><div><dt>Used</dt><dd data-testid="usage-total">{total} g · {uses.length === 1 ? "1 time" : `${uses.length} times`}</dd></div>{bag.remainingG != null && <div><dt>Left in the bag</dt><dd>{bag.remainingG} g</dd></div>}</dl>}
-      {uses?.length === 0 && <p className="muted">Nothing yet. Use coffee… in the bag's ⋯ menu records some.</p>}
-      {uses?.map((u) => <section className="storage-period" key={u.id} data-testid={`use-${u.id}`}>
-        {editing === u.id ? (
+      <p className="muted">Coffee taken without logging a brew. Changes here also change what's left in the bag.</p>
+      {usage && (usage.entries.length > 0 || usage.undatedG !== 0) && <dl className="facts"><div><dt>Without a brew</dt><dd data-testid="usage-total">{usage.unloggedG} g</dd></div>{bag.remainingG != null && <div><dt>Left in the bag</dt><dd>{bag.remainingG} g</dd></div>}</dl>}
+      {usage && !usage.entries.length && usage.undatedG === 0 && <p className="muted">Nothing yet. Use coffee… in the bag's ⋯ menu records some.</p>}
+      {usage?.entries.map((u) => <section className="storage-period" key={`${u.kind}-${u.id}`} data-testid={`${u.kind}-${u.id}`}>
+        {editing === u.id && u.kind === "use" ? (
           <form className="stack tight" onSubmit={(e) => { e.preventDefault(); save(u); }}>
             <Field label="Grams used" htmlFor="use-grams"><NumInput id="use-grams" value={grams} onChange={setGrams} min={0.1} max={limits?.amountG.max} decimals={1} /></Field>
             <Field label="Used on" htmlFor="use-when"><input id="use-when" type="datetime-local" value={when} max={localDateTime(new Date().toISOString())} onChange={(e) => setWhen(e.target.value)} /></Field>
             <div className="row wrap"><button type="submit" className="primary" disabled={busy || !grams || !when}>Save</button><button type="button" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</button></div>
           </form>
         ) : <>
-          <div className="row wrap"><strong>{u.grams} g</strong><span className="muted small">{fmtDate(u.usedAt)} · {new Date(u.usedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span></div>
-          <div className="row wrap">
-            <button className="small-btn" disabled={busy || editing !== null} aria-label={`Edit the use of ${u.grams} g on ${fmtDate(u.usedAt)}`} onClick={() => { setGrams(u.grams); setWhen(localDateTime(u.usedAt)); setError(null); setEditing(u.id); }}>Edit</button>
-            <button className="small-btn" disabled={busy || editing !== null} aria-label={`Delete the use of ${u.grams} g on ${fmtDate(u.usedAt)}`} onClick={() => remove(u)}>Delete</button>
-          </div>
+          <div className="row wrap"><strong>{words(u)}</strong><span className="muted small">{u.mine ? "" : `${u.by ?? "Someone else"} · `}{fmtDate(u.at)} · {new Date(u.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</span></div>
+          {u.mine && <div className="row wrap">
+            {u.kind === "use" && <button className="small-btn" disabled={busy || editing !== null} aria-label={`Edit ${said(u)}`} onClick={() => { setGrams(u.grams); setWhen(localDateTime(u.at)); setError(null); setEditing(u.id); }}>Edit</button>}
+            <button className="small-btn" disabled={busy || editing !== null} aria-label={`${u.kind === "use" ? "Delete" : "Undo"} ${said(u)}`} onClick={() => remove(u)}>{u.kind === "use" ? "Delete" : "Undo"}</button>
+          </div>}
         </>}
       </section>)}
+      {usage && usage.undatedG !== 0 && <section className="storage-period" data-testid="usage-undated">
+        <div className="row wrap"><strong>{Math.abs(usage.undatedG)} g {usage.undatedG > 0 ? "" : "more "}with no date</strong></div>
+        <p className="muted small">Corrections or uses from before Brewlab kept their dates.</p>
+      </section>}
       <ErrorBox error={error} />
     </div>
   </FullScreen>;

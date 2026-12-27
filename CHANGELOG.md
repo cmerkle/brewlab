@@ -76,7 +76,8 @@
 - **A lighter, more even look.** Pickers and search boxes have fully rounded ends, cards share the same spacing, and icons are drawn in one style. Stash cards are shorter: the status sits
   beside the name, with the roaster, origin, process and roast on one line.
 - **Usage history** in a bag's ⋯ menu lists the coffee you took with *Use coffee*. Change an amount or its date, or remove an entry, and what's left in the
-  bag follows. The "Used 5 g" lines in the coffee page's timeline open it too.
+  bag follows. Corrections of what's left are listed too from now on, and
+  so is what others in the household took. Grams from before dates were kept show as one line, so it adds up to the coffee page's number.
 - The coffee page's Freshness card is down to the bar and two short lines. The peak window, how long an open bag has left and your best cup are behind its ⓘ.
 - The tabs in Insights, Settings and Discover stay on one row and scroll sideways in a narrow browser window too, instead of wrapping. The mouse wheel scrolls them.
 
