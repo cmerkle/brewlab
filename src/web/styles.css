@@ -1587,7 +1587,7 @@ button.dial-step:hover { background: var(--fill); }
 .chart .dial-change-word { font-size: 9px; }
 .dial-next { background: var(--surface-2); border-radius: var(--radius); padding: 12px 14px; line-height: 1.4; display: flex; flex-direction: column; gap: 6px; }
 .dial-next p { margin: 0; }
-@media (max-width: 380px) { .dial-next-back :is(th, td) { padding-inline: 4px; overflow-wrap: anywhere; } .dial-next-back :is(th, td):first-child { padding-left: 0; } } /* three columns inside the card */
+@media (max-width: 380px) { .dial-next-back :is(th, td) { padding-inline: 4px; } .dial-next-back :is(th, td):first-child { padding-left: 0; } .dial-next-back :is(th, td):last-child { padding-right: 0; } } /* three columns inside the card */
 .dial-next-head { font-size: var(--fs-section); }
 .dial-next-warn { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-control); padding: 6px 10px; }
 :root[data-theme="dark"] .chart .compass-n { fill: #141414; }
