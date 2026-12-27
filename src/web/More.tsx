@@ -11,7 +11,7 @@ import { FellowAccountCard } from "./brew/AidenProfile";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Gear } from "./api";
 import { AIDEN_PROFILES } from "../shared/aiden";
-import { Switch, useTemp, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
+import { Switch, useTabRow, useTemp, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, doseGrindMove, roastGrindMove, fmtGrind, fmtGrindMove, rangeFor, safeRecommendedDial, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
@@ -97,9 +97,7 @@ export function SettingsTabs({ active }: { active: string }) {
   const { me } = useMe();
   const tabs = settingsTabs(me, Boolean(useDemo()));
   const on = tabs.some((t) => t.id === active) ? active : "brewing";
-  const nav = useRef<HTMLElement>(null);
-  // On a narrow screen the row scrolls: keep the open tab in view.
-  useEffect(() => { nav.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [on]);
+  const nav = useTabRow(on);
   return (
     <nav className="tabs" aria-label="Settings sections" data-testid="settings-tabs" ref={nav}>
       {tabs.map((t) => (

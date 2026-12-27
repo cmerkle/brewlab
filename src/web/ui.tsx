@@ -956,6 +956,26 @@ export function confirmDiscard(dirty: boolean, message = "Discard your unsaved c
   return !dirty || window.confirm(message);
 }
 
+/** A page's section tabs: one row that scrolls sideways. Keeps the open tab in view, and a mouse wheel over the row scrolls it. */
+export function useTabRow(on: string | undefined) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [on]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Not React's onWheel: that listener is passive, and the page would scroll along.
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      const was = el.scrollLeft;
+      el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      if (el.scrollLeft !== was) e.preventDefault();
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [on]); // again when the row appears
+  return ref;
+}
+
 /**
  * An editor's way out: asks first when `state` (its form) differs from how it was once the person first typed or tapped in it, so values
  * filled in while it loads aren't edits. `skip`: the edits are kept elsewhere (a draft opened from the assistant).

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
 import { AuthGate, AccountMenu, useMe } from "./Auth";
 import { useAidenBrewers } from "./brew/AidenProfile";
-import { DataProvider, BackButton, IconButton, Menu, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo } from "./ui";
+import { DataProvider, BackButton, IconButton, Menu, fireAction, useEdgeSwipeBack, anyDialogOpen, useData, useDemo, useTabRow } from "./ui";
 import { Setup } from "./Setup";
 import type { ReactNode } from "react";
 import { Recipes } from "./brew/Recipes";
@@ -244,9 +244,7 @@ export function App() {
     main.addEventListener("scroll", on, { passive: true });
     return () => main.removeEventListener("scroll", on);
   }, [tabbar, route.section, route.tab]);
-  // On a narrow screen the Discover tab row scrolls: keep the open tab in view (Settings' row does the same).
-  const discoverTabs = useRef<HTMLElement>(null);
-  useEffect(() => { discoverTabs.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [route.section, route.tab]);
+  const discoverTabs = useTabRow(`${route.section}/${route.tab}`);
   const go = (section: string, tab: string, arg = "") => (location.hash = `#/${section}/${tab}${arg ? "/" + encodeURIComponent(arg) : ""}`);
   const editGrinder = (id: string) => go("brew", "gear", id);
 
