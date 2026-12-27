@@ -930,7 +930,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {bagPicker("sd-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
           </div>
-          <DrinkFields idPrefix="sd" method={method} value={drink} onChange={setDrink} />
           {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
 
           {ground ? <><PreGroundNote size={grindSize} method={method} testId="sd-ground" /><div className="group">{filterPicker("sd-filter")}</div></> : <div className="group">
@@ -960,6 +959,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {!blade && typedGrind && suggested != null && <div className="hint">{suggested != null && <button type="button" className="link" onClick={() => setTypedGrind(null)}>Restore automatic recommendation ({fmtGrind(suggested, grinder)})</button>}</div>}
           </div>}
 
+          <DrinkFields idPrefix="sd" method={method} value={drink} onChange={setDrink} />
           {history.length > 0 && (
             <section className="card" aria-label="Dial-in history" data-testid="dialin">
               <h3 className="eyebrow">Last time{bag ? ` with ${bag.name}` : ""}</h3>
