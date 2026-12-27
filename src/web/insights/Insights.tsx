@@ -10,7 +10,7 @@ import { useBrewDialogs } from "../brew/BrewLog";
 import { useBrewVocab } from "../brew/Advice";
 import { methodOf } from "../grindui";
 import { asksDrink, drinkKind, hasMilk } from "../../shared/drinks";
-import { DrillSheet, type Drill } from "./Drill";
+import { DrillSheet, drillLeft, type Drill } from "./Drill";
 import { groupText, textKey } from "../../shared/filters";
 import { useMe } from "../Auth";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
@@ -152,7 +152,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const person = others.find((u) => String(u.id) === who);
   const subject = who === "household" ? "household" : person?.id ?? me.user?.id ?? 1;
   const dialogs = useBrewDialogs(who === "me" ? undefined : { whose: person?.name ?? null, selfId: person?.id });
-  const [drill, setDrill] = useState<Drill | null>(null);
+  const [drill, setDrill] = useState<Drill | null>(drillLeft);
   const [inFull, setInFull] = useState(shownInFull);
   /** A chart's "Show all" (undefined when nothing is left out). */
   const showAllOf = (id: string, total: number, from: number, hidden: boolean) => hidden ? { from,
@@ -481,10 +481,10 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
           const shown = show?.open ? full : r;
           return (
             <ChartCard key={g.title} wide={setupShown.length % 2 === 1 && i === setupShown.length - 1} testId={`chart-${g.title.toLowerCase().replace(/\s+/g, "-")}`} title={g.title}
-              sub={(byGrams ? `${grams(wholeGrams(total))} of coffee` : `${total} brew${total === 1 ? "" : "s"}`) + (g.title === "Filters" ? " with a filter" : "") + (split ? " · two in one brew count under each" : "")}
+              sub={(byGrams ? `${grams(wholeGrams(total))} of coffee` : `${total} brew${total === 1 ? "" : "s"}`) + (g.title === "Filters" ? " with a filter choice" : "") + (split ? " · stacked filters count separately" : "")}
               showAll={show} table={byGrams ? gramTable(shown, what) : rankTable(shown, what, "Brews")}>
               {/* Filters are always bars: two used together were both in all of those brews, not half each (owner, 2026-12-27). */}
-              <RankChart kind={g.many ? "bars" : setupChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} total={byGrams ? grams(wholeGrams(total)) : String(total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee brewed" : "brews"}`}
+              <RankChart whole={total} kind={g.many ? "bars" : setupChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} total={byGrams ? grams(wholeGrams(total)) : String(total)} ariaLabel={`${g.title}: share of ${byGrams ? "coffee brewed" : "brews"}`}
                 empty="No brews in this period." note={r.missing ? `${r.missing} brew${r.missing === 1 ? "" : "s"} without one recorded.` : undefined} />
             </ChartCard>
           );
@@ -549,7 +549,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
             <ChartCard key={f.field} wide={COFFEE_FIELDS.length % 2 === 1 && i === COFFEE_FIELDS.length - 1} testId={`chart-coffee-${f.field}`} title={f.label}
               sub={(byGrams ? `${grams(wholeGrams(onceTotal))} of coffee` : `${onceTotal} ${onceTotal === 1 ? coffeeWord[0] : coffeeWord[1]}`) + (split ? " · each coffee can count in several groups" : "")}
               showAll={show} table={byGrams ? gramTable(shown, what, shareHeading, countLabel) : rankTable(shown, what, countLabel, shareHeading)}>
-              <RankChart kind={coffeeChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} sliceBasis={sliceBasis} total={byGrams ? grams(wholeGrams(onceTotal)) : String(onceTotal)} ariaLabel={`${f.label}: share of ${coffeeChart === "donut" ? sliceBasis ?? shareUnit : shareUnit}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
+              <RankChart whole={onceTotal} kind={coffeeChart} rows={rowsOf(r)} all={show?.open ? rowsOf(full) : undefined} sliceBasis={sliceBasis} total={byGrams ? grams(wholeGrams(onceTotal)) : String(onceTotal)} ariaLabel={`${f.label}: share of ${coffeeChart === "donut" ? sliceBasis ?? shareUnit : shareUnit}`} empty={fromBrews ? "No brews from Stash bags in this period." : "No bags yet."}
                 note={noBag ? `${noBag} brew${noBag === 1 ? " wasn't" : "s weren't"} from a Stash bag.` : r.missing ? `${r.missing} without one recorded.` : undefined} />
             </ChartCard>
           );

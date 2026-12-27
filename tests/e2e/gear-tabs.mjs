@@ -56,8 +56,8 @@ try {
     await page.getByTestId(`gear-tab-${kind}s`).click();
     await on(`${kind}s`);
     await page.getByRole("button", { name: "Add gear" }).click();
-    assert.equal(await page.getByTestId("add-new").innerText(), `From the ${kind} library…`);
-    assert.equal(await page.getByTestId("add-blank").innerText(), `New blank ${kind}…`);
+    assert.equal(await page.getByTestId("add-new").innerText(), `${kind[0].toUpperCase()}${kind.slice(1)} library…`);
+    assert.equal(await page.getByTestId("add-blank").innerText(), `New ${kind}…`);
     await page.getByTestId("add-new").click();
     await page.getByRole("heading", { name: `Add ${kind}s`, exact: true }).waitFor();
     await page.locator('[data-testid="gear-library"] li').first().waitFor();

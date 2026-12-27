@@ -110,7 +110,7 @@ export const otherBasketOnly = (l: FiltersUsed | undefined, mine: readonly { id:
 
 export interface FilterStart { filters: FiltersUsed; why: "recipe" | "last" | "only" | null }
 /**
- * What Brew setup starts with: the recipe's (or the re-brewed cup's), else the last used with this brewer and grind category, else the only
+ * What Brew setup starts with: the recipe's (or the re-brewed cup's), else the last used with this brewer and grind category (one that only goes in its other basket is passed over), else the only
  * one of yours that fits. Brewed in the other basket than planned (`planMethod`), a filter that only goes in that one stays behind. A filter you no longer have (or can't see) is never filled in.
  */
 export function startFilters(o: {
@@ -124,7 +124,7 @@ export function startFilters(o: {
   const moved = o.planMethod !== undefined && o.planMethod !== o.method && otherBasketOnly(o.plan, o.mine, o.brewer, o.method);
   if (usable(o.plan) && !moved) return { filters: here(o.plan), why: "recipe" };
   if (!o.brewer) return { filters: null, why: null };
-  const last = o.brews.filter((b) => b.brewerId === o.brewer!.id && (b.method ?? null) === o.method && b.filters != null)
+  const last = o.brews.filter((b) => b.brewerId === o.brewer!.id && (b.method ?? null) === o.method && b.filters != null && !otherBasketOnly(b.filters, o.mine, o.brewer, o.method))
     .reduce<{ brewedAt: string; filters?: FiltersUsed } | null>((m, b) => (!m || b.brewedAt > m.brewedAt ? b : m), null);
   if (usable(last?.filters)) return { filters: here(last!.filters!), why: "last" };
   const fit = field === "shown" && !(o.vocab?.filterBuiltInMethods ?? []).includes(o.method as Method) ? o.mine.filter((f) => filterFitsBrewer(f.fits, o.brewer!, o.method) === true) : [];

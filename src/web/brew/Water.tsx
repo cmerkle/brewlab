@@ -118,24 +118,21 @@ function AddWater({ onClose, onCustom }: { onClose: () => void; onCustom: () => 
     <FullScreen title="Add water" onClose={onClose} footer={<button className="block" onClick={onCustom}>Make your own</button>}>
       <div className="stack grouped">
         {!cat && <p className="muted">Loading…</p>}
-        <div className="cards">
-        {cat?.recipes.map((t) => (
-          <section key={t.id} className="card" data-testid={`water-lib-${t.id}`}>
-            <header>
-              <h3>{t.name}</h3>
-              {t.owned && <span className="tag">added</span>}
-            </header>
-            <div className="muted">{fmtVolume(t.volume, t.volumeUnit)} {t.baseName}</div>
-            <AdditiveRows lines={t.lines} />
-            <HardnessLine h={t.hardness} />
-            {t.notes && <div className="small muted">{t.notes}</div>}
-            <div className="row wrap card-actions">
-              <button className={t.owned ? "" : "primary"} onClick={() => add(t)} aria-label={`Add ${t.name}`}>{t.owned ? "Add another copy" : "Add"}</button>
-              {httpUrl(t.source) && <a className="small" href={httpUrl(t.source)!} target="_blank" rel="noreferrer">Source</a>}
+        <ul className="lib-list">{cat?.recipes.map((t) => (
+          <li key={t.id} data-testid={`water-lib-${t.id}`}>
+            <div className="lib-main">
+              <strong>{t.name}</strong>
+              <span className="muted small">{[`${fmtVolume(t.volume, t.volumeUnit)} ${t.baseName}`, t.owned && "added"].filter(Boolean).join(" · ")}</span>
+              <HardnessLine h={t.hardness} />
+              <details className="small"><summary>Details</summary>
+                <AdditiveRows lines={t.lines} />
+                {t.notes && <p className="muted">{t.notes}</p>}
+                {httpUrl(t.source) && <a href={httpUrl(t.source)!} target="_blank" rel="noreferrer">Source</a>}
+              </details>
             </div>
-          </section>
-        ))}
-        </div>
+            <button className="small-btn" onClick={() => add(t)} aria-label={t.owned ? `Add another copy of ${t.name}` : `Add ${t.name}`}>Add</button>
+          </li>
+        ))}</ul>
       </div>
     </FullScreen>
   );

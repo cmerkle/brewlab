@@ -58,8 +58,8 @@ export function GearAddMenu({ active, onImport }: { active: string; onImport: ()
   const { gear } = useData();
   const t = gearRoute(active, gear).tab, what = t === "other" ? "grinder" : t;
   return <Menu label="Add gear" icon="plus" primary items={[
-    { label: `From the ${what} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" }, { label: `New blank ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" },
-    { label: "Import from Brewlab JSON…", onClick: onImport, testId: "add-import" },
+    { label: `New ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" }, { label: `${what[0].toUpperCase()}${what.slice(1)} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" },
+    { label: "Import Brewlab JSON…", onClick: onImport, testId: "add-import" },
   ]} />;
 }
 
@@ -524,9 +524,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
               </select>
             </Field>
             {f.profiles ? <div className="field" data-testid="ge-automatic-fixed"><span className="label">Brews by itself</span><span className="muted">Yes, with its own brew screen</span></div> : <Field label="Brews by itself" htmlFor="ge-automatic" info="For a drip coffee maker: you fill it, press start and it does the rest. Brewing on it shows what to do at the machine instead of the pour timer.">
-              <div className="seg big" role="group" aria-label="Brews by itself" id="ge-automatic">
-                {([true, false] as const).map((v) => <button key={String(v)} type="button" className={f.automatic === v ? "on" : ""} aria-pressed={f.automatic === v} onClick={() => set("automatic", v)}>{v ? "Yes" : "No"}</button>)}
-              </div>
+              <Switch id="ge-automatic" checked={f.automatic} onChange={(v) => set("automatic", v)} aria-label="Brews by itself" />
             </Field>}
             <FitFields id="ge-fits" label="Filters it takes" methods values={f.filterFits} onChange={(v) => set("filterFits", v)}
               info="The shapes of filter that go in it. If a machine has a basket for each kind of brew, choose the grind category each shape is for." />

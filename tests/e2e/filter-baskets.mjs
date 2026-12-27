@@ -96,6 +96,15 @@ try {
   await page.reload();
   await page.getByTestId("timer-filter").waitFor();
   assert.equal(await page.getByTestId("timer-filter").innerText(), "Example A");
+  // The recipe editor: another brewer that the filter doesn't go in lets go of it.
+  const pourOver = (await send("GET", "/gear")).find((g) => g.catalogId === "hario-v60-02");
+  await go("brew/recipes"); await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem("brewlab.activeBrew"); }); await page.reload();
+  await page.getByRole("button", { name: "New recipe" }).click(); await page.getByTestId("add-new").click();
+  await page.locator("#re-brewer").selectOption(aiden.id);
+  await page.locator("#re-filter").selectOption(String(large.id));
+  await page.locator("#re-brewer").selectOption(pourOver.id);
+  assert.notEqual(await picked("#re-filter"), large.name);
+
   assert.deepEqual(errors, []);
   console.log("filter-baskets OK");
 } finally { await browser.close(); }

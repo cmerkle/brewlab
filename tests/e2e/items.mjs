@@ -1,5 +1,5 @@
 // Brewlab items files: Settings → Data exports chosen items, an item's ⋯ → Export Brewlab JSON… exports it with what it uses, the
-// title bar's + → Import from Brewlab JSON… imports (what's already here is skipped, the rest is added with its links),
+// title bar's + → Import Brewlab JSON… imports (what's already here is skipped, the rest is added with its links),
 // and a file that isn't one says why. Run on an install with demo data.
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -92,11 +92,11 @@ try {
     assert.deepEqual(one.gear.map((g) => g.id).sort(), [r.brewerId, r.grinderId].sort());
   });
 
-  await step("the title bar's + offers New and Import from Brewlab JSON", async () => {
+  await step("the title bar's + offers New and Import Brewlab JSON", async () => {
     await page.goto(`${base}/#/brew/gear/brewers`);
     await page.getByRole("button", { name: "Add gear" }).click();
     const items = await page.getByRole("menuitem").allTextContents();
-    assert.deepEqual(items, ["From the brewer library…", "New blank brewer…", "Import from Brewlab JSON…"]);
+    assert.deepEqual(items, ["New brewer…", "Brewer library…", "Import Brewlab JSON…"]);
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("add-import").click()]);
     await chooser.setFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
     await page.getByTestId("items-import-sheet").waitFor();

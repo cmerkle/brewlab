@@ -112,7 +112,7 @@ try {
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await card.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Add gear" }).click();
-  assert.match(await page.getByTestId("add-new").innerText(), /filter library/);
+  assert.match(await page.getByTestId("add-new").innerText(), /^Filter library/);
   await page.getByTestId("add-new").click();
   await page.getByRole("button", { name: "All", exact: true }).click();
   await lib.getByRole("button", { name: "Add Hario V60 White 02" }).waitFor(); // removed: no tick any more

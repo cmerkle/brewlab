@@ -16,7 +16,7 @@ import { NAV_ICONS } from "../icons";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe, WhoDrank } from "../Auth";
 import { type Recipe, api, type Bag, type Brew } from "../api";
-import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput, usePref } from "../ui";
+import { useData, useBandedBags, Field, FullScreen, ErrorBox, Menu, NumInput, WaterInput, Stars, fmtDate, fmtTime, fmtRating, useAction, fireAction, SearchInput, useTemp, TempInput, confirmDiscard, TimeInput, usePref } from "../ui";
 import { PhotoLibrary } from "./PhotoLibrary";
 import { BREW_DATES, BREW_FACETS, brewMatchesQuery, filterBrews, withBags, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, type Filters } from "../../shared/filters";
@@ -105,8 +105,8 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
     <div className="stack">
       {!viewingOther && bagId == null && <WaitingBrews />}
       <div className="toolbar">
-        <SearchInput placeholder="Search brews" label="Search brews" value={q} onChange={setQ}
-          action={<FilterButton filters={filters} onClick={() => setSheet(true)} />} />
+        {brews.length > 0 && <SearchInput placeholder="Search brews" label="Search brews" value={q} onChange={setQ}
+          action={<FilterButton filters={filters} onClick={() => setSheet(true)} />} />}
         {others.length > 0 && (
           <select className="pill-select" aria-label="Whose brew log" value={who} onChange={(e) => setWho(e.target.value)} data-testid="log-who">
             <option value="me">My log</option>
@@ -117,7 +117,10 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
       {bagId != null && <BagFilterChip name={bags.find((b) => b.id === bagId)?.name ?? "This coffee"} onClear={() => location.replace("#/brew/log")} />}
       <ActiveFilters facets={BREW_FACETS} dates={BREW_DATES} filters={filters} onChange={setFilters} />
       {!loaded && <p className="muted">Loading…</p>}
-      {loaded && brews.length === 0 && <p className="muted">No brews logged yet.</p>}
+      {loaded && brews.length === 0 && (viewingOther ? <p className="muted">No brews logged yet.</p> : <section className="card stack" data-testid="log-empty">
+        <h2>No brews logged yet</h2>
+        <div className="row wrap"><a className="button primary" href="#/brew/recipes">Brew a recipe</a><button onClick={() => fireAction("log-brew")}>Log a brew</button></div>
+      </section>)}
       {brews.length > 0 && bagId != null && items.length === 0 && <p className="muted" data-testid="no-matches">No brews logged with this coffee yet.</p>}
       {brews.length > 0 && items.length > 0 && shown.length === 0 && <p className="muted" data-testid="no-matches">No brews match{nOn ? " these filters" : ""}{q.trim() ? ` and “${q.trim()}”` : ""}.</p>}
       {brews.length > 0 && (

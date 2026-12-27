@@ -36,7 +36,7 @@ try {
   await go("brew/insights/setup");
   const card = page.getByTestId("chart-filters");
   await card.waitFor();
-  assert.match(await card.innerText(), /12 brews with a filter · two in one brew count under each/);
+  assert.match(await card.innerText(), /12 brews with a filter choice · stacked filters count separately/);
   assert.match(await card.innerText(), /7 brews[\s\S]*6 brews/);
   await shot(card, "setup");
   // Bars even when the tab shows donuts; both of a pair can be in every brew. A tap says what it was used with.

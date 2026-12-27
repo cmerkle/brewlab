@@ -57,6 +57,19 @@ export function FilterSheet<T>({ title, items, facets, dates, filters, onChange,
         </div>
       }>
       <div className="stack filter-sheet" data-testid="filter-sheet">
+        {/* Dates first: a date is what an old brew is remembered by, and the lists below can be long. */}
+        {shownDates.map((d) => {
+          const r = filters.dates[d.id] ?? {};
+          return (
+            <section key={d.id} className="facet" data-testid={`dates-${d.id}`}>
+              <h3>{d.label}</h3>
+              <div className="filter-dates">
+                <Field label="From"><input type="date" aria-label={`${d.label} from`} value={r.from ?? ""} max={r.to ?? undefined} onChange={(e) => onChange(setRange(filters, d.id, e.target.value, r.to))} /></Field>
+                <Field label="To"><input type="date" aria-label={`${d.label} to`} value={r.to ?? ""} min={r.from ?? undefined} onChange={(e) => onChange(setRange(filters, d.id, r.from, e.target.value))} /></Field>
+              </div>
+            </section>
+          );
+        })}
         {facets.map((f) => {
           const opts = facetOptions(items, facets, dates, f.id, filters, query);
           const picked = filters.picked[f.id] ?? [];
@@ -74,18 +87,6 @@ export function FilterSheet<T>({ title, items, facets, dates, filters, onChange,
                     </button>
                   );
                 })}
-              </div>
-            </section>
-          );
-        })}
-        {shownDates.map((d) => {
-          const r = filters.dates[d.id] ?? {};
-          return (
-            <section key={d.id} className="facet" data-testid={`dates-${d.id}`}>
-              <h3>{d.label}</h3>
-              <div className="filter-dates">
-                <Field label="From"><input type="date" aria-label={`${d.label} from`} value={r.from ?? ""} max={r.to ?? undefined} onChange={(e) => onChange(setRange(filters, d.id, e.target.value, r.to))} /></Field>
-                <Field label="To"><input type="date" aria-label={`${d.label} to`} value={r.to ?? ""} min={r.from ?? undefined} onChange={(e) => onChange(setRange(filters, d.id, r.from, e.target.value))} /></Field>
               </div>
             </section>
           );

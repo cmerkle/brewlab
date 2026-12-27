@@ -36,20 +36,43 @@ export function Setup({ member = false }: { member?: boolean } = {}) {
   const { setup, reloadSetup, reload, act, gear } = useData();
   const { me, reload: reloadMe } = useMe();
   const cat = useFilterCatalog();
+  // Each step is a history entry, so the browser's Back goes to the one before, and a reload stays on it.
+  const at = (): string => { const n = history.state?.brewlabSetup; return typeof n === "string" && (member ? MEMBER_STEPS as readonly string[] : HOUSEHOLD_STEPS).includes(n) ? n : "Welcome"; };
   // By name, not number: the list grows by a step when a brewer that takes filters is added.
-  const [name, setName] = useState("Welcome");
+  const [name, setName] = useState(at);
   const STEPS: readonly string[] = member ? MEMBER_STEPS : HOUSEHOLD_STEPS.filter((s) => s !== "Filters" || name === s || libraryFits(cat, gear));
   const step = STEPS.indexOf(name);
   const mainRef = useRef<HTMLElement>(null);
-  const goto = (n: number) => {
-    setName(STEPS[n]);
+  const show = (s: string) => {
+    setName(s);
     window.dispatchEvent(new Event(SCREEN_CHANGED));
     window.scrollTo(0, 0);
     mainRef.current?.scrollTo(0, 0);
   };
+  const entries = () => (at() === "Welcome" ? 0 : Number(history.state?.brewlabSetupEntries) || 0);
+  const goto = (n: number) => {
+    if (n === step - 1) return history.back(); // the entry this step added
+    history.pushState({ brewlabSetup: STEPS[n], brewlabSetupEntries: entries() + 1 }, "");
+    show(STEPS[n]);
+  };
+  const shown = useRef(name);
+  shown.current = name;
+  useEffect(() => {
+    // A dialog's own entry (it carries no step) and the way back out of one change nothing here.
+    const on = () => { if (!history.state?.brewlabDialogDepth && at() !== shown.current) show(at()); };
+    window.addEventListener("popstate", on);
+    return () => window.removeEventListener("popstate", on);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Setup is over: Back from the app doesn't walk through its steps. */
+  const leaveSteps = async () => {
+    const n = entries();
+    if (!n) return;
+    await new Promise<void>((done) => { const t = setTimeout(done, 500); window.addEventListener("popstate", () => { clearTimeout(t); done(); }, { once: true }); shown.current = "Welcome"; history.go(-n); });
+  };
   const finish = () =>
     act(async () => {
       await api.post(member ? "/api/auth/me/welcomed" : "/api/setup/complete");
+      await leaveSteps();
       await Promise.all([reloadSetup(), reload(), reloadMe()]);
       location.hash = "#/brew/recipes";
     });

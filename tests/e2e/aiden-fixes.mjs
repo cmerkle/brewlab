@@ -12,12 +12,13 @@ const request = async (method, path, body) => {
 };
 const browser = await chromium.launch();
 const page = await (await browser.newContext({ ...devices["iPhone 13"], viewport: { width: 466, height: 678 } })).newPage();
+page.on("dialog", (d) => d.accept()); // leaving a form with something in it asks
 page.setDefaultTimeout(10000);
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 let passed = 0;
 const ok = (cond, what) => { assert.ok(cond, what); passed++; console.log(`✓ ${what}`); };
-const go = async (hash) => { await page.goto(`${base}/#/${hash}`); await page.reload(); };
+const go = async (hash) => { await page.goto(`${base}/#/${hash}`); await page.evaluate(() => sessionStorage.clear()); await page.reload(); }; // an editor left open would come back
 const setup = async (id) => { await go("brew/recipes"); await page.getByTestId(`recipe-${id}`).getByTestId("recipe-brew").click(); await page.getByTestId("aiden-setup").waitFor(); };
 const saveLog = async () => { await page.getByRole("button", { name: "Save brew" }).click(); await page.locator("#lg-water").waitFor({ state: "detached" }); return (await request("GET", "brews"))[0]; };
 const recipeNow = async (id) => (await request("GET", "recipes")).find((r) => r.id === id);

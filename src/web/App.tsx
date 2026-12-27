@@ -197,6 +197,12 @@ function useNewVersion(): string | null {
   return v;
 }
 
+/** What the Back button says on a brew's or bag's page: the page it goes to, when that's one of these. */
+const backLabel = (from: string, usual: string): string => {
+  const to: [RegExp, string][] = [[/^#\/brew\/insights/, "Insights"], [/^#\/brew\/stash\/bag-\d/, "Coffee"], [/^#\/brew\/log\/brew-\d/, "Brew"], [/^#\/brew\/stash/, "Stash"], [/^#\/brew\/log/, "Log"], [/^#\/brew\/recipes/, "Recipes"]];
+  return to.find(([page]) => page.test(from))?.[1] ?? usual;
+};
+
 /** Fetch the new service worker too, then load the page from the server. */
 function reloadForUpdate() {
   const done = () => window.location.reload();
@@ -211,7 +217,7 @@ export function App() {
   useKeyboardHidesTabBar(tabbar);
   const [route, setRoute] = useState(parseHash);
   const inAppNavs = useRef(0);
-  const cameFrom = useRef(""); // the page before this one (a brew's page says where Back goes) // hash navigations this session — is there an in-app page to go back to?
+  const cameFrom = useRef<string>(history.state?.brewlabFrom ?? ""); // the page Back goes to, kept on the page's own history entry, so it stays right after going further and coming back // hash navigations this session — is there an in-app page to go back to?
   useEffect(() => {
     // Each page's scroll position is kept for the session, so coming back to a list (the Brew Log from a brew's page,
     // the Stash from a coffee's) returns to where you were; a page not seen yet starts at the top.
@@ -220,7 +226,8 @@ export function App() {
     const on = (e: HashChangeEvent) => {
       inAppNavs.current++;
       const old = new URL(e.oldURL).hash;
-      cameFrom.current = old;
+      cameFrom.current = history.state?.brewlabFrom ?? old;
+      if (history.state?.brewlabFrom == null) history.replaceState({ ...history.state, brewlabFrom: old }, "");
       scrolls.set(old, scroller()?.scrollTop ?? window.scrollY);
       setRoute(parseHash());
       const to = scrolls.get(location.hash) ?? 0;
@@ -316,21 +323,21 @@ export function App() {
         return <RecipesAddMenu />;
       case "stash":
         if (coffeePage != null) return null;
-        return <Menu label="Add a bag" icon="plus" primary items={[{ label: "New coffee…", onClick: () => fireAction("add-bag"), testId: "add-new" }, { label: "Import from CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <Menu label="Add a bag" icon="plus" primary items={[{ label: "New coffee…", onClick: () => fireAction("add-bag"), testId: "add-new" }, { label: "Import CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       case "log":
         if (brewPage != null) return null;
         return <IconButton label="Log a brew manually" icon="plus" primary onClick={() => fireAction("log-brew")} />;
       case "gear":
         return <GearAddMenu active={route.arg} onImport={importItems} />;
       case "water":
-        return <Menu label="Add water" icon="plus" primary items={[{ label: "From the water library…", onClick: () => fireAction("add-water"), testId: "add-new" }, { label: "Make your own…", onClick: () => fireAction("add-own-water"), testId: "add-blank" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <Menu label="Add water" icon="plus" primary items={[{ label: "New water recipe…", onClick: () => fireAction("add-own-water"), testId: "add-blank" }, { label: "Water library…", onClick: () => fireAction("add-water"), testId: "add-new" }, { label: "Import Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       default:
         return null;
     }
   };
   const pagebar = (
     <div className="pagebar">
-      {subPage && <BackButton onClick={goBack} label={brewPage != null ? (/^#\/brew\/stash\/bag-\d+/.test(cameFrom.current) ? "Coffee" : "Log") : bagFilter != null || coffeePage != null ? "Stash" : settingsGroup ? "Settings" : "Back"} />}
+      {subPage && <BackButton onClick={goBack} label={brewPage != null ? backLabel(cameFrom.current, "Log") : bagFilter != null || coffeePage != null ? backLabel(cameFrom.current, "Stash") : settingsGroup ? "Settings" : "Back"} />}
       <h1>{title}</h1>
       <div className="head-actions">{headerActions()}<AssistantButton /><AccountMenu /></div>
     </div>
@@ -400,10 +407,10 @@ export function App() {
  * (your own key, or the household's when it's shared with you). Checked again on navigation and focus,
  * so connecting a provider in Settings shows it without a reload.
  */
-/** Recipes' "+": new, from the library, Import from Brewlab JSON, and Import a brew.link while you have an Aiden. */
+/** Recipes' "+": new, from the library, Import Brewlab JSON, and Import a brew.link while you have an Aiden. */
 function RecipesAddMenu() {
   const aiden = useAidenBrewers().length > 0;
-  return <Menu label="New recipe" icon="plus" primary items={[{ label: "New blank recipe", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "From the recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import from CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" },
+  return <Menu label="New recipe" icon="plus" primary items={[{ label: "New recipe…", onClick: () => fireAction("new-recipe"), testId: "add-new" }, { label: "Recipe library…", onClick: () => fireAction("add-library-recipes"), testId: "add-library" }, { label: "Import CoffeeJSON…", onClick: () => fireAction("open-coffeejson"), testId: "add-coffeejson" }, { label: "Import Brewlab JSON…", onClick: importItems, testId: "add-import" },
     ...(aiden ? [{ label: "Import a brew.link…", onClick: () => fireAction("import-brewlink"), testId: "add-brewlink" }] : [])]} />;
 }
 

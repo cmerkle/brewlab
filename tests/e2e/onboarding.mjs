@@ -702,7 +702,7 @@ try {
   await p.getByRole("link", { name: /^Water/ }).click();
   await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-new").click());
   await p.getByRole("button", { name: "Add Rao/Perger (Lotus drops)" }).click();
-  await p.locator('[data-testid="water-lib-lotus-rao-perger"] .tag', { hasText: "added" }).waitFor();
+  await p.locator('[data-testid="water-lib-lotus-rao-perger"]', { hasText: "added" }).waitFor();
   await p.getByRole("button", { name: "Back" }).last().click();
   let wl = await getJ("/api/water");
   check(wl.length === 1 && wl[0].hardness.gh === 90 && wl[0].catalogId === "lotus-rao-perger", `library water added as your copy (GH ${wl[0]?.hardness.gh}, KH ${wl[0]?.hardness.kh})`);
@@ -1096,6 +1096,7 @@ try {
   // Bag photos: take / choose / paste (no camera-only), converted to JPEG on the device.
   await p.goto(`${BASE}/#/brew/stash`);
   await p.getByRole("button", { name: "Add a bag" }).click().then(() => p.getByTestId("add-new").click());
+  await p.getByTestId("bag-import").click();
   const picker = p.locator('[data-testid="bf-photo-picker"]');
   for (const b of ["Take photo", "Choose photo or file", "Paste image"]) check(await picker.getByRole("button", { name: b }).isVisible(), `photo option: ${b}`);
   check((await p.locator("#bf-photo-choose").getAttribute("capture")) === null, "Choose doesn't force the camera");

@@ -39,7 +39,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 try {
   await page.goto(`${base}/#/brew/recipes`);
-  // Recipes' + → Import from CoffeeJSON… → paste a link.
+  // Recipes' + → Import CoffeeJSON… → paste a link.
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByTestId("add-coffeejson").click();
   const sheet = page.getByTestId("cj-import");

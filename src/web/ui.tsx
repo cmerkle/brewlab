@@ -4,6 +4,7 @@ import { DEFAULT_BREW_NEXT, type BrewNextSettings } from "../shared/brewnext";
 import { DEFAULT_AIDEN_WATER, type AidenWater } from "../shared/aidenwater";
 import { DEFAULT_GEAR_CARE, type CareItem, type CareTask, type GearCareSettings } from "../shared/care";
 import { contactAssumed, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, type DoseNudge, type RoastNudge } from "../shared/grind";
+import { useMe } from "./Auth";
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { RestOverrides, RoastLevelDef } from "../shared/stash";
@@ -371,7 +372,9 @@ export const useDemo = () => useData().setup?.demo ?? null;
 
 /** Sent when what's on screen changes without the address changing: a dialog opens or closes, or setup moves a step. */
 export const SCREEN_CHANGED = "brewlab:screen";
-const TOAST_SAME_TAP_MS = 1000;
+/** When the person last tapped or pressed a key: a message from before it is old news once the screen changes; one since then belongs to it ("Saved" as a form closes). */
+let lastTap = 0;
+if (typeof document !== "undefined") for (const k of ["pointerdown", "keydown"] as const) document.addEventListener(k, () => { lastTap = Date.now(); }, true);
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [limits, setLimits] = useState<Limits | null>(null);
@@ -424,6 +427,20 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       what.includes("brews") && !what.includes("filters") && api.get<CoffeeFilter[]>("/api/filters").then(setFilters, () => {}),
     ]);
   }, [refreshCare]);
+  // Someone else in the household may have changed what's shared, or what's in it: an open app looks again when it comes back to the front
+  // or moves to another page (at most every 30 s, and never under an open dialog).
+  const signedIn = useMe().me.signin;
+  useEffect(() => {
+    if (!signedIn) return;
+    let at = Date.now();
+    const look = () => {
+      if (document.visibilityState === "hidden" || anyDialogOpen() || Date.now() - at < 30_000) return;
+      at = Date.now();
+      Promise.all([reload(), reloadSetup()]).catch(() => {});
+    };
+    window.addEventListener("focus", look); document.addEventListener("visibilitychange", look); window.addEventListener("hashchange", look);
+    return () => { window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); window.removeEventListener("hashchange", look); };
+  }, [signedIn, reload, reloadSetup]);
   // Days pass and others brew while the app stays open: look again when it comes back to the front.
   const careOn = Boolean(setup?.settings.gearCare.enabled);
   useEffect(() => {
@@ -435,13 +452,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [careOn, refreshCare]);
   const toast = useCallback((msg: string, kind: "ok" | "err" = "ok") => {
     const at = Date.now(), id = at + Math.random();
-    // One at a time: a new message takes the place of the last, unless both belong to the same tap.
-    setToasts((t) => [...t.filter((x) => at - x.at < TOAST_SAME_TAP_MS), { id, at, msg, kind }]);
+    // One at a time: a new message takes the place of the last. An error from the same tap stays with it.
+    setToasts((t) => [...t.filter((x) => x.kind === "err" && x.at >= lastTap && at - x.at < 1000), { id, at, msg, kind }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
   }, []);
   // Another page, dialog or setup step: what was said on the last one goes (not what this tap just said, like "Saved" as a form closes).
   useEffect(() => {
-    const clear = () => { const now = Date.now(); setToasts((t) => (t.some((x) => now - x.at >= TOAST_SAME_TAP_MS) ? t.filter((x) => now - x.at < TOAST_SAME_TAP_MS) : t)); };
+    const clear = () => setToasts((t) => (t.some((x) => x.at < lastTap) ? t.filter((x) => x.at >= lastTap) : t));
     window.addEventListener("hashchange", clear); window.addEventListener(SCREEN_CHANGED, clear);
     return () => { window.removeEventListener("hashchange", clear); window.removeEventListener(SCREEN_CHANGED, clear); };
   }, []);
@@ -898,7 +915,9 @@ function ensurePopListener() {
     }
     const depth = (history.state && history.state.brewlabDialogDepth) || 0;
     const top = dialogStack[dialogStack.length - 1];
-    if (!top || dialogStack.length <= depth) return;
+    // Forward onto the entry of a dialog that's closed: nothing is there, so go back to the page's own.
+    if (depth > dialogStack.length) { ignorePops++; history.back(); return; }
+    if (!top || dialogStack.length === depth) return;
     top.close();
     // If the dialog declined to close (e.g. "Stop this brew?" → Cancel), restore its history entry.
     setTimeout(() => {
@@ -913,7 +932,7 @@ function ensurePopListener() {
  * entry before the app draws; a dialog that reopens adds its own. Resolves at once when there's nothing left over.
  */
 export async function dropLeftoverDialogs(): Promise<void> {
-  if (!history.state?.brewlabDialogDepth) return;
+  if (!history.state?.brewlabDialogDepth) return ensurePopListener();
   // Safari: moving through history while the page is still loading leaves it loading for good.
   if (document.readyState !== "complete") await new Promise((done) => window.addEventListener("load", () => setTimeout(done), { once: true }));
   while (history.state?.brewlabDialogDepth) {
@@ -924,8 +943,9 @@ export async function dropLeftoverDialogs(): Promise<void> {
       window.addEventListener("popstate", on);
       history.back();
     });
-    if (!moved) return;
+    if (!moved) break;
   }
+  ensurePopListener(); // from the start, so Forward onto a closed dialog's entry is noticed before any dialog has opened
 }
 
 /** Swipe right from the left edge → callback. */

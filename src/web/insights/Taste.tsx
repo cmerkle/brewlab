@@ -95,8 +95,6 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
   const roaster = view === "taste" ? T.summarize(cups, (b) => T.answerOf(b, ROASTER_NOTE_SCALE.id), w) : null;
   const hasRoasterScores = roaster?.mean != null;
   const whoseCups = person ? `cups ${person} drank` : "cups you drank";
-  const results = household ? "Each brew combines its drinkers’ ratings and scale answers. Ratings round to half stars and individual scales to whole stops. Roaster-note averages keep their precision."
-    : view === "taste" ? `Scale answers and ratings for the ${whoseCups}.` : `Brew settings and outcomes for the ${whoseCups}.`;
 
   const ctx: Ctx = { cups, scales, w, gear, bags, onDrill, onOpen, comparison, setComparison: setCmp,
     breakBy, setBreakBy, breakScale, setBreakScale,
@@ -110,7 +108,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
       <div className="insight-section-head">
         <div>
           <h2 className="insight-section">{view === "taste" ? "Tasting results" : "Brewing settings and outcomes"}</h2>
-          <div className="muted small">{results} These filters apply to Taste and Brewing.</div>
+          {household && <div className="muted small">Each brew combines its drinkers’ ratings and scale answers.</div>}
         </div>
         <div className="row wrap taste-controls">
           <div className="seg" role="group" aria-label="Averages count">
@@ -134,8 +132,9 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
         }] : []),
       ]} />
       <div className="muted small inline-info" data-testid="taste-mix">
-        <span>Averages: {unitWord(w)}.</span>
+        <span>What these show</span>
         <Info about="how these are counted">
+          The filters apply to Taste and Brewing. {household && "Ratings round to half stars and individual scales to whole stops; roaster-note averages keep their precision. "}
           {w === "coffee" ? `A coffee's cups are averaged first${unknown ? "; a cup with no coffee recorded counts on its own" : ""}. ` : ""}The switch changes averages only: scatters, the spread of answers, the compass and correlations always count each cup.
           {coffees > 1 || brewers > 1 || grinders > 1 ? ` These ${cups.length} cups span ${[coffees > 1 && `${coffees} coffees`, brewers > 1 && `${brewers} brewers`, grinders > 1 && `${grinders} grinders`].filter(Boolean).join(", ")}, so a difference may come from any of them: filter to narrow it down.` : ""}
           {" "}These show what goes together, not what causes what.
@@ -914,8 +913,10 @@ function CompareTwo({ c }: { c: Ctx }) {
       controls={<>
         <Pick label="Group by" value={g.id} onChange={(v) => { setBy(v); setA(null); setB(null); }} options={GROUP_OPTS} testId="taste-compare-by" />
         {groups.length >= 2 && a && b && <>
-          <Pick label="First" value={a.label} onChange={setA} options={opts} testId="taste-compare-a" />
-          <Pick label="Second" value={b.label} onChange={setB} options={opts} testId="taste-compare-b" />
+          <div className="taste-pair" data-testid="taste-pair">
+            <Pick label="First" value={a.label} onChange={setA} options={opts} testId="taste-compare-a" />
+            <Pick label="Second" value={b.label} onChange={setB} options={opts} testId="taste-compare-b" />
+          </div>
         </>}
       </>}
       table={{ head: ["Scale", a?.label ?? "First", "Cups", b?.label ?? "Second", "Cups", "Second against first"], rows: a && b ? c.scales.map((def) => {

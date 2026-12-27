@@ -25,6 +25,7 @@ try {
   await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
   await page.goto(`${base}/#/brew/stash`);
   await page.getByRole("button", { name: "Add a bag" }).click().then(() => page.getByTestId("add-new").click());
+  await page.getByTestId("bag-import").click();
   await page.locator("#bf-link").fill("https://roaster.example/products/morning");
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
   await page.locator("#bf-name").fill("My bag");

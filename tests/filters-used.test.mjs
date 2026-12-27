@@ -119,6 +119,9 @@ test("the Aiden's other basket: a filter that only goes in one isn't used in the
   const mine = [{ id: 1, name: "Small", fits: ["wave"] }, { id: 2, name: "Large", fits: ["basket"] }, { id: 3, name: "Mesh", fits: [] }];
   const go = (o) => { const s = C.startFilters({ plan: [used("Small", { id: 1 })], planMethod: "pourover", method: "batch", brews: [], mine, brewer: aiden, vocab, ...o }); return [s.why, s.filters?.map((f) => f.name) ?? null]; };
   assert.deepEqual(go({}), ["only", ["Large"]]);
+  const cup = (name, id, brewedAt) => ({ brewerId: "a", method: "batch", brewedAt, filters: [used(name, { id })] });
+  assert.deepEqual(go({ brews: [cup("Small", 1, "2026-02-01")] }), ["only", ["Large"]], "last time's was the wrong basket's: passed over");
+  assert.deepEqual(go({ brews: [cup("Small", 1, "2026-02-01"), cup("Mesh", 3, "2026-01-01")] }), ["last", ["Mesh"]], "the latest that isn't");
   assert.deepEqual(go({ method: "pourover" }), ["recipe", ["Small"]]);
   assert.deepEqual(go({ mine: [mine[0]] }), [null, null], "better not set than wrong");
   assert.deepEqual(go({ plan: [used("Mesh", { id: 3 })] }), ["recipe", ["Mesh"]], "nobody said it doesn't fit");

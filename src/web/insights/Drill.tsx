@@ -34,6 +34,15 @@ export function afterDrill(close: () => void, open: () => void) {
   close();
 }
 
+/** The list a brew or bag was opened from, so Back brings it back: its number is on the page's history entry (a tab tapped again starts clean). */
+let left: { id: number; d: Drill } | null = null, lists = 0;
+export const drillLeft = (): Drill | null => (left && history.state?.brewlabDrill === left.id ? left.d : null);
+const leave = (d: Drill, open: () => void) => () => {
+  left = { id: ++lists, d };
+  history.replaceState({ ...history.state, brewlabDrill: left.id }, "");
+  open();
+};
+
 /** The cups behind a mark, newest first; each opens its brew. */
 export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => void; onOpen: (b: Brew) => void }) {
   const newest = (l: Cup[]) => [...l].sort((a, b) => b.brewedAt.localeCompare(a.brewedAt));
@@ -42,7 +51,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     <ul className="taste-cups">
       {cups.map((b) => (
         <li key={b.id}>
-          <button type="button" className="taste-cup" onClick={() => afterDrill(onClose, () => onOpen(b))}>
+          <button type="button" className="taste-cup" onClick={() => afterDrill(onClose, leave(d, () => onOpen(b)))}>
             <span>{b.bag?.name ?? b.coffee ?? "A coffee"}<span className="muted small">{fmtDate(b.brewedAt)}{b.recipeName ? ` · ${b.recipeName}` : ""}{d.coffeeGrams ? ` · ${gramsOf(b).toLocaleString(undefined, { maximumFractionDigits: 2 })} g of coffee` : ""}{d.caffeine ? ` · ${Math.round(caffeineShareMg(b))} mg estimated` : ""}</span>
               {d.scales?.length ? (
                 <span className="taste-cup-scale" data-testid="drill-scale">
@@ -82,7 +91,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
             <a className="taste-cup" href={`#/brew/stash/bag-${b.id}`} onClick={(e) => {
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
               e.preventDefault();
-              afterDrill(onClose, () => { location.hash = `#/brew/stash/bag-${b.id}`; });
+              afterDrill(onClose, leave(d, () => { location.hash = `#/brew/stash/bag-${b.id}`; }));
             }}>
               <span>{b.name}
                 {b.roaster && <span className="muted small">{b.roaster}</span>}

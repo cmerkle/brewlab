@@ -289,6 +289,21 @@ try {
   const mh = p.locator('[data-testid="member-household"]');
   check(await mh.isVisible() && /Alex[\s\S]*admin[\s\S]*Sam \(you\)/.test(await mh.innerText()), "a member's Household tab shows who's in it, read-only");
   check(!(await p.locator('[data-testid="sharing-card"]').count()), "a member can't change sharing");
+  // The admin stops sharing the stash: Sam's open app notices on the next page, without a reload.
+  {
+    const a = await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alex", password: "alexpassword" }) });
+    const H = { "content-type": "application/json", cookie: (a.headers.get("set-cookie") ?? "").split(";")[0], "sec-fetch-site": "same-origin" };
+    const { sharing: was } = (await (await fetch(`${BASE}/api/setup`, { headers: H })).json()).settings;
+    const share = (stash) => fetch(`${BASE}/api/settings`, { method: "PUT", headers: H, body: JSON.stringify({ sharing: { ...was, stash } }) });
+    const later = () => p.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 31_000; });
+    await p.goto(`${BASE}/#/brew/stash`);
+    await p.locator(".cards article, .cards section").first().waitFor();
+    await share(false); await later();
+    await p.goto(`${BASE}/#/brew/log`); await p.goto(`${BASE}/#/brew/stash`);
+    check(await p.getByTestId("stash-empty").waitFor({ timeout: 8000 }).then(() => true, () => false), "sharing turned off reaches an app that's already open");
+    await share(was.stash);
+    await p.reload();
+  }
   await p.goto(`${BASE}/#/discover/board`);
   await p.locator('[data-testid="no-board"]').waitFor();
   check(!(await p.locator('[data-testid="refresh-status"]').count()), "no 'never · never' before the first board");

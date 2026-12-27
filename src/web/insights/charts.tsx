@@ -139,7 +139,7 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
   const top = ticks[ticks.length - 1];
   const tickText = (t: number) => (tickFormat ? tickFormat(t) : Number.isInteger(t) ? t.toLocaleString() : fmt(t));
   // Room on the left for the widest scale label ("$0.50" needs more than "4"): about 6.5 px a character at the tick size.
-  const padL = Math.max(30, Math.ceil(Math.max(...ticks.map((t) => tickText(t).length)) * 6.5) + 8), padR = 4, padT = 18, padB = 24;
+  const padL = Math.max(30, Math.ceil(Math.max(...ticks.map((t) => tickText(t).length)) * 6.5) + 8), padR = 4, padT = reference ? 34 : 18, padB = 24;
   const plotW = Math.max(0, W - padL - padR), plotH = height - padT - padB;
   const band = n ? plotW / n : 0;
   const barW = Math.max(1, Math.min(24, band - 2)); // 2px surface gap between touching bars
@@ -167,8 +167,11 @@ export function ColumnChart({ data, unit, height = 190, ariaLabel, labelGap = 56
           ))}
           {data.map((_, i) => <g key={i}>{col(i)}</g>)}
           {reference && <g role="img" aria-label={reference.label} data-testid="column-reference">
+            {/* Its words sit above the plot, beside a piece of the line, so they're never on the columns; the line has the card's colour under it. */}
+            <line x1={padL} x2={W - padR} y1={yOf(reference.value)} y2={yOf(reference.value)} className="column-reference under" />
             <line x1={padL} x2={W - padR} y1={yOf(reference.value)} y2={yOf(reference.value)} className="column-reference" />
-            <text x={W - padR} y={yOf(reference.value) - 5} className="tick" textAnchor="end">{reference.label}</text>
+            <line x1={padL} x2={padL + 20} y1={8} y2={8} className="column-reference" />
+            <text x={padL + 26} y={8} className="tick" dominantBaseline="central">{reference.label}</text>
           </g>}
           {peak >= 0 && hover == null && (!reference || Math.abs(yOf(max) - yOf(reference.value)) > 15) && (
             <text x={xOf(peak) + barW / 2} y={yOf(max) - 5} className="peak" textAnchor="middle">{fmt(max)}</text>
@@ -488,8 +491,10 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
 }
 
 /** Bars or a donut of the same ranked rows (Insights' Coffee and Setup sections switch between them). `all` = every row, once "Show all" is on. */
-export function RankChart({ kind, rows, all, total, note, empty, ariaLabel, sliceBasis }: {
+export function RankChart({ kind, rows, all, total, whole, note, empty, ariaLabel, sliceBasis }: {
+  /** What the bars' shares are of: a full bar is all of it, so bars compare across cards. */
+  whole: number;
   kind: "bars" | "donut"; rows: RankRow[]; all?: RankRow[]; total: string; note?: ReactNode; empty?: string; ariaLabel: string; sliceBasis?: string;
 }) {
-  return kind === "donut" ? <Donut rows={all ?? rows} total={total} note={note} empty={empty} ariaLabel={ariaLabel} sliceBasis={sliceBasis} /> : <BarList rows={all ?? rows} note={note} empty={empty} />;
+  return kind === "donut" ? <Donut rows={all ?? rows} total={total} note={note} empty={empty} ariaLabel={ariaLabel} sliceBasis={sliceBasis} /> : <BarList max={whole} rows={all ?? rows} note={note} empty={empty} />;
 }

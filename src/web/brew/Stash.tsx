@@ -142,9 +142,13 @@ function StashList({ view }: { view?: string }) {
       {pool.length > 0 && filtering && <p className="muted small" data-testid="stash-count">{shown.length} of {pool.length} bag{pool.length === 1 ? "" : "s"}</p>}
       {loaded && !archive && !filtering && <BrewNextCard onChoose={setPicking} onBrew={(bag, recipe) => setNextPlan(planForBag(recipe, bag, gear))} />}
       {!loaded && <p className="muted">Loading…</p>}
-      {loaded && pool.length === 0 && (
+      {loaded && !archive && !finished.length && pool.length === 0 && <section className="card stack" data-testid="stash-empty">
+        <h2>No bags yet</h2>
+        <div className="row wrap"><button className="primary" onClick={() => setEditing("new")}>Add a bag</button></div>
+      </section>}
+      {loaded && pool.length === 0 && (archive || finished.length > 0) && (
         <p className="muted" data-testid="stash-empty">
-          {archive ? "No finished bags yet. When you mark a bag finished, it moves here." : finished.length ? "Nothing in your stash: every bag is finished. Add one with +." : "No bags yet."}
+          {archive ? "No finished bags yet. When you mark a bag finished, it moves here." : finished.length ? "Nothing in your stash: every bag is finished. Add one with +." : ""}
         </p>
       )}
       {loaded && pool.length > 0 && shown.length === 0 && (
@@ -827,6 +831,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
   }, [demo]);
   // A draft's product link (an assistant search) is ready to Fetch.
   const [link, setLink] = useState<string>(resume?.link ?? draft?.url ?? "");
+  const [importOpen, setImportOpen] = useState(Boolean(link));
   useReportEdits(onEdit, { f, link });
   const currentLink = useRef(link);
   currentLink.current = link;
@@ -996,8 +1001,9 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
           <p className="note small" data-testid="demo-no-import">On your own install you can fill this form from a photo of the bag or the roaster's product link. The online demo leaves those out — type the details instead.</p>
         )}
         {!bag && !copyOf && !demo && !carried && (
-          <section className="import">
-            <CardHead title="Import the details" level={3} info={<>Both only pre-fill the form — check and edit before saving. With AI web search, Fetch can also look up missing details.</>} />
+          <details className="group import-fold" open={importOpen} onToggle={(e) => { if (e.currentTarget.open !== importOpen) setImportOpen(e.currentTarget.open); }}>
+            <summary data-testid="bag-import">Fill in from a photo or link</summary>
+            <section className="import">
             <ImagePicker id="bf-photo" label="Photo of the bag" disabled={!!busy} onImage={(file) => fromPhoto(file)} />
             <div className="field">
               <label htmlFor="bf-link">Roaster product link</label>
@@ -1039,15 +1045,14 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
                 Look it up online — fill empty fields from the roaster's site
               </button>
             )}
-          </section>
+            </section>
+          </details>
         )}
         {f.photo ? (
           <div className="photo-row">
             <Photo className="bag-photo" src={f.photo} alt="Bag photo" />
             <button className="link danger" onClick={() => set("photo", null)}>Remove photo</button>
           </div>
-        ) : bag ? (
-          <ImagePicker id="bf-attach" label="Photo (optional)" disabled={!!busy} onImage={(file) => fromPhoto(file, false)} />
         ) : null}
         <div className="group">
           {text("name", "Name")}{text("roaster", "Roaster")}
@@ -1104,6 +1109,7 @@ export function BagForm({ bag, copyOf, onClose, draft, onSaved, sourceNote, carr
         <Field label={signin ? "Your rating" : "Rating"}><Stars value={f.rating} onChange={(n) => set("rating", n)} /></Field>
         <Field label={signin ? "Your notes" : "Notes"} htmlFor="bf-notes" info={signin ? "Only yours: everyone in the household has their own rating and notes on a bag." : undefined}><textarea id="bf-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
         </div>
+        {bag && !f.photo && <ImagePicker id="bf-attach" label="Photo" disabled={!!busy} onImage={(file) => fromPhoto(file, false)} />}
         {bag?.source && <p className="muted small" data-testid="bag-source">Added from: {bag.source}</p>}
         <ErrorBox error={error} />
       </div>
