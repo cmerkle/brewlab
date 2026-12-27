@@ -369,7 +369,7 @@ ul.card-list { list-style: none; padding: 0; margin: 0; }
 .verdict.disliked, .verdict.not_for_me { background: var(--warn-soft); color: var(--warn); }
 .season { color: var(--muted); margin: 4px 0 10px; }
 .edition { display: flex; flex-direction: column; gap: 4px; }
-.refresh-status { padding: 10px 14px; background: var(--surface); border: 0; border-radius: var(--radius); }
+.refresh-status { padding: 12px 16px; background: var(--surface); border: 0; border-radius: var(--card-radius); }
 .expand { border-top: .5px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 ul.plain, ul.log { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .tried-form { border-top: 1px solid var(--line); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -592,9 +592,12 @@ button.pour-btn:disabled { opacity: .4; }
 .menu-pop button:hover, .menu-pop button:focus-visible { background: var(--fill); outline: none; }
 a.button { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--fill); color: var(--tint); text-decoration: none; font-weight: 600; font-size: var(--fs-control); }
 ul.link-list { list-style: none; margin: 0; padding: 0; }
-ul.link-list li a, ul.link-list .link-row { display: flex; justify-content: space-between; width: 100%; padding: 10px 2px; border: 0; border-top: .5px solid var(--line); border-radius: 0; background: none; color: var(--text); text-decoration: none; font-weight: 400; font-size: var(--fs-card-title); text-align: left; }
+ul.link-list li a, ul.link-list .link-row { display: flex; justify-content: space-between; width: 100%; padding: 10px 0; border: 0; border-top: .5px solid var(--line); border-radius: 0; background: none; color: var(--text); text-decoration: none; font-weight: 400; font-size: var(--fs-card-title); text-align: left; }
 ul.link-list li:first-child a, ul.link-list li:first-child .link-row { border-top: 0; }
 ul.link-list li a, ul.link-list .link-row { align-items: center; gap: 12px; }
+/* Rows bring their own padding: at a card's top or bottom it isn't added to the card's. */
+.card > ul.link-list:first-child { margin-top: -10px; } .card > ul.link-list:last-child { margin-bottom: -10px; }
+.card > .coffee-recipes:last-child, .card > ol.timeline.steps:last-child { margin-bottom: -8px; } .card > .brew-history:last-child { margin-bottom: -6px; }
 ul.link-list .link-next { display: inline-flex; flex: none; }
 ul.link-list .link-words { display: grid; gap: 2px; min-width: 0; }
 ul.link-list .link-text { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -691,7 +694,7 @@ details.card summary { cursor: pointer; font-weight: 600; }
 
 /* ---------- gear library picker ---------- */
 ul.lib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-ul.lib-list li { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border: 0; border-radius: var(--radius); }
+ul.lib-list li { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--surface); border: 0; border-radius: var(--card-radius); }
 .lib-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lib-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -989,7 +992,7 @@ div.group:empty { display: none; }
 div.group > * { position: relative; padding-left: 16px; padding-right: 16px; margin: 0; }
 div.group > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: .5px solid var(--line); pointer-events: none; }
 div.group > .field, div.group > .switcher {
-  flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 0; min-height: 48px; padding-top: 2px; padding-bottom: 2px;
+  flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 0; min-height: 52px; padding-top: 4px; padding-bottom: 4px;
   background: none; border-radius: 0;
 }
 div.group > .field > label, div.group > .field > .label-info, div.group > .field > .label-row, div.group > .switcher > label {
@@ -998,9 +1001,13 @@ div.group > .field > label, div.group > .field > .label-info, div.group > .field
 }
 div.group > .field > .label-row > label, div.group > .field > .label-info > label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
 div.group > .field > input, div.group > .field > select, div.group > .field > .date-clear, div.group > .field > .with-suffix, div.group > .switcher > select {
-  flex: 1 1 0; width: auto; min-width: 0; margin-left: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius-control); text-align: right;
+  flex: 1 1 0; width: auto; min-width: 0; margin-left: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius); text-align: right;
 }
 div.group > .field > input { max-width: 260px; }
+/* A box sits --box-inset from the card's edge on every side, with the corner that follows the card's (22 - 8 = 14px: --radius). */
+div.group { --box-inset: 8px; }
+div.group > .field > :is(input:not(.switch), .with-suffix, .date-clear, .list-entry, .elev-range, .seg) { margin-right: calc(var(--box-inset) - 16px); }
+div.group > .field > textarea, div.group > .field > .list-line, div.group > .tag-field > :has(> input) { width: auto; margin-left: calc(var(--box-inset) - 16px); margin-right: calc(var(--box-inset) - 16px); }
 div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: auto; }
 /* Elevation: low – high (optional) and the unit, together where a value goes. */
 .elev-range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
@@ -1011,14 +1018,14 @@ div.group > .field > .list-entry { flex: 1 1 0; max-width: 260px; margin-left: a
 .elev-band input { width: 6.5em; text-align: right; }
 .elev-band .unit { color: var(--muted); }
 div.group > .field > .elev-range { flex: 1 1 0; max-width: 260px; margin-left: auto; }
-div.group > .field > .elev-range > input { min-height: 36px; padding: 6px 8px; border-radius: var(--radius-control); text-align: right; }
+div.group > .field > .elev-range > input { min-height: 36px; padding: 6px 8px; border-radius: var(--radius); text-align: right; }
 .elev-range { gap: 4px; }
 /* On the narrowest phones the low–high pair goes under its label, full width. */
 @media (max-width: 359px) { div.group > .field:has(> .elev-range) { flex-wrap: wrap; } div.group > .field > .elev-range { flex-basis: 100%; max-width: none; margin-left: 0; } }
-div.group > .field > .list-entry > input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius-control); text-align: right; }
+div.group > .field > .list-entry > input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius); text-align: right; }
 /* Numbers get a compact box; the g/oz switch sits beside the Water label. */
 div.group > .field > input.num, div.group > .field > .with-suffix { flex: 1 1 0; max-width: 128px; }
-div.group > .field > .with-suffix input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius-control); text-align: right; }
+div.group > .field > .with-suffix input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius); text-align: right; }
 div.group > .field > .label-row { justify-content: flex-start; gap: 10px; }
 div.group input[type="date"]::-webkit-date-and-time-value { text-align: right; }
 /* Pickers read as a value with a chevron, like an iOS pop-up button. */
@@ -1031,10 +1038,11 @@ div.group > .field > select:focus-visible, div.group > .switcher > select:focus-
 div.group > .field > select, div.group > .switcher > select { flex: 1 1 0; max-width: none; }
 div.group > .field > .label-info { justify-content: flex-start; gap: 6px; }
 div.group > .field > .date-clear { flex: 1 1 0; max-width: 280px; }
-div.group > .field > .date-clear input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius-control); }
+div.group > .field > .date-clear input { min-height: 36px; padding-top: 6px; padding-bottom: 6px; border-radius: var(--radius); }
 /* Anything after the value (hints, an ⓘ's panel, the "your own" text box, warnings) takes a line of its own. */
-div.group > .field > :is(.hint, .info-panel, .note, input + input, select + input, .seg + input), div.group > .switcher > :not(label, select) { flex: 1 0 100%; max-width: none; }
-div.group > .field > select + input, div.group > .field > input + input { text-align: left; margin: 0 0 8px; }
+div.group > .field > :is(.hint, .info-panel, .note), div.group > .switcher > :not(label, select) { flex: 1 0 100%; max-width: none; }
+div.group > .field > :is(input, select, .seg) + input { flex: 1 0 calc(100% + 32px - 2 * var(--box-inset)); max-width: none; }
+div.group > .field > :is(input, select) + input { text-align: left; margin: 0 calc(var(--box-inset) - 16px) 4px; }
 div.group > .field > .hint, div.group > .switcher > .grind-out { padding-bottom: 8px; }
 /* An open ⓘ panel takes its own line (rows wrap with no gap): keep it off the field under it. */
 div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 2px 0 10px; }
@@ -1053,18 +1061,18 @@ div.group > .field.list-fields { flex-direction: column; align-items: stretch; g
 .list-line { display: flex; gap: 8px; align-items: center; }
 .list-line > input { flex: 1; min-width: 0; width: auto; text-align: left; }
 .list-fields > .small-btn { align-self: flex-start; min-height: 40px; }
-div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: 10px; }
+div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: var(--box-inset); }
 div.group > .field:has(> textarea) > label, div.group > .tag-field > label { min-height: 40px; max-width: none; }
-div.group > .field > textarea { border-radius: var(--radius-control); }
+div.group > .field > textarea { border-radius: var(--radius); }
 div.group > .tag-field .tag-chips { margin-top: 2px; }
 div.group > .toggles { padding-top: 8px; padding-bottom: 10px; }
 div.group > .hint, div.group > .note { padding-top: 8px; padding-bottom: 10px; font-size: var(--fs-secondary); border-radius: 0; background: none; }
-.grouped > .who-drank { background: var(--surface); padding: 8px 16px 10px; }
-.grouped > section.import { background: var(--surface); padding: 14px 16px; }
+.grouped > .who-drank { background: var(--surface); border-radius: var(--card-radius); padding: 8px 16px 10px; }
+.grouped > section.import { background: var(--surface); border-radius: var(--card-radius); padding: 14px 16px; }
 /* A block that isn't rows (the gear editor's range table, estimates) sits on a card of its own. */
-.grouped > .image-picker, .grouped > .photo-row { background: var(--surface); border-radius: var(--radius); padding: 12px 16px; }
+.grouped > .image-picker, .grouped > .photo-row { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
 .fs-body > .ratio-calculator { width: 100%; max-width: 540px; }
-.grouped > .panel { background: var(--surface); border-radius: var(--radius); padding: 12px 16px; }
+.grouped > .panel { background: var(--surface); border-radius: var(--card-radius); padding: 12px 16px; }
 .grouped > details { padding: 0 4px; }
 /* Section title above a group (iOS style), and the recipe editor's steps as groups. */
 .grouped > .group-title { margin: 4px 16px -8px; font-size: var(--fs-label); font-weight: 700; color: var(--muted); }
@@ -1090,7 +1098,8 @@ div.group > .error { padding-top: 6px; padding-bottom: 8px; }
 div.group > button.link { align-self: stretch; text-align: left; min-height: 44px; }
 /* Numbers that belong together (coffee / water / ratio, a step's water and time …) share a row as columns,
    label above the box, like the form before the refresh but inside the group. */
-div.group > .cols { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px 10px; align-items: end; padding-top: 8px; padding-bottom: 12px; }
+div.group > .cols { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; align-items: end; padding: 8px var(--box-inset); }
+div.group > .cols > .field > :is(label, .label-info, .label-row) { padding-left: calc(16px - var(--box-inset)); }
 div.group > .cols-2 { --cols: 2; }
 /* Coffee / Water / Ratio: Water's column is a little wider for its g/oz switch. */
 div.group > .cols-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); }
@@ -1304,7 +1313,7 @@ button, a.button, .row-main, .brew-open { transition: opacity .12s ease, backgro
 /* "= 340 g on the scale" under an oz water box doesn't lift that box above its neighbours in a row of numbers
    (they line up at the bottom): it hangs below the box on one line, and the row keeps room for it. */
 div.group > .cols > .field:has(> .water-grams) { position: relative; }
-div.group > .cols > .field > .water-grams { position: absolute; left: 0; top: calc(100% + 4px); white-space: nowrap; margin: 0; }
+div.group > .cols > .field > .water-grams { position: absolute; left: calc(16px - var(--box-inset)); top: calc(100% + 4px); white-space: nowrap; margin: 0; }
 div.group > .cols:has(> .field > .water-grams) { padding-bottom: 32px; }
 
 /* useRelayoutOnResize (App.tsx): one frame with its own layer makes WebKit repaint the scroller after a fold or rotate. */
@@ -1378,6 +1387,8 @@ ol.timeline { list-style: none; margin: 0; padding: 0; }
 ol.timeline > li { position: relative; display: flex; gap: 12px; padding: 0 0 12px 0; }
 ol.timeline > li.ev::before { content: ""; position: absolute; left: 5px; top: 14px; bottom: -2px; width: 2px; background: var(--line); }
 ol.timeline > li.ev:last-child::before { display: none; }
+ol.timeline:not(.steps) > li:last-child { padding-bottom: 0; }
+.card > .row:empty { display: none; }
 ol.timeline .ev-dot { flex: none; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); }
 ol.timeline .ev.brew .ev-dot { border-color: var(--accent-text); background: var(--accent-text); }
 ol.timeline .ev:is(.roasted, .opened, .finished) .ev-dot { border-color: var(--text); }

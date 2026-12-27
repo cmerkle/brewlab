@@ -328,6 +328,44 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
   }
   // 1. horizontal page overflow
   const sw = document.documentElement.scrollWidth;
+  // Corners. A card on the page has the card corner; a box in a card's corner sits as far from the side as from the top or bottom,
+  // and its own corner follows the card's (card corner less that distance).
+  const filled = (el) => { const c = getComputedStyle(el); return !/^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor) && c.visibility !== "hidden"; };
+  const probe = document.createElement("i"); probe.style.cssText = "position:absolute;background:var(--surface);border-radius:var(--card-radius)"; document.body.append(probe);
+  const surface = getComputedStyle(probe).backgroundColor, cardR = parseFloat(getComputedStyle(probe).borderTopLeftRadius); probe.remove();
+  const seen = new Set(), corner = (msg, el) => { const k = `${msg.split(":")[0]} ${el.className}`; if (!seen.has(k)) { seen.add(k); issues.push(`${msg}: ${desc(el)}`); } };
+  for (const card of scope.querySelectorAll("*")) {
+    const c = card.getBoundingClientRect(), R = parseFloat(getComputedStyle(card).borderTopLeftRadius);
+    if (c.height < 44 || c.width < 120 || !R || !filled(card)) continue;
+    if (getComputedStyle(card).backgroundColor === surface && c.height >= 60 && R < 900 && Math.abs(R - cardR) > .5 && !card.matches("button, a, input")) corner(`card with a ${R}px corner, not ${cardR}px`, card);
+    if (Math.abs(R - cardR) > .5) continue;
+    // The space above the first thing in a card and below the last (rows that bring their own padding add it to the card's).
+    let top = Infinity, bottom = -Infinity;
+    for (const el of card.querySelectorAll("*")) {
+      const b = el.getBoundingClientRect(); if (!b.width || !b.height || !visible(el)) continue;
+      const text = [...el.childNodes].filter((n) => n.nodeType === 3 && n.textContent.trim());
+      const own = el.matches("svg, img, input, select, textarea, canvas, video") || filled(el) ? [b] : text.map((n) => { const g = document.createRange(); g.selectNodeContents(n); return g.getBoundingClientRect(); });
+      for (const x of own) if (x.height) { top = Math.min(top, x.top); bottom = Math.max(bottom, x.bottom); }
+    }
+    if (Number.isFinite(top) && !card.matches("button, .num-tile")) {
+      if (top - c.top > 30) corner(`${Math.round(top - c.top)}px of empty space at a card's top`, card);
+      // Cards side by side are stretched to the same height.
+      const beside = [...(card.parentElement?.children ?? [])].some((x) => x !== card && x.getBoundingClientRect().height && Math.abs(x.getBoundingClientRect().top - c.top) < 2);
+      if (!beside && c.bottom - bottom > 30) corner(`${Math.round(c.bottom - bottom)}px of empty space at a card's bottom`, card);
+    }
+    for (const box of card.querySelectorAll("*")) {
+      const b = box.getBoundingClientRect();
+      if (b.height < 28 || b.width < 60 || !filled(box) || box.matches(".switch, td, th") || getComputedStyle(box).position === "absolute") continue;
+      let up = box.parentElement; while (up !== card && !filled(up)) up = up.parentElement;
+      if (up !== card) continue;
+      const r = Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, b.height / 2);
+      const side = Math.min(c.right - b.right, b.left - c.left), end = Math.min(b.top - c.top, c.bottom - b.bottom);
+      if (side < 1 || end < 1 || side >= cardR || end >= cardR) continue;
+      if (Math.abs(side - end) > 4.5) corner(`box ${Math.round(side)}px from the card's side but ${Math.round(end)}px from its end`, box);
+      else if (r < b.height / 2 - 1 && (side < 14 ? Math.abs(r - (cardR - side)) > 4 : r > 14.5)) corner(`box corner ${r}px, ${Math.round(side)}px inside a ${cardR}px one`, box);
+    }
+  }
+
   if (sw > vw + 1) issues.push(`page scrolls horizontally (scrollWidth ${sw} > ${vw})`);
   const els = [...scope.querySelectorAll("*")].filter(visible);
   for (const el of els) {
