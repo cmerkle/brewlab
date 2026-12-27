@@ -83,7 +83,7 @@ try {
     await page.getByTestId("save-rating").click();
     await page.waitForFunction(async ([b, i]) => (await (await fetch(`${b}/api/brews`)).json()).find((x) => x.id === i).sliders.sweetness === 5, [base, id]);
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    await page.getByTestId("brew-page-cup").getByRole("img", { name: /Sweetness/ }).waitFor();
+    await page.getByTestId("brew-page-cup").getByText("Sweetness", { exact: true }).waitFor();
     await page.getByRole("button", { name: "Back to Coffee" }).click(); // the page's back: to the coffee's page
     await page.getByTestId("coffee-edit").click();
     assert.equal(await page.locator("#bf-variety").inputValue(), "Example Variety");

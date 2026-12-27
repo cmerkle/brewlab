@@ -131,12 +131,14 @@ try {
 
   await step("Insights: Species and Blends charts; the stash table's Species and Blend columns", async () => {
     await page.goto(`${base}/#/brew/insights/coffee`);
+    // No brews from a Stash bag yet: it says so, and the bags in the Stash can still be charted.
+    await page.getByTestId("coffee-empty").or(page.getByTestId("chart-coffee-species")).first().waitFor();
+    await page.getByLabel("Your coffee charts count").selectOption("stash");
     await page.getByTestId("chart-coffee-species").waitFor();
     await page.getByTestId("chart-coffee-blend").waitFor();
     // Varieties sits right after Species, then Elevations (eight cards in pairs).
     const order = await page.locator('[data-testid^="chart-coffee-"]').evaluateAll((els) => els.map((e) => e.dataset.testid.replace("chart-coffee-", "")));
     assert.deepEqual(order, ["roaster", "origin", "roastLevel", "processMethod", "species", "variety", "elevation", "blend"]);
-    await page.getByLabel("Your coffee charts count").selectOption("stash");
     await page.getByRole("group", { name: "Your coffee as" }).getByRole("button", { name: "Donut" }).click();
     const origin = page.getByTestId("chart-coffee-origin");
     await origin.locator(".donut").waitFor();

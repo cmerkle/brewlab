@@ -64,6 +64,9 @@ try {
   await page.getByRole("button", { name: "Start timer" }).waitFor();
   assert.ok(await page.getByText("2:24", { exact: true }).count() > 0, "timing is scaled from the recommendation dose");
   missingTargets = true;
+  // Leave the brew that's set up (a reload would bring it back).
+  await page.goto("about:blank"); await page.goto(`${base}/favicon.svg`).catch(() => {});
+  await page.evaluate(() => localStorage.removeItem("brewlab.activeBrew"));
   await page.goto(`${base}/#/brew/stash`);
   await page.reload();
   await page.getByRole("button", { name: /^More actions for/ }).first().click(); await page.getByRole("menuitem", { name: "Recommend a brew…" }).click();
