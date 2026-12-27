@@ -1710,9 +1710,16 @@ button.bd-row.few { opacity: .5; }
 .bd-track > b { position: absolute; top: 12px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: var(--chart-1); border: 2px solid var(--surface); box-sizing: border-box; }
 .bd-fig { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
 .bd-fig .muted { font-weight: 400; }
+/* Long names (coffee filters): on their own line above the track. */
+.bd-stacked { grid-template-columns: minmax(120px, 1fr) max-content; }
+.bd-stacked .bd-name { grid-column: 1 / -1; justify-self: start; text-align: left; max-width: none; margin-top: 8px; }
+.bd-stacked .bd-row .bd-track { height: 32px; }
+.bd-stacked .bd-band { top: 11px; }
+.bd-stacked .bd-row .bd-track > b { top: 6px; }
+.bd-stacked .bd-axis > span:first-child { display: none; }
 .bd-axis { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .bd-axis .bd-track { height: 18px; }
-.bd-tick { position: absolute; transform: translateX(-50%); font-size: var(--fs-small); color: var(--muted); }
+.bd-tick { position: absolute; white-space: nowrap; transform: translateX(-50%); font-size: var(--fs-small); color: var(--muted); }
 .bd-words { display: flex; justify-content: space-between; font-size: var(--fs-small); color: var(--muted); margin: 0 4px; }
 
 /* compass: bubbles on the crossings */

@@ -1,5 +1,5 @@
 // A bracket is evidence from two comparable brews that differed in one measured setting.
-import { sameFilters, type FiltersUsed } from "./coffeefilter.js";
+import { filtersKey, sameFilters, type FiltersUsed } from "./coffeefilter.js";
 import { dialToValue, effectiveRanges, safeRecommendedDial, type GrinderLike } from "./grind.js";
 import { stepLabelWithoutTarget, type Step } from "./brew.js";
 import { brewedSteps, STEP_LATE_SEC, type Timeline } from "./timeline.js";
@@ -94,7 +94,8 @@ export function sameTrialPours(a: TrialBrew, b: TrialBrew, scaleWater: boolean, 
   });
 }
 
-export function sameTrialSetup(a: TrialBrew, b: TrialBrew) {
+/** `movesFilter`: the trial is of the coffee filter, so that may differ. */
+export function sameTrialSetup(a: TrialBrew, b: TrialBrew, movesFilter = false) {
   return a.id !== b.id && a.userId === b.userId && a.inventoryId === b.inventoryId
     && (a.inventoryId != null || (a.coffee ?? null) === (b.coffee ?? null))
     && (a.brewedAt > b.brewedAt || (a.brewedAt === b.brewedAt && a.id > b.id))
@@ -105,7 +106,7 @@ export function sameTrialSetup(a: TrialBrew, b: TrialBrew) {
     && Boolean(a.preGround) === Boolean(b.preGround) && (a.grindSize ?? null) === (b.grindSize ?? null) && (a.grindTimeSec ?? null) === (b.grindTimeSec ?? null)
     && a.waterId === b.waterId && (a.waterId != null || a.waterName === b.waterName)
     // Another paper drains differently: never credit the grind for it.
-    && sameFilters(a.filters, b.filters);
+    && (movesFilter || sameFilters(a.filters, b.filters));
 }
 
 export const trialTechniqueChanged = (b: TrialBrew, vocab: BrewVocab) => b.processTags.some((tag) => vocab.process.some((word) =>
@@ -163,11 +164,13 @@ export function keptProgram(recipe: ProfileSource, a: RecipeAiden, next: Profile
 export interface TrialRecipe {
   grinderId: string | null; grindSetting: number | null; tempC: number | null; doseG: number; waterG: number; steps: Step[]; notes?: string | null;
   method?: string | null;
+  filters?: FiltersUsed;
   /** Its settings on a Fellow Aiden: they are the recipe, so a trial's change goes into them. */ aidenProfile?: RecipeAiden | null;
 }
 export type TrialRecipeEdit =
   | { field: "grindSetting" | "tempC" | "doseG" | "waterG"; from: number | null; to: number }
   | { field: "pulses"; from: number; to: number }
+  | { field: "filters"; from: FiltersUsed; to: FiltersUsed }
   | { field: "notes"; from: string | null; to: string };
 
 /**
@@ -176,6 +179,7 @@ export type TrialRecipeEdit =
  *   only when the recipe uses that grinder and has a setting.
  * - Temperature takes the tested value.
  * - Dose or water keeps the recipe's other amount and takes the tested ratio, so a brew at another dose doesn't rescale the recipe.
+ * - A filter trial sets the recipe's coffee filter.
  * - A technique trial is added to the recipe's notes.
  * `skipped` names tested changes that couldn't be carried over.
  */
@@ -196,6 +200,10 @@ export function recipeEditsFromTrial(recipe: TrialRecipe, brew: { doseG: number;
     if (c.kind === "technique") {
       const notes = recipe.notes?.trim() ?? "";
       if (!notes.includes(c.text)) edits.push({ field: "notes", from: recipe.notes ?? null, to: notes ? `${notes}\n${c.text}` : c.text });
+      continue;
+    }
+    if (c.kind === "filter") {
+      if (c.filters != null && filtersKey(recipe.filters) !== filtersKey(c.filters)) edits.push({ field: "filters", from: recipe.filters ?? null, to: c.filters });
       continue;
     }
     if (c.to == null) continue;

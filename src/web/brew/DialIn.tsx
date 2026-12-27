@@ -6,7 +6,8 @@
 //  Compass   cups placed by two chosen taste scales (with clarity as the ring), with For next time;
 //  Progress  the ratings cup by cup, numbered like the list of what changed before each.
 // The logic is src/shared/dialin.ts; scales and rules are data (catalog/brew-vocab.json).
-import { filtersWords } from "../../shared/coffeefilter";
+import { filtersKey, filtersWords } from "../../shared/coffeefilter";
+import { drawdownSec, filterTrial } from "../../shared/filtertime";
 import { bladeWords } from "../../shared/blade";
 import { groundWith, preGroundWords } from "../../shared/grindsize";
 import { useMemo, useState } from "react";
@@ -196,7 +197,7 @@ function StepRow({ s, fmt, onOpen, landed, full = false }: { s: ReturnType<typeo
  */
 function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife; brews: Brew[]; gear: Gear[]; fmt: Fmt; dialogs: { open: (b: Brew) => void; rebrew: (b: Brew) => void }; bestId?: number }) {
   const vocab = useBrewVocab();
-  const { settings } = useData();
+  const { settings, brews: log, filters } = useData();
   const good = settings.freshness.goodRating;
   const next = useMemo(() => nextCup(brews, fmt, good), [brews, fmt, good]);
   if (!next || !vocab) return null;
@@ -209,12 +210,13 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
     ratings: [L.rating!], tasteTags: L.tasteTags, processTags: L.processTags, sliders: [L.sliders ?? {}], steps: L.steps,
     doseG: L.doseG, waterG: L.waterG, tempC: L.tempC, grindSetting: L.grindSetting, method: methodOf(L, gear), grinder,
     totalTimeSec: L.totalTimeSec ?? L.timeline?.finishSec, targetSec: L.targetSec, targetMarginPct: settings.targetMarginPct,
+    filterTrial: filterTrial(trial(L), log.filter((b) => b.mine !== false && b.recipeId != null && b.recipeId === L.recipeId && b.brewedAt <= L.brewedAt).map(trial), filters, brewer ?? null, grinder),
     ground: L.preGround, programmed, automatic, ...(programmed ? { aidenWater: settings.aidenWater } : {}),
   };
   const advice = fitBracketToAiden(bracketAdvice(trial(L), brews.filter((b) => b.mine !== false).map(trial), grinder, vocab), input) ?? adviseFromRules(input, vocab, settings.brewAdvice.belowRating);
   const one = advice.changes[0] ?? null;
   // The rule's numbers when it has them: "Grind finer: 22 → 21 clicks".
-  const nums = one && one.from != null && one.to != null
+  const nums = one?.kind === "filter" ? `${filtersWords(one.fromFilters)} → ${filtersWords(one.filters)}` : one && one.from != null && one.to != null
     ? one.kind === "grind" ? `${fmt.grind(L, one.from).replace(/\s+[A-Za-z][A-Za-z ]*$/, "")} → ${fmt.grind(L, one.to)}`
       : one.kind === "temp" ? `${fmt.temp(one.from).replace(/\s*°[CF]$/, "")} → ${fmt.temp(one.to)}`
         : one.kind === "dose" || one.kind === "water" ? `${Math.round(one.from * 10) / 10} → ${Math.round(one.to * 10) / 10} g` : null
@@ -269,7 +271,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
       <p className="muted small" data-testid="dial-next-evidence">
         {next.kind !== "adjust" && t ? (next.support > 1 ? `${next.support} cups made exactly this way, ${next.avg!.toFixed(1)}★ on average. ` : "Only one cup made exactly this way, so brew it again to be sure. ") : ""}
         {next.comparable ? `From ${next.pool} cups with the same brewer and grinder as your latest.` : `From all ${next.pool} rated cups.`}
-        {one && next.kind !== "repeat" && next.kind !== "same" ? " The change is a rule of thumb from For next time, not a measurement." : ""}
+        {one && next.kind !== "repeat" && next.kind !== "same" ? one.kind === "filter" ? ` ${one.why}` : " The change is a rule of thumb from For next time, not a measurement." : ""}
       </p>
       {next.multi.length > 0 && <p className="dial-next-warn small" data-testid="dial-next-multi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4ZM12 10v4.5M12 17.5h.01" /></svg> Your latest cup changed {next.multi.length} things at once ({next.multi.map((c) => c.field === "temp" ? "temperature" : c.field === "water" ? "water recipe" : c.field === "program" ? "the Aiden's pours" : c.field).join(", ")}), so it's hard to tell which one made the difference.</p>}
       <div className="row wrap">
@@ -282,6 +284,10 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
 }
 
 /* ---------------- Settings ---------------- */
+
+/** Another filter drains differently, so grind says less where these cups used more than one. */
+export const mixedFilters = (cups: Pick<Brew, "filters">[]) => new Set(cups.map((b) => filtersKey(b.filters)).filter((k) => k != null)).size > 1;
+export const MIXED_FILTERS = "different filters";
 
 type FilterMode = "comparable" | "all" | "custom";
 const FILTER_LABELS: Record<keyof DialFilter, string> = { brewer: "Brewer", grinder: "Grinder", recipe: "Recipe", water: "Water recipe", filter: "Filter" };
@@ -385,6 +391,7 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
     out.push({ id: "dose", label: "Dose", unit: "", x: (b) => b.doseG, show: (v) => `${Math.round(v * 10) / 10} g`, cups, offDial: 0 });
     out.push({ id: "age", label: "Days off roast", unit: "", x: day, show: (v) => `day ${v}`, cups, offDial: 0, band: win ? [win.rest, win.peakEnd] : undefined });
     out.push({ id: "time", label: "Brew time", unit: "", x: (b) => b.totalTimeSec ?? null, show: mmss, cups, offDial: 0 });
+    out.push({ id: "drawdown", label: "Last pour to finish", unit: "from the brew timer", x: drawdownSec, show: mmss, cups, offDial: 0 });
     return out.map((c) => ({ ...c, s: scatterOf(c.cups, c.x, outcome.id) }));
   }, [cups, gear, bag, win, temp, outcome.id]);
   const shown = charts.filter((c) => new Set(c.s.points.map((p) => p.x)).size >= 2);
@@ -434,6 +441,7 @@ function SettingsTab({ bag, filter, gear, win, fmt, dialogs }: { bag: BagLife; f
                   {best ? <>Best so far: <strong className="text">{c.show(best.x)}</strong>, {best.avg.toFixed(1)}★ over {best.n} cups</> : null}
                   {c.band ? <>{best ? " · " : ""}Shaded: peak window</> : null}
                   {c.offDial ? <>{best || c.band ? " · " : ""}{c.offDial} left out: not a setting on this grinder's dial</> : null}
+                  {c.id.startsWith("grind-") && mixedFilters(c.s.points.map((p) => p.brew)) ? <>{best || c.offDial ? " · " : ""}{MIXED_FILTERS}</> : null}
                 </p>
               </figure>
             );
@@ -763,6 +771,7 @@ function ProgressTab({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: 
     out.push({ id: "dose", label: "Dose", unit: "g", get: (b) => b.doseG, show: (v) => `${Math.round(v * 10) / 10} g`, tick: (v) => `${Math.round(v * 10) / 10}` });
     out.push({ id: "age", label: "Days off roast", unit: "", get: (b) => { const d = agesAt(bag, new Date(b.brewedAt)).day; return d == null ? null : Math.floor(d); }, show: (v) => `day ${v}`, tick: (v) => `${v}` });
     out.push({ id: "time", label: "Brew time", unit: "", get: (b) => b.totalTimeSec ?? null, show: mmss, tick: mmss });
+    out.push({ id: "drawdown", label: "Last pour to finish", unit: "", get: drawdownSec, show: mmss, tick: mmss });
     for (const d of (vocab?.sliders ?? []).filter((x) => !x.retired))
       out.push({ id: d.id, label: d.label, unit: "", get: (b) => b.sliders?.[d.id] ?? null, show: (v) => stepWord(d, v), tick: () => "", ends: [d.low, d.high] });
     return out.filter((l) => steps.some((s) => l.get(s.brew) != null));

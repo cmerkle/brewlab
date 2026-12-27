@@ -265,8 +265,8 @@ export const BrewAdviceOut = z.object({
   diagnosis: z.string().max(40).describe("One of: under, over, slow, fast, uneven, weak, strong, good, unclear"),
   headline: z.string().max(80).describe("A few words, e.g. 'Under-extracted' or 'Nothing to change'"),
   changes: z.array(z.object({
-    kind: z.enum(["grind", "temp", "dose", "water", "technique"]),
-    to: z.number().nullable().describe("The new value in the brew's own units (grind dial number, °C, grams); null for technique, unless the brief asks for a number there"),
+    kind: z.enum(["grind", "temp", "dose", "water", "technique", "filter"]),
+    to: z.number().nullable().describe("The new value in the brew's own units (grind dial number, °C, grams); null for technique and filter, unless the brief asks for a number there"),
     text: z.string().max(300).describe("What to do, in a short imperative sentence"),
     why: z.string().max(300).describe("Why, referring to what the brewer noted"),
   })).max(3),

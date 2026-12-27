@@ -11,7 +11,9 @@ import { ChartCard, useWidth, rateColor } from "./charts";
 import { MetricCards } from "../cards";
 import { useBrewVocab } from "../brew/Advice";
 import type { Drill } from "./Drill";
-import { Scatter, mmss } from "../brew/DialIn";
+import { MIXED_FILTERS, Scatter, mixedFilters, mmss } from "../brew/DialIn";
+import { FilterTimes, filterFindingLines } from "./FilterTimes";
+import { drawdownSec, FILTER_FINDING } from "../../shared/filtertime";
 import { BREW_FACETS, filterBrews, withBags, type BrewItem, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, activeCount, type Filters, type DateDef } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
@@ -28,7 +30,7 @@ type Item = BrewItem<Brew>;
 const FACETS = BREW_FACETS.filter((f) => !["rating", "tasted", "went"].includes(f.id)) as unknown as typeof BREW_FACETS;
 const NO_DATES: readonly DateDef<Item>[] = [];
 /** What the group cards can group by, in this order. */
-const GROUP_IDS = ["origin", "process", "roastLevel", "roaster", "variety", "species", "elevation", "blend", "coffee", "brewer", "grinder", "recipe", "method", "water"];
+const GROUP_IDS = ["origin", "process", "roastLevel", "roaster", "variety", "species", "elevation", "blend", "coffee", "brewer", "grinder", "recipe", "method", "water", "filter"];
 const GROUPS = GROUP_IDS.map((id) => FACETS.find((f) => f.id === id)!).filter(Boolean);
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -145,6 +147,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
         <div className="insights-grid">
           <SettingFindings c={ctx} />
           <SettingsVsOutcome c={ctx} />
+          <FilterTimes cups={cups} onDrill={onDrill} />
           <SettingCorrelations c={ctx} />
         </div>
       ) : !answered ? (
@@ -180,7 +183,7 @@ interface Ctx {
 /* ---------------- shared pieces ---------------- */
 
 /** A labelled picker (the label sits above, like a form field). */
-function Pick({ label, value, onChange, options, testId }: { label: string; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; testId?: string }) {
+export function Pick({ label, value, onChange, options, testId }: { label: string; value: string; onChange: (v: string) => void; options: { id: string; label: string }[]; testId?: string }) {
   return (
     <label className="taste-pick">
       <span>{label}</span>
@@ -203,7 +206,7 @@ function SegPick<K extends string>({ label, value, onChange, options }: { label:
 }
 
 /** A small multiple's own box: title, chart, a count line. */
-function Panel({ title, aside, foot, children, testId }: { title: ReactNode; aside?: ReactNode; foot?: ReactNode; children: ReactNode; testId?: string }) {
+export function Panel({ title, aside, foot, children, testId }: { title: ReactNode; aside?: ReactNode; foot?: ReactNode; children: ReactNode; testId?: string }) {
   return (
     <figure className="taste-panel" data-testid={testId}>
       <figcaption><strong>{title}</strong>{aside && <span className="muted small">{aside}</span>}</figcaption>
@@ -592,6 +595,8 @@ function ScaleByGroup({ c }: { c: Ctx }) {
 
 /* ---------------- 6 · settings against an outcome ---------------- */
 
+/** The settings that are times: more is "longer". */
+const TIMES = ["time", "drawdown"];
 type Setting = { id: string; label: string; unit: string; x: (b: Item) => number | null; show: (v: number) => string; cups: Item[]; offDial: number; coffee?: boolean };
 /** Brewing shows what you set when brewing; the coffee's own numbers (days off roast, elevation) are on the Coffee tab (owner's choice 2026-12-18). */
 type SettingKind = "brew" | "coffee";
@@ -620,6 +625,7 @@ function useSettings(cups: Item[], gear: Gear[], bags: Bag[]): Setting[] {
     out.push({ id: "ratio", label: "Ratio", unit: "water per gram", x: (b) => ratioOf(b), show: (v) => `1:${v}`, cups, offDial: 0 });
     out.push({ id: "dose", label: "Dose", unit: "", x: (b) => b.doseG ?? null, show: (v) => `${Math.round(v * 10) / 10} g`, cups, offDial: 0 });
     out.push({ id: "time", label: "Brew time", unit: "", x: (b) => b.totalTimeSec ?? null, show: mmss, cups, offDial: 0 });
+    out.push({ id: "drawdown", label: "Last pour to finish", unit: "from the brew timer", x: drawdownSec, show: mmss, cups, offDial: 0 });
     out.push({ id: "age", label: "Days off roast", unit: "frozen days left out", x: day, show: (v) => `day ${v}`, cups, offDial: 0, coffee: true });
     // Elevation (the coffee's, middle of a range): a blend's cup counts once per component that has one (owner's choice 2026-12-16).
     const ELEV = Symbol("elevation");
@@ -659,10 +665,11 @@ function SettingFindings({ c }: { c: Ctx }) {
   const name = (s: Setting) => (s.label === "Grind" ? `the grind setting on ${s.unit}` : s.label.toLowerCase());
   const items = T.settingFindings(c.cups, settings).map((f) => {
     const s = settings.find((x) => x.id === f.setting)!;
-    return <span data-testid="finding">A higher {name(s)} tends to go with <b>{f.r > 0 ? "higher" : "lower"} ratings</b> (rank correlation {sr(f.r)} over {f.n} cups{f.within != null ? `; ${sr(f.within)} within coffees` : "; too few repeat cups of a coffee to check within coffees"}).</span>;
+    return <span data-testid="finding">A {TIMES.includes(s.id) ? "longer" : "higher"} {name(s)} tends to go with <b>{f.r > 0 ? "higher" : "lower"} ratings</b> (rank correlation {sr(f.r)} over {f.n} cups{f.within != null ? `; ${sr(f.within)} within coffees` : "; too few repeat cups of a coffee to check within coffees"}).</span>;
   });
-  return <FindingsCard testId="brewing-findings" title="What stands out" items={items}
-    rule={`A setting is listed only with a rank correlation of ${T.FINDING.rho} or more with the rating over ${T.FINDING.pairs}+ cups, and not if it points the other way within coffees (against each coffee's average). Across coffees and gear a link can come from which you used.`}
+  const filters = filterFindingLines(c.cups, c.gear);
+  return <FindingsCard testId="brewing-findings" title="What stands out" items={[...items, ...filters]}
+    rule={`A coffee filter is listed only over matched cups: the same recipe on the same gear, the grind within a step of the dial and about the same dose, with ${FILTER_FINDING.cups}+ cups of each. A setting is listed only with a rank correlation of ${T.FINDING.rho} or more with the rating over ${T.FINDING.pairs}+ cups, and not if it points the other way within coffees (against each coffee's average). Across coffees and gear a link can come from which you used.`}
     empty="No setting stands out by these rules in these cups." />;
 }
 
@@ -707,7 +714,7 @@ function SettingsVsOutcome({ c, kind = "brew" }: { c: Ctx; kind?: SettingKind })
           <div className="taste-panels">
             {grindShown.map((s) => (
               <Panel key={s.id} title={<>Grind <span className="muted small">{s.unit}</span></>} testId="taste-scatter"
-                foot={`${s.points.length} cups · ${plural(T.coffeesIn(s.points.map((p) => p.brew)), "coffee")}${s.offDial ? ` · ${s.offDial} off this grinder's dial left out` : ""}`}>
+                foot={`${s.points.length} cups · ${plural(T.coffeesIn(s.points.map((p) => p.brew)), "coffee")}${mixedFilters(s.points.map((p) => p.brew)) ? ` · ${MIXED_FILTERS}` : ""}${s.offDial ? ` · ${s.offDial} off this grinder's dial left out` : ""}`}>
                 <Scatter mono id={s.id} points={s.points} groups={s.groups} show={s.show} outcome={o.outcome} say={centred ? sayDev : o.say} yAxis={yAxis} onOpen={c.onOpen} />
               </Panel>
             ))}

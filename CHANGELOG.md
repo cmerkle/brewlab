@@ -12,6 +12,12 @@
 - **Know how many filters are left.** Turn on *Count what's left* in a filter's editor and enter how many you have: every brew takes off as many as it used, and editing or deleting a brew keeps the number right.
   Its card and Brew setup say when you're running low (10 or fewer, in Settings → Brewing → Gear care).
 - **Set a filter on past brews.** Pick the brewer, grind category and dates, see how many brews match, and undo it if it was wrong. Brews that already have a filter aren't changed.
+- **See what a filter does to your brews.** Insights → Brewing has *Filters and brew time*: the usual time with each filter, for the same recipe, and how long the last pour took to run through when you used
+  the timer. Setup charts the filters you brew with, *What you rate highest* and Taste can group by filter, and *What stands out* names a filter only when the recipe, grind and dose were alike.
+- Brew setup says how long your own brews took with another filter than the recipe's, once you have three timed brews with each.
+- **A filter can be the change to try.** When a brew stalls or drains slowly and a coarser grind didn't fix it, For next time can suggest one of your other filters, if it fits the brewer and ran faster in your own brews.
+  Save to recipe keeps it. Brewlab never goes by a maker's speed claim and never changes the grind for a filter by itself.
+- Dialing in and Brewing chart *Last pour to finish* against how cups turned out, and grind charts say when the cups used different filters.
 - First-run setup has a Filters step when your brewers take filters from the library, and adding a brewer in Gear offers the filters that fit it.
 - Gear editor: a brewer has *Filters it takes*, the shapes that go in it. Brewers from the library get theirs automatically.
 - **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. With gear care on, a dot marks the tab with something due.

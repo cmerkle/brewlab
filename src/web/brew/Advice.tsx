@@ -2,6 +2,7 @@
 // card after a brew and on its Details page, the banner in Brew setup, and the follow-up that
 // offers to keep a change that worked in the recipe. Rules and words: catalog/brew-vocab.json.
 import { bladeWords } from "../../shared/blade";
+import { filtersWords, readFilters } from "../../shared/coffeefilter";
 import { preGroundWords } from "../../shared/grindsize";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Brew, type FollowUp, type Recipe, type Suggestion } from "../api";
@@ -152,6 +153,7 @@ export function useChangeText() {
   const { gear } = useData();
   const temp = useTemp();
   return (c: AdviceChange): string => {
+    if (c.kind === "filter") return `${c.text} · ${filtersWords(c.fromFilters) ?? "—"} → ${filtersWords(c.filters)}`;
     if (c.from == null || c.to == null) return c.text;
     const g = gear.find((x) => x.id === c.grinderId) ?? null;
     const f = c.kind === "grind" ? (n: number) => fmtGrind(n, g) : c.kind === "temp" ? (n: number) => temp.fmt(n) : (n: number) => `${n} g`;
@@ -267,7 +269,7 @@ export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId,
   const source = brews.find((b) => b.id === p.brewId && b.mine !== false);
   const otherBag = p.brew.inventoryId !== inventoryId;
   const otherSetup = source && (source.grinderId !== grinderId || source.brewerId !== brewerId || (source.method != null && source.method !== method));
-  const usable = p.advice.changes.filter((c) => c.kind === "technique" || (c.to != null && (c.kind !== "grind" || c.grinderId === grinderId)));
+  const usable = p.advice.changes.filter((c) => c.kind === "technique" || c.kind === "filter" || (c.to != null && (c.kind !== "grind" || c.grinderId === grinderId)));
   const technique = usable.some((c) => c.kind === "technique");
   const ready = source && !otherBag && !otherSetup && usable.length > 0;
   const previewLines = ready ? preview(source, usable) : [];
@@ -334,8 +336,8 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   const mine = recipe != null && recipe.mine !== false;
   const { edits, skipped } = recipe ? recipeEditsFromTrial(recipe, brew, f.changes, recipeGrinder) : { edits: [], skipped: [] };
   const done = (status: string) => api.put(`/api/brews/${f.fromBrewId}/suggestion`, { status });
-  const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: brew.method === "espresso" ? "Yield" : "Water", pulses: "Pulses", notes: "Notes" } as const;
-  const show = (e: TrialRecipeEdit, n: number | string | null) => n == null || n === "" ? "—" : e.field === "notes" ? String(n).split("\n").at(-1)
+  const label = { grindSetting: "Grind", tempC: "Water temperature", doseG: "Coffee", waterG: brew.method === "espresso" ? "Yield" : "Water", pulses: "Pulses", filters: "Filter", notes: "Notes" } as const;
+  const show = (e: TrialRecipeEdit, n: TrialRecipeEdit["from"]) => n == null || n === "" ? "—" : e.field === "filters" ? filtersWords(readFilters(n)) : e.field === "notes" ? String(n).split("\n").at(-1)
     : e.field === "pulses" ? String(n) : e.field === "grindSetting" ? fmtGrind(Number(n), recipeGrinder) : e.field === "tempC" ? temp.fmt(Number(n))
     : waterUnit === "oz" ? `${(Number(n) / G_PER_OZ).toFixed(1)} oz (${n} g)` : `${n} g`;
   // The server applies the change and marks the trial kept together; a repeat or a recipe changed since changes nothing.
@@ -363,7 +365,7 @@ export function FollowUpCard({ f, brew, onDone }: { f: FollowUp; brew: Brew; onD
   };
   if (!f.better) return <TrialDidNotHelp f={f} brew={brew} onDone={onDone} />;
   const setup = [preGroundWords(brew) ?? bladeWords(brew) ?? fmtGrind(brew.grindSetting, grinder), `${brew.doseG} g coffee / ${brew.waterG} g ${brew.method === "espresso" ? "yield" : "water"}`,
-    brew.tempC != null && temp.fmt(brew.tempC), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
+    brew.tempC != null && temp.fmt(brew.tempC), brew.filters != null && filtersWords(brew.filters), roastLevel && `${roastLevel} roast`].filter(Boolean).join(" · ");
   return (
     <section className="card stack" data-testid="follow-up">
       <h3>Trial rated higher</h3>

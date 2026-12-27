@@ -1,5 +1,6 @@
 import { filtersWords, type FiltersUsed } from "../../shared/coffeefilter";
 import { FilterSelect, filterNote, useFilterStart } from "./FilterSelect";
+import { filterTimeLine } from "../../shared/filtertime";
 import { preGroundWords, recipeGround, type GrindSize } from "../../shared/grindsize";
 import { bladeHow, bladeWords, byBlade } from "../../shared/blade";
 import { BladeFields, GroundFields, bladeValue, beansChange, groundValue, usualSize, type BladeValue, type GroundValue } from "./GrindFields";
@@ -756,7 +757,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     return {
       dose: to("dose", source.doseG), water: trialWater,
       tempC: to("temp", source.tempC), grind: to("grind", source.grindSetting), blade: bladeValue(source), secondary: source.grindSecondary ?? "",
-      waterId: seen(source.waterId, waters), waterName: source.waterName ?? null, filters: source.filters,
+      waterId: seen(source.waterId, waters), waterName: source.waterName ?? null, filters: changes.find((c) => c.kind === "filter")?.filters ?? source.filters,
       own: { steps: trialWater === source.waterG ? brewed : scaleSteps(brewed, source.waterG, trialWater), water: trialWater, targetSec: source.targetSec ?? null },
     };
   };
@@ -800,7 +801,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     if (!ground && !source.preGround) { setTypedGrind({ value: trial.grind }); setBladePick(blade ? trial.blade : null); setGrindSecondary(trial.secondary); }
     setWaterId(trial.waterId);
     setTrialWaterName(trial.waterName);
-    // A trial changes one thing: the paper stays the earlier cup's.
+    // A trial changes one thing: the paper stays the earlier cup's, unless it's the trial.
     if (trial.filters != null) setFilterPick(trial.filters);
     setTimePct(null);
     setOwn(trial.own);
@@ -831,8 +832,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const waterPicker = (id: string) => (
     <WaterSelect id={id} value={waterId} onChange={(id) => { setWaterId(id); setTrialWaterName(undefined); }} keptName={keptWater} />
   );
+  // With another filter than the recipe's: how long your own brews of it took with each (said, never a setting changed).
+  const filterTime = plan.recipeId == null || plan.filters == null || filtersNow == null ? null : filterTimeLine(brews.filter((b) => b.mine !== false && b.recipeId === plan.recipeId).map((b) => ({ ...b, method: methodOf(b, gear) })),
+    { recipeId: plan.recipeId, brewerId: plan.brewerId, grinderId: ground ? null : choice.grinderId, method, doseG: dose, grindSetting: ground || blade ? null : grind, preGround: ground, ...(ground ? { grindSize } : blade ? bladeNow : {}), filters: filtersNow }, plan.filters, grinder);
   const filterPicker = (id: string) => (
-    <FilterSelect id={id} value={filtersNow} onChange={setFilterPick} brewerId={plan.brewerId} method={method} note={filterNote(filtersNow, filterStart, plan.filters, { filters: allFilters, at: settings.filterLow })} />
+    <FilterSelect id={id} value={filtersNow} onChange={setFilterPick} brewerId={plan.brewerId} method={method} note={[filterNote(filtersNow, filterStart, plan.filters, { filters: allFilters, at: settings.filterLow }), filterTime].filter(Boolean).join(" ") || null} />
   );
   // Another coffee says for itself whether it's ground.
   const pickBag = (id: number | null) => { setInventoryId(id); setGroundPick(null); setRoasterNoteScores([]); };

@@ -7,6 +7,7 @@ import type { Step } from "./brew.js";
 import { aidenRatioTrial } from "./aidenfit.js";
 import { basketOf, pulsesLogged } from "./aiden.js";
 import type { AidenWater } from "./aidenwater.js";
+import type { FiltersUsed } from "./coffeefilter.js";
 import type { DrinkWord, MilkWord } from "./drinks.js";
 import { againstTarget, targetWords } from "./target.js";
 import { dialToValue, moveGrind, trialGrindMove, type GrinderLike, type Method } from "./grind.js";
@@ -75,9 +76,12 @@ export type SliderScores = Record<string, number>;
 
 /** One change to make next time. Numbers are the brew's own units: grind dial, °C, grams. */
 export interface AdviceChange {
-  kind: "grind" | "temp" | "dose" | "water" | "technique";
+  kind: "grind" | "temp" | "dose" | "water" | "technique" | "filter";
   from: number | null;
   to: number | null;
+  /** `filter`: the coffee filter to use, and what the brew used. */
+  filters?: FiltersUsed;
+  fromFilters?: FiltersUsed;
   /** A technique for a brewer that pours by itself: the number of pulses to set in its program. */
   pulses?: number | null;
   /** The grinder a grind change is for (its dial). */
@@ -133,6 +137,8 @@ export interface AdviceInput {
   targetSec?: number | null;
   /** % of the target, either side, that still counts as on target (`settings.targetMarginPct`). */
   targetMarginPct?: number;
+  /** One of the person's filters that ran faster in their own brews like this one (`filterTrial`), for a brew that ran slow. */
+  filterTrial?: AdviceChange | null;
 }
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -214,6 +220,10 @@ export function adviceTrialScale(input: AdviceInput, belowRating = DEFAULT_BREW_
   return rating != null || axes.length ? 1 : 2;
 }
 
+/** Seen to run slow (a "slow drawdown" or "clogged filter" note), with nothing else pointing the other way. */
+const ranSlow = (input: AdviceInput, leans: { lean: Lean }[], vocab: BrewVocab) =>
+  leans.some(({ lean }) => lean === "slow") && input.processTags.some((tag) => findWord(vocab.process, tag)?.leans?.includes("slow"));
+
 /** The rules-of-thumb suggestion (no AI). */
 export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRating = DEFAULT_BREW_ADVICE.belowRating,
   scale = adviceTrialScale(input, belowRating)): Advice {
@@ -228,6 +238,8 @@ export function adviseFromRules(input: AdviceInput, vocab: BrewVocab, belowRatin
       note: "Nothing in the tags points one way. Add how it tasted and how it went (sour, bitter, fast drawdown…) and the suggestion can say what to change.",
     };
   }
+  if (input.filterTrial && ranSlow(input, leans, vocab))
+    return { basis: "rules", diagnosis: "slow", headline: vocab.leans.slow.label, changes: [input.filterTrial], note: null };
   for (const tag of input.processTags) {
     const word = findWord(vocab.process, tag);
     if (!word?.tip || input.automatic || (input.programmed && !word.fewerPours) || (word.tipMethods && !input.programmed && (!input.method || !word.tipMethods.includes(input.method)))) continue;

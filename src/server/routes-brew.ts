@@ -43,6 +43,7 @@ import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { filterValues } from "./routes-filters.js";
 import { filtersKey, readFilters } from "../shared/coffeefilter.js";
+import { usedFilter } from "../shared/filtertime.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
 import { AIDEN_LIMITS, AIDEN_PROFILES, PROFILE_FORMATS, aidenBrewText, aidenLimitsText, aidenProblems, BASKET_METHOD, basketOf, basketTemp, maxDose, checkAidenProfile, portableAiden, pulsesLogged, readAidenProfile, recipeFingerprint, sameProfile, shiftProfileTemp, usualProfile, type AidenProfile, type ProfileSource, type RecipeAiden } from "../shared/aiden.js";
@@ -1002,12 +1003,12 @@ export function brewRouter(db: DB) {
     if (!sg || !before || !after || (sg.appliedBrewId != null && sg.appliedBrewId !== brewId)
       || !["new", "next", "applied"].includes(sg.status)) return null;
     const a = asTrial(db, after), b = asTrial(db, before);
-    if (!sameTrialSetup(a, b)) return null;
     const near = (x: unknown, y: number, tol: number) => x != null && Math.abs(Number(x) - y) <= tol;
     const tested = sg.advice.changes.flatMap((c): AdviceChange[] => {
       // A number of pulses is in what the brewer poured: nothing to confirm by hand.
       if (c.pulses != null) return pulsesLogged(a.steps) === c.pulses && pulsesLogged(b.steps) !== c.pulses ? [c] : [];
       if (c.kind === "technique") return techniqueTried ? [c] : [];
+      if (c.kind === "filter") return usedFilter(a.filters, c.filters) && b.filters != null && !usedFilter(b.filters, c.filters) ? [{ ...c, filters: a.filters, fromFilters: b.filters }] : [];
       if (c.to == null) return [];
       const value = c.kind === "grind" ? a.grindSetting : c.kind === "temp" ? after.tempC : c.kind === "dose" ? after.doseG : after.waterG;
       const tolerance = c.kind === "grind" ? 1e-6 : c.kind === "water" ? 0.5 : 0.05;
@@ -1018,7 +1019,7 @@ export function brewRouter(db: DB) {
       if (was == null || near(was, c.to, tolerance) || (c.from != null && Math.sign(c.to - Number(was)) !== Math.sign(c.to - c.from))) return [];
       return near(value, c.to, tolerance) ? [{ ...c, to: Number(value) }] : [];
     });
-    if (!tested.length) return null;
+    if (!tested.length || !sameTrialSetup(a, b, tested.some((c) => c.kind === "filter"))) return null;
     if (changedTrialFields(a, b).some((kind) => !tested.some((c) => c.kind === kind))) return null;
     if (!tested.some((c) => c.kind === "technique") && !sameTrialPours(a, b, tested.some((c) => c.kind === "water"), tested.some((c) => c.kind === "temp"), tested.some((c) => c.kind === "dose"))) return null;
     const [oldRating, newRating] = trialRatings(before, after);
@@ -1063,8 +1064,8 @@ export function brewRouter(db: DB) {
       // On an Aiden the recipe is its settings: the change goes into those, and its temperature and steps follow from them.
       const a = aidenOf(rec), kept = a && rec.method !== "coldbrew" ? keptProgram(recipe, a, next, edits) : null;
       if (kept) Object.assign(next, { tempC: kept.tempC, steps: kept.steps });
-      db.prepare("UPDATE recipes SET grindSetting=@grindSetting, tempC=@tempC, doseG=@doseG, waterG=@waterG, steps=@steps, notes=@notes, updatedAt=@updatedAt WHERE id=@id")
-        .run({ id: rec.id, grindSetting: next.grindSetting, tempC: next.tempC, doseG: next.doseG, waterG: next.waterG, steps: JSON.stringify(next.steps), notes: next.notes ?? null, updatedAt: nowIso() });
+      db.prepare("UPDATE recipes SET grindSetting=@grindSetting, tempC=@tempC, doseG=@doseG, waterG=@waterG, steps=@steps, notes=@notes, filters=@filters, updatedAt=@updatedAt WHERE id=@id")
+        .run({ id: rec.id, filters: next.filters == null ? null : JSON.stringify(next.filters), grindSetting: next.grindSetting, tempC: next.tempC, doseG: next.doseG, waterG: next.waterG, steps: JSON.stringify(next.steps), notes: next.notes ?? null, updatedAt: nowIso() });
       db.prepare("UPDATE brew_suggestions SET status='kept' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);
       // Tried as it now is: it's on the Aiden already. Else (put back meanwhile, or other changes) it has to be sent.
       if (a && kept) storeAiden(db, rec.id, { ...a, profile: kept.profile, oneOff: undefined, fromRecipe: recipeFingerprint(next), ...(!sameProfile(kept.profile, a.profile) && (a.link || a.deviceProfileId) ? { stale: true } : {}) });
@@ -1087,12 +1088,13 @@ export function brewRouter(db: DB) {
     const before = asTrial(db, db.prepare("SELECT * FROM brews WHERE id=? AND userId=?").get(f.fromBrewId, uid) as any);
     const prior = db.prepare("SELECT tempC, doseG, waterG FROM brews WHERE id=?").get(f.fromBrewId) as { tempC: number | null; doseG: number; waterG: number };
     const back = f.changes.flatMap((c): AdviceChange[] => {
+      const why = `The trial rated ${f.after! < f.before! ? "lower" : "the same"} (${f.before}★ → ${f.after}★).`;
+      if (c.kind === "filter") return before.filters?.length ? [{ ...c, filters: before.filters, fromFilters: c.filters, text: "Go back to the filter you had before the trial", why }] : [];
       if (c.kind === "technique" || c.to == null) return [];
       const to = c.kind === "grind" ? before.grindSetting : c.kind === "temp" ? prior.tempC : c.kind === "dose" ? prior.doseG : prior.waterG;
       if (to == null || to === c.to) return [];
       const word = { grind: "grind", temp: "water temperature", dose: "dose", water: "water" }[c.kind];
-      return [{ ...c, from: c.to, to, text: `Go back to the ${word} you had before the trial`,
-        why: `The trial rated ${f.after! < f.before! ? "lower" : "the same"} (${f.before}★ → ${f.after}★).` }];
+      return [{ ...c, from: c.to, to, text: `Go back to the ${word} you had before the trial`, why }];
     });
     db.transaction(() => {
       db.prepare("UPDATE brew_suggestions SET status='dismissed' WHERE brewId=? AND userId=?").run(f.fromBrewId, uid);

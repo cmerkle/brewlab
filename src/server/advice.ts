@@ -2,6 +2,9 @@
 // tasted (everyone who drank it) and how it went (the brewer), with the rules of thumb in
 // catalog/brew-vocab.json or, when the person uses AI, the AI provider. Saved in brew_suggestions.
 import { filtersWords, readFilters, sameFilters } from "../shared/coffeefilter.js";
+import { filterTrial, usedFilter, type TimedBrew } from "../shared/filtertime.js";
+import { filterRow } from "./routes-filters.js";
+import { visibleRow, visibleRows } from "./sharing.js";
 import { preGroundWords } from "../shared/grindsize.js";
 import { bladeWords, isBlade } from "../shared/blade.js";
 import { fmtRatio, ratioOf } from "../shared/brew.js";
@@ -39,21 +42,33 @@ function methodOf(db: DB, b: any): Method | null {
   return METHODS.includes(m) ? m : null;
 }
 
+/** The filter to try for a brew that ran slow: judged over the brewer's own brews of the recipe up to then, among the filters they can see. */
+function filterTrialFor(db: DB, brew: any, method: Method | null, grinder: GrinderLike | null): AdviceChange | null {
+  if (brew.recipeId == null || !brew.filters || !brew.brewerId) return null;
+  const mine = visibleRows(db, brew.userId, "filters").map((f) => filterRow(db, f));
+  if (mine.length < 2) return null;
+  const timed = (b: any): TimedBrew => ({ ...b, method: methodOf(db, b), doseG: numberOrNull(b.doseG), grindSetting: numberOrNull(b.grindSetting), filters: readFilters(b.filters), timeline: parse(b.timeline) });
+  const brews = (db.prepare("SELECT * FROM brews WHERE userId=? AND recipeId=? AND brewedAt<=?").all(brew.userId, brew.recipeId, brew.brewedAt) as any[]).map(timed);
+  const brewer = db.prepare("SELECT filterFits FROM gear_items WHERE id=?").get(brew.brewerId) as { filterFits: string | null } | undefined;
+  return filterTrial({ ...timed(brew), method }, brews, mine, { filterFits: parse(brewer?.filterFits) }, grinder);
+}
+
 /** Everything a suggestion is made from: the brew, the brewer's process tags, everyone's taste tags and ratings. */
 export function adviceInput(db: DB, brew: any): AdviceInput & { brew: any } {
   const others = db.prepare("SELECT rating, tasteTags, sliders FROM brew_drinkers WHERE brewId=?").all(brew.id) as { rating: number | null; tasteTags: string; sliders: string }[];
   const settings = getSettings(db, brew.userId);
   const programmed = !!brew.brewerId && (db.prepare("SELECT profiles FROM gear_items WHERE id=?").get(brew.brewerId) as any)?.profiles === AIDEN_PROFILES;
   const automatic = !programmed && !!brew.brewerId && (db.prepare("SELECT automatic FROM gear_items WHERE id=?").get(brew.brewerId) as any)?.automatic === 1;
+  const method = methodOf(db, brew), grinder = grinderOf(db, brew.grinderId);
   return {
-    brew, automatic,
+    brew, automatic, filterTrial: filterTrialFor(db, brew, method, grinder),
     ratings: [brew.brewerDrank === 0 ? null : brew.rating, ...others.map((o) => o.rating)].filter((r): r is number => r != null),
     tasteTags: [...(brew.brewerDrank === 0 ? [] : parseTags(brew.tasteTags)), ...others.flatMap((o) => parseTags(o.tasteTags))],
     processTags: parseTags(brew.processTags), steps: parse(brew.steps),
     sliders: [brew.brewerDrank === 0 ? {} : parseSliders(brew.sliders), ...others.map((o) => parseSliders(o.sliders))],
     doseG: numberOrNull(brew.doseG), waterG: numberOrNull(brew.waterG), tempC: numberOrNull(brew.tempC), grindSetting: numberOrNull(brew.grindSetting),
     ground: brew.preGround === 1 || brew.preGround === true, programmed, ...(programmed ? { aidenWater: settings.aidenWater } : {}),
-    method: methodOf(db, brew), grinder: grinderOf(db, brew.grinderId),
+    method, grinder,
     totalTimeSec: numberOrNull(brew.totalTimeSec ?? parse(brew.timeline)?.finishSec), targetSec: numberOrNull(brew.targetSec), targetMarginPct: settings.targetMarginPct,
   };
 }
@@ -94,6 +109,9 @@ export function advicePrompt(db: DB, input: ReturnType<typeof adviceInput>, voca
     ...(isBlade(g) ? ["The grinder is a blade grinder: a grind change has no number (to: null). Longer grinding is finer, shorter is coarser. It grinds unevenly, so pulsing and shaking it between pulses, or sifting out the dust, is a fair technique to suggest."] : []),
     ...(input.ground ? ["The coffee was bought ground, so its grind can't change: never suggest another grind. Test temperature, coffee, water or technique instead."] : []),
     ...(input.automatic ? ["The brewer is a drip machine that brews by itself once started. Nobody pours, blooms or swirls, so never suggest a pouring technique. Suggest a temperature only if one is recorded."] : []),
+    ...(filtersWords(b.filters) ? ["Another coffee filter drains differently: an earlier brew with another one is weak evidence about the grind, even when only its time or taste changed."] : []),
+    input.filterTrial ? `You may suggest a change of coffee filter (kind filter, to: null) only to this one, which the brewer owns: ${filtersWords(input.filterTrial.filters)}. ${input.filterTrial.why}`
+      : "Never suggest another coffee filter: nothing in the brewer's own brews supports one.",
     "Write for the brewer, briefly and concretely.",
     "",
     "## The brew",
@@ -188,6 +206,11 @@ export function checkAiAdvice(out: { diagnosis: string; headline: string; change
     if (pairedRatio && reference?.kind === "water" && c.kind !== "water") continue;
     let to = c.to;
     let from: number | null = null;
+    if (c.kind === "filter") {
+      // Only the one their own brews support, and only when this brew ran slow.
+      if (input.filterTrial && evidence.has("slow")) changes.push({ ...input.filterTrial, why: input.filterTrial.why });
+      continue;
+    }
     if (c.kind === "grind") {
       if (input.ground) continue;
       // No dial to give a number for: longer or shorter, in the direction the brew's own answers call for.
@@ -301,13 +324,18 @@ export function visibleSuggestionFor(db: DB, brewId: number, uid: number): Sugge
   const { brewAdvice } = getSettings(db, uid);
   // Temperature, dose and water: only while the brew still has the value the trial starts from (an edit to it voids the trial).
   const startOf = { temp: brew.tempC, dose: brew.doseG, water: brew.waterG } as Record<string, number | null>;
-  const changes = s.advice.changes.filter((c) => c.kind === "technique" || c.to == null || (c.kind !== "grind"
+  // A filter trial: while the brew still says the filter it started from, and the suggested one is still theirs (by its name now).
+  const used = readFilters(brew.filters);
+  const named = (c: AdviceChange): AdviceChange => c.kind !== "filter" || !c.filters ? c : { ...c, fromFilters: used, filters: c.filters.map((f) => ({ ...f, name: (f.id != null && visibleRow(db, uid, "filters", f.id)?.name) || f.name })) };
+  const advice = { ...s.advice, changes: s.advice.changes.map(named) };
+  const changes = advice.changes.filter((c, i) => c.kind === "filter" ? usedFilter(used, s.advice.changes[i].fromFilters) && (c.filters ?? []).every((f) => f.id != null && !!visibleRow(db, uid, "filters", f.id))
+    : c.kind === "technique" || c.to == null || (c.kind !== "grind"
     ? c.from == null || (startOf[c.kind] != null && Math.abs(Number(startOf[c.kind]) - c.from) < 0.05) :
     (grinder && method && grindSetting != null && c.grinderId === grinder.id && c.from === grindSetting && validGrindTrial(grinder, method, c.to)
       && (s.basis !== "ai" || (credibleGrindTrial(grinder, method, grindSetting, c.to, vocab)
         && Math.abs(dialToValue(grinder, c.to) - dialToValue(grinder, grindSetting)) + 1e-9 >= grindTrialMinimum(input, grinder, method, vocab, brewAdvice.belowRating))))));
-  return changes.length === s.advice.changes.length ? s : {
-    ...s, advice: { ...s.advice, changes, note: "This trial no longer fits the saved brew or grinder. Request a fresh suggestion." },
+  return changes.length === advice.changes.length ? { ...s, advice } : {
+    ...s, advice: { ...advice, changes, note: "This trial no longer fits the saved brew or grinder. Request a fresh suggestion." },
   };
 }
 

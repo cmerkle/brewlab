@@ -292,19 +292,17 @@ const PAGES = [
   { name: "dialog: Gear editor", hash: "brew/gear/grinders", dialog: true, act: async (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },
   // First-run setup (re-run from Settings on the seeded data; finished again afterwards).
   ...[
-    ["Welcome", 0], ["Brewers", 1], ["Grinders", 2], ["Preferences", 3], ["Starter recipes", 4], ["Discover", 5],
-  ].map(([n, k]) => ({
+    "Welcome", "Brewers", "Filters", "Grinders", "Preferences", "Starter recipes", "Discover",
+  ].map((n) => ({
     name: `setup: ${n}`, hash: "brew/recipes", setup: true,
     act: async (p) => {
-      if (k > 0) await p.getByRole("button", { name: "Start" }).click();
-      for (let i = 1; i < k; i++) await p.locator(".setup-nav").getByRole("button").first().click();
+      await setupStep(p, n);
       await p.waitForFunction((want) => document.querySelector('[data-testid="setup"]')?.getAttribute("data-step") === want, n);
       await p.waitForLoadState("networkidle");
     },
   })),
   { name: "setup: custom grinder + calibration", hash: "brew/recipes", setup: true, act: async (p) => {
-    await p.getByRole("button", { name: "Start" }).click();
-    await p.locator(".setup-nav").getByRole("button").first().click();
+    await setupStep(p, "Grinders");
     await p.getByRole("button", { name: /add your own grinder/i }).click();
     await p.fill("#cg-v60", "25");
     await p.locator('[data-testid="calibration"]').waitFor();
@@ -314,6 +312,16 @@ const PAGES = [
   { name: "dialog: Water library", hash: "brew/water", dialog: true, act: async (p) => { await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-new").click()); await p.locator('[data-testid^="water-lib-"]').first().waitFor(); } },
   { name: "dialog: Water editor", hash: "brew/water", dialog: true, act: async (p) => { await p.locator('[data-testid="water-1"]').getByRole("button", { name: "Edit" }).click(); await p.locator('[data-testid="water-form"]').waitFor(); await p.getByRole("button", { name: "+ Add an additive" }).click(); await p.selectOption("#wr-add-4", "__custom"); await p.selectOption("#wr-base", "tap"); } },
 ];
+
+/** First-run setup's screens by name: which ones there are depends on the gear (Filters). */
+async function setupStep(p, want) {
+  const at = () => p.getByTestId("setup").getAttribute("data-step");
+  for (let i = 0; i < 8 && await at() !== want; i++) {
+    const was = await at();
+    await (was === "Welcome" ? p.getByRole("button", { name: "Start" }) : p.locator(".setup-nav").getByRole("button").first()).click();
+    await p.waitForFunction((x) => document.querySelector('[data-testid="setup"]')?.getAttribute("data-step") !== x, was);
+  }
+}
 
 function auditInPage({ isDialog, deviceW, deviceH }) {
   // Measure against the DEVICE size: on mobile browsers a too-wide element silently grows the
