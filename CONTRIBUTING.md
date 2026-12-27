@@ -76,7 +76,7 @@ A base water can have a `note` that stays visible in the editor, and optional ba
 
 ## Coffee filters
 
-`catalog/filters/<id>.json`: one file per product line, with `name`, `brand`, `material` (`paper`, `cloth`, `metal`, `other`), an optional `color` (`white` or `natural`), its `sizes` (`label`, the one shape it is in `fits`, and the `packs` it's sold in, if the maker says) and an https `source`: the maker's own page. A size with its own page can have its own `source`.
+`catalog/filters/<id>.json`: one file per product line, with `name`, `brand`, `material` (`paper`, `cloth`, `metal`, `other`), an optional `color` (`white` or `natural`), its `sizes` (`label`, the one shape it is in `fits`, and the `packs` it's sold in, if the maker says) and an https `source`: the maker's own page, or a shop's product page when the maker has none. A size with its own page can have its own `source`.
 
 Shapes are listed in `catalog/filter-fits.json`. A brewer's `filterFits` says which shapes it takes, for example `[{ "fit": "cone-02" }]`; add `methods` when a shape is only for some grind categories.
 

@@ -158,7 +158,7 @@ export function FilterLibraryList({ onAdded, setup = false, brewer }: { onAdded?
 function FilterRow({ filter: f, sizes, button }: { filter: LibraryFilter; sizes: Size[]; button: (s: Size) => React.ReactNode }) {
   const pages = [...new Set(sizes.map((s) => httpUrl(s.source ?? f.source)))];
   const one = sizes.length === 1;
-  const page = (s: Size, of: string) => { const url = httpUrl(s.source ?? f.source); return url && <a className="small" href={url} target="_blank" rel="noreferrer" aria-label={`Maker's page for ${of}`}>Maker's page</a>; };
+  const page = (s: Size, of: string) => { const url = httpUrl(s.source ?? f.source); return url && <a className="small" href={url} target="_blank" rel="noreferrer" aria-label={`Product page for ${of}`}>Product page</a>; };
   return (
     <li data-lib={f.id} className={one ? undefined : "sizes"}>
       <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span>
@@ -299,16 +299,16 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
           <Field label="Size" htmlFor="fe-size"><input id="fe-size" value={f.size} placeholder="e.g. 02" onChange={(e) => set("size", e.target.value)} /></Field>
           <Field label="Filters in a pack" htmlFor="fe-pack"><NumInput id="fe-pack" value={f.packSize} onChange={(n) => set("packSize", n)} min={1} max={100000} decimals={0} /></Field>
         </div>
-        <div className="group">
-          <Field label="Notes" htmlFor="fe-notes"><textarea id="fe-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
-          <Field label="Source (link)" htmlFor="fe-source"><input id="fe-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
-        </div>
         {countable(f) && <div className="group">
           <Field label="Count what's left" htmlFor="fe-counting" info="Every brew with this filter takes off as many as it used. Editing or deleting a brew corrects the number.">
             <Switch id="fe-counting" checked={f.counting} onChange={(on) => setF((x) => ({ ...x, counting: on, count: on ? x.count ?? x.packSize : x.count }))} />
           </Field>
           {f.counting && <Field label="How many you have" htmlFor="fe-count"><NumInput id="fe-count" value={f.count} onChange={(n) => { set("count", n); setError(null); }} min={0} max={100000} decimals={0} /></Field>}
         </div>}
+        <div className="group">
+          <Field label="Notes" htmlFor="fe-notes"><textarea id="fe-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
+          <Field label="Source (link)" htmlFor="fe-source"><input id="fe-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
+        </div>
         <ErrorBox error={error} />
       </div>
     </FullScreen>

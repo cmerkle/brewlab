@@ -1,11 +1,16 @@
 {
   "id": "gaggia-classic-pro",
-  "version": 1,
+  "version": 2,
   "name": "Gaggia Classic Pro",
   "brand": "Gaggia",
   "type": "brewer",
   "coffeejsonId": "gaggia-classic-pro",
   "category": "espresso-machine",
   "details": "Single-boiler espresso machine.",
-  "defaultMethod": "espresso"
+  "defaultMethod": "espresso",
+  "filterFits": [
+    {
+      "fit": "espresso-58"
+    }
+  ]
 }

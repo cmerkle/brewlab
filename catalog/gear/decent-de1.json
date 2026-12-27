@@ -1,11 +1,16 @@
 {
   "id": "decent-de1",
-  "version": 1,
+  "version": 2,
   "name": "Decent DE1",
   "brand": "Decent",
   "type": "brewer",
   "coffeejsonId": "decent-de1",
   "category": "espresso-machine",
   "details": "Profiling espresso machine controlled from a tablet.",
-  "defaultMethod": "espresso"
+  "defaultMethod": "espresso",
+  "filterFits": [
+    {
+      "fit": "espresso-58"
+    }
+  ]
 }

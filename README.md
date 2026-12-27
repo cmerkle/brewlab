@@ -114,7 +114,7 @@ Brewlab decodes the CoffeeJSON payload embedded in a link on your server. Detail
 
 ## Coffee filters
 
-**Gear → Filters** keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library, each with its maker's page, or enter your own.
+**Gear → Filters** keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library, each with its product page, or enter your own.
 
 - **On recipes and brews:** pick a filter, a stack of up to three, or *No filter*. Brew setup starts with the recipe's, else the one you last used on that brewer.
 - **How many are left:** turn on *Count what's left* in a filter's editor and enter how many you have. Each brew takes off what it used, and Brewlab says when you're running low.

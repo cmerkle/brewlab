@@ -1,6 +1,6 @@
 {
   "about": "The shapes coffee filters come in. A filter lists the shapes it fits, a brewer the shapes it takes; both use these ids. `group` heads the lists.",
-  "version": 1,
+  "version": 2,
   "shapes": [
     {
       "id": "cone-01",
@@ -121,6 +121,21 @@
       "id": "espresso-51",
       "label": "51 mm espresso basket",
       "group": "Espresso"
+    },
+    {
+      "id": "espresso-46",
+      "label": "46 mm espresso basket",
+      "group": "Espresso"
+    },
+    {
+      "id": "espresso-40",
+      "label": "40 mm espresso basket",
+      "group": "Espresso"
+    },
+    {
+      "id": "siphon",
+      "label": "Siphon",
+      "group": "Siphon"
     }
   ]
 }

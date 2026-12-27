@@ -1,0 +1,20 @@
+{
+  "id": "yama-siphon-cloth",
+  "version": 1,
+  "name": "Yama Siphon Cloth",
+  "brand": "Yama Glass",
+  "material": "cloth",
+  "details": "For Yama's stovetop and tabletop siphons.",
+  "sizes": [
+    {
+      "label": "Standard",
+      "fits": [
+        "siphon"
+      ],
+      "packs": [
+        5
+      ]
+    }
+  ],
+  "source": "https://yama-glass.com/products/yama-cloth-filters-for-siphons-5ct"
+}

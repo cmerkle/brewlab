@@ -1,10 +1,15 @@
 {
   "id": "delonghi-dedica",
-  "version": 1,
+  "version": 2,
   "name": "De'Longhi Dedica",
   "brand": "De'Longhi",
   "type": "brewer",
   "category": "espresso-machine",
   "details": "Slim espresso machine.",
-  "defaultMethod": "espresso"
+  "defaultMethod": "espresso",
+  "filterFits": [
+    {
+      "fit": "espresso-51"
+    }
+  ]
 }

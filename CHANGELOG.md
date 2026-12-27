@@ -2,8 +2,8 @@
 
 ## Unreleased (after 0.26.0): coffee filters
 
-- **Coffee filters.** Gear → Filters keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library of 37 (Hario, CAFEC,
-  Kalita, Origami, Chemex, AeroPress, Melitta, Fellow, Sibarist and more, each with its maker's page), which starts with what fits your brewers, or add
+- **Coffee filters.** Gear → Filters keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library of 45, with papers and puck screens for 40 to 58 mm espresso baskets and cloths for siphons (Hario, CAFEC,
+  Kalita, Origami, Chemex, AeroPress, Melitta, Fellow, Sibarist and more, each with its product page), which starts with what fits your brewers, or add
   your own. Filters follow the household's Gear sharing and are in exports and restores.
 - **Recipes and brews say which filter.** Pick one, a stack of up to three, or No filter in the recipe editor, Brew setup and the log. Brew setup starts with the
   recipe's, else the one you used last on that brewer. For espresso you can say whether it's under the coffee or on top.

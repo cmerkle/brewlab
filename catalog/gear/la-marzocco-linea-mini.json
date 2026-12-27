@@ -1,11 +1,16 @@
 {
   "id": "la-marzocco-linea-mini",
-  "version": 1,
+  "version": 2,
   "name": "La Marzocco Linea Mini",
   "brand": "La Marzocco",
   "type": "brewer",
   "coffeejsonId": "la-marzocco-linea-mini",
   "category": "espresso-machine",
   "details": "Dual-boiler espresso machine.",
-  "defaultMethod": "espresso"
+  "defaultMethod": "espresso",
+  "filterFits": [
+    {
+      "fit": "espresso-58"
+    }
+  ]
 }

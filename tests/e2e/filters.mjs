@@ -26,11 +26,11 @@ try {
   await lib.getByRole("searchbox").fill("hario v60 white 03");
   assert.deepEqual(await lib.locator('[data-lib="hario-v60-white"]').getByRole("button").allInnerTexts(), ["Add"], "a size search finds that size only");
   const facts = (id) => lib.locator(`[data-lib="${id}"]`);
-  assert.match(await facts("hario-v60-white").innerText(), /03 · packs of 40 or 100\s*Maker's page\s*Add$/);
+  assert.match(await facts("hario-v60-white").innerText(), /03 · packs of 40 or 100\s*Product page\s*Add$/);
   assert.match(await facts("hario-v60-white").getByRole("link").getAttribute("href"), /^https:/);
   await page.getByRole("button", { name: "All", exact: true }).click();
   await lib.getByRole("searchbox").fill("aeropress paper");
-  assert.match(await facts("aeropress-paper").innerText(), /Standard · fits your AeroPress · packs of 350\s*Maker's page\s*Add\s*XL · packs of 200\s*Maker's page\s*Add$/);
+  assert.match(await facts("aeropress-paper").innerText(), /Standard · fits your AeroPress · packs of 350\s*Product page\s*Add\s*XL · packs of 200\s*Product page\s*Add$/);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/filter-lib-sizes.png` });
   await lib.getByRole("searchbox").fill("cafec t-");
   await page.getByRole("button", { name: "Fits my brewers" }).click();

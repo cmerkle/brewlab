@@ -1,0 +1,20 @@
+{
+  "id": "hario-siphon-paper",
+  "version": 1,
+  "name": "Hario Siphon Paper",
+  "brand": "Hario",
+  "material": "paper",
+  "details": "Needs Hario's paper filter adaptor (F-103MN, F-103M or F-103P).",
+  "sizes": [
+    {
+      "label": "Standard",
+      "fits": [
+        "siphon"
+      ],
+      "packs": [
+        100
+      ]
+    }
+  ],
+  "source": "https://www.hario-europe.com/products/hario-siphon-paper-filter"
+}

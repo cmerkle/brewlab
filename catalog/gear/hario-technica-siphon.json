@@ -1,10 +1,15 @@
 {
   "id": "hario-technica-siphon",
-  "version": 1,
+  "version": 2,
   "name": "Hario Technica Siphon",
   "brand": "Hario",
   "type": "brewer",
   "category": "siphon",
   "details": "Vacuum (siphon) brewer. Its grind sits with pour-over — grinder makers chart siphon and pour-over together.",
-  "defaultMethod": "pourover"
+  "defaultMethod": "pourover",
+  "filterFits": [
+    {
+      "fit": "siphon"
+    }
+  ]
 }

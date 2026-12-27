@@ -1,0 +1,20 @@
+{
+  "id": "diguo-siphon-cloth",
+  "version": 1,
+  "name": "Diguo Siphon Cloth",
+  "brand": "Diguo",
+  "material": "cloth",
+  "details": "Sold for vacuum siphons and Belgian balance siphons.",
+  "sizes": [
+    {
+      "label": "10.5 cm",
+      "fits": [
+        "siphon"
+      ],
+      "packs": [
+        10
+      ]
+    }
+  ],
+  "source": "https://www.amazon.com/Diguo-Coffee-Replacement-Balance-Filters/dp/B00M5SRPCG"
+}

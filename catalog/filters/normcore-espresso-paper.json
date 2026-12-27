@@ -1,6 +1,6 @@
 {
   "id": "normcore-espresso-paper",
-  "version": 1,
+  "version": 2,
   "name": "Normcore Espresso Paper",
   "brand": "Normcore",
   "material": "paper",
@@ -18,6 +18,24 @@
       "label": "55 mm",
       "fits": [
         "espresso-58"
+      ],
+      "packs": [
+        200
+      ]
+    },
+    {
+      "label": "53 mm",
+      "fits": [
+        "espresso-54"
+      ],
+      "packs": [
+        200
+      ]
+    },
+    {
+      "label": "51 mm",
+      "fits": [
+        "espresso-51"
       ],
       "packs": [
         200
