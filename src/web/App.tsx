@@ -325,7 +325,7 @@ export function App() {
       case "gear":
         return <Menu label="Add gear" icon="plus" primary items={[{ label: "From the gear library…", onClick: () => fireAction("add-gear"), testId: "add-new" }, { label: "New blank gear…", onClick: () => fireAction("add-custom-gear"), testId: "add-blank" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       case "water":
-        return <Menu label="Add water" icon="plus" primary items={[{ label: "New water recipe…", onClick: () => fireAction("add-water"), testId: "add-new" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
+        return <Menu label="Add water" icon="plus" primary items={[{ label: "From the water library…", onClick: () => fireAction("add-water"), testId: "add-new" }, { label: "Make your own…", onClick: () => fireAction("add-own-water"), testId: "add-blank" }, { label: "Import from Brewlab JSON…", onClick: importItems, testId: "add-import" }]} />;
       default:
         return null;
     }

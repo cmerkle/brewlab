@@ -682,7 +682,7 @@ export function ChoiceField({ id, label, value, options, onChange }: { id: strin
       if (e.target.value === CUSTOM_CHOICE) { setCustom(true); if (known) onChange(""); }
       else { setCustom(false); onChange(e.target.value); }
     }}>
-      <option value="">—</option>
+      <option value="">Not set</option>
       {options.map((o) => <option key={o} value={o}>{o}</option>)}
       <option value={CUSTOM_CHOICE}>Custom…</option>
     </select>
@@ -1117,7 +1117,9 @@ export const fmtTime = (sec: number) => {
  * the button, Tab closes it.
  */
 /** A "⋯" menu; with `icon` the button is a title-bar action (the "+" that offers new, import …). */
-export function Menu({ items, label = "More actions", icon, primary }: { items: { label: string; onClick: () => void; danger?: boolean; testId?: string }[]; label?: string; icon?: keyof typeof ICONS; primary?: boolean }) {
+/** `part`: a new number starts a new section, set apart by a gap (a long menu reads as a few short ones). */
+export interface MenuItem { label: string; onClick: () => void; danger?: boolean; testId?: string; part?: number }
+export function Menu({ items, label = "More actions", icon, primary }: { items: MenuItem[]; label?: string; icon?: keyof typeof ICONS; primary?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btn = useRef<HTMLButtonElement>(null);
@@ -1182,8 +1184,8 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
         : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>}
       {open && (
         <div className={`menu-pop${place?.up ? " up" : ""}`} role="menu" aria-label={label} style={place ? { maxHeight: place.max, ...(place.top != null ? { top: place.top } : {}) } : { visibility: "hidden" }}>
-          {items.map((it) => (
-            <button key={it.label} role="menuitem" tabIndex={-1} className={it.danger ? "danger" : ""} data-testid={it.testId} onClick={() => {
+          {items.map((it, i) => (
+            <button key={it.label} role="menuitem" tabIndex={-1} className={[it.danger && "danger", i > 0 && it.part !== items[i - 1].part && "starts-part"].filter(Boolean).join(" ")} data-testid={it.testId} onClick={() => {
               btn.current?.focus({ preventScroll: true });
               setOpen(false);
               it.onClick();
@@ -1199,7 +1201,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
 
 /** Title-bar actions. The App renders the buttons for the current route itself (so they can't
     go missing); a button fires a named action and the visible page handles it. */
-export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water" | "import-brewlink";
+export type PageAction = "new-recipe" | "open-coffeejson" | "add-library-recipes" | "add-bag" | "log-brew" | "add-gear" | "add-custom-gear" | "add-water" | "add-own-water" | "import-brewlink";
 export const fireAction = (name: PageAction) => window.dispatchEvent(new CustomEvent("brewlab:action", { detail: name }));
 export function useAction(name: PageAction, fn: () => void) {
   const ref = useRef(fn);

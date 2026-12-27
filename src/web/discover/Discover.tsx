@@ -257,19 +257,21 @@ function Tastings() {
       </ul>
       <button className="primary" onClick={() => { initial.current = JSON.stringify(f); setAdding(true); }}>Log a coffee</button>
       {adding && <FullScreen title={editing ? "Edit tasting" : "Log a coffee"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to tasting log"}</button></div>}>
-        <div className="stack form" data-testid="tasting-form">
-        <div className="grid2">
+        <div className="stack grouped" data-testid="tasting-form">
+        <div className="group">
           <Field label="Coffee" htmlFor="t-name"><ListTextInput single id="t-name" value={f.name} suggestions={asSuggestions(used?.coffees)} onChange={(v) => setF({ ...f, name: v })} /></Field>
           <Field label="Roaster" htmlFor="t-roaster"><ListTextInput single id="t-roaster" value={f.roaster} suggestions={asSuggestions(used?.roasters)} onChange={(v) => setF({ ...f, roaster: v })} /></Field>
           <ChoiceField id="t-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => setF((x) => ({ ...x, origin: v }))} />
           <ChoiceField id="t-proc" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => setF((x) => ({ ...x, processMethod: v }))} />
         </div>
+        <div className="group">
         <Field label="Verdict" htmlFor="t-verdict">
           <select id="t-verdict" value={f.verdict} onChange={(e) => setF({ ...f, verdict: e.target.value })}>
             <option value="">Choose…</option>{VERDICTS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
           </select>
         </Field>
         <Field label="Notes" htmlFor="t-notes"><textarea id="t-notes" rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+        </div>
         <ErrorBox error={err} />
         </div>
       </FullScreen>}
@@ -337,15 +339,17 @@ function Avoids({ scrollTo }: { scrollTo?: boolean } = {}) {
       </ul>
       <div className="row"><button onClick={() => { initial.current = JSON.stringify(f); setAdding(true); }}>Add to avoid list</button></div>
       {adding && <FullScreen title={editing ? "Edit avoid entry" : "Add to avoid list"} onClose={close} footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" onClick={add} disabled={saving}>{saving ? "Saving…" : editing ? "Save changes" : "Add to avoid list"}</button></div>}>
-        <div className="stack form" data-testid="avoid-form">
-        <div className="grid2">
+        <div className="stack grouped" data-testid="avoid-form">
+        <div className="group">
           <Field label="Coffee" htmlFor="a-name"><ListTextInput single id="a-name" value={f.name} suggestions={asSuggestions(used?.coffees)} onChange={(v) => setF({ ...f, name: v })} /></Field>
           <Field label="Roaster" htmlFor="a-roaster"><ListTextInput single id="a-roaster" value={f.roaster} suggestions={asSuggestions(used?.roasters)} onChange={(v) => setF({ ...f, roaster: v })} /></Field>
           <ChoiceField id="a-origin" label="Origin" value={f.origin} options={vocab.origins} onChange={(v) => setF((x) => ({ ...x, origin: v }))} />
           <ChoiceField id="a-proc" label="Process" value={f.processMethod} options={vocab.processes} onChange={(v) => setF((x) => ({ ...x, processMethod: v }))} />
         </div>
+        <div className="group">
         <Field label="Reason" htmlFor="a-reason"><textarea id="a-reason" rows={2} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></Field>
         <Field label="Link" htmlFor="a-url"><input id="a-url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} /></Field>
+        </div>
         <ErrorBox error={err} />
         </div>
       </FullScreen>}
@@ -527,7 +531,7 @@ function CandidateForm({ candidate, onClose, onSaved }: { candidate?: Record<str
         <div className="group">
           <Field label="Coffee" htmlFor="c-name"><ListTextInput single id="c-name" value={f.name} maxLength={200} suggestions={asSuggestions(used?.coffees)} onChange={(v) => set("name", v)} /></Field>
           <Field label="Roaster" htmlFor="c-roaster"><ListTextInput single id="c-roaster" value={f.roaster} maxLength={200} suggestions={asSuggestions(used?.roasters)} onChange={(v) => set("roaster", v)} /></Field>
-          <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">—</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel}</option>}</select></Field>
+          <Field label="Roast level" htmlFor="c-roastLevel"><select id="c-roastLevel" value={f.roastLevel} onChange={(e) => set("roastLevel", e.target.value)}><option value="">Not set</option>{vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}{f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel}</option>}</select></Field>
         </div>
         {/* The coffee itself, like the bag editor's card (a blend's component cards too): carried to the board pick and into the Stash when it's added. */}
         {f.components.length >= 2 ? <><BlendFields prefix="c" parts={f.components} onChange={(c) => set("components", c)} varieties={varieties} producers={asSuggestions(used?.producers)}

@@ -578,7 +578,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             Set to {pickedBag!.name}'s roast ({pickedRoast.label.toLowerCase()})
           </button>
         )}
-        <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} label="Water recipe (default)" />
+        <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         </div>
         <div className="group">
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />

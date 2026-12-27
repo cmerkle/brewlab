@@ -104,8 +104,8 @@ function ExportItems({ scope, onClose }: { scope: { kind: ItemKind; id: number |
             <details open={Boolean(main)}>
               <summary className="small">Choose {ITEM_LABELS[k].toLowerCase()}</summary>
               {data[k].map((r) => (
-                <label className="check" key={r.id}><span>{nameOf(k, r)}</span>
-                  <input type="checkbox" checked={chosen[k].has(r.id)} onChange={() => toggle(k, r.id)} data-testid={`items-pick-${k}-${r.id}`} /></label>
+                <label className="check" key={r.id}>
+                  <input type="checkbox" checked={chosen[k].has(r.id)} onChange={() => toggle(k, r.id)} data-testid={`items-pick-${k}-${r.id}`} /><span>{nameOf(k, r)}</span></label>
               ))}
             </details>
           </div>
@@ -172,9 +172,9 @@ function ImportItems({ file, onClose }: { file: ItemsFile; onClose: () => void }
               <h3 className="group-head">{ITEM_LABELS[k]}</h3>
               <div className="group">
                 {rows.map((p, i) => p.existingId == null ? (
-                  <label className="check item-row" key={i}>
-                    <span>{p.label}</span>
+                  <label className="check" key={i}>
                     <input type="checkbox" checked={!skip.has(p)} onChange={() => setSkip((s) => { const x = new Set(s); if (x.has(p)) x.delete(p); else x.add(p); return x; })} data-testid="items-new" />
+                    <span>{p.label}</span>
                   </label>
                 ) : (
                   <div className="item-row" key={i} data-testid="items-have"><span>{p.label}</span><span className="muted small">Already here</span></div>

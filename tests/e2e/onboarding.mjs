@@ -688,7 +688,7 @@ try {
   await p.getByRole("button", { name: "Back" }).last().click();
   let wl = await getJ("/api/water");
   check(wl.length === 1 && wl[0].hardness.gh === 90 && wl[0].catalogId === "lotus-rao-perger", `library water added as your copy (GH ${wl[0]?.hardness.gh}, KH ${wl[0]?.hardness.kh})`);
-  await p.getByRole("button", { name: "Make your own" }).click();
+  await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-blank").click());
   await p.fill("#wr-name", "E2E soft water");
   await p.selectOption("#wr-volunit", "gal");
   await p.getByRole("button", { name: "+ Add an additive" }).click();
@@ -733,7 +733,7 @@ try {
   const wr2 = (await getJ("/api/recipes")).find((x) => x.id === wr.id);
   check(wr2.waterId === null && wr2.waterName === "E2E soft water", "deleting a water keeps its name on the recipe");
   // Your own concentrate (a stock solution), then a water that adds it by the gram.
-  await p.getByRole("button", { name: "Make your own" }).click();
+  await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-blank").click());
   await p.fill("#wr-name", "E2E Ca stock");
   await p.check("#wr-concentrate");
   await p.getByRole("button", { name: "+ Add an additive" }).click();
@@ -743,7 +743,7 @@ try {
   await p.locator('[data-testid="water-form"]').waitFor({ state: "detached" });
   const stockW = (await getJ("/api/water")).find((w) => w.name === "E2E Ca stock");
   check(stockW?.concentrate && stockW.hardness.gh === 4629.4, `a concentrate is saved with its stock strength (GH ${stockW?.hardness.gh})`);
-  await p.getByRole("button", { name: "Make your own" }).click();
+  await p.getByRole("button", { name: "Add water" }).click().then(() => p.getByTestId("add-blank").click());
   await p.fill("#wr-name", "E2E Ca water");
   await p.getByRole("button", { name: "+ Add an additive" }).click();
   await p.selectOption("#wr-add-0", `c:${stockW.id}`);
@@ -1018,7 +1018,7 @@ try {
   await tab("Coffee");
   await p.selectOption('select[aria-label="Your coffee charts count"]', "grams");
   const cr = p.getByTestId("chart-coffee-roaster");
-  await cr.locator(".insight-body").waitFor();
+  await cr.locator(".insight-body").or(p.getByTestId("coffee-empty")).first().waitFor();
   // No coffee from a bag with a roaster in the period: nothing charted, so no table either.
   const crTable = cr.getByRole("button", { name: "Table" }), crShown = (await crTable.count()) > 0;
   if (crShown) await crTable.click();

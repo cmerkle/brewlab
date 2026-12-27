@@ -701,17 +701,15 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={itsBasket === k ? "on" : ""} aria-pressed={itsBasket === k} data-testid={`bl-basket-${k}`} onClick={() => set("aidenBasket", k)}>{BASKETS[k]}</button>)}
           </div>
         </Field>}
-        <div className="cols cols-2">
-        <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
+        <Field label={`Water temperature (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
         <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>
-        </div>
+        <DrinkFields idPrefix="bl" method={logMethod} shown={drinkShown} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         {shownTl && record && (
           <StepRecordFields idPrefix="bl" steps={record.steps} timeline={shownTl} entered={!!record.tl.entered} waterLocked={held.lock === "water"}
             onStart={(i, sec) => setRec({ ...record, tl: setStepStart(record.tl, i, sec), edited: true })}
             onGrams={(i, g) => { const r = setStepGrams(shownTl, i, g, held.water); setRec({ ...record, tl: r.timeline, edited: true }); if (r.water !== held.water && r.water != null) held.setWaterTyped(r.water); }} />
         )}
-        <DrinkFields idPrefix="bl" method={logMethod} shown={drinkShown} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         <WhoDrank value={f.drinkers} onChange={(ids) => set("drinkers", ids)} self={f.brewerDrank} onSelf={(v) => set("brewerDrank", v)} />
         <DrankAmounts idPrefix="bl" brew={{ waterG: held.water, doseG: held.dose, method: logMethod }} self={f.brewerDrank} mine={f.drankMl} onMine={(v) => set("drankMl", v)}
           drinkers={f.drinkers} theirs={f.drinkerMl} onTheirs={(v) => set("drinkerMl", v)} />

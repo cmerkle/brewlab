@@ -262,8 +262,8 @@ export function ShareCoffeeJson({ recipe, bag, onClose }: { recipe?: Recipe; bag
             {!!out.recipeCount && withRecipes && <p className="muted small" data-testid="cj-share-recipe-list">
               {ready ? <>{out.recipeNames?.join(", ")}: each with its steps, gear by name and grind{out.recipesWithNotes?.length ? <>, and the notes of {out.recipesWithNotes.join(", ")}</> : ""}.
                 {!!out.recipesLeftOut?.length && <> Left out: {out.recipesLeftOut.join(", ")}.</>}</> : "Updating…"}</p>}
-            {out.hasNotes && <label className="check"><input type="checkbox" checked={roasterNotes} onChange={(e) => { notesTouched.current = true; setRoasterNotes(e.target.checked); }} data-testid="cj-share-notes" /> Send the tasting notes as the roaster's
-              <span className="muted small"> ({out.notesFromRoaster ? "they came from the roaster's CoffeeJSON" : "leave this off if they're your own"})</span></label>}
+            {out.hasNotes && <label className="check"><input type="checkbox" checked={roasterNotes} onChange={(e) => { notesTouched.current = true; setRoasterNotes(e.target.checked); }} data-testid="cj-share-notes" /> <span>Send the tasting notes as the roaster's
+              <span className="muted small"> ({out.notesFromRoaster ? "they came from the roaster's CoffeeJSON" : "leave this off if they're your own"})</span></span></label>}
           </div>
         ) : null}
         {!out && !error && <p className="muted">Preparing…</p>}

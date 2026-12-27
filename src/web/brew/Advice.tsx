@@ -271,6 +271,8 @@ export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId,
   const technique = usable.some((c) => c.kind === "technique");
   const ready = source && !otherBag && !otherSetup && usable.length > 0;
   const previewLines = ready ? preview(source, usable) : [];
+  // The preview already says what each number becomes: list only what it doesn't cover (a technique, another grinder's change).
+  const listed = previewLines.length ? p.advice.changes.filter((c) => c.kind === "technique" || !usable.includes(c)) : p.advice.changes;
   const apply = () => {
     if (!ready || checking) return;
     setChecking(true);
@@ -291,7 +293,7 @@ export function NextTimeBanner({ sourceBrewId, recipeId, inventoryId, grinderId,
   return (
     <section className="note stack tight next-time" aria-label="Last time’s suggestion" data-testid="next-time">
       <strong>Last time's suggestion · {p.advice.headline}</strong>
-      <ul className="advice-changes small">{p.advice.changes.map((c, i) => <li key={i}>{text(c)}</li>)}</ul>
+      {listed.length > 0 && <ul className="advice-changes small">{listed.map((c, i) => <li key={i}>{text(c)}</li>)}</ul>}
       {otherBag && (() => {
         const trialBag = p.brew.inventoryId == null ? null : bags.find((b) => b.id === p.brew.inventoryId && b.status !== "finished") ?? null;
         const name = trialBag?.name ?? p.brew.coffee;

@@ -129,6 +129,10 @@ try {
   await page.getByRole("button", { name: "Ready to brew" }).click();
   await page.getByTestId("clock").waitFor();
   ok(true, "turned off, it's the pour timer again");
+  ok(await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).count() === 1, "one Back button on the timer");
+  await page.goBack();
+  await page.locator("#sd-dose").waitFor();
+  ok(true, "the Back gesture on the timer returns to Brew setup too");
   const have = (await request("GET", "gear")).find((g) => g.catalogId === "oxo-rapid-brewer") ?? await request("POST", "gear/from-catalog", { catalogId: "oxo-rapid-brewer" });
   const press = await request("POST", "recipes", { name: "Pressed by hand", brewerId: have.id, method: "rapid", doseG: 20, waterG: 160, tempC: 95, steps: [{ atSec: 0, label: "Pour to 160g", targetWaterG: 160 }, { atSec: 120, label: "Press", targetWaterG: 160 }] });
   await openBrew(press.id);

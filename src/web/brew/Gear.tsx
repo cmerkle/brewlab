@@ -290,7 +290,7 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
             // The kind suggests the grind category, unless one was chosen by hand.
             setF((x) => ({ ...x, category: c, automatic: x.automatic === AUTOMATIC_KINDS.includes(x.category) ? AUTOMATIC_KINDS.includes(c) : x.automatic, defaultMethod: !x.defaultMethod || x.defaultMethod === CATEGORY_METHOD[x.category] ? CATEGORY_METHOD[c] ?? x.defaultMethod : x.defaultMethod }));
           }}>
-            <option value="">—</option>
+            <option value="">Not set</option>
             {Object.entries(CATEGORY_LABELS)
               .filter(([c]) => (f.type === "grinder") === c.endsWith("grinder") || c === "other")
               .map(([c, l]) => <option key={c} value={c}>{l}</option>)}
@@ -298,14 +298,6 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
         </Field>
         {blade && <p className="hint" data-testid="ge-blade">It has no dial, so your recipes and brews get a grind size and, if you time it, a grind time.</p>}
         <Field label="Brand" htmlFor="ge-brand"><ListTextInput single id="ge-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>
-        <Field label="Details" htmlFor="ge-details" info={dial ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
-          <textarea id="ge-details" rows={2} value={f.details} onChange={(e) => set("details", e.target.value)} />
-        </Field>
-        <Field label="CoffeeJSON id" htmlFor="ge-coffeejson"
-          info={<>This model's id in CoffeeJSON's gear list (coffeejson.org), like hario-v60, so CoffeeJSON recipes that name it link to it, and recipes you share name it.
-            {f.type === "grinder" ? " For a grinder, only the same grinder with the same dial: a recipe's setting on it is used as it is, unless it names another version." : " For a brewer, its family is fine (the size goes as CoffeeJSON's variant)."} Leave empty for none.</>}>
-          <input id="ge-coffeejson" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="none" value={f.coffeejsonId} onChange={(e) => set("coffeejsonId", e.target.value)} />
-        </Field>
         </div>
         {dial && (
           <>
@@ -388,21 +380,6 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
               {estimateMsg && <p className="note small" role="status" data-testid="estimate-result">{estimateMsg}</p>}
             </div>
             </div>
-            <div className="group">
-            <Field label="Where these ranges come from" htmlFor="ge-confidence">
-              <select id="ge-confidence" value={info.confidence ?? ""} onChange={(e) => setInfo((i) => ({ ...i, confidence: (e.target.value || null) as RangeInfo["confidence"] }))}>
-                <option value="">My own (measured or dialled in)</option>
-                <option value="manufacturer">The maker's chart or manual</option>
-                <option value="community">A community chart</option>
-              </select>
-            </Field>
-            <Field label="Source link" htmlFor="ge-source" hint="The maker's manual or chart, or the community chart.">
-              <input id="ge-source" type="url" inputMode="url" placeholder="https://…" value={info.source ?? ""} onChange={(e) => setInfo((i) => ({ ...i, source: e.target.value }))} />
-            </Field>
-            <Field label="Notes about these ranges" htmlFor="ge-source-note">
-              <textarea id="ge-source-note" rows={2} value={info.note ?? ""} onChange={(e) => setInfo((i) => ({ ...i, note: e.target.value }))} />
-            </Field>
-            </div>
             <div className="panel stack-sm">
             <fieldset className="checks" data-testid="estimated-rows">
               <legend>Estimated rows <span className="muted small">(worked out from the others, not from the source — shown as “est.”)</span></legend>
@@ -420,14 +397,30 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
               </Field>
             )}
             </div>
+            <div className="group">
+            <Field label="Where these ranges come from" htmlFor="ge-confidence">
+              <select id="ge-confidence" value={info.confidence ?? ""} onChange={(e) => setInfo((i) => ({ ...i, confidence: (e.target.value || null) as RangeInfo["confidence"] }))}>
+                <option value="">My own (measured or dialled in)</option>
+                <option value="manufacturer">The maker's chart or manual</option>
+                <option value="community">A community chart</option>
+              </select>
+            </Field>
+            <Field label="Source link" htmlFor="ge-source" hint="The maker's manual or chart, or the community chart.">
+              <input id="ge-source" type="url" inputMode="url" placeholder="https://…" value={info.source ?? ""} onChange={(e) => setInfo((i) => ({ ...i, source: e.target.value }))} />
+            </Field>
+            <Field label="Notes about these ranges" htmlFor="ge-source-note">
+              <textarea id="ge-source-note" rows={2} value={info.note ?? ""} onChange={(e) => setInfo((i) => ({ ...i, note: e.target.value }))} />
+            </Field>
+            </div>
             <div className="group"><div className="cols cols-3">
               <Field label="Step (rounding)" htmlFor="ge-step" info="Automatic recommendations round to this increment. For a stepless grinder, choose a useful dial-reading precision; it does not imply physical clicks."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
-            </div></div>
+            </div>
             <Field label="Burrs touch at" htmlFor="ge-contact" hint={<>The setting where the burrs just touch (often 0 when the dial counts from closed burrs). Brew setup and suggestions size grind moves as a percentage of the distance from here. Empty = not known: 0 is assumed.</>}>
               <NumInput id="ge-contact" value={f.contactDial} onChange={(n) => set("contactDial", n)} decimals={2} fractions={f.notation === "thirds"} placeholder="not known" />
             </Field>
+            </div>
             <details><summary>Advanced grind adjustments</summary>
               <p className="hint">Optional safe operating limits constrain automatic recommendations; physical limits above still describe the dial.</p>
               <div className="grid2"><Field label="Safe operating minimum" htmlFor="ge-safe-min"><NumInput id="ge-safe-min" value={f.safeMin} onChange={(n) => set("safeMin", n)} decimals={2} /></Field><Field label="Safe operating maximum" htmlFor="ge-safe-max"><NumInput id="ge-safe-max" value={f.safeMax} onChange={(n) => set("safeMax", n)} decimals={2} /></Field></div>
@@ -470,6 +463,16 @@ export function GearEditor({ item, template, onClose, draft, onSaved, onCreated,
             </Field>
           </div>
         )}
+        <div className="group">
+        <Field label="Details" htmlFor="ge-details" info={dial ? "Free text — e.g. microns per click (a note only; the converter doesn't use it)." : undefined}>
+          <textarea id="ge-details" rows={2} value={f.details} onChange={(e) => set("details", e.target.value)} />
+        </Field>
+        <Field label="CoffeeJSON id" htmlFor="ge-coffeejson"
+          info={<>This model's id in CoffeeJSON's gear list (coffeejson.org), like hario-v60, so CoffeeJSON recipes that name it link to it, and recipes you share name it.
+            {f.type === "grinder" ? " For a grinder, only the same grinder with the same dial: a recipe's setting on it is used as it is, unless it names another version." : " For a brewer, its family is fine (the size goes as CoffeeJSON's variant)."} Leave empty for none.</>}>
+          <input id="ge-coffeejson" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="none" value={f.coffeejsonId} onChange={(e) => set("coffeejsonId", e.target.value)} />
+        </Field>
+        </div>
         <CareFields type={f.type} category={f.category} value={f.care} onChange={(v) => set("care", v)} />
         <ErrorBox error={error} />
         {item && (

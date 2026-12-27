@@ -55,7 +55,7 @@ try {
   await page.waitForTimeout(300);
   await page.reload();
   await page.getByTestId("timer-ready").waitFor({ timeout: 10000 });
-  await page.getByRole("button", { name: "Back" }).last().click(); // the footer's Back: to setup
+  await page.getByRole("button", { name: "Back" }).last().click(); // to setup
   await page.locator("#sd-dose").waitFor();
   // Log brew (no timer): the log form with its notes, and Back still reaches setup.
   await page.getByTestId("log-without-timer").click();

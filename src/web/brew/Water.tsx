@@ -57,6 +57,7 @@ export function Water() {
   const [editing, setEditing] = useState<WaterRecipe | "new" | null>(null);
   const [adding, setAdding] = useState(false);
   useAction("add-water", () => setAdding(true));
+  useAction("add-own-water", () => setEditing("new"));
 
   return (
     <div className="stack">
@@ -97,12 +98,6 @@ export function Water() {
         </section>
       ))}
       </div>
-      {loaded && water.length > 0 && (
-        <div className="row wrap">
-          <button onClick={() => setAdding(true)}>Add from the library</button>
-          <button onClick={() => setEditing("new")}>Make your own</button>
-        </div>
-      )}
       {adding && <AddWater onClose={() => setAdding(false)} onCustom={() => { setAdding(false); setEditing("new"); }} />}
       {editing && <WaterEditor water={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </div>
