@@ -679,6 +679,23 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <FilterSelect id="bl-filter" value={filtersNow} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={filterMethod} whenNone note={brew ? null : filterNote(filtersNow, filterStart, pickedRecipe?.filters)} />
         </div>
         <div className="group">
+          {/* Asked without a bag; a pre-ground bag or brew can be corrected here too. */}
+          {(f.inventoryId == null || f.preGround || bags.find((b) => b.id === f.inventoryId)?.preGround) && <GroundFields idPrefix="bl" value={groundValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v, ...(x.preGround && !v.preGround ? { grindSize: null } : {}) }))} />}
+          {!f.preGround && <><Field label="Grinder" htmlFor="bl-grinder">
+            <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null, was = blade, now = isBlade(grinders.find((g) => g.id === id));
+              // A size and time are for a blade grinder, a number for a dial: neither carries over to the other kind.
+              setF((x) => ({ ...x, grinderId: id, grindSecondary: "", ...bladeValue(null), ...(was !== now ? { grindSetting: null } : {}) })); }}>
+              <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "None"}</option>
+              {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </Field>
+          {blade ? <BladeFields idPrefix="bl" value={bladeValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v }))} grinderId={f.grinderId} method={itsMethod ?? brew?.method ?? pickedRecipe?.method ?? null} doseG={held.dose} />
+          : <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="bl-grind">
+            <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
+          </Field>}
+        {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}</>}
+        </div>
+        <div className="group">
           <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({
             ...x, ...v,
             // Another bag says whether it's ground; back on the brew's own bag, what the brew recorded.
@@ -698,23 +715,6 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         <Field label={`Temp (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
         <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>
-        </div>
-        <div className="group">
-          {/* Asked without a bag; a pre-ground bag or brew can be corrected here too. */}
-          {(f.inventoryId == null || f.preGround || bags.find((b) => b.id === f.inventoryId)?.preGround) && <GroundFields idPrefix="bl" value={groundValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v, ...(x.preGround && !v.preGround ? { grindSize: null } : {}) }))} />}
-          {!f.preGround && <><Field label="Grinder" htmlFor="bl-grinder">
-            <select id="bl-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null, was = blade, now = isBlade(grinders.find((g) => g.id === id));
-              // A size and time are for a blade grinder, a number for a dial: neither carries over to the other kind.
-              setF((x) => ({ ...x, grinderId: id, grindSecondary: "", ...bladeValue(null), ...(was !== now ? { grindSetting: null } : {}) })); }}>
-              <option value="">{f.grinderName && !f.grinderId ? f.grinderName : "None"}</option>
-              {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
-          </Field>
-          {blade ? <BladeFields idPrefix="bl" value={bladeValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v }))} grinderId={f.grinderId} method={itsMethod ?? brew?.method ?? pickedRecipe?.method ?? null} doseG={held.dose} />
-          : <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="bl-grind">
-            <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
-          </Field>}
-        {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}</>}
         </div>
         {shownTl && record && (
           <StepRecordFields idPrefix="bl" steps={record.steps} timeline={shownTl} entered={!!record.tl.entered} waterLocked={held.lock === "water"}
