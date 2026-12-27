@@ -118,14 +118,13 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
   const fromRange = from ? rangeFor(from, method) : null;
   const sourceError = from && value != null ? conversionSourceError(value, from, method) : null;
   return (
-    <section className="card converter" aria-label="Grind-size converter">
+    <div className="group converter" role="region" aria-label="Grind-size converter">
       <CardHead title="Grind-size converter" info={<>Estimated from each grinder’s recommended range for the selected method. Use as a starting point and dial in to taste.</>} />
       <div className="tabs small" role="tablist" aria-label="Grind category">
         {METHODS.map((m) => (
           <button key={m} role="tab" aria-selected={method === m} className={method === m ? "on" : ""} onClick={() => setMethod(m)}>{METHOD_LABELS[m].split(" (")[0]}</button>
         ))}
       </div>
-      <div className="grid2">
         <div className="field">
           <label htmlFor="cv-from">From grinder</label>
           <select id="cv-from" value={from?.id ?? ""} onChange={(e) => setFromId(e.target.value)}>
@@ -136,7 +135,6 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
           <label htmlFor="cv-value">Setting{from?.units ? ` (${from.units})` : ""}</label>
           <NumInput id="cv-value" value={value} onChange={onValue} decimals={2} />
         </div>
-      </div>
       {from && !fromRange && (
         <div className="muted">
           {missingRange(from, method).message}{" "}
@@ -165,6 +163,6 @@ function Converter({ onEditGrinder }: { onEditGrinder: (id: string) => void }) {
           })}
         </ul>
       )}
-    </section>
+    </div>
   );
 }

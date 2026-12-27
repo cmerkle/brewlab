@@ -4,7 +4,7 @@ import { Photo } from "./BrewPhotos";
 // a freshness bar, how it has been brewed and rated, its recipes, and a timeline of everything that happened to it.
 import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/composition";
 import { DECAFFEINATION_METHODS } from "../../shared/decaffeination";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
 import { useInfo, Glyph, useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
 import { useMe } from "../Auth";
@@ -12,9 +12,9 @@ import { httpUrl } from "../../shared/url";
 import { freshnessAge, REST_STATE_LABELS, type RestState } from "../../shared/stash";
 import { agesAt, bagStats, bagTimeline, effectiveWindow, openDaysLeft, pace, type TimelineEvent } from "../../shared/coffee";
 import { fmtRatio, ratioOf } from "../../shared/brew";
-import { BagForm, Remaining, useBagActions, useAiReady, dayLabel, durationLabel } from "./Stash";
+import { BagForm, BagRecipePicker, Remaining, useBagActions, useAiReady, dayLabel, durationLabel } from "./Stash";
 import { BrewEntry, useBrewDialogs } from "./BrewLog";
-import { ScaleDialog, planFromRecipe, type BrewPlan } from "./ScaleDialog";
+import { ScaleDialog, getActiveBrew, planFromRecipe, resumesUnderPicker, type ActiveBrew, type BrewPlan } from "./ScaleDialog";
 import { FreshnessBar, MetricCards } from "../cards";
 import { RoasterNotesFound } from "./RoasterNotes";
 import { DialIn } from "./DialIn";
@@ -39,6 +39,10 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const [copying, setCopying] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [brewing, setBrewing] = useState<BrewPlan | null>(null);
+  // Brew: the same recipe picker as the Stash card's; a reload with Brew setup open from it comes back to both.
+  const [pickerResume] = useState<ActiveBrew | null>(() => { const a = getActiveBrew(); return resumesUnderPicker(a) && a?.origin?.bagId === b.id ? a : null; });
+  const [picking, setPicking] = useState(Boolean(pickerResume));
+  const resumeOnce = useRef(pickerResume);
   const actions = useBagActions(b, { canRecommend, onEdit: () => setEditing(true), onDuplicate: () => setCopying(true), page: true });
   const dialogs = useBrewDialogs();
   const brews = useMemo(() => myBrews.filter((x) => x.inventoryId === b.id), [myBrews, b.id]);
@@ -109,6 +113,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
 
   return (
     <div className="stack coffee-page" data-testid={`coffee-${b.id}`}>
+      {picking && <BagRecipePicker bag={b} resume={resumeOnce.current ?? undefined} onClose={() => { resumeOnce.current = null; setPicking(false); }} />}
       {photoOpen && b.photo && <FullScreen title={b.name} onClose={() => setPhotoOpen(false)}>
         <Photo className="photo-large" src={b.photo} alt={`Photo of ${b.name}`} data-testid="coffee-photo-large" />
       </FullScreen>}
@@ -132,7 +137,8 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
           </ul>
           {b.tastingNotes.length > 0 && <p className="coffee-notes">“{b.tastingNotes.map((t) => t[0].toUpperCase() + t.slice(1)).join(", ")}”</p>}
           <div className="row wrap card-actions">
-            <button className="primary" onClick={() => dialogs.create(b.id)} data-testid="coffee-log">Log brew</button>
+            <button className="primary" onClick={() => setPicking(true)} data-testid="coffee-brew">Brew</button>
+            <button onClick={() => dialogs.create(b.id)} data-testid="coffee-log">Log brew</button>
             <button onClick={() => setEditing(true)} data-testid="coffee-edit">Edit</button>
             {actions.buttons}
           </div>

@@ -417,6 +417,10 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
     if (!confirm(`Take this brew out of your log? It stays in ${b.brewedBy ?? "their"}'s.`)) return;
     act(async () => { await api.del(`/api/brews/${b.id}`); await reload(["brews", "bags"]); onClose(); }, "Removed from your log");
   };
+  const facts = <>
+    <div className="card"><BrewFacts brew={b} /></div>
+    {readOnly && !!b.timeline?.steps.length && <BrewSteps b={b} />}
+  </>;
   return (
     <FullScreen title={b.coffee ?? b.recipeName ?? "Brew"} onClose={close}
       footer={readOnly ? <div className="row"><button className="primary grow" onClick={onRebrew}>Re-brew</button></div>
@@ -430,10 +434,8 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
           {readOnly ? ` · ${b.brewedBy ?? (b.userId === me.user?.id ? "You" : whose ?? "A household member")} made this brew`
             : b.brewedBy ? ` · ${b.brewedBy} made this brew${(b.drinkers?.length ?? 0) > 2 ? ` for ${b.drinkers!.slice(1).map((d) => (d.id === me.user?.id ? "you" : d.name)).join(", ")}` : " for you"}` : (b.drinkers?.length ?? 0) > 1 ? ` · ${peopleLine(b, me.user?.id)}` : ""}
         </p>
-        <div className="card"><BrewFacts brew={b} /></div>
-        {readOnly && !!b.timeline?.steps.length && <BrewSteps b={b} />}
-        {/* Only brews in your own log (yours, or made for you): the assistant can't see another person's log. */}
-        {canAsk && !readOnly && <button type="button" className="link small" style={{ alignSelf: "flex-start" }} data-testid="ask-brew" onClick={() => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` })}>Ask the assistant about this brew</button>}
+        {/* Yours to fill in comes first; what was brewed is below it. Someone else's log leads with the brew. */}
+        {readOnly && facts}
         {readOnly ? (
           <section className="card stack tight">
             <h3 className="eyebrow">{household ? "Household rating" : `${whose}'s rating`}</h3>
@@ -447,8 +449,8 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
         ) : (
           <div className="group">
             {notMine && <p className="hint" data-testid="brew-not-drunk">You made this for {others.map((d) => d.name).join(" and ")} and didn't drink it, so there's no rating of yours. Edit brew changes who drank it.</p>}
-            {!notMine && <DrankField idPrefix="bd" brew={b} value={drankMl} onChange={setDrankMl} shared={others.length > 0} others={others.reduce((a, d) => a + (d.drankMl ?? 0), 0)} />}
             {!notMine && <Field label="Your rating"><Stars value={rating} onChange={setRating} /></Field>}
+            {!notMine && <DrankField idPrefix="bd" brew={b} value={drankMl} onChange={setDrankMl} shared={others.length > 0} others={others.reduce((a, d) => a + (d.drankMl ?? 0), 0)} />}
             {!notMine && <>
               <SliderFields idPrefix="bd" value={sliders} onChange={setSliders} />
               <RoasterNoteFields notes={b.roasterNotes ?? bags.find((x) => x.id === b.inventoryId)?.tastingNotes ?? []}
@@ -469,6 +471,9 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
             </ul>
           </section>
         )}
+        {!readOnly && facts}
+        {/* Only brews in your own log (yours, or made for you): the assistant can't see another person's log. */}
+        {canAsk && !readOnly && <button type="button" className="link small" style={{ alignSelf: "flex-start" }} data-testid="ask-brew" onClick={() => askAssistant({ kind: "brew", id: b.id, label: b.brewedBy ? `the brew ${b.brewedBy} made you on ${fmtDate(b.brewedAt)}` : `your brew of ${fmtDate(b.brewedAt)}` })}>Ask the assistant about this brew</button>}
         <BrewPhotos photos={b.photos} />
         {own && <AdviceCard brew={b} offerAsk={settings.brewAdvice.enabled} unsaved={changed} />}
         {theirs && <button type="button" className="link danger small" onClick={remove} data-testid="remove-from-log">Remove from my log</button>}

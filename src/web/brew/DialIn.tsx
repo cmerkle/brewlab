@@ -125,6 +125,9 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
   const best = bestCup(brews)!;
   const b = best.brew;
   const day = agesAt(bag, new Date(b.brewedAt)).day;
+  const { settings } = useData();
+  // Next cup already has the button when it's this very cup it says to brew.
+  const saidAbove = nextCup(brews, fmt, settings.freshness.goodRating)?.target?.id === b.id;
   const steps = dialSteps(brews, fmt).filter((s) => s.changes.length).slice(-1);
   const tc = b.tempC != null ? fmt.temp(b.tempC) : null;
   const ratio = ratioOf(b);
@@ -139,7 +142,7 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
   const how = [b.recipeName, b.brewerName, b.grinderName, b.waterName].filter(Boolean).join(" · ");
   return (
     <div className="stack" data-testid="dial-best">
-      <NextCupCard bag={bag} brews={brews} gear={gear} fmt={fmt} dialogs={dialogs} bestId={b.id} />
+      <NextCupCard bag={bag} brews={brews} gear={gear} fmt={fmt} dialogs={dialogs} />
       <div className="dial-best">
         <div className="dial-best-head">
           <span className="eyebrow">{best.same > 1 ? "Best so far" : "Your top cup"}</span>
@@ -150,7 +153,7 @@ function BestTab({ bag, brews, fmt, gear, dialogs, onAll }: { bag: BagLife; brew
         {how && <p className="muted small">{how}</p>}
         <SliderDots values={b.sliders} compact />
         <div className="row wrap">
-          <button className="primary" onClick={() => dialogs.rebrew(b)} data-testid="dial-brew-best">Brew it this way</button>
+          {!saidAbove && <button className="primary" onClick={() => dialogs.rebrew(b)} data-testid="dial-brew-best">Brew it this way</button>}
           <button onClick={() => dialogs.open(b)}>Open that brew</button>
         </div>
       </div>
@@ -192,7 +195,7 @@ function StepRow({ s, fmt, onOpen, landed, full = false }: { s: ReturnType<typeo
  * What to do next (shared by Best and Compass): repeat the latest cup, go back to a better one like it, or change one
  * thing (the first change For next time's rules give for the latest cup's scales and rating), the rest held.
  */
-function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife; brews: Brew[]; gear: Gear[]; fmt: Fmt; dialogs: { open: (b: Brew) => void; rebrew: (b: Brew) => void }; bestId?: number }) {
+function NextCupCard({ bag, brews, gear, fmt, dialogs }: { bag: BagLife; brews: Brew[]; gear: Gear[]; fmt: Fmt; dialogs: { open: (b: Brew) => void; rebrew: (b: Brew) => void } }) {
   const vocab = useBrewVocab();
   const { settings } = useData();
   const good = settings.freshness.goodRating;
@@ -271,7 +274,7 @@ function NextCupCard({ bag, brews, gear, fmt, dialogs, bestId }: { bag: BagLife;
       </p>
       {next.multi.length > 0 && <p className="dial-next-warn small" data-testid="dial-next-multi"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4ZM12 10v4.5M12 17.5h.01" /></svg> Your latest cup changed {next.multi.length} things at once ({next.multi.map((c) => c.field === "temp" ? "temperature" : c.field === "water" ? "water recipe" : c.field === "program" ? "the Aiden's pours" : c.field).join(", ")}), so it's hard to tell which one made the difference.</p>}
       <div className="row wrap">
-        {t && t.id !== bestId && <button className="primary" onClick={() => dialogs.rebrew(t)} data-testid="dial-next-brew">Brew it this way</button>}
+        {t && <button className="primary" onClick={() => dialogs.rebrew(t)} data-testid="dial-next-brew">Brew it this way</button>}
         {next.kind === "adjust" && <button onClick={() => dialogs.rebrew(L)} data-testid="dial-next-brew">Start from your latest</button>}
         <button className="link small" onClick={() => dialogs.open(t ?? L)}>Open that brew</button>
       </div>

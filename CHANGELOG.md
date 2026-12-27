@@ -57,6 +57,12 @@
   It's asked from 600 g of water, and for any brew several people drank; Settings → Brewing → Daily caffeine limit changes that or turns it off.
 - After saving a brew started from a Stash card, you're back on the Stash instead of on *Choose a recipe*.
 - First-run setup: the main button's text is readable again.
+- Messages like "Recipe saved" show one at a time, go when you move on, and no longer cover setup's Next button.
+- *Rating & notes* starts with the stars; what you brewed is below them.
+- A coffee's page has *Brew*, which picks a recipe and opens Brew setup, and *Next cup* always has *Brew it this way*.
+- Settings: brew improvement suggestions moved from AI & Discover to Brewing → Brew suggestions, as they work without AI.
+- The rating stars are one stop for a keyboard, and the arrow keys change them.
+- A brew saved offline and sent again no longer undoes what someone who drank it entered meanwhile. Use coffee refuses amounts that round to 0 g.
 - A shared pot no longer counts as one cup of yours on the coffee page, the Stash table and What should I brew?: cost per cup and cups left go by your share, as
   Insights' cost per cup does.
 - Average daily caffeine starts at the first cup you logged, so a new person's isn't thinned out over days before they used Brewlab.

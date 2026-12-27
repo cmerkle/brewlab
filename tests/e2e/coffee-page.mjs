@@ -48,6 +48,30 @@ try {
     await page.getByTestId("coffee-timeline").getByText("Roasted").waitFor();
   });
 
+  await step("Brew offers the recipes, then Brew setup with this bag; both come back after a reload", async () => {
+    await page.getByTestId("coffee-brew").click();
+    await page.locator(".bag-recipe-option").first().click();
+    await page.getByRole("button", { name: "Ready to brew" }).waitFor();
+    await page.reload();
+    await page.getByRole("button", { name: "Ready to brew" }).waitFor();
+    assert.equal(await page.locator("#sd-bag").inputValue(), String(bag.id));
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+    await page.getByRole("dialog", { name: "Brew setup" }).waitFor({ state: "detached" });
+    await page.locator(".bag-recipe-option").first().waitFor();
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+    await page.locator(".bag-recipe-option").first().waitFor({ state: "detached" });
+  });
+
+  await step("One message at a time, and it doesn't follow you to another page", async () => {
+    const say = (t) => page.evaluate((m) => window.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: { message: m } })), t);
+    await say("First"); await page.waitForTimeout(1100); await say("Second");
+    assert.deepEqual(await page.locator(".toast").allInnerTexts(), ["Second"]);
+    await page.waitForTimeout(1100);
+    await page.getByTestId("coffee-log").click();
+    assert.equal(await page.locator(".toast").count(), 0);
+    await page.getByRole("button", { name: "Back", exact: true }).last().click();
+  });
+
   await step("Log brew picks this bag; the scales are saved and shown on the page and in the journal", async () => {
     const before = (await get("/api/brews")).length;
     await page.getByTestId("coffee-log").click();

@@ -118,7 +118,7 @@ nearest one, with the coffee that keeps the ratio (40 g / 640 g becomes 40.6 g /
 | Precise (ml) | 150–450 ml in steps of 10 | 500–1500 ml in steps of 50 |
 | Cups (150 ml each) | 1–3 cups in half cups | 3–10 cups in half cups |
 
-Fellow doesn't publish these. The ml amounts were read off an Aiden; the cups come from Fellow's cup sizes and owners' reports. Change them if your Aiden shows others.
+Fellow doesn't publish these. Both were read off an Aiden (cups run from 1 to 10 in half cups); that single-serve stops at 3 cups comes from Fellow's guide. Change them if your Aiden shows others.
 
 ## Importing a brew.link
 

@@ -364,6 +364,10 @@ export const useData = () => useContext(Ctx)!;
 /** The online demo's info, or null on a real install. */
 export const useDemo = () => useData().setup?.demo ?? null;
 
+/** Sent when what's on screen changes without the address changing: a dialog opens or closes, or setup moves a step. */
+export const SCREEN_CHANGED = "brewlab:screen";
+const TOAST_SAME_TAP_MS = 1000;
+
 export function DataProvider({ children }: { children: React.ReactNode }) {
   const [limits, setLimits] = useState<Limits | null>(null);
   const [gear, setGear] = useState<Gear[]>([]);
@@ -380,7 +384,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     const c = await api.get<CareData>("/api/care");
     if (turn === careTurn.current) setCareState(c);
   }, []);
-  const [toasts, setToasts] = useState<{ id: number; msg: string; kind: string }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; at: number; msg: string; kind: string }[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [setup, setSetup] = useState<SetupState | null>(null);
   // This person's colours, once their settings are loaded (and whenever they change).
@@ -421,9 +425,16 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return () => { window.removeEventListener("focus", look); document.removeEventListener("visibilitychange", look); };
   }, [careOn, refreshCare]);
   const toast = useCallback((msg: string, kind: "ok" | "err" = "ok") => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, msg, kind }]);
+    const at = Date.now(), id = at + Math.random();
+    // One at a time: a new message takes the place of the last, unless both belong to the same tap.
+    setToasts((t) => [...t.filter((x) => at - x.at < TOAST_SAME_TAP_MS), { id, at, msg, kind }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3500);
+  }, []);
+  // Another page, dialog or setup step: what was said on the last one goes (not what this tap just said, like "Saved" as a form closes).
+  useEffect(() => {
+    const clear = () => { const now = Date.now(); setToasts((t) => (t.some((x) => now - x.at >= TOAST_SAME_TAP_MS) ? t.filter((x) => now - x.at < TOAST_SAME_TAP_MS) : t)); };
+    window.addEventListener("hashchange", clear); window.addEventListener(SCREEN_CHANGED, clear);
+    return () => { window.removeEventListener("hashchange", clear); window.removeEventListener(SCREEN_CHANGED, clear); };
   }, []);
   // A form's error shows where the "saved" messages do: they make way for it.
   useEffect(() => {
@@ -464,7 +475,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       {createPortal(
         <div className="toasts" role="status" aria-live="polite" data-dialog-exempt="">
           {toasts.map((t) => (
-            <div key={t.id} className={`toast ${t.kind}`}>{t.msg}</div>
+            <div key={t.id} className={`toast ${t.kind}`} onClick={() => setToasts((l) => l.filter((x) => x.id !== t.id))}>{t.msg}</div>
           ))}
         </div>,
         document.body,
@@ -803,13 +814,24 @@ export function Stars({ value, onChange, label = "Rating" }: { value: number | n
         {[1, 2, 3, 4, 5].map((n) => <span key={n} className={fill(n)} aria-hidden="true">★</span>)}
       </span>
     );
+  // One Tab stop, on the rating (or the first choice); the arrows move and pick, like native radio buttons.
+  const steps = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+  const onKey = (e: React.KeyboardEvent<HTMLElement>) => {
+    const at = value == null ? -1 : steps.indexOf(value), last = steps.length - 1;
+    const to = e.key === "ArrowRight" || e.key === "ArrowUp" ? (at >= last ? 0 : at + 1) : e.key === "ArrowLeft" || e.key === "ArrowDown" ? (at <= 0 ? last : at - 1)
+      : e.key === "Home" ? 0 : e.key === "End" ? last : null;
+    if (to == null) return;
+    e.preventDefault();
+    onChange(steps[to]);
+    e.currentTarget.querySelector<HTMLElement>(`[data-v="${steps[to]}"]`)?.focus();
+  };
   return (
-    <span className="stars input" role="radiogroup" aria-label={label}>
+    <span className="stars input" role="radiogroup" aria-label={label} onKeyDown={onKey}>
       {[1, 2, 3, 4, 5].map((n) => (
         <span key={n} className={`rstar ${fill(n)}`}>
           <span aria-hidden="true">★</span>
           {[n - 0.5, n].map((v) => (
-            <button key={v} type="button" role="radio" aria-checked={value === v} aria-label={`${fmtRating(v)} star${v === 1 ? "" : "s"}`}
+            <button key={v} type="button" role="radio" data-v={v} tabIndex={v === (value ?? 0.5) ? 0 : -1} aria-checked={value === v} aria-label={`${fmtRating(v)} star${v === 1 ? "" : "s"}`}
               className={Number.isInteger(v) ? "rh" : "lh"} onClick={() => onChange(value === v ? null : v)} />
           ))}
         </span>
@@ -835,6 +857,7 @@ type DialogEntry = { id: number; close: () => void; el: HTMLElement | null };
  * data-dialog-exempt (the toasts). With no dialog open, nothing is inert.
  */
 function applyInert() {
+  window.dispatchEvent(new Event(SCREEN_CHANGED));
   const top = dialogStack[dialogStack.length - 1]?.el ?? null;
   for (const child of Array.from(document.body.children) as HTMLElement[]) {
     const keep = !top || child === top || child.hasAttribute("data-dialog-exempt") || child.tagName === "SCRIPT";

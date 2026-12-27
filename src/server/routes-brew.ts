@@ -439,6 +439,9 @@ export function brewCount(db: DB, uid: number): number {
   return own + forMe;
 }
 
+/** A logged brew was changed after it was saved: a late retry of that save doesn't overwrite it (`brew_ops`). Every write to a saved brew calls it, in its transaction. */
+export const markEdited = (db: DB, brewId: number) => { db.prepare("UPDATE brew_ops SET edited=1 WHERE brewId=?").run(brewId); };
+
 export function brewRouter(db: DB) {
   const r = express.Router();
   const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
@@ -1298,13 +1301,14 @@ export function brewRouter(db: DB) {
             db.prepare("UPDATE brews SET roasterNotes=? WHERE id=?").run(JSON.stringify(notes), id);
           db.prepare("UPDATE brew_drinkers SET rating=?, notes=?, tasteTags=?, sliders=?, roasterNoteScores=?, drankMl=? WHERE brewId=? AND userId=?")
             .run(p.data.rating ?? null, p.data.notes ?? null, JSON.stringify(cleanTags(p.data.tasteTags)), JSON.stringify(p.data.sliders ?? {}), JSON.stringify(scores), p.data.drankMl ?? null, id, uid);
+          markEdited(db, id);
         })();
         return res.json(one(id, uid));
       } catch (e: any) {
         return bad(res, e.message);
       }
     }
-    const e = editBrew(ex, req.body ?? {}, uid, () => db.prepare("UPDATE brew_ops SET edited=1 WHERE brewId=?").run(id));
+    const e = editBrew(ex, req.body ?? {}, uid, () => markEdited(db, id));
     if (e) return bad(res, e.error, e.status);
     const kept = one(id, uid);
     res.json(kept);
@@ -1313,7 +1317,7 @@ export function brewRouter(db: DB) {
   /** Yours: deleted for everyone who drank it. Someone else's: taken out of your log. */
   r.delete("/brews/:id", (req, res) => {
     const gone = db.prepare("DELETE FROM brews WHERE id=? AND userId=?").run(req.params.id, uidOf(req)).changes;
-    if (!gone) db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(req.params.id, uidOf(req));
+    if (!gone && db.prepare("DELETE FROM brew_drinkers WHERE brewId=? AND userId=?").run(req.params.id, uidOf(req)).changes) markEdited(db, Number(req.params.id));
     res.json({ ok: true });
   });
 
@@ -1859,8 +1863,8 @@ export function brewRouter(db: DB) {
     if (done) return done.bagId === id ? res.json(row()) : bad(res, "That operation id was already used for another bag.", 409);
     if (ex.amountG == null) return bad(res, "Add the bag size first.");
     if (ex.finishedDate) return bad(res, `${ex.name} is already finished.`, 409);
-    const grams = req.body?.grams;
-    if (typeof grams !== "number" || !Number.isFinite(grams) || grams <= 0 || grams > LIMITS.amountG.max)
+    const grams = typeof req.body?.grams === "number" ? Math.round(req.body.grams * 10) / 10 : NaN; // as it's kept: 0.04 g is nothing
+    if (!Number.isFinite(grams) || grams <= 0 || grams > LIMITS.amountG.max)
       return bad(res, `Enter the grams used (more than 0, at most ${LIMITS.amountG.max}).`);
     const now = nowIso();
     db.transaction(() => {
@@ -1869,7 +1873,7 @@ export function brewRouter(db: DB) {
         db.prepare("INSERT INTO use_ops (opId, bagId, createdAt) VALUES (?,?,?)").run(opId, id, now);
       }
       db.prepare("UPDATE inventory_items SET unloggedG=ROUND(COALESCE(unloggedG,0)+?, 1), updatedAt=? WHERE id=?").run(grams, now, id);
-      db.prepare("INSERT INTO coffee_uses (userId, inventoryId, coffee, grams, usedAt) VALUES (?,?,?,?,?)").run(uidOf(req), id, ex.name, Math.round(grams * 10) / 10, now);
+      db.prepare("INSERT INTO coffee_uses (userId, inventoryId, coffee, grams, usedAt) VALUES (?,?,?,?,?)").run(uidOf(req), id, ex.name, grams, now);
       openOnBrew(db, id, now);
     })();
     res.json(row());

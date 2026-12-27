@@ -108,7 +108,7 @@ export function SettingsTabs({ active }: { active: string }) {
 }
 
 /** Settings → Brewing is a short list; each group opens its own page (`#/more/settings/brewing-<id>`; owner's choice 2026-12-26). */
-const BREWING_GROUPS = { units: "Units and defaults", adjust: "Grind and timing", timer: "Brew timer", stash: "Freshness and Stash", caffeine: "Caffeine", aiden: "Fellow Aiden", care: "Gear care" };
+const BREWING_GROUPS = { units: "Units and defaults", adjust: "Grind and timing", timer: "Brew timer", advice: "Brew suggestions", stash: "Freshness and Stash", caffeine: "Caffeine", aiden: "Fellow Aiden", care: "Gear care" };
 type BrewingGroup = keyof typeof BREWING_GROUPS;
 export const brewingGroup = (arg: string): BrewingGroup | null => { const id = arg.replace(/^brewing-/, ""); return id !== arg && Object.hasOwn(BREWING_GROUPS, id) ? (id as BrewingGroup) : null; };
 export const brewingGroupTitle = (arg: string) => { const g = brewingGroup(arg); return g && BREWING_GROUPS[g]; };
@@ -121,6 +121,7 @@ function BrewingGroups() {
     units: `${s.currency} · ${s.waterUnit === "oz" ? "ounces" : "grams"} · °${temp.unit} · 1:${s.defaultRatio}`,
     adjust: `Dose ${on(s.doseNudge.enabled)} · roast ${on(s.roastNudge.enabled)} · timing ${on(s.timeNudge.enabled)}`,
     timer: `On target within ${s.targetMarginPct}% · ${s.pourStepG} g a tap`,
+    advice: s.brewAdvice.enabled ? (s.brewAdvice.when === "always" ? "After every brew" : "When something's off") : "Off",
     stash: `When coffee is at its best · What should I brew? ${on(s.brewNext.enabled)}`,
     caffeine: s.dailyCaffeineLimitMg ? `${s.dailyCaffeineLimitMg} mg a day` : "No daily limit",
     aiden: `Your account · amounts in ${s.aidenWater.units === "cups" ? "cups" : "ml"}`,
@@ -169,6 +170,7 @@ export function Settings({ tab = "" }: { tab?: string }) {
       {group === "units" && <section className="card" data-testid="settings-units"><h2 className="sr-only">Units and defaults</h2><PrefsForm /></section>}
       {group === "adjust" && <><DoseNudgeSettings /><RoastNudgeSettings /><TimeNudgeSettings /></>}
       {group === "timer" && <><TargetMarginSettings /><PourStepSettings /></>}
+      {group === "advice" && <BrewAdviceSettings demo={Boolean(demo)} />}
       {group === "stash" && <><RestSettings /><FreshnessSettingsCard /><BrewNextSettingsCard /></>}
       {group === "caffeine" && <CaffeineLimitSettings />}
       {group === "aiden" && <FellowAccountCard />}
@@ -180,7 +182,6 @@ export function Settings({ tab = "" }: { tab?: string }) {
           <Switch aria-label="Show Discover" checked={settings.discoverEnabled} onChange={(v) => act(() => saveSettings({ discoverEnabled: v }))} />
         </CardHead>
       </section>
-      <BrewAdviceSettings demo={Boolean(demo)} />
       {!demo && <AssistantSettings />}
       <section className="card" data-testid="ai-card">
         <CardHead title="AI provider" info={<>Optional. Reads bag photos, researches the weekly Discover board and, if you turn them on, makes brew improvement suggestions. Without it, Brewlab uses OCR, you add board candidates yourself, and suggestions use rules of thumb.</>} />

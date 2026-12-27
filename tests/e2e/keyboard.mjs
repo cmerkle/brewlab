@@ -50,6 +50,23 @@ try {
   check(!(await inertRoot()), "and the page is usable again");
   // A dialog whose field asks for focus keeps it (Add a bag: the name field, else the title).
   await p.goto(`${BASE}/#/brew/stash`);
+  // The stars: one Tab stop; the arrows move and pick, Space clears.
+  const brewId = (await (await fetch(`${BASE}/api/brews`)).json())[0].id;
+  await p.goto(`${BASE}/#/brew/log/brew-${brewId}`);
+  await p.getByTestId("brew-rate").click();
+  const stars = p.getByRole("radiogroup", { name: "Rating" });
+  await stars.locator('[tabindex="0"]').focus();
+  check(await stars.locator('[tabindex="0"]').count() === 1, "the stars are one Tab stop");
+  const star = () => p.evaluate(() => [document.activeElement.getAttribute("aria-label"), document.activeElement.getAttribute("aria-checked")].join());
+  await p.keyboard.press("Home");
+  await p.keyboard.press("ArrowRight");
+  check(await star() === "1 star,true", `arrows move and pick a rating (${await star()})`);
+  await p.keyboard.press("Tab");
+  check(!(await p.evaluate(() => document.activeElement.closest('[role="radiogroup"]'))), "Tab leaves the stars");
+  p.once("dialog", (d) => d.accept());
+  await p.keyboard.press("Escape");
+  await p.getByTestId("brew-details").waitFor({ state: "detached" });
+  await p.goto(`${BASE}/#/brew/stash`);
   // The "⋯" menu: Enter opens it on its first item, arrows move, Escape returns to the button.
   const more = p.locator('[data-testid="bag-1"] .menu .icon-btn');
   await more.focus();
