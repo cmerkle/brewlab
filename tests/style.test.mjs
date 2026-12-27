@@ -23,7 +23,7 @@ test("weights are 400, 500, 600 or 700", () => {
 });
 
 test("corners come from the --radius-* sizes (4px or less for ticks and bars)", () => {
-  const ok = (v) => v.split(/\s+/).every((x) => /^(0|[1-4]px|50%|inherit|var\(--(radius|radius-small|radius-inner|radius-control|radius-pill|card-radius)\))$/.test(x));
+  const ok = (v) => v.split(/\s+/).every((x) => /^(0|[1-4]px|50%|inherit|var\(--(radius|radius-small|radius-control|radius-pill|card-radius)\))$/.test(x));
   none(values("border(?:-[a-z]+)*-radius").filter((l) => !ok(l.value)), "use a --radius-* size");
 });
 
@@ -60,4 +60,23 @@ test("a × is a plain one: row-x beside a field or row, ptag-x (or a tag's own) 
     return /className="(row-x|ptag-x)"/.test(tag) || !/className=/.test(tag) ? null : l;
   }).filter(Boolean);
   none(wrong, 'use className="row-x"');
+});
+
+test("icons are drawn in one style: Glyph or Icon, never an arrow or ⋯ typed as text", () => {
+  none(tsx.filter((l) => /viewBox="0 0 24 24"/.test(l.text) && [...l.text.matchAll(/strokeWidth="([\d.]+)"/g)].some((m) => !["1.8", "2"].includes(m[1]))), "a 24-unit icon has 1.8 lines (2 when it's under 18px)");
+  none(tsx.filter((l) => />\s*[⋯›‹❄↑↓]\s*(\uFE0E)?</.test(l.text) || /\? "\s*[↑↓]"/.test(l.text)), "use <Glyph>");
+});
+
+test("pickers and search boxes have fully rounded ends", () => {
+  for (const sel of [".seg {", ".seg button {", ".search-wrap input {", "select.pill-select {"]) {
+    const rule = lines.find((l) => l.text.startsWith(sel));
+    assert.match(rule?.text ?? "", /border-radius: var\(--radius-pill\)/, sel);
+  }
+});
+
+test("cards, and the lists they sit in, share one spacing", () => {
+  for (const [sel, gap] of [[".stack {", "cards"], [".cards {", "cards"], [".rows {", "cards"], [".log-month {", "cards"], [".insight-card {", "parts"], [".insight-body {", "parts"], [".mini-fresh {", "lines"], [".bag-left {", "lines"]]) {
+    const rule = lines.find((l) => l.text.startsWith(sel));
+    assert.match(rule?.text ?? "", new RegExp(`gap: var\\(--gap-${gap}\\)`), sel);
+  }
 });

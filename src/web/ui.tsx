@@ -1,3 +1,4 @@
+import { Icon, NAV_ICONS } from "./icons";
 import { DEFAULT_CURRENCY, currencyCode, currencyDecimals, fmtMoney, priceFromWords, type PriceFrom } from "../shared/money";
 import { DEFAULT_BREW_NEXT, type BrewNextSettings } from "../shared/brewnext";
 import { DEFAULT_AIDEN_WATER, type AidenWater } from "../shared/aidenwater";
@@ -700,7 +701,7 @@ export function ChoiceField({ id, label, value, options, onChange }: { id: strin
 }
 
 export function InfoIcon() {
-  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>;
+  return <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 10.5v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="7.4" r="1.15" fill="currentColor" /></svg>;
 }
 
 /** A small ⓘ next to a title or label that reveals an explanation inline. */
@@ -954,7 +955,7 @@ export function useEdgeSwipeBack(onBack: () => void, enabled = true) {
 export function BackButton({ onClick, label = "Back" }: { onClick: () => void; label?: string }) {
   return (
     <button type="button" className="back-btn" onClick={onClick} aria-label={label === "Back" ? "Back" : `Back to ${label}`}>
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
+      <Glyph name="back" size={22} />
       <span>{label}</span>
     </button>
   );
@@ -1210,7 +1211,7 @@ export function Menu({ items, label = "More actions", icon, primary }: { items: 
     <div className={open ? "menu open" : "menu"} ref={ref} onKeyDown={onKey}>
       {icon
         ? <button ref={btn} type="button" className={`icon-action ${primary ? "primary" : ""}`} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Glyph name={icon} /></button>
-        : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>⋯</button>}
+        : <button ref={btn} className="icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Glyph name="more" size={22} /></button>}
       {open && (
         <div className={`menu-pop${place?.up ? " up" : ""}`} role="menu" aria-label={label} style={place ? { maxHeight: place.max, ...(place.top != null ? { top: place.top } : {}) } : { visibility: "hidden" }}>
           {items.map((it, i) => (
@@ -1252,13 +1253,16 @@ const ICONS = {
   star: "m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z",
   edit: "M4 20h4L19 9l-4-4L4 16v4Zm9-13 4 4",
   close: "M6 6l12 12M18 6 6 18",
+  more: NAV_ICONS.more,
+  sort: "M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  back: "m15 5-7 7 7 7",
+  next: "m9 5 7 7-7 7",
+  frozen: "M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5",
 } as const;
 export function Glyph({ name, filled = false, size = 20 }: { name: keyof typeof ICONS; filled?: boolean; size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={ICONS[name]} />
-    </svg>
-  );
+  return <Icon d={ICONS[name]} size={size} filled={filled} />;
 }
 export function IconButton({ label, icon, onClick, primary = false }: { label: string; icon: keyof typeof ICONS; onClick: () => void; primary?: boolean }) {
   return (

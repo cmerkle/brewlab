@@ -6,7 +6,7 @@ import { componentWords, isBlend, speciesOf, unstatedWords } from "../../shared/
 import { DECAFFEINATION_METHODS } from "../../shared/decaffeination";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Bag, type Brew, type Recipe } from "../api";
-import { useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
+import { Glyph, useData, useVocab, useTemp, useElevation, Stars, Menu, FullScreen, fmtDate, fmtRating, daysSince, relativeDayLabel, useMoney } from "../ui";
 import { useMe } from "../Auth";
 import { httpUrl } from "../../shared/url";
 import { freshnessAge, REST_STATE_LABELS, type RestState } from "../../shared/stash";
@@ -115,7 +115,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
           </div>
           <ul className="chips" aria-label="About this coffee">
             <li className={`status ${b.status}`} data-testid="bag-status">{b.status}</li>
-            {age.frozen && <li className="status frozen"><span aria-hidden="true">❄︎</span> Frozen</li>}
+            {age.frozen && <li className="status frozen"><Glyph name="frozen" size={12} /> Frozen</li>}
             {chips.map((c) => <li key={c}>{c}</li>)}
           </ul>
           {b.tastingNotes.length > 0 && <p className="coffee-notes">“{b.tastingNotes.map((t) => t[0].toUpperCase() + t.slice(1)).join(", ")}”</p>}

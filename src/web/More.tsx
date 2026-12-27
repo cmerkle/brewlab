@@ -11,7 +11,7 @@ import { FellowAccountCard } from "./brew/AidenProfile";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, type Gear } from "./api";
 import { AIDEN_PROFILES } from "../shared/aiden";
-import { Switch, useTabRow, useTemp, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
+import { Glyph, Switch, useTabRow, useTemp, copyText, useData, useDemo, fmtDate, fmtTime, NumInput, useVocab, usePref, applyTheme, type Theme, CardHead, Info, useInfo, fmtRating, ContactAssumedNote } from "./ui";
 import { timeFactor, DEFAULT_TIME_NUDGE, type TimeNudge } from "../shared/brew";
 import { METHODS, METHOD_LABELS, DEFAULT_DOSE_NUDGE, DEFAULT_ROAST_NUDGE, canGrind, doseGrindMove, roastGrindMove, fmtGrind, fmtGrindMove, rangeFor, safeRecommendedDial, dosePercentagePerDoubling, roastNudgePercentage, roastOffsetPercentage, roastShift, savedGrindPercentage, fmtGrindNumber, type GrindPercentages, type Method, type DoseNudge, type RoastNudge } from "../shared/grind";
 import { PrefsForm } from "./Setup";
@@ -131,7 +131,7 @@ function BrewingGroups() {
     <section className="card" data-testid="settings-brewing">
       <ul className="link-list">
         {ids.map((id) => <li key={id}><a href={`#/more/settings/brewing-${id}`} data-testid={`settings-group-${id}`}>
-          <span className="link-words"><span>{BREWING_GROUPS[id]}</span><span className="small muted">{now[id]}</span></span><span className="muted" aria-hidden="true">›</span></a></li>)}
+          <span className="link-words"><span>{BREWING_GROUPS[id]}</span><span className="small muted">{now[id]}</span></span><span className="muted link-next"><Glyph name="next" size={16} /></span></a></li>)}
       </ul>
     </section>
   );
@@ -370,9 +370,9 @@ function About() {
       </div>
       </>}
       <ul className="link-list">
-        <li><a href={bugUrl} target="_blank" rel="noopener noreferrer" data-testid="report-bug">Report a bug <span className="muted">›</span></a></li>
-        <li><a href={info.links.gear} target="_blank" rel="noopener noreferrer" data-testid="request-gear">Ask for gear to be added <span className="muted">›</span></a></li>
-        <li><a href={info.repo} target="_blank" rel="noopener noreferrer">Source code on GitHub <span className="muted">›</span></a></li>
+        <li><a href={bugUrl} target="_blank" rel="noopener noreferrer" data-testid="report-bug">Report a bug <span className="muted link-next"><Glyph name="next" size={16} /></span></a></li>
+        <li><a href={info.links.gear} target="_blank" rel="noopener noreferrer" data-testid="request-gear">Ask for gear to be added <span className="muted link-next"><Glyph name="next" size={16} /></span></a></li>
+        <li><a href={info.repo} target="_blank" rel="noopener noreferrer">Source code on GitHub <span className="muted link-next"><Glyph name="next" size={16} /></span></a></li>
       </ul>
       <p className="muted small">These open GitHub in your browser; a bug report starts with your Brewlab version and device, and nothing is sent until you submit it there. Have gear of your own with a cited grind chart? Use <strong>Suggest to the library</strong> in its gear editor.</p>
     </section>

@@ -817,7 +817,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - Before styling anything, find the same thing elsewhere in the app and reuse its class or component. A new look for an existing kind of
     element is the owner's decision. Change a look in its one rule, for every place at once, and delete the rule it replaces: no overrides piled up at the end of styles.css.
   - **Text sizes** `--fs-*` only; weights 400–700; card titles `--fs-card-title` whatever the heading level. **Corners** `--radius-small` (badges),
-    `-inner` (inside a segmented control), `-control` (fields, thumbnails), `--radius` (panels, menus), `--card-radius`, `--radius-pill` (buttons, chips). **Colours** are tokens, never hex in a component.
+    `-control` (fields, thumbnails), `--radius` (panels, menus), `--card-radius`, `--radius-pill` (buttons, chips, segmented controls, search boxes and `pill-select`; owner's choice 2026-12-26). **Colours** are tokens, never hex in a component.
+  - **Spacing in cards** (2026-12-26): `--gap-lines` (4px) between lines that belong together (a bar and its words, a name and its details), `--gap-parts` (12px) between a card's parts, `--gap-cards` (12px)
+    between cards in a list. **Icons** are `Glyph` or `Icon` (icons.tsx sets the line weight), never typed characters like ⋯ or ↑.
+  - **Stash card** (owner's choice 2026-12-26): the status sits beside the name, then roaster · origin · process · roast on one line (two at most), each bar with its words right under it.
   - **On/off settings** are `<Switch>` at the right of their row (`small` in a chart's controls). Checkboxes pick from a list or add an option to a one-off action (an export).
     Segmented controls (`.seg`) are for two to five named choices, never On/Off; longer lists are a select.
   - **What's picked** is `--sel` behind `--sel-text`. Tinted buttons (`--accent-soft`) are actions, so the two never look alike.

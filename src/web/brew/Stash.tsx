@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { readElevation } from "../../shared/elevation";
 import { api, opId, type Bag, type Brew, type Recipe } from "../api";
 import { useMe } from "../Auth";
-import { Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
+import { Glyph, Switch, useData, useBandedBags, useDemo, Field, ChoiceField, FullScreen, ErrorBox, NumInput, Stars, Menu, fmtDate, daysSince, useAction, usePref, SearchInput, useVocab, TagInput, ListTextInput, useUsedValues, asSuggestions, ElevationInput, getPref, confirmDiscard, CardHead, useMoney, foundPriceNote } from "../ui";
 import { usualDose } from "../../shared/brewnext";
 import { BAG_SORTS, BAG_FACETS, BAG_DATES, sortBags, bagMatches, freshnessNote, freshnessAge, restState, splitTags, type BagSort, type SortDir, type RestOverrides, type RoastLevelDef, type FilterableBag, type FrozenPeriod } from "../../shared/stash";
 import { NO_FILTERS, matchesFilters, type Filters } from "../../shared/filters";
@@ -117,7 +117,7 @@ function StashList({ view }: { view?: string }) {
           // Sort: a native picker behind a compact icon (the phone's own wheel), and the direction beside it.
           <div className="sort-row">
             <label className="sort-pick" title={`Sort: ${BAG_SORTS[by].label}`}>
-              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 4v16M7 20l-3-3M7 20l3-3M17 20V4M17 4l-3 3M17 4l3 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              <Glyph name="sort" />
               <span className="sort-name">{BAG_SORTS[by].label}</span>
               <select aria-label="Sort by" value={by}
                 onChange={(e) => { const b = e.target.value as BagSort; setSort({ by: b, dir: BAG_SORTS[b].dir }); }}>
@@ -127,7 +127,7 @@ function StashList({ view }: { view?: string }) {
             <button type="button" className="icon-btn sort-dir" data-testid="sort-dir"
               aria-label={`Sort direction: ${dirLabel(sort.dir)}. Switch to ${dirLabel(sort.dir === "asc" ? "desc" : "asc")}`} title={dirLabel(sort.dir)}
               onClick={() => setSort({ by, dir: sort.dir === "asc" ? "desc" : "asc" })}>
-              <span aria-hidden="true">{sort.dir === "asc" ? "↑" : "↓"}</span>
+              <Glyph name={sort.dir === "asc" ? "up" : "down"} />
             </button>
           </div>
         )}
@@ -433,7 +433,7 @@ function BagCard({ b, photos, canRecommend, onBrew, onEdit, onDuplicate }: { b: 
   const age = freshnessAge(b.roastDate, b.frozenPeriods);
   const low = stock(b, brews, settings.brewNext.lowCups);
   const empty = b.remainingG != null && b.remainingG <= 0 && b.status !== "finished";
-  const coffee = (isBlend(b) ? [blendWords(b), b.roastLevel] : [b.origin, b.processMethod, b.roastLevel]).filter(Boolean).join(" · ");
+  const coffee = [b.roaster, ...(isBlend(b) ? [blendWords(b)] : [b.origin, b.processMethod]), b.roastLevel].filter(Boolean).join(" · ");
   const actions = useBagActions(b, { canRecommend, onEdit, onDuplicate });
   const restore = b.status === "finished" || age.frozen;
 
@@ -443,21 +443,21 @@ function BagCard({ b, photos, canRecommend, onBrew, onEdit, onDuplicate }: { b: 
         {b.photo && <Photo className="bag-thumb" src={b.photo} fallback={false} alt="" loading="lazy" />}
         {!b.photo && photos && <span className="bag-thumb none" aria-hidden="true"><MetricIcon name="bag" /></span>}
         <div className="bag-heading">
-          <h3><a className="bag-open" href={`#/brew/stash/bag-${b.id}`} data-testid="bag-open">{b.name}</a></h3>
-          {b.roaster && <p className="eyebrow">{b.roaster}</p>}
+          <div className="bag-title">
+            <h3><a className="bag-open" href={`#/brew/stash/bag-${b.id}`} data-testid="bag-open">{b.name}</a></h3>
+            <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>
+            {decafBadge(b) && <span className="status">{decafBadge(b)}</span>}
+            {b.preGround && <span className="status as-is" data-testid="bag-ground">{preGroundWords(b)}</span>}
+            {age.frozen && <span className="status frozen" title="Freshness clock paused"><Glyph name="frozen" size={12} /> Frozen</span>}
+          </div>
+          {coffee && <p className="small muted bag-coffee-line" title={coffee} data-testid="bag-line">{coffee}</p>}
+          {b.finishedDate && <p className="muted small" data-testid="bag-finished">Finished {fmtDate(b.finishedDate)}</p>}
         </div>
         <Menu label={`More actions for ${b.name}`} items={actions.menu} />
       </header>
-      <div className="bag-badges">
-        <span className={`status ${b.status}`} data-testid="bag-status">{b.status}</span>
-        {decafBadge(b) && <span className="status">{decafBadge(b)}</span>}
-        {b.preGround && <span className="status as-is" data-testid="bag-ground">{preGroundWords(b)}</span>}
-        {age.frozen && <span className="status frozen" title="Freshness clock paused"><span aria-hidden="true">❄︎</span> Frozen</span>}
-        {b.finishedDate && <span className="muted small" data-testid="bag-finished">Finished {fmtDate(b.finishedDate)}</span>}
-      </div>
-      {coffee && <p className="small muted bag-coffee-line" title={coffee}>{coffee}</p>}
       {!age.frozen && fresh && window && age.effective != null && <MiniFreshness day={age.effective} rest={window.rest} peakEnd={window.peakEnd} text={fresh.text} compact />}
       {/* How much is left, as a bar over the bag's size (the text under it gives the grams). */}
+      <div className="bag-left">
       {b.amountG && b.remainingG != null && b.status !== "finished" ? <div className="bag-remaining-bar" data-testid="bag-remaining-bar"><RangeBar max={b.amountG} fill={Math.max(0, b.remainingG)} /></div> : null}
       <div className="row wrap small muted bag-stock-actions">
         {b.remainingG != null ? (
@@ -466,6 +466,7 @@ function BagCard({ b, photos, canRecommend, onBrew, onEdit, onDuplicate }: { b: 
           <span data-testid="bag-remaining">{!actions.sizing && <button type="button" className="link" onClick={actions.startSizing}>Add bag size</button>}</span>
         )}
         {low && (empty ? <button type="button" className="link small" onClick={actions.startFinishing} data-testid="bag-low">{low.text}</button> : <span data-testid="bag-low">{low.text}</span>)}
+      </div>
       </div>
       {b.tastingNotes.length > 0 && (
         <ul className="tag-list" aria-label="Tasting notes" title={b.tastingNotes.join(", ")} data-testid="bag-tags">

@@ -34,7 +34,8 @@
   --frozen: #245d78;
   --frozen-soft: #e4f1f6;
   /* Corners: the only sizes (4px or less for ticks, bars and marks). tests/style.test.mjs holds this file to these. */
-  --radius-small: 6px; --radius-inner: 8px; --radius-control: 10px; --radius: 14px; --card-radius: 22px; --radius-pill: 999px;
+  --gap-lines: 4px; --gap-parts: 12px; --gap-cards: 12px; /* lines that belong together; parts of a card; card to card */
+  --radius-small: 6px; --radius-control: 10px; --radius: 14px; --card-radius: 22px; --radius-pill: 999px;
   --rating: #d4a017; /* stars */
   /* Charts (Insights): one hue, validated on the card surface — chroma, lightness band, ≥ 3:1. */
   --chart-1: #a85a22;
@@ -267,7 +268,7 @@ html.tabbar .tabs:not(.small) {
 .tabs.small button { border: 0; background: none; }
 
 /* ---------- layout ---------- */
-.stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.stack { display: flex; flex-direction: column; gap: var(--gap-cards); min-width: 0; }
 .row { display: flex; gap: 8px; align-items: center; min-width: 0; }
 .import-link-row input { flex: 1 1 0; min-width: 0; }
 .import-link-row button { flex: 0 0 auto; white-space: nowrap; }
@@ -279,10 +280,10 @@ html.tabbar .tabs:not(.small) {
 .search-wrap { position: relative; min-width: 0; }
 /* In a toolbar row it grows sideways; in a column (first-run setup) it must not grow tall. */
 .toolbar .search-wrap { flex: 2 1 200px; }
-.search-wrap svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
-.search-wrap input { padding-left: 36px; border-radius: var(--radius-control); background: var(--fill); min-height: 38px; }
+.search-wrap svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.search-wrap input { padding-left: 40px; border-radius: var(--radius-pill); background: var(--fill); min-height: 38px; }
 .search-wrap.has-action input { padding-right: 52px; }
-.search-action { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: flex; }
+.search-action { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; }
 .search-action .filter-btn { position: relative; min-height: 36px; height: 36px; width: 44px; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; color: var(--muted); display: inline-grid; place-items: center; }
 .search-action .filter-btn.on { color: var(--text); }
 .filter-badge { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--radius-pill); background: var(--text); color: var(--bg); font-size: var(--fs-micro); font-weight: 700; line-height: 16px; text-align: center; }
@@ -295,8 +296,8 @@ html.tabbar .tabs:not(.small) {
 .filter-sheet .chip .n { color: inherit; opacity: .7; margin-left: 4px; font-variant-numeric: tabular-nums; }
 .filter-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 /* Rounded ends clip the native arrow (Windows Chrome draws it at the very edge): draw our own. */
-select.pill-select { border-radius: var(--radius-control); min-height: 38px; background: var(--fill) var(--chevron) no-repeat right 13px center / 11px 7px; flex: 1 1 140px; max-width: 260px; padding-left: 14px; padding-right: 31px; -webkit-appearance: none; appearance: none; text-overflow: ellipsis; }
-.cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+select.pill-select { border-radius: var(--radius-pill); min-height: 38px; background: var(--fill) var(--chevron) no-repeat right 13px center / 11px 7px; flex: 1 1 140px; max-width: 260px; padding-left: 14px; padding-right: 31px; -webkit-appearance: none; appearance: none; text-overflow: ellipsis; }
+.cards { display: grid; gap: var(--gap-cards); grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
 ul.card-list { list-style: none; padding: 0; margin: 0; }
 .grid2, .grid3 { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 560px) {
@@ -311,7 +312,7 @@ ul.card-list { list-style: none; padding: 0; margin: 0; }
 }
 .card {
   background: var(--surface); border: 0; border-radius: var(--card-radius); box-shadow: var(--shadow);
-  padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; overflow-wrap: anywhere;
+  padding: 16px; display: flex; flex-direction: column; gap: var(--gap-parts); min-width: 0; overflow-wrap: anywhere;
 }
 .card.coffee-hero { background: var(--card-gradient); }
 .card > header { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -324,16 +325,19 @@ ul.card-list { list-style: none; padding: 0; margin: 0; }
 .facts dt { font-size: var(--fs-small); color: var(--muted); }
 .facts dd { margin: 0; font-weight: 500; font-size: var(--fs-control); }
 .drank-it { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
-.status { font-size: var(--fs-label); padding: 2px 9px; border-radius: var(--radius-pill); font-weight: 600; text-transform: capitalize; }
-.status.as-is { text-transform: none; background: var(--fill); color: var(--text); }
+.status > svg { vertical-align: -1px; }
+.status { background: var(--fill); color: var(--text); font-size: var(--fs-label); padding: 2px 9px; border-radius: var(--radius-pill); font-weight: 600; text-transform: capitalize; }
+.status.as-is { text-transform: none; }
 .status.open { background: var(--ok-soft); color: var(--ok); }
-.status.unopened { background: var(--fill); color: var(--text); }
-.status.finished { background: var(--fill); color: var(--text); }
 .status.frozen { background: var(--frozen-soft); color: var(--frozen); }
-.bag-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .storage-period { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--fill); border-radius: var(--radius); min-width: 0; }
-.bag-heading { flex: 1; min-width: 0; }
-.bag-coffee-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bag-heading { flex: 1; min-width: 0; display: grid; gap: var(--gap-lines); }
+.bag-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.card.bag .bag-title { padding-right: 36px; } /* the ⋯ sits over its right end, so the line below has the full width */
+.card.bag .bag-title > h3 { flex: 0 1 auto; min-width: 0; }
+/* Roaster, origin, process, roast: one line when it fits, never more than two. */
+.bag-coffee-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.bag-left { display: grid; gap: var(--gap-lines); }
 .bag-stock-actions { gap: 4px 10px; }
 .bag-stock-actions button.link { color: inherit; text-align: left; }
 .bag-recipe-option { align-items: flex-start; text-align: left; width: 100%; gap: 4px; }
@@ -357,7 +361,7 @@ ul.card-list { list-style: none; padding: 0; margin: 0; }
 .sort-pick select { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer; padding: 0; border: 0; font-size: var(--fs-body); }
 .sort-pick .sort-name { display: none; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
 @media (min-width: 600px) { .sort-pick .sort-name { display: inline; } }
-.sort-row .sort-dir { width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--text); border-radius: var(--radius-pill); font-size: var(--fs-body); }
+.sort-row .sort-dir { width: 36px; height: 36px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--text); border-radius: var(--radius-pill); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .pick-notes { margin: 0; }
 .rank { font-weight: 700; color: var(--muted); }
@@ -416,8 +420,8 @@ input.invalid { border-color: var(--danger); }
 .with-suffix input { padding-right: 34px; }
 .with-suffix .suffix { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 /* iOS segmented control: a grey track, the selected segment raised. */
-.seg { display: inline-flex; flex: none; max-width: 100%; overflow-x: auto; scrollbar-width: none; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--fill); }
-.seg button { white-space: normal; border: 0; border-radius: var(--radius-inner); padding: 0 10px; min-height: 28px; height: 28px; line-height: 1; font-size: var(--fs-small); font-weight: 500; background: none; color: var(--text); }
+.seg { display: inline-flex; flex: none; max-width: 100%; overflow-x: auto; scrollbar-width: none; gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--fill); }
+.seg button { white-space: normal; border: 0; border-radius: var(--radius-pill); padding: 0 12px; min-height: 28px; height: 28px; line-height: 1; font-size: var(--fs-small); font-weight: 500; background: none; color: var(--text); }
 .seg button.on { background: var(--sel); color: var(--sel-text); font-weight: 600; }
 .form h3 { margin-top: 6px; }
 .step-edit { background: var(--fill); border-radius: var(--radius); padding: 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -558,7 +562,7 @@ button.pour-btn:disabled { opacity: .4; }
 
 
 /* ---------- compact recipe rows ---------- */
-.rows { display: flex; flex-direction: column; gap: 8px; }
+.rows { display: flex; flex-direction: column; gap: var(--gap-cards); }
 .card.recipe { padding: 0; gap: 0; }
 .row-head { display: flex; align-items: center; gap: 4px; padding: 8px 12px 8px 6px; }
 .row-main { flex: 1; min-width: 0; overflow: hidden; text-align: left; background: none; border: 0; border-radius: var(--radius-control); padding: 6px 8px; display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 0; }
@@ -574,7 +578,7 @@ button.pour-btn:disabled { opacity: .4; }
 .toolbar > button { flex: 0 0 auto; white-space: nowrap; }
 
 /* ---------- menus, icon buttons, link rows ---------- */
-.icon-btn { padding: 6px 12px; min-height: 40px; font-size: var(--fs-card-title); line-height: 1; }
+.icon-btn { padding: 6px 12px; min-height: 40px; line-height: 1; display: inline-grid; place-items: center; }
 .menu { position: relative; }
 .menu .icon-btn { border: 0; background: none; }
 /* ⋯ menus look like iOS context menus: a blurred panel, regular-weight rows split by hairlines. */
@@ -592,6 +596,7 @@ ul.link-list { list-style: none; margin: 0; padding: 0; }
 ul.link-list li a, ul.link-list .link-row { display: flex; justify-content: space-between; width: 100%; padding: 10px 2px; border: 0; border-top: .5px solid var(--line); border-radius: 0; background: none; color: var(--text); text-decoration: none; font-weight: 400; font-size: var(--fs-card-title); text-align: left; }
 ul.link-list li:first-child a, ul.link-list li:first-child .link-row { border-top: 0; }
 ul.link-list li a, ul.link-list .link-row { align-items: center; gap: 12px; }
+ul.link-list .link-next { display: inline-flex; flex: none; }
 ul.link-list .link-words { display: grid; gap: 2px; min-width: 0; }
 ul.link-list .link-text { display: flex; align-items: center; gap: 12px; min-width: 0; }
 ul.link-list .link-ico { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-control); background: var(--fill-2); color: var(--text); flex: none; }
@@ -603,9 +608,8 @@ ul.link-list .link-ico svg { width: 18px; height: 18px; }
 .bag-thumb.none svg { width: 24px; height: 24px; }
 .bag-photo { max-width: 160px; max-height: 160px; border-radius: var(--radius-control); object-fit: cover; }
 .photo-row { display: flex; align-items: flex-end; gap: 12px; }
-.card.bag > header { align-items: center; flex-wrap: nowrap; }
-.card.bag > header h3 { flex: 1 1 auto; min-width: 0; }
-.card.bag > header .status, .card.bag > header .menu { flex: 0 0 auto; }
+.card.bag > header { align-items: flex-start; flex-wrap: nowrap; }
+.card.bag > header .status { flex: 0 0 auto; }
 .nudges { display: flex; flex-wrap: wrap; gap: 6px; }
 .nudge { position: relative; font-size: var(--fs-small); font-weight: 600; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--fill); } /* relative: keeps its .sr-only text inside the scroller */
 .nudge.ok { background: var(--ok-soft); color: var(--ok); }
@@ -762,7 +766,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .backup-row > button { flex: none; }
 
 /* Stash: sort menu + direction toggle sit together and wrap as one under the search box. */
-.icon-btn.sort-dir { flex: none; font-size: var(--fs-card-title); font-weight: 700; }
+.icon-btn.sort-dir { flex: none; }
 
 /* Tag chips (tasting notes, preferences) */
 .tag-chips { list-style: none; padding: 0; margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -819,8 +823,8 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 /* At most two columns, so cards always pair up; cards in a row share one height. An odd card out is made wide (Insights.tsx). */
 .insights-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 330px), calc(50% - 7px)), 1fr)); align-items: stretch; }
 .insight-card.wide { grid-column: 1 / -1; }
-.insight-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.insight-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.insight-card { display: flex; flex-direction: column; gap: var(--gap-parts); min-width: 0; }
+.insight-body { display: flex; flex-direction: column; gap: var(--gap-parts); min-width: 0; flex: 1 1 auto; }
 .insight-body > .insight-foot { margin-top: auto; }
 /* Show all sits right under the rows, also in a card stretched to match a taller one beside it. */
 .insight-body:has(+ .show-all) { flex: 0 0 auto; }
@@ -917,6 +921,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .insight-section-head .section-picks { flex: 0 1 auto; flex-wrap: nowrap; gap: 8px; justify-content: flex-end; align-items: center; min-width: 0; margin-left: auto; }
 @media (max-width: 559px) { .insight-section-head .section-picks { margin-left: 0; justify-content: flex-start; } } /* under the heading: starts where it starts */
 .insight-section-head .section-picks .pill-select { min-width: 0; }
+@media (max-width: 430px) { .insight-section-head .section-picks .seg button { padding-inline: 9px; } } /* two pickers side by side */
 .col-picker { position: relative; }
 .col-picker > summary { list-style: none; cursor: pointer; }
 /* Chromium keeps a closed <details>' contents laid out (only hidden): take the list out of the layout until it opens. */
@@ -970,7 +975,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .signin h1 { margin: 0; font-size: var(--fs-section); }
 .signin-mark { align-self: flex-start; }
 .plain-list .row > button { flex: none; white-space: nowrap; }
-.stack.tight { gap: 4px; }
+.stack.tight { gap: var(--gap-lines); }
 
 /* ---------- Grouped forms (iOS inset grouped lists) ----------
    A `.grouped` form sits on the page background; each `div.group` is a rounded block of rows with hairlines between.
@@ -1286,7 +1291,7 @@ a[target="_blank"]:not(.button) { color: var(--accent-text); }
 
 /* Desktop: Recipes and the Brew Log in two columns instead of one narrow one. */
 @media (hover: hover) and (pointer: fine) and (min-width: 900px) {
-  html:not(.tabbar) .recipe-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+  html:not(.tabbar) .recipe-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-cards); align-items: start; }
 }
 
 /* Press feedback and motion: a quick dim when pressed, a short rise for dialogs. Nothing moves with Reduce Motion on. */
@@ -1349,6 +1354,7 @@ div.group > .field > .row-actions > button.link { min-height: 44px; }
 .card.bag h3 .bag-open { color: inherit; text-decoration: none; }
 .card.bag h3 .bag-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .card.bag :is(button, a:not(.bag-open), input, select, form, .menu) { position: relative; z-index: 1; }
+.card.bag > header > .menu { position: absolute; top: 7px; right: 6px; }
 /* An open ⋯ menu goes over everything on the cards (its own and the next one's raised buttons). */
 .card.bag > header .menu { z-index: 3; } /* as specific as the rule above (its :is() counts a:not()), and later */
 /* The open menu above every other card's ⋯: each lifted ⋯ is its own layer, so an open one's pop only outranks what's inside it. */
@@ -1372,7 +1378,7 @@ div.group > .field > .row-actions > button.link { min-height: 44px; }
 .section-head { padding: 0 4px; }
 .fresh-scale { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: var(--fs-label); }
 .fresh-scale > span { white-space: nowrap; }
-.coffee-condition { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+.coffee-condition { display: flex; flex-wrap: wrap; gap: var(--gap-cards); align-items: stretch; }
 .coffee-condition > * { flex: 1 1 calc((100% - 10px) / 2); min-width: 0; max-width: calc((100% - 10px) / 2); }
 .coffee-condition .num-tile > .link { align-self: flex-start; text-align: left; }
 .coffee-details { width: 100%; }
@@ -1393,7 +1399,7 @@ ol.timeline .ev-text > button.link::before { content: ""; position: absolute; in
 ol.timeline > li.gap { padding-left: 24px; }
 
 /* ---------- The Brew Log as a journal: month headers, a date block, the notes in full ---------- */
-.log-month { display: flex; flex-direction: column; gap: 8px; }
+.log-month { display: flex; flex-direction: column; gap: var(--gap-cards); }
 .log-month-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 8px 4px 0; }
 /* position: relative keeps their .sr-only labels inside the scroller (else they sit below the page). */
 li.card.entry, .coffee-page > .card, .coffee-page .chips { position: relative; }
@@ -1457,7 +1463,7 @@ ol.drivers { list-style: none; margin: 0; padding: 0; }
 .driver-bar.down { right: 50%; border-radius: 4px 0 0 4px; }
 .driver-mark.few .driver-bar { opacity: .4; }
 
-.mini-fresh { position: relative; display: grid; gap: 2px; }
+.mini-fresh { position: relative; display: grid; gap: var(--gap-lines); }
 /* Coffee page recipes: the Brew button never wraps. */
 .coffee-recipes li > .stack { min-width: 0; }
 .coffee-recipes .small-btn { flex-shrink: 0; white-space: nowrap; }
@@ -1581,6 +1587,7 @@ button.dial-step:hover { background: var(--fill); }
 .chart .dial-change-word { font-size: 9px; }
 .dial-next { background: var(--surface-2); border-radius: var(--radius); padding: 12px 14px; line-height: 1.4; display: flex; flex-direction: column; gap: 6px; }
 .dial-next p { margin: 0; }
+@media (max-width: 380px) { .dial-next-back :is(th, td) { padding-inline: 4px; overflow-wrap: anywhere; } .dial-next-back :is(th, td):first-child { padding-left: 0; } } /* three columns inside the card */
 .dial-next-head { font-size: var(--fs-section); }
 .dial-next-warn { background: var(--warn-soft); color: var(--warn); border-radius: var(--radius-control); padding: 6px 10px; }
 :root[data-theme="dark"] .chart .compass-n { fill: #141414; }
@@ -1760,7 +1767,7 @@ h3.eyebrow { margin: 0; }
 /* Metric cards: a 12-track grid; MetricCards gives each card its span per container width (--sp-s / --sp-m / --sp-w), sharing a
    short row evenly so a row never ends ragged. A card alone in its row (.lone-*) is a strip: label left, number right. */
 .metric-cards { container-type: inline-size; min-width: 0; }
-.brew-numbers { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 10px; }
+.brew-numbers { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--gap-cards); }
 .num-tile {
   grid-column: span var(--sp-s, 6); min-width: 0; min-height: 76px; padding: 10px 14px 12px;
   display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere;
@@ -1802,7 +1809,7 @@ h3.eyebrow { margin: 0; }
 /* The coffee page's Freshness card is a metric card like Remaining beside it. */
 .coffee-condition > .card { background: var(--card-gradient); }
 .num-tile .range-bar { margin-bottom: 2px; }
-dl.rows, ul.rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+dl.rows, ul.rows { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0; } /* their lines and padding space them */
 dl.card.rows { padding: 16px; }
 dl.rows > div, ul.rows > li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); min-width: 0; }
 dl.rows > div:first-child, ul.rows > li:first-child { border-top: 0; padding-top: 0; }
@@ -2038,8 +2045,9 @@ input[type="radio"]:checked { border-color: var(--accent); background: radial-gr
 [data-testid="taste-stage"] h3 { font-size: var(--fs-secondary); margin: 6px 0 0; }
 /* Screen-reader-only text stays inside its own box (an unanchored one stretched the page on short screens). */
 .pref-list, .aff-chips li, .taste-findings li, [data-testid="taste-mix"] { position: relative; }
-.bag-remaining-bar .range-bar { height: 6px; margin: 2px 0 0; }
-.insight-kpis { display: flex; flex-direction: column; gap: 10px; }
+.bag-remaining-bar .range-bar { height: 6px; margin: 0; }
+.mini-fresh .range-bar { margin: 4px 0; }
+.insight-kpis { display: flex; flex-direction: column; gap: var(--gap-cards); }
 /* Brewing / Coffee tab settings charts: two a row on wide screens (an even 2 × 2), one on phones; Grind sits above them, full width. */
 .taste-panels-even, .taste-grind .taste-panels { grid-template-columns: repeat(auto-fit, minmax(max(min(100%, 280px), calc(50% - 6px)), 1fr)); }
 :is(.taste-panels-even, .taste-grind .taste-panels) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
