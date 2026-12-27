@@ -127,7 +127,7 @@ try {
 
   // The Grind guide: sizes to look for; it's never something to convert to.
   await go("brew/guide");
-  const card = page.getByTestId(`guide-${blade.id}`); await card.waitFor();
+  const card = page.getByTestId(`guide-${blade.id}`); await card.getByText(/Medium-fine/).first().waitFor();
   ok(/Medium-fine/.test(await card.innerText()), "the Grind guide lists the size for each method");
   ok(!(await page.locator("#cv-from").innerText()).includes("Test blade") && await page.locator(`[data-testid=converter-results] [data-grinder="${blade.id}"]`).count() === 0, "the converter leaves it out");
   await card.scrollIntoViewIfNeeded(); await fits("blade-guide");
