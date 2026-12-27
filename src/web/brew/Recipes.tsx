@@ -506,6 +506,15 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   };
 
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
+  // With the grinder: it says which of its ranges the setting sits in.
+  const category = (
+    <Field label="Grind category" info="Selects the reference range for grinder conversions and adjustments. Choose the range closest to this recipe." htmlFor="re-method">
+            <select id="re-method" value={f.method ?? ""} onChange={(e) => set("method", (e.target.value || null) as Method | null)}>
+              <option value="">Brewer default ({METHOD_LABELS[effMethod]})</option>
+              {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
+            </select>
+          </Field>
+  );
   return (
     <FullScreen title={draft ? "Recommended recipe" : recipe ? "Edit recipe" : "New recipe"} onClose={close}
       footer={draft || (initial && onBrew) ? <div className="row"><button disabled={saving} onClick={() => save()} aria-label={saving ? undefined : "Save recipe"}>{saving ? "Saving…" : <>Save<span className="wide-word"> recipe</span></>}</button><button disabled={saving} onClick={() => brewNow("log")} data-testid="recipe-log-brew" aria-label="Log brew">Log<span className="wide-word"> brew</span></button><button className="primary grow" disabled={saving} onClick={() => (saveFirst ? save("brew") : brewNow())}>{saveFirst ? "Save and brew" : "Brew now"}</button></div>
@@ -523,18 +532,13 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
+          <FilterSelect id="re-filter" value={f.filters} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={effMethod} whenNone />
           {isAiden ? <Field label="Brew" htmlFor="re-aiden-kind" hint={cold ? "Uses the Aiden's own Cold Brew profile (in Guided Brew), so there's nothing to send." : undefined}>
             <div className="seg big" role="group" aria-label="Brew" id="re-aiden-kind">
               {([false, true] as const).map((v) => <button key={String(v)} type="button" className={cold === v ? "on" : ""} aria-pressed={cold === v} onClick={() => set("method", v ? "coldbrew" : null)}>{v ? "Cold brew" : "Hot"}</button>)}
             </div>
-          </Field> : <Field label="Grind category" info="Selects the reference range for grinder conversions and adjustments. Choose the range closest to this recipe." htmlFor="re-method">
-            <select id="re-method" value={f.method ?? ""} onChange={(e) => set("method", (e.target.value || null) as Method | null)}>
-              <option value="">Brewer default ({METHOD_LABELS[effMethod]})</option>
-              {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
-            </select>
-          </Field>}
+          </Field> : null}
         </div>
-        <DrinkFields idPrefix="re" method={effMethod} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         {sendNow && <AidenSendSheet auto recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
         <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
@@ -555,7 +559,6 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           </button>
         )}
         <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} label="Water recipe (default)" />
-        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={effMethod} whenNone />
         </div>
         <div className="group">
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />
@@ -571,7 +574,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         </Field>
         {f.targetSec != null && <p className="muted small hint" data-testid="re-target-said">Finish at {fmtTarget(finalTarget.targetSec!)}{timingFactor !== 1 ? " with the timing adjustment" : ""}</p>}
         </div>
-        {ground ? <PreGroundNote size={itsBag!.grindSize} method={effMethod} testId="re-ground"><p className="hint">{itsBag!.name} was bought ground, so there's no grinder to set.{f.grindSetting != null || bladeWords(f) ? " The recipe keeps its grind for other coffees." : ""}</p></PreGroundNote>
+        {ground ? <><PreGroundNote size={itsBag!.grindSize} method={effMethod} testId="re-ground"><p className="hint">{itsBag!.name} was bought ground, so there's no grinder to set.{f.grindSetting != null || bladeWords(f) ? " The recipe keeps its grind for other coffees." : ""}</p></PreGroundNote>
+          {!isAiden && <div className="group">{category}</div>}</>
         : <div className="group">
           <Field label="Grinder" htmlFor="re-grinder">
             <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; if (id === f.grinderId) return;
@@ -587,6 +591,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
               {grinders.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
           </Field>
+          {!isAiden && category}
           {blade ? <BladeFields idPrefix="re" value={bladeValue(f)} grinderId={f.grinderId} method={effMethod} doseG={held.dose} from={recipe && recipe.grinderId === f.grinderId ? recipe : null}
             onChange={(v) => { setF((x) => ({ ...x, ...v })); setGrindMessage(null); grindOrigin.current = { grinderId: f.grinderId, grindSetting: f.grindSetting, ...v }; }} />
           : <Field label={`Grind setting${grinders.find((g) => g.id === f.grinderId)?.units ? ` (${grinders.find((g) => g.id === f.grinderId)!.units})` : ""}`} htmlFor="re-grind" hint="Just the number you set on the grinder, e.g. 5.0, 72 or 5.1">
@@ -595,6 +600,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>}
+        <DrinkFields idPrefix="re" method={effMethod} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         {fitted?.profile ? <AidenProgramFields p={fitted.profile} onChange={setProg} waterG={fitted.waterG} basket={fitted.basket} idPrefix="ap" /> : cold && !fitted?.steps.length ? null : <>
         <h3 className="group-title">Steps</h3>
         {selfBrews && <p className="hint" data-testid="re-automatic">{brewerName} brews by itself, so there are no pours to time. The first step fills it; add only what you do yourself, like stirring the carafe.</p>}

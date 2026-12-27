@@ -676,12 +676,16 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
+          <FilterSelect id="bl-filter" value={filtersNow} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={filterMethod} whenNone note={brew ? null : filterNote(filtersNow, filterStart, pickedRecipe?.filters)} />
+        </div>
+        <div className="group">
           <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({
             ...x, ...v,
             // Another bag says whether it's ground; back on the brew's own bag, what the brew recorded.
             ...(v.inventoryId === x.inventoryId || v.inventoryId == null ? {} : groundValue(brew && v.inventoryId === brew.inventoryId ? brew : bags.find((b) => b.id === v.inventoryId))),
             roasterNoteScores: v.inventoryId === x.inventoryId ? x.roasterNoteScores : [],
           }))} />
+          <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         </div>
         <div className="group">
           <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />
@@ -711,8 +715,6 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
           </Field>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}</>}
-        <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
-        <FilterSelect id="bl-filter" value={filtersNow} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={filterMethod} whenNone note={brew ? null : filterNote(filtersNow, filterStart, pickedRecipe?.filters)} />
         </div>
         {shownTl && record && (
           <StepRecordFields idPrefix="bl" steps={record.steps} timeline={shownTl} entered={!!record.tl.entered} waterLocked={held.lock === "water"}

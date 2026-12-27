@@ -906,6 +906,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </> : <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
             </RatioFields>}
+          {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
           </div>
           {aiden && <AidenSetupCard recipe={aidenRecipe} theirs={aidenTheirs} cold={cold} basket={aidenBasket} program={program} onIt={onIt} asks={aidenAsks} blocked={!valid || !!amounts?.blocked} connected={fellow?.connected !== false && !setup?.demo}
             onSend={() => setAidenSheet("send")} onSkip={() => toAiden()} />}
@@ -926,15 +927,14 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </div>
           )}
           <div className="group">
-          {!(aiden && cold) && (!automatic || plan.tempC != null || tempC != null) && <Field label={`Water temperature (${temp.label})`} htmlFor="sd-temp" hint={program && askedTemp != null && !onIt ? "Sent to the Aiden for this brew: see the Fellow Aiden card." : undefined}><TempInput id="sd-temp" value={shownTemp} onChange={(c) => { setTempC(c); setTempSet(true); }} /></Field>}
           {bagPicker("sd-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
-          {filterPicker("sd-filter")}
           </div>
           <DrinkFields idPrefix="sd" method={method} value={drink} onChange={setDrink} />
           {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
 
-          {ground ? <PreGroundNote size={grindSize} method={method} testId="sd-ground" /> : <div className="group">
+          {ground ? <><PreGroundNote size={grindSize} method={method} testId="sd-ground" /><div className="group">{filterPicker("sd-filter")}</div></> : <div className="group">
+          {filterPicker("sd-filter")}
           <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" onEditGrinder={onEditGrinder} />
           {blade ? <BladeFields idPrefix="sd" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={dose} from={choice.grindTimeSec != null ? { grindTimeSec: choice.grindTimeSec, doseG: plan.doseG } : null} /> : grindField("sd-grind")}
           {!blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="sd-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
@@ -1102,19 +1102,19 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </Field>
             </div>
             {target != null && logTime != null && <p className="muted small hint" data-testid="lg-target">{fmtTime(logTime)}: {targetWords(logTime, target, margin)}</p>}
-          </div>
-          <div className="group">
-            {blade && <BladeFields idPrefix="lg" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={logDose} />}
-            <div className="cols cols-2">
-            {!ground && !blade && grindField("lg-grind")}
-            {!ground && !blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
             <Field label={`Water temperature (${temp.label})`} htmlFor="lg-temp">
               <TempInput id="lg-temp" value={logTemp} onChange={setLogTemp} />
             </Field>
-            </div>
+          </div>
+          <div className="group">
           {bagPicker("lg-bag")}
           {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
-          {filterPicker("lg-filter")}
+          </div>
+          <div className="group">
+            {filterPicker("lg-filter")}
+            {blade && <BladeFields idPrefix="lg" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={logDose} />}
+            {!ground && !blade && grindField("lg-grind")}
+            {!ground && !blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
           </div>
           <DrinkFields idPrefix="lg" method={method} value={drink} onChange={setDrink} />
           {shownTl && logTl && (

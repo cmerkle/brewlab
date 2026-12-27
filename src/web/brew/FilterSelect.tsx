@@ -58,6 +58,8 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
   const fits = filters.filter((f) => brewer && filterFitsBrewer(f.fits, brewer, method) === true), rest = filters.filter((f) => !fits.includes(f));
   const options = (l: CoffeeFilter[]) => l.map((f) => <option key={f.id} value={f.id}>{f.name}</option>);
   const rows = Math.max(1, lines.length + (extra ? 1 : 0));
+  const more = lines.length > 0 && !extra && lines.length < MAX_USED
+    ? <button type="button" className="link small filter-more" data-testid={`${id}-more`} onClick={() => setExtra(true)}>Use a {lines.length === 1 ? "second" : "third"} filter</button> : null;
   return (
     <>
       {Array.from({ length: rows }, (_, i) => {
@@ -81,16 +83,17 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
                   <option value={NEW}>Add a filter…</option>
                 </select>
                 {!first && <button type="button" className="row-x" aria-label={`Remove ${label.toLowerCase()}`} onClick={() => drop(i)}>×</button>}
+                {i === rows - 1 && !(place && line) && more}
             </Field>
             {place && line && <Field label="Where" htmlFor={`${boxId}-place`}>
               <select id={`${boxId}-place`} value={line.place ?? ""} aria-label={`Where ${line.name} is`} onChange={(e) => put(i, { ...line, place: (e.target.value || null) as FilterPlace | null })}>
                 <option value="">Not recorded</option><option value="bottom">Under the coffee</option><option value="top">On top</option>
               </select>
+              {i === rows - 1 && more}
             </Field>}
           </Fragment>
         );
       })}
-      {lines.length > 0 && !extra && lines.length < MAX_USED && <div className="field"><span aria-hidden="true" /><button type="button" className="link small" data-testid={`${id}-more`} onClick={() => setExtra(true)}>Use a {lines.length === 1 ? "second" : "third"} filter</button></div>}
       {add}
     </>
   );

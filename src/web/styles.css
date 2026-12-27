@@ -1033,6 +1033,7 @@ div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 
 div.group > .field:not(:has(> textarea), .slider-fields) > .info-panel, div.group > .switcher > .info-panel { order: 1; }
 div.group > .field:not(:has(> textarea), .slider-fields) > .hint { order: 2; }
 div.group > .field > .stars, div.group > .field > .link { margin-left: auto; }
+div.group > .field > .filter-more { order: 3; flex: 1 0 100%; min-height: 36px; padding-top: 0; text-align: right; justify-content: flex-end; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* Long inputs stack: label above, the box below. */
 div.group > .field.list-fields { flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: 10px; }
