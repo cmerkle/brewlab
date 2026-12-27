@@ -259,6 +259,7 @@ html.tabbar .tabs:not(.small) {
   -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px - env(safe-area-inset-right)), transparent calc(100% - env(safe-area-inset-right)));
   mask-image: linear-gradient(to right, #000 calc(100% - 32px - env(safe-area-inset-right)), transparent calc(100% - env(safe-area-inset-right)));
   padding-right: calc(32px + env(safe-area-inset-right));
+  scroll-padding-inline: 16px calc(32px + env(safe-area-inset-right)); /* the open tab clears the fade */
 }
 .tabs a, .tabs button { flex: 0 0 auto; text-decoration: none; color: var(--muted); padding: 6px 12px; border-radius: var(--radius-pill); font-weight: 600; font-size: var(--fs-secondary); white-space: nowrap; }
 .tabs .tab-dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--accent-text); vertical-align: middle; }
@@ -1927,10 +1928,11 @@ html:not(.tabbar) .nav-dot { top: -4px; left: auto; right: -3px; width: 8px; hei
 .waiting-list > li + li { border-top: .5px solid var(--line); padding-top: 8px; }
 .log-more { display: flex; justify-content: center; padding: 8px 0; }
 
-/* With a mouse a sideways row can't be swiped and its scrollbar is hidden: chips and tabs wrap instead, and segmented
-   pickers that still overflow show a thin scrollbar. Touch screens keep the swipe. */
+/* With a mouse a sideways row can't be swiped and its scrollbar is hidden: chips and the small in-page tabs wrap instead, and
+   segmented pickers that still overflow show a thin scrollbar. Touch screens keep the swipe. A page's section tabs stay on one
+   row everywhere (owner's choice 2026-12-26): there the mouse wheel scrolls them (useTabRow). */
 @media (hover: hover) and (pointer: fine) {
-  .chip-row, .tabs { flex-wrap: wrap; overflow-x: visible; }
+  .chip-row, .tabs.small { flex-wrap: wrap; overflow-x: visible; }
   .seg { scrollbar-width: thin; }
   .seg::-webkit-scrollbar { display: block; height: 6px; }
 }

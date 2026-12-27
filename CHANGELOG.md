@@ -97,6 +97,7 @@
   caffeine limit saves itself like the other numbers.
 - Discover says *Add to Stash*, the Grind guide writes a range as "20–35 clicks", and a saved message makes way for a form's error.
 - Costs have a price tag icon instead of a dollar sign. The log writes a grind as "Ode Gen 2 at 5".
+- The tabs in Insights, Settings and Discover stay on one row and scroll sideways in a narrow browser window too, instead of wrapping. The mouse wheel scrolls them.
 
 ## 0.25.1
 

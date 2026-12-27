@@ -3,8 +3,8 @@
 // across tabs); Taste and Brewing share their own filters and weighting (Taste.tsx).
 import { filterField, filterNames } from "../../shared/coffeefilter";
 import { groundWith } from "../../shared/grindsize";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useData, useBandedBags, usePref, useMoney } from "../ui";
+import { useEffect, useMemo, useState } from "react";
+import { useData, useBandedBags, usePref, useMoney, useTabRow } from "../ui";
 import { api, type Brew } from "../api";
 import { useBrewDialogs } from "../brew/BrewLog";
 import { useBrewVocab } from "../brew/Advice";
@@ -36,8 +36,7 @@ export const insightTab = (arg: string): InsightTab => (arg === "gear" ? "setup"
 /** The Insights tabs, under the title bar like Settings' (the row scrolls on a narrow screen). */
 export function InsightsTabs({ active }: { active: string }) {
   const on = insightTab(active);
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => { nav.current?.querySelector<HTMLElement>("a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [on]);
+  const nav = useTabRow(on);
   return (
     <nav className="tabs" aria-label="Insights sections" data-testid="insights-tabs" ref={nav}>
       {/* Tabs are views of one page: switching replaces the history entry, so Back (‹ More) leaves Insights rather than stepping through tabs. */}
