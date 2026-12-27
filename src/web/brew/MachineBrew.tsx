@@ -16,11 +16,11 @@ export function TargetNow({ target, at, started = true, className, testId }: { t
   </>;
 }
 
-export function MachineBrewScreen({ brewer, dose, water, grind, blade = "", grinderName, grindSecondary, tempC, steps, bag, ground = false, waterName, target, margin, elapsed, stopped, onStart, onStop, onClear, onTimer }: {
+export function MachineBrewScreen({ brewer, dose, water, grind, blade = "", grinderName, grindSecondary, tempC, steps, bag, ground = false, waterName, target, margin, elapsed, stopped, onStart, onStop, onClear }: {
   brewer: string; dose: number; water: number; grind: string; /** On a blade grinder: bladeHow, said instead of a setting. */ blade?: string; grinderName: string | null; grindSecondary: string; tempC: number | null; steps: Step[];
   bag: string | null; /** Bought ground: weigh it, don't grind it. */ ground?: boolean; waterName: string | null; target: number | null; margin: number;
   /** Seconds since Start timing; null = not timing. */ elapsed: number | null; stopped: boolean;
-  onStart: () => void; onStop: () => void; onClear: () => void; onTimer: () => void;
+  onStart: () => void; onStop: () => void; onClear: () => void;
 }) {
   const temp = useTemp();
   // Started: its clock and Stop come into view (they can be below the fold on a phone on its side).
@@ -34,7 +34,7 @@ export function MachineBrewScreen({ brewer, dose, water, grind, blade = "", grin
         { key: "dose", label: "Coffee", value: fmtG(dose), unit: "g" },
         { key: "water", label: "Water", value: fmtG(water), unit: "g" },
       ]} />
-      {pours > 0 && <p className="note" data-testid="machine-pours">This recipe has {pours} pours to do by hand. {brewer} pours by itself, so they're left out here. To pour yourself, <button type="button" className="link" onClick={onTimer}>use the step timer</button>.</p>}
+      {pours > 0 && <p className="note" data-testid="machine-pours">This recipe's {pours} pours are left out: {brewer} pours by itself. To pour by hand, change the recipe's brewer.</p>}
       <section className="card">
         <ol className="aiden-do">
           {before.map((s, i) => <li key={`before-${i}`} data-testid="machine-before">{s.label}{s.detail ? <span className="muted"> · {s.detail}</span> : null}</li>)}
@@ -57,7 +57,6 @@ export function MachineBrewScreen({ brewer, dose, water, grind, blade = "", grin
         </>}
       </section>
       <p className="hint">Tap <b>Log brew</b> when it's done. You can leave the app meanwhile: this screen is kept for three hours.</p>
-      <div><button type="button" className="link" onClick={onTimer}>Use the step timer instead</button></div>
     </div>
   );
 }

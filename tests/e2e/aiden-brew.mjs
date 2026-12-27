@@ -90,17 +90,7 @@ try {
   ok(await page.getByTestId("aiden-setup-send").count() === 0 && /was sent to Kitchen Aiden/.test(await page.getByTestId("aiden-setup").innerText()), "already on the Aiden: no need to send");
   await page.getByRole("button", { name: "Ready to brew" }).click();
   await brew.waitFor();
-  await page.getByRole("button", { name: "Use the pour timer instead" }).click();
-  await page.getByTestId("clock").waitFor();
-  ok(true, "the pour timer is still a tap away");
-  // By hand: the timer has the pours its screen showed, and the log doesn't say the Aiden ran.
-  await page.getByRole("button", { name: "Start timer" }).click();
-  await page.getByRole("button", { name: "Finish" }).click();
-  await page.getByRole("button", { name: "Save brew" }).click();
-  await page.locator("#lg-water").waitFor({ state: "detached" });
-  const handBrew = (await request("GET", "brews"))[0], pours = (b) => b.steps.map((x) => x.targetWaterG);
-  ok(handBrew.id !== saved.id && handBrew.aidenProgram == null && saved.aidenProgram != null && handBrew.timeline != null, "timed by hand: a pour record, no Aiden program");
-  ok(JSON.stringify(pours(handBrew)) === JSON.stringify(pours(saved)), `the same pours the Aiden would do (${pours(handBrew)})`);
+  ok(await page.getByRole("button", { name: /timer/i }).count() === 0, "no pour timer: the Aiden pours");
   const now = (await request("GET", "recipes")).find((r) => r.id === recipe.id);
   await request("PUT", `recipes/${recipe.id}/aiden`, { profile: { ...now.aidenProfile.profile, bloomDuration: 50 } });
   await openBrew(recipe.id);
