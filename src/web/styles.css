@@ -1517,6 +1517,7 @@ ul.scale-avgs > li:focus-visible { outline: 2px solid var(--accent); outline-off
 
 /* Dialing in (coffee page): four tabs. */
 .dial-in { display: flex; flex-direction: column; gap: 12px; }
+.dial-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .dial-in .card-head { display: flex; justify-content: space-between; align-items: baseline; }
 .dial-in .card-head > h3:only-child { margin-left: 0; }
 .dial-in .card-head h3 { margin: 0; }
