@@ -1,5 +1,6 @@
 // Brew Log search and filters, on the shared facet engine (filters.ts). A brew is filtered together
 // with its Stash bag (`bag`), so roaster, origin, roast level and process come from the bag.
+import { drinkOrEspresso } from "./drinks.js";
 import { bladeWords } from "./blade.js";
 import { groundWith, preGroundWords, sizeLabel } from "./grindsize.js";
 import { METHOD_LABELS, type Method } from "./grind.js";
@@ -49,11 +50,12 @@ export interface FilterBag {
   components?: Component[] | null;
   tastingNotes?: string[];
 }
-export type BrewItem<T extends FilterBrew = FilterBrew> = T & { bag: FilterBag | null };
+export type BrewItem<T extends FilterBrew = FilterBrew> = T & { bag: FilterBag | null; itsMethod?: string | null };
 
 /** Pair each brew with its Stash bag (null if none, or the bag was deleted). */
-export function withBags<T extends FilterBrew>(brews: T[], bags: Map<number, FilterBag>): BrewItem<T>[] {
-  return brews.map((b) => ({ ...b, bag: b.inventoryId != null ? bags.get(b.inventoryId) ?? null : null }));
+/** `methodFor`: the brew's method, or its brewer's when none was saved. */
+export function withBags<T extends FilterBrew>(brews: T[], bags: Map<number, FilterBag>, methodFor?: (b: T) => string | null): BrewItem<T>[] {
+  return brews.map((b) => ({ ...b, itsMethod: methodFor?.(b) ?? b.method, bag: b.inventoryId != null ? bags.get(b.inventoryId) ?? null : null }));
 }
 
 const methodLabel = (m: string | null) => (m ? METHOD_LABELS[m as Method] ?? m : null);
@@ -77,7 +79,7 @@ export const BREW_FACETS: readonly FacetDef<BrewItem>[] = [
   // In words: pre-ground coffee, and what came out of a blade grinder.
   { id: "grindSize", label: "Grind size", get: (b) => sizeLabel(b.grindSize) },
   { id: "water", label: "Water", get: (b) => b.waterName },
-  { id: "drink", label: "Drink", get: (b) => b.drink },
+  { id: "drink", label: "Drink", get: (b) => drinkOrEspresso(b, b.itsMethod ?? b.method) },
   { id: "milk", label: "Milk", get: (b) => b.milkType },
   { id: "rating", label: "Rating", get: (b) => ratingValue(b.rating), order: "number" },
   { id: "tasted", label: "How it tasted", get: (b) => b.tasteTags ?? [] },

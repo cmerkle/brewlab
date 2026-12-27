@@ -100,7 +100,9 @@ test("the log filters by drink and milk", () => {
     { brewedAt: "2026-12-01T08:00:00Z", recipeName: null, brewerName: null, grinderName: null, method: "espresso", coffee: "A", rating: null, notes: null, doseG: 18, waterG: 36, inventoryId: null, drink: "Latte", milkType: "Oat" },
     { brewedAt: "2026-12-02T08:00:00Z", recipeName: null, brewerName: null, grinderName: null, method: "espresso", coffee: "B", rating: null, notes: null, doseG: 18, waterG: 36, inventoryId: null, drink: "Espresso", milkType: null },
   ];
-  const items = withBags(brews, new Map());
+  brews.push({ ...brews[1], coffee: "C", drink: null }, { ...brews[1], coffee: "D", drink: null, method: null, brewerId: "m" });
+  const items = withBags(brews, new Map(), (b) => b.method ?? (b.brewerId === "m" ? "espresso" : null));
+  assert.deepEqual(filterBrews(items, { picked: { drink: ["Espresso"] }, dates: {} }, "").map((b) => b.coffee), ["B", "C", "D"], "no drink on an espresso = an Espresso");
   assert.deepEqual(filterBrews(items, { picked: { drink: ["Latte"] }, dates: {} }, "").map((b) => b.coffee), ["A"]);
   assert.deepEqual(filterBrews(items, { picked: { milk: ["Oat"] }, dates: {} }, "").map((b) => b.coffee), ["A"]);
   assert.deepEqual(filterBrews(items, { picked: {}, dates: {} }, "latte").map((b) => b.coffee), ["A"], "search finds the drink");
@@ -235,18 +237,22 @@ test("seed files carry drinks like the API does", async () => {
   assert.deepEqual({ ...row("brews", 9102) }, { drink: null, milkG: null, milkType: null });
 });
 
-test("Insights' Drinks: the drink, else what the method makes; an espresso without a drink stays unknown", async () => {
-  const { drinkKind } = await import("../dist/shared/drinks.js");
+test("Insights' Drinks: the drink, else what the method makes; an espresso without a drink is an Espresso", async () => {
+  const { drinkKind, drinkOrEspresso } = await import("../dist/shared/drinks.js");
   const v = JSON.parse(fs.readFileSync(new URL("../catalog/brew-vocab.json", import.meta.url), "utf8"));
   const { METHODS } = await import("../dist/shared/grind.js");
   assert.equal(drinkKind({ drink: "Latte" }, "espresso", v), "Latte");
   assert.equal(drinkKind({ drink: "Latte" }, null, v), "Latte");
-  assert.equal(drinkKind({ drink: null }, "espresso", v), null);
+  assert.equal(drinkKind({ drink: null }, "espresso", v), "Espresso");
+  assert.equal(drinkOrEspresso({}, "espresso"), v.methodDrinks.espresso, "the filters use the same word");
+  assert.equal(drinkKind({ milkG: 120 }, "espresso", v), null, "some milk drink");
+  assert.equal(drinkOrEspresso({ milkType: "Oat" }, "espresso"), null);
+  assert.equal(drinkOrEspresso({}, "pourover"), null);
   assert.equal(drinkKind({ drink: null }, null, v), null);
   assert.equal(drinkKind({}, "pourover", v), "Filter coffee");
   assert.equal(drinkKind({}, "coldbrew", v), "Cold brew");
   assert.equal(drinkKind({}, "moka", v), "Moka coffee");
   assert.equal(drinkKind({ drink: "Latte" }, "moka", v), "Latte");
   assert.equal(drinkKind({ milkG: 120 }, "moka", v), null, "some milk drink, not black moka");
-  for (const m of METHODS) assert.equal(Boolean(v.methodDrinks[m]), m !== "espresso", m);
+  for (const m of METHODS) assert.ok(v.methodDrinks[m], m);
 });

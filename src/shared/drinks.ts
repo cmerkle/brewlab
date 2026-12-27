@@ -33,10 +33,13 @@ export const drinkWord = (text: string | null | undefined, v: DrinkVocab) => mat
 export function asksDrink(method: string | null | undefined, v: DrinkVocab): boolean {
   return method != null && (v.drinkMethods ?? ["espresso", "moka"]).includes(method as Method);
 }
-/** What a brew was, for Insights: its drink, else what its method makes ("Filter coffee"). An espresso with no drink recorded, or milk
- * with no drink named, stays unknown. */
+/** What a brew was, for Insights: its drink, else what its method makes ("Filter coffee"). An espresso with no drink recorded is an
+ * Espresso (owner's choice 2026-12-27); milk with no drink named stays unknown. */
 export const drinkKind = (d: { drink?: string | null; milkG?: number | null; milkType?: string | null }, method: string | null | undefined, v: DrinkVocab): string | null =>
   d.drink || (method != null && d.milkG == null && !d.milkType ? v.methodDrinks?.[method as Method] : null) || null;
+/** The drink for filters and search: the recorded one, and a plain espresso says so. Other methods only have what was recorded. */
+export const drinkOrEspresso = (d: { drink?: string | null; milkG?: number | null; milkType?: string | null }, method: string | null | undefined): string | null =>
+  d.drink || (method === "espresso" && d.milkG == null && !d.milkType ? "Espresso" : null);
 /** Whether the milk fields apply: a milk drink, a drink not in the list, or milk already recorded. */
 export function hasMilk(d: { drink?: string | null; milkG?: number | null; milkType?: string | null }, v: DrinkVocab): boolean {
   if (d.milkG != null || d.milkType) return true;

@@ -12,6 +12,7 @@ import { MetricCards } from "../cards";
 import { useBrewVocab } from "../brew/Advice";
 import type { Drill } from "./Drill";
 import { Scatter, mmss } from "../brew/DialIn";
+import { methodOf } from "../grindui";
 import { BREW_FACETS, filterBrews, withBags, type BrewItem, type FilterBag } from "../../shared/brewfilter";
 import { NO_FILTERS, activeCount, type Filters, type DateDef } from "../../shared/filters";
 import { ActiveFilters, FilterButton, FilterSheet } from "../filters";
@@ -59,7 +60,7 @@ export function CoffeeSettings({ brews, onDrill, onOpen }: { brews: Brew[]; onDr
   const vocab = useBrewVocab();
   const scales: SliderDef[] = useMemo(() => vocab ? [...vocab.sliders.filter((s) => !s.retired), ROASTER_NOTE_SCALE] : [], [vocab]);
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as unknown as FilterBag])), [bags]);
-  const cups = useMemo(() => withBags(brews, bagMap), [brews, bagMap]);
+  const cups = useMemo(() => withBags(brews, bagMap, (b) => methodOf(b, gear)), [brews, bagMap, gear]);
   // Any outcome will do: a rating or an answer to a scale (the card picks which).
   if (!vocab || !cups.some((b) => b.rating != null || scales.some((x) => T.answerOf(b, x.id) != null))) return null;
   const none = () => {};
@@ -83,7 +84,7 @@ export function TasteSection({ brews, view, person, household, onDrill, onOpen }
   const [breakScale, setBreakScale] = usePref<string>("insights.tasteBreakScale", "extraction");
 
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as unknown as FilterBag])), [bags]);
-  const items = useMemo(() => withBags(brews, bagMap), [brews, bagMap]);
+  const items = useMemo(() => withBags(brews, bagMap, (b) => methodOf(b, gear)), [brews, bagMap, gear]);
   const cups = useMemo(() => filterBrews(items, filters ?? NO_FILTERS, ""), [items, filters]);
   const coffees = T.coffeesIn(cups), unknown = T.noCoffee(cups);
   const rated = cups.filter((b) => b.rating != null);

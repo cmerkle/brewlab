@@ -71,7 +71,8 @@ export function collect(db: DB, now = new Date()): Family[] {
   }
   const bagRows = (db.prepare("SELECT * FROM inventory_items").all() as any[]).map((r) => inventoryRow(db, r));
   const bagMap = new Map<number, FilterBag>(bagRows.map((b) => [b.id, b]));
-  const items = withBags(brews, bagMap);
+  const brewerMethod = new Map((db.prepare("SELECT id, defaultMethod FROM gear_items").all() as { id: string; defaultMethod: string | null }[]).map((g) => [g.id, g.defaultMethod]));
+  const items = withBags(brews, bagMap, (b) => b.method ?? brewerMethod.get((b as { brewerId?: string | null }).brewerId ?? "") ?? null);
   const grams = (list: FilterBrew[]) => list.reduce((a, b) => a + (b.doseG ?? 0), 0);
   const rated = brews.filter((b) => b.rating != null);
 
