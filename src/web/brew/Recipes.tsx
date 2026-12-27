@@ -540,6 +540,26 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
           </Field> : null}
         </div>
         {sendNow && <AidenSendSheet auto recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
+        <div className="group">
+        <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
+          // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).
+          const roast = roastLevelOf(bag?.roastLevel, vocab.roastLevels)?.label ?? null;
+          setF((x) => ({ ...x, ...v, roastLevel: bag ? x.roastLevel ?? roast : x.roastLevel }));
+        }} />
+        <Field label="Written for a roast" htmlFor="re-roast" info={`Brew setup moves the grind for a bag of another roast (Settings → Grind for the roast). Not set: ${baselineLabel.toLowerCase()}.`}>
+          <select id="re-roast" value={f.roastLevel ?? ""} onChange={(e) => set("roastLevel", e.target.value || null)}>
+            <option value="">Not set</option>
+            {vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}
+            {f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel} (as entered)</option>}
+          </select>
+        </Field>
+        {pickedRoast && pickedRoast.label !== f.roastLevel && (
+          <button type="button" className="link" style={{ alignSelf: "flex-start", textAlign: "left" }} data-testid="re-roast-from-bag" onClick={() => set("roastLevel", pickedRoast.label)}>
+            Set to {pickedBag!.name}'s roast ({pickedRoast.label.toLowerCase()})
+          </button>
+        )}
+        <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
+        </div>
         {ground ? <><PreGroundNote size={itsBag!.grindSize} method={effMethod} testId="re-ground"><p className="hint">{itsBag!.name} was bought ground, so there's no grinder to set.{f.grindSetting != null || bladeWords(f) ? " The recipe keeps its grind for other coffees." : ""}</p></PreGroundNote>
           {!isAiden && <div className="group">{category}</div>}</>
         : <div className="group">
@@ -566,26 +586,6 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         {grindMessage && <div className="hint" role="status">{grindMessage}</div>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="re-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="re-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>}
-        <div className="group">
-        <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
-          // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).
-          const roast = roastLevelOf(bag?.roastLevel, vocab.roastLevels)?.label ?? null;
-          setF((x) => ({ ...x, ...v, roastLevel: bag ? x.roastLevel ?? roast : x.roastLevel }));
-        }} />
-        <Field label="Written for a roast" htmlFor="re-roast" info={`Brew setup moves the grind for a bag of another roast (Settings → Grind for the roast). Not set: ${baselineLabel.toLowerCase()}.`}>
-          <select id="re-roast" value={f.roastLevel ?? ""} onChange={(e) => set("roastLevel", e.target.value || null)}>
-            <option value="">Not set</option>
-            {vocab.roastLevels.map((l) => <option key={l.id} value={l.label}>{l.label}</option>)}
-            {f.roastLevel && !vocab.roastLevels.some((l) => l.label === f.roastLevel) && <option value={f.roastLevel}>{f.roastLevel} (as entered)</option>}
-          </select>
-        </Field>
-        {pickedRoast && pickedRoast.label !== f.roastLevel && (
-          <button type="button" className="link" style={{ alignSelf: "flex-start", textAlign: "left" }} data-testid="re-roast-from-bag" onClick={() => set("roastLevel", pickedRoast.label)}>
-            Set to {pickedBag!.name}'s roast ({pickedRoast.label.toLowerCase()})
-          </button>
-        )}
-        <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
-        </div>
         <div className="group">
           {fitted ? <AidenAmountFields recipe={fitted} cold={cold} onChange={setAidenAmounts} idPrefix="re" />
             : <RatioFields held={held} idPrefix="re" waterLabel={effMethod === "espresso" ? "Yield" : "Water"} note={<>The steps' water targets follow the {effMethod === "espresso" ? "yield" : "water"}.</>} />}

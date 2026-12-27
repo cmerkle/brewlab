@@ -614,8 +614,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
   stack), except numbers edited together (coffee/water/ratio, coffee/water, a step's water/time, bag size/price), which
   share a row as `.cols` columns with the label above, all done in styles.css, so a field keeps its id and label. Put a new field of those forms in the right group. The groups and their
-  order are the same in every brew form (owner's choice 2026-12-26), Brew setup and Save to Brew Log included: what it is (name or date, recipe, brewer, filter; where the brewer isn't asked, the filter leads the grinder group) · grinder, grind category,
-  grind setting · coffee, roast, water recipe · amounts, ratio, temperature, time · drink · steps · who drank it, rating, notes, photos. Fields keep one name across them
+  order are the same in every brew form (owner's choice 2026-12-26), Brew setup and Save to Brew Log included: what it is (name or date, recipe, brewer, filter; where the brewer isn't asked, the filter leads the grinder group) · coffee, roast, water recipe · grinder, grind category,
+  grind setting (after the coffee: a pre-ground bag takes the grinder's place, and a roast moves the grind) · amounts, ratio, temperature, time · drink · steps · who drank it, rating, notes, photos. Fields keep one name across them
   ("Coffee", "Water recipe", "Water temperature"). Pre-ground swaps the grinder group for its note. A form that leaves a group out keeps the rest in this order; `tests/form-order.test.mjs` holds it.
 - **Brew timer steps move, the clock doesn't:** step start times are `stepTimes(steps, shifts)` (`src/shared/brew.ts`). *Next
   step now* (`nextStepNow`) adds a shift from the next step on, so later steps keep their durations; *Wait* (`waitFor`)

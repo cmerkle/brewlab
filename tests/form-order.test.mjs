@@ -13,14 +13,14 @@ const inOrder = (name, text, marks) => {
   }
 };
 
-test("brew forms: filter, grinder, coffee and water, amounts, temperature, time, drink, then the rest", () => {
+test("brew forms: coffee and water, grinder, amounts, temperature, time, drink, then the rest", () => {
   const dialog = read("ScaleDialog.tsx");
   const setup = dialog.slice(dialog.indexOf('phase === "setup" && ('), dialog.indexOf('phase === "aiden" && ('));
   const save = dialog.slice(dialog.indexOf('htmlFor="lg-dose"') - 3000);
-  inOrder("Brew setup", setup, ['filterPicker("sd-filter")', 'idPrefix="sd" onEditGrinder', 'grindField("sd-grind")', 'bagPicker("sd-bag")', 'waterPicker("sd-waterrec")', '<RatioFields', 'htmlFor="sd-temp"', 'data-testid="sd-target"', '<DrinkFields', "<StepList"]);
-  inOrder("Save to Brew Log", save, ['filterPicker("lg-filter")', 'grindField("lg-grind")', 'bagPicker("lg-bag")', 'waterPicker("lg-waterrec")', 'htmlFor="lg-dose"', 'id="lg-water"', 'htmlFor="lg-temp"', 'htmlFor="lg-time"', '<DrinkFields', "<StepRecordFields", "<WhoDrank", "<Stars", 'htmlFor="lg-notes"', "<BrewPhotoFields"]);
+  inOrder("Brew setup", setup, ['bagPicker("sd-bag")', 'waterPicker("sd-waterrec")', 'filterPicker("sd-filter")', 'idPrefix="sd" onEditGrinder', 'grindField("sd-grind")', '<RatioFields', 'htmlFor="sd-temp"', 'data-testid="sd-target"', '<DrinkFields', "<StepList"]);
+  inOrder("Save to Brew Log", save, ['bagPicker("lg-bag")', 'waterPicker("lg-waterrec")', 'filterPicker("lg-filter")', 'grindField("lg-grind")', 'htmlFor="lg-dose"', 'id="lg-water"', 'htmlFor="lg-temp"', 'htmlFor="lg-time"', '<DrinkFields', "<StepRecordFields", "<WhoDrank", "<Stars", 'htmlFor="lg-notes"', "<BrewPhotoFields"]);
   const log = read("BrewLog.tsx"), form = log.slice(log.indexOf('data-testid="brew-form"'));
-  inOrder("Log a brew / Edit brew", form, ['htmlFor="bl-date"', 'htmlFor="bl-recipe"', 'htmlFor="bl-brewer"', 'id="bl-filter"', 'htmlFor="bl-grinder"', 'htmlFor="bl-grind"', "<CoffeeField", 'id="bl-waterrec"', "<RatioFields", 'htmlFor="bl-temp"', 'htmlFor="bl-time"', "<DrinkFields", "<StepRecordFields", "<WhoDrank", "<Stars", 'htmlFor="bl-notes"', "<BrewPhotoFields"]);
+  inOrder("Log a brew / Edit brew", form, ['htmlFor="bl-date"', 'htmlFor="bl-recipe"', 'htmlFor="bl-brewer"', 'id="bl-filter"', "<CoffeeField", 'id="bl-waterrec"', 'htmlFor="bl-grinder"', 'htmlFor="bl-grind"', "<RatioFields", 'htmlFor="bl-temp"', 'htmlFor="bl-time"', "<DrinkFields", "<StepRecordFields", "<WhoDrank", "<Stars", 'htmlFor="bl-notes"', "<BrewPhotoFields"]);
   const recipes = read("Recipes.tsx"), editor = recipes.slice(recipes.indexOf('htmlFor="re-name"'));
-  inOrder("the recipe editor", editor, ['htmlFor="re-name"', 'htmlFor="re-brewer"', 'id="re-filter"', 'htmlFor="re-grinder"', "{!isAiden && category}", 'htmlFor="re-grind"', "<CoffeeField", 'htmlFor="re-roast"', 'id="re-waterrec"', "<RatioFields", 'htmlFor="re-temp"', 'htmlFor="re-target"', "<DrinkFields", "Steps</h3>", 'htmlFor="re-notes"']);
+  inOrder("the recipe editor", editor, ['htmlFor="re-name"', 'htmlFor="re-brewer"', 'id="re-filter"', "<CoffeeField", 'htmlFor="re-roast"', 'id="re-waterrec"', 'htmlFor="re-grinder"', "{!isAiden && category}", 'htmlFor="re-grind"', "<RatioFields", 'htmlFor="re-temp"', 'htmlFor="re-target"', "<DrinkFields", "Steps</h3>", 'htmlFor="re-notes"']);
 });
