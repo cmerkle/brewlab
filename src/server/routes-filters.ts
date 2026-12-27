@@ -6,7 +6,7 @@ import { visibleRow, visibleRows } from "./sharing.js";
 import { type DB, nowIso } from "./db.js";
 import { FilterSchema, FilterPackSchema, firstError, PastBrewsSchema } from "./schemas.js";
 import { loadBrewVocab, loadFilterCatalog, filterFromCatalog } from "./catalog.js";
-import { asksPlace, countable, readFilters, tidyFilters, type FilterPlace } from "../shared/coffeefilter.js";
+import { asksPlace, colorOf, countable, readFilters, tidyFilters, type FilterPlace } from "../shared/coffeefilter.js";
 
 const bad = (res: Response, msg: string, code = 400) => res.status(code).json({ error: msg });
 const fitsOf = (v: unknown): string[] => {
@@ -61,7 +61,7 @@ export function filterRouter(db: DB) {
     const odd = d.fits.find((f) => !known.has(f));
     if (odd) return { error: `Unknown filter shape "${odd}"` };
     return { row: {
-      name: d.name, brand: d.brand?.trim() || null, material: d.material, color: d.color ?? null, size: d.size?.trim() || null, fits: JSON.stringify([...new Set(d.fits)]),
+      name: d.name, brand: d.brand?.trim() || null, material: d.material, color: colorOf(d), size: d.size?.trim() || null, fits: JSON.stringify([...new Set(d.fits)]),
       packSize: d.packSize ?? null, notes: d.notes?.trim() || null, source: d.source?.trim() || null,
     }, stock: !countable(d) ? { stockCount: null, stockFrom: null } : d.count === undefined ? {} : { stockCount: d.count, stockFrom: d.count == null ? null : nowIso() } };
   };

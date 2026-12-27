@@ -78,6 +78,11 @@ test("add from the library, edit, make your own, delete", async () => {
   assert.match((await call("POST", "/filters", { name: "", material: "paper" })).body.error, /Name is required/);
   assert.equal((await call("POST", "/filters", { name: "X", material: "paper", source: "javascript:alert(1)" })).status, 400);
   assert.equal((await call("POST", "/filters", { name: "X", material: "paper", packSize: 1.5 })).status, 400);
+  // White / natural is about paper: another material has no color, also after a change from paper.
+  const tinted = (await call("POST", "/filters", { name: "Was paper", material: "paper", color: "white" })).body;
+  assert.equal(tinted.color, "white");
+  assert.equal((await call("PUT", `/filters/${tinted.id}`, { name: "Was paper", material: "metal", color: "white" })).body.color, null);
+  await call("DELETE", `/filters/${tinted.id}`);
   const own = (await call("POST", "/filters", { name: "Cloth sock", material: "cloth" })).body;
   assert.deepEqual(own.fits, []);
   assert.equal((await call("DELETE", `/filters/${own.id}`)).status, 200);

@@ -288,11 +288,11 @@ export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, wa
               {FILTER_MATERIALS.map((m) => <option key={m} value={m}>{MATERIAL_LABELS[m]}</option>)}
             </select>
           </Field>
-          <Field label="Color" htmlFor="fe-color">
+          {f.material === "paper" && <Field label="Color" htmlFor="fe-color">
             <select id="fe-color" value={f.color ?? ""} onChange={(e) => set("color", (e.target.value || null) as typeof f.color)}>
-              <option value="">None</option>{FILTER_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
+              <option value="">Not set</option>{FILTER_COLORS.map((c) => <option key={c} value={c}>{COLOR_LABELS[c]}</option>)}
             </select>
-          </Field>
+          </Field>}
           <Field label="Shape" htmlFor="fe-shape" info="Matches the filter to the brewers that take this shape. One shape can fit several brewers.">
             <select id="fe-shape" value={f.shape} onChange={(e) => set("shape", e.target.value)}><ShapeOptions cat={cat} value={f.shape} none="Not set" /></select>
           </Field>

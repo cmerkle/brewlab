@@ -24,9 +24,11 @@ export function filterFitsBrewer(fits: string[], brewer: { filterFits?: FilterFi
 export const brewersTaking = <G extends { type: string; filterFits?: FilterFit[] | null }>(fits: string[], gear: G[]) =>
   gear.filter((g) => g.type === "brewer" && filterFitsBrewer(fits, g) === true);
 
+/** White or natural says how a paper was bleached: other materials have no color. */
+export const colorOf = (f: { material: FilterMaterial; color?: FilterColor | null }): FilterColor | null => (f.material === "paper" ? f.color ?? null : null);
 /** "White paper", "Metal". */
 export const materialWords = (f: { material: FilterMaterial; color?: FilterColor | null }) =>
-  f.color ? `${f.color === "white" ? "White" : "Natural"} ${MATERIAL_LABELS[f.material].toLowerCase()}` : MATERIAL_LABELS[f.material];
+  colorOf(f) ? `${f.color === "white" ? "White" : "Natural"} ${MATERIAL_LABELS[f.material].toLowerCase()}` : MATERIAL_LABELS[f.material];
 
 /* ---------- How many are left ---------- */
 

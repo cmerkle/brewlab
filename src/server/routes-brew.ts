@@ -42,7 +42,7 @@ import { aidenWaterText, basketAt, fitAidenWater } from "../shared/aidenwater.js
 import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { filterRow, filterValues } from "./routes-filters.js";
-import { asksPlace, filterField, filterFitsBrewer, filtersKey, filtersWords, readFilters, tidyFilters } from "../shared/coffeefilter.js";
+import { asksPlace, colorOf, filterField, filterFitsBrewer, filtersKey, filtersWords, readFilters, tidyFilters } from "../shared/coffeefilter.js";
 import { usedFilter } from "../shared/filtertime.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
@@ -1722,7 +1722,9 @@ export function brewRouter(db: DB) {
     });
     const fcat = loadFilterCatalog();
     out.filters = each(out.filters, (d) => {
-      if (d.editId != null && !visibleRow(db, uid, "filters", d.editId)) { warn("A change to a filter you can't see was left out."); return false; }
+      const was: any = d.editId != null ? visibleRow(db, uid, "filters", d.editId) : null;
+      if (d.editId != null && !was) { warn("A change to a filter you can't see was left out."); return false; }
+      d.color = colorOf({ material: d.material ?? was?.material ?? "paper", color: d.color });
       if (d.shape != null && !fcat.shapes.some((s) => s.id === d.shape)) { d.shape = null; warn("The shape it named isn't one Brewlab knows, so pick one in the editor."); }
       if (d.libraryId == null) return true;
       const f = d.editId == null ? fcat.filters.find((x) => x.id === d.libraryId) : undefined;

@@ -71,6 +71,9 @@ try {
   await page.getByText("Give the filter a name.").waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.id), "fe-name", "the missing name gets the focus");
   await page.fill("#fe-name", "Mesh cone");
+  assert.equal(await page.locator("#fe-color").count(), 1);
+  await page.selectOption("#fe-material", "metal");
+  assert.equal(await page.locator("#fe-color").count(), 0, "color is asked for paper only");
   answer = false;
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.equal(await page.inputValue("#fe-name"), "Mesh cone", "unsaved edits are asked about"); answer = true;

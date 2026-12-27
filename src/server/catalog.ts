@@ -549,7 +549,7 @@ export const CatalogFilter = z.object({
     source: httpsUrl.optional(),
   })).min(1),
   source: httpsUrl,
-});
+}).refine((f) => !f.color || f.material === "paper", { message: "only paper has a color (white or natural)", path: ["color"] });
 export type CatalogFilterT = z.infer<typeof CatalogFilter>;
 
 let shapeCache: { shapes: FilterShape[]; errors: string[] } | null = null;

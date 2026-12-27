@@ -12,6 +12,7 @@ import path from "node:path";
 import { type DB, nowIso, deriveStatus } from "./db.js";
 import { AUTOMATIC_KINDS, toGrindNumber } from "../shared/grind.js";
 import { splitTags } from "../shared/stash.js";
+import { colorOf } from "../shared/coffeefilter.js";
 import { CATALOG_DIR, loadCatalog, catalogGear, catalogRecipe, gearFromCatalog, renderTemplate, rangeInfoFromCatalog, catalogWater, waterFromTemplate, loadFilterCatalog, filterFromCatalog, filterShapes, type OwnedGear, type GearRangeInfo } from "./catalog.js";
 
 /** A blade grinder's size and time on a seed recipe or brew (only when the file has them). */
@@ -162,7 +163,7 @@ export function runSeed(db: DB, dir = SEED_DIR): SeedReport {
       if (odd) throw new Error(`filters.json: unknown filter shape "${odd}"`);
       const v = line && size ? { ...filterFromCatalog(line, size), ...(x.name ? { name: x.name } : {}) } : { ...p!.data!, fits: JSON.stringify(p!.data!.fits) };
       upsert(db, "coffee_filters", {
-        id: x.id, name: v.name, brand: v.brand ?? null, material: v.material, color: v.color ?? null, size: v.size ?? null, fits: v.fits, packSize: v.packSize ?? null,
+        id: x.id, name: v.name, brand: v.brand ?? null, material: v.material, color: colorOf(v), size: v.size ?? null, fits: v.fits, packSize: v.packSize ?? null,
         notes: v.notes ?? null, source: v.source ?? null, catalogId: line?.id ?? null, catalogSize: size?.label ?? null, catalogVersion: line?.version ?? null,
         createdAt: x.createdAt ?? t, updatedAt: x.updatedAt ?? t,
       });

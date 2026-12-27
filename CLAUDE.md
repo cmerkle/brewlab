@@ -703,7 +703,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`[{fit, methods?}]`; NULL = follow the library, filled by `fillGearFilterFits`; `[]` = none, kept). A mismatch only affects order, never blocks. Library:
   `catalog/filters/<id>.json`, one per product line with `sizes`, every entry sourced from the **maker's own page** (retailer listings disagree). A
   maker's speed claim is never used in a calculation. Saving uses the server's answer (`setFilters`), never a reload that can fail and invite a second tap;
-  whether you have a size comes from your own list. Seed: `filters.json` (`{id, library, size}` or written out); a reseed keeps a brewer's own `filterFits`. `color` is white / natural, not bleached: several makers call their white paper bleach-free.
+  whether you have a size comes from your own list. Seed: `filters.json` (`{id, library, size}` or written out); a reseed keeps a brewer's own `filterFits`. `color` is for paper only (`colorOf`; owner, 2026-12-27) and is white / natural, not bleached: several makers call their white paper bleach-free.
   `tests/filters.test.mjs`, `tests/e2e/filters.mjs`.
   **On recipes and brews** (`filters` JSON, `UsedFilter[]` ≤ `MAX_USED`; owner-approved plan 2026-12-26): three states, NULL = not recorded, `[]` = No filter,
   a list = `{id, name, n, place}` (`place` top/bottom only for `filterPlaceMethods`). `filterValues` (routes-filters.ts) names them server-side; renaming a filter
