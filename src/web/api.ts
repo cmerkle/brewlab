@@ -183,6 +183,8 @@ export interface Recipe {
   /** What you set on the grinder, as a plain number (units come from the grinder). */
   grindSetting: number | null;
   grindSecondary?: string | null;
+  /** For coffee bought ground (no grinder; `grindSize` is its size); null = as its coffee is (`recipeGround`). */
+  preGround?: boolean | null;
   /** On a blade grinder: how coarse, and how long it ran in seconds (src/shared/blade.ts). */
   grindSize?: GrindSize | null;
   grindTimeSec?: number | null;

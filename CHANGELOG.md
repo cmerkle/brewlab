@@ -48,6 +48,7 @@
 - **Pre-ground coffee.** A bag can be whole beans or pre-ground, with an optional grind size from extra fine to extra coarse. Brewing a pre-ground
   bag leaves out the grinder and grind setting, and warns when the size doesn't suit the brewer (fine coffee in a pour-over, say). The recipe
   keeps its own setting for other coffees. The brew records that it was pre-ground, and how coarsely.
+- No bag from your Stash? Recipes, Brew setup, Save to Brew Log and Log a brew then have a Whole bean / Pre-ground switch of their own. A recipe can be saved for pre-ground coffee.
 - For pre-ground coffee, the recipe picker lists recipes that suit its size first, What should I brew? leaves out the ones that don't, and For next time,
   Next cup and Recommend a brew don't suggest changing the grind. Filters, Insights, the assistant, links and photos of bags, Brewlab JSON
   and CoffeeJSON know about it too.

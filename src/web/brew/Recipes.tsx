@@ -1,6 +1,6 @@
-import { preGroundWords, sizeLabel } from "../../shared/grindsize";
+import { groundWith, preGroundWords, recipeGround, sizeLabel, type GrindSize } from "../../shared/grindsize";
 import { bladeWords, byBlade, isBlade } from "../../shared/blade";
-import { BladeFields, PreGroundNote, bladeValue, usualSize } from "./GrindFields";
+import { BladeFields, GroundFields, bladeValue, beansChange, groundValue, usualSize, type GroundValue } from "./GrindFields";
 import { useBrewVocab } from "./Advice";
 import { drinkWords } from "../../shared/drinks";
 import { filterNames, filtersWords, type FiltersUsed } from "../../shared/coffeefilter";
@@ -36,7 +36,7 @@ import { ActiveFilters, BagFilterChip, FilterButton, FilterSheet } from "../filt
 const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
   { id: "brewer", label: "Brewer", get: (r) => r.brewerName ?? "Other" },
   { id: "method", label: "Grind category", get: (r) => (r.method ? METHOD_LABELS[r.method] : null) },
-  { id: "grinder", label: "Grinder", get: (r) => r.grinderName },
+  { id: "grinder", label: "Grinder", get: (r) => groundWith({ preGround: r.preGround, grinderName: r.grinderName }) },
   { id: "grindSize", label: "Grind size", get: (r) => sizeLabel(r.grindSize) },
   { id: "coffee", label: "Coffee", get: (r) => r.coffee },
   { id: "filter", label: "Coffee filter", get: (r) => filterNames(r.filters) },
@@ -204,8 +204,8 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
   const method = r.method !== usual ? r.method : null;
   const grinder = gear.find((g) => g.id === r.grinderId)?.name ?? r.grinderName;
   const choice = grindFor(r, grinderId, grinders, gear);
-  // A linked bag bought ground: no grinder or setting (the recipe keeps its own for another coffee).
-  const ground = preGroundWords(bag);
+  // For ground coffee (its own, or its bag's): no grinder or setting. With only the bag ground, the recipe keeps its own for another coffee.
+  const ground = preGroundWords(recipeGround(r, bag));
   const grind = ground ?? grindLabel({ grinderId: choice.grinderId, grinderName: choice.grinderName, grindSetting: choice.setting, grindSize: choice.grindSize, grindTimeSec: choice.grindTimeSec }, gear, false);
   const chips: { icon: Metric["key"]; label: string; value: string }[] = [
     { icon: "dose", label: espresso ? "Dose → yield" : "Dose → water", value: `${fmtG(r.doseG)} → ${fmtG(r.waterG)} g` },
@@ -341,7 +341,10 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     grinderName: source?.grinderName ?? null,
     grindSetting: source?.grindSetting ?? null as number | null,
     grindSecondary: source?.grindSecondary ?? "",
-    ...bladeValue(source),
+    ...bladeValue(source?.preGround ? null : source),
+    // Beans: set here, or null = as its coffee is. The size is the ground coffee's, kept apart from a blade grinder's.
+    preGround: (source?.preGround ?? null) as boolean | null,
+    groundSize: (source?.preGround ? source.grindSize ?? null : null) as GrindSize | null,
     steps: (source?.steps ?? (initial ? [] : [{ label: "Pour to 320g", targetWaterG: 320, atSec: 0, detail: "" }])) as Step[],
     notes: source?.notes ?? "",
     inventoryId: source?.inventoryId ?? null as number | null,
@@ -352,6 +355,8 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     targetSec: source?.targetSec ?? null as number | null,
     ...drinkValue(source),
     ...((resume?.f ?? {}) as {}),
+    // A suggested change gives one size: the ground coffee's when that's what it is.
+    ...(resume?.f && !("groundSize" in resume.f) && ((resume.f as Partial<Recipe>).preGround ?? recipe?.preGround) ? { groundSize: ((resume.f as Partial<Recipe>).grindSize ?? recipe?.grindSize ?? null) as GrindSize | null, ...bladeValue(null) } : {}),
   }));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -426,9 +431,17 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     if (moved != null) grindOrigin.current = { grinderId: f.grinderId, grindSetting: moved, ...bladeValue(null) };
     if (f.grindSetting != null) setGrindMessage(moved != null ? `Moved to the same place in the grinder's range for ${METHOD_LABELS[to].toLowerCase()}. A starting point.` : `Check the setting: it was for ${METHOD_LABELS[effMethod].toLowerCase()}.`);
   }, [isAiden, cold]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Its coffee was bought ground: no grinder is asked for. An existing setting is kept for another coffee; a new recipe doesn't save the preselected grinder.
-  const itsBag = bags.find((b) => b.id === f.inventoryId), ground = Boolean(itsBag?.preGround);
-  const noGrinder = ground && !recipe && f.grindSetting == null ? { grinderId: null, grinderName: null, grindSecondary: "", ...bladeValue(null) } : {};
+  // For ground coffee no grinder is asked for: set here, it's saved without one; when only its bag is ground, an existing setting is kept for
+  // another coffee (a new recipe doesn't save the preselected grinder).
+  const itsBag = bags.find((b) => b.id === f.inventoryId);
+  const beans = groundValue(recipeGround({ preGround: f.preGround, grindSize: f.groundSize, inventoryId: f.inventoryId }, itsBag)), ground = beans.preGround;
+  const setBeans = (to: GroundValue) => setF((x) => {
+    // Back to how its coffee is: it follows the coffee again.
+    const its = groundValue(itsBag), v = beansChange(to, beans, its), same = v.preGround === its.preGround && (!v.preGround || v.grindSize === its.grindSize);
+    return { ...x, preGround: same ? null : v.preGround, groundSize: v.preGround && !same ? v.grindSize : null };
+  });
+  const noGrinder = f.preGround ? { grinderId: null, grinderName: null, grindSetting: null, grindSecondary: "", grindSize: f.groundSize, grindTimeSec: null }
+    : ground && !recipe && f.grindSetting == null ? { grinderId: null, grinderName: null, grindSecondary: "", ...bladeValue(null) } : {};
   const out = fitted ? { ...f, ...noGrinder, doseG: fitted.doseG, waterG: fitted.waterG, tempC: fitted.tempC, steps: fitted.steps, method: cold ? f.method : fitted.method as Method } : { ...f, ...noGrinder };
   const itsGrinder = grinders.find((g) => g.id === f.grinderId), blade = byBlade(itsGrinder, f);
   const brewVocab = useBrewVocab();
@@ -502,7 +515,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
     if (problem) { showPlanError(problem); return; }
     const brewer = brewers.find((g) => g.id === f.brewerId), grinder = grinders.find((g) => g.id === f.grinderId);
     onBrew?.({ ...out, ...finalTarget, recipeId: id, name: f.name, brewerName: brewer?.name ?? f.brewerName, grinderName: out.grinderId == null ? out.grinderName : grinder?.name ?? f.grinderName,
-      doseG: out.doseG!, waterG: out.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: f.grindSecondary || null, notes: f.notes || null }, mode);
+      doseG: out.doseG!, waterG: out.waterG!, steps: finalSteps, coffee: f.coffee || null, grindSecondary: out.grindSecondary || null, notes: f.notes || null }, mode);
   };
 
   const brewerMissing = f.brewerId && !brewers.some((b) => b.id === f.brewerId);
@@ -544,8 +557,11 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {
           // The bag's roast fills an empty "Written for a roast"; one you chose is kept (the button below offers the bag's).
           const roast = roastLevelOf(bag?.roastLevel, vocab.roastLevels)?.label ?? null;
-          setF((x) => ({ ...x, ...v, roastLevel: bag ? x.roastLevel ?? roast : x.roastLevel }));
+          // Another coffee says for itself whether it's ground.
+          setF((x) => ({ ...x, ...v, ...(bag && bag.id !== x.inventoryId ? { preGround: null, groundSize: null } : {}), roastLevel: bag ? x.roastLevel ?? roast : x.roastLevel }));
         }} />
+        <GroundFields idPrefix="re" bag={itsBag} value={beans} method={effMethod} onChange={setBeans} />
+        {ground && !f.preGround && (f.grindSetting != null || bladeWords(f)) && <p className="hint" data-testid="re-ground-kept">The recipe keeps its grind for other coffees.</p>}
         <Field label="Written for a roast" htmlFor="re-roast" info={`Brew setup moves the grind for a bag of another roast (Settings → Grind for the roast). Not set: ${baselineLabel.toLowerCase()}.`}>
           <select id="re-roast" value={f.roastLevel ?? ""} onChange={(e) => set("roastLevel", e.target.value || null)}>
             <option value="">Not set</option>
@@ -560,8 +576,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
         )}
         <WaterSelect id="re-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         </div>
-        {ground ? <><PreGroundNote size={itsBag!.grindSize} method={effMethod} testId="re-ground"><p className="hint">{itsBag!.name} was bought ground, so there's no grinder to set.{f.grindSetting != null || bladeWords(f) ? " The recipe keeps its grind for other coffees." : ""}</p></PreGroundNote>
-          {!isAiden && <div className="group">{category}</div>}</>
+        {ground ? !isAiden && <div className="group">{category}</div>
         : <div className="group">
           <Field label="Grinder" htmlFor="re-grinder">
             <select id="re-grinder" value={f.grinderId ?? ""} onChange={(e) => { const id = e.target.value || null; if (id === f.grinderId) return;

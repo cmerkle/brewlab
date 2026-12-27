@@ -41,7 +41,7 @@ try {
   const recipe = await request("POST", "recipes", { name: "Office pot", brewerId: drip.id, method: "batch", doseG: 70, waterG: 1200, tempC: null, targetSec: 400, steps });
 
   await openBrew(recipe.id);
-  ok(await page.getByRole("heading", { name: "Pours" }).count() === 0 && await page.locator("#sd-temp").count() === 0, "Brew setup has no pours, and no temperature the recipe doesn't have");
+  ok(await page.getByRole("heading", { name: "Steps" }).count() === 0 && await page.locator("#sd-temp").count() === 0, "Brew setup has no pours, and no temperature the recipe doesn't have");
   await page.fill("#sd-water", "900");
   await page.locator("#sd-water").blur();
   ok(await page.locator("#sd-timing").count() === 0 && await page.inputValue("#sd-dose") === "52.5", "another amount: the ratio holds, with no step timing to adjust");

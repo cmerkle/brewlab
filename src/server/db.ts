@@ -440,6 +440,8 @@ function migrate(db: DB) {
   }
   // A blade grinder's grind: a size and how long it ran, in place of a dial setting (src/shared/blade.ts). Brews have the size above.
   if (!has("recipes", "grindSize")) db.exec("ALTER TABLE recipes ADD COLUMN grindSize TEXT");
+  // A recipe for coffee bought ground (its size above): 1, or 0 for whole beans; null = as its coffee is.
+  if (!has("recipes", "preGround")) db.exec("ALTER TABLE recipes ADD COLUMN preGround INTEGER");
   for (const t of ["recipes", "brews"]) if (!has(t, "grindTimeSec")) db.exec(`ALTER TABLE ${t} ADD COLUMN grindTimeSec INTEGER`);
   if (!has("picks", "components")) db.exec("ALTER TABLE picks ADD COLUMN components TEXT");
   // A pick's price is in the roaster's currency; every one from before was USD.

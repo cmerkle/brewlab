@@ -20,27 +20,27 @@ export function GrindSizeSelect({ id, value, onChange, label = "Grind size", inf
   </Field>;
 }
 
-/** Whole bean or pre-ground, and its size: a bag's, or a brew's without a bag. */
-export function GroundFields({ idPrefix, value, onChange }: { idPrefix: string; value: GroundValue; onChange: (v: GroundValue) => void }) {
+/** A change to Beans: switched back to how the coffee comes (`its`), it takes that coffee's size again. */
+export const beansChange = (v: GroundValue, now: GroundValue, its: GroundValue): GroundValue => (v.preGround !== now.preGround && v.preGround === its.preGround ? its : v);
+
+/**
+ * "Beans", under the coffee in every brew form and on a bag: whole bean or pre-ground, and its size. It belongs to the coffee: with one from
+ * the Stash (`bag`) the row only says it, unless this brew or recipe says otherwise (then it can be put right). `method` (a brew's or
+ * recipe's) warns when the size doesn't suit it. Pre-ground coffee leaves out the grinder and its setting.
+ */
+export function GroundFields({ idPrefix, value, onChange, method, bag }: { idPrefix: string; value: GroundValue; onChange: (v: GroundValue) => void; method?: Method | null; bag?: { preGround?: boolean | null; grindSize?: string | null } | null }) {
+  const vocab = useBrewVocab(), warning = value.preGround && method ? sizeWarning(value.grindSize, method, vocab) : null;
+  const its = groundValue(bag), said = bag != null && its.preGround === value.preGround && (!value.preGround || its.grindSize === value.grindSize);
   return <>
-    <Field label="Beans" htmlFor={`${idPrefix}-ground`}>
+    {said ? <div className="field static-row" data-testid={`${idPrefix}-beans`}><span className="label">Beans</span><span className="muted">{preGroundWords(value) ?? "Whole bean"}</span></div> : <><Field label="Beans" htmlFor={`${idPrefix}-ground`}>
       <div className="seg big" role="group" aria-label="Beans" id={`${idPrefix}-ground`}>
         {([false, true] as const).map((v) => <button key={String(v)} type="button" className={value.preGround === v ? "on" : ""} aria-pressed={value.preGround === v}
-          data-testid={`${idPrefix}-${v ? "pre-ground" : "whole-bean"}`} onClick={() => onChange({ ...value, preGround: v })}>{v ? "Pre-ground" : "Whole bean"}</button>)}
+          data-testid={`${idPrefix}-${v ? "pre-ground" : "whole-bean"}`} onClick={() => { if (value.preGround !== v) onChange({ preGround: v, grindSize: null }); }}>{v ? "Pre-ground" : "Whole bean"}</button>)}
       </div>
     </Field>
     {value.preGround && <GrindSizeSelect id={`${idPrefix}-grind-size`} value={value.grindSize} onChange={(grindSize) => onChange({ ...value, grindSize })}
-      info="As the bag says, or the closest by eye. Brewlab tells you when it doesn't suit how you're brewing." />}
-  </>;
-}
-
-/** In place of the grinder and its setting for pre-ground coffee: how it's ground, and a warning when that doesn't suit the method. */
-export function PreGroundNote({ size, method, testId, children }: { size: string | null | undefined; method: Method | null; testId: string; children?: React.ReactNode }) {
-  const warning = sizeWarning(size, method, useBrewVocab());
-  return <>
-    <dl className="card rows"><div data-testid={testId}><dt>Grind</dt><dd>{preGroundWords({ preGround: true, grindSize: size })}</dd></div></dl>
-    {children}
-    {warning && <div className="note" role="status" data-testid={`${testId}-warning`}>{warning}</div>}
+      info="As the bag says, or the closest by eye. Brewlab tells you when it doesn't suit how you're brewing." />}</>}
+    {warning && <div className="note" role="status" data-testid={`${idPrefix}-ground-warning`}>{warning}</div>}
   </>;
 }
 

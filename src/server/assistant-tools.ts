@@ -3,7 +3,7 @@ import { bladeWords, isBlade, lastBladeUse, runTime } from "../shared/blade.js";
 // in its prompt. Every tool runs as the person asking (visibleRows / recipeScope / brewLog), returns
 // plain JSON and never writes. A small snapshot (gear, the Stash, recipe names, the latest brews) still
 // goes in the prompt so the model knows what exists; the tools give the details and everything older.
-import { groundWith, preGroundWords, sizeWarning } from "../shared/grindsize.js";
+import { groundWith, preGroundWords, recipeGround, sizeWarning } from "../shared/grindsize.js";
 import { basketAt, coffeeFor, fitAidenWater } from "../shared/aidenwater.js";
 import { fmtElevation } from "../shared/elevation.js";
 import { fmtTarget, scaleTarget, targetWords } from "../shared/target.js";
@@ -161,7 +161,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
     // Steps that went differently from the plan (over/under-poured, started late/early); get_brew has every step.
     ...(timelineDiffs(b.timeline, b.steps).length ? { offPlan: timelineDiffs(b.timeline, b.steps) } : {}) });
   const recipeBrief = (r: any) => ({ id: r.id, name: r.name, brewerName: r.brewerName, grinderName: r.grinderName, method: r.method, coffee: r.coffee, bagId: r.inventoryId,
-    doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, ...bladeFields(r), waterName: r.waterName ?? null, favorite: r.favorite,
+    doseG: r.doseG, waterG: r.waterG, tempC: r.tempC, grindSetting: r.grindSetting, ...(r.preGround ? { preGround: true, grindSize: r.grindSize ?? null } : bladeFields(r)), waterName: r.waterName ?? null, favorite: r.favorite,
     ...(r.drink || r.milkG != null || r.milkType ? { drink: r.drink ?? null, milkG: r.milkG ?? null, milkType: r.milkType ?? null } : {}),
     ...(r.targetSec != null ? { targetSec: r.targetSec } : {}), ...(r.owner ? { owner: r.owner, editable: false } : {}) });
 
@@ -589,15 +589,16 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const bagRow = a.bagId != null ? visibleRow(db, uid, "stash", a.bagId) : r.inventoryId != null ? visibleRow(db, uid, "stash", r.inventoryId) : null;
         if (a.bagId != null && !bagRow) return { label: "Brew setup", result: { error: "No bag with that id is visible to this person." } };
         // A pre-ground bag has no grinder or setting; its size is checked against what the method usually takes.
-        const ground = Boolean(bagRow?.preGround);
+        const itsGround = recipeGround(r, bagRow as any), ground = Boolean(itsGround.preGround);
         if (ground) {
           setting = null;
           why.length = 0;
           if (onAiden) why.push(...asAidenRecipe({ ...r, method: r.method ?? brewer?.defaultMethod ?? null }, r.aidenProfile, settings.aidenWater).notes);
           why.push("This coffee was bought ground, so there's no grinder or grind setting.");
-          const w = sizeWarning(bagRow.grindSize, method, loadBrewVocab().vocab);
+          const w = sizeWarning(itsGround.grindSize, method, loadBrewVocab().vocab);
           if (w) why.push(w);
         }
+        if (!ground && r.preGround) why.push("The recipe is for ground coffee, so it has no grind setting to start from.");
         if (target && method && setting != null) {
           const roast = roastGrindMove(target, method, setting, roastLevelOf(bagRow?.roastLevel, levels), roastLevelOf(r.roastLevel, levels), levels, settings.roastNudge);
           const doseMove = method !== written ? 0 : doseGrindMove(target, method, setting, r.doseG, dose, settings.doseNudge);
@@ -610,7 +611,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const steps = onAiden?.steps ?? scaleStepTimes(water !== r.waterG ? scaleSteps(r.steps as Step[], r.waterG, water) : r.steps, factor);
         const targetSec = scaleTarget(r.targetSec, factor); // the target moves with the steps, like Brew setup's
         return { label: `Brew setup for ${r.name}`, result: { recipe: { id: r.id, name: r.name }, method, doseG: dose, waterG: water, ratio: `1:${(water / dose).toFixed(1)}`, tempC: onAiden ? onAiden.tempC : r.tempC, ...(onAiden ? { aiden: onAiden.aiden } : {}),
-          grinder: target && !ground ? { id: target.id, name: target.name } : null, ...(ground ? { preGround: true, grindSize: bagRow.grindSize ?? null } : isBlade(target) ? { grindSize: bladeSize, grindTimeSec: sameBlade ? r.grindTimeSec ?? null : null, ...(last ? { lastTimed: { grindTimeSec: last.grindTimeSec, grindSize: last.grindSize ?? null, doseG: last.doseG, method: last.method, rating: last.rating ?? null } } : {}) } : {}), grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
+          grinder: target && !ground ? { id: target.id, name: target.name } : null, ...(ground ? { preGround: true, grindSize: itsGround.grindSize ?? null } : isBlade(target) ? { grindSize: bladeSize, grindTimeSec: sameBlade ? r.grindTimeSec ?? null : null, ...(last ? { lastTimed: { grindTimeSec: last.grindTimeSec, grindSize: last.grindSize ?? null, doseG: last.doseG, method: last.method, rating: last.rating ?? null } } : {}) } : {}), grindSetting: setting, grind: target && setting != null ? fmtGrind(setting, target) : null,
           hasRange: Boolean(!ground && target && method && rangeFor(target, method)), bag: bagRow ? { id: bagRow.id, name: bagRow.name, roastLevel: bagRow.roastLevel } : null, why, steps,
           ...(targetSec != null ? { targetSec, target: fmtTarget(targetSec) } : {}),
           // The drink it makes, as the recipe has it: Brew setup scales the shot, not the milk.
