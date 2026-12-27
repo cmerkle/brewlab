@@ -38,7 +38,7 @@ import { PERIODS, periodRange, inRange, kpis, rankBy, bestRated, brewBag, brewDa
 import { caffeineShareMg } from "../shared/caffeine.js";
 import { decafWords } from "../shared/decaffeination.js";
 import { timelineDiffs, timelineLines } from "../shared/timeline.js";
-import { normalizeDrink, normalizeMilk } from "../shared/drinks.js";
+import { drinkOrEspresso, normalizeDrink, normalizeMilk } from "../shared/drinks.js";
 /** The drink words (catalog/brew-vocab.json), and a drink or milk compared in the list's spelling, case folded. */
 const sameWord = (a: string | null | undefined, b: string | null) => b != null && a != null && fold(a) === fold(b);
 import { httpUrl } from "../shared/url.js";
@@ -256,10 +256,10 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const bv = loadBrewVocab().vocab;
         let list = allBrews().filter((b: any) => (a.bagId == null || b.inventoryId === a.bagId) && (a.recipeId == null || b.recipeId === a.recipeId)
           && (a.brewerId == null || b.brewerId === a.brewerId) && (a.grinderId == null || b.grinderId === a.grinderId) && (a.waterId == null || b.waterId === a.waterId) && (a.filterId == null || (b.filters ?? []).some((f: any) => f.id === a.filterId)) && (a.method == null || b.method === a.method)
-          && (a.drink == null || sameWord(b.drink, normalizeDrink(a.drink, bv))) && (a.milk == null || sameWord(b.milkType, normalizeMilk(a.milk, bv)))
+          && (a.drink == null || sameWord(drinkOrEspresso(b, b.method), normalizeDrink(a.drink, bv))) && (a.milk == null || sameWord(b.milkType, normalizeMilk(a.milk, bv)))
           && (a.from == null || localDayOf(b.brewedAt) >= a.from) && (a.to == null || localDayOf(b.brewedAt) <= a.to)
           && (a.minRating == null || (b.rating != null && b.rating >= a.minRating)) && (a.maxRating == null || (b.rating != null && b.rating <= a.maxRating))
-          && matches(a.query, b.coffee, b.recipeName, b.brewerName, b.grinderName, b.waterName, filterNames(b.filters), b.method, b.drink, b.milkType, b.notes, b.tasteTags, b.processTags, Object.values(scaleWords(b.sliders) ?? {})));
+          && matches(a.query, b.coffee, b.recipeName, b.brewerName, b.grinderName, b.waterName, filterNames(b.filters), b.method, drinkOrEspresso(b, b.method), b.milkType, b.notes, b.tasteTags, b.processTags, Object.values(scaleWords(b.sliders) ?? {})));
         if (a.sort === "oldest") list = [...list].reverse();
         if (a.sort === "rating") list = [...list].sort((x: any, y: any) => (y.rating ?? -1) - (x.rating ?? -1));
         const rated = list.filter((b: any) => b.rating != null);
@@ -292,7 +292,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
       preloadWhen: /\b(recipes?|ratio|grind|dose|method|pours?|steps?|bloom|temp(erature)?)\b/i,
       run: (a) => {
         const list = allRecipes().filter((r: any) => (a.method == null || r.method === a.method) && (a.brewerId == null || r.brewerId === a.brewerId)
-          && (a.bagId == null || r.inventoryId === a.bagId) && matches(a.query, r.name, r.coffee, r.brewerName, r.grinderName, filterNames(r.filters), r.method, r.drink, r.milkType, r.notes));
+          && (a.bagId == null || r.inventoryId === a.bagId) && matches(a.query, r.name, r.coffee, r.brewerName, r.grinderName, filterNames(r.filters), r.method, drinkOrEspresso(r, r.method), r.milkType, r.notes));
         const p = page(list, a.offset, a.limit);
         return { label: "recipes", result: { ...p, items: p.items.map(recipeBrief) } };
       },

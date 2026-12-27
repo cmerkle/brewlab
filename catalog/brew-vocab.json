@@ -119,8 +119,8 @@
   "filterBuiltInMethods": ["espresso", "moka", "immersion", "coldbrew"],
   "drinksAbout": "What an espresso or moka brew was made into (asked for the drinkMethods only). A milk drink's milkG is a typical amount in grams, shown as a hint and never filled in for you. Aliases are matched when a drink is saved; anything else is kept as typed.",
   "drinkMethods": ["espresso", "moka"],
-  "methodDrinksAbout": "What Insights' Drinks card calls a brew with no drink or milk recorded, by grind category; one left out (espresso) counts as not recorded. Never saved on the brew.",
-  "methodDrinks": { "pourover": "Filter coffee", "batch": "Filter coffee", "aeropress": "Filter coffee", "rapid": "Filter coffee", "immersion": "Filter coffee", "coldbrew": "Cold brew", "turkish": "Turkish coffee", "moka": "Moka coffee" },
+  "methodDrinksAbout": "What Insights' Drinks card calls a brew with no drink or milk recorded, by grind category; one left out counts as not recorded. Never saved on the brew.",
+  "methodDrinks": { "espresso": "Espresso", "pourover": "Filter coffee", "batch": "Filter coffee", "aeropress": "Filter coffee", "rapid": "Filter coffee", "immersion": "Filter coffee", "coldbrew": "Cold brew", "turkish": "Turkish coffee", "moka": "Moka coffee" },
   "drinks": [
     { "label": "Espresso", "aliases": ["shot", "doppio"] },
     { "label": "Ristretto" },

@@ -17,6 +17,7 @@ import { exportItem } from "../ItemsTransfer";
 import { AiDraftNote, AI_EDIT_NOTE, useReportEdits, type DraftProps } from "./AiDraft";
 import { askAssistant, useAssistantAvailable } from "./askAssistant";
 import { useMe } from "../Auth";
+import { drinkOrEspresso } from "../../shared/drinks";
 import { reopenFor, useKeepForReload, type Reopen } from "../reopen";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError, type Brew, type Recipe } from "../api";
@@ -41,7 +42,7 @@ const RECIPE_FACETS: readonly FacetDef<Recipe>[] = [
   { id: "grindSize", label: "Grind size", get: (r) => sizeLabel(r.grindSize) },
   { id: "coffee", label: "Coffee", get: (r) => r.coffee },
   { id: "filter", label: "Coffee filter", get: (r) => filterNames(r.filters) },
-  { id: "drink", label: "Drink", get: (r) => r.drink },
+  { id: "drink", label: "Drink", get: (r) => drinkOrEspresso(r, r.method) },
   { id: "milk", label: "Milk", get: (r) => r.milkType },
   { id: "owner", label: "From", get: (r) => (r.mine === false ? r.owner ?? "Someone" : "You") },
 ];
@@ -75,7 +76,7 @@ export function Recipes({ onEditGrinder, bagId = null }: { onEditGrinder: (id: s
 
   const matchesQuery = (r: Recipe) => {
     const needle = q.trim().toLowerCase();
-    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName, r.drink, r.milkType, ...(filterNames(r.filters) ?? [])].some((x) => x?.toLowerCase().includes(needle));
+    return !needle || [r.name, r.coffee, r.brewerName, r.grinderName, drinkOrEspresso(r, r.method), r.milkType, ...(filterNames(r.filters) ?? [])].some((x) => x?.toLowerCase().includes(needle));
   };
   const visible = recipes.filter((r) => (bagId == null || r.inventoryId === bagId) && matchesFilters(r, RECIPE_FACETS, [], filters) && matchesQuery(r));
   const theirs = (r: Recipe) => r.mine === false;

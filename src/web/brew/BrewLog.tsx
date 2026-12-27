@@ -43,7 +43,7 @@ import { StepRecordFields } from "./StepRecord";
 import { AdviceCard, BrewTagFields, SliderFields, SliderDots, useBrewVocab } from "./Advice";
 
 export function BrewLog({ bagId = null }: { bagId?: number | null }) {
-  const { brews: myBrews, loaded, settings } = useData();
+  const { gear, brews: myBrews, loaded, settings } = useData();
   const bags = useBandedBags(); // elevation bands in the person's unit for the Elevation filter
   const { me } = useMe();
   // With Insights sharing on, you can look at someone else's log (read-only; Re-brew makes it yours).
@@ -67,7 +67,7 @@ export function BrewLog({ bagId = null }: { bagId?: number | null }) {
 
   const bagMap = useMemo(() => new Map(bags.map((b) => [b.id, b as FilterBag])), [bags]);
   // Opened for one bag (its ⋯ menu in the Stash): only that bag's brews.
-  const items = useMemo(() => withBags(bagId == null ? brews : brews.filter((b) => b.inventoryId === bagId), bagMap), [brews, bagMap, bagId]);
+  const items = useMemo(() => withBags(bagId == null ? brews : brews.filter((b) => b.inventoryId === bagId), bagMap, (b) => methodOf(b, gear)), [brews, bagMap, bagId, gear]);
   const shown = useMemo(() => filterBrews(items, filters, q), [items, filters, q]);
   const nOn = Object.values(filters.picked).some((v) => v?.length) || Object.values(filters.dates).some((r) => r?.from || r?.to);
   const stats = useMemo(() => {
