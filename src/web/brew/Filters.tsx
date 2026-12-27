@@ -66,21 +66,11 @@ export function FiltersTab() {
 }
 
 type Size = LibraryFilter["sizes"][number];
-/** What tells one from another before it's added: which of your brewers takes it, how many come in a pack, and its maker's page (per size where they differ). */
-function LibraryFacts({ filter: f, sizes }: { filter: LibraryFilter; sizes: Size[] }) {
+/** A size's own line: the size, which of your brewers takes it and how many come in a pack. */
+function SizeFacts({ size: s }: { size: Size }) {
   const { gear } = useData();
-  const by = (get: (s: Size) => string | null | undefined) => sizes.reduce((m, s) => { const k = get(s); return k ? m.set(k, [...(m.get(k) ?? []), s.label]) : m; }, new Map<string, string[]>());
-  const packs = by((s) => s.packs?.join(" or ")), pages = by((s) => httpUrl(s.source ?? f.source));
-  const fits = by((s) => brewersTaking(s.fits, gear).map((g) => g.name).join(", "));
-  const only = (m: Map<string, string[]>, labels: string[]) => m.size > 1 || labels.length < sizes.length;
-  return (
-    <div className="row wrap small muted" data-testid="filter-facts">
-      {(fits.size > 0 || packs.size > 0) && <span>{[
-        fits.size > 0 && `Fits your ${[...fits].map(([names, l]) => `${names}${only(fits, l) ? ` (${l.join(", ")})` : ""}`).join("; ")}`,
-        ...[...packs].map(([p, l]) => `${only(packs, l) ? `${l.join(", ")}: p` : "P"}acks of ${p}`)].filter(Boolean).join(" · ")}</span>}
-      {[...pages].map(([url, l]) => { const which = only(pages, l) ? ` (${l.join(", ")})` : ""; return <a key={url} href={url} target="_blank" rel="noreferrer" aria-label={`Maker's page for ${f.name}${which}`}>Maker's page{which}</a>; })}
-    </div>
-  );
+  const fits = brewersTaking(s.fits, gear).map((g) => g.name).join(", ");
+  return <span className="small filter-size-facts"><strong>{s.label}</strong><span className="muted">{[fits && `fits your ${fits}`, s.packs?.length && `packs of ${s.packs.join(" or ")}`].filter(Boolean).map((x) => ` · ${x}`).join("")}</span></span>;
 }
 
 export function FilterLibrary({ onClose, onCustom, onAdded }: { onClose: () => void; onCustom: () => void; /** Picking one for a brew or recipe: given what was added. */ onAdded?: (f: CoffeeFilter) => void }) {
@@ -139,7 +129,7 @@ export function FilterLibraryList({ onAdded, setup = false, brewer }: { onAdded?
     setBusy(false);
   };
   return (
-    <div className="stack" data-testid="filter-library">
+    <div className="stack library" data-testid="filter-library">
       <SearchInput placeholder="Search filters…" label="Search the filter library" value={q} onChange={setQ} />
       {anyMine && !setup && <div className="chip-row" role="group" aria-label="Which filters">
         <button type="button" className={`chip${mineOnly ? " on" : ""}`} aria-pressed={mineOnly} onClick={() => setAll(false)}>Fits my brewers</button>
@@ -153,21 +143,34 @@ export function FilterLibraryList({ onAdded, setup = false, brewer }: { onAdded?
         <section key={title}>
           <h2 className="group">{title} <span className="muted small">{xs.length}</span></h2>
           <ul className="lib-list">{xs.map(({ f, sizes }) => (
-            <li key={f.id} data-lib={f.id}>
-              {/* One size: its button beside the name. Several: a row of them underneath. */}
-              <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span>
-                <LibraryFacts filter={f} sizes={sizes} /></div>
-              <div className={`row wrap filter-sizes${sizes.length === 1 ? " one" : ""}`}>
-                {/* aria-disabled, not disabled: a disabled button would drop the keyboard's place in the list. */}
-                {sizes.map((s) => { const have = owned(f, s); return (
-                  <button key={s.label} className="small-btn" aria-disabled={busy} onClick={() => add(f, s.label, have)} aria-pressed={setup ? have : undefined} aria-label={`${have && setup ? "Remove" : have ? "Add another" : "Add"} ${f.name} ${s.label}`}>{have ? `✓ ${s.label} added` : `+ ${s.label}`}</button>
-                ); })}
-              </div>
-            </li>
+            <FilterRow key={f.id} filter={f} sizes={sizes} button={(s) => { const have = owned(f, s); return (
+              // aria-disabled, not disabled: a disabled button would drop the keyboard's place in the list.
+              <button className={have && setup ? "small-btn on" : "small-btn"} aria-disabled={busy} onClick={() => add(f, s.label, have)} aria-pressed={setup ? have : undefined} aria-label={`${have && setup ? "Remove" : have ? "Add another" : "Add"} ${f.name} ${s.label}`}>{have ? "✓ Added" : "Add"}</button>
+            ); }} />
           ))}</ul>
         </section>
       ))}
     </div>
+  );
+}
+
+/** A library filter: everything about it on the left, Add on the right. Several sizes: a line each, with its own Add. */
+function FilterRow({ filter: f, sizes, button }: { filter: LibraryFilter; sizes: Size[]; button: (s: Size) => React.ReactNode }) {
+  const pages = [...new Set(sizes.map((s) => httpUrl(s.source ?? f.source)))];
+  const one = sizes.length === 1;
+  const page = (s: Size, of: string) => { const url = httpUrl(s.source ?? f.source); return url && <a className="small" href={url} target="_blank" rel="noreferrer" aria-label={`Maker's page for ${of}`}>Maker's page</a>; };
+  return (
+    <li data-lib={f.id} className={one ? undefined : "sizes"}>
+      <div className="lib-main"><strong>{f.name}</strong><span className="muted small">{[materialWords(f), f.details].filter(Boolean).join(" · ")}</span>
+        {one && <SizeFacts size={sizes[0]} />}
+        {pages.length === 1 && page(sizes[0], f.name)}</div>
+      {one ? button(sizes[0]) : sizes.map((s) => (
+        <div className="filter-size" key={s.label}>
+          <div className="lib-main"><SizeFacts size={s} />{pages.length > 1 && page(s, `${f.name} ${s.label}`)}</div>
+          {button(s)}
+        </div>
+      ))}
+    </li>
   );
 }
 

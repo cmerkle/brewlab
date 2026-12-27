@@ -23,8 +23,8 @@ interface Template {
 export { CATEGORY_LABELS };
 const BREWER_CATEGORIES = Object.keys(CATEGORY_LABELS).filter((c) => !c.endsWith("grinder") && c !== "other");
 
-/** Filters only shows when the library has some for the brewers just added. */
-const HOUSEHOLD_STEPS = ["Welcome", "Brewers", "Filters", "Grinders", "Preferences", "Starter recipes", "Discover"] as const;
+/** Brewers, grinders and filters each have their own page. Filters only shows when the library has some for the brewers just added. */
+const HOUSEHOLD_STEPS = ["Welcome", "Brewers", "Grinders", "Filters", "Preferences", "Starter recipes", "Discover"] as const;
 /** Someone new in the household: the gear is already set up, so just their own preferences. */
 const MEMBER_STEPS = ["Welcome", "Preferences", "Starter recipes", "Discover"] as const;
 
@@ -181,7 +181,7 @@ function GearStep({ kind }: { kind: "brewer" | "grinder" }) {
       {yours.length > 0 && (
         <p className="small" data-testid="setup-yours"><strong>Yours:</strong> {yours.map((g) => g.name).join(", ")}</p>
       )}
-      <GearLibraryBrowser items={lib} tab={kind} emptyHint="Nothing in the library matches — add it as your own below."
+      <GearLibraryBrowser items={lib} kind={kind} emptyHint="Nothing in the library matches — add it as your own below."
         row={(g) => {
           const on = Boolean(mineFor(g.id));
           return (

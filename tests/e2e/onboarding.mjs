@@ -51,22 +51,10 @@ try {
   check(true, "V60 02 added from the library");
   await next();
 
-  // Filters — only those that fit the brewers just added; a second tap takes one off again
-  check((await step()) === "Filters", "step: filters, after a brewer that takes them");
-  await p.getByRole("button", { name: "Add Hario V60 White 02" }).click();
-  await p.getByRole("button", { name: "Remove Hario V60 White 02" }).waitFor();
-  const offered = await p.getByTestId("filter-library").innerText();
-  check(!/Chemex|Kalita/.test(offered) && !(await p.getByRole("group", { name: "Which filters" }).count()), "only filters that fit the V60 are offered");
-  p.once("dialog", (d) => d.accept());
-  await p.getByRole("button", { name: "Remove Hario V60 White 02" }).click();
-  await p.getByRole("button", { name: "Add Hario V60 White 02" }).click();
-  await p.getByTestId("setup-filters").getByText(/Hario V60/).waitFor();
-  await next();
-
   // Grinders — back works, then a custom grinder with the calibration helper
   check((await step()) === "Grinders", "step: grinders");
   await p.getByRole("button", { name: "Back" }).click();
-  check((await step()) === "Filters", "Back returns to the previous step");
+  check((await step()) === "Brewers", "Back returns to the previous step");
   await next();
   await p.getByRole("button", { name: /add your own grinder/i }).click();
   await p.fill("#cg-name", "Comandante C40");
@@ -78,6 +66,18 @@ try {
   await p.getByRole("button", { name: "Add grinder" }).click();
   await p.locator('[data-testid="setup-yours"]').filter({ hasText: "Comandante C40" }).waitFor();
   check(true, "custom grinder added");
+  await next();
+
+  // Filters — only those that fit the brewers just added; a second tap takes one off again
+  check((await step()) === "Filters", "step: filters, on its own page after the grinders");
+  await p.getByRole("button", { name: "Add Hario V60 White 02" }).click();
+  await p.getByRole("button", { name: "Remove Hario V60 White 02" }).waitFor();
+  const offered = await p.getByTestId("filter-library").innerText();
+  check(!/Chemex|Kalita/.test(offered) && !(await p.getByRole("group", { name: "Which filters" }).count()), "only filters that fit the V60 are offered");
+  p.once("dialog", (d) => d.accept());
+  await p.getByRole("button", { name: "Remove Hario V60 White 02" }).click();
+  await p.getByRole("button", { name: "Add Hario V60 White 02" }).click();
+  await p.getByTestId("setup-filters").getByText(/Hario V60/).waitFor();
   await next();
 
   // Preferences
@@ -419,7 +419,7 @@ try {
   p.once("dialog", (d) => d.accept()); // discard that edit
   await p.getByRole("button", { name: "Cancel" }).click();
 
-  // Add gear: Brewers / Grinders tabs, kind chips, grinders grouped by brand, search across both tabs.
+  // Add gear: each tab's own library, kind chips, grinders grouped by brand, search.
   await p.goto(`${BASE}/#/brew/gear/brewers`);
   await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
   {
@@ -428,31 +428,27 @@ try {
     const groups = async () => (await lib.locator('[data-testid="lib-group"] h2').allInnerTexts()).map((t) => t.replace(/\s+\d+$/, "").toLowerCase());
     const brewerGroups = await groups();
     const onlyBrewers = !(await lib.locator('li[data-lib="comandante-c40"]').count());
-    await p.getByTestId("lib-tab-grinder").click();
+    await p.getByRole("button", { name: "Back" }).last().click();
+    await p.goto(`${BASE}/#/brew/gear/grinders`);
+    await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
+    await lib.locator("li").first().waitFor();
     const grinderGroups = await groups();
     check(brewerGroups.includes("cone drippers") && brewerGroups.includes("espresso machines") && onlyBrewers
       && grinderGroups.includes("1zpresso") && grinderGroups.includes("kingrinder") && grinderGroups.includes("timemore"),
-      `Add gear: Brewers tab grouped by kind (${brewerGroups.slice(0, 3).join(", ")}…), Grinders tab by brand (${grinderGroups.slice(0, 3).join(", ")}…)`);
+      `Add gear: brewers grouped by kind (${brewerGroups.slice(0, 3).join(", ")}…), grinders by brand (${grinderGroups.slice(0, 3).join(", ")}…)`);
     await lib.getByRole("group", { name: "Kind of grinder" }).getByRole("button", { name: /^Hand/ }).click();
     const handOnly = (await lib.locator('li[data-lib="niche-zero"]').count()) === 0 && (await lib.locator('li[data-lib="comandante-c40"]').count()) === 1;
     await lib.getByRole("group", { name: "Kind of grinder" }).getByRole("button", { name: "All" }).click();
     check(handOnly && (await lib.locator('li[data-lib="niche-zero"]').count()) === 1, "the Hand chip leaves out electric grinders; All brings them back");
-    await p.getByRole("button", { name: "Back" }).last().click();
-    await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
-    await lib.locator("li").first().waitFor();
-    check((await p.getByTestId("lib-tab-brewer").getAttribute("aria-selected")) === "true", "the picker opens on the Gear tab's kind");
-    await p.getByLabel("Search the gear library").fill("comandante");
-    await p.getByTestId("lib-empty").waitFor();
-    const hint = await p.getByTestId("lib-empty").innerText();
-    await p.getByTestId("lib-empty").getByRole("button", { name: "Show grinders" }).click();
-    check(/1 grinder does/.test(hint) && (await lib.locator('li[data-lib="comandante-c40"]').count()) === 1,
-      `searching on the wrong tab points to the other one (“${hint.replace(/\s+/g, " ")}”)`);
-    await p.getByLabel("Search the gear library").fill("");
+    await p.getByLabel("Search the grinder library").fill("comandante");
+    check((await lib.locator("li").count()) >= 1 && (await lib.locator('li[data-lib="comandante-c40"]').count()) === 1, "search finds a grinder by brand");
+    await p.getByLabel("Search the grinder library").fill("nothing like this");
+    check(/Add it as a custom grinder/.test(await p.getByTestId("lib-empty").innerText()), "nothing found: add your own");
+    await p.getByLabel("Search the grinder library").fill("");
   }
   // "Estimate the empty rows": the library's rules fill ticked rows from the grinder's own ranges.
-  await p.getByRole("button", { name: "Add custom gear" }).click();
+  await p.getByRole("button", { name: "Add custom grinder" }).click();
   await p.fill("#ge-name", "Estimate Mill");
-  await p.selectOption("#ge-type", "grinder");
   await p.getByLabel("Can do Turkish").uncheck();
   for (const [m, lo, hi] of [["Espresso", 10, 20], ["Pour-over (V60)", 30, 40], ["French press / immersion", 50, 60]]) {
     await p.getByLabel(`${m} low`).fill(String(lo));
@@ -485,11 +481,17 @@ try {
   for (const libId of ["k-ultra", "ode-gen2", "fellow-ode", "df64-gen2", "hario-v60-02", "fellow-aiden"]) {
     const lib = await (await fetch(`${BASE}/api/gear/from-catalog`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ catalogId: libId }) })).json();
     const name = `${lib.name} (by hand)`;
-    await p.goto(`${BASE}/#/brew/gear`);
+    // The one saved before is back on its own tab first (the page goes there once its dialog has closed).
+    // A new brewer's offer of recipes and filters is closed on the way.
+    for (let i = 0; i < 100 && await p.evaluate(() => Boolean(document.querySelector('[role="dialog"]') || history.state?.brewlabDialogDepth)); i++) {
+      const back = p.getByTestId("library-recipes").count().then((n) => n && p.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click({ timeout: 1000 }).catch(() => {}));
+      await back; await p.waitForTimeout(100);
+    }
+    await p.waitForTimeout(100);
+    await p.goto(`${BASE}/#/brew/gear/${lib.type}s`);
     await p.getByRole("button", { name: "Add gear" }).click().then(() => p.getByTestId("add-new").click());
-    await p.getByRole("button", { name: "Add custom gear" }).click();
+    await p.getByRole("button", { name: `Add custom ${lib.type}` }).click();
     await p.fill("#ge-name", name);
-    await p.selectOption("#ge-type", lib.type);
     await p.selectOption("#ge-cat", lib.category);
     await p.fill("#ge-brand", lib.brand ?? "");
     await p.fill("#ge-details", lib.details ?? "");

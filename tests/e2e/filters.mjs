@@ -24,13 +24,18 @@ try {
   await page.getByTestId("filter-lib-empty").getByRole("button", { name: /Show all/ }).click();
   await lib.locator('[data-lib="cafec-abaca-deep-27"]').waitFor();
   await lib.getByRole("searchbox").fill("hario v60 white 03");
-  assert.deepEqual(await lib.locator('[data-lib="hario-v60-white"]').getByRole("button").allInnerTexts(), ["+ 03"], "a size search finds that size only");
-  const facts = (id) => lib.locator(`[data-lib="${id}"]`).getByTestId("filter-facts");
-  assert.match(await facts("hario-v60-white").innerText(), /^Packs of 40 or 100\s*Maker's page$/);
+  assert.deepEqual(await lib.locator('[data-lib="hario-v60-white"]').getByRole("button").allInnerTexts(), ["Add"], "a size search finds that size only");
+  const facts = (id) => lib.locator(`[data-lib="${id}"]`);
+  assert.match(await facts("hario-v60-white").innerText(), /03 · packs of 40 or 100\s*Maker's page\s*Add$/);
   assert.match(await facts("hario-v60-white").getByRole("link").getAttribute("href"), /^https:/);
   await page.getByRole("button", { name: "All", exact: true }).click();
   await lib.getByRole("searchbox").fill("aeropress paper");
-  assert.match(await facts("aeropress-paper").innerText(), /Standard: packs of 350 · XL: packs of 200[\s\S]*Maker's page \(Standard\)[\s\S]*Maker's page \(XL\)/);
+  assert.match(await facts("aeropress-paper").innerText(), /Standard · fits your AeroPress · packs of 350\s*Maker's page\s*Add\s*XL · packs of 200\s*Maker's page\s*Add$/);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/filter-lib-sizes.png` });
+  await lib.getByRole("searchbox").fill("cafec t-");
+  await page.getByRole("button", { name: "Fits my brewers" }).click();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/filter-lib-one.png` });
+  await page.getByRole("button", { name: "All", exact: true }).click();
   await lib.getByRole("searchbox").fill("hario white");
   // Saved by the server's answer: loading the list again isn't needed, so a lost connection can't make a second one.
   await page.route("**/api/filters", (r) => (r.request().method() === "GET" ? r.abort() : r.continue()));
@@ -39,7 +44,7 @@ try {
   await lib.getByRole("button", { name: "Add another Hario V60 White 02" }).waitFor();
   assert.equal(await lib.getByRole("button", { name: "Add Hario V60 White 03" }).count(), 1);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Add another Hario V60 White 02", "the keyboard keeps its place");
-  assert.match(await lib.locator('[data-lib="hario-v60-white"]').innerText(), /✓ 02 added/);
+  assert.match(await lib.locator('[data-lib="hario-v60-white"]').innerText(), /✓ Added/);
   // A second one of the same is asked about first, and shapes are found by name.
   answer = false;
   await lib.getByRole("button", { name: "Add another Hario V60 White 02" }).click();

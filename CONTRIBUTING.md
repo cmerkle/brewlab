@@ -6,7 +6,7 @@ No source or no time to write the entry? [Open an "Add gear to the library" issu
 
 ## The easy way: from the app
 
-Add the gear to your own Brewlab (Gear → "+" → *New blank gear…*), fill in its details and Kind, and save. Then, in its editor:
+Add the gear to your own Brewlab (Gear → Grinders or Brewers → "+" → *New blank grinder…* / *New blank brewer…*), fill in its details and Kind, and save. Then, in its editor:
 
 - **Suggest this gear to the library…** turns custom gear into a library entry.
 - **Suggest a change to the gear library…** (on gear you added from the library) proposes your grind ranges for that entry.

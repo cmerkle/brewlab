@@ -128,6 +128,17 @@ test("assistant respects household visibility and only proposes reviewed drafts"
   reply.gearDraft = { name: "Test mill", type: "grinder", brand: null, details: null, units: "clicks", burrs: null, defaultMethod: null };
   const both = (await member("POST", "/api/assistant", message)).body;
   assert.equal(both.bags.length + both.gear.length, 2, "several drafts can come in one reply");
+  // Gear stays what it is: an edit that would turn a grinder into a brewer keeps its other changes only.
+  const mill = (await member("POST", "/api/gear", { name: "Type mill", type: "grinder", units: "clicks" })).body;
+  reply.bagDraft = null;
+  const blankGear = { editId: mill.id, name: null, type: "brewer", brand: "Example", details: null, units: null, burrs: null, defaultMethod: null };
+  reply.gearDraft = blankGear;
+  const typed = (await member("POST", "/api/assistant", message)).body;
+  assert.deepEqual([typed.gear.length, typed.gear[0].type, typed.gear[0].brand], [1, null, "Example"]); assert.match(notes(typed), /stays a grinder/);
+  reply.gearDraft = { ...blankGear, brand: null };
+  assert.equal((await member("POST", "/api/assistant", message)).body.gear.length, 0, "nothing else to change: no draft");
+  assert.equal((await member("PUT", `/api/gear/${mill.id}`, { name: "Type mill", type: "brewer" })).status, 400);
+  assert.equal((await member("GET", "/api/gear")).body.find((g) => g.id === mill.id).type, "grinder");
   // Someone else's shared recipe can be read but not changed: an edit draft for it is left out.
   const theirs = (await admin("POST", "/api/recipes", { name: "Admin shared recipe", doseG: 15, waterG: 250, steps: [] })).body;
   assert.equal((await admin("PATCH", `/api/recipes/${theirs.id}/shared`, { shared: true })).status, 200);

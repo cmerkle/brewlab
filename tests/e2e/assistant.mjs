@@ -145,7 +145,7 @@ try {
   assert.equal((await get("gear")).length, before.gear);
   await page.getByRole("button", { name: "Review gear" }).click();
   assert.equal(await page.locator("#ge-name").inputValue(), "Assistant test grinder");
-  await page.getByRole("dialog", { name: "Add gear" }).getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("dialog", { name: /^Add a (grinder|brewer)$/ }).getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText("Assistant test grinder saved", { exact: true }).waitFor();
   const newGear = (await get("gear")).find((g) => g.name === "Assistant test grinder"); made.push(["gear", newGear.id]);
   assert.equal(newGear.grindRanges, null, "AI does not invent grinder ranges");

@@ -56,10 +56,10 @@ export function GearTabs({ active }: { active: string }) {
 /** The title bar's + on Gear: for what the tab holds. (A Brewlab JSON file has no filters.) */
 export function GearAddMenu({ active, onImport }: { active: string; onImport: () => void }) {
   const { gear } = useData();
-  const what = gearRoute(active, gear).tab === "filter" ? "filter" : "gear";
+  const t = gearRoute(active, gear).tab, what = t === "other" ? "grinder" : t;
   return <Menu label="Add gear" icon="plus" primary items={[
     { label: `From the ${what} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" }, { label: `New blank ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" },
-    ...(what === "gear" ? [{ label: "Import from Brewlab JSON…", onClick: onImport, testId: "add-import" }] : []),
+    ...(what !== "filter" ? [{ label: "Import from Brewlab JSON…", onClick: onImport, testId: "add-import" }] : []),
   ]} />;
 }
 
@@ -123,7 +123,7 @@ export function Gear({ arg }: { arg: string }) {
           </section>
         );
       })}
-      {picking && <LibraryPicker start={kind} onClose={() => setPicking(false)} onCustom={(t) => { setPicking(false); setBlank(t); setEditing("new"); }} onAdded={(g) => void added(g)} />}
+      {picking && <LibraryPicker kind={kind} onClose={() => setPicking(false)} onCustom={() => { setPicking(false); setBlank(kind); setEditing("new"); }} onAdded={(g) => void added(g)} />}
       {editing && <GearEditor item={editing === "new" ? null : editing} startType={blank} onClose={close} onCreated={(g) => void added(g)} />}
       {offer && <LibraryRecipes brewer={offer} onClose={() => setOffer(null)} />}
     </div>
@@ -177,6 +177,9 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     // Edits kept by a version before 0.26 have them as one text with commas.
     ...(typeof resume?.f?.variants === "string" ? { variants: resume.f.variants.split(",").map((s: string) => s.trim()).filter(Boolean) as string[] } : {}),
   });
+  // Grinders and brewers are separate (owner, 2026-12-27): one never becomes the other (the server refuses it too). Asked only
+  // for something that is neither: an old "Other", or an assistant draft that doesn't say.
+  const [askType] = useState(f.type === "other" || src?.type === "other" || (!item && !template && draft != null && !draft.type));
   const [spans, setSpans] = useState<Partial<Record<Method, number>>>(() => resume?.spans ?? ({ ...base?.adjustmentSpans }));
   // Brew methods this grinder can do (unticked = can't; its range is dropped on save).
   const [cannot, setCannot] = useState<Method[]>(() => resume?.cannot ?? [...(base?.unsupported ?? [])]);
@@ -340,7 +343,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
   };
 
   return (
-    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : "Add gear"} onClose={close}
+    <FullScreen title={item ? `Edit ${item.name}` : template ? `Add ${template.name}` : draft && askType ? "Add gear" : `Add a ${f.type}`} onClose={close}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
       <div className="stack form grouped">
         {/* A library entry opened from an assistant draft (it has the draft's props) says so too; its specs and ranges are
@@ -349,12 +352,12 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
           text={aiEdit ? AI_EDIT_NOTE : draft ? "AI-generated draft. Check the details before saving; grinder ranges are left for you to enter." : "Suggested by the assistant and filled in from the Brewlab library, with its cited ranges. Check the details before saving."} />}
         <div className="group">
           <Field label="Name" htmlFor="ge-name"><input id="ge-name" value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
-          <Field label="Type" htmlFor="ge-type">
+          {askType && <Field label="Type" htmlFor="ge-type">
             <select id="ge-type" value={f.type} onChange={(e) => set("type", e.target.value as GearT["type"])}>
               <option value="grinder">Grinder</option><option value="brewer">Brewer</option>{f.type === "other" && <option value="other">Other</option>}
             </select>
-          </Field>
-        <Field label="Kind" htmlFor="ge-cat" info="Lets Brewlab suggest recipes that fit it.">
+          </Field>}
+        <Field label="Kind" htmlFor="ge-cat" info={f.type === "grinder" ? undefined : "Lets Brewlab suggest recipes that fit it."}>
           <select id="ge-cat" value={f.category} onChange={(e) => {
             const c = e.target.value;
             // The kind suggests the grind category, unless one was chosen by hand.
@@ -653,11 +656,10 @@ function SuggestToLibrary({ item, onClose }: { item: GearT; onClose: () => void 
 /* ------------------------------ Gear library picker ------------------------------ */
 
 
-/** Add gear from the built-in library (an editable copy), or start a custom item. */
-function LibraryPicker({ start, onClose, onCustom, onAdded }: { /** The tab it opens on. */ start: GearTab; onClose: () => void; /** Nothing fits: a blank one of the kind being looked at. */ onCustom: (t: GearTab) => void; onAdded?: (g: GearT) => void }) {
+/** Add grinders or brewers (the Gear tab's kind) from the built-in library (an editable copy), or start a custom one. */
+function LibraryPicker({ kind, onClose, onCustom, onAdded }: { kind: GearTab; onClose: () => void; /** Nothing fits: a blank one. */ onCustom: () => void; onAdded?: (g: GearT) => void }) {
   const { reload, act } = useData();
   const [items, setItems] = useState<LibGear[] | null>(null);
-  const [tab, setTab] = useState<GearTab>(start);
   const load = () => api.get<{ gear: LibGear[] }>("/api/catalog").then((c) => setItems(c.gear));
   useEffect(() => {
     load().catch(() => setItems([]));
@@ -670,10 +672,10 @@ function LibraryPicker({ start, onClose, onCustom, onAdded }: { /** The tab it o
       onAdded?.(copy);
     }, `Added ${g.name}`);
   return (
-    <FullScreen title="Add gear" onClose={onClose}
-      footer={<button className="block" onClick={() => onCustom(tab)}>Add custom gear</button>}>
+    <FullScreen title={`Add ${kind}s`} onClose={onClose}
+      footer={<button className="block" onClick={onCustom}>Add custom {kind}</button>}>
       <div className="stack" data-testid="gear-library">
-        <GearLibraryBrowser items={items} tab={tab} onTab={setTab} emptyHint="Nothing in the library matches — add it as custom gear."
+        <GearLibraryBrowser items={items} kind={kind} emptyHint={`Nothing in the library matches. Add it as a custom ${kind}.`}
           row={(g) => (
             <>
               <div className="lib-main">
@@ -685,7 +687,7 @@ function LibraryPicker({ start, onClose, onCustom, onAdded }: { /** The tab it o
                 </span>
               </div>
               {g.owned ? (
-                <button className="small-btn" onClick={() => add(g)} aria-label={`Add another ${g.name}`}>✓ Added · add another</button>
+                <button className="small-btn" onClick={() => add(g)} aria-label={`Add another ${g.name}`}>✓ Added</button>
               ) : (
                 <button className="small-btn" onClick={() => add(g)} aria-label={`Add ${g.name}`}>Add</button>
               )}

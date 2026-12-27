@@ -465,6 +465,8 @@ export function brewRouter(db: DB) {
     const p = GearSchema.safeParse(req.body);
     if (!p.success) return bad(res, firstError(p.error));
     const g = p.data;
+    const was = id ? visibleRow(db, uidOf(req), "gear", id) : null;
+    if (was && was.type !== "other" && g.type !== was.type) return bad(res, `${was.name} is a ${was.type}. A grinder can't become a brewer or the other way round: add it as new gear.`);
     const oddFit = g.filterFits?.find((x) => !filterShapes().some((s) => s.id === x.fit));
     if (oddFit) return bad(res, `Unknown filter shape "${oddFit.fit}"`);
     let ranges = g.grindRanges ?? null;
@@ -1685,7 +1687,13 @@ export function brewRouter(db: DB) {
       return true;
     });
     out.gear = each(out.gear, (d) => {
-      if (d.editId != null && !gearRows.some((g) => g.id === d.editId)) { warn("A change to gear you can't see was left out."); return false; }
+      const was = d.editId != null ? gearRows.find((g) => g.id === d.editId) : null;
+      if (d.editId != null && !was) { warn("A change to gear you can't see was left out."); return false; }
+      if (was && was.type !== "other" && d.type && d.type !== was.type) {
+        warn(`${was.name} stays a ${was.type}: a grinder can't become a brewer or the other way round.`);
+        d.type = null;
+        if (Object.entries(d).every(([k, v]) => k === "editId" || k === "warnings" || v == null || v === "" || (Array.isArray(v) && !v.length))) return false;
+      }
       return true;
     });
     out.bags = each(out.bags, (d) => {

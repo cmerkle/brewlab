@@ -721,7 +721,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Removing a person takes what their brews used off first (`keepFilterUse`). `settings.filterLow` (10, per person; Settings → Brewing → Gear care): the
   card and Brew setup's filter note say so. Any reload of the brews refreshes the filters too. The count isn't in Brewlab JSON.
   **Set on past brews…** (`POST /filters/:id/past-brews` `{ids, undo}`; the ids picked in the browser): only your own brews, only where nothing is recorded; what's
-  left doesn't move; Undo clears only what still has exactly what was set. **Setup's Filters step** (after Brewers) shows only when the library has some for
+  left doesn't move; Undo clears only what still has exactly what was set. **Setup's Filters step** (its own page after Brewers and Grinders) shows only when the library has some for
   the brewers added, and lists only those (`FilterLibraryList setup`). Adding a brewer in Gear offers its recipes, then in the same dialog the
   filters that fit it, when none of yours does (`brewerOffer`/`LibraryRecipes`; owner's choice 2026-12-26). Nothing else teaches filters. `tests/filter-stock.test.mjs`, `tests/e2e/filter-stock.mjs`.
   **What a filter does to the time** (`src/shared/filtertime.ts`): only cups `alike` are compared (same recipe, brewer, grinder and method, grind within one dial step, dose within 10%),
@@ -741,9 +741,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   time; plain `#/brew/gear` opens the tab last used on this device (pref `gear.tab`); *Other* shows only while old items of that type exist.
   `…/edit_<id>` (`gearEditArg`) opens a piece of gear's editor on its tab; a bare id (links from before the tabs) still does. The tab only changes
   once open dialogs and their history entries are gone (`land`): changing the hash under a `FullScreen` breaks its Back. `tests/e2e/gear-tabs.mjs`.
-- **Gear library browser** (`src/web/GearLibrary.tsx`, used by Gear → Add gear and setup's Brewers / Grinders steps):
-  Brewers / Grinders tabs (opens on the Gear tab's kind), one search over both (the empty state offers the other tab),
-  kind chips, brewers grouped by kind and grinders by brand. `CATEGORY_LABELS` lives there.
+- **Gear library browser** (`src/web/GearLibrary.tsx`, used by Gear's tabs and setup's Brewers / Grinders steps): one `kind` at a time, no tabs of its own
+  (every library lists its entries as cards, `.library` + `.lib-list` on the page colour: name (never cut off) and details left, a button saying only Add / ✓ Added right; a filter with several sizes has a line and an Add per size; owner, 2026-12-27)
+  (owner, 2026-12-27: brewers, grinders and filters are separate everywhere: the +'s wording, the library, the custom button and the editor
+  follow the tab, and the gear editor asks Type only for an item that is neither; a grinder never becomes a brewer or the other way round, refused on save and dropped from an assistant's edit); search, kind chips, brewers grouped by kind and grinders by
+  brand. `CATEGORY_LABELS` lives there.
 - **Households** (`src/server/auth.ts`, `sharing.ts`, `sso.ts`, `src/web/Auth.tsx`, `Household.tsx`, docs/HOUSEHOLD.md):
   `authenticate(db)` puts `req.user` on every request (user 1, the admin, while `meta.signin` isn't "1");
   routes use `uidOf(req)`. **Personal tables** (`PERSONAL_TABLES`: recipes, brews, board_editions, picks,

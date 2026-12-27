@@ -22,7 +22,7 @@
 - Prometheus metrics and the Grafana dashboard show brews and ratings by coffee filter, and how many are left. The demo's V60 brews use two papers.
 - First-run setup has a Filters step when your brewers take filters from the library, and adding a brewer in Gear offers the filters that fit it.
 - Gear editor: a brewer has *Filters it takes*, the shapes that go in it. Brewers from the library get theirs automatically.
-- **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. With gear care on, a dot marks the tab with something due.
+- **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. Its library lists only that kind, and the editor no longer asks whether it's a grinder or a brewer. With gear care on, a dot marks the tab with something due.
 
 ## Unreleased
 

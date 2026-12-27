@@ -45,7 +45,7 @@ try {
   // From the library to an editor of your own: Back closes the editor, not the Gear page.
   await page.getByRole("button", { name: "Add gear" }).first().click();
   await page.getByTestId("add-new").click();
-  await dialog.getByRole("button", { name: "Add custom gear" }).click();
+  await dialog.getByRole("button", { name: /^Add custom (grinder|brewer)$/ }).click();
   await page.locator("#ge-name").waitFor();
   await page.waitForTimeout(600);
   await page.goBack(); await gone();

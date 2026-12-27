@@ -93,10 +93,10 @@ try {
   });
 
   await step("the title bar's + offers New and Import from Brewlab JSON", async () => {
-    await page.goto(`${base}/#/brew/gear`);
+    await page.goto(`${base}/#/brew/gear/brewers`);
     await page.getByRole("button", { name: "Add gear" }).click();
     const items = await page.getByRole("menuitem").allTextContents();
-    assert.deepEqual(items, ["From the gear library…", "New blank gear…", "Import from Brewlab JSON…"]);
+    assert.deepEqual(items, ["From the brewer library…", "New blank brewer…", "Import from Brewlab JSON…"]);
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("add-import").click()]);
     await chooser.setFiles({ name: "x.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)) });
     await page.getByTestId("items-import-sheet").waitFor();

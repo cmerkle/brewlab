@@ -50,37 +50,52 @@ try {
     await page.goto(`${base}/#/brew/gear/grinders`);
   }
 
-  // A blank one starts as the tab's kind, and lands on the tab of what it was saved as.
-  await page.getByTestId("gear-tab-brewers").click();
-  await on("brewers");
+  // + adds what the tab holds, on every tab: its library, and a blank one that doesn't ask what it is.
+  const back = () => page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
+  for (const kind of ["brewer", "grinder"]) {
+    await page.getByTestId(`gear-tab-${kind}s`).click();
+    await on(`${kind}s`);
+    await page.getByRole("button", { name: "Add gear" }).click();
+    assert.equal(await page.getByTestId("add-new").innerText(), `From the ${kind} library…`);
+    assert.equal(await page.getByTestId("add-blank").innerText(), `New blank ${kind}…`);
+    await page.getByTestId("add-new").click();
+    await page.getByRole("heading", { name: `Add ${kind}s`, exact: true }).waitFor();
+    await page.locator('[data-testid="gear-library"] li').first().waitFor();
+    assert.equal(await page.locator('li[data-lib="niche-zero"]').count(), kind === "grinder" ? 1 : 0);
+    assert.equal(await page.locator('li[data-lib="hario-v60-02"]').count(), kind === "brewer" ? 1 : 0, "only what the tab holds");
+    await page.getByRole("button", { name: `Add custom ${kind}` }).click();
+    await page.getByRole("heading", { name: `Add a ${kind}`, exact: true }).waitFor();
+    assert.equal(await page.locator("#ge-type").count(), 0, "a blank one isn't asked its type");
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/blank-${kind}.png` });
+    await back();
+    await page.waitForFunction(() => !history.state?.brewlabDialogDepth);
+  }
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-blank").click();
-  assert.equal(await page.locator("#ge-type").inputValue(), "brewer");
-  await page.selectOption("#ge-type", "grinder");
   await page.fill("#ge-name", "Tab test grinder");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await on("grinders");
   await page.getByRole("heading", { name: "Tab test grinder" }).waitFor();
+  assert.equal((await api("GET", "/gear")).find((g) => g.name === "Tab test grinder").type, "grinder");
   await page.waitForFunction(() => location.hash === "#/brew/gear/grinders" && !history.state?.brewlabDialogDepth);
-  // From the library: the sheet stays open for more, then the page is on the tab of what was added last.
-  await page.getByTestId("gear-tab-brewers").click();
-  await on("brewers");
+  // Edit doesn't ask it either; only something that is neither (an old "Other") can be made one.
+  await page.goto(`${base}/#/brew/gear/${(await api("GET", "/gear")).find((g) => g.name === "Tab test grinder").id}`);
+  await page.locator("#ge-name").waitFor();
+  assert.equal(await page.locator("#ge-type").count(), 0, "Edit has no Type");
+  await back();
+  await on("grinders");
+  await page.waitForFunction(() => !history.state?.brewlabDialogDepth);
+  // From the library: the sheet stays open for more, and the page stays on its tab.
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-new").click();
-  await page.getByTestId("lib-tab-grinder").click();
   await page.getByRole("button", { name: "Add Niche Zero", exact: true }).click();
   await page.getByRole("button", { name: "Add another Niche Zero" }).waitFor();
   await page.waitForTimeout(400);
   assert.equal(await page.getByTestId("gear-library").count(), 1, "adding one keeps the library open");
-  await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/lib-grinder.png` });
+  await back();
   await on("grinders");
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => location.hash), "#/brew/gear/grinders", "and it stays there");
-  // The library opens on the tab's kind.
-  await page.getByRole("button", { name: "Add gear" }).click();
-  await page.getByTestId("add-new").click();
-  assert.equal(await page.getByTestId("lib-tab-grinder").getAttribute("aria-selected"), "true");
-  await page.getByRole("dialog").getByRole("button", { name: "Back", exact: true }).click();
 
   // Care due on a brewer: its tab has the dot, the other doesn't.
   await api("PUT", "/settings", { gearCare: { enabled: true, since: null, intervals: {} } });

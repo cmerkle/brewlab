@@ -49,10 +49,11 @@ docker compose up -d
 Open `http://<server-ip>:7642`. The first visit opens a short setup:
 
 1. **Welcome:** set up your gear, explore with demo data (all fictional), or restore a Brewlab export.
-2. **Brewers** and **grinders:** choose from the built-in library, or add your own. For a grinder that isn't listed, type the setting you use for a V60 and Brewlab proposes a pour-over range, so conversions work straight away.
-3. **Preferences:** grams or ounces, °C or °F, default ratio.
-4. **Starter recipes** that fit your gear, with grind settings already in your grinder's units.
-5. **Discover:** on or off, a few optional taste tags, and an optional AI provider.
+2. **Brewers**, then **Grinders:** choose from the built-in library, or add your own. For a grinder that isn't listed, type the setting you use for a V60 and Brewlab proposes a pour-over range, so conversions work straight away.
+3. **Filters** that fit your brewers. This step is left out when none of them takes any.
+4. **Preferences:** grams or ounces, °C or °F, default ratio.
+5. **Starter recipes** that fit your gear, with grind settings already in your grinder's units.
+6. **Discover:** on or off, a few optional taste tags, and an optional AI provider.
 
 Every step can be skipped and redone from **Settings → Data → Run setup again**.
 

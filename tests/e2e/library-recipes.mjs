@@ -60,7 +60,7 @@ try {
   await papers.getByRole("button", { name: "Not now" }).waitFor();
   const shapes = pick.filterFits?.map((x) => x.fit) ?? (await get("/api/gear")).find((g) => g.catalogId === pick.id || g.id === pick.id).filterFits.map((x) => x.fit);
   const owned = (await get("/api/filters")).length;
-  await papers.locator(".filter-sizes button").first().click();
+  await papers.locator("[data-lib] button").first().click();
   await papers.getByRole("button", { name: /^Remove / }).first().waitFor();
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brewer-filters.png` });
   await papers.getByRole("button", { name: "Done" }).click();
@@ -88,19 +88,19 @@ try {
 
   // Nothing left to offer: adding a grinder, or the same brewer's recipes all added already, opens no offer.
   await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByTestId("gear-tab-grinders").click();
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-new").click();
-  await libSheet.getByRole("tab", { name: /Grinders/ }).click();
   await libSheet.locator("li button.small-btn").first().click();
   await page.waitForTimeout(800);
   assert.equal(await page.getByTestId("library-recipes").count(), 0, "no offer for a grinder");
   ok("no offer after adding a grinder");
   // A custom brewer of a kind the library has recipes for (a cone dripper) gets the offer too, after Save.
   await page.getByRole("dialog").last().getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByTestId("gear-tab-brewers").click();
   await page.getByRole("button", { name: "Add gear" }).click();
   await page.getByTestId("add-blank").click();
   await page.locator("#ge-name").fill("Test cone");
-  await page.locator("#ge-type").selectOption("brewer");
   await page.locator("#ge-cat").selectOption("cone-dripper");
   await page.getByRole("button", { name: /^Save/ }).click();
   await offer.locator("li[data-template]").first().waitFor();

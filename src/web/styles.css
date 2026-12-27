@@ -691,8 +691,8 @@ details.card summary { cursor: pointer; font-weight: 600; }
 .pagebar .back-btn + h1 { font-size: var(--fs-title-2); }
 
 /* ---------- gear library picker ---------- */
-ul.lib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-ul.lib-list li { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border: 0; border-radius: var(--radius); }
+ul.lib-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--gap-cards); }
+ul.lib-list li { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--surface); border: 0; border-radius: var(--radius); }
 .lib-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lib-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -981,8 +981,8 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
    A `.grouped` form sits on the page background; each `div.group` is a rounded block of rows with hairlines between.
    A field is one row: its label on the left, the value on the right (numbers, dates and text in a small fill,
    pickers as plain text with a chevron). Long inputs (notes, tags) stack inside their row. */
-.fullscreen:has(.fs-body .grouped) { background: var(--bg); }
-.fullscreen:has(.fs-body .grouped) .fs-head, .fullscreen:has(.fs-body .grouped) .fs-foot { background: var(--bar); }
+.fullscreen:has(.fs-body :is(.grouped, .library, .setup-nav)) { background: var(--bg); }
+.fullscreen:has(.fs-body :is(.grouped, .library, .setup-nav)) :is(.fs-head, .fs-foot) { background: var(--bar); }
 .fs-body > .grouped { max-width: 680px; }
 .stack.grouped { gap: 16px; }
 div.group { display: flex; flex-direction: column; background: var(--surface); border-radius: var(--card-radius); min-width: 0; }
@@ -1059,11 +1059,14 @@ div.group > .field.list-fields { flex-direction: column; align-items: stretch; g
 .grouped .list-line.fit-line > select { grid-column: 1; width: 100%; min-width: 0; max-width: 100%; }
 .list-line.fit-line > .row-x { grid-column: 2; grid-row: 1; }
 /* White or Natural is at the end of the name: it wraps instead of being cut off. */
-[data-testid="filter-library"] .lib-main > strong { white-space: normal; overflow: visible; }
-.filter-sizes { gap: 8px; }
-.filter-sizes > .small-btn { min-height: 44px; }
-.filter-sizes.one { flex: none; max-width: 45%; }
-ul.lib-list li:has(> .filter-sizes:not(.one)) { flex-direction: column; align-items: stretch; }
+.library .lib-main > strong { white-space: normal; overflow: visible; }
+[data-testid="filter-library"] .lib-main > a { align-self: flex-start; }
+.library .lib-list .small-btn { flex: none; min-height: 44px; }
+/* Several sizes: the filter once, then a line per size with its own Add. */
+ul.lib-list li.sizes { flex-direction: column; align-items: stretch; gap: 0; }
+.filter-size { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.lib-main + .filter-size { margin-top: 8px; border-top: 1px solid var(--line); }
+.filter-size:last-child { border-bottom: 0; padding-bottom: 0; }
 .list-fields > .small-btn { align-self: flex-start; min-height: 40px; }
 div.group > .field:has(> textarea), div.group > .tag-field { flex-direction: column; align-items: stretch; padding-bottom: 10px; }
 div.group > .field:has(> textarea) > label, div.group > .tag-field > label { min-height: 40px; max-width: none; }
@@ -1950,7 +1953,7 @@ html:not(.tabbar) .nav-dot { top: -4px; left: auto; right: -3px; width: 8px; hei
 .setup-nav { position: sticky; bottom: 0; z-index: 2; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); background: var(--bg);
   box-shadow: 0 -10px 12px -4px var(--bg); }
 .setup main, html.tabbar .shell.setup > main { padding-bottom: 0; } /* as specific as the phone layout's main padding, and later: the pinned row sits on the bottom edge */
-.fullscreen .setup-nav { background: var(--surface); box-shadow: 0 -10px 12px -4px var(--surface); padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+.fullscreen .setup-nav { background: var(--bg); box-shadow: 0 -10px 12px -4px var(--bg); padding-bottom: max(14px, env(safe-area-inset-bottom)); }
 .fs-body:has(.setup-nav) { padding-bottom: 0; } /* a sticky row stops at its scroller's padding: none, so it sits on the edge */
 
 /* The on-screen keyboard is up (useKeyboardHidesTabBar): the tab bar stays behind it, as in native apps, instead of riding up above it. */

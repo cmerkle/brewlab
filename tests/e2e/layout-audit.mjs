@@ -293,7 +293,7 @@ const PAGES = [
   { name: "dialog: Gear editor", hash: "brew/gear/grinders", dialog: true, act: async (p) => p.locator('[data-testid="gear-ode-gen2"]').getByRole("button", { name: "Edit" }).click() },
   // First-run setup (re-run from Settings on the seeded data; finished again afterwards).
   ...[
-    "Welcome", "Brewers", "Filters", "Grinders", "Preferences", "Starter recipes", "Discover",
+    "Welcome", "Brewers", "Grinders", "Filters", "Preferences", "Starter recipes", "Discover",
   ].map((n) => ({
     name: `setup: ${n}`, hash: "brew/recipes", setup: true,
     act: async (p) => {
