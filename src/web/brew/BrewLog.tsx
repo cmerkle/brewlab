@@ -682,7 +682,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             </select>
           </Field>
         {itsBasket && <Field label="Basket" htmlFor="bl-basket" info="Both of the Aiden's baskets take this much water. It says which grind range the brew counts under.">
-          <div className="seg big tall" role="group" aria-label="Basket" id="bl-basket">
+          <div className="seg big" role="group" aria-label="Basket" id="bl-basket">
             {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={itsBasket === k ? "on" : ""} aria-pressed={itsBasket === k} data-testid={`bl-basket-${k}`} onClick={() => set("aidenBasket", k)}>{BASKETS[k]}</button>)}
           </div>
         </Field>}

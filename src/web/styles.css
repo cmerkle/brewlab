@@ -1274,8 +1274,6 @@ div.group > .field > .stars.input .rstar { width: 32px; font-size: var(--fs-glyp
    their longest word, so a word isn't split). */
 .seg button, .seg.big button { height: auto; line-height: 1.15; padding-top: 3px; padding-bottom: 3px; }
 /* A choice made at the brewer, with a thumb: full-size buttons. */
-.seg.big.tall { margin-block: 4px; }
-.seg.big.tall button { min-height: 44px; }
 
 /* Chips that are on, and outside links (Source, Roaster page ↗), read in the accent. */
 .converter > .tabs button.on { background: var(--sel); color: var(--sel-text); }
