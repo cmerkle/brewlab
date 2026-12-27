@@ -398,7 +398,10 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
       if (up !== card) continue;
       const r = Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, b.height / 2);
       const side = Math.min(c.right - b.right, b.left - c.left), end = Math.min(b.top - c.top, c.bottom - b.bottom);
+      const left = b.left - c.left, right = c.right - b.right;
+      if (box.matches("input, textarea, select") && b.width > c.width * .85 && !box.nextElementSibling?.matches(".row-x") && Math.abs(left - right) > 3) corner(`box ${Math.round(left)}px from the card's left but ${Math.round(right)}px from its right`, box);
       if (side < 1 || end < 1 || side >= cardR || end >= cardR) continue;
+      if (box.matches("button") && side >= 14 && Math.abs((b.top - c.top) - (c.bottom - b.bottom)) < 2) continue; // centred beside the text
       if (Math.abs(side - end) > 4.5) corner(`box ${Math.round(side)}px from the card's side but ${Math.round(end)}px from its end`, box);
       else if (r < b.height / 2 - 1 && (side < 14 ? Math.abs(r - (cardR - side)) > 4 : r > 14.5)) corner(`box corner ${r}px, ${Math.round(side)}px inside a ${cardR}px one`, box);
     }
