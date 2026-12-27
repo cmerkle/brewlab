@@ -35,7 +35,7 @@ test("what's left follows the brews made since the count", async () => {
     assert.equal(paper.left, null, "not counted until asked");
     await call("POST", "/brews", { ...brew, filters: [{ id: paper.id }] });
     assert.equal((await raw("PUT", `/filters/${paper.id}/stock`, { add: 5, left: 0 })).status, 409, "nothing to add to yet");
-    assert.equal((await call("PUT", `/filters/${paper.id}/stock`, { count: 40 })).left, 40, "earlier brews don't count");
+    assert.equal((await call("PUT", `/filters/${paper.id}`, { name: "Example Cone", material: "paper", fits: [], packSize: 100, count: 40 })).left, 40, "earlier brews don't count");
     const one = await call("POST", "/brews", { ...brew, brewedAt: ahead(1), filters: [{ id: paper.id, n: 2 }] });
     assert.equal(await left(paper.id), 38);
     await call("POST", "/brews", { ...brew, brewedAt: ago(600), filters: [{ id: paper.id }] });
@@ -49,11 +49,13 @@ test("what's left follows the brews made since the count", async () => {
     assert.equal(await left(paper.id), 139, "saving the editor keeps the count");
     await call("DELETE", `/brews/${one.id}`);
     assert.equal(await left(paper.id), 140, "a deletion");
-    for (const body of [{ count: -1 }, { count: 1.5 }, { add: 0, left: 140 }, {}]) assert.equal((await raw("PUT", `/filters/${paper.id}/stock`, body)).status, 400, JSON.stringify(body));
-    assert.equal((await call("PUT", `/filters/${paper.id}/stock`, { count: null })).left, null);
-    const mesh = await call("POST", "/filters", { name: "Example Mesh", material: "metal", fits: [] });
-    assert.equal((await raw("PUT", `/filters/${mesh.id}/stock`, { count: 3 })).status, 400, "reusable: nothing to count");
-    await call("PUT", `/filters/${paper.id}/stock`, { count: 9 });
+    for (const count of [-1, 1.5]) assert.equal((await raw("PUT", `/filters/${paper.id}`, { name: "Example Cone", material: "paper", fits: [], packSize: 100, count })).status, 400);
+    for (const body of [{ add: 0, left: 140 }, {}]) assert.equal((await raw("PUT", `/filters/${paper.id}/stock`, body)).status, 400, JSON.stringify(body));
+    assert.equal((await call("PUT", `/filters/${paper.id}`, { name: "Example Cone", material: "paper", fits: [], packSize: 100, count: null })).left, null);
+    const mesh = await call("POST", "/filters", { name: "Example Mesh", material: "metal", fits: [], count: 3 });
+    assert.equal(mesh.left, null, "reusable: nothing to count");
+    assert.equal((await call("POST", "/filters", { name: "Example Wave", material: "paper", fits: [], count: 50 })).left, 50, "counted from the start");
+    await call("PUT", `/filters/${paper.id}`, { name: "Example Cone", material: "paper", fits: [], packSize: 100, count: 9 });
     assert.equal((await call("PUT", `/filters/${paper.id}`, { name: "Example Cone 02", material: "cloth", fits: [] })).left, null);
     assert.deepEqual([leftWords(4), leftWords(0), leftWords(-2), isLow({ left: 10 }, 10), isLow({ left: 11 }, 10), isLow({ left: null }, 10)], ["4 left", "None left", "Count may be off", true, false, false]);
   } finally { close(); }
@@ -63,7 +65,7 @@ test("a removed person's brews stay used", async () => {
   const { db, call, left, close } = await instance();
   try {
     const paper = await call("POST", "/filters", { name: "Example Cone", material: "paper", fits: [] });
-    await call("PUT", `/filters/${paper.id}/stock`, { count: 20 });
+    await call("PUT", `/filters/${paper.id}`, { name: "Example Cone", material: "paper", fits: [], packSize: 100, count: 20 });
     const b = await call("POST", "/brews", { ...brew, brewedAt: ahead(1), filters: [{ id: paper.id, n: 3 }] });
     const t = new Date().toISOString();
     db.prepare("INSERT INTO users (id, name, role, createdAt, updatedAt) VALUES (2, 'Robin', 'member', ?, ?)").run(t, t);
@@ -82,7 +84,7 @@ test("past brews: only your own, only where nothing is recorded, and undo", asyn
     const post = (o) => call("POST", "/brews", { ...brew, ...o });
     const old = await post({ brewedAt: ago(600) }), none = await post({ filters: [] }), other = await post({ filters: [{ name: "Another" }] }), theirs = await post({}), turkish = await post({ method: "turkish" });
     db.prepare("UPDATE brews SET userId=7 WHERE id=?").run(theirs.id);
-    await call("PUT", `/filters/${paper.id}/stock`, { count: 30 });
+    await call("PUT", `/filters/${paper.id}`, { name: "Example Cone", material: "paper", fits: [], packSize: 100, count: 30 });
     const late = await post({ brewedAt: ahead(1) }), used = await post({ brewedAt: ahead(1), filters: [{ id: paper.id }] });
     const ids = [old, none, other, theirs, turkish, late, used].map((b) => b.id);
     const r = await call("POST", `/filters/${paper.id}/past-brews`, { ids: [...ids, 9999] });

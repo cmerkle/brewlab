@@ -1,4 +1,4 @@
-// A filter's ⋯ menu: how many are left, and setting it on brews logged before filters were recorded.
+// A filter's ⋯ menu: adding a pack to one you count, and setting it on brews logged before filters were recorded.
 import { useState } from "react";
 import { api, type CoffeeFilter } from "../api";
 import { ErrorBox, Field, FullScreen, NumInput, useData, useDiscardGuard } from "../ui";
@@ -10,21 +10,21 @@ import { withFilter } from "./Filters";
 
 const brewsWord = (n: number) => `${n} brew${n === 1 ? "" : "s"}`;
 
-/** Start or correct the count, or (`add`) add a pack to it. */
-export function FilterCount({ filter: f, add, onClose }: { filter: CoffeeFilter; add: boolean; onClose: () => void }) {
+/** Add a pack to a filter that's being counted (the count itself is in the filter's editor). */
+export function AddPack({ filter: f, onClose }: { filter: CoffeeFilter; onClose: () => void }) {
   const { setFilters, reload, toast } = useData();
-  const counted = f.left != null;
-  const [n, setN] = useState<number | null>(add ? f.packSize : counted ? Math.max(0, f.left!) : null);
+  const [n, setN] = useState<number | null>(f.packSize);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const close = useDiscardGuard(n, onClose);
-  const send = async (body: object, said: (x: CoffeeFilter) => string) => {
+  const save = async () => {
     if (busy) return;
+    if (n == null) { setError("Enter how many."); document.getElementById("fc-count")?.focus(); return; }
     setBusy(true); setError(null);
     try {
-      const saved = await api.put<CoffeeFilter>(`/api/filters/${f.id}/stock`, body);
+      const saved = await api.put<CoffeeFilter>(`/api/filters/${f.id}/stock`, { add: n, left: f.left });
       setFilters((x) => withFilter(x, saved));
-      toast(said(saved));
+      toast(`${n} added: ${leftWords(saved.left ?? 0).toLowerCase()}`);
       onClose();
     } catch (e: any) {
       setError(e.message);
@@ -32,22 +32,15 @@ export function FilterCount({ filter: f, add, onClose }: { filter: CoffeeFilter;
       if (e.status === 409) await reload(["filters"]).catch(() => {});
     } finally { setBusy(false); }
   };
-  const save = () => {
-    if (n == null) { setError("Enter how many."); document.getElementById("fc-count")?.focus(); return; }
-    return add ? send({ add: n, left: f.left }, (x) => `${n} added: ${leftWords(x.left ?? 0).toLowerCase()}`) : send({ count: n }, (x) => `${f.name}: ${leftWords(x.left ?? 0).toLowerCase()}`);
-  };
   return (
-    <FullScreen title={add ? "Add a pack" : counted ? "Correct the count" : "Count what's left"} onClose={close}
-      footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={busy} onClick={save}>{add ? "Add" : "Save"}</button></div>}>
-      <div className="stack form grouped" data-testid="filter-count-form">
+    <FullScreen title="Add a pack" onClose={close}
+      footer={<div className="row"><button onClick={close}>Cancel</button><button className="primary grow" disabled={busy} onClick={save}>Add</button></div>}>
+      <div className="stack form grouped" data-testid="filter-pack-form">
         <div className="group">
           <div className="field static-row"><span className="label">Filter</span><span className="muted">{f.name}</span></div>
-          {counted && <div className="field static-row"><span className="label">Left now</span><span className="muted" data-testid="fc-left">{leftWords(f.left!)}</span></div>}
-          <Field label={add ? "Filters in the pack" : "How many you have"} htmlFor="fc-count"><NumInput id="fc-count" value={n} onChange={(x) => { setN(x); setError(null); }} min={add ? 1 : 0} max={100000} decimals={0} /></Field>
+          <div className="field static-row"><span className="label">Left now</span><span className="muted" data-testid="fc-left">{leftWords(f.left ?? 0)}</span></div>
+          <Field label="Filters in the pack" htmlFor="fc-count"><NumInput id="fc-count" value={n} onChange={(x) => { setN(x); setError(null); }} min={1} max={100000} decimals={0} /></Field>
         </div>
-        {!add && !counted && f.packSize != null && n !== f.packSize && <button type="button" className="link" data-testid="fc-full" onClick={() => { setN(f.packSize); setError(null); }}>A full pack ({f.packSize})</button>}
-        {!add && <p className="hint">Brews you log from now on are taken off this number.</p>}
-        {!add && counted && <button type="button" className="link" data-testid="fc-stop" disabled={busy} onClick={() => send({ count: null }, () => `${f.name} isn't counted any more`)}>Stop counting</button>}
         <ErrorBox error={error} />
       </div>
     </FullScreen>

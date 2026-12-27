@@ -916,7 +916,7 @@ function FilterLowSettings() {
   useEffect(() => setV(settings.filterLow), [settings.filterLow]);
   return (
     <section className="card stack" data-testid="filter-low-settings">
-      <CardHead title="Coffee filters" info="For filters you count (a filter's ⋯ menu in Gear). Its card and Brew setup say when you're running low." />
+      <CardHead title="Coffee filters" info="For filters you count (Count what's left in a filter's editor). Its card and Brew setup say when you're running low." />
       <div className="pref-row">
         <label htmlFor="filter-low">Running low at</label>
         <span className="row">

@@ -714,8 +714,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Files: Brewlab JSON kind `filters` (a brewer's export takes the filters that fit along; older Brewlabs ignore it); CoffeeJSON `filter` = the first one's
   material and name, more than one or a place in a `Filters: …` notes paragraph, read back linked only by exact name. `tests/filters-used.test.mjs`, `tests/e2e/filters-used.mjs`.
   **What's left** (`FilterStock.tsx`; optional per filter, `countable` = not metal or cloth): `stockCount` at `stockFrom`; `left` is **worked out** by
-  `filterRow` from everyone's brews made after it, never counted down, so edits, deletions and late offline brews stay right. `PUT /filters/:id/stock`
-  `{count}` starts or corrects it from now (null stops), `{add, left}` adds a pack and is a 409 when `left` isn't what's left any more (no double adds).
+  `filterRow` from everyone's brews made after it, never counted down, so edits, deletions and late offline brews stay right. The editor's *Count what's left* switch and number
+  (owner's choice 2026-12-26) save as `count` on the filter: it starts or corrects from now, null stops, left out keeps (the editor sends it only when changed).
+  ⋯ → *Add a pack…* = `PUT /filters/:id/stock` `{add, left}`, a 409 when `left` isn't what's left any more (no double adds).
   Removing a person takes what their brews used off first (`keepFilterUse`). `settings.filterLow` (10, per person; Settings → Brewing → Gear care): the
   card and Brew setup's filter note say so. Any reload of the brews refreshes the filters too. The count isn't in Brewlab JSON.
   **Set on past brews…** (`POST /filters/:id/past-brews` `{ids, undo}`; the ids picked in the browser): only your own brews, only where nothing is recorded; what's

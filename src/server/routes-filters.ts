@@ -4,7 +4,7 @@ import express, { type Response } from "express";
 import { uidOf } from "./auth.js";
 import { visibleRow, visibleRows } from "./sharing.js";
 import { type DB, nowIso } from "./db.js";
-import { FilterSchema, FilterCountSchema, FilterPackSchema, firstError, PastBrewsSchema } from "./schemas.js";
+import { FilterSchema, FilterPackSchema, firstError, PastBrewsSchema } from "./schemas.js";
 import { loadBrewVocab, loadFilterCatalog, filterFromCatalog } from "./catalog.js";
 import { asksPlace, countable, readFilters, tidyFilters, type FilterPlace } from "../shared/coffeefilter.js";
 
@@ -63,7 +63,7 @@ export function filterRouter(db: DB) {
     return { row: {
       name: d.name, brand: d.brand?.trim() || null, material: d.material, color: d.color ?? null, size: d.size?.trim() || null, fits: JSON.stringify([...new Set(d.fits)]),
       packSize: d.packSize ?? null, notes: d.notes?.trim() || null, source: d.source?.trim() || null,
-    } };
+    }, stock: !countable(d) ? { stockCount: null, stockFrom: null } : d.count === undefined ? {} : { stockCount: d.count, stockFrom: d.count == null ? null : nowIso() } };
   };
   const insert = (row: Record<string, unknown>, uid: number) => {
     const all = { catalogId: null, catalogSize: null, catalogVersion: null, ...row, ownerId: uid, createdAt: nowIso(), updatedAt: nowIso() };
@@ -74,7 +74,7 @@ export function filterRouter(db: DB) {
   r.post("/filters", (req, res) => {
     const v = values(req.body);
     if (!v.row) return bad(res, v.error);
-    res.json(insert(v.row, uidOf(req)));
+    res.json(insert({ ...v.row, ...v.stock }, uidOf(req)));
   });
 
   /** Add one size of a library filter as your own editable copy. */
@@ -94,36 +94,24 @@ export function filterRouter(db: DB) {
     if (!was) return bad(res, "Filter not found", 404);
     const v = values(req.body);
     if (!v.row) return bad(res, v.error);
+    const all = { ...v.row, ...v.stock };
     db.transaction(() => {
-    db.prepare(`UPDATE coffee_filters SET ${Object.keys(v.row).map((k) => `${k}=@${k}`).join(", ")}, updatedAt=@t WHERE id=@id`).run({ ...v.row, t: nowIso(), id: was.id });
+    db.prepare(`UPDATE coffee_filters SET ${Object.keys(all).map((k) => `${k}=@${k}`).join(", ")}, updatedAt=@t WHERE id=@id`).run({ ...all, t: nowIso(), id: was.id });
     if (v.row.name !== was.name) relink(db, was.id, v.row.name);
-    // Now a reusable one: nothing to count.
-    if (!countable(v.row)) db.prepare("UPDATE coffee_filters SET stockCount=NULL, stockFrom=NULL WHERE id=?").run(was.id);
     })();
     res.json(get(was.id));
   });
 
-  /**
-   * What's left: `{ count }` starts (or corrects) the count from now, null stops it; `{ add, left }` adds a pack. `left` is what the person
-   * was shown: when it moved since (a second tap, someone else's pack) nothing is added.
-   */
+  /** Add a pack to a counted filter. `left` is what the person was shown: when it moved since (a second tap, someone else's pack) nothing is added. */
   r.put("/filters/:id/stock", (req, res) => {
     const was = mine(req);
     if (!was) return bad(res, "Filter not found", 404);
-    if (req.body?.add != null) {
-      const p = FilterPackSchema.safeParse(req.body);
-      if (!p.success) return bad(res, firstError(p.error));
-      const now = filterRow(db, was).left as number | null;
-      if (now == null) return bad(res, "This filter isn't being counted.", 409);
-      if (now !== p.data.left) return bad(res, `The count has changed: it's ${now} now. Check it and try again.`, 409);
-      db.prepare("UPDATE coffee_filters SET stockCount=stockCount+?, updatedAt=? WHERE id=?").run(p.data.add, nowIso(), was.id);
-    } else {
-      const p = FilterCountSchema.safeParse(req.body);
-      if (!p.success) return bad(res, firstError(p.error));
-      const { count } = p.data;
-      if (count != null && !countable(was)) return bad(res, "This filter is reusable, so there's nothing to count.");
-      db.prepare("UPDATE coffee_filters SET stockCount=?, stockFrom=?, updatedAt=? WHERE id=?").run(count, count == null ? null : nowIso(), nowIso(), was.id);
-    }
+    const p = FilterPackSchema.safeParse(req.body);
+    if (!p.success) return bad(res, firstError(p.error));
+    const now = filterRow(db, was).left as number | null;
+    if (now == null) return bad(res, "This filter isn't being counted.", 409);
+    if (now !== p.data.left) return bad(res, `The count has changed: it's ${now} now. Check it and try again.`, 409);
+    db.prepare("UPDATE coffee_filters SET stockCount=stockCount+?, updatedAt=? WHERE id=?").run(p.data.add, nowIso(), was.id);
     res.json(get(was.id));
   });
 

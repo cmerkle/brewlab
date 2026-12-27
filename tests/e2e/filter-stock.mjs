@@ -31,22 +31,29 @@ try {
   const card = page.getByTestId(`filter-${paper.id}`), menu = (name) => page.getByRole("button", { name: `More actions for ${name}` }).click();
   await menu("Example Mesh");
   await page.getByTestId("filter-past").waitFor();
-  assert.equal(await page.getByTestId("filter-count").count(), 0, "a metal filter isn't used up");
   await page.keyboard.press("Escape");
+  const edit = (id) => page.getByTestId(`filter-${id}`).getByRole("button", { name: "Edit" }).click();
+  const save = async () => { await page.getByRole("button", { name: "Save", exact: true }).click(); await gone(); };
+  await edit(mesh.id);
+  await page.locator("#fe-name").waitFor();
+  assert.equal(await page.locator("#fe-counting").count(), 0, "a metal filter isn't used up");
+  await page.getByRole("button", { name: "Cancel" }).click(); await gone();
 
-  // Start from a full pack, correct it, add one.
-  await menu("Example Cone");
-  await page.getByTestId("filter-count").click();
+  // A switch in the editor: it starts from a full pack, and the number can be typed over.
+  await edit(paper.id);
+  assert.equal(await page.locator("#fe-count").count(), 0);
+  await page.locator("#fe-counting").check();
+  assert.equal(await page.locator("#fe-count").inputValue(), "100");
+  await page.fill("#fe-count", "");
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByText("Enter how many.").waitFor();
-  await page.getByTestId("fc-full").click();
+  await page.getByText("Enter how many you have.").waitFor();
+  await page.fill("#fe-count", "100");
   await fits("count");
-  await page.getByRole("button", { name: "Save", exact: true }).click(); await gone();
+  await save();
   await card.getByText(/100 left/).waitFor();
-  await menu("Example Cone");
-  await page.getByTestId("filter-count").click();
-  await page.fill("#fc-count", "3");
-  await page.getByRole("button", { name: "Save", exact: true }).click(); await gone();
+  await edit(paper.id);
+  await page.fill("#fe-count", "3");
+  await save();
   await card.getByTestId("filter-low").getByText("Running low: 3 left").waitFor();
   await fits("low");
 
@@ -59,6 +66,15 @@ try {
   await page.getByRole("button", { name: "Log brew" }).click();
   await page.getByRole("button", { name: "Save brew", exact: true }).click(); await gone();
   await page.evaluate(() => { location.hash = "#/brew/gear/filters"; });
+  await card.getByText("Running low: 2 left").waitFor();
+  // Saving something else while a brew came in keeps the brew's off the count.
+  await edit(paper.id);
+  await page.fill("#fe-notes", "Tab on the side");
+  const extra = await send("POST", "/brews", { doseG: 15, waterG: 250, method: "pourover", brewedAt: new Date(Date.now() + 1000).toISOString(), filters: [{ id: paper.id, n: 2 }] });
+  await save();
+  await card.getByText("None left").waitFor();
+  await send("DELETE", `/brews/${extra.id}`);
+  await page.reload();
   await card.getByText("Running low: 2 left").waitFor();
   // Someone else added a pack meanwhile: say so, show the new count, then it works.
   await send("PUT", `/filters/${paper.id}/stock`, { add: 1, left: 2 });
@@ -104,9 +120,9 @@ try {
   await fits("setting");
   await go("brew/gear/filters");
   await card.getByText("Running low: 103 left").waitFor();
-  await menu("Example Cone");
-  await page.getByTestId("filter-count").click();
-  await page.getByTestId("fc-stop").click(); await gone();
+  await edit(paper.id);
+  await page.locator("#fe-counting").uncheck();
+  await save();
   assert.equal((await get()).left, null);
   await card.getByTestId("filter-low").waitFor({ state: "detached" });
   await send("DELETE", `/filters/${mesh.id}`);

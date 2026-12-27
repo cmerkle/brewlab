@@ -222,7 +222,10 @@ export const WaterSchema = z.object({
   source: z.string().trim().max(2000).refine((u) => u === "" || /^https?:\/\/\S+$/.test(u), "The source must be a link starting with https://").nullable().optional(),
 });
 
+const filterCount = (least: number) => z.number({ error: "Enter how many" }).int("Enter a whole number").min(least, `Enter at least ${least}`).max(100000, "Enter at most 100000");
 export const FilterSchema = z.object({
+  /** How many there are now: starts or corrects the count; null stops it; left out keeps it as it is. */
+  count: filterCount(0).nullable().optional(),
   name: z.string().trim().min(1, "Name is required").max(200),
   brand: str(200),
   material: z.enum(FILTER_MATERIALS, { error: "Choose a material (paper, cloth, metal or other)" }),
@@ -235,9 +238,7 @@ export const FilterSchema = z.object({
   source: linkUrl,
 });
 
-const filterCount = (least: number) => z.number({ error: "Enter how many" }).int("Enter a whole number").min(least, `Enter at least ${least}`).max(100000, "Enter at most 100000");
-/** How many of a filter are left (routes-filters.ts). */
-export const FilterCountSchema = z.object({ count: filterCount(0).nullable() });
+/** A pack added to a counted filter (routes-filters.ts). */
 export const FilterPackSchema = z.object({ add: filterCount(1), left: z.number({ error: "Say how many were left" }).int() });
 export const PastBrewsSchema = z.object({ ids: z.array(z.number().int()).min(1, "Choose some brews").max(20000), undo: z.boolean().default(false) });
 

@@ -3,9 +3,9 @@ import { exportItem } from "../ItemsTransfer";
 import { FoldCard } from "./GearCard";
 import { useRef, useState } from "react";
 import { api, type CoffeeFilter, type FilterCatalog, type Gear, type LibraryFilter } from "../api";
-import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
+import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, Switch, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
 import { httpUrl } from "../../shared/url";
-import { FilterCount, PastBrews } from "./FilterStock";
+import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 
@@ -20,7 +20,7 @@ export function FiltersTab() {
   const cat = useFilterCatalog();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<CoffeeFilter | "new" | null>(null);
-  const [stock, setStock] = useState<{ filter: CoffeeFilter; what: "count" | "add" | "past" } | null>(null);
+  const [stock, setStock] = useState<{ filter: CoffeeFilter; what: "add" | "past" } | null>(null);
   useAction("add-gear", () => setAdding(true));
   useAction("add-custom-gear", () => setEditing("new"));
   const shape = (id: string) => cat?.shapes.find((s) => s.id === id)?.label ?? id;
@@ -38,7 +38,6 @@ export function FiltersTab() {
             <FoldCard key={f.id} name={f.name} testId={`filter-${f.id}`} onEdit={() => setEditing(f)}
               menu={<Menu label={`More actions for ${f.name}`} items={[
                 ...(f.left != null ? [{ label: "Add a pack…", onClick: () => setStock({ filter: f, what: "add" }), testId: "filter-add-pack" }] : []),
-                ...(countable(f) ? [{ label: f.left != null ? "Correct the count…" : "Count what's left…", onClick: () => setStock({ filter: f, what: "count" }), testId: "filter-count" }] : []),
                 { label: "Set on past brews…", onClick: () => setStock({ filter: f, what: "past" }), testId: "filter-past" },
                 { label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }]} />}
               always={() => low && <p className="note small" data-testid="filter-low">{f.left! > 0 ? `Running low: ${leftWords(f.left!)}` : leftWords(f.left!)}</p>}
@@ -60,7 +59,7 @@ export function FiltersTab() {
       {adding && <FilterLibrary onClose={() => setAdding(false)} onCustom={() => { setAdding(false); setEditing("new"); }} />}
       {editing && <FilterEditor item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {stock && (stock.what === "past" ? <PastBrews filter={stock.filter} onClose={() => setStock(null)} />
-        : <FilterCount filter={filters.find((f) => f.id === stock.filter.id) ?? stock.filter} add={stock.what === "add"} onClose={() => setStock(null)} />)}
+        : <AddPack filter={filters.find((f) => f.id === stock.filter.id) ?? stock.filter} onClose={() => setStock(null)} />)}
     </section>
   );
 }
@@ -210,9 +209,11 @@ export function FitFields({ id, label, info, values, onChange, methods = false }
 export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void }) {
   const { setFilters, reload, toast, act } = useData();
   const used = useUsedValues();
+  const [shownLeft] = useState(item?.left == null ? null : Math.max(0, item.left));
   const [f, setF] = useState({
     name: item?.name ?? "", brand: item?.brand ?? "", material: item?.material ?? "paper", color: item?.color ?? null, size: item?.size ?? "",
     fits: (item?.fits ?? []).map((fit) => ({ fit })) as FilterFit[], packSize: item?.packSize ?? null, notes: item?.notes ?? "", source: item?.source ?? "",
+    counting: shownLeft != null, count: shownLeft,
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const [error, setError] = useState<string | null>(null);
@@ -223,9 +224,13 @@ export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | 
     if (saving) return;
     setError(null);
     if (!f.name.trim()) { setError("Give the filter a name."); nameBox.current?.focus(); return; }
+    const { counting, count, ...rest } = f, counted = counting && countable(f);
+    if (counted && count == null) { setError("Enter how many you have."); document.getElementById("fe-count")?.focus(); return; }
     setSaving(true);
     try {
-      const body = { ...f, brand: f.brand || null, size: f.size || null, fits: f.fits.map((x) => x.fit).filter(Boolean), notes: f.notes || null, source: f.source.trim() || null };
+      // The count goes along only when it was changed: brews logged while this was open still come off it.
+      const now = counted ? count : null;
+      const body = { ...rest, ...(now !== shownLeft ? { count: now } : {}), brand: f.brand || null, size: f.size || null, fits: f.fits.map((x) => x.fit).filter(Boolean), notes: f.notes || null, source: f.source.trim() || null };
       const saved = item ? await api.put<CoffeeFilter>(`/api/filters/${item.id}`, body) : await api.post<CoffeeFilter>("/api/filters", body);
       setFilters((x) => withFilter(x, saved));
       // Its name is on the recipes and brews that use it.
@@ -272,6 +277,12 @@ export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | 
           <Field label="Notes" htmlFor="fe-notes"><textarea id="fe-notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} /></Field>
           <Field label="Source (link)" htmlFor="fe-source"><input id="fe-source" type="url" inputMode="url" value={f.source} onChange={(e) => set("source", e.target.value)} placeholder="https://…" /></Field>
         </div>
+        {countable(f) && <div className="group">
+          <Field label="Count what's left" htmlFor="fe-counting" info="Every brew with this filter takes off as many as it used. Editing or deleting a brew corrects the number.">
+            <Switch id="fe-counting" checked={f.counting} onChange={(on) => setF((x) => ({ ...x, counting: on, count: on ? x.count ?? x.packSize : x.count }))} />
+          </Field>
+          {f.counting && <Field label="How many you have" htmlFor="fe-count"><NumInput id="fe-count" value={f.count} onChange={(n) => { set("count", n); setError(null); }} min={0} max={100000} decimals={0} /></Field>}
+        </div>}
         <ErrorBox error={error} />
       </div>
     </FullScreen>

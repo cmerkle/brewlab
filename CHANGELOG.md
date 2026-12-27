@@ -9,7 +9,7 @@
   recipe's, else the one you used last on that brewer. For espresso you can say whether it's under the coffee or on top.
 - The coffee page compares cups made with the same filter, and says when the filter changed between two cups. Advice never puts another paper's effect down to the grind.
 - Recipes and the Brew Log can be filtered by coffee filter, and it travels in Brewlab JSON and CoffeeJSON files.
-- **Know how many filters are left.** A filter's ⋯ menu can count a box: every brew takes off what it used, and editing or deleting a brew keeps the number right.
+- **Know how many filters are left.** Turn on *Count what's left* in a filter's editor and enter how many you have: every brew takes off as many as it used, and editing or deleting a brew keeps the number right.
   Its card and Brew setup say when you're running low (10 or fewer, in Settings → Brewing → Gear care).
 - **Set a filter on past brews.** Pick the brewer, grind category and dates, see how many brews match, and undo it if it was wrong. Brews that already have a filter aren't changed.
 - First-run setup has a Filters step when your brewers take filters from the library.
