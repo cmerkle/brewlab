@@ -907,7 +907,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {coffeeGroup("sd")}
           {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
           {!ground && <div className="group">
-          <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" onEditGrinder={onEditGrinder} />
+          <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" withSetting onEditGrinder={onEditGrinder} />
           {blade ? <BladeFields idPrefix="sd" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={dose} from={choice.grindTimeSec != null ? { grindTimeSec: choice.grindTimeSec, doseG: plan.doseG } : null} /> : grindField("sd-grind")}
           {!blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="sd-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
           {otherBasket && !blade && <div className="note" role="status" data-testid="aiden-grind-note">This brew uses the {BASKETS[aidenBasket].toLowerCase()} basket, and this recipe's grind is for {planMethod === "pourover" || planMethod === "batch" ? "the other one" : METHOD_LABELS[planMethod].toLowerCase()}. {basketGrind != null && !typedGrind
@@ -1091,7 +1091,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {headGroup("lg")}
           {coffeeGroup("lg")}
           {!ground && <div className="group">
-            <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="lg" />
+            <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="lg" withSetting />
             {blade && <BladeFields idPrefix="lg" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={logDose} />}
             {!blade && grindField("lg-grind")}
             {!blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}

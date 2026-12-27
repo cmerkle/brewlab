@@ -72,13 +72,15 @@ export function grindFor(
 }
 
 export function GrinderSwitcher({
-  recipe, value, onChange, idPrefix, onEditGrinder,
+  recipe, value, onChange, idPrefix, onEditGrinder, withSetting = false,
 }: {
   recipe: Pick<Recipe, "grinderId" | "grinderName" | "grindSetting" | "method" | "brewerId" | "grindSecondary" | "preGround" | "grindSize" | "grindTimeSec">;
   value: string | null;
   onChange: (id: string) => void;
   idPrefix: string;
   onEditGrinder?: (id: string) => void;
+  /** A form with its own Grind setting below: the recipe's own setting isn't said twice, only where a converted one comes from. */
+  withSetting?: boolean;
 }) {
   const grinders = useGrinders();
   const { gear } = useData();
@@ -104,7 +106,7 @@ export function GrinderSwitcher({
           </option>
         ))}
       </select>
-      {(choice.setting != null || choice.message || bladeWords(choice)) && <div className="grind-out" data-testid={`${idPrefix}-grind`}>
+      {(choice.setting != null || choice.message || bladeWords(choice)) && !(withSetting && !choice.converted && !choice.message && !fmtDialReference(choice.setting, target)) && <div className="grind-out" data-testid={`${idPrefix}-grind`}>
         {choice.setting == null && bladeWords(choice) ? <><strong>{bladeWords(choice)}</strong><span className="muted"> · original</span></> : choice.setting != null ? (
           <>
             <strong>{fmtGrind(choice.setting, target)}</strong>
