@@ -88,6 +88,8 @@ export const RecipeSchema = z.object({
   grinderName: str(200),
   grindSetting: grind,
   grindSecondary: str(100),
+  /** For coffee bought ground (then no grinder; `grindSize` is its size); null = as its coffee is. */
+  preGround: preGround.nullable(),
   grindSize,
   grindTimeSec,
   /** What the shot was made into (espresso / moka: a drink from the list or typed), and the milk in it (grams, kind). */

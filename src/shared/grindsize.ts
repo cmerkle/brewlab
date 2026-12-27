@@ -43,6 +43,14 @@ export interface Ground { preGround?: boolean | null; grindSize?: string | null 
 /** "Pre-ground, medium", "Pre-ground", or null for coffee you grind. */
 export const preGroundWords = (b: Ground | null | undefined): string | null =>
   !b?.preGround ? null : [PRE_GROUND, sizeLabel(b.grindSize)?.toLowerCase()].filter(Boolean).join(", ");
+/**
+ * How a recipe's coffee comes: what the recipe itself says (`preGround` true or false), else as its coffee is. With another bag than the
+ * recipe's own, that bag says it.
+ */
+export const recipeGround = (r: Ground & { inventoryId?: number | null }, bag: { id: number; preGround?: boolean | number | null; grindSize?: string | null } | null | undefined): Ground => {
+  const x = r.preGround != null && (!bag || bag.id === r.inventoryId) ? r : bag;
+  return x?.preGround ? { preGround: true, grindSize: x.grindSize ?? null } : { preGround: false, grindSize: null };
+};
 /** What a brew's coffee was ground with, for grouping and filters: its grinder, or "Pre-ground". */
 export const groundWith = (b: Ground & { grinderName?: string | null }): string | null => (b.preGround ? PRE_GROUND : b.grinderName ?? null);
 

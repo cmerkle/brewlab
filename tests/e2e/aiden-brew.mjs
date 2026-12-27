@@ -61,7 +61,7 @@ try {
   await openBrew(recipe.id);
   ok(/isn't on your Aiden yet/.test(await page.getByTestId("aiden-setup").innerText()), "Brew setup says it isn't on the Aiden yet");
   ok(/can't be set to 40 g of coffee with 640 g/.test(await page.getByTestId("aiden-water-note").innerText()) && await page.inputValue("#sd-water") === "650" && await page.inputValue("#sd-dose") === "40.6", "640 g: it starts from 650 ml with 40.6 g, and says so");
-  ok(await page.getByRole("heading", { name: "Pours" }).count() === 0, "no pours to edit: the Aiden does them");
+  ok(await page.getByRole("heading", { name: "Steps" }).count() === 0, "no pours to edit: the Aiden does them");
   await page.getByTestId("aiden-water-note").scrollIntoViewIfNeeded();
   await fits("setup");
   await page.getByTestId("aiden-setup-send").click();

@@ -155,7 +155,7 @@ export function coffeeJsonRouter(db: DB) {
     if (!checked) return shareError(res);
     const doc = nfc({ coffeejson: COFFEEJSON_VERSION, generator: generator(), recipes: [checked.el] });
     if (!validShare(schema, doc)) return shareError(res);
-    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson && !checked.rewritten, leftOut: checked.notes });
+    res.json({ document: doc, filename: coffeeJsonFileName(rec.name), link: coffeeJsonLink(doc), fromCoffeeJson: rec.fromCoffeeJson && !checked.rewritten, leftOut: [...checked.notes, ...(rec.preGround ? ["that it's for pre-ground coffee (CoffeeJSON has no place for it on a recipe)"] : [])] });
   });
 
   /**

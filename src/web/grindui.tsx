@@ -38,7 +38,7 @@ export interface GrindChoice {
  * returns its recorded grindSetting unchanged.
  */
 export function grindFor(
-  recipe: Pick<Recipe, "grinderId" | "grinderName" | "grindSetting" | "method" | "brewerId"> & { grindSize?: string | null; grindTimeSec?: number | null },
+  recipe: Pick<Recipe, "grinderId" | "grinderName" | "grindSetting" | "method" | "brewerId"> & { preGround?: boolean | null; grindSize?: string | null; grindTimeSec?: number | null },
   targetId: string | null,
   grinders: Gear[],
   gear: Gear[],
@@ -58,6 +58,8 @@ export function grindFor(
     return { grinderId: target.id, grinderName: target.name, setting: null, converted: false,
       message: `The recipe was ground on a blade grinder${bladeWords(recipe) ? ` (${bladeWords(recipe)!.toLowerCase()})` : ""}, so there's no setting to convert.${r ? ` ${target.name}'s range for ${METHOD_LABELS[m]}: ${fmtGrind(valueToDial(target, r.low), target)} to ${fmtGrind(valueToDial(target, r.high), target)}.` : ""}` };
   }
+  // A recipe for ground coffee never had a grinder.
+  if (recipe.preGround) return { grinderId: target.id, grinderName: target.name, setting: null, converted: false, message: "The recipe is for pre-ground coffee, so there's no setting to start from." };
   if (!orig) {
     return { grinderId: target.id, grinderName: target.name, setting: null, converted: false,
       message: `The recipe's grinder (${recipe.grinderName ?? "unknown"}) isn't in your gear, so there's nothing to convert from — type a setting.` };
@@ -72,7 +74,7 @@ export function grindFor(
 export function GrinderSwitcher({
   recipe, value, onChange, idPrefix, onEditGrinder,
 }: {
-  recipe: Pick<Recipe, "grinderId" | "grinderName" | "grindSetting" | "method" | "brewerId" | "grindSecondary" | "grindSize" | "grindTimeSec">;
+  recipe: Pick<Recipe, "grinderId" | "grinderName" | "grindSetting" | "method" | "brewerId" | "grindSecondary" | "preGround" | "grindSize" | "grindTimeSec">;
   value: string | null;
   onChange: (id: string) => void;
   idPrefix: string;
@@ -92,7 +94,7 @@ export function GrinderSwitcher({
       <label htmlFor={id}>Grinder</label>
       <select id={id} value={value ?? recipe.grinderId ?? ""} onChange={(e) => onChange(e.target.value)}>
         {origMissing || !recipe.grinderId ? (
-          <option value={recipe.grinderId ?? ""}>{recipe.grinderName ?? "No grinder"} (original{origMissing ? " — removed from gear" : ""})</option>
+          <option value={recipe.grinderId ?? ""}>{recipe.grinderName ? `${recipe.grinderName} (original${origMissing ? " — removed from gear" : ""})` : "None"}</option>
         ) : null}
         {grinders.map((g) => (
           <option key={g.id} value={g.id}>
@@ -128,7 +130,7 @@ export function GrinderSwitcher({
 }
 
 /** "K-Ultra at 88 clicks" / "Ode at 5.1" / "Kitchen blade, coarse, 12 s" for a recorded brew or recipe (grinder looked up by id). */
-export function grindLabel(r: { grinderId: string | null; grinderName: string | null; grindSetting: number | null; grindSecondary?: string | null; preGround?: boolean; grindSize?: string | null; grindTimeSec?: number | null }, gear: Gear[], withName = true): string {
+export function grindLabel(r: { grinderId: string | null; grinderName: string | null; grindSetting: number | null; grindSecondary?: string | null; preGround?: boolean | null; grindSize?: string | null; grindTimeSec?: number | null }, gear: Gear[], withName = true): string {
   const ground = preGroundWords(r);
   if (ground) return ground;
   const g = gear.find((x) => x.id === r.grinderId) ?? null;

@@ -170,3 +170,33 @@ test("an older client's brew of a pre-ground bag is pre-ground, whatever grinder
   assert.equal(page("Choose whole bean or ground for filter.").preGround, undefined);
   assert.equal(page("A smooth cup.").preGround, true);
 });
+
+test("a recipe can be for ground coffee: no grinder, kept by copies and older clients, and its coffee decides when it doesn't say", async () => {
+  const base = { method: "pourover", brewerId: brewer.id, doseG: 18, waterG: 300, steps: [] };
+  const r = await made("/api/recipes", { ...base, name: "For ground", preGround: true, grindSize: "medium", grinderId: grinder.id, grindSetting: 14, grindSecondary: "x", grindTimeSec: 9 });
+  assert.deepEqual([r.preGround, r.grindSize, r.grinderId, r.grinderName, r.grindSetting, r.grindSecondary, r.grindTimeSec], [true, "medium", null, null, null, null, null]);
+  const copy = await made(`/api/recipes/${r.id}/copy`);
+  assert.deepEqual([copy.preGround, copy.grindSize], [true, "medium"]);
+  // An older client leaves the field out; naming a grinder makes it whole beans again.
+  const { preGround: _p, grindSize: _s, ...old } = r;
+  const kept = (await call("PUT", `/api/recipes/${r.id}`, { ...old, notes: "Older app" })).body;
+  assert.deepEqual([kept.preGround, kept.grindSize], [true, "medium"]);
+  const ground = (await call("PUT", `/api/recipes/${copy.id}`, { ...old, name: copy.name, grinderId: grinder.id, grindSetting: 15 })).body;
+  assert.deepEqual([ground.preGround, ground.grinderId, ground.grindSetting], [null, grinder.id, 15]);
+  assert.ok(FIELDS.recipes.includes("preGround"));
+  assert.equal((await made("/api/recipes", { ...base, name: "Plain" })).preGround, null);
+
+  assert.deepEqual(G.recipeGround(r, null), { preGround: true, grindSize: "medium" });
+  assert.deepEqual(G.recipeGround(r, whole), { preGround: false, grindSize: null }, "another coffee says for itself");
+  assert.deepEqual(G.recipeGround({ preGround: null, grindSize: "coarse", inventoryId: fine.id }, fine), { preGround: true, grindSize: "fine" });
+  assert.deepEqual(G.recipeGround({ preGround: null, grindSize: "coarse" }, null), { preGround: false, grindSize: null }, "a blade grinder's size isn't pre-ground");
+  assert.deepEqual(G.recipeGround({ preGround: false, inventoryId: fine.id }, fine), { preGround: false, grindSize: null });
+
+  const setup = new ToolRunner(assistantContext(db, 1, getSettings(db, 1)).tools);
+  const at = (a) => JSON.parse(setup.run("brew_setup", { recipeId: r.id, ...a }));
+  assert.deepEqual([at({}).preGround, at({}).grindSize, at({}).grinder], [true, "medium", null]);
+  const onBeans = at({ bagId: whole.id, grinderId: grinder.id });
+  assert.ok(!onBeans.preGround && onBeans.grindSetting === null && onBeans.why.some((w) => /for ground coffee/.test(w)));
+  const share = (await call("GET", `/api/recipes/${r.id}/coffeejson`)).body;
+  assert.equal(share.document.recipes[0].grind.size, "medium"); assert.match(share.leftOut.join(" "), /pre-ground/);
+});

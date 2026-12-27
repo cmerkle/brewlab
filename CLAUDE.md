@@ -614,9 +614,10 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   `.stack.grouped` of `.group` blocks; inside a group each `Field` is a row (label left, value right; notes and tag fields
   stack), except numbers edited together (coffee/water/ratio, coffee/water, a step's water/time, bag size/price), which
   share a row as `.cols` columns with the label above, all done in styles.css, so a field keeps its id and label. Put a new field of those forms in the right group. The groups and their
-  order are the same in every brew form (owner's choice 2026-12-26), Brew setup and Save to Brew Log included: what it is (name or date, recipe, brewer) · coffee, roast, water recipe · grinder, grind category,
+  order are the same in every brew form (owner's choice 2026-12-26), Brew setup and Save to Brew Log included: what it is (name or date, recipe, brewer) · coffee, Beans, roast, water recipe · grinder, grind category,
   grind setting (after the coffee: a pre-ground bag takes the grinder's place, and a roast moves the grind) · amounts, ratio, temperature, time · drink · steps · who drank it, rating, notes, photos. Fields keep one name across them
-  ("Coffee", "Water recipe", "Water temperature"). Pre-ground swaps the grinder group for its note. A form that leaves a group out keeps the rest in this order; `tests/form-order.test.mjs` holds it.
+  ("Coffee", "Water recipe", "Water temperature"). Brew setup and Save to Brew Log share their first two groups (`headGroup`, `coffeeGroup`),
+  with the recipe and brewer as `.static-row`s. Pre-ground leaves the grinder group out. "Last time" comes after the steps. In Save the ratio is only said: amounts are corrected one by one. A form that leaves a group out keeps the rest in this order; `tests/form-order.test.mjs` holds it.
 - **Brew timer steps move, the clock doesn't:** step start times are `stepTimes(steps, shifts)` (`src/shared/brew.ts`). *Next
   step now* (`nextStepNow`) adds a shift from the next step on, so later steps keep their durations; *Wait* (`waitFor`)
   holds that step past its time (`timerState` → `holding`) until Next step now. The clock is always wall time; shifts
@@ -662,8 +663,11 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
 - **Pre-ground coffee** (`src/shared/grindsize.ts`, `src/web/brew/GrindFields.tsx`; owner's choices 2026-12-25): bags have `preGround` + optional `grindSize`
   (seven sizes = CoffeeJSON's `grind.size`; labels, what each suits and `sizesFor` per method are cited data in `catalog/brew-vocab.json`). Brews
   snapshot both (`brewValues`: from the bag unless sent; grinder, setting and secondary are then null; an older client's edit keeps them, `groundAfter`).
-  Brew setup, the log and the recipe editor hide the grinder for such a bag but keep the values underneath (another bag brings them back; the recipe
-  never changes); `sizeWarning` warns, never blocks; no size = no warning. Show it with `preGroundWords` / `grindLabel`, group with `groundWith`
+  Whether it's ground belongs to the coffee (owner's choice 2026-12-26): every brew form has a *Beans* row under Coffee (`GroundFields`). With a Stash bag
+  it only says what the bag says (a brew or recipe that says otherwise keeps the switch, to be put right); without one it's the Whole bean / Pre-ground
+  switch. A recipe without a bag saves its own (`recipes.preGround`, null = as its coffee is; `recipeGround` = its own, else its bag's, and another bag says
+  it for itself; with it on, no grinder is saved). Brew setup keeps a switch for that brew (`groundPick`, dropped when another coffee is picked).
+  A ground bag hides the grinder but keeps the values underneath (another bag brings them back; the recipe never changes); `sizeWarning` warns, never blocks; no size = no warning. Show it with `preGroundWords` / `grindLabel`, group with `groundWith`
   ("Pre-ground" among grinders). Nothing may suggest a grind change for it (`AdviceInput.ground`, `checkAiAdvice`, Recommend a brew takes no grinder).
   `groundFrom` reads it from a shop's name/options or a label only when clearly said and not also sold as whole beans. The freshness days are for
   whole beans: the coffee page says so, no numbers invented. CoffeeJSON: `form: "ground"`; the size has no place on a coffee (`leftOut`).

@@ -1,6 +1,6 @@
-import { preGroundWords, type GrindSize } from "../../shared/grindsize";
+import { preGroundWords, recipeGround, type GrindSize } from "../../shared/grindsize";
 import { bladeHow, bladeWords, byBlade } from "../../shared/blade";
-import { BladeFields, PreGroundNote, bladeValue, groundValue, usualSize, type BladeValue } from "./GrindFields";
+import { BladeFields, GroundFields, bladeValue, beansChange, groundValue, usualSize, type BladeValue, type GroundValue } from "./GrindFields";
 import { drinkWords } from "../../shared/drinks";
 import { DrinkFields, drinkPayload, drinkValue, type DrinkValue } from "./Drink";
 import { decafBadge } from "../../shared/decaffeination";
@@ -15,7 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Brew, type Recipe } from "../api";
 import { Switch, FullScreen, Glyph, NumInput, AutoTextarea, WaterInput, TempInput, useData, Field, Info, Stars, fmtRating, ErrorBox, fmtTime, fmtDate, getPref, setPref, usePref, useTemp, useVocab, TimeInput, ContactAssumedNote } from "../ui";
 import { againstTarget, fmtTarget, scaleTarget, targetWords } from "../../shared/target";
-import { scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
+import { fmtRatio, ratioOf, scaleSteps, scaleStepTimes, timeFactor, RATIO_TOGGLES, fmtG, stepTimes, timerState, nextStepNow, adjustPour, pouredWater, pourWeights, type Pours, type Step, type StepShift, hasUnscaledQuantities, hasTimeText, incompleteWaterTarget } from "../../shared/brew";
 import { DrankAmounts, pickKeys } from "./Drank";
 import { GrinderSwitcher, grindFor, grindLabel, useGrinders, methodOf } from "../grindui";
 import { doseGrindMove, roastGrindMove, moveGrind, fmtGrindMove, effectiveRanges, fmtGrind, toGrindNumber, settingForMethod, METHOD_LABELS, rangeFor, dialToValue, activeGrindInCurrentUnits } from "../../shared/grind";
@@ -50,8 +50,8 @@ export interface BrewPlan {
   grinderName: string | null;
   grindSetting: number | null;
   grindSecondary?: string | null;
-  /** A logged brew's coffee, when it was bought ground (a bag picked here says it for itself). */
-  preGround?: boolean;
+  /** For coffee bought ground: a logged brew's, or the recipe's own (null = as its coffee is). A bag picked here says it for itself. */
+  preGround?: boolean | null;
   /** Its size: pre-ground, or on a blade grinder (with how long it ran). */
   grindSize?: GrindSize | null;
   grindTimeSec?: number | null;
@@ -107,6 +107,8 @@ export interface ActiveBrew {
   grindSecondary?: string | null;
   /** A blade grinder's size and time, once changed here. */
   bladePick?: BladeValue | null;
+  /** Beans (whole or pre-ground, and the size), once changed here. */
+  groundPick?: GroundValue | null;
   tempC?: number | null;
   inventoryId: number | null;
   waterId?: number | null;
@@ -318,6 +320,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const [planGrindMigrationMarker] = useState(() => resume?.planGrindMigrationMarker ?? gear.find((g) => g.id === plan.grinderId)?.grindUnitMigratedAt ?? null);
   const [grindSecondary, setGrindSecondary] = useState(() => resume?.grindSecondary ?? ((resume?.grinderId ?? plan.selectedGrinderId ?? plan.grinderId) === plan.grinderId ? plan.grindSecondary ?? "" : ""));
   const [bladePick, setBladePick] = useState<BladeValue | null>(resume?.bladePick ?? null);
+  const [groundPick, setGroundPick] = useState<GroundValue | null>(resume?.groundPick ?? null);
   const setGrinderId = (id: string) => {
     setGrinderIdRaw(id);
     setBladePick(null);
@@ -411,7 +414,9 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   // (both settings) — until you type your own number.
   const bag = bags.find((b) => b.id === inventoryId) ?? null;
   // Bought ground: no grinder or setting. What's set for them stays underneath, so another bag brings it back.
-  const { preGround: ground, grindSize } = groundValue(bag ?? plan);
+  // Set here, else the recipe's own or its coffee's (a re-brewed cup whose bag has since been marked as ground goes by the bag).
+  const itsBeans = groundValue(recipeGround({ ...plan, preGround: plan.replay ? plan.preGround || null : plan.preGround }, bag)), beans = groundPick ?? itsBeans;
+  const { preGround: ground, grindSize } = beans;
   const bagRoast = roastLevelOf(bag?.roastLevel, vocab.roastLevels);
   const replayBag = plan.replay ? bags.find((b) => b.id === plan.inventoryId) : null;
   const recipeRoast = roastLevelOf(replayBag?.roastLevel ?? plan.roastLevel ?? recipes.find((r) => r.id === plan.recipeId)?.roastLevel, vocab.roastLevels);
@@ -568,11 +573,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   useEffect(() => {
     if (savedToLog.current || phase === "done") { persisted.current = false; return; }
     const log = phase === "log" ? { rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, dose: logDose, water: logWater, time: logTime, tempC: logTemp, timeline: logTl } : undefined;
-    const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
+    const snap = { opId, uid, firstSave, origin: origin ?? resume?.origin, drink, plan, dose, water, grinderId, grind, bladePick, groundPick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, aidenRatio: ratioPick, tempSet, aidenBasis, grindUnitVersion: 2, grindMigrationMarker, planGrindMigrationMarker, timePct, log, own };
     if (startAt) setPref(ACTIVE_KEY, { ...snap, phase, startAt, endAt, shifts, waitFor, pours } satisfies ActiveBrew);
     else setPref(ACTIVE_KEY, { ...snap, phase, notStarted: true, startAt: setupSavedAt.current, endAt: null, shifts: [], waitFor: null, pours: {} } satisfies ActiveBrew);
     persisted.current = true;
-  }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, bladePick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, ratioPick, tempSet, aidenBasis, grindMigrationMarker, planGrindMigrationMarker, timePct,
+  }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, bladePick, groundPick, grindSecondary, tempC, inventoryId, waterId, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, ratioPick, tempSet, aidenBasis, grindMigrationMarker, planGrindMigrationMarker, timePct,
     rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
 
   /** Setup done: show the timer, not running yet — Start begins it when you pour. (`machine`: what to do at a brewer that brews by itself.) */
@@ -812,11 +817,27 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const waterPicker = (id: string) => (
     <WaterSelect id={id} value={waterId} onChange={(id) => { setWaterId(id); setTrialWaterName(undefined); }} keptName={keptWater} />
   );
+  // Another coffee says for itself whether it's ground.
+  const pickBag = (id: number | null) => { setInventoryId(id); setGroundPick(null); setRoasterNoteScores([]); };
+  /** The first group, as in every brew form: what's brewed, on what. */
+  const headGroup = (idPrefix: string) => (
+    <div className="group" data-testid={`${idPrefix}-head`}>
+      <div className="field static-row"><span className="label">Recipe</span><span className="muted">{plan.name}</span></div>
+      <div className="field static-row"><span className="label">Brewer</span><span className="muted">{plan.brewerName ?? "None"}</span></div>
+    </div>
+  );
+  /** The coffee's group: the coffee, how it comes, and the water. */
+  const coffeeGroup = (idPrefix: string) => (
+    <div className="group">
+      {bagPicker(`${idPrefix}-bag`)}
+      <GroundFields idPrefix={idPrefix} bag={bag} value={beans} method={method} onChange={(v) => setGroundPick(beansChange(v, beans, itsBeans))} />
+      {(waters.length > 0 || plan.waterName) && waterPicker(`${idPrefix}-waterrec`)}
+    </div>
+  );
   const bagPicker = (id: string) => (
     <Field label="Coffee" htmlFor={id}>
       <select id={id} value={inventoryId ?? ""} onChange={(e) => {
-        setInventoryId(e.target.value ? Number(e.target.value) : null);
-        setRoasterNoteScores([]);
+        pickBag(e.target.value ? Number(e.target.value) : null);
       }}>
         <option value="">None{plan.coffee ? ` (${plan.coffee})` : ""}</option>
         {bags.filter((b) => b.status !== "finished" || b.id === inventoryId).map((b) => (
@@ -876,19 +897,16 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
     >
       {phase === "setup" && (
         <div className="stack grouped">
-          <div className="eyebrow">{plan.name}{plan.brewerName ? ` · ${plan.brewerName}` : ""}</div>
           {(!resume || notStarted(resume)) && <NextTimeBanner sourceBrewId={plan.sourceBrewId} recipeId={plan.recipeId} inventoryId={inventoryId} grinderId={ground ? null : choice.grinderId} brewerId={plan.brewerId} method={method} appliedId={suggestionFrom} preview={trialPreview} onApply={applySuggestion}
-            onPickBag={(id) => { setInventoryId(id); setRoasterNoteScores([]); }} />}
+            onPickBag={pickBag} />}
           {trialUndo && <div className="note row wrap" data-testid="trial-applied">
             <span className="small">{techniqueTip ? "Trial applied. Confirm the technique after brewing." : "Trial applied to this brew."}</span>
             <button type="button" className="link" onClick={undoTrial}>Undo trial</button>
           </div>}
-          <div className="group">
-          {bagPicker("sd-bag")}
-          {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
-          </div>
+          {headGroup("sd")}
+          {coffeeGroup("sd")}
           {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
-          {ground ? <PreGroundNote size={grindSize} method={method} testId="sd-ground" /> : <div className="group">
+          {!ground && <div className="group">
           <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" onEditGrinder={onEditGrinder} />
           {blade ? <BladeFields idPrefix="sd" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={dose} from={choice.grindTimeSec != null ? { grindTimeSec: choice.grindTimeSec, doseG: plan.doseG } : null} /> : grindField("sd-grind")}
           {!blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="sd-grind-secondary" info="This separate adjustment is recorded but not included in conversions."><input id="sd-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
@@ -942,6 +960,17 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </div>
           )}
           <DrinkFields idPrefix="sd" method={method} value={drink} onChange={setDrink} />
+          {!aiden && !automatic && scaledTextWarning && <div className="note" role="status">Pour targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setScaledTextWarning(false)}>Dismiss</button></div>}
+          {!aiden && !automatic && incompleteWaterTarget(steps, water) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
+          {!aiden && !automatic && <section className="card">
+            <h3 className="eyebrow">Steps</h3>
+            <StepList steps={steps}
+              onEdit={(i) => setStepEdit({ index: i, step: steps[i] })}
+              onRemove={(i) => commitSteps(steps.filter((_, j) => j !== i))}
+              removable={removable}
+              onAdd={() => setStepEdit({ index: null, step: { label: "", detail: null, targetWaterG: water, atSec: (steps.at(-1)?.atSec ?? 0) + 30 } })} />
+            {own && <button type="button" className="link small" data-testid="steps-reset" onClick={() => setOwn(null)}>Use the recipe's steps</button>}
+          </section>}
           {history.length > 0 && (
             <section className="card" aria-label="Dial-in history" data-testid="dialin">
               <h3 className="eyebrow">Last time{bag ? ` with ${bag.name}` : ""}</h3>
@@ -965,18 +994,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               </ul>
             </section>
           )}
-
-          {!aiden && !automatic && scaledTextWarning && <div className="note" role="status">Pour targets were scaled. Review quantities in the written step instructions; their text does not change automatically. <button type="button" className="link" onClick={() => setScaledTextWarning(false)}>Dismiss</button></div>}
-          {!aiden && !automatic && incompleteWaterTarget(steps, water) && <div className="note" role="status">The last water target is below the total water. Check whether the remaining water is described in the instructions.</div>}
-          {!aiden && !automatic && <section className="card">
-            <h3 className="eyebrow">Pours</h3>
-            <StepList steps={steps}
-              onEdit={(i) => setStepEdit({ index: i, step: steps[i] })}
-              onRemove={(i) => commitSteps(steps.filter((_, j) => j !== i))}
-              removable={removable}
-              onAdd={() => setStepEdit({ index: null, step: { label: "", detail: null, targetWaterG: water, atSec: (steps.at(-1)?.atSec ?? 0) + 30 } })} />
-            {own && <button type="button" className="link small" data-testid="steps-reset" onClick={() => setOwn(null)}>Use the recipe's steps</button>}
-          </section>}
           {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: ground ? null : choice.grinderId ?? null, preGround: ground, doseG: dose, waterG: water, tempC: aiden && cold ? null : shownTemp, grindSetting: ground ? null : grind, ...(blade ? bladeNow : {}), ...(aiden && !cold ? { aidenBasket, aidenRatio: aidenSet, aidenPulses: pulses ?? (aidenBasis ? pulseCount(aidenBasis, aidenBasket) : null) } : {}), ...drinkPayload(drink) } })}>Ask the assistant about this brew</button>}
         </div>
       )}
@@ -1071,16 +1088,14 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               You didn't save this brew from {new Date(resume.endAt ?? resume.startAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}{new Date(resume.endAt ?? resume.startAt).toDateString() !== new Date().toDateString() ? `, ${fmtDate(new Date(resume.endAt ?? resume.startAt).toISOString())}` : ""}. Save it to your log, or Discard.
             </div>
           )}
-          <div className="muted">{plan.name}{logTime != null ? ` · ${fmtTime(logTime)}` : ""} · {ground ? preGroundWords({ preGround: true, grindSize })!.toLowerCase() : <>grind {grindSaid || "—"} on {choice.grinderName ?? "—"}</>}</div>
-          <div className="group">
-          {bagPicker("lg-bag")}
-          {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
-          </div>
-          <div className="group">
+          {headGroup("lg")}
+          {coffeeGroup("lg")}
+          {!ground && <div className="group">
+            <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="lg" />
             {blade && <BladeFields idPrefix="lg" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={logDose} />}
-            {!ground && !blade && grindField("lg-grind")}
-            {!ground && !blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
-          </div>
+            {!blade && grindField("lg-grind")}
+            {!blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
+          </div>}
           <div className="group">
             <div className="cols cols-2">
             <Field label="Coffee (g)" htmlFor="lg-dose">
@@ -1088,6 +1103,8 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             </Field>
             <WaterInput id="lg-water" label={waterLabel} grams={logWater} onChange={setLogWater} />
             </div>
+            {/* What was brewed: each amount is corrected on its own, so the ratio only says what they make. */}
+            {!!logDose && !!logWater && <div className="field static-row" data-testid="lg-ratio"><span className="label">Ratio</span><span className="muted">{fmtRatio(ratioOf(logDose, logWater))}</span></div>}
             <Field label={`Water temperature (${temp.label})`} htmlFor="lg-temp">
               <TempInput id="lg-temp" value={logTemp} onChange={setLogTemp} />
             </Field>

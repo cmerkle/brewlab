@@ -1039,7 +1039,8 @@ div.group > .field > .stars { margin-left: auto; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* A row that only says something: the label, then its value at the right. */
 div.group > .field.static-row { justify-content: space-between; }
-.static-row > .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
+.static-row > .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); flex: none; }
+.static-row > .muted { min-width: 0; text-align: right; overflow-wrap: anywhere; }
 /* Long inputs stack: label above, the box below. */
 div.group > .field.list-fields { flex-direction: column; align-items: stretch; gap: 8px; padding-bottom: 10px; }
 .list-fields .label { font-size: var(--fs-body); font-weight: 400; color: var(--text); }
