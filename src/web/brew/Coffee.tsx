@@ -43,13 +43,13 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const dialogs = useBrewDialogs();
   const brews = useMemo(() => myBrews.filter((x) => x.inventoryId === b.id), [myBrews, b.id]);
   const bagRecipes = useMemo(() => recipes.filter((r) => r.inventoryId === b.id), [recipes, b.id]);
-  // Use coffee taps (yours) for the timeline and grams used; refetched when the bag changes (a new tap).
+  // Use coffee taps (yours) for the timeline and grams used; refetched when the bag changes (a new tap, or one edited in Usage history).
   const [uses, setUses] = useState<{ inventoryId: number | null; grams: number; usedAt: string }[]>([]);
   useEffect(() => {
     let live = true;
     api.get<typeof uses>("/api/coffee-uses").then((u) => live && setUses(u.filter((x) => x.inventoryId === b.id)), () => {});
     return () => { live = false; };
-  }, [b.id, b.unloggedG]);
+  }, [b]);
 
   const win = useMemo(() => effectiveWindow(b, brews, vocab.roastLevels, settings.restWindows, settings.freshness), [b, brews, vocab, settings.restWindows, settings.freshness]);
   // A finished bag is shown as it was on its last day.
@@ -174,7 +174,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
 
       <BrewsCard bag={b} brews={brews} dialogs={dialogs} meId={me.user?.id} />
       <RecipesCard bag={b} canRecommend={canRecommend && b.status !== "finished"} recipes={bagRecipes} onBrew={(r) => setBrewing({ ...planFromRecipe(r), inventoryId: b.id })} />
-      <TimelineCard events={timeline} bag={b} brews={brews} onOpen={(x) => dialogs.open(x)} />
+      <TimelineCard events={timeline} bag={b} brews={brews} onOpen={(x) => dialogs.open(x)} onUse={actions.showUsage} />
 
       {(b.rating != null || b.notes || (b.others?.length ?? 0) > 0) && (
         <section className="card stack tight" data-testid="coffee-your-notes">
@@ -253,7 +253,7 @@ const EVENT_WORDS: Record<TimelineEvent["kind"], string> = {
 };
 
 /** Everything that happened to the bag, oldest first; a long list keeps the first and the latest few until expanded. */
-function TimelineCard({ events, bag, brews, onOpen }: { events: TimelineEvent[]; bag: Bag; brews: Brew[]; onOpen: (b: Brew) => void }) {
+function TimelineCard({ events, bag, brews, onOpen, onUse }: { events: TimelineEvent[]; bag: Bag; brews: Brew[]; onOpen: (b: Brew) => void; onUse: () => void }) {
   const [all, setAll] = useState(false);
   if (!events.length) return null;
   const long = events.length > 12;
@@ -277,7 +277,8 @@ function TimelineCard({ events, bag, brews, onOpen }: { events: TimelineEvent[];
                 <button type="button" className="link" onClick={() => { const x = brews.find((y) => y.id === e.brewId); if (x) onOpen(x); }}>
                   Brewed{e.label ? ` · ${e.label}` : ""}{e.rating != null ? ` · ${fmtRating(e.rating)}★` : ""}
                 </button>
-              ) : <span>{EVENT_WORDS[e.kind]}{e.kind === "use" && e.grams != null ? ` ${e.grams} g` : ""}</span>}
+              ) : e.kind === "use" ? <button type="button" className="link" title="Usage history" onClick={onUse}>{EVENT_WORDS.use}{e.grams != null ? ` ${e.grams} g` : ""}</button>
+                : <span>{EVENT_WORDS[e.kind]}</span>}
               <span className="muted small">{fmtDate(e.at)}{dayOf(e) ? ` · ${dayOf(e)}` : ""}</span>
             </span>
           </li>

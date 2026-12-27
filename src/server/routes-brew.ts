@@ -1870,6 +1870,38 @@ export function brewRouter(db: DB) {
     })();
     res.json(row());
   });
+  /**
+   * Usage history: change or remove one of your own uses. The bag's unlogged grams move by the difference, so what's
+   * left follows; its opened date stays (like editing a brew). A use whose bag was deleted is only a record.
+   */
+  const ownUse = (req: Request) => db.prepare("SELECT * FROM coffee_uses WHERE id=? AND userId=?").get(Number(req.params.id), uidOf(req)) as { id: number; inventoryId: number | null; grams: number; usedAt: string } | undefined;
+  const moveUnlogged = (bagId: number | null, by: number) => {
+    if (bagId != null && by) db.prepare("UPDATE inventory_items SET unloggedG=ROUND(COALESCE(unloggedG,0)+?, 1), updatedAt=? WHERE id=?").run(by, nowIso(), bagId);
+  };
+  r.put("/coffee-uses/:id", (req, res) => {
+    const use = ownUse(req);
+    if (!use) return bad(res, "That use wasn't found.", 404);
+    const { grams = use.grams, usedAt = use.usedAt } = req.body ?? {};
+    const g = typeof grams === "number" ? Math.round(grams * 10) / 10 : NaN;
+    if (!Number.isFinite(g) || g <= 0 || g > LIMITS.amountG.max) return bad(res, `Enter the grams used (more than 0, at most ${LIMITS.amountG.max}).`);
+    const at = typeof usedAt === "string" && /^\d{4}-\d{2}-\d{2}T/.test(usedAt) ? Date.parse(usedAt) : NaN;
+    if (Number.isNaN(at)) return bad(res, "Enter a valid date and time.");
+    if (at > Date.now() + 60_000) return bad(res, "The date can't be in the future.");
+    db.transaction(() => {
+      db.prepare("UPDATE coffee_uses SET grams=?, usedAt=? WHERE id=?").run(g, new Date(at).toISOString(), use.id);
+      moveUnlogged(use.inventoryId, g - use.grams);
+    })();
+    res.json(ownUse(req));
+  });
+  r.delete("/coffee-uses/:id", (req, res) => {
+    const use = ownUse(req);
+    if (!use) return bad(res, "That use wasn't found.", 404);
+    db.transaction(() => {
+      db.prepare("DELETE FROM coffee_uses WHERE id=?").run(use.id);
+      moveUnlogged(use.inventoryId, -use.grams);
+    })();
+    res.json({ ok: true });
+  });
   r.post("/inventory/:id/finish", stamp("finishedDate"));
   r.delete("/inventory/:id", (req, res) => {
     const id = Number(req.params.id);
