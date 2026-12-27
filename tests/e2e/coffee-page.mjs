@@ -259,12 +259,12 @@ try {
       assert.equal(await overlaps(), false, `days 3–21 on day 64: Roast, Peak and Past labels apart at ${width}px`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.ok(await page.getByText("Past peak", { exact: true }).isVisible(), "day 64 of a 3–21 window is past peak");
+    assert.ok(await page.getByTestId("coffee-age").getByText(/^Day \d+ · past peak$/).isVisible(), "day 64 of a 3–21 window is past peak");
     // The window ends on today's day off roast (day 64 and some hours): still the peak window.
     await send("PUT", `/api/inventory/${made.id}`, { restWindow: { rest: 3, peakEnd: 64 } });
     await page.reload();
     await page.getByTestId("fresh-bar").waitFor();
-    assert.ok(await page.getByText("Peak window", { exact: true }).isVisible(), "a window through day 64 includes day 64");
+    assert.ok(await page.getByTestId("coffee-age").getByText(/^Day \d+ · peak$/).isVisible(), "a window through day 64 includes day 64");
     assert.equal(await overlaps(), false);
     await send("DELETE", `/api/inventory/${made.id}`);
   });
