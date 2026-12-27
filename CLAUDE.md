@@ -819,6 +819,9 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     wheel scrolls the row (owner's choice 2026-12-26; `tests/e2e/section-tabs.mjs`). Chips and the small in-page tabs wrap when there's a mouse.
   - Before styling anything, find the same thing elsewhere in the app and reuse its class or component. A new look for an existing kind of
     element is the owner's decision. Change a look in its one rule, for every place at once, and delete the rule it replaces: no overrides piled up at the end of styles.css.
+  - **Boxes in a card** (owner, 2026-12-27): every card on the page has `--card-radius`. A box in a grouped form's row sits `--box-inset` (8px) from the
+    card's side, top and bottom, with the corner that follows the card's (22 - 8 = 14px, `--radius`); its label and plain values stay 16px in. Rows that
+    bring their own padding don't add it to the card's at the top or bottom. The layout audit measures both on every screen.
   - **Text sizes** `--fs-*` only; weights 400–700; card titles `--fs-card-title` whatever the heading level. **Corners** `--radius-small` (badges),
     `-control` (fields, thumbnails), `--radius` (panels, menus), `--card-radius`, `--radius-pill` (buttons, chips, segmented controls, search boxes and `pill-select`; owner's choice 2026-12-26). **Colours** are tokens, never hex in a component.
   - **Spacing in cards** (2026-12-26): `--gap-lines` (4px) between lines that belong together (a bar and its words, a name and its details), `--gap-parts` (12px) between a card's parts, `--gap-cards` (12px)
