@@ -2,6 +2,7 @@
 import { exportItem } from "../ItemsTransfer";
 import { FoldCard } from "./GearCard";
 import { useRef, useState } from "react";
+import { AI_EDIT_NOTE, AiDraftNote, useReportEdits, type DraftProps } from "./AiDraft";
 import { api, type CoffeeFilter, type FilterCatalog, type Gear, type LibraryFilter } from "../api";
 import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInput, SearchInput, Switch, useAction, useData, useDiscardGuard, useInfo, useShared, useUsedValues } from "../ui";
 import { httpUrl } from "../../shared/url";
@@ -213,21 +214,27 @@ export function FitFields({ id, label, info, values, onChange, methods = false }
   );
 }
 
-export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void }) {
+/** A new filter from the assistant. `libraryId` + `size`: a library filter, saved from the library with anything edited here. */
+export type AssistantFilterDraft = { libraryId?: string | null; name: string | null; brand: string | null; material: CoffeeFilter["material"] | null; color: CoffeeFilter["color"]; size: string | null; shape: string | null; packSize: number | null; notes: string | null };
+export function FilterEditor({ item, onClose, onSaved, draft, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId }: { item: CoffeeFilter | null; onClose: () => void; onSaved?: (f: CoffeeFilter) => void; draft?: AssistantFilterDraft } & DraftProps) {
   const { setFilters, reload, toast, act } = useData();
   const used = useUsedValues();
   const cat = useFilterCatalog();
   const [shownLeft] = useState(item?.left == null ? null : Math.max(0, item.left));
   const [f, setF] = useState({
-    name: item?.name ?? "", brand: item?.brand ?? "", material: item?.material ?? "paper", color: item?.color ?? null, size: item?.size ?? "",
-    shape: item?.fits[0] ?? "", packSize: item?.packSize ?? null, notes: item?.notes ?? "", source: item?.source ?? "",
+    name: item?.name ?? draft?.name ?? "", brand: item?.brand ?? draft?.brand ?? "", material: item?.material ?? draft?.material ?? "paper", color: item?.color ?? draft?.color ?? null, size: item?.size ?? draft?.size ?? "",
+    shape: item?.fits[0] ?? draft?.shape ?? "", packSize: item?.packSize ?? draft?.packSize ?? null, notes: item?.notes ?? draft?.notes ?? "", source: item?.source ?? "",
     counting: shownLeft != null, count: shownLeft,
+    ...((resume?.f ?? {}) as {}),
   });
+  useReportEdits(onEdit, { f });
+  // Already added from this draft (an earlier save whose edits didn't go through): that one is changed, not a second one added.
+  const added = useRef<number | null>(savedId ?? null);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const nameBox = useRef<HTMLInputElement>(null);
-  const close = useDiscardGuard(f, onClose);
+  const close = useDiscardGuard(f, onClose, onEdit != null);
   const save = async () => {
     if (saving) return;
     setError(null);
@@ -239,7 +246,14 @@ export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | 
       // The count goes along only when it was changed: brews logged while this was open still come off it.
       const now = counted ? count : null;
       const body = { ...rest, ...(now !== shownLeft ? { count: now } : {}), brand: f.brand || null, size: f.size || null, fits: shape ? [shape] : [], notes: f.notes || null, source: f.source.trim() || null };
-      const saved = item ? await api.put<CoffeeFilter>(`/api/filters/${item.id}`, body) : await api.post<CoffeeFilter>("/api/filters", body);
+      const fromLibrary = !item && added.current == null && draft?.libraryId ? cat?.filters.find((x) => x.id === draft.libraryId)?.sizes.find((x) => x.label === f.size) : null;
+      if (fromLibrary) {
+        const copy = await api.post<CoffeeFilter>("/api/filters/from-catalog", { catalogId: draft!.libraryId, size: fromLibrary.label });
+        added.current = copy.id;
+        setFilters((x) => withFilter(x, copy));
+        body.source ??= copy.source;
+      }
+      const saved = item ?? added.current ? await api.put<CoffeeFilter>(`/api/filters/${item?.id ?? added.current}`, body) : await api.post<CoffeeFilter>("/api/filters", body);
       setFilters((x) => withFilter(x, saved));
       // Its name is on the recipes and brews that use it.
       if (item && saved.name !== item.name) await reload(["recipes", "brews"]);
@@ -262,6 +276,7 @@ export function FilterEditor({ item, onClose, onSaved }: { item: CoffeeFilter | 
     <FullScreen title={item ? `Edit ${item.name}` : "Add a filter"} onClose={close}
       footer={<div className="row">{item && <button className="danger" onClick={remove}>Delete</button>}<button onClick={close}>Cancel</button><button className="primary grow" disabled={saving} onClick={save}>Save</button></div>}>
       <div className="stack form grouped" data-testid="filter-form">
+        {(draft || aiEdit) && <AiDraftNote text={aiEdit ? AI_EDIT_NOTE : draft?.libraryId ? "From Brewlab's filter library. Check it before saving." : "AI-generated draft. Check it before saving."} warnings={warnings} changes={changes} onDiscard={onDiscard} />}
         <div className="group">
           <Field label="Name" htmlFor="fe-name"><input id="fe-name" ref={nameBox} aria-invalid={error != null && !f.name.trim() || undefined} value={f.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <Field label="Brand" htmlFor="fe-brand"><ListTextInput single id="fe-brand" value={f.brand} suggestions={asSuggestions(used?.brands)} onChange={(v) => set("brand", v)} /></Field>

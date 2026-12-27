@@ -18,6 +18,8 @@
 - **A filter can be the change to try.** When a brew stalls or drains slowly and a coarser grind didn't fix it, For next time can suggest one of your other filters, if it fits the brewer and ran faster in your own brews.
   Save to recipe keeps it. Brewlab never goes by a maker's speed claim and never changes the grind for a filter by itself.
 - Dialing in and Brewing chart *Last pour to finish* against how cups turned out, and grind charts say when the cups used different filters.
+- **The assistant and Recommend a brew know your filters.** Ask which paper runs faster in your own brews, have it log a brew with a filter, or draft a filter to add. Recommend a brew only suggests one of yours that fits the brewer.
+- Prometheus metrics and the Grafana dashboard show brews and ratings by coffee filter, and how many are left. The demo's V60 brews use two papers.
 - First-run setup has a Filters step when your brewers take filters from the library, and adding a brewer in Gear offers the filters that fit it.
 - Gear editor: a brewer has *Filters it takes*, the shapes that go in it. Brewers from the library get theirs automatically.
 - **Gear is in tabs: Grinders, Brewers and Filters.** The page opens on the tab you used last, and + adds the kind you're looking at. With gear care on, a dot marks the tab with something due.

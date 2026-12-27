@@ -1016,7 +1016,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
               </ul>
             </section>
           )}
-          {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, bagId: inventoryId, grinderId: ground ? null : choice.grinderId ?? null, preGround: ground, doseG: dose, waterG: water, tempC: aiden && cold ? null : shownTemp, grindSetting: ground ? null : grind, ...(blade ? bladeNow : {}), ...(aiden && !cold ? { aidenBasket, aidenRatio: aidenSet, aidenPulses: pulses ?? (aidenBasis ? pulseCount(aidenBasis, aidenBasket) : null) } : {}), ...drinkPayload(drink) } })}>Ask the assistant about this brew</button>}
+          {canAsk && <button type="button" className="link small" data-testid="ask-setup" onClick={() => askAssistant({ kind: "setup", label: `Brew setup: ${plan.name}`, setup: { recipeId: plan.recipeId ?? null, filters: filtersNow, bagId: inventoryId, grinderId: ground ? null : choice.grinderId ?? null, preGround: ground, doseG: dose, waterG: water, tempC: aiden && cold ? null : shownTemp, grindSetting: ground ? null : grind, ...(blade ? bladeNow : {}), ...(aiden && !cold ? { aidenBasket, aidenRatio: aidenSet, aidenPulses: pulses ?? (aidenBasis ? pulseCount(aidenBasis, aidenBasket) : null) } : {}), ...drinkPayload(drink) } })}>Ask the assistant about this brew</button>}
         </div>
       )}
 

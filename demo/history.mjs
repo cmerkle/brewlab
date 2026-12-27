@@ -75,6 +75,12 @@ export async function addHistory(api) {
     const t = Math.round(v * 3) / 3, whole = Math.floor(t + 1e-9);
     return whole + Math.round((t - whole) * 3) / 10;
   };
+  // Two papers for the V60 (demo/filters.json), every other cup each: the second one finishes about half a minute sooner (made up, like the
+  // rest). The timer's record goes on these brews, so Insights shows the brew times and the last pour to finish.
+  const papers = (await api("GET", "/api/filters")).sort((a, b) => a.id - b.id).slice(0, 2);
+  const PAPER_SEC = [15, -15];
+  const stepsOf = new Map((await api("GET", "/api/recipes")).map((x) => [x.id, x.steps]));
+  let cones = 0;
   const WATERS = [[2, "Third Wave Water Classic Light Roast"], [1, "Rao/Perger (Lotus drops)"], [null, null]];
 
   let n = 0;
@@ -94,9 +100,14 @@ export async function addHistory(api) {
       const base = bases[r.method];
       const [waterId, waterName] = pick(WATERS);
       const rating = rnd() < 0.15 ? null : Math.min(5, Math.max(2, Math.round((3.6 + rnd() * 1.6) * 2) / 2));
+      const cone = r.brewerId === "hario-v60-02" && papers.length === 2 ? cones++ % 2 : null, steps = cone == null ? null : stepsOf.get(r.recipeId);
+      const paper = (totalTimeSec) => (cone == null ? { totalTimeSec } : {
+        totalTimeSec: totalTimeSec + PAPER_SEC[cone], filters: [{ id: papers[cone].id, name: papers[cone].name, n: 1, place: null }],
+        ...(steps?.length ? { steps, timeline: { steps: steps.map((s) => ({ plannedSec: s.atSec ?? 0, startSec: s.atSec ?? 0, plannedG: s.targetWaterG, pouredG: s.targetWaterG })), finishSec: totalTimeSec + PAPER_SEC[cone] } } : {}),
+      });
       const brew = await api("POST", "/api/brews", {
         ...r, w: undefined, grinderId, grinderName, grindSetting: grindOn(grinderId, base + (rnd() - 0.5) * base * 0.1),
-        inventoryId: bag?.id ?? null, coffee: bag?.name ?? null, tempC: r.method === "immersion" ? 94 : espresso ? 93 : 96, totalTimeSec: espresso ? 26 + Math.floor(rnd() * 9) : 150 + Math.floor(rnd() * 60),
+        inventoryId: bag?.id ?? null, coffee: bag?.name ?? null, tempC: r.method === "immersion" ? 94 : espresso ? 93 : 96, ...paper(espresso ? 26 + Math.floor(rnd() * 9) : (cone == null ? 150 : 165) + Math.floor(rnd() * 60)),
         ...(espresso ? { targetSec: 30, drink, milkG, milkType: milkG ? (rnd() < 0.7 ? "Whole" : "Oat") : null } : {}),
         rating, waterId, waterName, brewedAt: at.toISOString(),
         // The scales on most rated brews, loosely following the rating: a better cup lands nearer balanced and just right
@@ -110,6 +121,12 @@ export async function addHistory(api) {
       if (milkG) milkBrews.push(brew.id);
       n++;
     }
+  }
+  // The Hoffmann recipe asks for the first paper, and both are counted (one running low).
+  if (papers.length === 2) {
+    const hoffmann = (await api("GET", "/api/recipes")).find((x) => x.id === 1001);
+    await api("PUT", "/api/recipes/1001", { ...hoffmann, filters: [{ id: papers[0].id, name: papers[0].name, n: 1, place: null }] });
+    for (const [i, count] of [64, 9].entries()) await api("PUT", `/api/filters/${papers[i].id}`, { ...papers[i], count });
   }
   // Cup photos (demo/photos, drawn): six milk drinks spread over the months, the latte art getting better.
   const photos = PHOTOS.map((file, i) => ({ brewId: milkBrews[Math.floor((i * (milkBrews.length - 1)) / (PHOTOS.length - 1))], file })).filter((x) => x.brewId != null);

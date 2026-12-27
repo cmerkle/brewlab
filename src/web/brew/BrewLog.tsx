@@ -491,7 +491,7 @@ const recipeBeans = (x: { preGround: boolean; grindSize: string | null; inventor
   return x.inventoryId == null && !x.grinderId && untouched && (r.preGround || x.preGround) ? groundValue(r.preGround ? r : null) : groundValue(x);
 };
 
-export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null; drankMl?: number | null };
+export type AssistantBrewDraft = { coffee: string | null; inventoryId: number | null; recipeId: number | null; brewedOn: string | null; brewerId: string | null; grinderId: string | null; doseG: number | null; waterG: number | null; tempC: number | null; grindSetting: number | null; grindTimeSec?: number | null; preGround?: boolean | null; grindSize?: string | null; rating: number | null; tasteTags: string[]; processTags: string[]; notes: string | null; totalTimeSec: number | null; scales?: { id: string; stop: number }[]; drink?: string | null; milkG?: number | null; milkType?: string | null; drankMl?: number | null; filters?: FiltersUsed };
 export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnings, aiEdit, changes, onDiscard, bagId = null, keep = false }: { brew: Brew | null; onClose: () => void; draft?: AssistantBrewDraft; onSaved?: () => void; /** A new log with this bag picked (a coffee's page). */ bagId?: number | null;
   /** Keep what's typed for a page reload (`useKeepForReload`; `resume` then carries it back, with `base` = the form as first opened). */ keep?: boolean } & DraftProps) {
   const { limits, gear, bags, recipes, reload, toast, act, settings } = useData();
@@ -529,7 +529,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     waterId: brew?.waterId ?? null as number | null,
     waterName: brew?.waterName ?? null as string | null,
     // undefined (a new log, untouched) = its recipe's, or what you used last on that brewer (`filterStart`).
-    filters: (brew ? brew.filters ?? null : undefined) as FiltersUsed | undefined,
+    filters: (brew ? brew.filters ?? null : draft?.filters ?? undefined) as FiltersUsed | undefined,
     // The other people it was for ("Who drank this?").
     // The Aiden basket picked here (none: the brew's own, or its recipe's).
     aidenBasket: null as AidenBasket | null,

@@ -244,6 +244,12 @@ ranked("Average rating by recipe", m("brew_rating_average_by_recipe"), "recipe",
 ranked("Brews by water", m("brews_by_water_total"), "water", { w: 6, h: 11 });
 ranked("Average rating by water", m("brew_rating_average_by_water"), "water", { w: 6, h: 11, decimals: 2, max: 5 });
 
+row("Coffee filters");
+// "none" = the brew doesn't say; a brew made without one is "No filter".
+ranked("Brews by coffee filter", m("brews_by_filter_total", 'filter!="none"'), "filter", { w: 8, h: 9, description: "A brew with two filters counts under each. Brews that don't say theirs are left out." });
+ranked("Average rating by coffee filter", m("brew_rating_average_by_filter", 'filter!="none"'), "filter", { w: 8, h: 9, decimals: 2, max: 5 });
+ranked("Filters left", m("filter_left"), "name", { w: 8, h: 9, description: "The filters you count (Count what's left in the filter's editor)." });
+
 row("Milk drinks");
 // What espresso and moka brews were made into, and the milk ("none" = not a drink or not recorded, left out).
 ranked("Brews by drink", m("brews_by_drink_total", 'drink!="none"'), "drink", { w: 6, h: 9 });

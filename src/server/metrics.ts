@@ -16,6 +16,7 @@ import { listBackups } from "./backup.js";
 import { loadVocab, loadBrewVocab } from "./catalog.js";
 import { llmConfig } from "./llm.js";
 import { decorateBrews, inventoryRow } from "./routes-brew.js";
+import { filterRow } from "./routes-filters.js";
 import { VERSION } from "./about.js";
 import { BREW_FACETS, withBags, type FilterBag, type FilterBrew } from "../shared/brewfilter.js";
 import { restState } from "../shared/stash.js";
@@ -356,6 +357,9 @@ export function collect(db: DB, now = new Date()): Family[] {
   const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
   add("gear_items", "Gear by type.", "gauge", ["grinder", "brewer", "other"].map((t) => ({ labels: { type: t }, value: count(`SELECT COUNT(*) n FROM gear_items WHERE type='${t}'`) })));
   one("coffee_filters", "Coffee filters in Gear (how many kinds, not how many are left).", count("SELECT COUNT(*) n FROM coffee_filters"));
+  const papers = (db.prepare("SELECT * FROM coffee_filters ORDER BY name COLLATE NOCASE, id").all() as any[]).map((f) => filterRow(db, f)).filter((f) => f.left != null);
+  add("filter_left", "How many of a coffee filter are left, for the ones being counted (Count what's left).", "gauge", papers.map((f) => ({ labels: { id: f.id, name: f.name, brand: f.brand }, value: f.left })));
+  one("filters_running_low", "Counted coffee filters at or below the low mark in Settings.", papers.filter((f) => f.left <= settings.filterLow).length);
   add("recipes", "Recipes: your own and starter ones.", "gauge", [
     { labels: { kind: "own" }, value: count("SELECT COUNT(*) n FROM recipes WHERE starter=0") },
     { labels: { kind: "starter" }, value: count("SELECT COUNT(*) n FROM recipes WHERE starter=1") },
