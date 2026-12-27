@@ -669,6 +669,15 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           </Field>
         </div>
         <div className="group">
+          <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({
+            ...x, ...v,
+            // Another bag says whether it's ground; back on the brew's own bag, what the brew recorded.
+            ...(v.inventoryId === x.inventoryId || v.inventoryId == null ? {} : groundValue(brew && v.inventoryId === brew.inventoryId ? brew : bags.find((b) => b.id === v.inventoryId))),
+            roasterNoteScores: v.inventoryId === x.inventoryId ? x.roasterNoteScores : [],
+          }))} />
+          <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
+        </div>
+        <div className="group">
           {/* Asked without a bag; a pre-ground bag or brew can be corrected here too. */}
           {(f.inventoryId == null || f.preGround || bags.find((b) => b.id === f.inventoryId)?.preGround) && <GroundFields idPrefix="bl" value={groundValue(f)} onChange={(v) => setF((x) => ({ ...x, ...v, ...(x.preGround && !v.preGround ? { grindSize: null } : {}) }))} />}
           {!f.preGround && <><Field label="Grinder" htmlFor="bl-grinder">
@@ -684,15 +693,6 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
             <NumInput id="bl-grind" value={f.grindSetting} onChange={(n) => set("grindSetting", n)} min={0} max={10000} decimals={2} />
           </Field>}
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}</>}
-        </div>
-        <div className="group">
-          <CoffeeField idPrefix="bl" keepName inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v) => setF((x) => ({
-            ...x, ...v,
-            // Another bag says whether it's ground; back on the brew's own bag, what the brew recorded.
-            ...(v.inventoryId === x.inventoryId || v.inventoryId == null ? {} : groundValue(brew && v.inventoryId === brew.inventoryId ? brew : bags.find((b) => b.id === v.inventoryId))),
-            roasterNoteScores: v.inventoryId === x.inventoryId ? x.roasterNoteScores : [],
-          }))} />
-          <WaterSelect id="bl-waterrec" value={f.waterId} onChange={(id) => setF((x) => ({ ...x, waterId: id, waterName: id == null ? null : x.waterName }))} keptName={f.waterName} />
         </div>
         <div className="group">
           <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />

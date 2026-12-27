@@ -883,6 +883,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             <span className="small">{techniqueTip ? "Trial applied. Confirm the technique after brewing." : "Trial applied to this brew."}</span>
             <button type="button" className="link" onClick={undoTrial}>Undo trial</button>
           </div>}
+          <div className="group">
+          {bagPicker("sd-bag")}
+          {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
+          </div>
+          {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
           {ground ? <PreGroundNote size={grindSize} method={method} testId="sd-ground" /> : <div className="group">
           <GrinderSwitcher recipe={plan} value={grinderId} onChange={setGrinderId} idPrefix="sd" onEditGrinder={onEditGrinder} />
           {blade ? <BladeFields idPrefix="sd" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={dose} from={choice.grindTimeSec != null ? { grindTimeSec: choice.grindTimeSec, doseG: plan.doseG } : null} /> : grindField("sd-grind")}
@@ -908,11 +913,6 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           {!nudge && !typedGrind && (doseMove !== 0 || Boolean(roastAdj?.move)) && <ContactAssumedNote grinder={grinder} />}
           {!blade && typedGrind && suggested != null && <div className="hint">{suggested != null && <button type="button" className="link" onClick={() => setTypedGrind(null)}>Restore automatic recommendation ({fmtGrind(suggested, grinder)})</button>}</div>}
           </div>}
-          <div className="group">
-          {bagPicker("sd-bag")}
-          {(waters.length > 0 || plan.waterName) && waterPicker("sd-waterrec")}
-          </div>
-          {lowCoffee && <div className="note" role="status">Only {Math.max(0, bag!.remainingG!)} g left in this bag — less than the {dose} g dose.</div>}
           <div className="group">
             {aiden && water ? <>
               {aidenMoved && <p className="note" role="status" data-testid="aiden-water-note">Your Aiden can't be set to {fmtG(plan.doseG)} g of coffee with {fmtG(plan.waterG)} g of water, so this brew starts from the closest it can.</p>}
@@ -1073,13 +1073,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           )}
           <div className="muted">{plan.name}{logTime != null ? ` · ${fmtTime(logTime)}` : ""} · {ground ? preGroundWords({ preGround: true, grindSize })!.toLowerCase() : <>grind {grindSaid || "—"} on {choice.grinderName ?? "—"}</>}</div>
           <div className="group">
+          {bagPicker("lg-bag")}
+          {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
+          </div>
+          <div className="group">
             {blade && <BladeFields idPrefix="lg" value={bladeNow} onChange={setBladePick} grinderId={choice.grinderId} method={method} doseG={logDose} />}
             {!ground && !blade && grindField("lg-grind")}
             {!ground && !blade && (grinder?.grindRanges?.secondaryLabel || grindSecondary) && <Field label={`${grinder?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="lg-grind-secondary"><input id="lg-grind-secondary" maxLength={100} value={grindSecondary} onChange={(e) => setGrindSecondary(e.target.value)} /></Field>}
-          </div>
-          <div className="group">
-          {bagPicker("lg-bag")}
-          {(waters.length > 0 || plan.waterName) && waterPicker("lg-waterrec")}
           </div>
           <div className="group">
             <div className="cols cols-2">
