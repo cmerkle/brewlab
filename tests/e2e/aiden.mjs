@@ -219,15 +219,14 @@ try {
   ok(await page.getByTestId("aiden-fit").count() === 0 && await page.inputValue("#ap-ss-n") === "3" && await page.inputValue("#ap-temp") === "96", "a new one starts from Fellow's own defaults");
   await page.getByTestId("re-basket-batch").click();
   const amounts = await page.locator("#re-water option").evaluateAll((os) => os.map((o) => o.value));
-  ok(await page.inputValue("#re-water") === "450" && amounts[0] === "450" && amounts[1] === "500" && amounts.at(-1) === "1500" && await page.getByTestId("aiden-either").count() === 1, "the batch basket: 450 to 1500 ml, and at 450 both baskets get the same pulses");
+  ok(await page.inputValue("#re-water") === "500" && amounts[0] === "500" && amounts[1] === "550" && amounts.at(-1) === "1500" && await page.getByTestId("aiden-either").count() === 0, "the batch basket: 500 to 1500 ml");
   if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await page.getByTestId("re-basket-batch").scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/editor-basket.png` }); }
   await page.getByTestId("re-basket-ss").click();
   ok(await page.inputValue("#re-water") === "320" && await page.locator("#re-water option").last().getAttribute("value") === "450" && await page.inputValue("#ap-ss-n") === "3", "back to single-serve: its own amounts, the water and pulses from before");
   await page.getByTestId("re-basket-batch").click();
   await page.selectOption("#re-water", "600");
-  await page.selectOption("#re-water", "450");
   await page.getByTestId("re-basket-ss").click();
-  ok(await page.inputValue("#re-water") === "450", "an amount picked since stays");
+  ok(await page.inputValue("#re-water") === "450", "an amount picked since moves to the closest one the basket has");
   await page.getByTestId("re-basket-batch").click();
   await page.selectOption("#re-water", "1500");
   ok(await page.inputValue("#re-ratio") === "18.5" && await page.locator("#re-ratio option").count() === 4 && await page.locator("#re-dose").innerText() === "81.1 g", "a full tank: only the ratios its basket can hold");

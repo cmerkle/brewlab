@@ -290,7 +290,7 @@ export const basketFor = (waterG: number): AidenBasket => (waterG <= AIDEN_LIMIT
  * The Aiden's profile doesn't hold the basket (or the water): both are set at the machine.
  */
 export const basketOf = (waterG: number, method?: string | null): AidenBasket => (method === "batch" ? "batch" : basketFor(waterG));
-/** An amount either basket takes (450 g as a batch). Which basket's pulses the Aiden runs there isn't known, so both get the batch's. */
+/** An amount either basket takes (3 cups as a batch). Which basket's pulses the Aiden runs there isn't known, so both get the batch's. */
 export const eitherBasket = (waterG: number, basket: AidenBasket) => basket === "batch" && waterG <= AIDEN_LIMITS.singleServeMaxG;
 export const bothBaskets = (p: AidenProfile, from: AidenBasket): AidenProfile => {
   const to = from === "ss" ? "batch" : "ss";
@@ -414,7 +414,7 @@ const batchRatiosText = () => [1200, 1300, 1400, 1500].map((g) => `1:${strongest
 /** How the Aiden brews, for AI prompts (Fellow's get-to-know-you guide and grind guidance). */
 export const aidenBrewText = () =>
   `The Aiden has two baskets, and the recipe's grind category says which it uses: pourover for the single-serve basket (#2 wedge filter, up to ${AIDEN_LIMITS.singleServeMaxG} g of water, clearly finer than a batch), ` +
-  `batch for the batch basket (flat-bottom filter, from ${AIDEN_LIMITS.singleServeMaxG} g, coarser for the largest batches). At exactly ${AIDEN_LIMITS.singleServeMaxG} g use the single-serve basket unless a batch is asked for, and then give both baskets the same pulses. The batch basket takes at most ${AIDEN_LIMITS.batchMaxDoseG} g of coffee, so the strongest ratio depends on the water: ${batchRatiosText()}. ` +
+  `batch for the batch basket (flat-bottom filter, more water than that, coarser for the largest batches). An amount on both baskets' lists is for the single-serve one unless a batch is asked for, and then give both baskets the same pulses. The batch basket takes at most ${AIDEN_LIMITS.batchMaxDoseG} g of coffee, so the strongest ratio depends on the water: ${batchRatiosText()}. ` +
   `The ratio goes in half steps. Fellow's own defaults are 96 °C, 1:16, a 2× bloom for 30 s, then 3 pulses 23 s apart for single serve and 1 for a batch: a reference, not a rule. ` +
   `Nobody pours, stirs or swirls: write no hand technique, only a bloom step and evenly spaced pulse steps that share the rest of the water equally.`;
 

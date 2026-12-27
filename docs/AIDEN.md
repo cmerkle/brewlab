@@ -43,7 +43,7 @@ list first, and the recipe is saved as sent.
 
 | | Single-serve basket (green) | Batch basket (blue) |
 |---|---|---|
-| Water | up to 450 ml | 450 ml to 1.5 L |
+| Water | up to 450 ml | 500 ml to 1.5 L |
 | Filter | #2 wedge (102) | flat-bottom (8–12 cup) |
 | Shower head | one green dot | three blue dots |
 | Most coffee | not stated by Fellow | 82.5 g (110 g for cold brew) |
@@ -52,8 +52,8 @@ list first, and the recipe is saved as sent.
 The strongest batch ratio depends on the water: 1:15 at 1200 ml, 1:16 at 1300 ml, 1:18.5 at 1500 ml. A recipe with more coffee than that keeps its water
 and gets the strongest ratio that fits. The limits come from Fellow's get-to-know-you guide.
 
-**450 ml** can go in either basket. Fellow's guide suggests the single-serve one, and doesn't say which basket's pulses the Aiden uses if you
-brew it as a batch, so a 450 ml batch gets the same pulses for both.
+**3 cups (450 ml)** is in both lists when your Aiden is set to cups. Fellow's guide suggests the single-serve basket, and doesn't say which
+basket's pulses the Aiden uses if you brew it as a batch, so a 3-cup batch gets the same pulses for both.
 
 **Cold brew** is one of the Aiden's own profiles (in Guided Brew). Pick *Cold brew* in the recipe; Brewlab logs it but has nothing to send.
 There is no temperature to set for it; if you measure one, type it in the log.
@@ -90,7 +90,7 @@ timer's place, step by step at the machine. Tap **Log brew** when it's done; the
 Back returns to Brew setup.
 
 **Re-brew** repeats a cup as it was: its ratio, basket, temperature and pulses, even if the recipe has changed since. Brews logged before
-Brewlab kept those settings are worked out from their pours. Log a brew asks which basket it was when both take the water (450 ml).
+Brewlab kept those settings are worked out from their pours. Log a brew asks which basket it was when both take the water (3 cups).
 
 If it was removed on the Aiden, tap **Send it again** there.
 
@@ -115,10 +115,10 @@ nearest one, with the coffee that keeps the ratio (40 g / 640 g becomes 40.6 g /
 
 | Units on the Aiden | Single-serve | Batch |
 |---|---|---|
-| Precise (ml) | 150–450 ml in steps of 10 | 450–1500 ml in steps of 50 |
+| Precise (ml) | 150–450 ml in steps of 10 | 500–1500 ml in steps of 50 |
 | Cups (150 ml each) | 1–3 cups in half cups | 3–10 cups in half cups |
 
-Fellow doesn't publish these: they come from its cup sizes, a retailer's video and owners' reports. Change them if your Aiden shows others.
+Fellow doesn't publish these. The ml amounts were read off an Aiden; the cups come from Fellow's cup sizes and owners' reports. Change them if your Aiden shows others.
 
 ## Importing a brew.link
 

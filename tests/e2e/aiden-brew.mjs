@@ -144,12 +144,12 @@ try {
   await fits("aiden-single");
 
   const saveBrew = async () => { await page.getByRole("button", { name: "Save brew" }).click(); await page.locator("#lg-water").waitFor({ state: "detached" }); return (await request("GET", "brews"))[0]; };
-  // The basket switch: 450 ml as a batch, for one brew.
+  // The basket switch: 500 ml as a batch, for one brew.
   await openBrew(hand.id);
   const basketIs = async (k) => (await page.getByTestId(`sd-basket-${k}`).getAttribute("aria-pressed")) === "true";
   ok(await basketIs("ss"), "Brew setup starts on the recipe's basket");
   await page.getByTestId("sd-basket-batch").click();
-  await shows("#sd-water", "450");
+  await shows("#sd-water", "500");
   ok(await basketIs("batch") && /^Batch basket/.test(await page.getByTestId("aiden-setup-program").innerText()), "switching to batch moves the water to its smallest amount");
   await page.getByTestId("sd-basket-batch").scrollIntoViewIfNeeded();
   await fits("setup-basket");
@@ -157,10 +157,10 @@ try {
   await page.getByTestId("sd-basket-batch").waitFor();
   ok(await basketIs("batch"), "the basket is kept over a reload");
   await page.getByRole("button", { name: "Ready to brew" }).click(); // both baskets have the same pulses, so it's on the Aiden already
-  ok(/blue batch basket[\s\S]*three blue dots[\s\S]*carafe[\s\S]*450 ml/.test(await brew.innerText()), "at the machine: the batch basket, three blue dots, the carafe, 450 ml");
+  ok(/blue batch basket[\s\S]*three blue dots[\s\S]*carafe[\s\S]*500 ml/.test(await brew.innerText()), "at the machine: the batch basket, three blue dots, the carafe, 500 ml");
   await page.getByTestId("aiden-log").click();
   const small = await saveBrew();
-  ok(small.waterG === 450 && small.method === "batch", "the log has it as a batch");
+  ok(small.waterG === 500 && small.method === "batch", "the log has it as a batch");
   await openBrew(hand.id);
   ok(await page.locator("#sd-water option").last().getAttribute("value") === "450" && await page.locator("#sd-dose").inputValue() === "15.3", "next time it starts on the recipe's basket again, with only its amounts");
 

@@ -104,28 +104,31 @@ test("advice for a brewer that pours by itself never asks for a hand technique; 
   }
 });
 
-test("each basket has its own amounts, and 450 ml is on both", () => {
+test("each basket has its own amounts, and an amount can be on both", () => {
   const g = (k, w = W) => aidenAmounts(w, k).map((a) => a.g);
-  assert.deepEqual([g("ss")[0], g("ss").at(-1), g("batch")[0], g("batch")[1], g("batch").at(-1)], [150, 450, 450, 500, 1500]);
+  assert.deepEqual([g("ss")[0], g("ss").at(-1), g("batch")[0], g("batch")[1], g("batch").at(-1)], [150, 450, 500, 550, 1500]);
   assert.equal(aidenAmounts(W).filter((a) => a.g === 450).length, 1, "once in the whole dial");
-  assert.deepEqual([basketAt(450, "ss", W), basketAt(450, "batch", W), basketAt(300, "batch", W), basketAt(900, "ss", W), basketAt(475, "ss", W)], ["ss", "batch", "ss", "batch", "batch"]);
   const cups = { ...W, units: "cups" };
+  assert.deepEqual([basketAt(450, "ss", W), basketAt(450, "batch", W), basketAt(450, "batch", cups), basketAt(300, "batch", W), basketAt(900, "ss", W), basketAt(475, "ss", W)], ["ss", "ss", "batch", "ss", "batch", "batch"]);
   assert.deepEqual([g("ss", cups).at(-1), g("batch", cups)[0]], [450, 450]);
   // One list for both, saved before each basket had its own.
   const { mlBatch, cupsBatch, ...old } = W;
   assert.deepEqual(basketRanges({ ...old, ml: [{ from: 200, to: 1000, step: 100 }] }), { ss: [{ from: 200, to: 400, step: 100 }], batch: [{ from: 500, to: 1000, step: 100 }] });
   assert.deepEqual(basketRanges({ ...W, ml: [{ from: 200, to: 400, step: 50 }] }).batch, basketRanges(W).batch, "a single-serve list alone leaves the batch amounts");
-  assert.match(aidenWaterText(W), /single-serve basket 150–450 by 10; batch basket 450–1500 by 50/);
+  assert.match(aidenWaterText(W), /single-serve basket 150–450 by 10; batch basket 500–1500 by 50/);
 });
 
-test("450 ml as a batch: the grind category says so, and both baskets get its pulses", () => {
+test("3 cups as a batch: the grind category says so, and both baskets get its pulses", () => {
   const p = A.AIDEN_START, r = { ...batch, name: "Small batch", doseG: 28.1, waterG: 450, tempC: 96, steps: [] };
-  const b = asAidenRecipe(r, { profile: p }, W), s = asAidenRecipe({ ...r, method: "pourover" }, { profile: p }, W);
+  const C = { ...W, units: "cups" };
+  const b = asAidenRecipe(r, { profile: p }, C), s = asAidenRecipe({ ...r, method: "pourover" }, { profile: p }, C), ml = asAidenRecipe(r, { profile: p }, W);
+  assert.deepEqual([ml.basket, ml.waterG], ["ss", 450], "in ml the batch basket starts at 500");
+  assert.match(ml.notes.join(), /single-serve/);
   assert.deepEqual([b.basket, b.method, b.steps.length], ["batch", "batch", 2]);
   assert.deepEqual([b.profile.ssPulsesNumber, b.profile.batchPulsesNumber], [1, 1]);
   assert.deepEqual([s.basket, s.method, s.steps.length, s.profile.ssPulsesNumber, s.profile.batchPulsesNumber], ["ss", "pourover", 4, 3, 1], "as a single serve each keeps its own");
   assert.deepEqual(A.aidenProblems(b.profile), []);
-  assert.deepEqual(asAidenRecipe({ ...b, name: r.name }, { profile: b.profile }, W).notes, [], "nothing left to change");
+  assert.deepEqual(asAidenRecipe({ ...b, name: r.name }, { profile: b.profile }, C).notes, [], "nothing left to change");
   assert.equal(asAidenRecipe({ ...r, waterG: 300, doseG: 18.8 }, { profile: p }, W).basket, "ss", "300 g isn't on the batch basket's dial");
   assert.equal(A.basketOf(1000, "pourover"), "batch");
 });
