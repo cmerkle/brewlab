@@ -782,7 +782,7 @@ export function ListFields({ id, label, item, values, onChange, info, placeholde
           <input id={`${id}-${i}`} aria-label={`${one} ${i + 1}`} value={v} placeholder={placeholder} maxLength={200} autoComplete="off"
             onChange={(e) => onChange(values.map((x, j) => (j === i ? e.target.value : x)))}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && v.trim()) { e.preventDefault(); more(); } }} />
-          <button type="button" className="icon-btn" aria-label={`Remove ${v.trim() || `${item} ${i + 1}`}`}
+          <button type="button" className="row-x" aria-label={`Remove ${v.trim() || `${item} ${i + 1}`}`}
             onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
         </div>
       ))}

@@ -168,7 +168,7 @@ export function FitFields({ id, label, info, values, onChange, methods = false }
               {many && <option value="many">{v.methods!.map((m) => METHOD_LABELS[m]).join(", ")}</option>}
               {METHODS.map((m) => <option key={m} value={m}>{METHOD_LABELS[m]}</option>)}
             </select>}
-            <button type="button" className="icon-btn" aria-label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
+            <button type="button" className="row-x" aria-label={`Remove shape ${i + 1}`} onClick={() => { onChange(values.filter((_, j) => j !== i)); add.current?.focus(); }}>×</button>
           </div>
         );
       })}

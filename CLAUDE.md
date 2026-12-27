@@ -794,7 +794,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   - Empty states say what goes there and offer the action; an empty chart has no Table link.
   - Check a UI change in dark and light, on the phone and unfolded, before calling it done.
 - **Editors ask before dropping edits:** pass the form to `useDiscardGuard` and use what it returns for `onClose` and Cancel.
-- **Removing:** × in a tag or chip takes that tag off, × beside a field or row clears or removes it (two looks, end of styles.css); "Delete" is for a saved item, "Remove" for taking something out of one or off a list, both red. A plain "nothing picked" is "None". Every select has the app's own arrow; a card's title is `--fs-card-title` whatever its heading level.
+- **Removing:** × in a tag or chip takes that tag off, × beside a field or row clears or removes it: `className="row-x"`, plain and muted, never a filled circle (two looks, end of styles.css; a test holds it); "Delete" is for a saved item, "Remove" for taking something out of one or off a list, both red. A plain "nothing picked" is "None". Every select has the app's own arrow; a card's title is `--fs-card-title` whatever its heading level.
 - **Back navigation** (always a way back): every dialog uses `FullScreen` — top-left "‹ Back"
   (aria-label "Back"), a history entry, and the left-edge swipe (`useEdgeSwipeBack`; it only counts if the screen kept its size since the touch began: a fold
   or rotation moves a resting thumb's coordinates, which closed Brew setup on an iPhone Duo). After a reload, `dropLeftoverDialogs` (main.tsx, before the first render) steps off the old dialogs' history entries. Never put the only exit at the

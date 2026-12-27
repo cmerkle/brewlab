@@ -50,3 +50,13 @@ test("on/off settings are switches, and an empty choice says None", () => {
 test("no text sizes, corners or fixed colours in style={{…}}", () => {
   none(tsx.filter((l) => /style=\{\{[^}]*(fontSize|borderRadius|fontWeight|(?:color|background): "#)/.test(l.text)), "put it in styles.css, with a token");
 });
+
+test("a × is a plain one: row-x beside a field or row, ptag-x (or a tag's own) in a chip", () => {
+  // The button's opening tag may start a line or two above its ×.
+  const wrong = tsx.map((l, i) => {
+    if (!/×<\/button>/.test(l.text)) return null;
+    const upTo = tsx.slice(Math.max(0, i - 3), i + 1).map((x) => x.text).join(" "), tag = upTo.slice(upTo.lastIndexOf("<button"));
+    return /className="(row-x|ptag-x)"/.test(tag) || !/className=/.test(tag) ? null : l;
+  }).filter(Boolean);
+  none(wrong, 'use className="row-x"');
+});

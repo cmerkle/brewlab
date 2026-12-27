@@ -80,7 +80,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
                   {fits.length > 0 && rest.length > 0 ? <><optgroup label={`Fits ${brewer!.name}`}>{options(fits)}</optgroup><optgroup label="Other filters">{options(rest)}</optgroup></> : options(filters)}
                   <option value={NEW}>Add a filter…</option>
                 </select>
-                {!first && <button type="button" className="icon-btn" aria-label={`Remove ${label.toLowerCase()}`} onClick={() => drop(i)}>×</button>}
+                {!first && <button type="button" className="row-x" aria-label={`Remove ${label.toLowerCase()}`} onClick={() => drop(i)}>×</button>}
             </Field>
             {place && line && <Field label="Where" htmlFor={`${boxId}-place`}>
               <select id={`${boxId}-place`} value={line.place ?? ""} aria-label={`Where ${line.name} is`} onChange={(e) => put(i, { ...line, place: (e.target.value || null) as FilterPlace | null })}>
