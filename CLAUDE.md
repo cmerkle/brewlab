@@ -776,7 +776,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
     `-control` (fields, thumbnails), `--radius` (panels, menus), `--card-radius`, `--radius-pill` (buttons, chips, segmented controls, search boxes and `pill-select`; owner's choice 2026-12-26). **Colours** are tokens, never hex in a component.
   - **Spacing in cards** (2026-12-26): `--gap-lines` (4px) between lines that belong together (a bar and its words, a name and its details), `--gap-parts` (12px) between a card's parts, `--gap-cards` (12px)
     between cards in a list; a width worked out from a gap uses the token too (`calc((100% - var(--gap-cards)) / 2)`), or a pair of cards wraps. **Icons** are `Glyph` or `Icon` (icons.tsx sets the line weight), never typed characters like ⋯ or ↑.
-  - **Freshness card** (coffee page; owner, 2026-12-27: less text): the bar and at most three short lines (day and state, open, best cup); explanations go in its ⓘ.
+  - **Freshness card** (coffee page; owner, 2026-12-27: less text): the bar and at most two short lines, like the Stash card (day and state, days open); the window, days to go, best cup and explanations go in its ⓘ.
   - **Stash card** (owner's choice 2026-12-26): the status sits beside the name, then roaster · origin · process · roast on one line (two at most), each bar with its words right under it.
   - **On/off settings** are `<Switch>` at the right of their row (`small` in a chart's controls). Checkboxes pick from a list or add an option to a one-off action (an export).
     Segmented controls (`.seg`) are for two to five named choices, never On/Off; longer lists are a select.
