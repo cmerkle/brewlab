@@ -1,3 +1,4 @@
+import { Icon } from "./icons";
 import { PRE_GROUND } from "../shared/grindsize";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fmtG, fmtRatio, pourWeights, ratioOf, type Pours, type Step } from "../shared/brew";
@@ -63,7 +64,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
 }
 
 export function MetricIcon({ name }: { name: Metric["key"] }) {
-  return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={TILE_ICONS[name]} /></svg>;
+  return <Icon d={TILE_ICONS[name]} size={15} />;
 }
 
 export function MetricTile({ tile: t, children, place }: { tile: Metric; children?: React.ReactNode; place?: Place }) {

@@ -12,6 +12,7 @@ export const NAV_ICONS = {
   sliders: "M4 6h9m4 0h3M4 12h3m4 0h9M4 18h11m4 0h1M15 4v4M9 10v4M17 16v4",
   chart: "M4 20V10M10 20V4M16 20v-7M22 20H2",
 };
-export const Icon = ({ d }: { d: string }) => (
-  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+/** Every icon in the app: a 24-unit drawing in one line weight (a little heavier when it's small, so it looks the same). */
+export const Icon = ({ d, size = 22, filled = false }: { d: string; size?: number; filled?: boolean }) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth={d === NAV_ICONS.more ? 3 : size >= 18 ? 1.8 : 2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
 );

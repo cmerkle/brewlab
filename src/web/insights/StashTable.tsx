@@ -6,7 +6,7 @@ import { elevationMid, fmtElevation, inUnit, type ElevationUnit } from "../../sh
 import { blendOrSingle, blendWords } from "../../shared/composition";
 import { useMemo, useState, type ReactNode } from "react";
 import type { Bag, Brew } from "../api";
-import { Switch, fmtDate, useData, usePref, useVocab, useMoney } from "../ui";
+import { Glyph, Switch, fmtDate, useData, usePref, useVocab, useMoney } from "../ui";
 import { bagStats, effectiveWindow } from "../../shared/coffee";
 import { freshnessAge, restState, REST_STATE_LABELS } from "../../shared/stash";
 import { groupText, textKey } from "../../shared/filters";
@@ -170,9 +170,9 @@ export function StashTable({ bags, brews, shared }: { bags: Bag[]; brews: Brew[]
               <tr>{shown.map((c) => (
                 <th key={c.id} className={c.num ? "num" : ""} aria-sort={sort?.id === c.id ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
                   <span className="th-cell">
-                    <button type="button" className="th-sort" onClick={() => sortBy(c.id)}>{c.label}{sort?.id === c.id ? (sort.dir === 1 ? " ↑" : " ↓") : ""}</button>
+                    <button type="button" className="th-sort" onClick={() => sortBy(c.id)}>{c.label}{sort?.id === c.id ? <> <Glyph name={sort.dir === 1 ? "up" : "down"} size={12} /></> : null}</button>
                     <button type="button" className={`th-filter${active(c, filters[c.id]) ? " on" : ""}`} aria-label={`Filter ${c.label}`} aria-pressed={editing === c.id} onClick={() => setEditing(editing === c.id ? null : c.id)}>
-                      <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z" fill={active(c, filters[c.id]) ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>
+                      <Glyph name="filter" size={12} filled={active(c, filters[c.id])} />
                     </button>
                   </span>
                 </th>
