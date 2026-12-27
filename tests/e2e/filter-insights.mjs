@@ -45,8 +45,10 @@ try {
   assert.deepEqual([await card.locator(".donut").count(), await card.locator(".barlist").count()], [0, 1]);
   assert.match(await card.innerText(), /58%[\s\S]*50%/, "7 and 6 of 12 brews");
   await card.getByRole("button", { name: /^Example Abaca 02/ }).click();
-  assert.equal(await page.getByTestId("drill-together").innerText(), "With Example Tabbed 02: 1 brew\nOn its own: 5 brews");
-  if (shots) await page.screenshot({ path: `${shots}/drill.png` });
+  assert.deepEqual(await page.getByTestId("drill-group").evaluateAll((l) => l.map((g) => [g.querySelector("h3").innerText, g.querySelectorAll("li").length])),
+    [["With Example Tabbed 02 · 1 brew", 1], ["Only this filter · 5 brews", 5]]);
+  assert.equal(await page.getByRole("dialog").getAttribute("aria-label"), "Example Abaca 02");
+  if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/drill.png` }); }
   await page.getByRole("dialog").getByRole("button", { name: "Back" }).click(); await page.getByTestId("insights-drill").waitFor({ state: "detached" });
   await go("brew/insights/coffee");
   const best = page.getByTestId("chart-best");

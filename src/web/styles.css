@@ -1760,6 +1760,8 @@ button.bd-row.few { opacity: .5; }
 .chart .compass-axis { font-size: var(--fs-secondary); fill: var(--muted); }
 
 .taste-centred { min-height: 32px; }
+.drill-group > h3 { font-size: var(--fs-secondary); margin: 8px 0 2px; overflow-wrap: anywhere; }
+.drill-group > h3 > .muted { font-weight: 400; white-space: nowrap; }
 ul.taste-cups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 /* A plain list row: the divider sits on the item, square (the base button's round corners would curl it up at the ends). */
 ul.taste-cups > li + li { border-top: 1px solid var(--line); }

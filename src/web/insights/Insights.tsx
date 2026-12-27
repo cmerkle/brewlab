@@ -259,12 +259,13 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
     setDrill({ title: `${title}: ${value}`, testId: "insights-drill", period: periodLabel, ...details });
   const brewMark = (title: string, value: string, cups: Brew[], noun: "brew" | "cup" = "brew") =>
     cups.length ? () => openDrill(title, value, { cups, noun }) : undefined;
-  /** A filter's brews, with what it was used together with (only said when it sometimes was). */
+  /** A filter's brews, in parts by what it was used together with (when it sometimes was). */
   const filterMark = (value: string, cups: Brew[]) => {
-    const others = cups.map((b) => (filterNames(b.filters) ?? []).filter((n) => textKey(n) !== textKey(value)).sort((a, b) => a.localeCompare(b)).join(" and "));
-    const together = groupText(others.filter(Boolean), (x) => x).sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
-    const alone = others.filter((x) => !x).length, brews = (n: number) => `${n} brew${n === 1 ? "" : "s"}`;
-    return () => openDrill("Filters", value, { cups, noun: "brew", together: together.length ? [...together.map((g) => `With ${g.label}: ${brews(g.items.length)}`), ...(alone ? [`On its own: ${brews(alone)}`] : [])] : undefined });
+    const used = cups.map((brew) => ({ brew, others: (filterNames(brew.filters) ?? []).filter((n) => textKey(n) !== textKey(value)).sort((a, b) => a.localeCompare(b)).join(" and ") }));
+    const together = groupText(used.filter((x) => x.others), (x) => x.others).sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
+    const alone = used.filter((x) => !x.others).map((x) => x.brew);
+    const groups = [...together.map((g) => ({ label: `With ${g.label}`, cups: g.items.map((x) => x.brew) })), ...(alone.length ? [{ label: "Only this filter", cups: alone }] : [])];
+    return () => setDrill({ title: value, testId: "insights-drill", period: periodLabel, cups, noun: "brew", groups: together.length ? groups : undefined });
   };
   const openCoffee = (title: string, value: string, items: CoffeeUse<Brew>[]) => openDrill(title, value, {
     cups: items.flatMap((x) => x.brew ? [x.brew] : []), uses: items.flatMap((x) => x.use ? [x.use] : []), noun: cupNoun, coffeeGrams: true,
