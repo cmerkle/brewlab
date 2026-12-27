@@ -171,6 +171,13 @@ test("recipes, brews, settings and Discover are each person's; gear, stash and w
   // A use of a shared bag is the person's own to change.
   assert.equal((await sam("POST", `/api/inventory/${bag.id}/use`, { grams: 12 })).status, 200);
   const use = (await sam("GET", "/api/coffee-uses")).body.find((u) => u.inventoryId === bag.id);
+  const seen = (await admin("GET", `/api/inventory/${bag.id}/usage`)).body;
+  assert.deepEqual([seen.entries.length, seen.entries[0].mine, seen.entries[0].by, seen.undatedG], [1, false, null, 0], "someone else's use counts, without a name while brew logs aren't shared");
+  await sam("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: 230 });
+  const fix = (await sam("GET", `/api/inventory/${bag.id}/usage`)).body.entries.find((e) => e.kind === "correction");
+  assert.equal(fix.grams, 8);
+  assert.equal((await admin("DELETE", `/api/bag-corrections/${fix.id}`)).status, 404);
+  assert.equal((await sam("DELETE", `/api/bag-corrections/${fix.id}`)).status, 200);
   assert.deepEqual([(await admin("PUT", `/api/coffee-uses/${use.id}`, { grams: 1 })).status, (await admin("DELETE", `/api/coffee-uses/${use.id}`)).status], [404, 404]);
   assert.equal((await sam("DELETE", `/api/coffee-uses/${use.id}`)).status, 200);
   assert.equal((await sam("GET", `/api/inventory/${bag.id}`)).body.remainingG, 250);
