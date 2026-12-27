@@ -28,7 +28,7 @@ import { MachineBrewScreen, TargetNow } from "./MachineBrew";
 import { WaterSelect } from "./Water";
 import { calendarDateForZone, dayKey } from "../../shared/insights";
 import { caffeineShareMg } from "../../shared/caffeine";
-import { AidenAmountFields, AidenBrewScreen, AidenSendSheet, AidenSetupCard, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
+import { AidenAmountFields, AidenBasketPick, AidenBrewScreen, AidenSendSheet, AidenSetupCard, aidenCold, onAiden, takesAidenProfile, useAidenBrewers, useFellowAccount, type AidenRun } from "./AidenProfile";
 import { aidenPours, aidenRatio, basketOf, basketTemp, BASKETS, BASKET_METHOD, bothBaskets, eitherBasket, type AidenBasket, type AidenProfile, programFor, pulseCount, pulsesLogged, sameProfile, shiftProfileTemp } from "../../shared/aiden";
 import { basketAt, coffeeFor, fitAidenWater } from "../../shared/aidenwater";
 import { aidenAmountsFor, asAidenRecipe, ratioRan } from "../../shared/aidenfit";
@@ -847,11 +847,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   );
   // Another coffee says for itself whether it's ground.
   const pickBag = (id: number | null) => { setInventoryId(id); setGroundPick(null); setRoasterNoteScores([]); };
+  const setAidenAmounts = (d: number | null, w: number, k: AidenBasket, r: number) => { setAidenMoved(false); if (k !== aidenBasket && otherBasketOnly(filterPick, allFilters, gear.find((g) => g.id === plan.brewerId) ?? null, BASKET_METHOD[k])) setFilterPick(undefined); setAidenPick(k); setRatioPick(r); setBoth(d, w); };
   /** The first groups, as in every brew form: what's brewed, on what; then the filters. */
   const headGroup = (idPrefix: string) => (
     <><div className="group" data-testid={`${idPrefix}-head`}>
       <div className="field static-row"><span className="label">Recipe</span><span className="muted">{plan.name}</span></div>
       <div className="field static-row"><span className="label">Brewer</span><span className="muted">{plan.brewerName ?? "None"}</span></div>
+      {idPrefix === "sd" && aiden && water && !cold ? <AidenBasketPick recipe={{ waterG: aidenWater, ratio: aidenSet, basket: aidenBasket }} onChange={setAidenAmounts} idPrefix="sd" /> : null}
     </div>
     {filterPicker(`${idPrefix}-filter`)}</>
   );
@@ -963,8 +965,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
           <div className="group">
             {aiden && water ? <>
               {aidenMoved && <p className="note" role="status" data-testid="aiden-water-note">Your Aiden can't be set to {fmtG(plan.doseG)} g of coffee with {fmtG(plan.waterG)} g of water, so this brew starts from the closest it can.</p>}
-              <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd"
-                onChange={(d, w, k, r) => { setAidenMoved(false); if (k !== aidenBasket && otherBasketOnly(filterPick, allFilters, gear.find((g) => g.id === plan.brewerId) ?? null, BASKET_METHOD[k])) setFilterPick(undefined); setAidenPick(k); setRatioPick(r); setBoth(d, w); }} />
+              <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd" onChange={setAidenAmounts} />
             </> : <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
             </RatioFields>}

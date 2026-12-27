@@ -19,5 +19,10 @@ try {
   assert.equal(await heading(), third, "a reload stays on the step");
   await page.goBack(); await page.goBack(); await page.waitForTimeout(200);
   assert.equal(await heading(), first);
+  // With nothing brewed yet, Insights has one place to start.
+  await fetch(`${base}/api/setup/complete`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  await page.goto(`${base}/#/brew/insights`); await page.reload();
+  await page.getByTestId("insights-empty").getByRole("link", { name: "Brew a recipe" }).waitFor();
+  assert.equal(await page.locator(".insight-card").count(), 0);
   console.log("setup-back: OK");
 } finally { await browser.close(); }

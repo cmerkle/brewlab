@@ -341,6 +341,17 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const bestLabel = BEST_BY.find((f) => f.field === bestBy)!.label;
   const bestTitle = who === "me" ? "What you rate highest" : person ? `What ${person.name} rates highest` : "What the household rates highest";
 
+  // Nothing brewed or used yet: one place to start instead of a page of empty cards. The Coffee tab still has your bags.
+  if (!others.length && loaded && usesFor?.who === who && !brews.length && !uses.length && !(tab === "coffee" && bags.length)) return (
+    <div className="stack insights" data-testid="insights">
+      <section className="card stack" data-testid="insights-empty">
+        <h2>Nothing to show yet</h2>
+        <p className="muted small">Your charts fill in as you log brews.</p>
+        <div className="row wrap"><a className="button primary" href="#/brew/recipes">Brew a recipe</a></div>
+      </section>
+    </div>
+  );
+
   return (
     <div className="stack insights" data-testid="insights">
       <div className="insight-filters" role="group" aria-label="What to show">

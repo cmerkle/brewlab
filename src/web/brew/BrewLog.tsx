@@ -690,6 +690,11 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
+        {itsBasket && <Field label="Basket" htmlFor="bl-basket" info="Both of the Aiden's baskets take this much water. It says which grind range the brew counts under.">
+          <div className="seg big tall" role="group" aria-label="Basket" id="bl-basket">
+            {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={itsBasket === k ? "on" : ""} aria-pressed={itsBasket === k} data-testid={`bl-basket-${k}`} onClick={() => set("aidenBasket", k)}>{BASKETS[k]}</button>)}
+          </div>
+        </Field>}
         </div>
         <FilterSelect id="bl-filter" value={filtersNow} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={filterMethod} whenNone note={brew ? null : filterNote(filtersNow, filterStart, pickedRecipe?.filters)} />
         <div className="group">
@@ -719,11 +724,6 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         </div>}
         <div className="group">
           <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />
-        {itsBasket && <Field label="Basket" htmlFor="bl-basket" info="Both of the Aiden's baskets take this much water. It says which grind range the brew counts under.">
-          <div className="seg big tall" role="group" aria-label="Basket" id="bl-basket">
-            {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={itsBasket === k ? "on" : ""} aria-pressed={itsBasket === k} data-testid={`bl-basket-${k}`} onClick={() => set("aidenBasket", k)}>{BASKETS[k]}</button>)}
-          </div>
-        </Field>}
         <Field label={`Water temperature (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
         <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>

@@ -781,7 +781,7 @@ try {
   const arcCard = p.locator(`[data-testid="bag-${arcBag.id}"]`);
   await arcCard.getByRole("button", { name: "More actions for E2E Archive Bag" }).click();
   await arcCard.getByRole("menuitem", { name: "Mark finished" }).click();
-  await p.getByRole("button", { name: "Finish without logging" }).click();
+  await p.getByRole("button", { name: "Finish bag" }).click();
   await arcCard.waitFor({ state: "detached" });
   check(/Archive \(1\)/.test(await p.getByRole("tab", { name: /Archive/ }).innerText()), "a finished bag leaves the Stash (Archive (1))");
   await p.getByRole("tab", { name: /Archive/ }).click();

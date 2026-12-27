@@ -43,6 +43,7 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
   const [pickerResume] = useState<ActiveBrew | null>(() => { const a = getActiveBrew(); return resumesUnderPicker(a) && a?.origin?.bagId === b.id ? a : null; });
   const [picking, setPicking] = useState(Boolean(pickerResume));
   const resumeOnce = useRef(pickerResume);
+  const empty = b.remainingG != null && b.remainingG <= 0 && b.status === "open" && !b.frozenPeriods.some((x) => !x.to);
   const actions = useBagActions(b, { canRecommend, onEdit: () => setEditing(true), onDuplicate: () => setCopying(true), page: true });
   const dialogs = useBrewDialogs();
   const brews = useMemo(() => myBrews.filter((x) => x.inventoryId === b.id), [myBrews, b.id]);
@@ -137,10 +138,12 @@ function CoffeeView({ bag: b }: { bag: Bag }) {
           </ul>
           {b.tastingNotes.length > 0 && <p className="coffee-notes">“{b.tastingNotes.map((t) => t[0].toUpperCase() + t.slice(1)).join(", ")}”</p>}
           <div className="row wrap card-actions">
-            <button className="primary" onClick={() => setPicking(true)} data-testid="coffee-brew">Brew</button>
+            {/* An empty bag leads with Mark finished. */}
+            {empty && actions.buttons}
+            <button className={empty ? undefined : "primary"} onClick={() => setPicking(true)} data-testid="coffee-brew">Brew</button>
             <button onClick={() => dialogs.create(b.id)} data-testid="coffee-log">Log brew</button>
             <button onClick={() => setEditing(true)} data-testid="coffee-edit">Edit</button>
-            {actions.buttons}
+            {!empty && actions.buttons}
           </div>
           {actions.forms}
         </div>
