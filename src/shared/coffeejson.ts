@@ -14,7 +14,7 @@
 // - Unknown units, roast levels and enums count as absent; unknown members ride along: an opened recipe or coffee
 //   keeps the element it came from, and sharing it again sends that element with only what was changed replaced.
 // - Shares carry no personal state: no bag size, price, purchase/opened dates, ratings or notes of your own.
-import { filtersWords, type FiltersUsed, type UsedFilter } from "./coffeefilter.js";
+import { filtersWords, MAX_USED, tidyFilters, type FiltersUsed, type UsedFilter } from "./coffeefilter.js";
 import { versionMatch } from "./variants.js";
 import { componentsProblem, tidyComponents, varietiesOf, type Component } from "./composition.js";
 import { DECAFFEINATION_METHODS, separateDecaffeination, type Decaffeination } from "./decaffeination.js";
@@ -573,6 +573,9 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
     drink = (ctx.drinks ?? []).find((d) => d.toLowerCase() === said[1].trim().toLowerCase()) ?? said[1].trim().slice(0, 60);
     more = withoutDrinkLine(more) || null;
   }
+  // More than one filter, or where one sits, is a "Filters: …" paragraph Brewlab wrote: back into the field, so it follows the filters when shared again.
+  const listed = more && isObj(r.filter) ? readFiltersNote(more, text(r.filter.label, 100)) : null;
+  if (listed) more = withoutBlock(more!, listed.block) || null;
   if (more) notes.unshift(more);
   if (desc) notes.unshift(desc);
   const basket = gearRef(r.basket, ctx);
@@ -582,8 +585,11 @@ function readRecipe(r: Obj, ctx: ReadContext): ImportedRecipe {
   if (windowSaid) notes.push(`Brew time in the recipe: ${windowSaid}.`);
   let filters: FiltersUsed = null;
   if (isObj(r.filter) && text(r.filter.label, 100)) {
-    const label = text(r.filter.label, 100)!, own = ctx.filters?.find((f) => f.name.trim().toLowerCase() === label.toLowerCase());
-    filters = [{ id: own?.id ?? null, name: own?.name ?? label, n: 1, place: null }];
+    const label = text(r.filter.label, 100)!;
+    filters = tidyFilters((listed?.filters ?? [{ id: null, name: label, n: 1, place: null }]).map((f) => {
+      const own = ctx.filters?.find((x) => x.name.trim().toLowerCase() === f.name.toLowerCase());
+      return { ...f, id: own?.id ?? null, name: own?.name ?? f.name };
+    }));
   } else if (isObj(r.filter)) {
     const f = r.filter;
     const what = [text(f.label, 100), typeof f.material === "string" ? `${f.material} filter` : null].filter(Boolean).join(", ");
@@ -940,6 +946,19 @@ function authorRecipe(r: RecipeOut, gear: GearIn, ctx: WriteContext): Obj {
 }
 /** More than one filter, or where one sits: a paragraph of the notes, as the format has a single `filter`. */
 const filtersNote = (l: readonly UsedFilter[] | null | undefined) => (l?.length && filtersWords(l) !== l[0].name ? `Filters: ${filtersWords(l)}.` : null);
+/** That paragraph read back, only when it says exactly what Brewlab would write for these filters and starts with the element's own. */
+function readFiltersNote(notes: string, label: string | null): { block: string; filters: UsedFilter[] } | null {
+  for (const block of notes.split("\n\n").map((p) => p.trim())) {
+    const said = /^Filters: ([^\n]+)\.$/.exec(block)?.[1];
+    if (!said) continue;
+    const filters = said.split(", ").map((part): UsedFilter => {
+      const m = /^(?:([2-9]) × )?(.+?)(?: \((bottom|top)\))?$/.exec(part)!;
+      return { id: null, name: m[2], n: Number(m[1] ?? 1), place: (m[3] as UsedFilter["place"]) ?? null };
+    });
+    if (filters.length <= MAX_USED && filters[0].name === label && filtersNote(filters) === block) return { block, filters };
+  }
+  return null;
+}
 const filterOf = (key: string | undefined): UsedFilter[] => (key ? (JSON.parse(key) as [string, number, UsedFilter["place"]][]).map(([name, n, place]) => ({ id: null, name, n, place })) : []);
 /** Paragraphs reading writes from an element's structured members (see readRecipe). */
 const GENERATED_BLOCK = /^(?:(?:Iced\. )?Add: .+\.|Shot: .+\.|Brew time in the recipe: .+\.|Filter: .+\.|Recipe by .+\.|Based on \S+)$/s;

@@ -379,6 +379,26 @@ test("a late retry of the brewer's save doesn't undo what a drinker said since",
   await admin("DELETE", `/api/brews/${made.id}`);
 });
 
+test("a filter that stops being shared stays on what already uses it, and a late retry doesn't take off one set on past brews", async () => {
+  const before = (await admin("GET", "/api/setup")).body.settings.sharing;
+  const paper = (await admin("POST", "/api/filters", { name: "Example Household Cone", material: "paper", fits: [] })).body;
+  const said = [{ id: paper.id, name: paper.name, n: 1, place: null }], base = { doseG: 15, waterG: 250, method: "pourover" };
+  const brew = (await sam("POST", "/api/brews", { ...base, filters: said })).body, recipe = (await sam("POST", "/api/recipes", { ...base, name: "Example shared filter", filters: said })).body;
+  await admin("PUT", "/api/settings", { sharing: { ...before, gear: false } });
+  assert.deepEqual((await sam("PUT", `/api/brews/${brew.id}`, { notes: "x" })).body.filters, said);
+  assert.deepEqual((await sam("PUT", `/api/brews/${brew.id}`, { filters: said, rating: 4 })).body.filters, said);
+  const { filters: _f, ...older } = recipe;
+  assert.deepEqual((await sam("PUT", `/api/recipes/${recipe.id}`, { ...older, notes: "x" })).body.filters, said);
+  assert.equal((await sam("POST", "/api/brews", { ...base, filters: said })).body.filters[0].id, null, "a new one can't link what they don't see");
+  await admin("PUT", "/api/settings", { sharing: before });
+
+  const body = { opId: "past-late-000001", ...base }, made = (await admin("POST", "/api/brews", body)).body;
+  assert.deepEqual((await admin("POST", `/api/filters/${paper.id}/past-brews`, { ids: [made.id] })).body.ids, [made.id]);
+  assert.equal((await admin("POST", "/api/brews", { ...body, notes: "Added offline" })).status, 409);
+  assert.equal((await admin("GET", "/api/brews")).body.find((b) => b.id === made.id).filters[0].id, paper.id);
+  await admin("DELETE", `/api/brews/${made.id}`); await admin("DELETE", `/api/filters/${paper.id}`);
+});
+
 test("how much each drank changes their caffeine only: not the coffee used, nor each other's answer", async () => {
   const samId = (await sam("GET", "/api/auth/me")).body.user.id;
   const big = { doseG: 60, waterG: 1000, method: "batch", coffee: "Big Pot" };

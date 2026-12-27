@@ -94,7 +94,7 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
         </ul>}
         {d.groups ? d.groups.map((g) => (
           <section key={g.label} className="drill-group" data-testid="drill-group">
-            <h3>{g.label} <span className="muted">· {plural(g.cups.length, d.noun ?? "cup")}</span></h3>
+            <h3>{g.label} <span className="muted">· {plural(g.cups.length, d.noun ?? "cup")}{averageOf(g.cups)}</span></h3>
             {rows(newest(g.cups))}
           </section>
         )) : rows(list)}
@@ -102,6 +102,12 @@ export function DrillSheet({ d, onClose, onOpen }: { d: Drill; onClose: () => vo
     </FullScreen>
   );
 }
+
+/** " · 4.2★ average" over a group's rated cups; nothing when none is. */
+const averageOf = (cups: Cup[]) => {
+  const rated = cups.filter((c) => c.rating != null);
+  return rated.length ? ` · ${(rated.reduce((a, c) => a + c.rating!, 0) / rated.length).toFixed(1)}★ average` : "";
+};
 
 /** A bag row's coffee line: a blend's components, else its origin, then process and roast. */
 const bagLine = (b: InsightBag) => [blendWords(b) ?? b.origin, b.processMethod, b.roastLevel].filter(Boolean).join(" · ");

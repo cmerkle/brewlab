@@ -27,7 +27,7 @@ import { fmtTarget, targetWords } from "../../shared/target";
 import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { DrankAmounts, DrankField, pickKeys } from "./Drank";
 import { grindLabel } from "../grindui";
-import { METHOD_LABELS } from "../../shared/grind";
+import { METHOD_LABELS, type Method } from "../../shared/grind";
 import { AIDEN_PROFILES, BASKETS, BASKET_METHOD, basketOf, type AidenBasket } from "../../shared/aiden";
 import { basketAt } from "../../shared/aidenwater";
 import { WaterSelect } from "./Water";
@@ -567,7 +567,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   const itsMethod = eitherOne && f.aidenBasket ? BASKET_METHOD[f.aidenBasket] : aidenMethod;
   const itsBasket = eitherOne ? basketOf(held.water!, itsMethod ?? logMethod) : null;
   const filterMethod = itsMethod ?? logMethod ?? null;
-  const filterStart = useFilterStart(pickedRecipe?.filters, f.brewerId, filterMethod);
+  const filterStart = useFilterStart(pickedRecipe?.filters, f.brewerId, filterMethod, pickedRecipe?.method as Method | undefined);
   const filtersNow = f.filters === undefined ? filterStart.filters : f.filters;
   const drinkShown = logMethod ? Boolean(vocab && asksDrink(logMethod, vocab)) : Boolean(f.drink || f.milkG != null || f.milkType);
   const waterLabel = gear.find((g) => g.id === f.brewerId)?.defaultMethod === "espresso" ? "yield" : "water";

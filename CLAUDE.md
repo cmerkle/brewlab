@@ -711,10 +711,13 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   One field, `FilterSelect`, a card of its own right after the recipe and brewer (owner, 2026-12-27; each filter is a block with its × and where it goes; one filter
   without a place is a plain row) (recipe editor, Brew setup, Save to Brew Log, Log a brew / Edit brew); which methods ask, offer it quietly or never is data
   (`filterNoMethods`, `filterBuiltInMethods` in brew-vocab.json). `startFilters`: the recipe's → last on that brewer and grind category → the only one that fits → nothing; never a guess.
+  In the other basket than the recipe's (`planMethod`), a filter that only goes in that one is left behind (`otherBasketOnly`; the recipe editor brings it back when you
+  switch back). Past Brew setup the filter is settled, so a reload can't pick another. Lines merge by id, never by name (`tidyFilters`), and "No filter" can't be a name.
+  A filter no longer shared with someone stays on their brews and recipes that have it (`filterValues` `kept`).
   Comparisons go by name (`sameFilters`): an unrecorded filter counts as the same, a recorded different one is a change, so Same setup, Next cup, trials and
   `bracketAdvice` never credit the grind with another paper's effect. **No automatic grind change per filter.** Facet `filter` ("Coffee filter").
   Files: Brewlab JSON kind `filters` (a brewer's export takes the filters that fit along; older Brewlabs ignore it); CoffeeJSON `filter` = the first one's
-  material and name, more than one or a place in a `Filters: …` notes paragraph, read back linked only by exact name. `tests/filters-used.test.mjs`, `tests/e2e/filters-used.mjs`.
+  material and name, more than one or a place in a `Filters: …` notes paragraph, read back into the field (only when it says exactly what Brewlab writes) and linked only by exact name. `tests/filters-used.test.mjs`, `tests/e2e/filters-used.mjs`.
   **What's left** (`FilterStock.tsx`; optional per filter, `countable` = not metal or cloth): `stockCount` at `stockFrom`; `left` is **worked out** by
   `filterRow` from everyone's brews made after it, never counted down, so edits, deletions and late offline brews stay right. The editor's *Count what's left* switch and number
   (owner's choice 2026-12-26) save as `count` on the filter: it starts or corrects from now, null stops, left out keeps (the editor sends it only when changed).

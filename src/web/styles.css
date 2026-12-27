@@ -1051,7 +1051,8 @@ div.group > .field > .info-panel, div.group > .switcher > .info-panel { margin: 
 div.group > .field:not(:has(> textarea), .slider-fields) > .info-panel, div.group > .switcher > .info-panel { order: 1; }
 div.group > .field:not(:has(> textarea), .slider-fields) > .hint { order: 2; }
 div.group > .field > .stars, div.group > .field > .link { margin-left: auto; }
-div.group > .field > .filter-more { order: 3; flex: 1 0 100%; min-height: 36px; padding-top: 0; text-align: right; justify-content: flex-end; }
+div.group > .field > .filter-more { order: 3; flex: none; margin-right: auto; min-height: 40px; }
+div.group > .field:has(> .filter-more) { padding-bottom: 16px; }
 div.group > .field > .label-row { flex: 1 1 auto; }
 /* A row that only says something: the label, then its value at the right. */
 div.group > .field.static-row { justify-content: space-between; }

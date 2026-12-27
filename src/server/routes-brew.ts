@@ -42,7 +42,7 @@ import { aidenWaterText, basketAt, fitAidenWater } from "../shared/aidenwater.js
 import { notifyAfterBrew } from "./notify.js";
 import type { Advice, AdviceChange } from "../shared/suggest.js";
 import { filterRow, filterValues } from "./routes-filters.js";
-import { asksPlace, colorOf, filterField, filterFitsBrewer, filtersKey, filtersWords, readFilters, tidyFilters } from "../shared/coffeefilter.js";
+import { asksPlace, colorOf, filterField, filterFitsBrewer, filtersKey, filtersWords, readFilters, tidyFilters, type FiltersUsed } from "../shared/coffeefilter.js";
 import { usedFilter } from "../shared/filtertime.js";
 import { keptProgram, type TrialRecipe, changedTrialFields, recipeEditsFromTrial, sameTrialPours, sameTrialSetup } from "../shared/brew-trial.js";
 import { asTrial, grinderOf, makeSuggestion, visibleSuggestionFor, pendingFor } from "./advice.js";
@@ -697,7 +697,7 @@ export function brewRouter(db: DB) {
     const g = id != null ? db.prepare("SELECT category FROM gear_items WHERE id=?").get(id) as { category: string | null } | undefined : undefined;
     return g ? isBlade(g) : null;
   };
-  const recipeValues = (d: z.infer<typeof RecipeSchema>, userId: number) => {
+  const recipeValues = (d: z.infer<typeof RecipeSchema>, userId: number, keptFilters: FiltersUsed = null) => {
     const names = gearNames();
     let coffee = d.coffee ?? null;
     let bagNotes: string[] = [];
@@ -715,7 +715,7 @@ export function brewRouter(db: DB) {
       grinderName: (d.grinderId && names.get(d.grinderId)) || d.grinderName || null, preGround: d.preGround == null ? null : d.preGround ? 1 : 0, ...(d.preGround ? { grindSetting: null, grindSize: d.grindSize ?? null, grindTimeSec: null } : bladeValues(d, bladeKind(d.grinderId))), grindSecondary: isBladeId(d.grinderId) ? null : d.grindSecondary?.trim() || null,
       steps: JSON.stringify(d.steps ?? []), notes: d.notes ?? null, favorite: d.favorite ? 1 : 0, inventoryId,
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), roastLevel: normalizeRoastLevel(d.roastLevel), userId,
-      filters: filterValues(db, userId, d.filters, d.method ?? null), ...targetValues(d), ...drinkValues(d),
+      filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), ...targetValues(d), ...drinkValues(d),
     };
   };
   /** `aiden`: its Aiden settings. Two recipes that differ only in them (the other basket's pulses, say) brew differently. */
@@ -787,7 +787,7 @@ export function brewRouter(db: DB) {
     const p = RecipeSchema.safeParse({ ...req.body, ...keepTarget, grindSecondary: req.body?.grindSecondary === undefined ? ((req.body?.grinderId ?? null) === existing.grinderId ? existing.grindSecondary : null) : req.body.grindSecondary });
     if (!p.success) return bad(res, firstError(p.error));
     try {
-      const vals = recipeValues(p.data, uidOf(req));
+      const vals = recipeValues(p.data, uidOf(req), readFilters(existing.filters));
       // As for a brew: from when its grinder was a blade one, kept until the grind itself is changed.
       if (vals.grinderId != null && vals.grinderId === existing.grinderId && vals.grindSetting == null && p.data.grindSize === existing.grindSize && p.data.grindTimeSec === existing.grindTimeSec) Object.assign(vals, { grindSize: existing.grindSize, grindTimeSec: existing.grindTimeSec });
       const before = db.prepare("SELECT aidenProfile, updatedAt FROM recipes WHERE id=?").get(id) as { aidenProfile: string | null; updatedAt: string };
@@ -928,7 +928,7 @@ export function brewRouter(db: DB) {
     const basket = basketOf(d.waterG, d.method), t = d.tempC;
     return JSON.stringify(t != null && t >= AIDEN_LIMITS.temperature.min && t <= AIDEN_LIMITS.temperature.max && Math.abs(t - basketTemp(profile, basket)) > 0.25 ? shiftProfileTemp(profile, t, basket) : profile);
   };
-  const brewValues = (d: z.infer<typeof BrewSchema>, userId: number, keptRoasterNotes?: string[], legacyNotes = false) => {
+  const brewValues = (d: z.infer<typeof BrewSchema>, userId: number, keptRoasterNotes?: string[], legacyNotes = false, keptFilters: FiltersUsed = null) => {
     const names = gearNames();
     let coffee = d.coffee ?? null, bag: any = null;
     let bagNotes: string[] = [];
@@ -966,7 +966,7 @@ export function brewRouter(db: DB) {
       steps: d.steps ? JSON.stringify(d.steps) : null, photos: JSON.stringify([...new Set(d.photos ?? [])]), inventoryId, rating: drank ? d.rating ?? null : null, brewerDrank: drank ? 1 : 0, drankMl: drank ? d.drankMl ?? null : null,
       notes: d.notes ?? null, totalTimeSec: d.totalTimeSec == null ? null : Math.round(d.totalTimeSec), brewedAt: d.brewedAt || nowIso(),
       waterId, waterName: waterId == null ? d.waterName ?? null : waterNameFor(db, waterId, d.waterName, userId), userId,
-      filters: filterValues(db, userId, d.filters, d.method ?? null), ...targetValues(d), ...drinkValues({ ...d, recipeId }),
+      filters: filterValues(db, userId, d.filters, d.method ?? null, keptFilters), ...targetValues(d), ...drinkValues({ ...d, recipeId }),
       // A bag's notes as brewed, an empty list included (so notes added to the bag later aren't offered on this brew); null = an
       // older brew from before the snapshot, left as it is unless there are notes to keep.
       roasterNotes: notes.length || (inventoryId != null && !legacyNotes) ? JSON.stringify(notes) : null, roasterNoteScores: JSON.stringify(drank ? checkedNoteScores(notes, d.roasterNoteScores) : []),
@@ -1175,7 +1175,7 @@ export function brewRouter(db: DB) {
     try {
       const bagChanged = (p.data.inventoryId ?? null) !== ex.inventoryId;
       const keptNotes = bagChanged || ex.roasterNotes == null ? undefined : parseTags(ex.roasterNotes);
-      const v = brewValues(bagChanged && body.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null);
+      const v = brewValues(bagChanged && body.roasterNoteScores === undefined ? { ...p.data, roasterNoteScores: [] } : p.data, ex.userId, keptNotes, !bagChanged && ex.roasterNotes == null, readFilters(ex.filters));
       // A brew from when its grinder was a blade one keeps its size and time until the grind itself is changed.
       if (v.grinderId != null && v.grinderId === ex.grinderId && v.grindSetting == null && !v.preGround && p.data.grindSize === ex.grindSize && p.data.grindTimeSec === ex.grindTimeSec) Object.assign(v, { grindSize: ex.grindSize, grindTimeSec: ex.grindTimeSec });
       const oldBag = bagChanged && v.inventoryId == null && (body.coffee === undefined || v.coffee === ex.coffee)

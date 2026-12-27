@@ -59,7 +59,7 @@ export function GearAddMenu({ active, onImport }: { active: string; onImport: ()
   const t = gearRoute(active, gear).tab, what = t === "other" ? "grinder" : t;
   return <Menu label="Add gear" icon="plus" primary items={[
     { label: `From the ${what} library…`, onClick: () => fireAction("add-gear"), testId: "add-new" }, { label: `New blank ${what}…`, onClick: () => fireAction("add-custom-gear"), testId: "add-blank" },
-    ...(what !== "filter" ? [{ label: "Import from Brewlab JSON…", onClick: onImport, testId: "add-import" }] : []),
+    { label: "Import from Brewlab JSON…", onClick: onImport, testId: "add-import" },
   ]} />;
 }
 

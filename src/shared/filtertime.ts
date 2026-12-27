@@ -104,7 +104,7 @@ export const usedFilter = (used: FiltersUsed | undefined, asked: FiltersUsed | u
     && (f.id != null && asked[i].id != null ? f.id === asked[i].id : f.name === asked[i].name));
 
 export interface FilterFinding<T> { recipe: string | null; a: string; b: string; aCups: T[]; bCups: T[]; /** b's time less a's (a ran faster). */ sec: number | null; /** b's rating less a's. */ rating: number | null }
-/** Two filters compared only over matched cups (each has one of the other's that is alike), `FILTER_FINDING.cups`+ a side; the most cups first. */
+/** Two filters compared only over matched cups (each has one of the other's that is alike, with a time for the times and a rating for the ratings), `FILTER_FINDING.cups`+ a side; the most cups first. */
 export function filterFindings<T extends TimedBrew>(cups: readonly T[], gear: readonly GrinderLike[], max = 2): FilterFinding<T>[] {
   const out: FilterFinding<T>[] = [];
   const recipes = new Map<number, T[]>();
@@ -114,13 +114,19 @@ export function filterFindings<T extends TimedBrew>(cups: readonly T[], gear: re
     const at = (c: T) => gear.find((g) => g.id === c.grinderId) ?? null;
     keys.forEach((ka, i) => keys.slice(i + 1).forEach((kb) => {
       const as = all.filter((c) => filtersKey(c.filters) === ka), bs = all.filter((c) => filtersKey(c.filters) === kb);
-      let a = as.filter((x) => bs.some((y) => alike(x, y, at(x)))), b = bs.filter((x) => as.some((y) => alike(x, y, at(x))));
-      const timed = (l: T[]) => l.map(brewSec).filter((s): s is number => s != null), rated = (l: T[]) => l.map((c) => c.rating).filter((r): r is number => r != null);
-      const enough = (f: (l: T[]) => number[]) => f(a).length >= FILTER_FINDING.cups && f(b).length >= FILTER_FINDING.cups;
+      // A cup that wasn't timed (or rated) can't stand in for one that was: each comparison matches the cups that have its number.
+      const matched = (num: (c: T) => number | null | undefined) => {
+        const x = as.filter((c) => num(c) != null), y = bs.filter((c) => num(c) != null);
+        const l = [x.filter((c) => y.some((o) => alike(c, o, at(c)))), y.filter((c) => x.some((o) => alike(c, o, at(c))))];
+        return { l, ns: l.map((s) => s.map((c) => num(c)!)), enough: l.every((s) => s.length >= FILTER_FINDING.cups) };
+      };
+      const timed = matched(brewSec), rated = matched((c) => c.rating);
       const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
-      let sec = enough(timed) && clearlyApart(median(timed(a)), median(timed(b))) ? median(timed(b)) - median(timed(a)) : null;
-      let rating = enough(rated) && Math.abs(mean(rated(b)) - mean(rated(a))) >= FILTER_FINDING.rating ? mean(rated(b)) - mean(rated(a)) : null;
+      let sec = timed.enough && clearlyApart(median(timed.ns[0]), median(timed.ns[1])) ? median(timed.ns[1]) - median(timed.ns[0]) : null;
+      let rating = rated.enough && Math.abs(mean(rated.ns[1]) - mean(rated.ns[0])) >= FILTER_FINDING.rating ? mean(rated.ns[1]) - mean(rated.ns[0]) : null;
       if (sec == null && rating == null) return;
+      // The cups behind what's said.
+      let [a, b] = [0, 1].map((i) => [as, bs][i].filter((c) => (sec != null && timed.l[i].includes(c)) || (rating != null && rated.l[i].includes(c))));
       // The faster one is named first (without a time difference, the better rated).
       if (sec != null ? sec < 0 : rating! > 0) { [a, b] = [b, a]; sec = sec == null ? null : -sec; rating = rating == null ? null : -rating; }
       out.push({ recipe: a[0].recipeName ?? null, a: filtersWords(a[0].filters)!, b: filtersWords(b[0].filters)!, aCups: a, bCups: b, sec, rating });

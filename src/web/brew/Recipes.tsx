@@ -3,7 +3,7 @@ import { bladeWords, byBlade, isBlade } from "../../shared/blade";
 import { BladeFields, GroundFields, bladeValue, beansChange, groundValue, usualSize, type GroundValue } from "./GrindFields";
 import { useBrewVocab } from "./Advice";
 import { drinkWords } from "../../shared/drinks";
-import { filterNames, filtersWords, type FiltersUsed } from "../../shared/coffeefilter";
+import { filterFitsBrewer, filterNames, filtersWords, otherBasketOnly, type FiltersUsed } from "../../shared/coffeefilter";
 import { FilterSelect } from "./FilterSelect";
 import { DrinkFields, drinkValue } from "./Drink";
 import { MetricCards, MetricIcon, StepList, grindMetric, type Metric } from "../cards";
@@ -318,7 +318,7 @@ export function RecipeCard({ r, brews = [], onBrew, onEdit, onEditGrinder, start
 export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved, sourceNote, carried, aidenDraft, aidenLink, resume, onEdit, warnings, aiEdit, changes, onDiscard, savedId: savedAs }: { recipe: Recipe | null; onClose: () => void; draft?: BrewPlan; /** Brew it (the timer) or, with "log", log it without the timer. */ onBrew?: (plan: BrewPlan, mode?: "timer" | "log") => void; initial?: Partial<Recipe>; onSaved?: (id: number) => void; /** Where an unsaved `initial` came from (instead of the AI note), e.g. a CoffeeJSON file. */ sourceNote?: string;
   /** The CoffeeJSON element an opened recipe came from: saved with it, so sharing it sends what came in. */ carried?: unknown; /** Its settings for the Aiden (the assistant's, a brew.link's). */ aidenDraft?: AidenProfile | null; /** The brew.link they came from. */ aidenLink?: string | null } & DraftProps) {
   const source = draft ?? recipe ?? initial;
-  const { gear, bags, limits, reload, toast, settings, recipes: allRecipes } = useData();
+  const { gear, bags, filters, limits, reload, toast, settings, recipes: allRecipes } = useData();
   const vocab = useVocab();
   const aidenBrewers = useAidenBrewers();
   // Saved and sent in one go: the send screen opens over the editor.
@@ -447,10 +447,21 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
   const brewVocab = useBrewVocab();
   useReportEdits(onEdit, { f, base: base.current, aiden: prog });
   // The other basket has its own grind range (and the grind category says which basket it is): the setting moves to the same place there (and back again).
+  const filterBasket = useRef<{ method: string; filters: FiltersUsed } | null>(null);
   const grindBasket = useRef<{ method: string; setting: number | null } | null>(null);
   const setAidenAmounts = (doseG: number | null, waterG: number, basket: AidenBasket) => {
     const g = grinders.find((x) => x.id === f.grinderId), from = fitted?.method, to = cold ? "coldbrew" : BASKET_METHOD[basket];
     if (!cold) set("method", to as Method);
+    if (from && from !== to) {
+      // The other basket takes another filter: one that only goes in this one stays behind (and is back when you switch back).
+      const was = filterBasket.current, its = gear.find((g) => g.id === f.brewerId) ?? null;
+      if (was?.method === to) { set("filters", was.filters); filterBasket.current = null; }
+      else if (otherBasketOnly(f.filters, filters, its, to as Method)) {
+        filterBasket.current = { method: from, filters: f.filters };
+        const fit = filters.filter((x) => filterFitsBrewer(x.fits, its!, to as Method) === true);
+        set("filters", fit.length === 1 ? [{ id: fit[0].id, name: fit[0].name, n: 1, place: null }] : null);
+      }
+    }
     if (from && from !== to && f.grindSetting != null) {
       const was = grindBasket.current ?? { method: from, setting: f.grindSetting };
       grindBasket.current = was;
@@ -551,7 +562,7 @@ export function RecipeEditor({ recipe, onClose, draft, onBrew, initial, onSaved,
             </div>
           </Field> : null}
         </div>
-        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={effMethod} whenNone />
+        <FilterSelect id="re-filter" value={f.filters} onChange={(v) => { filterBasket.current = null; set("filters", v); }} brewerId={f.brewerId} method={effMethod} whenNone />
         {sendNow && <AidenSendSheet auto recipe={allRecipes.find((x) => x.id === sendNow.id) ?? sendNow} onClose={() => { setSendNow(null); if (!draft && !(initial && onBrew)) onClose(); }} />}
         <div className="group">
         <CoffeeField idPrefix="re" inventoryId={f.inventoryId} coffee={f.coffee} bags={bags} onChange={(v, bag) => {

@@ -7,7 +7,7 @@ import { currencyCode } from "../shared/money.js";
 import { GRIND_SIZES } from "../shared/grindsize.js";
 import { AMOUNT_UNITS, VOLUME_UNITS } from "../shared/water.js";
 import { PROFILE_FORMATS } from "../shared/aiden.js";
-import { FILTER_COLORS, FILTER_MATERIALS, MAX_FITS, FILTER_PLACES, MAX_USED } from "../shared/coffeefilter.js";
+import { isNoFilter, FILTER_COLORS, FILTER_MATERIALS, MAX_FITS, FILTER_PLACES, MAX_USED } from "../shared/coffeefilter.js";
 import { COFFEEJSON_ID, CARRIED_MAX_BYTES } from "../shared/coffeejson.js";
 
 /** The CoffeeJSON element a recipe or bag was opened from and what it opened as (src/shared/coffeejson.ts `Carried`). */
@@ -226,7 +226,7 @@ const filterCount = (least: number) => z.number({ error: "Enter how many" }).int
 export const FilterSchema = z.object({
   /** How many there are now: starts or corrects the count; null stops it; left out keeps it as it is. */
   count: filterCount(0).nullable().optional(),
-  name: z.string().trim().min(1, "Name is required").max(200),
+  name: z.string().trim().min(1, "Name is required").max(200).refine((n) => !isNoFilter(n), "\"No filter\" is what a brew without one says. Give it another name."),
   brand: str(200),
   material: z.enum(FILTER_MATERIALS, { error: "Choose a material (paper, cloth, metal or other)" }),
   color: z.enum(FILTER_COLORS).nullable().optional(),

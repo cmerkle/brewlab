@@ -67,6 +67,10 @@ test("Insights: findings from matched cups, times per filter", () => {
   assert.deepEqual(F.filterFindings([...five(A, 210), ...five(B, 180, { grindSetting: 60 })], [grinder]), [], "ground differently");
   assert.deepEqual(F.filterFindings([...five(A, 210), ...five(B, 180).slice(1)], [grinder]), [], "four isn't enough");
   assert.deepEqual(F.filterFindings([...five(A, 210), ...five(B, 206)], [grinder]), [], "about the same");
+  // An untimed cup like the others can't make timed cups of another dose comparable.
+  assert.deepEqual(F.filterFindings([...five(A, 210), ...five(B, 260, { doseG: 30 }), cup(B, null), cup(A, null, { doseG: 30 })], [grinder]), [], "different doses");
+  const [r] = F.filterFindings([...five(A, 210, { rating: null }), ...five(B, 180, { rating: null }), ...[1, 2, 3, 4].flatMap(() => [cup(A, null, { rating: 3 }), cup(B, null, { rating: 5 })])], [grinder]);
+  assert.deepEqual([r.sec, r.rating, r.aCups.length, r.bCups.length], [30, null, 5, 5], "only the cups behind what's said");
   const rows = F.filterTimeRows([cup(A, 200), cup(A, 220), cup(B, 180), cup([...A, ...B], 300), cup([], 100), cup(null, 90)], F.brewSec);
   assert.deepEqual(rows.map((r) => [r.label, r.median, r.cups.length]), [["No filter", 100, 1], ["Example Abaca", 180, 1], ["Example Tabbed", 210, 2], ["Example Tabbed, Example Abaca", 300, 1]]);
   for (const [lo, hi] of [[180, 180], [175, 262], [20, 31], [43200, 64800]]) { const t = F.timeTicks(lo, hi); assert.ok(t[0] <= lo && t.at(-1) >= hi && t.length >= 2 && t.length <= 5, JSON.stringify(t)); }

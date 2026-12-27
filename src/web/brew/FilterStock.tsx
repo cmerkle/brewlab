@@ -1,6 +1,6 @@
 // A filter's ⋯ menu: adding a pack to one you count, and setting it on brews logged before filters were recorded.
 import { useState } from "react";
-import { api, type CoffeeFilter } from "../api";
+import { api, type CoffeeFilter, type Gear } from "../api";
 import { ErrorBox, Field, FullScreen, NumInput, useData, useDiscardGuard } from "../ui";
 import { filterField, filterFitsBrewer, leftWords } from "../../shared/coffeefilter";
 import { localDay } from "../../shared/filters";
@@ -47,19 +47,23 @@ export function AddPack({ filter: f, onClose }: { filter: CoffeeFilter; onClose:
   );
 }
 
+/** How many of the brews are listed before "and N more". */
+const PAST_SHOWN = 5;
 /** Set a filter on your own past brews that have none recorded: choose which, see how many, and undo it if it was wrong. */
 export function PastBrews({ filter: f, onClose }: { filter: CoffeeFilter; onClose: () => void }) {
   const { brews, gear, reload } = useData();
   const vocab = useBrewVocab();
   const open = brews.filter((b) => b.mine !== false && b.filters == null && b.brewerId && filterField(b.method, null, vocab) !== "hidden");
   const brewers = gear.filter((g) => open.some((b) => b.brewerId === g.id));
-  // Starts with the brewer it fits that has the most brews without a filter.
-  const best = [...brewers].filter((g) => filterFitsBrewer(f.fits, g) === true).sort((a, b) => open.filter((x) => x.brewerId === b.id).length - open.filter((x) => x.brewerId === a.id).length)[0];
+  // Starts with the brewer it fits that has the most brews it could have made.
+  const could = (g: Gear) => open.filter((x) => x.brewerId === g.id && filterFitsBrewer(f.fits, g, x.method as Method | null) !== false).length;
+  const best = [...brewers].filter((g) => filterFitsBrewer(f.fits, g) === true).sort((a, b) => could(b) - could(a))[0];
   const [picked, setPicked] = useState<string | null>(null);
   const brewer = gear.find((g) => g.id === (picked ?? best?.id)) ?? null;
   const here = open.filter((b) => b.brewerId === brewer?.id);
-  const methods = METHODS.filter((m) => here.some((b) => b.method === m));
-  // A machine with two baskets: only the brews in the one it goes in.
+  // A machine with two baskets: only the brews in the one it goes in, also when there are none.
+  const its = brewer?.filterFits?.find((x) => f.fits.includes(x.fit) && x.methods?.length)?.methods ?? [];
+  const methods = METHODS.filter((m) => here.some((b) => b.method === m) || its.includes(m));
   const suits = brewer ? methods.filter((m) => filterFitsBrewer(f.fits, brewer, m) === true) : [];
   const [chosen, setChosen] = useState<Method | "" | null>(null);
   const method = chosen ?? (suits.length === 1 && methods.length > 1 ? suits[0] : "");
@@ -97,6 +101,13 @@ export function PastBrews({ filter: f, onClose }: { filter: CoffeeFilter; onClos
             </div>
             <p className="hint" role="status" data-testid="past-match">{!brewer ? "Choose the brewer you used it on." : match.length
               ? `${brewsWord(match.length)} without a filter, ${times.length > 1 && day(times[0]) !== day(times.at(-1)!) ? `${day(times[0])} to ${day(times.at(-1)!)}` : day(times[0])}.` : "No brews without a filter here."} Brews that already have one aren't changed.</p>
+            {match.length > 0 && <div className="group" data-testid="past-list">
+              {[...match].sort((a, b) => b.brewedAt.localeCompare(a.brewedAt)).slice(0, PAST_SHOWN).map((b) => <div className="item-row" key={b.id}>
+                <span>{b.recipeName ?? b.coffee ?? "Brew"}<span className="muted small block">{[b.recipeName && b.coffee, methods.length > 1 && b.method ? METHOD_LABELS[b.method as Method] : null, `${b.waterG} g water`].filter(Boolean).join(" · ")}</span></span>
+                <span className="muted small">{day(b.brewedAt)}</span>
+              </div>)}
+              {match.length > PAST_SHOWN && <p className="muted small">and {match.length - PAST_SHOWN} more</p>}
+            </div>}
           </>}
         <ErrorBox error={error} />
       </div>

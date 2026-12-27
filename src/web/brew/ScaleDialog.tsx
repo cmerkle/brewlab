@@ -1,4 +1,4 @@
-import { filtersWords, type FiltersUsed } from "../../shared/coffeefilter";
+import { filtersWords, otherBasketOnly, type FiltersUsed } from "../../shared/coffeefilter";
 import { FilterSelect, filterNote, useFilterStart } from "./FilterSelect";
 import { filterTimeLine } from "../../shared/filtertime";
 import { preGroundWords, recipeGround, type GrindSize } from "../../shared/grindsize";
@@ -401,9 +401,11 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const methodFor = (g: number) => aiden && !cold && g ? BASKET_METHOD[basketFor(g)] : planMethod;
   const method = methodFor(aidenWater), otherBasket = method !== planMethod;
   // The filter follows the basket until one is picked here; what's shown is what's logged.
-  const filterStart = useFilterStart(plan.filters, plan.brewerId, method);
+  const filterStart = useFilterStart(plan.filters, plan.brewerId, method, planMethod);
   const filtersNow = filterPick === undefined ? filterStart.filters : filterPick;
   const [phase, setPhase] = useState<"setup" | "timer" | "aiden" | "machine" | "log" | "done">(resume?.phase ?? (startAtLog ? "log" : startAtTimer && !aiden ? (automatic ? "machine" : "timer") : "setup"));
+  // Past setup the filter is settled: a brew logged elsewhere meanwhile doesn't change this one's after a reload.
+  useEffect(() => { if (phase !== "setup" && phase !== "done" && filterPick === undefined && filterStart.ready) setFilterPick(filterStart.filters); }, [phase, filterPick, filterStart.ready]); // eslint-disable-line react-hooks/exhaustive-deps
   // The earlier brew whose "For next time" suggestion this brew applied (Brew setup's Apply).
   const [trialUndo, setTrialUndo] = useState<TrialUndo | null>(resume?.trialUndo ?? null);
   const [suggestionFrom, setSuggestionFrom] = useState<number | null>(resume?.suggestionFrom ?? null);
@@ -951,7 +953,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
             {aiden && water ? <>
               {aidenMoved && <p className="note" role="status" data-testid="aiden-water-note">Your Aiden can't be set to {fmtG(plan.doseG)} g of coffee with {fmtG(plan.waterG)} g of water, so this brew starts from the closest it can.</p>}
               <AidenAmountFields recipe={{ waterG: aidenWater, doseG: dose, ratio: aidenSet, basket: aidenBasket }} cold={cold} weighed idPrefix="sd"
-                onChange={(d, w, k, r) => { setAidenMoved(false); setAidenPick(k); setRatioPick(r); setBoth(d, w); }} />
+                onChange={(d, w, k, r) => { setAidenMoved(false); if (k !== aidenBasket && otherBasketOnly(filterPick, allFilters, gear.find((g) => g.id === plan.brewerId) ?? null, BASKET_METHOD[k])) setFilterPick(undefined); setAidenPick(k); setRatioPick(r); setBoth(d, w); }} />
             </> : <RatioFields held={held} idPrefix="sd" waterLabel={waterLabel}>
               <button type="button" className="link" onClick={() => setCalc(true)}>Ratio calculator</button>
             </RatioFields>}

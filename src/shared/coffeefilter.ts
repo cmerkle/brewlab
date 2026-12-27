@@ -51,12 +51,17 @@ export const MAX_USED = 3;
 export const NO_FILTER = "No filter";
 
 const nameKey = (name: string) => name.trim().toLowerCase();
-/** The same filter in the same place twice is one line with a count. */
+/** The words for a brew without one can't be a filter's own name: the two would be counted as one. */
+export const isNoFilter = (name: string) => nameKey(name) === nameKey(NO_FILTER);
+/**
+ * The same filter in the same place twice is one line with a count: the same one of yours (by id, never by name: two can share one), or the
+ * same name when neither is linked. "No filter" is an answer, not a filter's name.
+ */
 export function tidyFilters(list: readonly UsedFilter[]): UsedFilter[] {
   const out: UsedFilter[] = [];
   for (const f of list) {
-    if (!f.name.trim()) continue;
-    const same = out.find((x) => nameKey(x.name) === nameKey(f.name) && x.place === f.place);
+    if (!f.name.trim() || isNoFilter(f.name)) continue;
+    const id = f.id ?? null, same = out.find((x) => (id != null ? x.id === id : x.id == null && nameKey(x.name) === nameKey(f.name)) && x.place === (f.place ?? null));
     if (same) same.n = Math.min(9, same.n + f.n); else out.push({ id: f.id ?? null, name: f.name.trim(), n: Math.max(1, Math.min(9, Math.round(f.n) || 1)), place: f.place ?? null });
   }
   return out.slice(0, MAX_USED);
@@ -99,20 +104,25 @@ export function filterField(method: string | null | undefined, brewer: { filterF
   return (v?.filterBuiltInMethods ?? []).includes(method as Method) && !brewer?.filterFits?.length ? "quiet" : "shown";
 }
 
+/** Any of these goes in the brewer, but not for this grind category: the Aiden's other basket. */
+export const otherBasketOnly = (l: FiltersUsed | undefined, mine: readonly { id: number; fits: string[] }[], brewer: { filterFits?: FilterFit[] | null } | null, method: Method | null): boolean =>
+  Boolean(brewer && method && l?.some((f) => { const own = mine.find((m) => m.id === f.id); return own && filterFitsBrewer(own.fits, brewer) === true && filterFitsBrewer(own.fits, brewer, method) === false; }));
+
 export interface FilterStart { filters: FiltersUsed; why: "recipe" | "last" | "only" | null }
 /**
  * What Brew setup starts with: the recipe's (or the re-brewed cup's), else the last used with this brewer and grind category, else the only
- * one of yours that fits. A filter you no longer have (or can't see) is never filled in.
+ * one of yours that fits. Brewed in the other basket than planned (`planMethod`), a filter that only goes in that one stays behind. A filter you no longer have (or can't see) is never filled in.
  */
 export function startFilters(o: {
   plan: FiltersUsed | undefined; brews: readonly { brewerId: string | null; method?: string | null; brewedAt: string; filters?: FiltersUsed }[];
-  mine: readonly { id: number; name: string; fits: string[] }[]; brewer: { id: string; filterFits?: FilterFit[] | null } | null; method: Method | null; vocab: FilterVocab | null | undefined;
+  mine: readonly { id: number; name: string; fits: string[] }[]; brewer: { id: string; filterFits?: FilterFit[] | null } | null; method: Method | null; planMethod?: Method | null; vocab: FilterVocab | null | undefined;
 }): FilterStart {
   const usable = (l: FiltersUsed | undefined): l is UsedFilter[] => l != null && l.every((f) => f.id != null && o.mine.some((m) => m.id === f.id));
   const here = (l: UsedFilter[]) => tidyFilters(l.map((f) => ({ ...f, place: asksPlace(o.method, o.vocab) ? f.place : null })));
   const field = filterField(o.method, o.brewer, o.vocab);
   if (field === "hidden") return { filters: null, why: null };
-  if (usable(o.plan)) return { filters: here(o.plan), why: "recipe" };
+  const moved = o.planMethod !== undefined && o.planMethod !== o.method && otherBasketOnly(o.plan, o.mine, o.brewer, o.method);
+  if (usable(o.plan) && !moved) return { filters: here(o.plan), why: "recipe" };
   if (!o.brewer) return { filters: null, why: null };
   const last = o.brews.filter((b) => b.brewerId === o.brewer!.id && (b.method ?? null) === o.method && b.filters != null)
     .reduce<{ brewedAt: string; filters?: FiltersUsed } | null>((m, b) => (!m || b.brewedAt > m.brewedAt ? b : m), null);

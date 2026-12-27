@@ -36,7 +36,7 @@ try {
   await go("brew/insights/setup");
   const card = page.getByTestId("chart-filters");
   await card.waitFor();
-  assert.match(await card.innerText(), /12 brews · a brew with two counts under each/);
+  assert.match(await card.innerText(), /12 brews with a filter · two in one brew count under each/);
   assert.match(await card.innerText(), /7 brews[\s\S]*6 brews/);
   await shot(card, "setup");
   // Bars even when the tab shows donuts; both of a pair can be in every brew. A tap says what it was used with.
@@ -46,7 +46,7 @@ try {
   assert.match(await card.innerText(), /58%[\s\S]*50%/, "7 and 6 of 12 brews");
   await card.getByRole("button", { name: /^Example Abaca 02/ }).click();
   assert.deepEqual(await page.getByTestId("drill-group").evaluateAll((l) => l.map((g) => [g.querySelector("h3").innerText, g.querySelectorAll("li").length])),
-    [["With Example Tabbed 02 · 1 brew", 1], ["Only this filter · 5 brews", 5]]);
+    [["With Example Tabbed 02 · 1 brew · 3.5★ average", 1], ["Only this filter · 5 brews · 4.2★ average", 5]]);
   assert.equal(await page.getByRole("dialog").getAttribute("aria-label"), "Example Abaca 02");
   if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: `${shots}/drill.png` }); }
   await page.getByRole("dialog").getByRole("button", { name: "Back" }).click(); await page.getByTestId("insights-drill").waitFor({ state: "detached" });

@@ -11,11 +11,11 @@ const NEW = "new", NONE = "none", KEPT = "kept";
 const ORDER = ["First filter", "Second filter", "Third filter"];
 const PLACES: [FilterPlace, string][] = [["bottom", "Under the coffee"], ["top", "On top"]];
 
-/** What a brew starts with (`startFilters`, over your own brews), for a brewer and grind category. */
-export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null): FilterStart {
-  const { filters, brews, gear } = useData();
+/** What a brew starts with (`startFilters`, over your own brews), for a brewer and grind category; `ready` once everything it goes by has loaded. */
+export function useFilterStart(plan: FiltersUsed | undefined, brewerId: string | null, method: Method | null, planMethod?: Method | null): FilterStart & { ready: boolean } {
+  const { filters, brews, gear, loaded } = useData();
   const vocab = useBrewVocab();
-  return startFilters({ plan, brews: brews.filter((b) => b.mine !== false), mine: filters, brewer: gear.find((g) => g.id === brewerId) ?? null, method, vocab });
+  return { ready: loaded && vocab != null, ...startFilters({ plan, planMethod, brews: brews.filter((b) => b.mine !== false), mine: filters, brewer: gear.find((g) => g.id === brewerId) ?? null, method, vocab }) };
 }
 /** Under the field in Brew setup: where the filter came from, that it isn't the recipe's, and when it's running out (`low`). */
 export function filterNote(value: FiltersUsed, start: FilterStart, recipe: FiltersUsed | undefined, low?: { filters: CoffeeFilter[]; at: number }): string | null {
@@ -91,7 +91,7 @@ export function FilterSelect({ id, value, onChange, brewerId, method, note, when
       <div className="group">
         {!list ? <Field label="Filter" htmlFor={id} hint={hint ?? undefined}>
           {picker(0)}
-          {more && <button type="button" className="link small filter-more" data-testid={`${id}-more`} onClick={() => setExtra(true)}>Use a second filter</button>}
+          {more && <button type="button" className="small-btn filter-more" data-testid={`${id}-more`} onClick={() => setExtra(true)}>+ Add another filter</button>}
         </Field> : <div className="field list-fields filter-list" role="group" aria-labelledby={`${id}-label`}>
           <span className="label" id={`${id}-label`}>{rows > 1 ? "Filters" : "Filter"}</span>
           {Array.from({ length: rows }, (_, i) => {

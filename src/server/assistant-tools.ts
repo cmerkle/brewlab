@@ -654,7 +654,7 @@ export function assistantContext(db: DB, uid: number, settings: Settings) {
         const asked = a.filterId == null ? null : filters().find((f) => f.id === a.filterId);
         if (a.filterId != null && !asked) return { label: "Brew setup", result: { error: "No coffee filter with that id is visible to this person." } };
         const start = asked ? { filters: [{ id: asked.id, name: asked.name, n: 1, place: null }] as FiltersUsed, why: null }
-          : startFilters({ plan: r.filters, brews: ownBrews(), mine: filters(), brewer: brewer ?? null, method, vocab: loadBrewVocab().vocab });
+          : startFilters({ plan: r.filters, brews: ownBrews(), mine: filters(), brewer: brewer ?? null, method, planMethod: written, vocab: loadBrewVocab().vocab });
         if (start.filters?.length) why.push(asked ? (brewer && filterFitsBrewer(asked.fits, brewer, method) === false ? `${asked.name} isn't a shape ${brewer.name} takes.` : `With ${asked.name}.`)
           : start.why === "last" ? `Filter: ${filtersWords(start.filters)}, the same as last time.` : start.why === "only" ? `Filter: ${filtersWords(start.filters)}, the only one that fits.` : `Filter: ${filtersWords(start.filters)}, the recipe's.`);
         const time = r.filters == null || start.filters == null ? null : filterTimeLine(ownBrews(), { recipeId: r.id, brewerId: r.brewerId, grinderId: ground ? null : target?.id ?? null, method, doseG: dose, grindSetting: setting,

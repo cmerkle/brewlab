@@ -8,6 +8,7 @@ import { asSuggestions, ErrorBox, Field, FullScreen, ListTextInput, Menu, NumInp
 import { httpUrl } from "../../shared/url";
 import { AddPack, PastBrews } from "./FilterStock";
 import { brewersTaking, countable, isLow, leftWords, COLOR_LABELS, FILTER_COLORS, FILTER_MATERIALS, MATERIAL_LABELS, materialWords, MAX_FITS, type FilterFit } from "../../shared/coffeefilter";
+import { AIDEN_PROFILES, BASKETS } from "../../shared/aiden";
 import { METHODS, METHOD_LABELS, type Method } from "../../shared/grind";
 
 export const useFilterCatalog = () => useShared<FilterCatalog>("/api/filters/catalog");
@@ -42,13 +43,13 @@ export function FiltersTab() {
                 { label: "Set on past brews…", onClick: () => setStock({ filter: f, what: "past" }), testId: "filter-past" },
                 { label: "Export Brewlab JSON…", onClick: () => exportItem("filters", f.id), testId: "export-json" }]} />}
               always={() => low && <p className="note small" data-testid="filter-low">{f.left! > 0 ? `Running low: ${leftWords(f.left!)}` : leftWords(f.left!)}</p>}
-              summary={[f.left != null && !low ? leftWords(f.left) : null, f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => g.name).join(", ")}` : null].filter(Boolean).join(" · ")}>
+              summary={[f.left != null && !low ? leftWords(f.left) : null, f.brand && !f.name.toLowerCase().includes(f.brand.toLowerCase()) ? f.brand : null, materialWords(f), takes.length ? `fits ${takes.map((g) => takerWords(g, f.fits)).join(", ")}` : null].filter(Boolean).join(" · ")}>
               {f.notes && <p className="small muted">{f.notes}</p>}
               <dl className="rows">
                 <div><dt>Material</dt><dd>{materialWords(f)}</dd></div>
                 {f.size && <div><dt>Size</dt><dd>{f.size}</dd></div>}
                 {f.fits.length > 0 && <div><dt>Shape</dt><dd>{f.fits.map(shape).join(", ")}</dd></div>}
-                {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => g.name).join(", ")}</dd></div>}
+                {takes.length > 0 && <div><dt>Fits your</dt><dd>{takes.map((g) => takerWords(g, f.fits)).join(", ")}</dd></div>}
                 {used > 0 && <div><dt>Used in</dt><dd>{used} brew{used === 1 ? "" : "s"}</dd></div>}
                 {f.packSize != null && <div><dt>Pack</dt><dd>{f.packSize}</dd></div>}
               </dl>
@@ -65,11 +66,17 @@ export function FiltersTab() {
   );
 }
 
+/** "Hario V60 02", or the basket it's for where a brewer has two: "Fellow Aiden's single-serve basket". */
+const takerWords = (g: Gear, fits: string[]) => {
+  const its = g.filterFits?.filter((x) => fits.includes(x.fit)) ?? [], ms = its.some((x) => !x.methods?.length) ? [] : [...new Set(its.flatMap((x) => x.methods!))];
+  const where = ms.map((m) => (g.profiles === AIDEN_PROFILES ? `${BASKETS[m === "batch" ? "batch" : "ss"].toLowerCase()} basket` : METHOD_LABELS[m]));
+  return where.length ? `${g.name}'s ${where.join(" and ")}` : g.name;
+};
 type Size = LibraryFilter["sizes"][number];
 /** A size's own line: the size, which of your brewers takes it and how many come in a pack. */
 function SizeFacts({ size: s }: { size: Size }) {
   const { gear } = useData();
-  const fits = brewersTaking(s.fits, gear).map((g) => g.name).join(", ");
+  const fits = brewersTaking(s.fits, gear).map((g) => takerWords(g, s.fits)).join(", ");
   return <span className="small filter-size-facts"><strong>{s.label}</strong><span className="muted">{[fits && `fits your ${fits}`, s.packs?.length && `packs of ${s.packs.join(" or ")}`].filter(Boolean).map((x) => ` · ${x}`).join("")}</span></span>;
 }
 
@@ -106,8 +113,11 @@ export function FilterLibraryList({ onAdded, setup = false, brewer }: { onAdded?
   const mineOnly = setup || (anyMine && !all);
   const shown = mineOnly ? found.map((x) => ({ ...x, sizes: x.sizes.filter(mine) })).filter((x) => x.sizes.length) : found;
   const groupOf = (s: Size) => cat?.shapes.find((x) => x.id === s.fits[0])?.group;
+  // A brewer's own maker's filters lead their shape: on an Aiden, Fellow's.
+  const own = (x: (typeof shown)[number]) => gear.some((g) => g.brand && g.brand === x.f.brand && x.sizes.some((s) => brewersTaking(s.fits, [g]).length > 0));
+  const byOwnBrand = [...shown].sort((a, b) => Number(own(b)) - Number(own(a)));
   const groups = [...new Set((cat?.shapes ?? []).map((s) => s.group))]
-    .map((g) => [g, shown.map((x) => ({ ...x, sizes: x.sizes.filter((s) => groupOf(s) === g) })).filter((x) => x.sizes.length)] as const).filter(([, xs]) => xs.length);
+    .map((g) => [g, byOwnBrand.map((x) => ({ ...x, sizes: x.sizes.filter((s) => groupOf(s) === g) })).filter((x) => x.sizes.length)] as const).filter(([, xs]) => xs.length);
   const owned = (f: LibraryFilter, s: Size) => filters.some((x) => x.catalogId === f.id && x.catalogSize === s.label);
   const add = async (f: LibraryFilter, size: string, again: boolean) => {
     if (busy) return;

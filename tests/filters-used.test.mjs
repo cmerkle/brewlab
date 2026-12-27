@@ -114,6 +114,33 @@ test("what Brew setup starts with", () => {
   assert.equal(C.filterField("immersion", v60, vocab), "shown");
 });
 
+test("the Aiden's other basket: a filter that only goes in one isn't used in the other", () => {
+  const aiden = { id: "a", filterFits: [{ fit: "wave", methods: ["pourover"] }, { fit: "basket", methods: ["batch"] }] };
+  const mine = [{ id: 1, name: "Small", fits: ["wave"] }, { id: 2, name: "Large", fits: ["basket"] }, { id: 3, name: "Mesh", fits: [] }];
+  const go = (o) => { const s = C.startFilters({ plan: [used("Small", { id: 1 })], planMethod: "pourover", method: "batch", brews: [], mine, brewer: aiden, vocab, ...o }); return [s.why, s.filters?.map((f) => f.name) ?? null]; };
+  assert.deepEqual(go({}), ["only", ["Large"]]);
+  assert.deepEqual(go({ method: "pourover" }), ["recipe", ["Small"]]);
+  assert.deepEqual(go({ mine: [mine[0]] }), [null, null], "better not set than wrong");
+  assert.deepEqual(go({ plan: [used("Mesh", { id: 3 })] }), ["recipe", ["Mesh"]], "nobody said it doesn't fit");
+  assert.deepEqual(go({ planMethod: "batch" }), ["recipe", ["Small"]], "a batch recipe that says so keeps it");
+  assert.deepEqual(go({ plan: [] }), ["recipe", []]);
+});
+
+test("two filters of one name stay two; No filter isn't a name", async () => {
+  const { call, close } = await instance();
+  try {
+    const a = await call("POST", "/api/filters", { name: "Example A", material: "paper", fits: [], count: 50 });
+    const b = await call("POST", "/api/filters", { name: "Example B", material: "paper", fits: [], count: 50 });
+    const both = await call("POST", "/api/brews", { doseG: 15, waterG: 250, method: "pourover", filters: [{ id: a.id }, { id: b.id }] });
+    await call("PUT", `/api/filters/${b.id}`, { ...b, name: "Example A" });
+    const now = (await call("GET", "/api/brews")).find((x) => x.id === both.id).filters;
+    assert.deepEqual(now.map((f) => [f.id, f.name, f.n]), [[a.id, "Example A", 1], [b.id, "Example A", 1]]);
+    assert.deepEqual((await call("GET", "/api/filters")).map((f) => f.left), [49, 49]);
+    await assert.rejects(call("POST", "/api/filters", { name: "no filter", material: "paper", fits: [] }), /Give it another name/);
+    assert.deepEqual(C.tidyFilters([used("No filter")]), []);
+  } finally { close(); }
+});
+
 test("CoffeeJSON and Brewlab JSON carry the filter", async () => {
   const a = await instance(), b = await instance();
   try {
@@ -128,6 +155,18 @@ test("CoffeeJSON and Brewlab JSON carry the filter", async () => {
     assert.equal(doc1.recipes[0].notes, undefined);
     assert.deepEqual([doc2.recipes[0].filter, doc2.recipes[0].notes], [{ material: "metal", label: "Example Mesh" }, `Mine.\n\nFilters: Example Mesh, ${paper.name}.`]);
     const open = async (on, doc) => (await on.call("POST", "/api/coffeejson/read", { text: JSON.stringify(doc) })).recipes[0];
+    // Several come back from Brewlab's own paragraph, which follows them when shared on.
+    const many = await open(a, doc2);
+    assert.deepEqual([many.draft.filters.map((f) => f.id), many.draft.notes], [[mesh.id, paper.id], "Mine."]);
+    const kept = await a.call("POST", "/api/recipes", { ...many.draft, name: "Three", coffeejson: many.carried });
+    const shared = async () => { const r = (await a.call("GET", `/api/recipes/${kept.id}/coffeejson`)).document.recipes[0]; return [r.filter?.label, r.notes]; };
+    assert.deepEqual(await shared(), ["Example Mesh", `Mine.\n\nFilters: Example Mesh, ${paper.name}.`]);
+    await a.call("PUT", `/api/recipes/${kept.id}`, { ...kept, filters: [{ id: paper.id }] });
+    assert.deepEqual(await shared(), [paper.name, "Mine."], "the removed one isn't named any more");
+    await a.call("PUT", `/api/recipes/${kept.id}`, { ...kept, notes: "Changed.", filters: [{ id: paper.id }, { id: mesh.id }] });
+    assert.deepEqual(await shared(), [paper.name, `Changed.\n\nFilters: ${paper.name}, Example Mesh.`]);
+    const own = structuredClone(doc2); own.recipes[0].notes = "Filters: any flat ones will do.";
+    assert.equal((await open(a, own)).draft.notes, "Filters: any flat ones will do.", "the sender's own words stay");
     assert.deepEqual((await open(a, doc1)).draft.filters, [{ id: paper.id, name: paper.name, n: 1, place: null }], "linked by its exact name");
     const there = await open(b, doc1);
     assert.deepEqual(there.draft.filters, [used(paper.name)]);
