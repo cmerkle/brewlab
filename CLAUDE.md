@@ -387,8 +387,8 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Also: recipe search and the Recipes Drink / Milk filters; the assistant's search_brews (`drink`, `milk`) and search_recipes; Apply is
   withheld (`needsReview`) for a drink on a method that isn't a drink method, and for a method/brewer change that would clear a saved
   drink (the chat says so); Recommend a brew may suggest a drink (`BrewRecipeOut`, the
-  prompt lists the drinks with their typical milk; `drinkValues` applied); Insights → Setup's Drinks and Milks cards (among drink-method
-  brews / milk drinks, shown once one is recorded; a brew with a recorded drink counts even when its brewer isn't visible to the viewer); the Grafana "Milk drinks" row (`none` left out); the timer's summary (`timer-drink`);
+  prompt lists the drinks with their typical milk; `drinkValues` applied); Insights → Setup's Drinks card (every brew: its drink, else what its method makes, `drinkKind` over the
+  vocab's `methodDrinks`: filter coffee, cold brew, Turkish; an espresso without a drink = not recorded; hidden under two kinds; owner 2026-12-27) and Milks card (among milk drinks, shown once one is recorded; a brew with a recorded drink counts even when its brewer isn't visible to the viewer); the Grafana "Milk drinks" row (`none` left out); the timer's summary (`timer-drink`);
   seed files (`seedDrink`). The demo history (`demo/history.mjs`) adds a Bambino, a flat white recipe and espresso drinks; six milk drinks
   get the drawn cup photos in `demo/photos` (`PHOTOS`): the online demo links them in the template and serves exactly those files
   read-only before `blocked()` (only the files `PHOTOS` lists), `screenshot-data.mjs` uploads them through `/api/brew-photos`.

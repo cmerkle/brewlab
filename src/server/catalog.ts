@@ -663,6 +663,8 @@ const BrewVocabSchema = z.object({
     .refine((l) => new Set(l.map((x) => x.id)).size === l.length, "slider ids must be unique").default([]),
   drinksAbout: z.string().optional(),
   drinkMethods: z.array(z.enum(METHODS)).optional(),
+  methodDrinksAbout: z.string().optional(),
+  methodDrinks: z.partialRecord(z.enum(METHODS), z.string().min(1).max(40)).optional(),
   drinks: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional(), milk: z.boolean().optional(),
     milkG: z.number().positive().max(1000).optional() }).refine((d) => d.milk || d.milkG == null, "milkG is for milk drinks")).max(40).default([]),
   milkTypes: z.array(z.object({ label: z.string().min(1).max(40), aliases: z.array(z.string().min(1).max(40)).optional() })).max(40).default([]),

@@ -478,10 +478,10 @@ export function Donut({ rows, total, note, empty = "Nothing here yet.", ariaLabe
           ))}
         </ol>
       </div>
-      {sliceBasis && <p className="muted small" data-testid="donut-basis">Slices show shares of {sliceBasis}.</p>}
-      {sliceBasis && <p className="muted small donut-coverage" role="status" data-testid="donut-coverage">
-        {h?.row.coverage && `${h.row.label} · ${h.row.figure} · ${h.row.coverage}`}
-      </p>}
+      {/* One line for both, so there's no gap waiting for a hover; the legend rows already say it to a screen reader. */}
+      {sliceBasis && <p className="muted small">{h?.row.coverage
+        ? <span data-testid="donut-coverage">{`${h.row.label} · ${h.row.figure} · ${h.row.coverage}`}</span>
+        : <span data-testid="donut-basis">Slices show shares of {sliceBasis}.</span>}</p>}
       {note && <p className="muted small">{note}</p>}
     </>
   );

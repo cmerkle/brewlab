@@ -334,6 +334,12 @@ function auditInPage({ isDialog, deviceW, deviceH }) {
   const probe = document.createElement("i"); probe.style.cssText = "position:absolute;background:var(--surface);border-radius:var(--card-radius)"; document.body.append(probe);
   const surface = getComputedStyle(probe).backgroundColor, cardR = parseFloat(getComputedStyle(probe).borderTopLeftRadius); probe.remove();
   const seen = new Set(), corner = (msg, el) => { const k = `${msg.split(":")[0]} ${el.className}`; if (!seen.has(k)) { seen.add(k); issues.push(`${msg}: ${desc(el)}`); } };
+  // Insights: a hidden card never leaves a hole beside another one.
+  for (const grid of document.querySelectorAll(".insights-grid")) {
+    const g = grid.getBoundingClientRect(), rows = new Map(); if (!g.width) continue;
+    for (const c of grid.children) { const b = c.getBoundingClientRect(); if (b.width) rows.set(Math.round(b.top), Math.max(rows.get(Math.round(b.top)) ?? 0, b.right)); }
+    for (const right of rows.values()) if (g.right - right > 4) corner(`${Math.round(g.right - right)}px hole beside the last card of a row`, grid);
+  }
   for (const card of scope.querySelectorAll("*")) {
     const c = card.getBoundingClientRect(), R = parseFloat(getComputedStyle(card).borderTopLeftRadius);
     if (c.height < 44 || c.width < 120 || !R || !filled(card)) continue;

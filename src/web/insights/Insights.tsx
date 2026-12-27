@@ -8,7 +8,7 @@ import { api, type Brew } from "../api";
 import { useBrewDialogs } from "../brew/BrewLog";
 import { useBrewVocab } from "../brew/Advice";
 import { methodOf } from "../grindui";
-import { asksDrink, hasMilk } from "../../shared/drinks";
+import { asksDrink, drinkKind, hasMilk } from "../../shared/drinks";
 import { DrillSheet, type Drill } from "./Drill";
 import { groupText, textKey } from "../../shared/filters";
 import { useMe } from "../Auth";
@@ -280,17 +280,19 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
   const stashSpend = sharedStash ? "Household spend" : "Spent on bags";
   const stashSubject = sharedStash ? "the shared stash" : "your stash";
 
-  // Drinks and milk: among the espresso / moka brews, and the milk drinks; shown once some brew records one. A recorded drink
+  // Drinks: what each brew was (its drink, else what its method makes: filter coffee, cold brew), shown once there are two kinds.
+  // Milks: among the milk drinks, shown once some brew records one. A recorded drink
   // counts as it is (the server keeps one only for those methods, or when none is known), so a brew on someone's private brewer
   // isn't guessed to be a pour-over (owner's choice 2026-12-21).
   const drinkBrew = (b: Brew) => Boolean(b.drink || b.milkG != null || b.milkType) || Boolean(brewVocab && asksDrink(methodOf(b, gear), brewVocab));
+  const kindOf = (b: Brew) => (brewVocab ? drinkKind(b, methodOf(b, gear), brewVocab) : b.drink ?? null);
   const setupCards: { title: string; key: (b: Brew) => string | null; only?: (b: Brew) => boolean }[] = [
     { title: "Brewers", key: (b) => b.brewerName },
     { title: "Grinders", key: groundWith },
     { title: "Recipes", key: (b) => b.recipeName },
     { title: "Grind categories", key: (b) => (b.method ? METHOD_LABELS[b.method as Method] ?? b.method : null) },
     { title: "Waters", key: (b) => b.waterName ?? null },
-    { title: "Drinks", key: (b) => b.drink ?? null, only: drinkBrew },
+    { title: "Drinks", key: kindOf, only: (b) => drinkBrew(b) || kindOf(b) != null },
     { title: "Milks", key: (b) => b.milkType ?? null, only: (b) => drinkBrew(b) && Boolean(brewVocab && hasMilk(b, brewVocab)) },
   ];
   // Waters only when some brew recorded one; an odd card out spans the row.
@@ -299,7 +301,7 @@ export function Insights({ tab: tabArg = "" }: { tab?: string }) {
       const r = rankBy(g.only ? d.madeInP.filter(g.only) : d.madeInP, g.key, (b) => b.rating, 8, measure === "grams" ? (b) => b.doseG ?? 0 : undefined);
       return { g, r, full: { ...r, rows: r.all } };
     })
-    .filter(({ g, r }) => !["Waters", "Drinks", "Milks"].includes(g.title) || r.rows.length > 0);
+    .filter(({ g, r }) => g.title === "Drinks" ? r.rows.length > 1 : !["Waters", "Milks"].includes(g.title) || r.rows.length > 0);
   // What you rate highest: a bag field, the coffee itself (the bag's name, else what was typed), a variety (a bag with
   // several counts toward each), the recipe, brewer, grinder or water; optionally for one recipe (which coffee / water
   // suits it best). Each value against the average of the same brews; values with one or two cups are drawn paler.

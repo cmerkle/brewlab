@@ -234,3 +234,16 @@ test("seed files carry drinks like the API does", async () => {
   assert.deepEqual({ ...row("brews", 9101) }, { drink: "Mocha", milkG: 180, milkType: null });
   assert.deepEqual({ ...row("brews", 9102) }, { drink: null, milkG: null, milkType: null });
 });
+
+test("Insights' Drinks: the drink, else what the method makes; an espresso without a drink stays unknown", async () => {
+  const { drinkKind } = await import("../dist/shared/drinks.js");
+  const v = JSON.parse(fs.readFileSync(new URL("../catalog/brew-vocab.json", import.meta.url), "utf8"));
+  const { METHODS } = await import("../dist/shared/grind.js");
+  assert.equal(drinkKind({ drink: "Latte" }, "espresso", v), "Latte");
+  assert.equal(drinkKind({ drink: "Latte" }, null, v), "Latte");
+  assert.equal(drinkKind({ drink: null }, "espresso", v), null);
+  assert.equal(drinkKind({ drink: null }, null, v), null);
+  assert.equal(drinkKind({}, "pourover", v), "Filter coffee");
+  assert.equal(drinkKind({}, "coldbrew", v), "Cold brew");
+  for (const m of METHODS) assert.ok(v.drinkMethods.includes(m) !== Boolean(v.methodDrinks[m]), `${m} asks for a drink or has a name`);
+});

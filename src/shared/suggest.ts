@@ -35,6 +35,7 @@ export interface BrewVocab {
   sliders: SliderDef[];
   /** Milk drinks (src/shared/drinks.ts). */
   drinkMethods?: Method[];
+  methodDrinks?: Partial<Record<Method, string>>;
   drinks?: DrinkWord[];
   milkTypes?: MilkWord[];
   /** Grind sizes in words and the ones each method takes (src/shared/grindsize.ts). */
