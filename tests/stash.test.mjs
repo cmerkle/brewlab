@@ -304,6 +304,24 @@ test("use coffee: grams taken without a brew count down what's left and open an 
     await call("POST", `/api/inventory/${bag.id}/unfinish`, {});
     await call("POST", `/api/inventory/${bag.id}/remaining`, { remainingG: 100 });
     assert.equal((await call("GET", "/api/coffee-uses")).body.filter((u) => u.inventoryId === bag.id).length, 3);
+    // Usage history: changing or removing a use moves what's left by the difference; a date alone doesn't.
+    const left = async () => (await call("GET", `/api/inventory/${bag.id}`)).body.remainingG;
+    const ten = uses.find((u) => u.grams === 10), was = await left();
+    const past = "2025-01-05T08:30:00.000Z";
+    let edited = await call("PUT", `/api/coffee-uses/${ten.id}`, { grams: 14.5, usedAt: past });
+    assert.deepEqual([edited.status, edited.body.grams, edited.body.usedAt, await left()], [200, 14.5, past, was - 4.5]);
+    edited = await call("PUT", `/api/coffee-uses/${ten.id}`, { grams: 10 });
+    assert.deepEqual([edited.body.usedAt, await left()], [past, was], "a field left out stays");
+    for (const body of [{ grams: 0 }, { grams: 0.04 }, { grams: "5" }, { grams: null }, { usedAt: "soon" }, { usedAt: new Date(Date.now() + 86400000).toISOString() }])
+      assert.equal((await call("PUT", `/api/coffee-uses/${ten.id}`, body)).status, 400, JSON.stringify(body));
+    assert.equal(await left(), was, "a refused change changes nothing");
+    assert.equal((await call("PUT", `/api/inventory/${bag.id}`, { finishedDate: null })).status, 200);
+    const extra = (await call("POST", `/api/inventory/${bag.id}/use`, { grams: 7 })).body.remainingG;
+    const seven = (await call("GET", "/api/coffee-uses")).body.find((u) => u.inventoryId === bag.id && u.grams === 7);
+    assert.equal(extra, was - 7);
+    assert.equal((await call("DELETE", `/api/coffee-uses/${seven.id}`)).status, 200);
+    assert.equal(await left(), was);
+    assert.deepEqual([(await call("DELETE", `/api/coffee-uses/${seven.id}`)).status, (await call("PUT", `/api/coffee-uses/${seven.id}`, { grams: 5 })).status, await left()], [404, 404, was], "removed once");
     // Deleting the bag keeps its uses (with the name), like its brews.
     await call("DELETE", `/api/inventory/${bag.id}`);
     uses = (await call("GET", "/api/coffee-uses")).body.filter((u) => u.coffee === "Use Test");

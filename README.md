@@ -137,7 +137,7 @@ Coffee bought ground? Set the bag to **Pre-ground** and pick its grind size: bre
 
 A blade grinder? Add it as one (Gear → Add gear): it has no dial, so recipes and brews use a grind size and a grind time.
 
-In the **Stash**, each card shows the coffee, its freshness and how much is left. **Brew** opens a recipe picker, with recipes linked to the bag first and the ones you use most with it next. Back from Brew setup returns to the picker and keeps your search, even after a reload. The card’s ⋯ menu has **Mark finished** and **Use coffee…** when applicable.
+In the **Stash**, each card shows the coffee, its freshness and how much is left. **Brew** opens a recipe picker, with recipes linked to the bag first and the ones you use most with it next. Back from Brew setup returns to the picker and keeps your search, even after a reload. The card’s ⋯ menu has **Mark finished** and **Use coffee…** when applicable, and **Usage history** to change or remove coffee you took without logging a brew.
 
 Tap a bag in the Stash or Archive to open its coffee page:
 - everything recorded about it (roaster, origin, process, decaffeination, roast, variety, producer, elevation, dates, price, what's left);

@@ -168,6 +168,12 @@ test("recipes, brews, settings and Discover are each person's; gear, stash and w
   const water = (await admin("POST", "/api/water", { name: "Soft", volume: 1, volumeUnit: "L", additives: [] }));
   assert.equal(water.status, 200, JSON.stringify(water.body));
   assert.ok((await sam("GET", "/api/water")).body.some((w) => w.name === "Soft"));
+  // A use of a shared bag is the person's own to change.
+  assert.equal((await sam("POST", `/api/inventory/${bag.id}/use`, { grams: 12 })).status, 200);
+  const use = (await sam("GET", "/api/coffee-uses")).body.find((u) => u.inventoryId === bag.id);
+  assert.deepEqual([(await admin("PUT", `/api/coffee-uses/${use.id}`, { grams: 1 })).status, (await admin("DELETE", `/api/coffee-uses/${use.id}`)).status], [404, 404]);
+  assert.equal((await sam("DELETE", `/api/coffee-uses/${use.id}`)).status, 200);
+  assert.equal((await sam("GET", `/api/inventory/${bag.id}`)).body.remainingG, 250);
   // Personal: recipes and brews.
   const r = (await sam("POST", "/api/recipes", recipe("Sam's AeroPress"))).body;
   assert.deepEqual((await sam("GET", "/api/recipes")).body.map((x) => x.name), ["Sam's AeroPress"]);
