@@ -98,13 +98,17 @@ try {
   const [m, sec] = stopped.split(":").map(Number);
   ok(Math.abs(timed.totalTimeSec - (m * 60 + sec)) <= 1 && timed.timeline == null, "the log has it");
 
-  // The step timer is a tap away.
-  await openBrew(recipe.id);
+  // A recipe with pours for a drip machine: they're left out, and nothing offers to time them.
+  const poured = await request("POST", "recipes", { name: "Machine pours test", brewerId: drip.id, method: "batch", doseG: 50, waterG: 800, steps: [{ label: "Bloom", atSec: 0, targetWaterG: 100 }, { label: "Pour", atSec: 45, targetWaterG: 450 }, { label: "Pour", atSec: 90, targetWaterG: 800 }] });
+  await page.reload();
+  await openBrew(poured.id);
   await page.getByRole("button", { name: "Ready to brew" }).click();
-  await page.getByRole("button", { name: "Use the step timer instead" }).click();
-  await page.getByTestId("clock").waitFor();
-  ok(true, "the step timer is still a tap away");
+  await screen.waitFor();
+  ok(/3 pours are left out: .* pours by itself\. To pour by hand, change the recipe's brewer\./.test(await page.getByTestId("machine-pours").innerText()), "a recipe's pours are left out, and it says so");
+  ok(await page.getByRole("button", { name: /timer/i }).count() === 0, "no step timer: the machine pours");
+  await fits("machine-pours");
   await page.getByRole("button", { name: "Back", exact: true }).last().click();
+  await request("DELETE", `recipes/${poured.id}`);
 
   // The recipe editor says what its steps are for.
   await page.goto(`${base}/#/brew/recipes`);

@@ -279,10 +279,10 @@ export function AidenSetupCard({ recipe, theirs, cold, basket: k, program, onIt,
 }
 
 /** What to do at the machine, instead of the timer: the Aiden pours by itself. */
-export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, blade = "", ground = false, grinderName, filter = null, onTimer, onResend }: {
+export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, blade = "", ground = false, grinderName, filter = null, onResend }: {
   /** The coffee filter(s) picked, in words. */ filter?: string | null;
   run: AidenRun | null; cold: boolean; basket: AidenBasket;
-  name: string; dose: number; water: number; grind: string; /** On a blade grinder: bladeHow. */ blade?: string; grinderName: string | null; /** Bought ground: weigh it, don't grind it. */ ground?: boolean; onTimer: () => void;
+  name: string; dose: number; water: number; grind: string; /** On a blade grinder: bladeHow. */ blade?: string; grinderName: string | null; /** Bought ground: weigh it, don't grind it. */ ground?: boolean;
   /** Send it again (removed on the Aiden since). */ onResend?: () => void;
 }) {
   const { settings } = useData();
@@ -323,7 +323,6 @@ export function AidenBrewScreen({ run, cold, basket, name, dose, water, grind, b
       </section>
       {Math.abs(suggests - dose) >= 0.5 && <p className="note" data-testid="aiden-ratio-note">The Aiden is set to 1:{profile!.ratio}, so it will ask for {suggests} g of coffee. Use your {dose} g.</p>}
       <p className="hint">Tap <b>Log brew</b> when it's done. You can leave the app meanwhile: this screen is kept for three hours.</p>
-      {!cold && <div><button type="button" className="link" onClick={onTimer}>Use the pour timer instead</button></div>}
     </div>
   );
 }

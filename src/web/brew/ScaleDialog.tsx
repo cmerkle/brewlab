@@ -358,7 +358,7 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   const aidenTheirs = !!aidenRecipe?.owner;
   const [aidenSheet, setAidenSheet] = useState<"again" | "send" | null>(null);
   // A drip machine brews by itself (gear `automatic`; owner's choice 2026-12-25): the "machine" screen says what to do at it, with an
-  // optional count-up time, in place of the pours and the step timer (still a tap away).
+  // optional count-up time, in place of the pours and the step timer (nobody pours, so it has none).
   const automatic = !aiden && gear.some((g) => g.id === plan.brewerId && g.type === "brewer" && g.automatic === true);
   const { account: fellow } = useFellowAccount();
   // What it brews with: the amounts on its dial, and one program (the recipe's usual profile, with this brew's temperature and pulses
@@ -591,18 +591,12 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
   }, [phase, startAt, endAt, shifts, waitFor, pours, drink, plan, dose, water, grinderId, grind, bladePick, groundPick, grindSecondary, tempC, inventoryId, waterId, filterPick, suggestionFrom, trialUndo, trialWaterName, techniqueTip, techniqueTried, pulses, aidenRun, aidenPick, ratioPick, tempSet, aidenBasis, grindMigrationMarker, planGrindMigrationMarker, timePct,
     rating, notes, photos, drinkers, brewerDrank, drankMl, drinkerMl, tasteTags, processTags, sliders, roasterNoteScores, logDose, logWater, logTime, logTemp, logTl, own, firstSave]);
 
-  /** Setup done: show the timer, not running yet — Start begins it when you pour. (`machine`: what to do at a brewer that brews by itself.) */
-  const ready = (machine = automatic) => {
+  /** Setup done: show the timer, not running yet — Start begins it when you pour. At a brewer that brews by itself: what to do there. */
+  const ready = () => {
     lastIdx.current = null;
     setStartAt(null);
     setEndAt(null);
-    setPhase(machine ? "machine" : "timer");
-  };
-  /** Pouring by hand instead of the Aiden: the timer follows the program its screen showed, at the water it was set to. */
-  const pourByHand = () => {
-    const p = aidenRun?.profile ?? program;
-    if (p && water) setOwn({ steps: aidenPours(p, water, aidenBasket).map((s) => ({ ...s, atSec: s.atSec == null ? s.atSec : Math.round(s.atSec / timeScale) })), water });
-    ready(false);
+    setPhase(automatic ? "machine" : "timer");
   };
   /** On to the machine: with the amounts it's set to. `sent`: just now, and exactly what (the recipe may have been changed elsewhere meanwhile). */
   const toAiden = (sent?: Recipe, program?: AidenProfile) => {
@@ -1022,13 +1016,13 @@ export function ScaleDialog({ plan, onClose, onEditGrinder, resume, origin, star
 
       {phase === "aiden" && (
         <AidenBrewScreen run={aidenRun ?? runNow()} cold={cold} basket={aidenBasket} name={plan.name} onResend={aidenRecipe && !aidenTheirs && fellow?.connected ? () => setAidenSheet("again") : undefined}
-          dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} ground={ground} filter={filtersWords(filtersNow)} onTimer={pourByHand} />
+          dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} ground={ground} filter={filtersWords(filtersNow)} />
       )}
 
       {phase === "machine" && (
         <MachineBrewScreen brewer={plan.brewerName ?? "the brewer"} dose={dose ?? 0} water={water ?? 0} grind={grindSaid} blade={bladeDo} grinderName={choice.grinderName} grindSecondary={grindSecondary} tempC={tempC}
           steps={steps} ground={ground} bag={bag?.name ?? null} waterName={waterRec?.name ?? null} filter={filtersNow?.length === 0 ? "" : filtersWords(filtersNow)} target={target} margin={margin} elapsed={startAt ? elapsed : null} stopped={!!endAt}
-          onStart={start} onStop={() => { const t = Date.now(); setNow(t); setEndAt(t); }} onClear={() => { setStartAt(null); setEndAt(null); }} onTimer={() => ready(false)} />
+          onStart={start} onStop={() => { const t = Date.now(); setNow(t); setEndAt(t); }} onClear={() => { setStartAt(null); setEndAt(null); }} />
       )}
 
       {phase === "timer" && (
