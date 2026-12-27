@@ -1,7 +1,7 @@
 // The water amounts a Fellow Aiden can be set to. Fellow doesn't publish them. In cups (its default) the dial moves in half
-// cups of 150 ml; with precise units on, owners report 10 ml steps up to 450 ml, then 50 ml steps from 500 ml. So they're
+// cups of 150 ml; with precise units on, the single-serve basket has 150–450 ml by 10 and the batch one 500–1500 ml by 50 (read off an Aiden, 2026-12-27). So they're
 // defaults a person can change (`settings.aidenWater`, Settings → Brewing → Fellow Aiden), never a limit on what's saved.
-// Each basket has its own list (owner's choice 2026-12-25); 450 ml is on both.
+// Each basket has its own list (owner's choice 2026-12-25); an amount can be on both (3 cups).
 import { AIDEN_LIMITS, type AidenBasket } from "./aiden.js";
 export interface AmountRange { from: number; to: number; step: number }
 export interface AidenWater {
@@ -14,7 +14,7 @@ export interface AidenWater {
 }
 export const BATCH_KEY = { ml: "mlBatch", cups: "cupsBatch" } as const;
 export const DEFAULT_AIDEN_WATER: AidenWater = { units: "ml", ml: null, cups: null, mlPerCup: null, mlBatch: null, cupsBatch: null };
-export const AIDEN_ML: Record<AidenBasket, AmountRange[]> = { ss: [{ from: 150, to: 450, step: 10 }], batch: [{ from: 450, to: 1500, step: 50 }] };
+export const AIDEN_ML: Record<AidenBasket, AmountRange[]> = { ss: [{ from: 150, to: 450, step: 10 }], batch: [{ from: 500, to: 1500, step: 50 }] };
 export const AIDEN_CUPS: Record<AidenBasket, AmountRange[]> = { ss: [{ from: 1, to: 3, step: 0.5 }], batch: [{ from: 3, to: 10, step: 0.5 }] };
 export const AIDEN_ML_PER_CUP = 150;
 

@@ -70,12 +70,23 @@ try {
   ok((await saveLog()).tempC === 94, "and logged");
 
   // More coffee than the batch basket takes, at an amount the single-serve one has too.
+  const dial = (await request("GET", "setup")).settings.aidenWater;
+  await request("PUT", "settings", { aidenWater: { ...dial, mlBatch: [{ from: 450, to: 1500, step: 50 }] } });
+  await page.reload();
   await setup(two.id);
   await page.getByTestId("sd-basket-batch").click();
   await page.fill("#sd-dose", "90");
   await page.locator("#sd-dose").blur();
   ok(await shows("#sd-water", "450") && await page.getByTestId("aiden-setup-send").isDisabled() && /82\.5 g/.test(await page.getByTestId("aiden-dose-note").innerText()), "90 g in the batch basket at 450 ml can't go on");
   ok(await page.getByTestId("log-without-timer").isEnabled(), "but it can be logged");
+
+  // An amount on both lists: a batch of it gets the same pulses for both.
+  await go("brew/recipes");
+  await page.getByTestId(`recipe-${two.id}`).getByTestId("recipe-toggle").click();
+  await page.getByTestId(`recipe-${two.id}`).getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByTestId("re-basket-batch").click();
+  ok(await shows("#re-water", "450") && await page.getByTestId("aiden-either").count() === 1, "an amount both baskets have: the editor says both get its pulses");
+  await page.reload();
 
   // An oversized batch keeps its water.
   const big = await make({ name: "Full tank", doseG: 93.8, waterG: 1500, steps: steps(1500) });
