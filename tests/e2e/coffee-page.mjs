@@ -88,6 +88,7 @@ try {
     assert.equal(brews.length, before + 1);
     assert.equal(brews[0].inventoryId, bag.id, "logged against this bag");
     assert.deepEqual(brews[0].sliders, { extraction: 2, body: 2 });
+    await page.waitForFunction(() => !document.querySelector(".fullscreen")); await page.waitForTimeout(300); // the dialog's Back step
     await page.goto(`${base}/#/brew/log`);
     await page.locator(".log-month-head").first().waitFor();
     assert.equal(await page.getByTestId(`brew-${brews[0].id}`).getByTestId("brew-sliders").textContent(), "A bit sour · Leaning light", "one line of words in the journal");
