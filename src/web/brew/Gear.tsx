@@ -7,7 +7,7 @@ import { LibraryRecipes, brewerOffer, type BrewerOffer } from "../Setup";
 import { useEffect, useRef, useState } from "react";
 import { CATEGORY_LABELS, GearLibraryBrowser, type LibGear, type GearTab } from "../GearLibrary";
 import { api, type Gear as GearT, type RangeInfo } from "../api";
-import { Switch, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
+import { Switch, useTabRow, ListFields, copyText, useData, ListTextInput, useUsedValues, asSuggestions, Field, FullScreen, ErrorBox, NumInput, fireAction, useAction, getPref, setPref, Info, Menu, useInfo, useDiscardGuard } from "../ui";
 import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import { GearCard } from "./GearCard";
 import type { FilterFit } from "../../shared/coffeefilter";
@@ -40,9 +40,10 @@ function gearRoute(arg: string, gear: GearT[]): { tab: GearSection; editId: stri
 export function GearTabs({ active }: { active: string }) {
   const { gear, settings, care } = useData();
   const { tab } = gearRoute(active, gear);
+  const nav = useTabRow(tab);
   const due = (t: GearSection) => settings.gearCare.enabled && care.items.some((i) => i.due && gear.some((g) => g.id === i.gearId && g.type === t));
   return (
-    <nav className="tabs" aria-label="Gear sections" data-testid="gear-tabs">
+    <nav className="tabs" aria-label="Gear sections" data-testid="gear-tabs" ref={nav}>
       {/* Views of one page, like Insights' tabs: switching replaces the history entry, so Back leaves Gear. */}
       {TYPES.filter((t) => t.id !== "other" || gear.some((g) => g.type === "other")).map((t) => <a key={t.id} href={gearTabHref(t.id)} className={tab === t.id ? "on" : ""}
         aria-current={tab === t.id ? "page" : undefined} data-testid={`gear-tab-${t.slug}`}

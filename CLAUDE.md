@@ -812,7 +812,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   Bag photos are 64px on Stash cards; once one bag has a photo, those without get a plain tile. Dialing in's best cup sits on the card itself (no panel inside a card
   except Next cup). Insights keeps a full chart even for a single value (owner: symmetry).
 - **Styling rules** (owner, 2026-12-26: no drift; `tests/style.test.mjs` fails on most of these, and the fix is to use the token or component, not to widen the test):
-  - A page's section tabs (Insights, Settings, Discover: `nav.tabs` with `useTabRow`) are one row that scrolls sideways on every device, never wrapped: the open tab stays in view and a mouse
+  - A page's section tabs (Insights, Settings, Discover, Gear: `nav.tabs` with `useTabRow`) are one row that scrolls sideways on every device, never wrapped: the open tab stays in view and a mouse
     wheel scrolls the row (owner's choice 2026-12-26; `tests/e2e/section-tabs.mjs`). Chips and the small in-page tabs wrap when there's a mouse.
   - Before styling anything, find the same thing elsewhere in the app and reuse its class or component. A new look for an existing kind of
     element is the owner's decision. Change a look in its one rule, for every place at once, and delete the rule it replaces: no overrides piled up at the end of styles.css.

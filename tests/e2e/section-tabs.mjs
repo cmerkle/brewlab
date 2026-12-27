@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { chromium, devices } from "playwright";
 const base = process.env.BASE ?? "http://127.0.0.1:3175";
-const PAGES = [["brew/insights/overview", "brew/insights/brewing"], ["more/settings/brewing", "more/settings/app"], ["discover/board", "discover/taste"]];
+const PAGES = [["brew/insights/overview", "brew/insights/brewing"], ["more/settings/brewing", "more/settings/app"], ["discover/board", "discover/taste"], ["brew/gear/grinders", "brew/gear/filters"]];
 const browser = await chromium.launch();
 try {
   for (const [name, ctx] of [["touch", { ...devices["iPhone SE"] }], ["mouse", { viewport: { width: 320, height: 600 } }]]) {
