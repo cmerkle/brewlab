@@ -821,7 +821,7 @@ code.cmd { display: block; margin: 4px 0 6px; max-width: 100%; font-size: var(--
 .stat-value { font-size: var(--fs-title-2); font-weight: 700; margin-top: 2px; }
 .stat-delta { margin-top: 2px; }
 /* At most two columns, so cards always pair up; cards in a row share one height. An odd card out is made wide (Insights.tsx). */
-.insights-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 330px), calc(50% - 7px)), 1fr)); align-items: stretch; }
+.insights-grid { display: grid; gap: var(--gap-cards); grid-template-columns: repeat(auto-fill, minmax(max(min(100%, 330px), calc(50% - var(--gap-cards) / 2)), 1fr)); align-items: stretch; }
 .insight-card.wide { grid-column: 1 / -1; }
 .insight-card { display: flex; flex-direction: column; gap: var(--gap-parts); min-width: 0; }
 .insight-body { display: flex; flex-direction: column; gap: var(--gap-parts); min-width: 0; flex: 1 1 auto; }
@@ -1379,7 +1379,7 @@ div.group > .field > .row-actions > button.link { min-height: 44px; }
 .fresh-scale { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: var(--fs-label); }
 .fresh-scale > span { white-space: nowrap; }
 .coffee-condition { display: flex; flex-wrap: wrap; gap: var(--gap-cards); align-items: stretch; }
-.coffee-condition > * { flex: 1 1 calc((100% - 10px) / 2); min-width: 0; max-width: calc((100% - 10px) / 2); }
+.coffee-condition > * { flex: 1 1 calc((100% - var(--gap-cards)) / 2); min-width: 0; max-width: calc((100% - var(--gap-cards)) / 2); }
 .coffee-condition .num-tile > .link { align-self: flex-start; text-align: left; }
 .coffee-details { width: 100%; }
 .coffee-recipes > li { gap: 12px; padding: 8px 0; border-top: .5px solid var(--line); }

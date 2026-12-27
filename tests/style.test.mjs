@@ -80,3 +80,7 @@ test("cards, and the lists they sit in, share one spacing", () => {
     assert.match(rule?.text ?? "", new RegExp(`gap: var\\(--gap-${gap}\\)`), sel);
   }
 });
+
+test("a width worked out from a gap uses that gap's token", () => {
+  for (const l of lines.filter((x) => /^\.(coffee-condition > \*|insights-grid) \{/.test(x.text))) assert.match(l.text, /calc\([^;]*var\(--gap-cards\)/, l.at);
+});
