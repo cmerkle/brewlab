@@ -1873,10 +1873,21 @@ a.taste-cup { text-decoration: none; }
 h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
+.cup-profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); align-items: start; gap: 16px; }
 .cup-scales { min-width: 0; }
 .scale-group-title { margin: 0; }
 .cup-scales .scale-group-title { text-align: start; }
 .cup-scales .slider-dots, .cup-scales .scale-group-title { width: calc(100% - clamp(8px, 5%, 32px)); margin-inline: auto; }
+.flavour-radar { display: block; width: min(100%, 420px); height: auto; margin-inline: auto; }
+.flavour-radar .radar-grid { stroke: var(--line); fill: none; }
+.flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }
+.flavour-radar .radar-profile,
+.flavour-radar .radar-segment { stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.flavour-radar .radar-point { fill: var(--chart-1); stroke: var(--surface); stroke-width: 1.5; }
+.flavour-radar .radar-label { fill: var(--text); font-size: 13px; font-weight: 600; }
+.flavour-radar .radar-label.unrated,
+.flavour-radar .radar-value { fill: var(--muted); }
+.flavour-radar .radar-value { font-size: 11px; font-weight: 500; }
 /* Metric cards: a 12-track grid; MetricCards gives each card its span per container width (--sp-s / --sp-m / --sp-w), sharing a
    short row evenly so a row never ends ragged. A card alone in its row (.lone-*) is a strip: label left, number right. */
 .metric-cards { container-type: inline-size; min-width: 0; }
