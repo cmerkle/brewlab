@@ -129,8 +129,8 @@ export function AidenBasketPick({ recipe, onChange, idPrefix }: { recipe: Pick<A
  * In Brew setup (`weighed`; owner's choice 2026-12-25) you can type the coffee you really use: the water and ratio stay, as they're what
  * the Aiden is set to, until either is picked again.
  */
-export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = false }: { recipe: Pick<AidenRecipe, "waterG" | "ratio" | "basket"> & { doseG: number | null }; cold: boolean;
-  onChange: (doseG: number | null, waterG: number, basket: AidenBasket, ratio: number) => void; idPrefix: string; weighed?: boolean }) {
+export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = false, past = false }: { recipe: Pick<AidenRecipe, "waterG" | "ratio" | "basket"> & { doseG: number | null }; cold: boolean;
+  onChange: (doseG: number | null, waterG: number, basket: AidenBasket, ratio: number) => void; idPrefix: string; weighed?: boolean; /** The log: the brew is made. */ past?: boolean }) {
   const { settings, limits } = useData();
   const { waterG, doseG, ratio, basket } = recipe, all = aidenAmounts(settings.aidenWater, cold ? undefined : basket), max = maxDose(basket, cold), ratios = aidenRatios(waterG, basket);
   // More water at this ratio can be too much coffee: then the strongest ratio the basket takes.
@@ -149,7 +149,7 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = 
       <Field label="Water" htmlFor={`${idPrefix}-water`} info={`The amounts your Aiden can be set to (Settings → Brewing → Fellow Aiden)${cold ? "" : `, with the ${BASKETS[basket].toLowerCase()} basket`}.`}>
         <select id={`${idPrefix}-water`} value={waterG} onChange={(e) => setWater(Number(e.target.value))}>
           {all.map((a) => <option key={a.g} value={a.g}>{a.label}</option>)}
-          {!all.some((a) => a.g === waterG) && <option value={waterG}>{waterG} ml</option>}
+          {!all.some((a) => a.g === waterG) && <option value={waterG}>{waterG > 0 ? `${waterG} ml` : "Not set"}</option>}
         </select>
       </Field>
       {cold ? typed : <>
@@ -161,8 +161,8 @@ export function AidenAmountFields({ recipe, cold, onChange, idPrefix, weighed = 
         </Field>
         {weighed ? typed : <Field label="Coffee"><output id={`${idPrefix}-dose`} className="aiden-dose" htmlFor={`${idPrefix}-water ${idPrefix}-ratio`}>{doseG} g</output></Field>}
       </>}
-      {over ? <p className="note" role="status" id="sd-aiden-amounts" data-testid="aiden-dose-note">Fellow's limit for the batch basket is {max} g of coffee; more can overflow. Use less to go on.</p>
-        : weighed && !cold && doseG != null && Math.abs(doseG - asks) >= 0.05 ? <p className="muted small hint" role="status" data-testid="aiden-weighed">The Aiden will ask for {asks} g. With {doseG} g this brews at 1:{Math.round((waterG / doseG) * 10) / 10}. <button type="button" className="link" onClick={() => onChange(asks, waterG, basket, ratio)}>Use {asks} g</button></p> : null}
+      {over ? <p className="note" role="status" id="sd-aiden-amounts" data-testid="aiden-dose-note">Fellow's limit for the batch basket is {max} g of coffee; more can overflow.{past ? "" : " Use less to go on."}</p>
+        : weighed && !cold && waterG > 0 && doseG != null && Math.abs(doseG - asks) >= 0.05 ? <p className="muted small hint" role="status" data-testid="aiden-weighed">The Aiden {past ? "asked" : "will ask"} for {asks} g. With {doseG} g {past ? "it brewed" : "this brews"} at 1:{Math.round((waterG / doseG) * 10) / 10}. <button type="button" className="link" onClick={() => onChange(asks, waterG, basket, ratio)}>Use {asks} g</button></p> : null}
       <p className="muted small hint" data-testid="aiden-basket">{BASKETS[basket]} basket: {basket === "ss" ? "#2 wedge filter" : "flat-bottom filter"}{max != null ? `, at most ${max} g of coffee` : ""}.</p>
     </>
   );
@@ -201,18 +201,18 @@ function PulseFields({ k, p, set, idPrefix, each }: { k: AidenBasket; p: AidenPr
  * How the Aiden brews the recipe, in place of its steps: the bloom, the pulses and the temperature. The other basket follows the one
  * this recipe's water uses until it's set on its own.
  */
-export function AidenProgramFields({ p, onChange, waterG, basket: own, idPrefix }: { p: AidenProfile; onChange: (p: AidenProfile) => void; waterG: number; basket: AidenBasket; idPrefix: string }) {
+export function AidenProgramFields({ p, onChange, waterG, basket: own, idPrefix, logged = false }: { /** A brew that was made: only the basket it used. */ logged?: boolean; p: AidenProfile; onChange: (p: AidenProfile) => void; waterG: number; basket: AidenBasket; idPrefix: string }) {
   const other: AidenBasket = own === "ss" ? "batch" : "ss", either = eitherBasket(waterG, own);
   const pulses = (q: AidenProfile, k: AidenBasket) => JSON.stringify([pulseCount(q, k), pulseCount(q, k) > 1 ? q[`${k}PulsesInterval`] : 0, q[`${k}PulseTemperatures`].slice(0, pulseCount(q, k))]);
   const [own2, setApart] = useState(() => pulses(p, "ss") !== pulses(p, "batch"));
   const apart = own2 && !either;
-  const temps = [...basketTemps(p, own), ...basketTemps(p, other)];
+  const temps = [...basketTemps(p, own), ...(logged ? [] : basketTemps(p, other))];
   const [each, setEach] = useState(() => temps.some((t) => t !== temps[0]));
   const set = (patch: Partial<AidenProfile>) => { const q = { ...p, ...patch }; onChange(apart ? q : bothBaskets(q, own)); };
   const all = (c: number): Partial<AidenProfile> => ({ bloomTemperature: c, ssPulseTemperatures: p.ssPulseTemperatures.map(() => c), batchPulseTemperatures: p.batchPulseTemperatures.map(() => c) });
   return (
     <>
-      <h3 className="group-title">How the Aiden brews it</h3>
+      <h3 className="group-title">{logged ? "Aiden profile" : "How the Aiden brews it"}</h3>
       <div className="group" data-testid="aiden-program">
         {!each && <Field label="Temperature" htmlFor={`${idPrefix}-temp`}><TempSelect id={`${idPrefix}-temp`} value={basketTemp(p, own)} onChange={(c) => set(all(c))} /></Field>}
         <Field label="Bloom" htmlFor={`${idPrefix}-bloom`}>
@@ -232,7 +232,7 @@ export function AidenProgramFields({ p, onChange, waterG, basket: own, idPrefix 
         <PulseFields k={own} p={p} set={set} idPrefix={idPrefix} each={each} />
         <button type="button" className="link" data-testid="aiden-each-temp" onClick={() => { if (each) set(all(basketTemp(p, own))); setEach(!each); }}>{each ? "Use one temperature" : "Set a temperature for each pour"}</button>
       </div>
-      {apart ? <>
+      {logged ? null : apart ? <>
         <h3 className="group-title">If you brew it in the {BASKETS[other].toLowerCase()} basket</h3>
         <div className="group" data-testid="aiden-other-basket">
           <PulseFields k={other} p={p} set={set} idPrefix={idPrefix} each={each} />

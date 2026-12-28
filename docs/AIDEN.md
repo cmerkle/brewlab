@@ -86,6 +86,9 @@ Aiden**. Without a Fellow account you can go straight on, and the settings to en
 timer's place, step by step at the machine. Tap **Log brew** when it's done; the log gets the temperature and pours it brewed with.
 Back returns to Brew setup.
 
+**Edit brew** and **Log a brew** have the same fields: basket, water, ratio, the coffee you weighed, and the profile it ran. Put right there what you
+changed at the machine; it changes that brew only, not the recipe or your Aiden.
+
 **Re-brew** repeats a cup as it was: its ratio, basket, temperature and pulses, even if the recipe has changed since. Brews logged before
 Brewlab kept those settings are worked out from their pours.
 

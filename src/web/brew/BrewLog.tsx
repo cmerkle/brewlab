@@ -28,8 +28,10 @@ import { RatioFields, useHeldRatio } from "./RatioCalculator";
 import { DrankAmounts, DrankField, pickKeys } from "./Drank";
 import { grindLabel } from "../grindui";
 import { METHOD_LABELS, type Method } from "../../shared/grind";
-import { AIDEN_PROFILES, BASKETS, BASKET_METHOD, basketOf, type AidenBasket } from "../../shared/aiden";
-import { basketAt } from "../../shared/aidenwater";
+import { AIDEN_LIMITS, AIDEN_PROFILES, AIDEN_START, BASKET_METHOD, aidenPours, aidenRatio, aidenTitle, basketOf, basketTemp, profileFromRecipe, programFor, pulsesLogged, usualProfile, type AidenBasket, type AidenProfile } from "../../shared/aiden";
+import { asAidenRecipe } from "../../shared/aidenfit";
+import { AidenAmountFields, AidenBasketPick, AidenProgramFields } from "./AidenProfile";
+import { basketAt, type AidenWater } from "../../shared/aidenwater";
 import { WaterSelect } from "./Water";
 import { dayKey } from "../../shared/insights";
 import { localDay } from "../../shared/filters";
@@ -490,6 +492,8 @@ function BrewDetails({ brew: b, whose, readOnly, selfId, onClose, onEdit, onRebr
 }
 
 /** The drink fields still as a recipe left them (or empty), so picking another recipe may replace them; edited ones stay. */
+/** The profile a recipe puts on the Aiden. */
+const recipeAiden = (r: Recipe, w: AidenWater): AidenProfile | null => asAidenRecipe(r, r.aidenProfile && { profile: usualProfile(r.aidenProfile) }, w).profile;
 const sameDrink = (a: DrinkValue, b: DrinkValue) => a.drink.trim() === b.drink.trim() && a.milkG === b.milkG && a.milkType.trim() === b.milkType.trim()
   || (!a.drink.trim() && a.milkG == null && !a.milkType.trim());
 
@@ -541,6 +545,8 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     // The other people it was for ("Who drank this?").
     // The Aiden basket picked here (none: the brew's own, or its recipe's).
     aidenBasket: null as AidenBasket | null,
+    // …and the profile it ran, once something in it is set here.
+    aidenProgram: null as AidenProfile | null,
     drinkers: (brew?.drinkers ?? []).slice(1).map((d) => d.id) as number[],
     // false: made for the people in `drinkers`, not drunk by you (no rating, scales or tasting notes of yours).
     brewerDrank: brew?.brewerDrank !== false,
@@ -561,14 +567,33 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   const pickedRecipe = recipes.find((r) => r.id === f.recipeId) ?? null;
   const knownBrewer = gear.find((g) => g.id === f.brewerId);
   const logMethod = brew?.method ?? pickedRecipe?.method ?? (knownBrewer ? methodOf({ method: null, brewerId: f.brewerId }, gear) : null);
-  // On an Aiden the method says which basket: the recipe's (or the brew's own), unless only the other one takes this much water.
-  const aidenMethod = knownBrewer?.profiles === AIDEN_PROFILES && logMethod !== "coldbrew" && held.water != null && (!brew || held.water !== brew.waterG)
-    ? BASKET_METHOD[basketAt(held.water, basketOf(held.water, brew?.method ?? pickedRecipe?.method), settings.aidenWater)] : null;
-  // An amount both baskets take (own lists that overlap): which one it was is asked, as nothing else in the log says it.
-  const onAiden = knownBrewer?.profiles === AIDEN_PROFILES && logMethod !== "coldbrew";
-  const eitherOne = onAiden && held.water != null && (["ss", "batch"] as const).every((k) => basketAt(held.water!, k, settings.aidenWater) === k);
-  const itsMethod = eitherOne && f.aidenBasket ? BASKET_METHOD[f.aidenBasket] : aidenMethod;
-  const itsBasket = eitherOne ? basketOf(held.water!, itsMethod ?? logMethod) : null;
+  const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
+  // An Aiden brew is set like the machine (owner's choice 2026-12-27): a basket, an amount on its dial, a ratio, and the profile it ran in place of the pours.
+  const onAiden = knownBrewer?.profiles === AIDEN_PROFILES, aidenIsCold = onAiden && logMethod === "coldbrew", aidenHot = onAiden && !aidenIsCold;
+  // The brew as last saved (this form can stay open after a save).
+  const was = savedBrew ?? brew, itsWater = held.water ?? 0, sameBrewer = !!was && f.brewerId === was.brewerId;
+  // A brew opened as it was logged keeps what it says; anything set here goes by the dial.
+  const movedAmounts = !sameBrewer || held.water !== was.waterG || f.aidenBasket != null;
+  const usualBasket = basketOf(itsWater, was?.method ?? pickedRecipe?.method);
+  const itsBasket: AidenBasket = f.aidenBasket ?? (movedAmounts && itsWater > 0 ? basketAt(itsWater, usualBasket, settings.aidenWater) : usualBasket);
+  const itsMethod = aidenHot && movedAmounts && (itsWater > 0 || f.aidenBasket) ? BASKET_METHOD[itsBasket] : null;
+  // What the brew kept, else (older logs) what its pours say; a new log starts from its recipe's profile. Null = not recorded.
+  const aidenStart = useMemo((): AidenProfile | null => {
+    if (!aidenHot) return null;
+    if (was && sameBrewer) return was.aidenProgram ?? (pulsesLogged(was.steps) != null && was.doseG && was.waterG ? profileFromRecipe({ name: was.recipeName || "Brew", doseG: was.doseG, waterG: was.waterG, tempC: was.tempC, steps: was.steps!, method: was.method }) : null);
+    return pickedRecipe && pickedRecipe.brewerId === f.brewerId ? recipeAiden(pickedRecipe, settings.aidenWater) : null;
+  }, [aidenHot, was, sameBrewer, pickedRecipe, f.brewerId, settings.aidenWater]);
+  // The temperature logged is the one it ran at.
+  const ran = !aidenHot ? null : f.aidenProgram ?? (aidenStart && programFor(aidenStart, itsBasket, { tempC: f.tempC != null && f.tempC >= AIDEN_LIMITS.temperature.min && f.tempC <= AIDEN_LIMITS.temperature.max ? f.tempC : null }));
+  const itsRatio = ran?.ratio ?? (held.dose && itsWater ? aidenRatio(itsWater / held.dose) : AIDEN_START.ratio);
+  const setProgram = (p: AidenProfile, k = itsBasket) => setF((x) => ({ ...x, aidenProgram: p, tempC: basketTemp(p, k) }));
+  const setAidenAmounts = (dose: number | null, water: number, k: AidenBasket, ratio: number) => {
+    if (water > 0) held.setBoth(dose, water);
+    if (aidenIsCold) return;
+    const other = k !== itsBasket;
+    if (other || water !== itsWater) setF((x) => ({ ...x, aidenBasket: k, ...(other && (!was || x.filters?.length) ? { filters: undefined } : {}) }));
+    if (ran && (other || ratio !== ran.ratio)) setProgram({ ...ran, ratio }, k);
+  };
   const filterMethod = itsMethod ?? logMethod ?? null;
   const filterStart = useFilterStart(pickedRecipe?.filters, f.brewerId, filterMethod, pickedRecipe?.method as Method | undefined);
   const filtersNow = f.filters === undefined ? filterStart.filters : f.filters;
@@ -588,17 +613,19 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
     return tl ? { tl, base: held.water, steps, edited: false } : null;
   }, [brew, recipeOf, held.water]);
   const record = brew || rec?.edited ? rec : autoRec;
-  const shownTl = record ? withWater(record.tl, held.water, record.base) : null;
+  // The Aiden's pours are its profile's.
+  const shownTl = record && !ran ? withWater(record.tl, held.water, record.base) : null;
   const sendTl = !shownTl ? brew?.timeline ?? null
     : brew?.timeline ? shownTl
     : differsFromPlan(shownTl) ? { ...shownTl, finishSec: f.totalTimeSec } : null;
-  const form = { ...f, doseG: held.dose, waterG: held.water, timeline: sendTl, ...(!brew && record ? { steps: record.steps } : {}) };
+  const form = { ...f, doseG: held.dose, waterG: held.water, timeline: sendTl, ...(!brew && record ? { steps: record.steps } : {}),
+    // Undefined (an Aiden brew left as it was, or no profile to record) isn't sent.
+    aidenProgram: undefined as AidenProfile | undefined, ...(ran && itsWater > 0 && (!sameBrewer || movedAmounts || f.aidenProgram) ? { aidenProgram: ran, tempC: basketTemp(ran, itsBasket), steps: aidenPours(ran, itsWater, itsBasket), timeline: null } : {}) };
   const blade = !f.preGround && byBlade(grinders.find((g) => g.id === f.grinderId), f);
   const { me } = useMe();
   // One id for this form's save, kept with it: saving again after a lost reply finds the brew already made.
   const op = useRef<{ id: string; at?: string }>(resume?.op ?? { id: newOpId() });
   useReportEdits(onEdit, { f: form, brewedOn, rec, op: op.current });
-  const [savedBrew, setSavedBrew] = useState<Brew | null>(brew);
   const [savedForm, setSavedForm] = useState<string>(() => resume?.base ?? JSON.stringify(form));
   useKeepForReload(keep ? "brew-form" : null, brew?.id ?? null, { f: form, brewedOn, bagId, base: savedForm, rec, op: op.current });
   const [saving, setSaving] = useState(false);
@@ -677,24 +704,22 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
           <Field label="Recipe" htmlFor="bl-recipe">
             <select id="bl-recipe" value={f.recipeId ?? ""} onChange={(e) => {
               const r = recipes.find((x) => x.id === Number(e.target.value));
-              if (r) held.setBoth(held.dose ?? r.doseG, held.water ?? r.waterG);
-              setF((x) => r ? { ...x, recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, ...recipeBeans(x, r, recipes.find((y) => y.id === x.recipeId)), ...(!recipeBeans(x, r, recipes.find((y) => y.id === x.recipeId)).preGround && !x.grinderId && byBlade(grinders.find((g) => g.id === r.grinderId), r) ? bladeValue(r) : {}), ...(sameDrink(drinkValue(x), drinkValue(recipes.find((y) => y.id === x.recipeId))) ? drinkValue(r) : {}), grindSecondary: x.grindSecondary || ((!x.grinderId || x.grinderId === r.grinderId) ? r.grindSecondary ?? "" : ""), waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
+              // On an Aiden the recipe is what the machine was set to, so its amounts come with it.
+              const fresh = !!r && !brew && brewers.some((b) => b.id === r.brewerId && b.profiles === AIDEN_PROFILES);
+              if (r) held.setBoth(fresh ? r.doseG : held.dose ?? r.doseG, fresh ? r.waterG : held.water ?? r.waterG);
+              setF((x) => r ? { ...x, ...(!brew || r.brewerId !== x.brewerId ? { aidenBasket: null, aidenProgram: null } : {}), ...(fresh ? { tempC: null } : {}), recipeId: r.id, recipeName: r.name, brewerId: r.brewerId, brewerName: r.brewerName, tempC: x.tempC ?? r.tempC, grinderId: x.grinderId ?? r.grinderId, grindSetting: x.grindSetting ?? r.grindSetting, ...recipeBeans(x, r, recipes.find((y) => y.id === x.recipeId)), ...(!recipeBeans(x, r, recipes.find((y) => y.id === x.recipeId)).preGround && !x.grinderId && byBlade(grinders.find((g) => g.id === r.grinderId), r) ? bladeValue(r) : {}), ...(sameDrink(drinkValue(x), drinkValue(recipes.find((y) => y.id === x.recipeId))) ? drinkValue(r) : {}), grindSecondary: x.grindSecondary || ((!x.grinderId || x.grinderId === r.grinderId) ? r.grindSecondary ?? "" : ""), waterId: x.waterId ?? r.waterId } : { ...x, recipeId: null });
             }}>
               <option value="">{f.recipeName && !f.recipeId ? f.recipeName : "None"}</option>
               {recipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </Field>
           <Field label="Brewer" htmlFor="bl-brewer">
-            <select id="bl-brewer" value={f.brewerId ?? ""} onChange={(e) => set("brewerId", e.target.value || null)}>
+            <select id="bl-brewer" value={f.brewerId ?? ""} onChange={(e) => { const id = e.target.value || null; setF((x) => ({ ...x, brewerId: id, aidenBasket: null, aidenProgram: null })); }}>
               <option value="">{f.brewerName && !f.brewerId ? f.brewerName : "None"}</option>
               {brewers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
-        {itsBasket && <Field label="Basket" htmlFor="bl-basket" info="Both of the Aiden's baskets take this much water. It says which grind range the brew counts under.">
-          <div className="seg big" role="group" aria-label="Basket" id="bl-basket">
-            {(Object.keys(BASKETS) as AidenBasket[]).map((k) => <button key={k} type="button" className={itsBasket === k ? "on" : ""} aria-pressed={itsBasket === k} data-testid={`bl-basket-${k}`} onClick={() => set("aidenBasket", k)}>{BASKETS[k]}</button>)}
-          </div>
-        </Field>}
+        {aidenHot && <AidenBasketPick recipe={{ waterG: itsWater, ratio: itsRatio, basket: itsBasket }} onChange={setAidenAmounts} idPrefix="bl" />}
         </div>
         <FilterSelect id="bl-filter" value={filtersNow} onChange={(v) => set("filters", v)} brewerId={f.brewerId} method={filterMethod} whenNone note={brew ? null : filterNote(filtersNow, filterStart, pickedRecipe?.filters)} />
         <div className="group">
@@ -723,10 +748,14 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
         {!blade && (grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || f.grindSecondary) && <Field label={`${grinders.find((g) => g.id === f.grinderId)?.grindRanges?.secondaryLabel || "Secondary grind setting"} (optional)`} htmlFor="bl-grind-secondary" hint="This separate adjustment is not included in conversions."><input id="bl-grind-secondary" maxLength={100} value={f.grindSecondary} onChange={(e) => set("grindSecondary", e.target.value)} /></Field>}
         </div>}
         <div className="group">
-          <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />
-        <Field label={`Water temperature (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>
+          {onAiden ? <AidenAmountFields recipe={{ waterG: itsWater, doseG: held.dose, ratio: itsRatio, basket: itsBasket }} cold={aidenIsCold} weighed past idPrefix="bl" onChange={setAidenAmounts} />
+            : <RatioFields held={held} idPrefix="bl" waterLabel={waterLabel === "yield" ? "Yield" : "Water"} />}
+        {!ran && <Field label={`Water temperature (${temp.label})`} htmlFor="bl-temp"><TempInput id="bl-temp" value={f.tempC} onChange={(n) => set("tempC", n)} /></Field>}
         <Field label="Total time" htmlFor="bl-time"><TimeInput id="bl-time" value={f.totalTimeSec} onChange={(n) => set("totalTimeSec", n)} min={0} max={limits?.totalTimeSec.max} />{(() => { const t = brew ? brew.targetSec : recipeOf?.targetSec; return t != null && f.totalTimeSec != null ? <span className="muted small hint" data-testid="bl-target">{targetWords(f.totalTimeSec, t, settings.targetMarginPct)}</span> : null; })()}</Field>
         </div>
+        {ran ? <AidenProgramFields key={`${f.brewerId}-${brew ? "" : f.recipeId}-${itsBasket}`} logged p={ran} onChange={(p) => setProgram(p)} waterG={itsWater} basket={itsBasket} idPrefix="bl" />
+          : aidenHot && <div className="group"><div className="field"><span className="label">Aiden profile</span>
+            <button type="button" className="link" data-testid="bl-aiden-add" onClick={() => setProgram({ ...(pickedRecipe?.brewerId === f.brewerId && recipeAiden(pickedRecipe!, settings.aidenWater) || { ...AIDEN_START, title: aidenTitle(f.recipeName || "Brew") }), ratio: itsRatio })}>Add what it ran</button></div></div>}
         <DrinkFields idPrefix="bl" method={logMethod} shown={drinkShown} value={drinkValue(f)} onChange={(d) => setF((x) => ({ ...x, ...d }))} />
         {shownTl && record && (
           <StepRecordFields idPrefix="bl" steps={record.steps} timeline={shownTl} entered={!!record.tl.entered} waterLocked={held.lock === "water"}

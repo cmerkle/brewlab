@@ -347,12 +347,13 @@ try {
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByText("Fine.", { exact: true }).waitFor();
   ok(asked.focus.setup.aidenBasket === "ss" && asked.focus.setup.aidenRatio === 16 && asked.focus.setup.waterG === 450, "the assistant is told the basket and ratio on screen");
-  // Log a brew with more water than the recipe's basket takes: logged as the batch basket.
+  // Log a brew in the other basket than the recipe's: logged as the batch basket.
   await page.goto(`${base}/#/brew/log`);
   await page.reload();
   await page.getByRole("button", { name: "Log a brew" }).first().click();
   await page.selectOption("#bl-recipe", String(one.id));
-  await page.fill("#bl-water", "900");
+  await page.getByTestId("bl-basket-batch").click();
+  await page.selectOption("#bl-water", "900");
   const logged = page.waitForResponse((r) => r.url().endsWith("/api/brews") && r.request().method() === "POST");
   await page.getByRole("dialog").getByRole("button", { name: /^(Save|Log)/ }).last().click();
   const big = await (await logged).json();
