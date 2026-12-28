@@ -98,7 +98,13 @@ try {
   assert.equal(await page.getByTestId("timer-filter").innerText(), "Example A");
   // The recipe editor: another brewer that the filter doesn't go in lets go of it.
   const pourOver = (await send("GET", "/gear")).find((g) => g.catalogId === "hario-v60-02");
-  await go("brew/recipes"); await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem("brewlab.activeBrew"); }); await page.reload();
+  await go("brew/recipes");
+  // The running timer saves itself as the page goes, so it's cleared until it stays gone.
+  for (let i = 0; i < 5; i++) {
+    await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem("brewlab.activeBrew"); }); await page.reload();
+    await page.getByRole("button", { name: "New recipe" }).waitFor({ state: "attached" });
+    if (!await page.evaluate(() => localStorage.getItem("brewlab.activeBrew"))) break;
+  }
   await page.getByRole("button", { name: "New recipe" }).click(); await page.getByTestId("add-new").click();
   await page.locator("#re-brewer").selectOption(aiden.id);
   await page.locator("#re-filter").selectOption(String(large.id));
