@@ -1426,6 +1426,8 @@ div.group > .field > .seg { margin-left: auto; align-self: center; }
 div.group > .field > button.link { margin-left: auto; min-height: 44px; }
 div.group > .field > .row-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 div.group > .field > .row-actions > button.link { min-height: 44px; }
+div.group > .field > .row-actions > button.link:last-child { padding-right: 0; } /* lines up with a lone link in the next row */
+div.group > .row:has(> button.primary) { padding-top: 12px; padding-bottom: 16px; }
 /* CoffeeJSON: the coffees and recipes in what was opened (CoffeeJson.tsx). */
 /* Focus is put here when the list replaces the form, for screen readers and the keyboard; it is text, so no ring. */
 .cj-intro:focus { outline: none; }
