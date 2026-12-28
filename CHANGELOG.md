@@ -23,6 +23,7 @@
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
 
 - Insights → Setup: *Drinks* counts filter coffee, cold brew, moka and Turkish coffee next to the espresso drinks. An espresso with no drink set counts as an Espresso, here and in the filters. Donuts sit in the middle of their cards, and Gear and Recipes cards side by side are the same height. The card shows once you've made two kinds.
+- Discover → Your taste: on a wide screen, Preferred, Rather avoid and Do not include are rows, so a long list of tags takes far less room.
 - Insights: long names in a donut's list wrap instead of being cut off.
 
 - **Your own currency.** Settings → Brewing → Units and defaults (and first-run setup) has a Currency for the household. Every price and cost
