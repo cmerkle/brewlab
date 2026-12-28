@@ -1,7 +1,7 @@
 // Domain checks for maths that must be exact. Run: npm run build:server && npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, fmtGrindMove, snapDial, stepDial, fmtDialReference, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE, activeGrindInCurrentUnits } from "../dist/shared/grind.js";
+import { tooFewSettings, convertSetting, parseSetting, validateRanges, recommend, canGrind, rangeFor, toGrindNumber, dialToValue, valueToDial, fmtGrind, fmtGrindMove, snapDial, stepDial, fmtDialReference, doseAdjustedGrind, shiftGrind, roastPercent, roastShift, dosePercent, DEFAULT_ROAST_NUDGE, activeGrindInCurrentUnits } from "../dist/shared/grind.js";
 import { scaleSteps, applyRatio, validateBrewPlan, hasUnscaledQuantities, incompleteWaterTarget, noWaterTargets } from "../dist/shared/brew.js";
 import { applyMatchingRules } from "../dist/server/rules.js";
 import { switchOnExcludes } from "../dist/server/settings.js";
@@ -147,6 +147,10 @@ test("a typed setting goes to the nearest one the grinder has; − and + move on
   assert.deepEqual([snapDial(zp6, 5.04), stepDial(zp6, 5.2, 1)], [5, 5.3]);
   // Stepless: typed settings are kept (inside the dial), and shown as typed.
   const free = { id: "f", name: "F", units: "", grindRanges: { step: 1, stepless: true, min: 0, max: 90, methods: {} } };
+  // Numbers that can't be right (step = the number of clicks, min = max): anything typed is kept.
+  for (const r of [{ step: 40, min: 1, max: 40 }, { step: 40, min: 0, max: 40 }, { step: 40, max: 40 }, { step: 1, min: 40, max: 40 }])
+    assert.deepEqual([tooFewSettings(r), snapDial({ id: 9, name: "x", grindRanges: r }, 20), stepDial({ id: 9, name: "x", grindRanges: r }, 40, -1)], [true, 20, null], JSON.stringify(r));
+  for (const r of [{ step: 1, min: 1, max: 11 }, { step: 1 / 3, min: 1, max: 11 }, { step: 1, min: 0 }, { step: 40 }, {}, null]) assert.equal(tooFewSettings(r), false, JSON.stringify(r));
   assert.deepEqual([snapDial(free, 15.5), snapDial(free, 95), stepDial(free, 15.5, 1), stepDial(free, 89.5, 1), stepDial(free, 90, 1)], [15.5, 90, 16.5, 90, null]);
   assert.deepEqual([fmtGrind(15.5, free), fmtGrind(15, free)], ["15.5", "15"]);
   // No step: nothing to go by.

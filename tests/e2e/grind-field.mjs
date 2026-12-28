@@ -88,7 +88,26 @@ try {
   await page.getByRole("button", { name: "Save", exact: true }).click(); await at("ge-step").waitFor({ state: "detached" });
   near((await send("GET", "/gear")).find((g) => g.id === ode.id).grindRanges.step, 1 / 3);
   await page.getByTestId(`gear-${ode.id}`).getByRole("button", { name: "Edit" }).click(); await at("ge-step").waitFor();
+  ok(await at("ge-units").inputValue() === "", "numbered settings stay numbered when the grinder is edited again");
   ok(await at("ge-step").inputValue() === "1/3", "0.33 typed on the number pad is saved and shown as 1/3");
+  // The number of clicks typed as the step: said on Save, nothing saved until it's put right.
+  await at("ge-min").fill("1"); await at("ge-max").fill("40"); await at("ge-step").fill("40");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Step is the size of one click or mark, usually 1.", { exact: false }).waitFor();
+  if (shots) await page.screenshot({ path: `${shots}/grind-step-error.png` });
+  near((await send("GET", "/gear")).find((g) => g.id === ode.id).grindRanges.step, 1 / 3);
+  await at("ge-step").fill("1"); await at("ge-max").fill("1");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("The physical max must be higher than the physical min.").waitFor();
+  await at("ge-max").fill("40");
+  await page.getByRole("button", { name: "Save", exact: true }).click(); await at("ge-step").waitFor({ state: "detached" });
+  ok((await send("GET", "/gear")).find((g) => g.id === ode.id).grindRanges.max === 40, "a step of 40 on a 40-click dial is explained, and saves once it's 1");
+  // One saved like that before: the field takes what's typed.
+  const odd = await send("POST", "/gear", { type: "grinder", name: "Forty Step", grindRanges: { step: 40, min: 1, max: 40, methods: {} } });
+  const stuck = await send("POST", "/recipes", { name: "Stuck", brewerId: brewer.id, method: "pourover", doseG: 15, waterG: 250, grinderId: odd.id, grindSetting: 40, steps: [{ label: "Pour", atSec: 0, targetWaterG: 250 }] });
+  await page.goto("/#/brew/recipes"); await page.reload(); await page.getByTestId(`recipe-${stuck.id}`).getByTestId("recipe-brew").click();
+  await at("sd-grind").fill("20"); await at("sd-grind").blur();
+  ok(await value("sd-grind") === "20", "a grinder saved with a step of 40 still takes a typed setting");
   assert.deepEqual(errors, []);
   console.log("grind-field OK");
 } finally { if (shots) await page.screenshot({ path: `${shots}/grind-last.png` }).catch(() => {}); await browser.close(); }

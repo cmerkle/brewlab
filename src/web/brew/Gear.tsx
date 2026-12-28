@@ -11,7 +11,7 @@ import { AutoTextarea, Switch, useTabRow, ListFields, copyText, useData, ListTex
 import { FiltersTab, FitFields, useFilterCatalog } from "./Filters";
 import { GearCard } from "./GearCard";
 import type { FilterFit } from "../../shared/coffeefilter";
-import { METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
+import { tooFewSettings, METHODS, METHOD_LABELS, CATEGORY_METHOD, AUTOMATIC_KINDS, validateRanges, type Method, type GrindRanges } from "../../shared/grind";
 import { estimateRanges, estimateNoteFor, type EstimateRules } from "../../shared/estimate";
 
 const TYPES = [
@@ -151,7 +151,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     type: (src?.type ?? (draft ? draft.type ?? "other" : startType)) as GearT["type"],
     brand: src?.brand ?? draft?.brand ?? "",
     details: src?.details ?? draft?.details ?? "",
-    units: src?.units ?? (draft ? draft.units ?? "" : "clicks"),
+    units: src ? src.units ?? "" : draft ? draft.units ?? "" : "clicks", // none = numbered settings; only a new grinder starts on clicks
     burrs: src?.burrs ?? draft?.burrs ?? "",
     variants: (src?.variants ?? draft?.variants ?? []) as string[],
     defaultMethod: (src?.defaultMethod ?? draft?.defaultMethod ?? null) as Method | null,
@@ -265,6 +265,9 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
     let grindRanges: GrindRanges | null = null;
     if (dial) {
       if (f.secondaryEnabled && !f.secondaryLabel.trim()) return setError("Name the secondary adjustment, such as Micro setting.");
+      if (tooFewSettings(f)) return setError(f.min != null && f.max != null && f.min >= f.max
+        ? "The physical max must be higher than the physical min."
+        : `A step of ${Math.round(f.step! * 1000) / 1000} leaves almost no settings up to ${f.max}. Step is the size of one click or mark, usually 1.`);
       if (f.safeMin != null && f.safeMax != null && f.safeMin > f.safeMax) return setError("The safe operating minimum must not exceed the maximum.");
       if (f.contactDial != null && ((f.min != null && f.contactDial < f.min) || (f.max != null && f.contactDial > f.max))) return setError("The burr contact point must be on the dial (between the physical min and max).");
       if (f.safeMin != null && f.max != null && f.safeMin > f.max) return setError("The safe operating minimum must not exceed the physical maximum.");
@@ -387,7 +390,7 @@ export function GearEditor({ item, startType = "grinder", template, onClose, dra
             {f.secondaryEnabled && <Field label="Secondary adjustment name" htmlFor="ge-secondary-label" info="For example, Micro setting or Inner ring. This position is recorded separately and is not used in conversion."><input id="ge-secondary-label" maxLength={100} value={f.secondaryLabel} onChange={(e) => set("secondaryLabel", e.target.value)} /></Field>}
             </div>
             <div className="group"><div className="cols cols-3">
-              <Field label="Step" htmlFor="ge-step" info="One click or mark on the dial. The − and + by a grind setting move by it, and what you type goes to the nearest one. Thirds and sixths can be typed as 0.33 and 0.17."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
+              <Field label="Step" htmlFor="ge-step" info="The size of one click or mark on the dial, usually 1; not how many there are. The − and + by a grind setting move by it, and what you type goes to the nearest one. Thirds and sixths can be typed as 0.33 and 0.17."><NumInput id="ge-step" value={f.step} onChange={(n) => set("step", n)} decimals={3} fractions /></Field>
               <Field label="Physical min" htmlFor="ge-min"><NumInput id="ge-min" value={f.min} onChange={(n) => set("min", n)} decimals={2} /></Field>
               <Field label="Physical max" htmlFor="ge-max"><NumInput id="ge-max" value={f.max} onChange={(n) => set("max", n)} decimals={2} /></Field>
             </div>

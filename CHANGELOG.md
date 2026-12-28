@@ -3,6 +3,9 @@
 ## 0.26.2
 
 - Menus (⋯ and +), suggestion lists and the column picker are lighter than the page in dark mode and have an outline, so they're easier to see (#10).
+- The gear editor says so when a grinder's step is too big for its dial (such as 40, the number of clicks, instead of 1) or its max isn't above its min. A grinder
+  already saved that way takes any grind setting you type, instead of jumping to its maximum (#9).
+- Fixed: editing a grinder with numbered settings (such as a Fellow Ode) a second time switched its unit to clicks, which was then refused or saved wrong.
 
 ## 0.26.1
 
