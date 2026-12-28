@@ -45,6 +45,12 @@ try {
   ok(await page.getByTestId("aiden-program").isVisible() && await page.getByTestId("bl-basket-batch").getAttribute("aria-pressed") === "true", "Edit brew shows the basket and the profile it ran");
   ok(await page.locator("#bl-temp").count() === 1 && await page.getByText("If you brew it in the").count() === 0 && await page.getByRole("dialog").getByText(/^Steps/).count() === 0, "with one temperature, only its own basket and no pour steps");
   ok(!(await picks("#bl-water")).includes("450") && (await picks("#bl-ratio")).includes("16.5"), "water and ratio are what the Aiden offers");
+  for (const width of [375, 466, 940]) {
+    await page.setViewportSize({ width, height: 678 }); await page.waitForTimeout(200);
+    const wide = await page.getByRole("dialog").evaluate((d) => [...d.querySelectorAll(".group, .group *")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.className || e.tagName));
+    assert.deepEqual(wide, [], `fits ${width}px`);
+  }
+  await page.setViewportSize({ width: 466, height: 678 });
   await shot("edit");
   await page.fill("#bl-notes", "Sweet");
   await save();
