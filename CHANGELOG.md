@@ -19,6 +19,7 @@
 - The recipe library has two recipes for the Aiden.
 - Gear editor: brewers have a *Brew profiles* field (None / Fellow Aiden); the library's Fellow Aiden has it set.
 
+- Discover → Your taste: on a wide screen, Preferred, Rather avoid and Do not include are rows, so a long list of tags takes far less room.
 ### Coffee filters
 
 - **Coffee filters.** Gear → Filters keeps the papers, cloths, metal filters and puck screens you brew with. Add them from a library of 45, with papers and puck screens for 40 to 58 mm espresso baskets and cloths for siphons (Hario, CAFEC,
