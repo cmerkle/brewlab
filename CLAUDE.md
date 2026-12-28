@@ -361,6 +361,7 @@ SQLite at `/data/brewlab.db`, uploads at `/data/uploads`, port 7642.
   (`brew-rate`), the brew in Edit (`edit-brew`, in the page's ⋯ menu), so the page has nothing to leave unsaved. App keeps each hash's scroll
   position for the session, so Back returns to the same place in a list.
 - The Brew Log draws in batches (`BATCH`, `LoadMore`; the count per address is kept for the session so Back lands in the same place; printing draws all). Month counts stay whole.
+  The flavour radar (`FlavourRadar.tsx`, from three rated scales) sits above the scales, or left of them on wide screens; both stay (owner's choice 2026-12-28).
 - **Photos** (Brew Log's List / Photos switch (pressed buttons), per-device pref `log.view`; `PhotoLibrary.tsx`): one tile per brew photo of the brews the log
   shows (its search and filters apply), newest first by instant, by month (`byMonth`), the date and rating on each; a tap opens it large (`FullScreen`) with
   Newer / Older (←/→, a sideways swipe away from the Back edge) and *Open brew* (`afterDrill` closes it first, then `useBrewDialogs().open`).

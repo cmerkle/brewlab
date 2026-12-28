@@ -257,7 +257,7 @@ html:not(.tabbar) .nav { position: relative; flex: 1 1 auto; min-width: 0; justi
 .nav-ruler { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; display: flex; gap: inherit; pointer-events: none; }
 html.tabbar .toasts, body:has(.fs-foot) .toasts { bottom: calc(76px + env(safe-area-inset-bottom)); }
 body:has(.setup-nav) .toasts { bottom: calc(112px + env(safe-area-inset-bottom)); } /* above Next and Skip */
-.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 4px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left)); background: var(--bg); scrollbar-width: none; }
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); background: var(--bg); scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 /* Phones: the row scrolls sideways; fade the right edge so a cut-off tab reads as "more this way". */
 /* The fade ends where the side safe area starts, and the padding keeps it: on the iPhone Duo's outer screen in portrait
@@ -1873,10 +1873,21 @@ a.taste-cup { text-decoration: none; }
 h3.eyebrow { margin: 0; }
 .coffee-page { gap: 14px; }
 .brew-section { gap: 12px; }
+.cup-profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); align-items: start; gap: 16px; }
 .cup-scales { min-width: 0; }
 .scale-group-title { margin: 0; }
 .cup-scales .scale-group-title { text-align: start; }
 .cup-scales .slider-dots, .cup-scales .scale-group-title { width: calc(100% - clamp(8px, 5%, 32px)); margin-inline: auto; }
+.flavour-radar { display: block; width: min(100%, 420px); height: auto; margin-inline: auto; }
+.flavour-radar .radar-grid { stroke: var(--line); fill: none; }
+.flavour-radar .radar-profile { fill: color-mix(in oklab, var(--chart-1) 17%, transparent); }
+.flavour-radar .radar-profile,
+.flavour-radar .radar-segment { stroke: var(--chart-1); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.flavour-radar .radar-point { fill: var(--chart-1); stroke: var(--surface); stroke-width: 1.5; }
+.flavour-radar .radar-label { fill: var(--text); font-size: 13px; font-weight: 600; }
+.flavour-radar .radar-label.unrated,
+.flavour-radar .radar-value { fill: var(--muted); }
+.flavour-radar .radar-value { font-size: 11px; font-weight: 500; }
 /* Metric cards: a 12-track grid; MetricCards gives each card its span per container width (--sp-s / --sp-m / --sp-w), sharing a
    short row evenly so a row never ends ragged. A card alone in its row (.lone-*) is a strip: label left, number right. */
 .metric-cards { container-type: inline-size; min-width: 0; }

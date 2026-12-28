@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.1
+
+- The flavour radar is back on a brew's page, next to the scales.
+- The tabs in Insights, Gear, Settings and Discover have the same space above and below them.
+
 ## 0.26.0
 
 ### Fellow Aiden and drip coffee makers
