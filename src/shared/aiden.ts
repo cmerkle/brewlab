@@ -290,7 +290,7 @@ export const basketFor = (waterG: number): AidenBasket => (waterG <= AIDEN_LIMIT
  * The Aiden's profile doesn't hold the basket (or the water): both are set at the machine.
  */
 export const basketOf = (waterG: number, method?: string | null): AidenBasket => (method === "batch" ? "batch" : basketFor(waterG));
-/** An amount either basket takes (3 cups as a batch). Which basket's pulses the Aiden runs there isn't known, so both get the batch's. */
+/** An amount either basket takes (only with your own lists: 450 ml as a batch, say). Which basket's pulses the Aiden runs there isn't known, so both get the batch's. */
 export const eitherBasket = (waterG: number, basket: AidenBasket) => basket === "batch" && waterG <= AIDEN_LIMITS.singleServeMaxG;
 export const bothBaskets = (p: AidenProfile, from: AidenBasket): AidenProfile => {
   const to = from === "ss" ? "batch" : "ss";

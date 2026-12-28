@@ -52,9 +52,6 @@ list first, and the recipe is saved as sent.
 The strongest batch ratio depends on the water: 1:15 at 1200 ml, 1:16 at 1300 ml, 1:18.5 at 1500 ml. A recipe with more coffee than that keeps its water
 and gets the strongest ratio that fits. The limits come from Fellow's get-to-know-you guide.
 
-**3 cups (450 ml)** is in both lists when your Aiden is set to cups. Fellow's guide suggests the single-serve basket, and doesn't say which
-basket's pulses the Aiden uses if you brew it as a batch, so a 3-cup batch gets the same pulses for both.
-
 **Cold brew** is one of the Aiden's own profiles (in Guided Brew). Pick *Cold brew* in the recipe; Brewlab logs it but has nothing to send.
 There is no temperature to set for it; if you measure one, type it in the log.
 
@@ -90,7 +87,7 @@ timer's place, step by step at the machine. Tap **Log brew** when it's done; the
 Back returns to Brew setup.
 
 **Re-brew** repeats a cup as it was: its ratio, basket, temperature and pulses, even if the recipe has changed since. Brews logged before
-Brewlab kept those settings are worked out from their pours. Log a brew asks which basket it was when both take the water (3 cups).
+Brewlab kept those settings are worked out from their pours.
 
 If it was removed on the Aiden, tap **Send it again** there.
 
@@ -116,7 +113,7 @@ nearest one, with the coffee that keeps the ratio (40 g / 640 g becomes 40.6 g /
 | Units on the Aiden | Single-serve | Batch |
 |---|---|---|
 | Precise (ml) | 150–450 ml in steps of 10 | 500–1500 ml in steps of 50 |
-| Cups (150 ml each) | 1–3 cups in half cups | 3–10 cups in half cups |
+| Cups (150 ml each) | 1–3 cups in half cups | 3½–10 cups in half cups |
 
 Fellow doesn't publish these. Both were read off an Aiden (cups run from 1 to 10 in half cups); that single-serve stops at 3 cups comes from Fellow's guide. Change them if your Aiden shows others.
 

@@ -558,7 +558,7 @@ export function BrewForm({ brew, onClose, draft, onSaved, resume, onEdit, warnin
   // On an Aiden the method says which basket: the recipe's (or the brew's own), unless only the other one takes this much water.
   const aidenMethod = knownBrewer?.profiles === AIDEN_PROFILES && logMethod !== "coldbrew" && held.water != null && (!brew || held.water !== brew.waterG)
     ? BASKET_METHOD[basketAt(held.water, basketOf(held.water, brew?.method ?? pickedRecipe?.method), settings.aidenWater)] : null;
-  // An amount both baskets take (3 cups): which one it was is asked, as nothing else in the log says it.
+  // An amount both baskets take (own lists that overlap): which one it was is asked, as nothing else in the log says it.
   const onAiden = knownBrewer?.profiles === AIDEN_PROFILES && logMethod !== "coldbrew";
   const eitherOne = onAiden && held.water != null && (["ss", "batch"] as const).every((k) => basketAt(held.water!, k, settings.aidenWater) === k);
   const itsMethod = eitherOne && f.aidenBasket ? BASKET_METHOD[f.aidenBasket] : aidenMethod;
